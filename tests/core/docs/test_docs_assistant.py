@@ -40,7 +40,7 @@ def test_docs_url_for_page_uses_current_docs_origin_and_language():
         page_path="api/flows",
         language="en",
         current_page_url="http://lvh.me:8002/documentation/en/quickstart/",
-        fallback_url="https://linnex.io/documentation/en/api/flows/",
+        canonical_url="https://linnex.io/documentation/en/api/flows/",
     )
 
     assert url == "http://lvh.me:8002/documentation/en/api/flows/"

@@ -5,22 +5,21 @@ import pytest
 
 import apps.flows.src.services.mcp_client as mcp_client_mod
 from apps.flows.src.models.mcp import MCPServerConfig
-from apps.flows.src.services.browser_client import BrowserClient
+from apps.flows.src.services.browser_client import _MCP_CALL_TIMEOUT_SECONDS, BrowserClient
 from apps.flows.src.services.mcp_client import MCPClient, MCPClientError
-from apps.flows.src.services.web_snapshot import _MCP_CALL_TIMEOUT_SECONDS
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.web.web_browser import (
-    bound_browser_markdown,
     browser_duckduckgo_links,
     browser_duckduckgo_links_batch,
 )
+from core.clients.browser import bound_browser_markdown
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
 from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 
 _SANDBOX = SandboxClient(ServiceClient())
-_PEER_CLIENTS = (BrowserClient(_SANDBOX), _SANDBOX)
+_PEER_CLIENTS = (BrowserClient(), _SANDBOX)
 
 
 

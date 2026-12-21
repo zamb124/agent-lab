@@ -1856,10 +1856,15 @@ export class FlowsLibraryPickerModal extends PlatformModal {
             throw new Error('flows-library-picker-modal: empty code template');
         }
         const parse = t._pickerSource === 'catalog' && !isPlainObject(t.parameters_schema) && language === 'python';
-        const parsed = parse ? await this._codeParseSignature.run({ code }) : null;
+        const entrypoint = typeof t.entrypoint === 'string' ? t.entrypoint.trim() : '';
+        const parsed = parse ? await this._codeParseSignature.run({ code, func_name: entrypoint || undefined }) : null;
         if (parse && parsed === null) return;
         if (!this.open || this.onCommit !== fn || this._codeLanguage !== language) return;
-        const config = { code, language, parameters_schema: this._templateParametersSchema(t, parsed) };
+        const config = {
+            code, language,
+            ...(entrypoint ? { entrypoint } : {}),
+            parameters_schema: this._templateParametersSchema(t, parsed),
+        };
         const nodeName = typeof t.title === 'string' && t.title.length > 0 ? t.title : t.tool_id;
         this.close();
         queueMicrotask(() => fn({ config, nodeName }));

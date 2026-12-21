@@ -336,7 +336,7 @@ else
 fi
 
 # 18. Sandbox: один адрес исполнения.
-log_section "18) Sandbox (рестарты / health)"
+log_section "18) Sandbox (рестарты / health / SDK)"
 SANDBOX_POD=$($K get pod -n "$PLATFORM_NS" -l app=sandbox \
   -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
 if [ -z "$SANDBOX_POD" ]; then
@@ -364,6 +364,13 @@ else
     "sandbox GET :8029/health (in-cluster)" \
     "$K exec -n $PLATFORM_NS $SANDBOX_POD -- \
       curl -fsS --max-time 15 http://127.0.0.1:8029/health >/dev/null"
+  if $K exec -i -n "$PLATFORM_NS" "$SANDBOX_POD" -c sandbox -- \
+      sh -ec 'cd "${SANDBOX_EXEC__ENVIRONMENTS_DIR:?}" && sha256sum --strict --quiet --check -' \
+      < "$SCRIPT_DIR/../sandbox/environments-amd64.sha256"; then
+    log_ok "Sandbox SDK совпадает с манифестом релиза"
+  else
+    log_error "не подтверждены контрольные суммы SDK в поде Sandbox"
+  fi
 fi
 
 # 19. TaskIQ workers: K8s Ready маскирует внутренний process-manager death-loop и OOM.

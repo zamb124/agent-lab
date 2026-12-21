@@ -46,7 +46,9 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
-async def assert_vm_execution(trace_id: str, flow_id: str, node_id: str) -> None:
+async def assert_vm_execution(
+    trace_id: str, flow_id: str, node_id: str, reply: CodeExecutionResponse,
+) -> None:
     spans = await Span.list_for_trace_by_start_time_asc(trace_id)
     runs = [
         s
@@ -55,7 +57,10 @@ async def assert_vm_execution(trace_id: str, flow_id: str, node_id: str) -> None
         and s.attributes["sandbox.activity"] == "run"
         and s.attributes["sandbox.node_id"] == node_id
     ]
-    assert len(runs) == 1, (trace_id, node_id, len(runs))
+    assert len(runs) == 1, (
+        trace_id, node_id, len(runs), reply.status,
+        (reply.error.stage, reply.error.message) if reply.error else None,
+    )
     run = runs[0]
     assert run.attributes["platform.flow_id"] == flow_id
     duration = run.attributes["sandbox.elapsed_us"]
@@ -156,7 +161,7 @@ class ToolVm:
             },
         )
         reply = await client.execute(invocation, timeout=130)
-        await assert_vm_execution(trace_id, context.flow_id, key)
+        await assert_vm_execution(trace_id, context.flow_id, key, reply)
         outcome = reply.interrupt.kind if reply.interrupt else reply.status
         self.observed.add((language, tool, outcome))
         return reply

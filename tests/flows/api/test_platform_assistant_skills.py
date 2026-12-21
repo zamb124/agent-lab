@@ -17,15 +17,14 @@ from apps.flows.src.services.platform_assistant_skills import (
     seed_platform_assistant_skills,
 )
 from apps.flows.tools.builtin_specs import builtin_tool_ids
-from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
-from core.clients.files_client import FilesClient
-from core.clients.service_client import ServiceClient
+from core.types import require_json_array
 from tests.flows.agent_skills_harness import (
+    call_skill_tool,
     company_scope,
+    load_skill,
     make_skill_state,
 )
-
-_PEER_CLIENTS = (FilesClient(ServiceClient()),)
+from tests.sandbox.tool_cases import FunctionRequest, observe
 
 
 @pytest.mark.asyncio
@@ -132,6 +131,9 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
             "crm_resolve_suggest",
             "crm_dismiss_suggest",
             "crm_knowledge_import_status",
+            "crm_memory_import",
+            "crm_memory_recall",
+            "read_file",
         }
         addon = await AgentSkill.require_by_agent_skill_id("docx-templates")
         assert addon.depends_on == []
@@ -189,6 +191,7 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
 
 @pytest.mark.asyncio
 async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
+    request: FunctionRequest,
     di,
     unique_id: str,
 ) -> None:
@@ -214,26 +217,22 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
 
         state = make_skill_state(flow_id="lara", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
-            workspace_result = await load_agent_skill.run(
-                {"agent_skill_id": "platform-workspace"},
-                state,
-            )
+            workspace_result = await load_skill(di, state, "platform-workspace")
             assert workspace_result["success"] is True
             assert workspace_result["depth"] == 0
+            observe(request, "graph", "load_agent_skill", "completed")
 
-            docs_result = await load_agent_skill.run(
-                {"agent_skill_id": "document-workspace"},
-                state,
-            )
+            docs_result = await load_skill(di, state, "document-workspace")
             assert docs_result["success"] is True
             assert docs_result["depth"] == 1
-            assert "create_file" in docs_result["tools_unlocked"]
+            assert "create_file" in require_json_array(docs_result["tools_unlocked"])
             assert any(
                 b.stable_key == "agent_skills.body.document-workspace"
                 for b in host.context_blocks
             )
 
-            ref_result = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
+            ref_result = await call_skill_tool(
+                di, "read_agent_skill_reference",
                 {
                     "agent_skill_id": "document-workspace",
                     "original_name": "document-workspace-reference.md",
@@ -241,24 +240,17 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
                 state,
             )
             assert ref_result["success"] is True
-            assert "create_file" in ref_result["content"]
+            content = ref_result["content"]
+            assert isinstance(content, str) and "create_file" in content
+            observe(request, "graph", "read_agent_skill_reference", "completed")
 
-            addon_result = await load_agent_skill.run(
-                {"agent_skill_id": "docx-templates"},
-                state,
-            )
+            addon_result = await load_skill(di, state, "docx-templates")
             assert addon_result["depth"] == 2
-            assert "fill_docx_template" in addon_result["tools_unlocked"]
+            assert "fill_docx_template" in require_json_array(addon_result["tools_unlocked"])
 
-            viz_result = await load_agent_skill.run(
-                {"agent_skill_id": "diagrams-viz"},
-                state,
-            )
+            viz_result = await load_skill(di, state, "diagrams-viz")
             assert viz_result["depth"] == 1
-            assert "create_viz" in viz_result["tools_unlocked"]
+            assert "create_viz" in require_json_array(viz_result["tools_unlocked"])
 
             with pytest.raises(ValueError, match="not attached"):
-                await load_agent_skill.run(
-                    {"agent_skill_id": "foreign-skill"},
-                    state,
-                )
+                await load_skill(di, state, "foreign-skill")

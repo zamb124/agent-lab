@@ -24,9 +24,9 @@ from core.capabilities import (
     issue_execution_token,
     locked_down_code_sandbox_policy,
 )
-from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
+from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject
-from tests.sandbox.publication import publish_function
+from tests.sandbox.publication import publish_function, validate_function
 
 # Сценарий последовательно публикует программы нескольких SDK в отдельных VM.
 pytestmark = pytest.mark.timeout(600)
@@ -156,23 +156,7 @@ async def _request(
     args: JsonObject | None = None,
     state: JsonObject | None = None,
 ) -> dict[str, object]:
-    wall_time_limit_seconds = 30
-    source = CodeValidationRequest(
-        kind=kind,
-        language=language,
-        code=code,
-        entrypoint=entrypoint,
-        wall_time_limit_seconds=wall_time_limit_seconds,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=wall_time_limit_seconds,
-            memory_limit_mb=256,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=_execution_context(),
-        capability_manifest=CapabilityManifest(version="test", capabilities=[]),
-    )
+    source = _validation_request(language, code, entrypoint=entrypoint, kind=kind)
     request = await publish_function(source, args=args or {"x": 41}, state=state or {})
     return request.model_dump(mode="json")
 
@@ -183,9 +167,9 @@ def _validation_request(
     *,
     entrypoint: str | None = None,
     kind: CodeExecutionKind = "node",
-) -> dict[str, object]:
+) -> CodeValidationRequest:
     wall_time_limit_seconds = 30
-    request = CodeValidationRequest(
+    return CodeValidationRequest(
         kind=kind,
         language=language,
         code=code,
@@ -201,7 +185,6 @@ def _validation_request(
         context=_execution_context(),
         capability_manifest=CapabilityManifest(version="test", capabilities=[]),
     )
-    return request.model_dump(mode="json")
 
 
 def _walk_inline_code_tools(value: object) -> list[dict[str, object]]:
@@ -455,70 +438,50 @@ async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_s
 
 
 @pytest.mark.asyncio
-async def test_runners_validate_code_without_user_execution(sandbox_services) -> None:
-    valid_cases = [
-        (
-            "python",
-            "raise RuntimeError('must not run during validation')\n\n"
-            "async def run(args, state):\n"
-            "    return {'ok': True}\n",
-        ),
-        (
-            "javascript",
-            "throw new Error('must not run during validation');\n\n"
-            "async function run(args, state) {\n"
-            "  return {ok: true};\n"
-            "}\n",
-        ),
-        (
-            "typescript",
-            "type Args = { ok: boolean };\n"
-            "async function run(args: Args, state: Record<string, unknown>) {\n"
-            "  return {ok: args.ok};\n"
-            "}\n",
-        ),
-        (
-            "go",
-            "package main\n\n"
-            "func Run(args map[string]any, state map[string]any) (any, error) {\n"
-            "    return map[string]any{\"ok\": true}, nil\n"
-            "}\n",
-        ),
-        (
-            "csharp",
-            "using System.Collections.Generic;\n"
-            "using System.Threading.Tasks;\n\n"
-            "Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-            "{\n"
-            "    return Task.FromResult<object?>(new Dictionary<string, object?> { [\"ok\"] = true });\n"
-            "}\n",
-        ),
-    ]
-    async with AsyncClient(timeout=250.0) as client:
-        for language, code in valid_cases:
-            capability_language = cast(CapabilityLanguage, language)
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
-                json=_validation_request(capability_language, code),
-                headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
-            )
-            response.raise_for_status()
-            body = response.json()
-            assert body["valid"] is True, {language: body}
-            assert len(body["program_id"]) == 64
-            assert body["error"] is None
+@pytest.mark.usefixtures("sandbox_service")
+async def test_runners_validate_code_without_user_execution() -> None:
+    valid_cases: list[tuple[CapabilityLanguage, str]] = [
+        ("python", """raise RuntimeError('must not run during validation')
 
-        response = await client.post(
-            f"{sandbox_services['sandbox']}{SANDBOX_VALIDATE_PATH}",
-            json=_validation_request("typescript", "async function run(args: {x: number}) {\n"),
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
-        )
-        response.raise_for_status()
-        body = response.json()
-        assert body["valid"] is False
-        assert body["error"]["service"] == "sandbox"
-        assert body["error"]["stage"] == "build"
-        assert body["program_id"] is None
+async def run(args, state):
+    return {'ok': True}
+"""),
+        ("javascript", """throw new Error('must not run during validation');
+
+async function run(args, state) {
+  return {ok: true};
+}
+"""),
+        ("typescript", """type Args = { ok: boolean };
+async function run(args: Args, state: Record<string, unknown>) {
+  return {ok: args.ok};
+}
+"""),
+        ("go", """package main
+
+func Run(args map[string]any, state map[string]any) (any, error) {
+    return map[string]any{"ok": true}, nil
+}
+"""),
+        ("csharp", """using System.Collections.Generic;
+using System.Threading.Tasks;
+
+Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{
+    return Task.FromResult<object?>(new Dictionary<string, object?> { ["ok"] = true });
+}
+"""),
+    ]
+    for language, code in valid_cases:
+        publication = await validate_function(_validation_request(language, code))
+        assert publication.valid and publication.error is None, (language, publication.error)
+        assert publication.program_id is not None
+
+    rejected = await validate_function(_validation_request("typescript", "async function run(args: {x: number}) {\n"))
+    assert not rejected.valid and rejected.program_id is None
+    assert rejected.error is not None
+    assert rejected.error.service == "sandbox"
+    assert rejected.error.stage == "build"
 
 
 @pytest.mark.asyncio

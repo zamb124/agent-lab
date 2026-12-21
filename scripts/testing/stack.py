@@ -379,6 +379,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     ),
     GranianService(name="sync", app_path="apps.sync.main:app", port=9005, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(name="office", app_path="apps.office.main:app", port=9008, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
+    GranianService(name="browser", app_path="apps.browser.main:app", port=9009, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(
         name="search",
         app_path="apps.search.main:app",
@@ -623,6 +624,11 @@ def _stack_capacity_snapshot(
 
 
 EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
+    ExternalReadiness(
+        name="browser",
+        url=f"{TEST_DATABASE_ENV['BROWSER__CDP_URL']}/json/version",
+        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
+    ),
     ExternalReadiness(
         name="test-a2a-agent",
         url="http://localhost:18052/health",

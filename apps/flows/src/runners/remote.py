@@ -318,7 +318,7 @@ class RemoteSandboxRunner:
             extra_attributes={
                 "platform.sandbox_exec.language": request.language,
                 "platform.sandbox_exec.kind": request.kind,
-                "platform.sandbox_exec.entrypoint": request.entrypoint or "<first_function>",
+                "platform.sandbox_exec.entrypoint": request.entrypoint or "<single_function>",
                 "platform.sandbox_exec.service": "sandbox",
                 "platform.sandbox_exec.path": SANDBOX_VALIDATE_PATH,
                 "platform.flow.branch_id": context.branch_id,

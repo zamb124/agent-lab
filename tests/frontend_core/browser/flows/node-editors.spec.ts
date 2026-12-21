@@ -18,7 +18,11 @@ import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { ty
 import { editorResource } from '../../../../apps/flows/ui/events/resources/editor.resource.js';
 import { resourcesBundleResource } from '../../../../apps/flows/ui/events/resources/resources-bundle.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
-import { flowValidateOp, flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
+import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-case-editor.js';
+import {
+    evaluationRubricCreateOp, evaluationRubricsListOp, evaluationRubricVersionsListOp,
+} from '../../../../apps/flows/ui/events/resources/evaluation.resource.js';
+import { flowUpdateOp, flowValidateOp, flowsResource } from '../../../../apps/flows/ui/events/resources/flows.resource.js';
 import { modelsListOp } from '../../../../apps/flows/ui/events/resources/models.resource.js';
 import { providersListOp } from '../../../../apps/flows/ui/events/resources/providers.resource.js';
 import {
@@ -61,7 +65,8 @@ const FACTORIES = [
     editorResource,
     resourcesBundleResource,
     platformFileCreateOp,
-    flowValidateOp, flowsResource,
+    flowUpdateOp, flowValidateOp, flowsResource,
+    evaluationRubricCreateOp, evaluationRubricsListOp, evaluationRubricVersionsListOp,
     modelsListOp,
     providersListOp,
     codeAllowanceOp, codeDebugOp, codeLspSessionOp, codeDocumentationOp, codeTemplatesOp, codeEditorStateOp,
@@ -507,6 +512,41 @@ describe('node editors — top-level NodeConfig contract', () => {
         expect(pyEditor).to.not.be.null;
         await elementUpdated(pyEditor);
         expect((pyEditor as TestEl).value).to.equal('print(1)');
+    });
+
+    it('сохраняет независимые имена функций и исходники входа и проверки', async () => {
+        const input = { type: 'inline_code', language: 'python', entrypoint: 'ask', source: '\ndef ask(): return "hello"\n' };
+        const check = { type: 'code', language: 'javascript', entrypoint: 'grade', source: 'function grade() { return true; }\n' };
+        const testCase = { case_id: 'functions', turns: [{ input, checks: [check] }] };
+        const el = await fixture<TestEl>(html`
+            <flows-evaluation-case-editor .testCase=${testCase}></flows-evaluation-case-editor>
+        `);
+        await elementUpdated(el);
+        const turn = el._activeTurn();
+        expect(el._buildInput(turn)).to.deep.equal(input);
+        expect(el._buildCheck(turn)).to.deep.equal(check);
+    });
+
+    it('flows-code-node-editor — имя функции одинаково при проверке и сохранении', async () => {
+        const node = { code: 'def helper(): pass\ndef answer(): pass', entrypoint: 'answer' };
+        const el = await fixture<TestEl>(html`
+            <flows-code-node-editor .nodeId=${'a'} .flowId=${'demo'} .branchId=${'base'}
+                .nodeConfig=${node}></flows-code-node-editor>
+        `);
+        const workbench = qs(shadow(el), 'flows-code-workbench') as TestEl;
+        await elementUpdated(workbench);
+        const field = qs(shadow(workbench), 'platform-field.entrypoint');
+        expect(workbench._validationPayload().entrypoint).to.equal('answer');
+        for (const value of [' helper ', '']) {
+            const changed = oneEvent(el, 'change');
+            field.dispatchEvent(new CustomEvent('change', { detail: { value }, bubbles: true, composed: true }));
+            const { detail } = await changed;
+            expect(detail.patch).to.deep.equal({ entrypoint: value.trim() || null });
+            el.nodeConfig = { ...node, ...detail.patch };
+            await elementUpdated(el);
+            await elementUpdated(workbench);
+            expect(workbench._validationPayload().entrypoint).to.equal(detail.patch.entrypoint);
+        }
     });
 
     it('flows-code-node-editor — переключение языка кода эмитит language patch', async () => {

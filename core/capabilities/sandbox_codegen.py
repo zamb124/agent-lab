@@ -48,7 +48,7 @@ class GeneratedCode(BaseModel):
 
 def _entrypoint_contract(language: CapabilityLanguage, entrypoint: str | None) -> str:
     if entrypoint is None:
-        return "Make the first top-level function in the source the executable entrypoint with signature (args, state)"
+        return "Declare exactly one top-level function with signature (args, state). Nest helpers inside it"
     if language == "go":
         return f"Implement exactly: func {entrypoint}(args map[string]any, state map[string]any) (any, error)"
     if language == "csharp":

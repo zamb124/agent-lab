@@ -1,10 +1,11 @@
 use crate::{cache::Cache, images::Store, vm::Vm};
 use anyhow::{Context, Result, bail, ensure};
 use containerd_client::Client;
-use sandbox_protocol::{Event, Image, MESSAGE, Operation, Request, receive, send};
+use sandbox_protocol::{Command, Event, Image, MESSAGE, Operation, Request, receive, send};
 use serde::Deserialize;
 use std::{
     collections::{HashMap, VecDeque},
+    os::fd::AsRawFd,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -41,6 +42,20 @@ struct Standby {
 struct Reservation {
     accept: oneshot::Receiver<Job>,
     ready: Arc<AtomicBool>,
+}
+
+struct ReleasedSlot {
+    id: String,
+    waiting: Option<Job>,
+}
+
+impl Reservation {
+    // A refill can fail or expire before it takes ownership of a waiting run.
+    // Closing first makes a concurrent offer either visible here or rejected by send.
+    fn withdraw(mut self) -> Option<Job> {
+        self.accept.close();
+        self.accept.try_recv().ok()
+    }
 }
 
 #[derive(Default)]
@@ -110,8 +125,23 @@ impl Job {
         if self.deadline <= Instant::now() {
             return false;
         }
-        // A queued client cannot send input before Ready. EOF means the caller left.
-        matches!(self.peer.try_read(&mut [0]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+        // A caller cannot send data before Ready. Check the socket directly: Tokio
+        // may not have observed a disconnect yet when a slot is released.
+        let mut socket = libc::pollfd {
+            fd: self.peer.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        loop {
+            // SAFETY: the descriptor stays owned by self, and poll borrows one live pollfd.
+            match unsafe { libc::poll(&mut socket, 1, 0) } {
+                0 => return true,
+                -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
+                    continue;
+                }
+                _ => return false,
+            }
+        }
     }
 }
 
@@ -181,6 +211,7 @@ impl Refills {
 #[derive(Clone)]
 struct Node {
     client: Arc<Client>,
+    cgroup: String,
     installer: Arc<Mutex<()>>,
     cache: Arc<Cache>,
 }
@@ -214,9 +245,12 @@ impl Node {
         Ok(())
     }
 
-    fn launch(&self, job: Job, active: &mut JoinSet<Result<String>>, pool: &mut Pool) {
+    fn launch(&self, job: Job, active: &mut JoinSet<Result<ReleasedSlot>>, pool: &mut Pool) {
         let image = &job.request.image;
-        let vm = Vm::new(Store::new(self.client.clone(), image.namespace()));
+        let vm = Vm::new(
+            Store::new(self.client.clone(), image.namespace()),
+            &self.cgroup,
+        );
         // Register the single assignment before spawning, so a run racing a refill
         // joins its startup instead of booting a second VM for the same request.
         let reservation = (job.request.operation == Operation::Warm)
@@ -229,7 +263,7 @@ impl Node {
         mut vm: Vm,
         mut reservation: Option<Reservation>,
         cache: Arc<Cache>,
-    ) -> Result<String> {
+    ) -> Result<ReleasedSlot> {
         let image = job.request.image.clone();
         let build = job.request.operation == Operation::Build;
         let id = vm.id.clone();
@@ -281,23 +315,13 @@ impl Node {
             tokio::select! {value=assign=>value,e=stderr_limit=>e}
         }
         .await;
-        if let Some(mut slot) = reservation {
-            slot.accept.close();
-            if let Ok(mut waiting) = slot.accept.try_recv() {
-                match &result {
-                    Ok(()) => {
-                        let _ = send(&mut waiting.peer, &Event::Missing).await;
-                    }
-                    Err(e) => error(&mut waiting.peer, e).await,
-                }
-            }
-        }
+        let waiting = reservation.and_then(Reservation::withdraw);
         if let Err(e) = result {
             error(&mut job.peer, &e).await;
         }
         drop(job);
         timeout(Duration::from_secs(45), vm.cleanup()).await??;
-        Ok(id)
+        Ok(ReleasedSlot { id, waiting })
     }
 }
 
@@ -312,7 +336,12 @@ async fn reject(mut job: Job) {
     .await;
 }
 
-async fn accept(listener: UnixListener, tx: mpsc::Sender<Job>, limit: usize) -> Result<()> {
+async fn accept(
+    client: Arc<Client>,
+    listener: UnixListener,
+    tx: mpsc::Sender<Job>,
+    limit: usize,
+) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let owner = std::fs::symlink_metadata(
         listener
@@ -329,13 +358,23 @@ async fn accept(listener: UnixListener, tx: mpsc::Sender<Job>, limit: usize) -> 
             continue;
         }
         let tx = tx.clone();
+        let client = client.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            let parsed = timeout(Duration::from_secs(3), receive::<Request>(&mut peer)).await;
-            if let Ok(Ok(request)) = parsed
-                && request.image.validate().is_ok()
-                && (1..=600).contains(&request.seconds)
-            {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let request = match timeout_at(deadline, receive::<Command>(&mut peer)).await {
+                Ok(Ok(Command::Job(request))) => request,
+                Ok(Ok(Command::Check)) => {
+                    let _ = timeout_at(deadline, async {
+                        client.version().version(()).await?;
+                        send(&mut peer, &Event::Healthy).await
+                    })
+                    .await;
+                    return;
+                }
+                _ => return,
+            };
+            if request.image.validate().is_ok() && (1..=600).contains(&request.seconds) {
                 let deadline = Instant::now() + Duration::from_secs(request.seconds.into());
                 let job = Job {
                     request,
@@ -359,12 +398,19 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
     let (tx, mut rx) = mpsc::channel(limits.slots + limits.queue);
     let node = Node {
         client,
+        cgroup: crate::vm::service_cgroup(&std::fs::read_to_string("/proc/self/cgroup")?)?
+            .to_owned(),
         installer: Arc::default(),
         cache: Arc::default(),
     };
-    let ingress = accept(listener, tx, limits.slots + limits.queue);
+    let ingress = accept(
+        node.client.clone(),
+        listener,
+        tx,
+        limits.slots + limits.queue,
+    );
     tokio::pin!(ingress);
-    let mut active = JoinSet::<Result<String>>::new();
+    let mut active = JoinSet::<Result<ReleasedSlot>>::new();
     let mut installs = JoinSet::<Result<()>>::new();
     let mut queue = Queue::default();
     let mut refills = Refills::default();
@@ -375,17 +421,18 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
             result=&mut ingress=>return result,
             _=shutdown.recv()=>break,
             Some(done)=active.join_next(),if !active.is_empty()=>{
-                let id=done??;
+                let ReleasedSlot { id, waiting } = done??;
                 idle.retire(&id);
-                if let Some(job)=queue.pop().or_else(||refills.next()){
+                let unassigned = waiting.filter(Job::pending).and_then(|job| idle.assign(job));
+                if let Some(job)=unassigned.or_else(||queue.pop()).or_else(||refills.next()){
                     node.launch(job,&mut active,&mut idle);
                 }
             }
             Some(done)=installs.join_next(),if !installs.is_empty()=>{done??;}
             Some(job)=rx.recv()=>{
                 let op=job.request.operation;
-                let owner=node.clone();
                 if op==Operation::Install{
+                    let owner=node.clone();
                     if installs.len()>=limits.queue.max(1){reject(job).await;}
                     else{installs.spawn(async move{owner.install(job).await});}
                     continue
@@ -466,6 +513,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_refill_preserves_only_unassigned_runs_and_their_deadlines() {
+        let mut pool = Pool::default();
+        let (run, _client) = job("a", "program");
+        let deadline = run.deadline;
+        let image = run.request.image.clone();
+        let starting = pool.reserve(image.clone(), "starting".into());
+        assert!(pool.assign(run).is_none());
+        let saved = starting.withdraw().unwrap();
+        assert!(saved.pending());
+        assert_eq!(saved.deadline, deadline);
+
+        let mut ready = pool.reserve(image.clone(), "ready".into());
+        ready.ready.store(true, Ordering::Release);
+        assert!(pool.assign(saved).is_none());
+        let assigned = ready.accept.try_recv().unwrap();
+        assert_eq!(assigned.request.image, image);
+        assert_eq!(assigned.deadline, deadline);
+        assert!(ready.withdraw().is_none());
+    }
+
+    #[tokio::test]
+    async fn cancelled_run_is_discarded_when_standby_expires() {
+        let mut pool = Pool::default();
+        let (run, client) = job("a", "program");
+        let slot = pool.reserve(run.request.image.clone(), "expiring".into());
+        assert!(pool.assign(run).is_none());
+        drop(client);
+        assert!(slot.withdraw().filter(Job::pending).is_none());
+    }
+
+    #[tokio::test]
     async fn closed_reservations_cannot_hide_a_ready_guest_or_cross_tenants() {
         let mut pool = Pool::default();
         let (run, _client) = job("a", "program");
@@ -507,7 +585,6 @@ mod tests {
         expired.deadline = Instant::now();
         let (cancelled, c) = job("b", "cancelled");
         drop(c);
-        cancelled.peer.readable().await.unwrap();
         q.push(expired);
         q.push(cancelled);
         assert!(q.pop().is_none());

@@ -20,23 +20,19 @@ from apps.flows.src.runtime.agent_skill_runtime import (
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.streaming import InMemoryEmitter
-from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
-from core.clients.files_client import FilesClient
-from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.di import require_di
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
 from core.types import JsonObject
 from tests.flows.agent_skills_harness import (
+    call_skill_tool,
     company_scope,
+    load_skill,
     make_skill_state,
     mock_load_skill_then_calculator,
 )
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-
-_PEER_CLIENTS = (FilesClient(ServiceClient()),)
-
 
 _EMPTY_SCHEMA: JsonObject = {
     "type": "object",
@@ -431,7 +427,7 @@ async def test_load_agent_skill_without_host_raises(unique_id: str, di) -> None:
     async with company_scope(f"company_no_host_{unique_id}", unique_id, di=di):
         state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with pytest.raises(RuntimeError, match="AgentSkillRuntimeHost is not active"):
-            await load_agent_skill.run({"agent_skill_id": "document-workspace"}, state)
+            await load_skill(di, state, "document-workspace")
 
 
 @pytest.mark.asyncio
@@ -559,7 +555,7 @@ async def test_live_catalog_update_seen_on_next_load(
         )
         state = make_skill_state(flow_id=f"live_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
-            first = await load_agent_skill.run({"agent_skill_id": skill_id}, state)
+            first = await load_skill(di, state, skill_id)
             assert first["tools_unlocked"] == ["calculator"]
             assert any("Old body" in b.content for b in host.context_blocks)
 
@@ -586,7 +582,7 @@ async def test_live_catalog_update_seen_on_next_load(
             index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
         with agent_skill_runtime_host_scope(host2):
-            second = await load_agent_skill.run({"agent_skill_id": skill_id}, state)
+            second = await load_skill(di, state, skill_id)
             assert second["tools_unlocked"] == ["finish"]
             assert any("New body after update" in b.content for b in host2.context_blocks)
 
@@ -654,17 +650,20 @@ async def test_read_reference_requires_loaded_skill(di, unique_id: str) -> None:
         state = make_skill_state(flow_id=f"ref_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             with pytest.raises(ValueError, match="not loaded"):
-                await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
+                await call_skill_tool(
+                di, "read_agent_skill_reference",
                     {"agent_skill_id": skill_id, "file_id": record.file_id},
                     state,
                 )
-            await load_agent_skill.run({"agent_skill_id": skill_id}, state)
-            by_id = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
+            await load_skill(di, state, skill_id)
+            by_id = await call_skill_tool(
+                di, "read_agent_skill_reference",
                 {"agent_skill_id": skill_id, "file_id": record.file_id},
                 state,
             )
             assert by_id["content"] == "# ref"
-            by_name = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
+            by_name = await call_skill_tool(
+                di, "read_agent_skill_reference",
                 {
                     "agent_skill_id": skill_id,
                     "original_name": record.original_name,

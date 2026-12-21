@@ -1,6 +1,16 @@
 name: agentlab-test
 
 services:
+  chromium-test:
+    image: chromedp/headless-shell:158.0.8127.18
+    shm_size: 1g
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:19222:9222"
+    networks:
+      - test-net
+
   postgres-test:
     platform: "linux/amd64"
     image: agentlab-postgres:local

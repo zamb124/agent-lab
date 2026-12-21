@@ -17,9 +17,9 @@ from core.docs.assistant import (
     docs_url_for_page,
     normalize_docs_language,
 )
-from core.rag.models import RAGSearchOptions
+from core.rag.models import RAGSearchOptions, RAGSearchResult
 from core.rag.search_options_resolver import resolve_platform_search_options
-from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.types import JsonObject, require_json_array
 
 _DOCS_SEARCH_DESCRIPTION = """
 Ищет только по публичной документации Linnex/NetWorkle и возвращает найденные
@@ -62,37 +62,31 @@ class DocsPrepareContextArgs(DocsSearchArgs):
     """Аргументы детерминированного поиска по docs перед LLM-вызовом ответа."""
 
 
-def _state_variables(state: ExecutionState) -> JsonObject:
-    return state.variables
-
-
-def _result_item(raw: JsonObject, *, current_page_url: str, language: str) -> JsonObject:
-    metadata = raw.get("metadata")
-    if not isinstance(metadata, dict):
-        metadata = {}
-    metadata_obj = require_json_object(metadata, "docs_search.result.metadata")
-    fallback_url = str(metadata_obj.get("source_url") or metadata_obj.get("page_url") or "").strip()
-    page_path = str(metadata_obj.get("page_path") or "").strip("/")
-    title = str(
-        metadata_obj.get("page_title")
-        or raw.get("document_name")
-        or raw.get("document_id")
-        or "Documentation",
-    ).strip()
+def _result_item(raw: RAGSearchResult, *, current_page_url: str, language: str) -> JsonObject:
+    attributes = raw.attributes
+    source_url = attributes["source_url"]
+    title = attributes["page_title"]
+    if not isinstance(source_url, str) or not source_url.strip():
+        raise ValueError("docs_search requires a source_url")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("docs_search requires a page_title")
+    page_path = attributes["page_path"]
+    if not isinstance(page_path, str):
+        raise ValueError("docs_search requires a page_path")
     url = docs_url_for_page(
         page_path=page_path,
         language=language,
         current_page_url=current_page_url,
-        fallback_url=fallback_url,
+        canonical_url=source_url,
     )
     return {
         "title": title,
         "url": url,
-        "canonical_url": fallback_url,
-        "content": str(raw.get("content") or ""),
-        "score": raw.get("score"),
-        "document_id": raw.get("document_id"),
-        "chunk_id": raw.get("chunk_id"),
+        "canonical_url": source_url,
+        "content": raw.content,
+        "score": raw.score,
+        "document_id": raw.document_id,
+        "chunk_id": raw.chunk_id,
         "page_path": page_path,
     }
 
@@ -140,7 +134,7 @@ async def _search_docs(
     state: ExecutionState,
     rag_client: RagClient,
 ) -> JsonObject:
-    variables = _state_variables(state)
+    variables = state.variables
     current_page_url = str(variables.get("page_url") or "").strip()
     resolved_language = normalize_docs_language(
         language,
@@ -170,24 +164,15 @@ async def _search_docs(
         freshness_half_life_days=resolved_search_options.freshness_half_life_days,
     )
 
-    raw_results: list[JsonValue]
-    raw_results_value = raw.get("results")
-    if raw_results_value is None:
-        raw_results = []
-    else:
-        raw_results = require_json_array(raw_results_value, "docs_search.results")
-
     results: list[JsonObject] = []
     seen_urls: set[str] = set()
-    for index, item in enumerate(raw_results):
-        if not isinstance(item, dict):
-            continue
+    for item in require_json_array(raw["results"], "docs_search.results"):
         result_item = _result_item(
-            require_json_object(item, f"docs_search.results[{index}]"),
+            RAGSearchResult.model_validate(item),
             current_page_url=current_page_url,
             language=resolved_language,
         )
-        dedupe_key = str(result_item.get("url") or result_item.get("document_id") or "")
+        dedupe_key = str(result_item["url"])
         if dedupe_key in seen_urls:
             continue
         seen_urls.add(dedupe_key)

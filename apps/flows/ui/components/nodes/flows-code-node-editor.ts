@@ -131,6 +131,10 @@ export class FlowsCodeNodeEditor extends PlatformElement {
         if (!d || typeof d !== 'object' || !('type' in d)) {
             throw new Error('flows-code-node-editor: code-workbench-change detail');
         }
+        if (d.type === 'entrypoint') {
+            this._emitPatch({ entrypoint: d.value });
+            return;
+        }
         if (d.type === 'code') {
             const patch: Record<string, unknown> = { code: asString(d.value), tool_id: null };
             if (isPlainObject(d.parameters_schema)) {
@@ -150,6 +154,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
             const patch: Record<string, unknown> = { language: normalizeFlowCodeLanguage(d.language) };
             if (typeof d.code === 'string') {
                 patch.code = d.code;
+                patch.entrypoint = null;
                 patch.tool_id = null;
             }
             if (isPlainObject(d.parameters_schema)) {
@@ -196,6 +201,7 @@ export class FlowsCodeNodeEditor extends PlatformElement {
                         .scopeKey=${this.nodeId}
                         .code=${code}
                         .language=${language}
+                        .entrypoint=${asString(cfg.entrypoint)}
                         .parametersSchema=${this._parametersSchemaCache}
                         .starterProfile=${this.flowNodeType === 'map' ? 'map' : 'default'}
                         .completionFlowId=${fid}

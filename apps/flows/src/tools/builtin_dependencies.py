@@ -82,5 +82,5 @@ def builtin_tool_clients(
         DocumentsClient(service_client),
         DatasourceClient(service_client),
         FilesClient(service_client),
-        BrowserClient(sandbox_client),
+        BrowserClient(),
     )

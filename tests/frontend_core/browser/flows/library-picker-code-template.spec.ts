@@ -154,6 +154,21 @@ describe('flows library picker code templates', () => {
         expect(committed!.config.parameters_schema).to.deep.equal({ type: 'object', properties: {}, required: [] });
     });
 
+    it('keeps an explicit function when inserting a registered tool into a node', async () => {
+        const modal = await fixture<TestEl>(html`<flows-library-picker-modal></flows-library-picker-modal>`);
+        modal._modalId = 'test_modal';
+        let committed = null;
+        modal.onCommit = (detail: unknown) => { committed = detail; };
+        modal.open = true;
+        await modal.updateComplete;
+        await modal._commitTemplate({
+            _pickerSource: 'registry', tool_id: 'transform', language: 'python',
+            code: 'def helper(): return 1\ndef transform(): return helper()', entrypoint: 'transform',
+        });
+        await aTimeout(0);
+        expect(committed!.config.entrypoint).to.equal('transform');
+    });
+
     it('creates inline tool with selected language and JSON Schema parameters', async () => {
         const modal = await fixture<TestEl>(html`<flows-tool-create-modal></flows-tool-create-modal>`);
         let created = null;
@@ -163,6 +178,7 @@ describe('flows library picker code templates', () => {
             },
         };
         modal.closeAfterSave = () => {};
+        modal._entrypoint = 'run';
         modal._toolId = 'ts_tool';
         modal._name = 'TypeScript tool';
         modal._description = 'runs in node runner';
@@ -172,6 +188,9 @@ describe('flows library picker code templates', () => {
 
         modal._save();
 
+        expect(created!).not.to.have.property('name');
+        expect(created!.entrypoint).to.equal('run');
+        expect(modal._validationPayload().entrypoint).to.equal(created!.entrypoint);
         expect(created!.tool_id).to.equal('ts_tool');
         expect(created!.title).to.equal('TypeScript tool');
         expect(created!.language).to.equal('typescript');

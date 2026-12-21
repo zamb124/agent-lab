@@ -29,11 +29,11 @@ _GIC_CONFIG = "90-linnex-kvm.cfg"
 _CONTROLLER = "/opt/linnex/bin/sandbox-controller"
 
 
-def _controller_digest() -> str:
+def _node_digest(path: str) -> str:
     manifest = _ROOT / "docs/research/sandbox/kata-arm64.sha256"
-    entries = [line.split()[0] for line in manifest.read_text().splitlines() if line.endswith(f"  {_CONTROLLER}")]
+    entries = [line.split()[0] for line in manifest.read_text().splitlines() if line.endswith(f"  {path}")]
     if len(entries) != 1:
-        raise ValueError("expected one controller checksum")
+        raise ValueError(f"expected one checksum for {path}")
     return entries[0]
 
 
@@ -110,7 +110,7 @@ def _bundle(cache: Path, destination: Path) -> None:
     kata, ctr = cache / "kata-verified.tar.zst", cache / "ctr.tar.gz"
     _verify(kata, _KATA)
     _verify(ctr, _CTR)
-    _verify(cache / "sandbox-controller", _controller_digest())
+    _verify(cache / "sandbox-controller", _node_digest(_CONTROLLER))
     share = "opt/kata/share/kata-containers"
     with tarfile.open(destination, "w") as tar:
         _extract_members(kata, tar, {
@@ -182,26 +182,36 @@ def ensure_local_node() -> None:
     _verify_node()
 
 
-def _update_controller(kit: Path) -> None:
-    """Replace only the controller on an existing local node. Leave programs and VM images in place."""
-    _check_node()
-    binary = kit / "sandbox-controller"
-    digest = _controller_digest()
-    _verify(binary, digest)
-    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != digest:
-        staged = _vm("sudo", "mktemp", f"{_CONTROLLER}.XXXXXXXX").decode().strip()
-        try:
-            _copy(binary, "tee", staged)
-            if _vm("sudo", "sha256sum", staged).split()[0].decode() != digest:
-                raise ValueError("controller transfer checksum mismatch")
-            _ = _vm("sudo", "chmod", "755", staged)
+def _install_node_file(source: Path, target: str, mode: str) -> bool:
+    digest = _node_digest(target)
+    _verify(source, digest)
+    if _vm("sha256sum", target).split()[0].decode() == digest:
+        return False
+    staged = _vm("sudo", "mktemp", f"{target}.XXXXXXXX").decode().strip()
+    try:
+        _copy(source, "tee", staged)
+        if _vm("sudo", "sha256sum", staged).split()[0].decode() != digest:
+            raise ValueError(f"transfer checksum mismatch for {target}")
+        _ = _vm("sudo", "chmod", mode, staged)
+        if target == _CONTROLLER:
             _ = _vm("sudo", staged, "check")
-            _ = _vm("sudo", "mv", "-T", staged, _CONTROLLER)
-        finally:
-            _ = _vm("sudo", "rm", "-f", staged)
+        _ = _vm("sudo", "mv", "-T", staged, target)
+    finally:
+        _ = _vm("sudo", "rm", "-f", staged)
+    return True
+
+
+def _update_controller(kit: Path) -> None:
+    """Install the verified controller and its systemd unit without replacing VM images."""
+    _check_node()
     unit = "linnex-worker.service"
+    digest = _node_digest(_CONTROLLER)
+    _ = _install_node_file(kit / "sandbox-controller", _CONTROLLER, "755")
+    changed = _install_node_file(_PROFILE / unit, f"/etc/systemd/system/{unit}", "644")
+    if changed:
+        _ = _vm("sudo", "systemctl", "daemon-reload")
     pid = _vm("systemctl", "show", "--value", "-p", "MainPID", unit).decode().strip()
-    if pid == "0" or _vm("sudo", "sha256sum", f"/proc/{pid}/exe").split()[0].decode() != digest:
+    if changed or pid == "0" or _vm("sudo", "sha256sum", f"/proc/{pid}/exe").split()[0].decode() != digest:
         _ = _vm("sudo", "systemctl", "restart", unit, timeout=720)
     _verify_node()
 
@@ -215,7 +225,7 @@ def _verify_node() -> None:
             "-L", f"{_SOCKET}:/run/linnex/operator/worker.sock", f"lima-{_VM}",
         ], check=True, timeout=15)
     _ = _vm("sudo", "systemctl", "is-active", "linnex-containerd")
-    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != _controller_digest():
+    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != _node_digest(_CONTROLLER):
         raise ValueError("unexpected Sandbox controller digest")
     _ = _vm("sudo", _CONTROLLER, "check")
 

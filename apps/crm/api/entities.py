@@ -22,7 +22,6 @@ from apps.crm.models.api import (
     BulkUpdateResponse,
     DailySummaryRequest,
     EntityCreate,
-    EntityMergeRequest,
     EntityMergeResponse,
     EntityResponse,
     EntitySearchQueryRequest,
@@ -73,6 +72,7 @@ from apps.crm.services.entity_export import (
     CrmEntitiesExportPayload,
     ExportFormat,
 )
+from core.clients.crm_models import CrmMergeEntitiesArgs
 from core.context import require_context
 from core.files.models import FileRecord
 from core.pagination import CursorPage, ListResponse
@@ -135,7 +135,7 @@ async def bulk_delete_entities(
 
 @router.post("/merge", response_model=EntityMergeResponse)
 async def merge_entities(
-    body: EntityMergeRequest,
+    body: CrmMergeEntitiesArgs,
     di: Di,
 ) -> EntityMergeResponse:
     return await op_entities_merge(

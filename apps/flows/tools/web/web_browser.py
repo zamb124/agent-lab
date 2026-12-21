@@ -45,9 +45,9 @@ _BROWSER_DUCKDUCKGO_LINKS_BATCH_DESCRIPTION = """
 """.strip()
 
 _BROWSER_PAGE_MARKDOWN_DESCRIPTION = """
-Открывает URL в режиме crawl, сохраняет HTML в S3 через MCP, читает markdown через capability `files.read` в Sandbox.
+Открывает страницу в браузере, сохраняет HTML и возвращает Markdown этого снимка.
 
-Ответ: `markdown`, `truncated`, `original_chars`, `max_markdown_chars`. Ошибки — исключение.
+Ответ: `markdown`, `truncated`, `original_chars`, `max_markdown_chars`. При сбое возвращает `success=false` и `error`.
 
 Параметры:
 - `url` (строка): HTTP(S) адрес страницы.
@@ -63,25 +63,12 @@ _BROWSER_PAGE_SNAPSHOT_DESCRIPTION = """
 Сохраняет текстовый снимок страницы в Markdown и возвращает текст вместе со ссылкой на файл.
 
 Ответ: `url`, `file_id`, `s3_path`, `text` (markdown), `truncated`, `original_chars`, `max_markdown_chars`.
-Ошибки — исключение.
+При сбое возвращает `success=false` и `error`.
 
 Параметры: как у `browser_page_markdown`.
 
 Когда вызывать: нужен markdown и ссылки на файл в платформе (дальнейшее чтение, вложения, трейсинг).
 """.strip()
-
-
-def bound_browser_markdown(markdown: str, max_markdown_chars: int) -> tuple[str, bool]:
-    if max_markdown_chars < 1:
-        raise ValueError("max_markdown_chars must be positive")
-    if len(markdown) <= max_markdown_chars:
-        return markdown, False
-    suffix = (
-        "\n\n[markdown truncated "
-        f"original_chars={len(markdown)} max_markdown_chars={max_markdown_chars}]"
-    )
-    body_limit = max(max_markdown_chars - len(suffix), 0)
-    return markdown[:body_limit].rstrip() + suffix, True
 
 
 class BrowserDuckduckgoLinksArgs(BaseModel):
@@ -120,26 +107,7 @@ class BrowserDuckduckgoLinksBatchArgs(BaseModel):
         return out
 
 
-class BrowserPageMarkdownArgs(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    url: str = Field(..., min_length=1, description="HTTP(S) URL страницы.")
-    server_id: str = Field("browser", min_length=1, description="Id MCP-сервера браузера.")
-    navigation_timeout_ms: int = Field(30000, ge=1, description="Таймаут навигации, мс.")
-    ingest_source: str = Field(
-        "simple_crawler",
-        min_length=1,
-        description="Метаданные source для загрузки HTML в S3.",
-    )
-    max_markdown_chars: int = Field(
-        DEFAULT_BROWSER_MARKDOWN_MAX_CHARS,
-        ge=1,
-        le=50_000,
-        description="Жёсткий лимит символов markdown в ответе.",
-    )
-
-
-class BrowserPageSnapshotArgs(BaseModel):
+class BrowserPageArgs(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     url: str = Field(..., min_length=1, description="HTTP(S) URL страницы.")
@@ -217,7 +185,7 @@ async def browser_duckduckgo_links_batch(
     codegen_capability="tools.browser_page_markdown",
     description=_BROWSER_PAGE_MARKDOWN_DESCRIPTION,
     tags=["web"],
-    parameters_model=BrowserPageMarkdownArgs,
+    parameters_model=BrowserPageArgs,
 )
 async def browser_page_markdown(
     url: str,
@@ -230,12 +198,13 @@ async def browser_page_markdown(
     browser_client: BrowserClient,
 ) -> JsonObject:
     try:
-        markdown = await browser_client.page_markdown(
+        snapshot = await browser_client.page_snapshot(
             state,
             url,
             server_id=server_id,
             navigation_timeout_ms=navigation_timeout_ms,
             ingest_source=ingest_source,
+            max_markdown_chars=max_markdown_chars,
         )
     except Exception as exc:
         # Контракт tool/public_search: success=false при недоступном browser MCP /
@@ -248,12 +217,11 @@ async def browser_page_markdown(
             "original_chars": 0,
             "max_markdown_chars": max_markdown_chars,
         }
-    bounded_markdown, truncated = bound_browser_markdown(markdown, max_markdown_chars)
     return {
         "success": True,
-        "markdown": bounded_markdown,
-        "truncated": truncated,
-        "original_chars": len(markdown),
+        "markdown": snapshot["text"],
+        "truncated": snapshot["truncated"],
+        "original_chars": snapshot["original_chars"],
         "max_markdown_chars": max_markdown_chars,
     }
 
@@ -262,7 +230,7 @@ async def browser_page_markdown(
     name="browser_page_snapshot",
     description=_BROWSER_PAGE_SNAPSHOT_DESCRIPTION,
     tags=["web"],
-    parameters_model=BrowserPageSnapshotArgs,
+    parameters_model=BrowserPageArgs,
 )
 async def browser_page_snapshot(
     url: str,
@@ -274,21 +242,11 @@ async def browser_page_snapshot(
     state: "ExecutionState",
     browser_client: BrowserClient,
 ) -> JsonObject:
-    snap = await browser_client.page_snapshot(
+    return await browser_client.page_snapshot(
         state,
         url,
         server_id=server_id,
         navigation_timeout_ms=navigation_timeout_ms,
         ingest_source=ingest_source,
+        max_markdown_chars=max_markdown_chars,
     )
-    raw_text = snap.get("text")
-    if not isinstance(raw_text, str):
-        raise TypeError("browser_page_snapshot: text must be string")
-    text, truncated = bound_browser_markdown(raw_text, max_markdown_chars)
-    return {
-        **snap,
-        "text": text,
-        "truncated": truncated,
-        "original_chars": len(raw_text),
-        "max_markdown_chars": max_markdown_chars,
-    }

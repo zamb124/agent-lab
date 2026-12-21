@@ -289,8 +289,8 @@ async fn ready(State(app): State<App>) -> Result<StatusCode, Fault> {
 
 async fn health(State(app): State<App>) -> Reply {
     ready(State(app.clone())).await?;
+    crate::node::check(&app.engine.settings.socket).await?;
     app.engine.tracing().await?.simple_query("SELECT 1").await?;
-    let _socket = tokio::net::UnixStream::connect(&app.engine.settings.socket).await?;
     Ok(Json(json!({"status":"ok","service":"sandbox"})))
 }
 #[derive(Deserialize)]

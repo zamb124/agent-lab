@@ -7,8 +7,13 @@ import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import TYPE_CHECKING
 
 from core.config import get_settings
+from core.models.identity_models import is_platform_user_id
+
+if TYPE_CHECKING:
+    from core.models.context_models import Context
 
 HEADER_COMPANY_ID = "X-Platform-Context-Company-Id"
 HEADER_USER_ID = "X-Platform-Context-User-Id"
@@ -100,6 +105,19 @@ def build_internal_context_headers(
     if session:
         headers[HEADER_SESSION_ID] = session
     return headers
+
+
+def signed_context_headers(context: Context | None) -> dict[str, str]:
+    """Передать в доверенный сервис только идентичность из реестра платформы."""
+    if context is None or context.active_company is None or not is_platform_user_id(context.user.user_id):
+        return {}
+    initiator = context.metadata.get("initiator_user_id")
+    return build_internal_context_headers(
+        company_id=context.active_company.company_id,
+        user_id=context.user.user_id,
+        initiator_user_id=initiator if isinstance(initiator, str) else None,
+        session_id=context.session_id or None,
+    )
 
 
 def parse_internal_context_headers(headers: Mapping[str, str]) -> InternalContextHeaders | None:

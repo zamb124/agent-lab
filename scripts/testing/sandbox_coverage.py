@@ -1,4 +1,4 @@
-"""Audit real VM observations from a single pytest JUnit report against the live catalog."""
+"""Verify both guest and graph tool calls in one pytest run against the live catalog."""
 
 import sys
 from collections import Counter, defaultdict
@@ -34,11 +34,14 @@ def audit(report: Path) -> int:
                 continue
             _, language, status = key.split(".")
             tool = prop.attrib["value"]
-            if tool not in catalog or language not in CAPABILITY_LANGUAGES:
+            if tool not in catalog or language not in (*CAPABILITY_LANGUAGES, "graph"):
                 raise ValueError(f"Observation outside the current matrix: {language}/{tool}")
             outcomes[language, tool].add(status)
 
     missing = Counter[str]()
+    for tool in GRAPH_ONLY - {"sandbox_codegen"}:
+        if "completed" not in outcomes["graph", tool]:
+            missing[f"{tool} graph"] += 1
     for language in CAPABILITY_LANGUAGES:
         counts = Counter[str]()
         for tool in sorted(catalog):
@@ -46,11 +49,15 @@ def audit(report: Path) -> int:
             counts.update(seen)
             if "boundary" not in seen:
                 missing[f"{tool} boundary"] += 1
-            if tool not in GRAPH_ONLY and expected.get(tool, "completed") not in seen:
+            if tool == "sandbox_codegen":
+                for mode in ("ready", "generate"):
+                    if mode not in seen:
+                        missing[f"{tool} {mode}"] += 1
+            elif tool not in GRAPH_ONLY and expected.get(tool, "completed") not in seen:
                 missing[f"{tool} scenario"] += 1
         print(language, dict(sorted(counts.items())))
     for label, count in sorted(missing.items()):
-        print(f"missing {label} in {count} SDKs")
+        print(f"missing {label}: {count}")
     print(f"{len(catalog)} tools, {sum(missing.values())} missing checks, {rejected} unsuccessful tests")
     return int(bool(missing or rejected))
 

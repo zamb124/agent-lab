@@ -260,12 +260,15 @@ pub fn prepare(
     }
     let mut names = Vec::new();
     declarations(root, source, &mut names);
-    let entry = selected
-        .or_else(|| names.first().copied())
-        .context("expected a top-level function")?;
+    let mut candidates = names
+        .into_iter()
+        .filter(|name| selected.is_none_or(|s| s == *name));
+    let entry = candidates
+        .next()
+        .context("expected a matching top-level function")?;
     ensure!(
-        names.iter().filter(|n| **n == entry).count() == 1,
-        "expected a unique function identifier"
+        candidates.next().is_none(),
+        "specify a unique entrypoint when declaring multiple functions"
     );
     let code = if debug && lang != "python" {
         let mut edits = Edits {
@@ -513,7 +516,8 @@ mod tests {
             ),
         ] {
             let select = |name| prepare(lang, code, name, &Names::new(), false);
-            assert_eq!(select(None).unwrap().0, "target", "{lang}");
+            assert!(select(None).is_err(), "{lang}");
+            assert_eq!(select(Some("target")).unwrap().0, "target", "{lang}");
             assert_eq!(select(Some("other")).unwrap().0, "other");
             for bad in ["hidden", "", "target()", "target;", "1target", "target\n"] {
                 assert!(select(Some(bad)).is_err(), "{lang} {bad}");

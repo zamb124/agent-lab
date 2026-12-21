@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from io import BytesIO
-from typing import Protocol
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -32,7 +31,7 @@ from core.di.platform import PlatformDi
 from core.docs.assistant import (
     DOCS_RAG_NAMESPACE_DESCRIPTION,
     DOCS_RAG_NAMESPACE_ID,
-    docs_collection_for_language,
+    parse_llms_full,
 )
 from core.files.models import FileRecord
 from core.integrations.constants import COMPANY_INTEGRATION_USER_ID
@@ -58,16 +57,30 @@ from tests.crm.memory_test_helpers import (
     upload_evidence,
 )
 from tests.fixtures.datasources import CustomerDatasource
-from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from tests.fixtures.office_files import (
+    document_flow,
+    docx_bytes,
+    docx_text,
+    download_flow_file,
+    xlsx_bytes,
+)
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
 from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
-from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
+from tests.sandbox.tool_cases import (
+    CLIENT_CALLS,
+    GOOGLE_CALLS,
+    GRAPH_ONLY,
+    MAIL_CALLS,
+    FunctionRequest,
+    observe,
+)
 from tests.sandbox.tool_vm import PROGRAMS, ToolVm
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [
+    pytest.mark.parametrize("language", CAPABILITY_LANGUAGES, scope="module"),
     pytest.mark.asyncio,
     pytest.mark.no_test_doubles,
     pytest.mark.timeout(450, func_only=True),
@@ -89,21 +102,15 @@ def published_vm() -> ToolVm:
     return ToolVm()
 
 
-class FunctionRequest(Protocol):
-    @property
-    def node(self) -> pytest.Item: ...
-
-
 @pytest.fixture
 def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
     published_vm.observed.clear()
     yield published_vm
     for language, name, outcome in sorted(published_vm.observed):
-        request.node.user_properties.append((f"sandbox.{language}.{outcome}", name))
+        observe(request, language, name, outcome)
 
 
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_client_handoff(
     language: CapabilityLanguage,
     tool: str,
@@ -142,7 +149,6 @@ async def test_guest_client_handoff(
 
 
 @pytest.mark.parametrize("tool", sorted(GOOGLE_CALLS))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_workspace_auth(
     language: CapabilityLanguage,
     tool: str,
@@ -183,7 +189,6 @@ async def test_guest_workspace_auth(
     assert redirect.hostname and redirect.path.endswith("/integrations/oauth/callback")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,arguments,expected",
     [
@@ -220,7 +225,6 @@ async def test_guest_result(
     assert reply.result == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,arguments,expected,kind",
     [
@@ -268,7 +272,6 @@ async def test_guest_ui_effect(
     assert state.drain_ui_events() == [envelope.effect]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_ask_user(
     language: CapabilityLanguage,
     sandbox_client: SandboxClient,
@@ -288,7 +291,6 @@ async def test_guest_ask_user(
     assert reply.interrupt.kind == "user_message" and reply.interrupt.body["question"] == unique_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,field",
     [
@@ -378,7 +380,6 @@ def call(
     return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.real_taskiq
 @lifecycle_timeout
@@ -418,7 +419,6 @@ async def test_guest_assistant(
         _ = deleted.raise_for_status()
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.parametrize("tool,field", [("format_text_markdown", "markdown"), ("summarize_text", "summary")])
 async def test_guest_text_transform(
@@ -434,7 +434,6 @@ async def test_guest_text_transform(
     assert source in str(request["messages"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_handoff(call: ToolSession) -> None:
     transfer: JsonObject = {
@@ -451,7 +450,6 @@ async def test_guest_handoff(call: ToolSession) -> None:
         assert reply.interrupt.body[key] == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_handback(call: ToolSession) -> None:
     reply = await call.vm.invoke(
         call.client, call.language, call.user_id, "handback_to_parent",
@@ -463,7 +461,6 @@ async def test_guest_handback(call: ToolSession) -> None:
     assert reply.state["variables"] == {"existing": 1, "order": call.key}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_datasource(call: ToolSession, customer_datasource: CustomerDatasource) -> None:
     db = customer_datasource
@@ -482,7 +479,6 @@ async def test_guest_datasource(call: ToolSession, customer_datasource: Customer
         assert rows["rows"] == [row]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_team_lookup(call: ToolSession) -> None:
     members = (await call("team_list_members", {}))["items"]
@@ -498,46 +494,58 @@ async def test_guest_team_lookup(call: ToolSession) -> None:
     assert any(isinstance(row, dict) and row["user_id"] == call.user_id for row in matches)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_documentation(call: ToolSession) -> None:
     client = RagClient(ServiceClient())
-    collection = docs_collection_for_language("ru")
-    title = f"Публикация функции {call.key}"
-    url = f"https://docs.example.invalid/sandbox/{call.key}"
+    title = f"Публикация функции sdk{call.key}"
+    url = f"https://docs.example.invalid/documentation/sandbox/{call.key}/"
+    (page,) = parse_llms_full(
+        f"## {title}\n\nSource: {url}\n\nПосле сборки сохраните program_id.",
+        language="ru",
+    )
     _ = await client.create_namespace(DOCS_RAG_NAMESPACE_ID, DOCS_RAG_NAMESPACE_DESCRIPTION)
     _ = await client.ingest_text(
-        DOCS_RAG_NAMESPACE_ID, f"{title}. После сборки сохраните program_id.",
-        document_name=title, document_id=call.key,
-        metadata={"collection_id": collection, "source_url": url, "page_title": title},
+        DOCS_RAG_NAMESPACE_ID, page.text_for_rag, document_name=page.title,
+        document_id=page.document_id, metadata=page.metadata(build_hash=call.key),
     )
     try:
         for tool in ("docs_search", "docs_prepare_context"):
             data = await call(tool, {"query": title, "language": "ru", "limit": 3})
-            assert data["namespace_id"] == DOCS_RAG_NAMESPACE_ID and data["collection_id"] == collection
+            assert data["namespace_id"] == DOCS_RAG_NAMESPACE_ID and data["collection_id"] == page.collection_id
             assert data["query"] == title and data["language"] == "ru"
             results = data["results"]
             assert isinstance(results, list) and 0 < len(results) <= 3
-            assert any(isinstance(row, dict) and row["url"] == url and row["title"] == title for row in results)
+            assert any(
+                isinstance(row, dict) and row["url"] == row["canonical_url"] == url and row["title"] == title
+                and row["document_id"] == page.document_id and row["page_path"] == page.page_path
+                for row in results
+            ), results
             context = data["prompt_context"]
             assert isinstance(context, str) and title in context and "program_id" in context
             assert url in str(data["prompt_links"])
     finally:
-        _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, call.key)
+        _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, page.document_id)
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,field", [("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")])
 async def test_guest_browser_page(call: ToolSession, tool: str, field: str) -> None:
-    result = await call(tool, {"url": "https://example.com/", "max_markdown_chars": 4096})
+    result = await call(tool, {"url": "https://linnex.io/blog/ai-agent-code", "max_markdown_chars": 50_000})
+    if field == "markdown":
+        assert result["success"] is True, result.get("error")
+    else:
+        file_id = result["file_id"]
+        assert isinstance(file_id, str) and file_id
+        record = await FileRecord.get(file_id)
+        assert record is not None and record.company_id == require_active_company().company_id
+        assert not record.is_public
     content = result[field]
-    assert isinstance(content, str) and "Example Domain" in content
+    assert isinstance(content, str) and len(content) > 4_000
+    assert all(term in content for term in ("Sandbox", "program_id", "Python"))
     assert result["truncated"] is False and result["original_chars"] == len(content)
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,search", [
     ("browser_duckduckgo_links", {"query": "Python documentation"}),
     ("browser_duckduckgo_links_batch", {"queries": ["Python documentation", "Go documentation"]}),
@@ -553,28 +561,38 @@ async def test_guest_browser_links(call: ToolSession, tool: str, search: JsonObj
         assert parsed.scheme in ("http", "https") and parsed.hostname
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool,options", [
     ("runet_search", {}),
     ("web_search", {"providers": ["runet"]}),
     ("index_search", {"search_index_ids": ["runet"]}),
 ])
+@pytest.mark.usefixtures("search_worker_prerequisites")
 async def test_guest_runet(call: ToolSession, tool: str, options: JsonObject) -> None:
-    query = "документация"
-    result = await call(tool, {**options, "query": query, "limit": 3})
+    client = RagClient(ServiceClient())
+    query = f"Техническая документация sdk{call.key}"
+    url = f"https://runet.test/{call.key}"
+    namespace = "runet:platform"
+    _ = await client.ingest_text(
+        namespace, query, document_id=call.key, document_name=f"{call.key}.md",
+        metadata={"collection_id": "runet", "source_url": url, "page_title": query},
+    )
+    try:
+        result = await call(tool, {**options, "query": query, "limit": 3})
+    finally:
+        _ = await client.delete_namespace_document(namespace, call.key)
     assert result["query"] == query
     providers = result["providers"]
     assert isinstance(providers, dict)
     index = providers["index"]
     assert isinstance(index, dict) and index["ok"] is True and index["skipped"] is False
     rows = result["results"]
-    assert isinstance(rows, list) and len(rows) <= 3
+    assert isinstance(rows, list) and 0 < len(rows) <= 3
+    assert any(isinstance(row, dict) and row["url"] == url for row in rows), rows
     for row in rows:
         assert isinstance(row, dict) and row["url"] and row["title"]
 
 
 @pytest.mark.network
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_legal_search(call: ToolSession) -> None:
     catalog = await call("pravo_catalog_search", {"keyword": "образование", "page": 1})
@@ -597,7 +615,6 @@ async def test_guest_legal_search(call: ToolSession) -> None:
         assert results[0]["content"]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_knowledge_search(call: ToolSession) -> None:
     name = f"sdk_{call.key}"
@@ -615,7 +632,6 @@ async def test_guest_knowledge_search(call: ToolSession) -> None:
     assert marker in str(rows[0]["content"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_flow_inspection(
     call: ToolSession, flows_client_http: AsyncClient, auth_headers_system: dict[str, str]
@@ -667,7 +683,6 @@ async def test_guest_flow_inspection(
     assert parse_json_object(unchanged.content)["version"] == version
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize(
     "tool,settings,expected",
     [
@@ -706,7 +721,6 @@ async def test_guest_schedule(
         assert cancelled == {"schedule_task_id": task_id, "cancelled": True}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_calendar_window(call: ToolSession) -> None:
     schedule = await call(
         "calendar_list",
@@ -721,7 +735,6 @@ async def test_guest_calendar_window(call: ToolSession) -> None:
         assert set(meeting) == {"start_at", "end_at", "status", "all_day"}
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
     """Check persisted bytes across different VMs. Each VM can call only its own tool."""
@@ -762,7 +775,6 @@ async def test_guest_file_lifecycle(call: ToolSession, unique_id: str) -> None:
         assert deleted["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 async def test_guest_pdf_crop(
@@ -823,7 +835,6 @@ async def test_guest_pdf_crop(
     assert "Zoom in" in str(edit["messages"]) and "image/jpeg" in str(edit["messages"])
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_comparison(call: ToolSession) -> None:
     ids: list[str] = []
@@ -855,7 +866,6 @@ async def test_guest_comparison(call: ToolSession) -> None:
             assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_di: PlatformDi) -> None:
     """Each read observes the previous VM's write through the Wiki service."""
@@ -911,7 +921,6 @@ async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_
         assert (await call("wiki_delete_page", page))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_visualization(call: ToolSession) -> None:
     title = f"Order {call.key}"
@@ -950,7 +959,6 @@ async def test_guest_visualization(call: ToolSession) -> None:
             assert (await call("delete_file", {"file_id": file_id}))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_table_rows(call: ToolSession) -> None:
     table = await call("tables_create", {
@@ -975,7 +983,6 @@ async def test_guest_table_rows(call: ToolSession) -> None:
         assert (await call("delete_file", ref))["deleted"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None:
     slug = f"vm_{call.key}"
@@ -999,7 +1006,6 @@ async def test_guest_work_queue(call: ToolSession, system_user2_id: str) -> None
     assert (await call("work_queue_list_members", ref))["items"] == [owner]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_operator_task(call: ToolSession) -> None:
     slug = f"operator_{call.key}"
@@ -1025,7 +1031,6 @@ async def test_guest_operator_task(call: ToolSession) -> None:
         assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_work_assignment(call: ToolSession) -> None:
     slug = f"assignment_{call.key}"
@@ -1051,7 +1056,6 @@ async def test_guest_work_assignment(call: ToolSession) -> None:
         assert (await call("work_item_cancel", item))["state"] == "cancelled"
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_board_and_item(call: ToolSession) -> None:
     title = f"Sandbox {call.key}"
@@ -1077,7 +1081,6 @@ async def test_guest_board_and_item(call: ToolSession) -> None:
     assert (await call("work_item_list", {**item, "exclude_terminal": True}))["items"] == []
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> None:
     catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
@@ -1101,7 +1104,6 @@ async def test_guest_catalog_access(call: ToolSession, system_user2_id: str) -> 
     assert (await call("documents_get_access", access))["link_enabled"] is False
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_catalog_index(call: ToolSession) -> None:
     catalog = await call("documents_create_catalog", {"title": call.key, "company_visible": False})
@@ -1118,64 +1120,62 @@ async def test_guest_catalog_index(call: ToolSession) -> None:
     assert (await call("documents_catalog_rag_status", folder))["enabled"] is False
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("extension", ["docx", "xlsx"])
 @pytest.mark.usefixtures("frontend_service")
 @lifecycle_timeout
 async def test_guest_office_edits(
     call: ToolSession, extension: str, flows_client_http: AsyncClient, auth_headers_system: dict[str, str],
 ) -> None:
-    call = replace(call, namespace="default")
-    headers = {**auth_headers_system, "X-Platform-Namespace": "default"}
-    name = f"{call.key}.{extension}"
-    data = docx_bytes("Order {{ order }}") if extension == "docx" else xlsx_bytes()
-    source = await call("create_file", {
-        "original_name": name, "content_mode": "base64", "content": b64encode(data).decode(),
-    })
-    file_id = source["file_id"]
-    assert isinstance(file_id, str) and file_id
-    ref: JsonObject = {"file_id": file_id}
-    state: JsonObject = {"files": [source]}
-    if extension == "docx":
-        rendered = await call("fill_docx_template", {
-            "file_name": name, "variables": {"order": call.key},
-            "output_original_name": f"order_{call.key}.docx", "strict": True,
-        }, state=state)
-        output_id = rendered["file_id"]
-        assert isinstance(output_id, str) and output_id and output_id != file_id
+    call = replace(call, key=f"documents_{extension}_{call.key}", namespace="default")
+    async with document_flow(flows_client_http, auth_headers_system, call.key) as headers:
+        name = f"{call.key}.{extension}"
+        data = docx_bytes("Order {{ order }}") if extension == "docx" else xlsx_bytes()
+        source = await call("create_file", {
+            "original_name": name, "content_mode": "base64", "content": b64encode(data).decode(),
+        })
+        file_id = source["file_id"]
+        assert isinstance(file_id, str) and file_id
+        ref: JsonObject = {"file_id": file_id}
+        state: JsonObject = {"files": [source]}
+        if extension == "docx":
+            rendered = await call("fill_docx_template", {
+                "file_name": name, "variables": {"order": call.key},
+                "output_original_name": f"order_{call.key}.docx", "strict": True,
+            }, state=state)
+            output_id = rendered["file_id"]
+            assert isinstance(output_id, str) and output_id and output_id != file_id
+            try:
+                filled = await download_flow_file(flows_client_http, headers, output_id)
+                assert docx_text(filled) == f"Order {call.key}"
+            finally:
+                _ = await call("delete_file", {"file_id": output_id})
+        opened = await call("documents_open_file", ref, state=state)
+        document = opened["document"]
+        assert isinstance(document, dict) and document["file_id"] == file_id and document["editor_url"]
+        state["files"] = [opened["file"]]
         try:
-            filled = await download_flow_file(flows_client_http, headers, output_id)
-            assert docx_text(filled) == f"Order {call.key}"
+            if extension == "docx":
+                changed = await call("documents_replace_text", {
+                    **ref, "find": "{{ order }}", "replace": call.key, "match_case": True,
+                }, state=state)
+                mutation = changed["mutation"]
+                assert isinstance(mutation, dict) and mutation["changed_count"] == 1
+                _ = await call("documents_append_text", {**ref, "text": "Paid"}, state={"files": [changed["file"]]})
+            else:
+                _ = await call("documents_update_cells", {
+                    **ref, "sheet": "Sheet1", "cells": {"A1": call.key, "C3": 42},
+                }, state=state)
+            stored = await download_flow_file(flows_client_http, headers, file_id)
+            if extension == "docx":
+                assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
+            else:
+                rows = tuple(load_workbook(BytesIO(stored))["Sheet1"].values)
+                assert (rows[0][0], rows[1][1], rows[2][2]) == (call.key, "keep", 42)
         finally:
-            _ = await call("delete_file", {"file_id": output_id})
-    opened = await call("documents_open_file", ref, state=state)
-    document = opened["document"]
-    assert isinstance(document, dict) and document["file_id"] == file_id and document["editor_url"]
-    state["files"] = [opened["file"]]
-    try:
-        if extension == "docx":
-            changed = await call("documents_replace_text", {
-                **ref, "find": "{{ order }}", "replace": call.key, "match_case": True,
-            }, state=state)
-            mutation = changed["mutation"]
-            assert isinstance(mutation, dict) and mutation["changed_count"] == 1
-            _ = await call("documents_append_text", {**ref, "text": "Paid"}, state={"files": [changed["file"]]})
-        else:
-            _ = await call("documents_update_cells", {
-                **ref, "sheet": "Sheet1", "cells": {"A1": call.key, "C3": 42},
-            }, state=state)
-        stored = await download_flow_file(flows_client_http, headers, file_id)
-        if extension == "docx":
-            assert docx_text(stored).splitlines() == [f"Order {call.key}", "Paid"]
-        else:
-            sheet = load_workbook(BytesIO(stored))["Sheet1"]
-            assert [sheet[cell].value for cell in ("A1", "B2", "C3")] == [call.key, "keep", 42]
-    finally:
-        _ = await call("documents_delete", ref)
-        _ = await call("documents_permanent_delete", ref)
+            _ = await call("documents_delete", ref)
+            _ = await call("documents_permanent_delete", ref)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_document_versions(call: ToolSession) -> None:
     title = f"Sandbox {call.key}"
@@ -1214,7 +1214,6 @@ async def test_guest_document_versions(call: ToolSession) -> None:
     assert file_id not in str(await call("documents_list_deleted", {}))
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> None:
     name = f"Sandbox {call.key}"
@@ -1249,7 +1248,6 @@ async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> Non
         _ = await call("sync_delete_message", message)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None:
     company = require_active_company().company_id
@@ -1311,7 +1309,6 @@ async def memory_bank(call: ToolSession, crm_client_http: AsyncClient, auth_head
     return ns
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
     day = "2024-02-29"
@@ -1327,7 +1324,6 @@ async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
         assert period[key] == value
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_suggestions(
     call: ToolSession, memory_bank: str, crm_di: CrmDi, crm_client_http: AsyncClient,
@@ -1356,7 +1352,6 @@ async def test_guest_crm_suggestions(
         assert stored is not None and stored.status == expected
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
@@ -1395,10 +1390,15 @@ async def test_guest_crm_memory(
     citation, = require_json_array(result["citations"])
     assert isinstance(citation, dict) and citation["entity_id"] == items[0]["fact_id"]
     assert citation["quote"] == text and citation["file_evidence"] == [items[0]["evidence"]]
-    assert any(text in str(request["messages"]) for request in await mock_llm_capture())
+    requests = await mock_llm_capture()
+    messages = [str(request["messages"]) for request in requests]
+    fact_id = items[0]["fact_id"]
+    file_id = require_json_object(source["ref"])["file_id"]
+    assert isinstance(fact_id, str) and isinstance(file_id, str)
+    assert any(text in message and fact_id in message for message in messages)
+    assert all(file_id not in message for message in messages)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @lifecycle_timeout
@@ -1435,7 +1435,6 @@ async def test_guest_crm_analysis(
         assert (await call("crm_delete_entity", ref))["entity_id"] == note_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
     args: JsonObject = {"namespace": memory_bank, "content": f"Order {call.key} confirmed", "idempotency_key": call.key}
@@ -1446,7 +1445,6 @@ async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
         assert first[key] and first[key] == again[key]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_note(call: ToolSession) -> None:
     day = utcnow().date().isoformat()
@@ -1467,7 +1465,6 @@ async def test_guest_crm_note(call: ToolSession) -> None:
         assert (await call("crm_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_activity(call: ToolSession) -> None:
     title = f"Activity {call.key}"
@@ -1482,7 +1479,6 @@ async def test_guest_crm_activity(call: ToolSession) -> None:
         assert closed["newly_terminal"] is True
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_crm_graph(call: ToolSession) -> None:
     kinds = (await call("crm_list_relationship_types", {}))["items"]
@@ -1490,7 +1486,9 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
     ids: list[str] = []
     try:
         for name in (f"Buyer {call.key}", f"Seller {call.key}"):
-            created = await call("crm_create_entity", {"entity_type": "organization", "name": name})
+            created = await call("crm_create_entity", {
+                "entity_type": "organization", "name": name, "attributes": {"partner": name},
+            })
             entity = created["entity"]
             assert isinstance(entity, dict) and isinstance(entity["entity_id"], str)
             ids.append(entity["entity_id"])
@@ -1516,19 +1514,23 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         finally:
             removed = await call("crm_delete_relationship", {"relationship_id": key})
             assert removed["status"] == "deleted" and removed["relationship_id"] == key
-        merged = await call("crm_merge_entities", {"survivor_entity_id": left, "source_entity_id": right})
+        merged = await call("crm_merge_entities", {
+            "survivor_entity_id": left, "source_entity_id": right,
+            "scalar_choices": {"name": "survivor"}, "attribute_choices": {"partner": "source"},
+        })
         _ = ids.pop()
         details = merged["merge"]
         assert isinstance(details, dict) and details["merged_from_entity_id"] == right
         survivor = details["entity"]
         assert isinstance(survivor, dict) and survivor["entity_id"] == left
+        assert survivor["name"] == title
+        assert require_json_object(survivor["attributes"])["partner"] == f"Seller {call.key}"
     finally:
         for entity_id in reversed(ids):
             deleted = await call("crm_delete_entity", {"entity_id": entity_id})
             assert deleted["entity_id"] == entity_id
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @lifecycle_timeout
 async def test_guest_wiki_access_and_restore(call: ToolSession, system_user2_id: str) -> None:
     title = f"Private {call.key}"
@@ -1559,7 +1561,6 @@ async def test_guest_wiki_access_and_restore(call: ToolSession, system_user2_id:
         _ = await call("wiki_delete_page", ref)
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_agent_plan(call: ToolSession) -> None:
     steps: JsonValue = [{"id": "1", "title": call.key, "status": "in_progress"}]
     written = await call("agent_plan_write", {"steps": steps})
@@ -1569,7 +1570,6 @@ async def test_guest_agent_plan(call: ToolSession) -> None:
     assert read["agent_plan_id"] == written["agent_plan_id"]
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_mail_connection_required(call: ToolSession) -> None:
     company = require_active_company().company_id
     assert await CompanyMailConnection.for_company(company) is None
@@ -1583,7 +1583,6 @@ async def test_guest_mail_connection_required(call: ToolSession) -> None:
     call.vm.confirm_rejection(call.language, "mail_create_mailbox", "missing_connection")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
     address = f"{call.key}@example.invalid"
     result = await call.vm.invoke(
@@ -1600,7 +1599,6 @@ async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
     call.vm.confirm_rejection(call.language, "mail_connect_personal", "missing_credentials")
 
 
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("tool", sorted(MAIL_CALLS))
 async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     binding_id = f"missing-{call.key}"
@@ -1616,7 +1614,6 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
 
 
 @pytest.mark.parametrize("tool", sorted(builtin_tool_ids()))
-@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_guest_tool_boundary(
     language: CapabilityLanguage,
     tool: str,

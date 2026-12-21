@@ -849,6 +849,7 @@
     "language": "Язык"
   },
   "code_workbench": {
+    "entrypoint": "Какую функцию вызвать (если их несколько)",
     "example_inserted": "Пример вставлен в позицию курсора",
     "example_inserted_with_schema": "Пример вставлен, входы добавлены в схему ноды",
     "examples": "Примеры",

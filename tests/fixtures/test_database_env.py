@@ -71,6 +71,8 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__CRM_SERVICE_URL": f"http://localhost:{TEST_CRM_PORT}",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
+    "SERVER__BROWSER_SERVICE_URL": "http://localhost:9009",
+    "BROWSER__CDP_URL": "http://127.0.0.1:19222",
     "SERVER__OFFICE_SERVICE_URL": "http://localhost:9008",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
     "SERVER__SANDBOX_SERVICE_URL": f"http://127.0.0.1:{TEST_SANDBOX_PORT}",

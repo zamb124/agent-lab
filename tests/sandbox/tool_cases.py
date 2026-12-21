@@ -1,8 +1,22 @@
-"""Inputs for real client handoffs. No connected account or desktop is needed."""
+"""Tool scenarios and JUnit evidence for guest and graph calls."""
+
+from typing import Protocol
+
+import pytest
 
 from core.types import JsonObject
 
 GRAPH_ONLY = frozenset({"sandbox_codegen", "load_agent_skill", "read_agent_skill_reference"})
+
+
+class FunctionRequest(Protocol):
+    @property
+    def node(self) -> pytest.Item: ...
+
+
+def observe(request: FunctionRequest, scope: str, tool: str, outcome: str) -> None:
+    request.node.user_properties.append((f"sandbox.{scope}.{outcome}", tool))
+
 
 _FILE = "sandbox.txt"
 _EDITOR = {"flow_id": "form", "branch_id": "design"}

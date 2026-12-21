@@ -849,6 +849,7 @@
     "language": "Language"
   },
   "code_workbench": {
+    "entrypoint": "Function to run (required for multiple functions)",
     "example_inserted": "Example inserted at cursor position",
     "example_inserted_with_schema": "Example inserted, inputs added to node schema",
     "examples": "Examples",

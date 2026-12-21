@@ -40,7 +40,6 @@ from apps.crm.models.api import (
     DailySummaryRequest,
     EntityAttachment,
     EntityCreate,
-    EntityMergeRequest,
     EntityMergeResponse,
     EntityResponse,
     EntitySearchQueryRequest,
@@ -128,7 +127,7 @@ from apps.crm.system_templates import REQUIRED_NAMESPACE_TEMPLATE_TYPE_IDS
 from core.api.integration_oauth_error_html import resolve_oauth_integration_locale
 from core.authz.errors import AuthzDenied
 from core.authz.models import AuthzObject
-from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs
+from core.clients.crm_models import CrmMemoryImportArgs, CrmMemoryReflectArgs, CrmMergeEntitiesArgs
 from core.context import get_context, resolve_namespace_or_raise
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.models import FileRecord
@@ -1463,7 +1462,7 @@ async def op_entities_mentions_search(
 
 
 async def op_entities_merge(
-    payload: EntityMergeRequest,
+    payload: CrmMergeEntitiesArgs,
     *,
     user: User,
     di: Di,

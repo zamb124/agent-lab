@@ -785,32 +785,11 @@ class CrmClient:
         )
         return {"note_id": nid, "status": "draft_discarded"}
 
-    async def merge_entities(
-        self,
-        survivor_entity_id: str | CrmMergeEntitiesArgs,
-        source_entity_id: str = "",
-    ) -> JsonObject:
-        if isinstance(survivor_entity_id, CrmMergeEntitiesArgs):
-            args = survivor_entity_id
-        else:
-            args = CrmMergeEntitiesArgs(
-                survivor_entity_id=survivor_entity_id,
-                source_entity_id=source_entity_id,
-            )
-        survivor = args.survivor_entity_id.strip()
-        source = args.source_entity_id.strip()
-        if not survivor or not source:
-            raise ValueError("survivor_entity_id and source_entity_id are required")
-        if survivor == source:
-            raise ValueError("survivor_entity_id and source_entity_id must differ")
-        body: JsonObject = {
-            "survivor_entity_id": survivor,
-            "source_entity_id": source,
-        }
+    async def merge_entities(self, args: CrmMergeEntitiesArgs) -> JsonObject:
         raw = await self._http.post(
             "crm",
             f"{_API}/entities/merge",
-            json=body,
+            json=require_json_object(args.model_dump(mode="json"), "crm.merge_entities.args"),
             headers=self._ns_headers(),
         )
         merge = require_json_object(raw, "crm.merge_entities")

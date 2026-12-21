@@ -56,9 +56,13 @@ from core.clients.browser import (
     ToolCreateSessionArgs,
     ToolNavigateArgs,
     ToolObserveArgs,
+    ToolSaveHtmlToS3Args,
     ToolSaveStateArgs,
+    bound_browser_markdown,
 )
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
+from core.files.reader import FileReader, ReadFileArgs
+from core.files.reader.markdown import extract_markdown
 from core.files.registry import default_retention_for_source
 from core.integrations.mcp import (
     MCP_PROTOCOL_VERSION,
@@ -110,15 +114,6 @@ class ToolWaitArgs(BaseModel):
     selector: str | None = None
     load_state: Literal["domcontentloaded", "networkidle"] | None = None
     timeout_ms: int = Field(default=30_000, ge=1000)
-
-
-class ToolSaveHtmlToS3Args(BaseModel):  # убрать костыль
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    session_id: str
-    original_name: str = "snapshot.html"
-    links_limit: int = Field(default=10, ge=1, le=100)
-    metadata: JsonObject = Field(default_factory=dict)
 
 
 class _AnchorHrefParser(HTMLParser):
@@ -240,7 +235,7 @@ def _tools() -> list[MCPToolDefinition]:
             name="browser_save_html_to_s3",
             description=(
                 "Сохранить HTML текущей страницы в S3 через files_service и вернуть "
-                "file_id/s3_path плюс первые кликабельные ссылки."
+                "file_id/s3_path и первые ссылки. Укажите max_markdown_chars для извлечения текста."
             ),
             parameters_schema=_schema_for_model(ToolSaveHtmlToS3Args),
         ),
@@ -514,6 +509,8 @@ async def _tool_call(
                 raise ValueError(str(exc)) from exc
             html = await page.content()
             links = _extract_clickable_links(html=html, base_url=page.url, limit=args.links_limit)
+            raw = html.encode("utf-8")
+            name = _ensure_html_name(args.original_name)
             spec = FileCreateSpec(
                 source_kind=FileSourceKind.BROWSER_ARTIFACT,
                 source_ref=FileSourceRef(browser_session_id=args.session_id),
@@ -523,11 +520,11 @@ async def _tool_call(
             )
             record = await di.files_service.create(
                 spec=spec,
-                data=html.encode("utf-8"),
-                original_name=_ensure_html_name(args.original_name),
+                data=raw,
+                original_name=name,
                 content_type="text/html",
             )
-            payload = {
+            snapshot: dict[str, JsonValue] = {
                 "file_id": record.file_id,
                 "storage_id": record.storage_id,
                 "s3_key": record.s3_key,
@@ -538,9 +535,16 @@ async def _tool_call(
                 "source_url": page.url,
                 "links": links,
             }
+        if args.max_markdown_chars is not None:
+            extract = await FileReader().read(raw, ReadFileArgs(page_end=-1), file_name="snapshot.html")
+            text = extract_markdown(extract).strip()
+            excerpt, truncated = bound_browser_markdown(text, args.max_markdown_chars)
+            snapshot["markdown"] = {
+                "text": excerpt, "original_chars": len(text), "truncated": truncated,
+            }
         return MCPToolCallResult(
             content=_json_text_content(
-                require_json_value(payload, "browser_save_html_to_s3 result")
+                snapshot
             ),
             is_error=False,
         )

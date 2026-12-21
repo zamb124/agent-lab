@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-
 import pytest
 from pydantic import ValidationError
 
@@ -19,56 +16,16 @@ from apps.flows.src.runtime.agent_skill_runtime import (
     agent_skill_runtime_host_scope,
 )
 from apps.flows.src.services.platform_assistant_skills import PLATFORM_ASSISTANT_SEED_SKILL_IDS
-from apps.flows.src.state import ExecutionState
-from apps.flows.tools.flows.agent_skill_tools import load_agent_skill, read_agent_skill_reference
-from core.authz.company_sync import sync_company_member_roles
-from core.clients.files_client import FilesClient
-from core.clients.service_client import ServiceClient
-from core.context import clear_context, get_context, set_context
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
 from core.ui_document.document import FlowUISkillActivity
 from tests.flows._flow_ui import conversation_blocks
-from tests.flows.agent_skills_harness import company_scope
-
-_PEER_CLIENTS = (FilesClient(ServiceClient()),)
-
-
-
-def _company_context(company_id: str, unique_id: str) -> Context:
-    return Context(
-        user=User(user_id=f"user_{unique_id}", name="Test User"),
-        active_company=Company(
-            company_id=company_id,
-            name=f"Company {company_id}",
-            subdomain=f"sub-{unique_id}",
-        ),
-        session_id="test_session",
-        channel="test",
-        metadata={},
-    )
-
-
-@asynccontextmanager
-async def _company_scope(unique_id: str, di) -> AsyncIterator[None]:
-    previous = get_context()
-    company_id = f"company_{unique_id}"
-    ctx = _company_context(company_id, unique_id)
-    set_context(ctx)
-    await sync_company_member_roles(
-        di.authz_service,
-        company_id=company_id,
-        user_id=ctx.user.user_id,
-        roles=["owner", "admin"],
-    )
-    try:
-        yield
-    finally:
-        clear_context()
-        if previous is not None:
-            set_context(previous)
+from tests.flows.agent_skills_harness import (
+    call_skill_tool,
+    company_scope,
+    load_skill,
+    make_skill_state,
+)
 
 
 def test_parse_skill_md_frontmatter_and_body() -> None:
@@ -117,7 +74,7 @@ def test_parse_skill_md_rejects_missing_frontmatter() -> None:
 @pytest.mark.asyncio
 async def test_agent_skill_crud(di, unique_id: str) -> None:
     skill_id = f"skill-crud-{unique_id}"
-    async with _company_scope(unique_id, di=di):
+    async with company_scope(f"company_{unique_id}", unique_id, di=di):
         created = await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=skill_id,
@@ -159,7 +116,7 @@ allowed-tools: calculator
 
 Imported body for {unique_id}
 """
-    async with _company_scope(unique_id, di=di):
+    async with company_scope(f"company_{unique_id}", unique_id, di=di):
         imported = await AgentSkill.import_skill_md(markdown)
         assert imported.agent_skill_id == skill_id
         assert imported.tool_refs[0].tool_id == "calculator"
@@ -250,7 +207,7 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
 ) -> None:
     root_id = f"skill-root-{unique_id}"
     dep_id = f"skill-dep-{unique_id}"
-    async with _company_scope(unique_id, di=di):
+    async with company_scope(f"company_{unique_id}", unique_id, di=di):
         await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=dep_id,
@@ -286,14 +243,9 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
         host.ensure_index_block()
         assert any(b.stable_key == "agent_skills.index" for b in host.context_blocks)
 
-        state = ExecutionState(
-            task_id=f"task_{unique_id}",
-            context_id=f"ctx_{unique_id}",
-            user_id=f"user_{unique_id}",
-            session_id=f"flow_{unique_id}:ctx_{unique_id}",
-        )
+        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
-            result = await load_agent_skill.run({"agent_skill_id": root_id}, state)
+            result = await load_skill(di, state, root_id)
 
         assert result["success"] is True
         assert result["already_loaded"] is False
@@ -309,7 +261,7 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
         assert loaded[0].status == "loaded"
 
         with agent_skill_runtime_host_scope(host):
-            dep_result = await load_agent_skill.run({"agent_skill_id": dep_id}, state)
+            dep_result = await load_skill(di, state, dep_id)
         assert dep_result["depth"] == 1
         loaded = conversation_blocks(state, block_type="skill_activity")
         assert [
@@ -317,7 +269,7 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
         ] == [root_id, dep_id]
 
         with agent_skill_runtime_host_scope(host):
-            reload = await load_agent_skill.run({"agent_skill_id": root_id}, state)
+            reload = await load_skill(di, state, root_id)
         assert reload["already_loaded"] is True
         assert len(conversation_blocks(state, block_type="skill_activity")) == 2
 
@@ -332,7 +284,7 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
         )
         with agent_skill_runtime_host_scope(host):
             with pytest.raises(ValueError, match="not attached"):
-                await load_agent_skill.run({"agent_skill_id": foreign_id}, state)
+                await load_skill(di, state, foreign_id)
 
         await AgentSkill.delete_by_agent_skill_id(root_id)
         await AgentSkill.delete_by_agent_skill_id(dep_id)
@@ -345,7 +297,7 @@ async def test_depends_on_arbitrary_depth_and_cycles(di, unique_id: str) -> None
     b_id = f"skill-b-{unique_id}"
     c_id = f"skill-c-{unique_id}"
     d_id = f"skill-d-{unique_id}"
-    async with _company_scope(unique_id, di=di):
+    async with company_scope(f"company_{unique_id}", unique_id, di=di):
         await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=d_id,
@@ -394,18 +346,13 @@ async def test_depends_on_arbitrary_depth_and_cycles(di, unique_id: str) -> None
             attached_ids=frozenset({a_id}),
             index_entries=tuple(await AgentSkill.resolve_index([a_id])),
         )
-        state = ExecutionState(
-            task_id=f"task_{unique_id}",
-            context_id=f"ctx_{unique_id}",
-            user_id=f"user_{unique_id}",
-            session_id=f"flow_{unique_id}:ctx_{unique_id}",
-        )
+        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
-            a_result = await load_agent_skill.run({"agent_skill_id": a_id}, state)
-            b_result = await load_agent_skill.run({"agent_skill_id": b_id}, state)
-            c_result = await load_agent_skill.run({"agent_skill_id": c_id}, state)
-            d_result = await load_agent_skill.run({"agent_skill_id": d_id}, state)
-            cycle_a = await load_agent_skill.run({"agent_skill_id": a_id}, state)
+            a_result = await load_skill(di, state, a_id)
+            b_result = await load_skill(di, state, b_id)
+            c_result = await load_skill(di, state, c_id)
+            d_result = await load_skill(di, state, d_id)
+            cycle_a = await load_skill(di, state, a_id)
 
         assert a_result["depth"] == 0
         assert b_result["depth"] == 1
@@ -438,7 +385,7 @@ async def test_read_agent_skill_reference_returns_utf8(
 ) -> None:
     skill_id = f"skill-ref-{unique_id}"
     content = f"reference body {unique_id}"
-    async with _company_scope(unique_id, di=di):
+    async with company_scope(f"company_{unique_id}", unique_id, di=di):
         record = await di.files_service.create(
             FileCreateSpec.model_validate(
                 {
@@ -473,15 +420,11 @@ async def test_read_agent_skill_reference_returns_utf8(
             attached_ids=frozenset({skill_id}),
             index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
-        state = ExecutionState(
-            task_id=f"task_{unique_id}",
-            context_id=f"ctx_{unique_id}",
-            user_id=f"user_{unique_id}",
-            session_id=f"flow_{unique_id}:ctx_{unique_id}",
-        )
+        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
-            await load_agent_skill.run({"agent_skill_id": skill_id}, state)
-            result = await read_agent_skill_reference.with_dependencies(_PEER_CLIENTS).run(
+            await load_skill(di, state, skill_id)
+            result = await call_skill_tool(
+                di, "read_agent_skill_reference",
                 {
                     "agent_skill_id": skill_id,
                     "file_id": record.file_id,

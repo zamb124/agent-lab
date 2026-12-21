@@ -103,7 +103,7 @@ test-up:
 .PHONY: _test-infra-up _test-infra-down
 _test-infra-up:
 	@uv run python -m scripts.testing.ensure_compose_images
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) up -d --pull $(DOCKER_COMPOSE_PULL) chromium-test postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test greenmail-test
 	@echo "Ожидание готовности сервисов (postgres, redis, redis-realtime, centrifugo, seaweedfs, seaweedfs-ext, onlyoffice, test-a2a-agent, livekit, livekit-egress, livekit-cli, loki, tempo, alloy, grafana, greenmail)..."
 	@sleep 7
 	@echo "Сброс тестовой БД (TRUNCATE managed таблиц + Redis FLUSHDB)..."
@@ -123,7 +123,7 @@ test-down:
 	@uv run python -m scripts.testing.stack down --infra
 
 _test-infra-down:
-	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
+	docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE) stop chromium-test postgres-test redis-test redis-realtime-test centrifugo-test seaweedfs-test seaweedfs-test-ext onlyoffice-documentserver test-a2a-agent livekit-test livekit-egress-test livekit-cli-test loki-test tempo-test alloy-test grafana-test openfga-test greenmail-test
 
 # Запуск unit/API тестов параллельно (без browser тестов)
 test-unit: test-up
@@ -285,6 +285,17 @@ test-frontend-core: test-frontend-core-canon test-frontend-core-unit test-fronte
 	@echo "core/frontend: 3/3 OK"
 
 # Полный запуск: Python static -> фундамент UI -> unit параллельно -> retry упавших -> browser
+.PHONY: test-sandbox-tools
+test-sandbox-tools:
+	@WORKERS=1 PYTHONUNBUFFERED=1 \
+	    uv run python -m scripts.testing.stack up --infra --wait-for-stack \
+	    --pytest-after -n0 --reruns 0 --maxfail=0 -v --tb=short --show-capture=no --import-mode=importlib \
+	    tests/flows/api/test_platform_assistant_skills.py::test_platform_assistant_skill_load_docs_viz_and_depends_on \
+	    tests/flows/tools/test_capability_routed_tools.py::test_sandbox_codegen_tool_via_gateway \
+	    tests/sandbox/test_kata_publication.py tests/sandbox/test_tool_matrix.py \
+	    --junitxml=.sandbox-cache/sandbox-tools.xml
+	@uv run python -m scripts.testing.sandbox_coverage .sandbox-cache/sandbox-tools.xml
+
 .PHONY: test-sandbox-rust
 test-sandbox-rust:
 	@uv run python -m scripts.build.capabilities --check

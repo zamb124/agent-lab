@@ -5,56 +5,36 @@ from __future__ import annotations
 import asyncio
 import base64
 import uuid
+from collections.abc import Awaitable, Callable, Sequence
 from io import BytesIO
-from typing import Any, cast
 
 import pytest
+from httpx2 import AsyncClient
 from openpyxl import load_workbook
 
-from tests.fixtures.office_files import docx_bytes, docx_text, download_flow_file, xlsx_bytes
+from apps.flows.di import FlowsDi
+from core.files.file_ref import FileDocumentCapability
+from core.types import parse_json_object
+from tests.fixtures.office_files import (
+    document_flow,
+    docx_bytes,
+    docx_text,
+    download_flow_file,
+    xlsx_bytes,
+)
 from tests.flows._a2a_v1 import SEND_MESSAGE, a2a_rpc, a2a_wait_task_completed
 
 pytestmark = [
     pytest.mark.real_taskiq,
     pytest.mark.timeout(180, func_only=True),
-    pytest.mark.usefixtures("frontend_service"),
+    pytest.mark.usefixtures("frontend_service", "office_service"),
 ]
 DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
-def _headers(auth_headers_system: dict[str, str]) -> dict[str, str]:
-    return {**auth_headers_system, "X-Platform-Namespace": "default"}
-
-
-async def _create_flow(flows_client_http, headers: dict[str, str], flow_id: str) -> None:
-    response = await flows_client_http.post(
-        "/flows/api/v1/flows/",
-        headers=headers,
-        json={
-            "flow_id": flow_id,
-            "name": f"Documents tools {flow_id}",
-            "entry": "main",
-            "nodes": {
-                "main": {
-                    "node_type": "llm_node",
-                    "prompt": "Use the provided document tools to edit the attached file.",
-                    "tools": [
-                        "documents_open_file",
-                        "documents_replace_text",
-                        "documents_append_text",
-                        "documents_update_cells",
-                    ],
-                }
-            },
-            "edges": [{"from_node": "main", "to_node": None}],
-        },
-    )
-    assert response.status_code == 200, response.text
-
-
 async def _send_file_message(
-    flows_client_http,
+    flows_client_http: AsyncClient,
     headers: dict[str, str],
     *,
     flow_id: str,
@@ -62,7 +42,7 @@ async def _send_file_message(
     file_name: str,
     mime_type: str,
     file_bytes: bytes,
-) -> dict[str, Any]:
+) -> None:
     """Enqueue SendMessage without holding a flows granian worker for the graph."""
     response = await flows_client_http.post(
         f"/flows/api/v1/{flow_id}",
@@ -88,79 +68,40 @@ async def _send_file_message(
         ),
     )
     assert response.status_code == 200, response.text
-    return await a2a_wait_task_completed(
+    _ = await a2a_wait_task_completed(
         flows_client_http,
         headers,
         flow_id=flow_id,
-        data=response.json(),
+        data=parse_json_object(response.text),
     )
 
 
-def _file_item_dict(item: object) -> dict[str, Any] | None:
-    if isinstance(item, dict):
-        return cast(dict[str, Any], item)
-    dump = getattr(item, "model_dump", None)
-    if callable(dump):
-        dumped = dump(mode="json", exclude_none=True)
-        if isinstance(dumped, dict):
-            return cast(dict[str, Any], dumped)
-    return None
-
-
-def _file_document(item: dict[str, Any]) -> dict[str, Any] | None:
-    capabilities = item.get("capabilities")
-    document = item.get("document")
-    if isinstance(document, dict):
-        return document
-    if isinstance(capabilities, dict):
-        cap_document = capabilities.get("document")
-        if isinstance(cap_document, dict):
-            return cap_document
-    return None
-
-
-async def _state_file(
-    di, *, flow_id: str, context_id: str, file_name: str, require_document: bool = False
-) -> dict[str, Any]:
+async def _saved_document(
+    di: FlowsDi, *, flow_id: str, context_id: str, file_name: str,
+) -> FileDocumentCapability:
     session_id = f"{flow_id}:{context_id}"
-    fallback: dict[str, Any] | None = None
     for _ in range(30):
         state = await di.workflow_runtime.get_state(session_id)
-        if state:
-            files_raw = (
-                state.get("files") if isinstance(state, dict) else getattr(state, "files", [])
-            )
-            files = files_raw if isinstance(files_raw, list) else []
-            matches = [
-                file_item
-                for item in files
-                if (file_item := _file_item_dict(item)) is not None
-                and file_item.get("original_name") == file_name
-            ]
-            for item in reversed(matches):
-                if _file_document(item):
-                    return item
-            if matches:
-                fallback = matches[-1]
-                if not require_document:
-                    return fallback
+        if state is not None:
+            for item in reversed(state.files):
+                document = item.capabilities.document
+                if item.original_name == file_name and document is not None:
+                    assert document.file_id == item.file_id
+                    assert document.catalog_id
+                    assert document.editor_url.startswith("/documents/embed/edit/")
+                    return document
         await asyncio.sleep(0.1)
-    if fallback is not None and (not require_document):
-        return fallback
-    raise AssertionError(f"File {file_name!r} was not persisted in state {session_id!r}")
+    raise AssertionError(f"Document {file_name!r} was not persisted in state {session_id!r}")
 
 
 @pytest.mark.asyncio
 async def test_agent_edits_uploaded_docx_with_documents_tools(
-    flows_client_http,
-    office_service,
-    mock_llm_redis,
-    auth_headers_system,
-    di,
+    flows_client_http: AsyncClient,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    auth_headers_system: dict[str, str],
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
-    _ = office_service
-    headers = _headers(auth_headers_system)
     flow_id = f"documents_docx_{unique_id}"
     context_id = f"ctx-docx-{uuid.uuid4().hex}"
     file_name = f"agent-doc-{unique_id}.docx"
@@ -192,8 +133,7 @@ async def test_agent_edits_uploaded_docx_with_documents_tools(
             {"type": "text", "content": "Document updated."},
         ]
     )
-    await _create_flow(flows_client_http, headers, flow_id)
-    try:
+    async with document_flow(flows_client_http, auth_headers_system, flow_id) as headers:
         await _send_file_message(
             flows_client_http,
             headers,
@@ -203,38 +143,22 @@ async def test_agent_edits_uploaded_docx_with_documents_tools(
             mime_type=DOCX_MIME,
             file_bytes=docx_bytes("Before ORIGINAL_TOKEN", "Second paragraph"),
         )
-        file_item = await _state_file(
-            di,
-            flow_id=flow_id,
-            context_id=context_id,
-            file_name=file_name,
-            require_document=True,
-        )
-        document = _file_document(file_item)
-        assert document
-        assert document["file_id"] == file_item["file_id"]
-        assert isinstance(document["catalog_id"], str) and document["catalog_id"]
-        assert document["editor_url"].startswith("/documents/embed/edit/")
-        stored = await download_flow_file(flows_client_http, headers, file_item["file_id"])
+        document = await _saved_document(di, flow_id=flow_id, context_id=context_id, file_name=file_name)
+        stored = await download_flow_file(flows_client_http, headers, document.file_id)
         text = docx_text(stored)
         assert "UPDATED_TOKEN" in text
         assert "APPENDED_TOKEN" in text
         assert "ORIGINAL_TOKEN" not in text
-    finally:
-        await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=headers)
 
 
 @pytest.mark.asyncio
 async def test_agent_updates_uploaded_xlsx_with_documents_tool(
-    flows_client_http,
-    office_service,
-    mock_llm_redis,
-    auth_headers_system,
-    di,
+    flows_client_http: AsyncClient,
+    mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
+    auth_headers_system: dict[str, str],
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
-    _ = office_service
-    headers = _headers(auth_headers_system)
     flow_id = f"documents_xlsx_{unique_id}"
     context_id = f"ctx-xlsx-{uuid.uuid4().hex}"
     file_name = f"agent-sheet-{unique_id}.xlsx"
@@ -257,8 +181,7 @@ async def test_agent_updates_uploaded_xlsx_with_documents_tool(
             {"type": "text", "content": "Spreadsheet updated."},
         ]
     )
-    await _create_flow(flows_client_http, headers, flow_id)
-    try:
+    async with document_flow(flows_client_http, auth_headers_system, flow_id) as headers:
         await _send_file_message(
             flows_client_http,
             headers,
@@ -268,22 +191,8 @@ async def test_agent_updates_uploaded_xlsx_with_documents_tool(
             mime_type=XLSX_MIME,
             file_bytes=xlsx_bytes(),
         )
-        file_item = await _state_file(
-            di,
-            flow_id=flow_id,
-            context_id=context_id,
-            file_name=file_name,
-            require_document=True,
-        )
-        document = _file_document(file_item)
-        assert document
-        assert document["file_id"] == file_item["file_id"]
-        assert isinstance(document["catalog_id"], str) and document["catalog_id"]
-        assert document["editor_url"].startswith("/documents/embed/edit/")
-        stored = await download_flow_file(flows_client_http, headers, file_item["file_id"])
-        wb = load_workbook(BytesIO(stored))
-        ws = wb["Sheet1"]
-        assert ws["A1"].value == "UPDATED_CELL"
-        assert ws["B2"].value == 42
-    finally:
-        await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=headers)
+        document = await _saved_document(di, flow_id=flow_id, context_id=context_id, file_name=file_name)
+        stored = await download_flow_file(flows_client_http, headers, document.file_id)
+        rows = tuple(load_workbook(BytesIO(stored))["Sheet1"].values)
+        assert rows[0][0] == "UPDATED_CELL"
+        assert rows[1][1] == 42

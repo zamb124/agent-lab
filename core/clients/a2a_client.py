@@ -13,7 +13,7 @@ from core.a2a.task_json import extract_text_from_parts_json, task_response_text
 from core.a2a.task_states import wire_task_state_to_platform
 from core.context import get_context
 from core.http import ProxyStrategy, get_httpx_client
-from core.internal_context_headers import build_internal_context_headers
+from core.internal_context_headers import signed_context_headers
 from core.models import StrictBaseModel
 from core.test_scope import TEST_SCOPE_HEADER, resolve_test_scope
 from core.types import JsonObject, parse_json_object, require_json_object
@@ -302,13 +302,8 @@ class A2AClient:
                 request_headers["Authorization"] = f"Bearer {context.auth_token}"
             # Подписанный internal-контекст — только при отсутствии чужой авторизации,
             # иначе peer примет контекстного пользователя за автора запроса.
-            if context.active_company is not None and not has_explicit_auth:
-                request_headers.update(
-                    build_internal_context_headers(
-                        company_id=context.active_company.company_id,
-                        user_id=context.user.user_id,
-                    )
-                )
+            if not has_explicit_auth:
+                request_headers.update(signed_context_headers(context))
             if context.active_company and "X-Company-Id" not in request_headers:
                 request_headers["X-Company-Id"] = context.active_company.company_id
             if context.user and "X-User-Id" not in request_headers:

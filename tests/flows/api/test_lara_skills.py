@@ -14,21 +14,17 @@ from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
     seed_platform_assistant_skills,
 )
-from apps.flows.tools.flows.agent_skill_tools import load_agent_skill
 from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.agent_skills_harness import (
     assert_lara_attach,
     company_scope,
     ensure_lara_flow,
+    load_skill,
     make_skill_state,
     node_tool_ids,
 )
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
-
-
-def _load_payload(raw: object) -> JsonObject:
-    return require_json_object(raw, "load_agent_skill.result")
 
 
 def _tools_unlocked(payload: JsonObject) -> list[str]:
@@ -110,11 +106,9 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
         state = make_skill_state(flow_id="lara", unique_id=unique_id)
 
         with agent_skill_runtime_host_scope(host):
-            net = _load_payload(await load_agent_skill.run({"agent_skill_id": "networkle"}, state))
+            net = await load_skill(di, state, "networkle")
             assert net["depth"] == 0
-            entities = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "crm-entities"}, state)
-            )
+            entities = await load_skill(di, state, "crm-entities")
             assert entities["depth"] == 1
             _assert_tools_include(
                 entities,
@@ -128,13 +122,9 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 },
             )
 
-            flows_root = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "flows-platform"}, state)
-            )
+            flows_root = await load_skill(di, state, "flows-platform")
             assert flows_root["depth"] == 0
-            editor = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "flows-editor"}, state)
-            )
+            editor = await load_skill(di, state, "flows-editor")
             assert editor["depth"] == 1
             _assert_tools_include(
                 editor,
@@ -150,23 +140,14 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
             )
 
             assert "ui_render" not in _tools_unlocked(editor)
-            cards = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "conversation-cards"}, state)
-            )
+            cards = await load_skill(di, state, "conversation-cards")
             _assert_tools_include(cards, {"ui_render"})
 
-            docs = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "docs-knowledge"}, state)
-            )
+            docs = await load_skill(di, state, "docs-knowledge")
             assert docs["depth"] == 0
             assert "docs_prepare_context" in _tools_unlocked(docs)
 
-            workspace = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "platform-workspace"},
-                    state,
-                )
-            )
+            workspace = await load_skill(di, state, "platform-workspace")
             assert workspace["depth"] == 0
             assert set(require_json_array(workspace["depends_on"])) == {
                 "document-workspace",
@@ -177,13 +158,9 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 "google-sheets",
                 "team-directory",
             }
-            work = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "work-tracking"}, state)
-            )
+            work = await load_skill(di, state, "work-tracking")
             assert work["depth"] == 1
-            planning = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "agent-planning"}, state)
-            )
+            planning = await load_skill(di, state, "agent-planning")
             assert planning["depth"] == 1
             _assert_tools_include(
                 planning,
@@ -204,9 +181,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 },
             )
 
-            sync = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "sync-platform"}, state)
-            )
+            sync = await load_skill(di, state, "sync-platform")
             assert sync["depth"] == 0
             assert set(require_json_array(sync["depends_on"])) == {
                 "sync-messaging",
@@ -215,20 +190,13 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 "team-directory",
             }
             assert _tools_unlocked(sync) == []
-            sync_messaging = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "sync-messaging"}, state)
-            )
+            sync_messaging = await load_skill(di, state, "sync-messaging")
             assert set(_tools_unlocked(sync_messaging)) >= {
                 "sync_list_messages",
                 "sync_send_message",
             }
 
-            documents = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "documents-platform"},
-                    state,
-                )
-            )
+            documents = await load_skill(di, state, "documents-platform")
             assert documents["depth"] == 0
             assert set(require_json_array(documents["depends_on"])) == {
                 "document-workspace",
@@ -237,12 +205,7 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 "knowledge-rag",
                 "team-directory",
             }
-            documents_catalog = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "documents-catalog"},
-                    state,
-                )
-            )
+            documents_catalog = await load_skill(di, state, "documents-catalog")
             _assert_tools_include(
                 documents_catalog,
                 {
@@ -252,17 +215,10 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                     "documents_get_link",
                 },
             )
-            knowledge = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "knowledge-rag"}, state)
-            )
+            knowledge = await load_skill(di, state, "knowledge-rag")
             assert knowledge["depth"] == 1
             assert "rag_search" in _tools_unlocked(knowledge)
-            document_workspace = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "document-workspace"},
-                    state,
-                )
-            )
+            document_workspace = await load_skill(di, state, "document-workspace")
             _assert_tools_include(
                 document_workspace,
                 {
@@ -274,19 +230,12 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                     "documents_update_cells",
                 },
             )
-            diagrams = _load_payload(
-                await load_agent_skill.run({"agent_skill_id": "diagrams-viz"}, state)
-            )
+            diagrams = await load_skill(di, state, "diagrams-viz")
             _assert_tools_include(
                 diagrams, {"create_viz", "update_viz", "export_viz", "viz_open_file"}
             )
 
-            worktracker = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "worktracker-platform"},
-                    state,
-                )
-            )
+            worktracker = await load_skill(di, state, "worktracker-platform")
             assert worktracker["depth"] == 0
             assert set(require_json_array(worktracker["depends_on"])) == {
                 "work-tracking",
@@ -296,20 +245,10 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
                 "team-directory",
             }
 
-            console = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "console-platform"},
-                    state,
-                )
-            )
+            console = await load_skill(di, state, "console-platform")
             assert console["depth"] == 0
             assert _tools_unlocked(console) == []
 
-            litserve = _load_payload(
-                await load_agent_skill.run(
-                    {"agent_skill_id": "litserve-platform"},
-                    state,
-                )
-            )
+            litserve = await load_skill(di, state, "litserve-platform")
             assert litserve["depth"] == 0
             assert _tools_unlocked(litserve) == []

@@ -8205,7 +8205,7 @@ export interface ToolReference {
      */
     "language"?: string | undefined;
     /**
-     * Имя entrypoint-функции code tool; None = первая функция в source
+     * Имя точки входа обязательно, если в коде несколько функций верхнего уровня
      */
     "entrypoint"?: string | null | undefined;
     /**

@@ -38269,7 +38269,7 @@
               }
             ],
             "title": "Entrypoint",
-            "description": "Имя entrypoint-функции code tool; None = первая функция в source"
+            "description": "Имя точки входа обязательно, если в коде несколько функций верхнего уровня"
           },
           "code": {
             "anyOf": [

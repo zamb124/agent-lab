@@ -2,7 +2,7 @@
  * flows-tool-create-modal — создание inline tool.
  */
 
-import { CodeValidation, codeField, codeFieldStyles } from '../components/common/code-validation.js';
+import { CodeValidation, codeField, codeFieldStyles, entrypointField } from '../components/common/code-validation.js';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
@@ -30,6 +30,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         _name: { state: true },
         _description: { state: true },
         _code: { state: true },
+        _entrypoint: { state: true },
         _language: { state: true },
         _parametersSchema: { state: true },
         _schemaValid: { state: true },
@@ -38,6 +39,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
     declare _name: string;
     declare _description: string;
     declare _code: string;
+    declare _entrypoint: string;
     declare _language: string;
     declare _parametersSchema: Record<string, unknown>;
     declare _schemaValid: boolean;
@@ -71,6 +73,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         this._name = '';
         this._description = '';
         this._language = 'python';
+        this._entrypoint = '';
         this._code = starterCodeForLanguage(this._language);
         this._parametersSchema = { ...EMPTY_PARAMETERS_SCHEMA, properties: {} };
         this._schemaValid = true;
@@ -82,7 +85,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        if (changed.has('_code') || changed.has('_language')) {
+        if (changed.has('_code') || changed.has('_entrypoint') || changed.has('_language')) {
             this._validation.schedule(this._code.trim() ? this._validationPayload() : null);
         }
     }
@@ -96,6 +99,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         this._language = normalized;
         if (currentCode.trim().length === 0 || isKnownStarterCode(currentCode)) {
             this._code = starterCodeForLanguage(normalized);
+            this._entrypoint = '';
         }
         this.isDirty = true;
     }
@@ -104,6 +108,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         return {
             code: this._code,
             language: this._language,
+            entrypoint: this._entrypoint || null,
             kind: 'tool',
             node_type: 'tool',
         };
@@ -137,6 +142,10 @@ export class FlowsToolCreateModal extends PlatformFormModal {
                 ></platform-field>
             </div>
             <div class="field">
+                ${entrypointField(this, this._entrypoint, value => {
+                    this._entrypoint = value;
+                    this.isDirty = true;
+                })}
                 ${codeField(this, {
                     label: this.t('tool_create_modal.field_code'),
                     language: this._language,
@@ -198,7 +207,7 @@ export class FlowsToolCreateModal extends PlatformFormModal {
         }
         this._tools.create({
             tool_id: this._toolId.trim(),
-            name: this._name.trim(),
+            entrypoint: this._entrypoint || null,
             title: this._name.trim(),
             description: this._description,
             code: this._code,

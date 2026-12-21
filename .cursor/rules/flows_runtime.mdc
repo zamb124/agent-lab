@@ -52,7 +52,7 @@ Flows исполняются как durable workflow: append-only ledger `workfl
 2. Каждое исходящее ребро проверяется один раз на волну. Активное ребро с `to_node=null` завершает ветку, отсутствие рёбер тоже. Если рёбра есть и ни одно не активно, ошибка `FlowPrematureCompletionError` с `no_conditional_match`. Незакрытый AND-join даёт `incomplete_and_join`. Журнал и A2A получают одно событие активации на сработавшее ребро. При ожидании остальных предшественников условие повторно не вычисляется.
 3. Любая нода — tool для `llm_node` через `NodeAsToolWrapper` (`apps/flows/src/tools/node_wrapper.py`); ветка своего flow — tool `{"node_type": "flow", "flow_id": ..., "branch_id": ...}` с `parameters_schema`.
 4. `messages_filter` (`all`, `own`, список `node_id`) задаёт срез `state.messages` на входе LLM и не удаляет записи; `own`/список учитывают только `metadata.node_id`; неверное значение — `ValueError`; элементы списка — существующие `node_id` (`FlowValidator`). Долгая память и RAG — context layer → `ai_models.mdc`.
-5. `CodeNode` вызывает функцию с аргументами `args` (входы ноды) и `state` (состояние графа). Без `entrypoint` выбирается первая объявленная функция. Если перед точкой входа есть вспомогательные функции, указывать `entrypoint` явно.
+5. `CodeNode` вызывает функцию с аргументами `args` (входы ноды) и `state` (состояние графа). При нескольких функциях верхнего уровня укажи `entrypoint` явно.
 
 ### Прерывания
 

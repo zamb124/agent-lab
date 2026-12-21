@@ -1,7 +1,7 @@
 """E2E инструментов графа через Sandbox.
 
 Реальная цепочка без моков пайплайна: tool.run → SandboxClient →
-gateway handler → FilesService/S3 / TextTransformService / sandbox python.
+gateway → FilesService/S3, TextTransformService или VM выбранного SDK.
 Единственный мок — MockLLM через Redis-очередь test scope (канон testing.mdc).
 """
 
@@ -50,6 +50,7 @@ from tests.core.files.corpus.e2e_helpers import bind_persisted_user, execution_s
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.sandbox.tool_cases import FunctionRequest, observe
 
 _HTTP = ServiceClient()
 _SANDBOX = SandboxClient(_HTTP)
@@ -265,37 +266,68 @@ async def test_format_text_markdown_via_gateway(
 
 
 @pytest.mark.asyncio
-@pytest.mark.timeout(180)
+@pytest.mark.timeout(300)
+@pytest.mark.parametrize("ready", [False, True], ids=["generate", "ready"])
+@pytest.mark.parametrize(
+    "language,entrypoint,code",
+    [
+        ("python", "run", 'async def run(args, state):\n    return {"echo": args["x"]}'),
+        (
+            "javascript",
+            "run",
+            "async function run(args, state) {\n  return {echo: args.x};\n}",
+        ),
+        (
+            "typescript",
+            "run",
+            "async function run(args: any, state: any): Promise<any> {\n  return {echo: args.x};\n}",
+        ),
+        (
+            "go",
+            "Run",
+            "package main\n\nfunc Run(args map[string]any, state map[string]any) (any, error) {\n    return map[string]any{\"echo\": args[\"x\"]}, nil\n}",
+        ),
+        (
+            "csharp",
+            "Run",
+            "using System.Collections.Generic;\nusing System.Threading.Tasks;\n\nasync Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n{\n    return new Dictionary<string, object?> { [\"echo\"] = args[\"x\"] };\n}",
+        ),
+    ],
+)
 async def test_sandbox_codegen_tool_via_gateway(
-    sandbox_service,
+    sandbox_services,
     mock_llm_redis,
     system_user_id: str,
+    request: FunctionRequest,
+    ready: bool,
+    language: str,
+    entrypoint: str,
+    code: str,
 ) -> None:
-    """Tool → capability sandbox.codegen → LLM → реальный sandbox python."""
-    _ = sandbox_service
+    """Оба входа инструмента графа проходят через Sandbox и VM выбранного SDK."""
+    _ = sandbox_services
     bind_persisted_user(system_user_id)
-    code = 'async def run(args, state):\n    return {"echo": args["x"]}'
-    await mock_llm_redis(
-        [{"type": "text", "content": json.dumps({"code": code})}]
-    )
-    state = _empty_state(system_user_id)
+    if not ready:
+        await mock_llm_redis([{"type": "text", "content": json.dumps({"code": code})}])
     result = require_json_object(
         await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
             {
-                "task": "echo x back",
-                "language": "python",
-                "entrypoint": "run",
+                **({"code": code} if ready else {"task": "echo x back"}),
+                "language": language,
+                "entrypoint": entrypoint,
                 "run_args": {"x": 7},
-                "max_iterations": 2,
+                "max_iterations": 1,
             },
-            state,
+            _empty_state(system_user_id),
         ),
         "sandbox_codegen.result",
     )
     assert result["success"] is True
+    assert result["language"] == language
     assert result["result"] == {"echo": 7}
     assert result["attempts"] == 1
-    assert "async def run" in str(result["final_code"])
+    assert result["final_code"] == code
+    observe(request, language, sandbox_codegen.name, "ready" if ready else "generate")
 
 
 @pytest.mark.asyncio

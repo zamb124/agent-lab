@@ -40,4 +40,4 @@ if libc.renameat2(-100, source, -100, target, 2):
     err = ctypes.get_errno()
     raise OSError(err, os.strerror(err))
 PY
-printf 'Previous SDK retained at %s\n' "$stage"
+printf '%s\n' "$stage"
