@@ -211,6 +211,7 @@ impl Refills {
 #[derive(Clone)]
 struct Node {
     client: Arc<Client>,
+    cgroup: String,
     installer: Arc<Mutex<()>>,
     cache: Arc<Cache>,
 }
@@ -246,7 +247,10 @@ impl Node {
 
     fn launch(&self, job: Job, active: &mut JoinSet<Result<ReleasedSlot>>, pool: &mut Pool) {
         let image = &job.request.image;
-        let vm = Vm::new(Store::new(self.client.clone(), image.namespace()));
+        let vm = Vm::new(
+            Store::new(self.client.clone(), image.namespace()),
+            &self.cgroup,
+        );
         // Register the single assignment before spawning, so a run racing a refill
         // joins its startup instead of booting a second VM for the same request.
         let reservation = (job.request.operation == Operation::Warm)
@@ -394,6 +398,8 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
     let (tx, mut rx) = mpsc::channel(limits.slots + limits.queue);
     let node = Node {
         client,
+        cgroup: crate::vm::service_cgroup(&std::fs::read_to_string("/proc/self/cgroup")?)?
+            .to_owned(),
         installer: Arc::default(),
         cache: Arc::default(),
     };
@@ -425,8 +431,8 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
             Some(done)=installs.join_next(),if !installs.is_empty()=>{done??;}
             Some(job)=rx.recv()=>{
                 let op=job.request.operation;
-                let owner=node.clone();
                 if op==Operation::Install{
+                    let owner=node.clone();
                     if installs.len()>=limits.queue.max(1){reject(job).await;}
                     else{installs.spawn(async move{owner.install(job).await});}
                     continue

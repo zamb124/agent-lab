@@ -194,7 +194,7 @@ helm rollback agent-lab <REV> -n platform
 
 На существующем локальном узле после сверки SHA-256 обнови контроллер через `uv run python -m scripts.testing.sandbox_kata --cache "$KIT" update-controller`. Проверь [освобождение места и восстановление образов](../../../docs/research/sandbox/local-kata.md#локальный-кэш-образов).
 
-На Linux/amd64 запусти `bash deploy/scripts/sandbox-rehearsal.sh "$BIN" "$SDK"` с собранными вместе `sandbox-controller` и `probe` в `$BIN`. Проверь 64 результата с разными boot ID, затем отсутствие задач и контейнеров. У containerd должна быть маска `0022`. Отдельно проверь компиляцию Go и C#, наличие `launcher.dll` и `launcher.runtimeconfig.json` в слое C# и запуск всех пяти SDK на целевой архитектуре.
+На Linux/amd64 запусти `bash deploy/scripts/sandbox-rehearsal.sh "$BIN" "$SDK"` с собранными вместе `sandbox-controller` и `probe` в `$BIN`. Стенд читает лимиты из `deploy/sandbox/linnex-worker.service`. Проверь, что в пределах одной cgroup находятся контроллер в `supervisor` и гипервизоры в `attempt-*`. Сверь 64 разных boot ID и отсутствие задач и контейнеров после прогона. У containerd должна быть маска `0022`. Проверь сборку Go и C#, наличие `launcher.dll` и `launcher.runtimeconfig.json` в слое C# и запуск всех пяти SDK.
 
 Для проверки истории выполни `sandbox audit` на закрытой копии реестра и OCI. В `plan.json` укажи `mode=replay` и `cases` для каждого program_id. В каждом случае обязательны `args`, `state` и `expect` с одним полем `result` или `handoff` (имя первого вызова, аргументы равны входу). Передай путь к копии третьим аргументом `sandbox-rehearsal.sh`, компанию четвёртым. Проверяй холодный и горячий запуски. При передаче управление останавливается до внешнего действия.
 

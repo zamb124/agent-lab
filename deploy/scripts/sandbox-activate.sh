@@ -23,6 +23,9 @@ ready() {
     local pid
     pid=$(systemctl show --value -p MainPID linnex-worker.service) || return 1
     [[ $pid -gt 0 && $(systemctl show -p Accept --value linnex-worker.socket) == no ]] &&
+        cmp -s deploy/sandbox/linnex-worker.service "$units/linnex-worker.service" &&
+        cmp -s deploy/sandbox/linnex-worker.socket "$units/linnex-worker.socket" &&
+        grep -q '/linnex-worker\.service/supervisor$' "/proc/$pid/cgroup" &&
         cmp -s "$controller" "/proc/$pid/exe" &&
         (cd "$root/environments" && sha256sum --quiet --check -) <deploy/sandbox/environments-amd64.sha256
 }

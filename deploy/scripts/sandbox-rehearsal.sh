@@ -28,6 +28,12 @@ test "$(df -Pk /var/tmp | awk 'NR==2 {print $4}')" -gt 10485760
 work=$(mktemp -d /var/tmp/linnex-load.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work"/{run/operator,run/fifo,store/containerd,store/programs,kata,shared}
+unit="$(dirname "$0")/../sandbox/linnex-worker.service"
+limits=()
+for key in Delegate DelegateSubgroup CPUQuota MemoryMax MemorySwapMax TasksMax; do
+    setting=$(grep "^$key=" "$unit")
+    limits+=(-p "$setting")
+done
 if [[ -n $company ]]; then
     cp --reflink=auto "$plan/registry.jsonl" "$work/store/"
     cp -a --reflink=auto "$plan/programs/." "$work/store/programs/"
@@ -35,8 +41,7 @@ fi
 systemd-run --quiet --wait --pipe --collect \
     -p "BindPaths=$work/run:/run/linnex $work/store:/var/lib/linnex $work/kata:/run/kata $work/shared:/run/kata-containers" \
     -p "BindReadOnlyPaths=$kit:/var/lib/linnex/environments" \
-    -p PrivateNetwork=yes -p CPUQuota=200% -p MemoryMax=4G -p MemorySwapMax=0 \
-    -p TasksMax=512 -p Nice=10 -p RuntimeMaxSec=600 -p KillMode=control-group \
+    -p PrivateNetwork=yes "${limits[@]}" -p Nice=10 -p RuntimeMaxSec=600 -p KillMode=control-group \
     /bin/bash -se -- "$bin" "$work" "$plan" "$company" <<'NODE'
 set -euo pipefail
 umask 077

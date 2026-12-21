@@ -156,7 +156,7 @@ This separate series ran on Linux ARM64. Each program added one to a number. We 
 
 ## What changed on the server?
 
-We repeated the experiment on a Linux x86-64 server. The test instance had two VM slots, 4 GiB of memory and a CPU quota equivalent to two cores. The function still added one to a number.
+We repeated the experiment on a Linux x86-64 server. The server could run two test VMs at a time, with one virtual CPU each. The function still added one to a number.
 
 We started with ten calls per language. One of the fifty missed the deadline. A C# call took 53.46 ms. In a later run, all fifty finished in time. Had we fixed the delay?
 
@@ -207,7 +207,17 @@ Look at the last two rows. Doubling the number of clients barely changed the tim
 
 All 64 calls returned the expected results. We saw 64 distinct Linux boot identifiers. The slowest call took 12.44 seconds. That's a useful isolation test. Twelve seconds is a long wait for a customer who took a single book off an order.
 
-A different program and a cold start make a direct comparison with the warm Python call misleading. We now know where to take the next measurements. Inside a warm machine we need to distinguish the time to load the code from the time to move the data. Under steady load we need to count how many clean machines the node can prepare per minute.
+We changed the program and turned off prewarming, so we cannot compare those seconds directly with the previous table. But why does even a single customer wait almost two seconds?
+
+## Where the first second goes
+
+We repeated 16 runs with one client and recorded events from containerd. This service receives the controller’s request to create a container and reports when the process is ready to start.
+
+The median gap between creating the container record and having a task ready to start was **1,539 ms**. Kata boots the virtual machine during this interval. Starting the process took another five milliseconds. Even instantaneous delivery from Flows would leave us over a second on a cold start.
+
+We also found a mistake in our measurements. We had given the test environment a budget of two CPU cores and 4 GiB of memory. When we checked the Linux process groups, we found that the controller was subject to this limit. The machines themselves were in a different group.
+
+The tables above tell us how many machines ran at once. We cannot use them to estimate the full cost of the server. The controller and its machines now share a parent group. Before sending the order, the controller checks that the group for that particular machine has running processes.
 
 ## What survived the first order?
 

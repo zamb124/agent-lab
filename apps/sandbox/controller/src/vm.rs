@@ -17,13 +17,33 @@ use uuid::Uuid;
 const KATA: &str = "/opt/kata/bin/containerd-shim-kata";
 const FIFOS: &str = "/run/linnex/fifo";
 
-fn spec(runtime: &Runtime, image: &Image, id: &str) -> Result<prost_types::Any> {
-    image.validate()?;
+// Kata places the hypervisor in the OCI cgroup, independently of the shim's parent.
+pub fn service_cgroup(membership: &str) -> Result<&str> {
+    let root = membership
+        .trim_end()
+        .strip_prefix("0::")
+        .and_then(|path| path.strip_suffix("/supervisor"))
+        .context("expected delegated supervisor cgroup")?;
+    ensure!(
+        root.starts_with('/')
+            && root.ends_with(".service")
+            && root[1..].split('/').all(|s| !matches!(s, "" | "." | ".."))
+            && !root.contains([':', '\n']),
+        "invalid controller cgroup"
+    );
+    Ok(root)
+}
+
+fn attempt_cgroup(root: &str, id: &str) -> Result<String> {
     ensure!(
         id.strip_prefix("attempt-")
             .is_some_and(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())),
         "invalid attempt id"
     );
+    Ok(format!("{root}/{id}"))
+}
+
+fn spec(runtime: &Runtime, cgroup: &str) -> Result<prost_types::Any> {
     let value = serde_json::json!({
         "ociVersion":"1.1.0","root":{"path":"rootfs","readonly":true},
         "process":{
@@ -41,7 +61,7 @@ fn spec(runtime: &Runtime, image: &Image, id: &str) -> Result<prost_types::Any> 
             {"destination":"/tmp","type":"tmpfs","source":"tmpfs","options":["nosuid","nodev","mode=1777","size=256m"]}
         ],
         "linux":{
-            "cgroupsPath":format!("/{}/{id}",image.namespace()),
+            "cgroupsPath":cgroup,
             "resources":{"cpu":{"period":100000,"quota":100000},"memory":{"limit":536870912},"pids":{"limit":256}},
             "namespaces":[{"type":"pid"},{"type":"ipc"},{"type":"uts"},{"type":"mount"},{"type":"network"}],
             "maskedPaths":["/proc/kcore","/proc/keys","/proc/timer_list","/sys/firmware"],
@@ -57,6 +77,7 @@ fn spec(runtime: &Runtime, image: &Image, id: &str) -> Result<prost_types::Any> 
 pub struct Vm {
     pub store: Store,
     pub id: String,
+    cgroup: String,
     path: PathBuf,
 }
 
@@ -67,10 +88,16 @@ pub struct Pipes {
 }
 
 impl Vm {
-    pub fn new(store: Store) -> Self {
+    pub fn new(store: Store, root: &str) -> Self {
         let id = format!("attempt-{}", Uuid::new_v4().simple());
         let path = PathBuf::from(FIFOS).join(&id);
-        Self { store, id, path }
+        let cgroup = attempt_cgroup(root, &id).expect("generated attempt ID");
+        Self {
+            store,
+            id,
+            path,
+            cgroup,
+        }
     }
     pub async fn create(&mut self, image: &Image, runtime: &Runtime) -> Result<Pipes> {
         self.store.hold(self.id.clone()).await?;
@@ -124,7 +151,7 @@ impl Vm {
                         name: KATA.into(),
                         options: None,
                     }),
-                    spec: Some(spec(runtime, image, &self.id)?),
+                    spec: Some(spec(runtime, &self.cgroup)?),
                     ..Default::default()
                 }),
             })?)
@@ -160,6 +187,8 @@ impl Vm {
             status=observer.wait(wait)=>bail!("guest exited before readiness: {}",status?.into_inner().exit_status),
             result=async{
                 tasks.start(start).await?;
+                let events = fs::read_to_string(format!("/sys/fs/cgroup{}/cgroup.events", self.cgroup))?;
+                ensure!(events.lines().any(|line| line=="populated 1"), "empty VM cgroup");
                 let stage=if build{"build"}else{"program"};
                 let frame=pipes.line(64).await?;
                 ensure!(frame==format!(r#"{{"ready":"{stage}"}}"#).as_bytes(),"invalid VM readiness");
@@ -308,24 +337,30 @@ mod tests {
     use super::*;
     #[test]
     fn each_attempt_gets_a_private_cgroup() {
-        let image = Image {
-            scope: "a".repeat(64),
-            digest: sandbox_protocol::hash(b"program"),
-        };
+        let root = service_cgroup("0::/system.slice/example.service/supervisor\n").unwrap();
+        assert_eq!(root, "/system.slice/example.service");
+        for membership in [
+            "0::/",
+            "0::/supervisor",
+            "0::/../x.service/supervisor",
+            "0::/x.service",
+        ] {
+            assert!(service_cgroup(membership).is_err());
+        }
         let runtime = Runtime {
             parent: String::new(),
             env: vec![],
         };
         for id in ["", "/", "attempt-../", "attempt-"] {
-            assert!(spec(&runtime, &image, id).is_err());
+            assert!(attempt_cgroup(root, id).is_err());
         }
         for _ in 0..2 {
             let id = format!("attempt-{}", Uuid::new_v4().simple());
-            let payload = spec(&runtime, &image, &id).unwrap();
+            let payload = spec(&runtime, &attempt_cgroup(root, &id).unwrap()).unwrap();
             let value: serde_json::Value = serde_json::from_slice(&payload.value).unwrap();
             assert_eq!(
                 value["linux"]["cgroupsPath"],
-                format!("/linnex-{}/{id}", image.scope)
+                format!("/system.slice/example.service/{id}")
             );
             assert_eq!(value["root"]["readonly"], true);
             assert_eq!(value["process"]["user"]["uid"], 65534);
