@@ -6,7 +6,6 @@ from collections.abc import Awaitable, Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from io import BytesIO
-from typing import Protocol
 from urllib.parse import parse_qs, urlparse
 
 import pytest
@@ -69,7 +68,14 @@ from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
 from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
 from tests.sandbox.publication import signed_invocation
-from tests.sandbox.tool_cases import CLIENT_CALLS, GOOGLE_CALLS, GRAPH_ONLY, MAIL_CALLS
+from tests.sandbox.tool_cases import (
+    CLIENT_CALLS,
+    GOOGLE_CALLS,
+    GRAPH_ONLY,
+    MAIL_CALLS,
+    FunctionRequest,
+    observe,
+)
 from tests.sandbox.tool_vm import PROGRAMS, ToolVm
 from tests.sync.api._helpers import seed_namespace_via_repo
 
@@ -96,17 +102,12 @@ def published_vm() -> ToolVm:
     return ToolVm()
 
 
-class FunctionRequest(Protocol):
-    @property
-    def node(self) -> pytest.Item: ...
-
-
 @pytest.fixture
 def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
     published_vm.observed.clear()
     yield published_vm
     for language, name, outcome in sorted(published_vm.observed):
-        request.node.user_properties.append((f"sandbox.{language}.{outcome}", name))
+        observe(request, language, name, outcome)
 
 
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
@@ -529,11 +530,18 @@ async def test_guest_documentation(call: ToolSession) -> None:
 @pytest.mark.network
 @pytest.mark.parametrize("tool,field", [("browser_page_markdown", "markdown"), ("browser_page_snapshot", "text")])
 async def test_guest_browser_page(call: ToolSession, tool: str, field: str) -> None:
-    result = await call(tool, {"url": "https://example.com/", "max_markdown_chars": 4096})
+    result = await call(tool, {"url": "https://linnex.io/blog/ai-agent-code", "max_markdown_chars": 50_000})
     if field == "markdown":
         assert result["success"] is True, result.get("error")
+    else:
+        file_id = result["file_id"]
+        assert isinstance(file_id, str) and file_id
+        record = await FileRecord.get(file_id)
+        assert record is not None and record.company_id == require_active_company().company_id
+        assert not record.is_public
     content = result[field]
-    assert isinstance(content, str) and "Example Domain" in content
+    assert isinstance(content, str) and len(content) > 4_000
+    assert all(term in content for term in ("Sandbox", "program_id", "Python"))
     assert result["truncated"] is False and result["original_chars"] == len(content)
 
 

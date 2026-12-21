@@ -24,6 +24,7 @@ from tests.flows.agent_skills_harness import (
     load_skill,
     make_skill_state,
 )
+from tests.sandbox.tool_cases import FunctionRequest, observe
 
 
 @pytest.mark.asyncio
@@ -130,6 +131,9 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
             "crm_resolve_suggest",
             "crm_dismiss_suggest",
             "crm_knowledge_import_status",
+            "crm_memory_import",
+            "crm_memory_recall",
+            "read_file",
         }
         addon = await AgentSkill.require_by_agent_skill_id("docx-templates")
         assert addon.depends_on == []
@@ -187,6 +191,7 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
 
 @pytest.mark.asyncio
 async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
+    request: FunctionRequest,
     di,
     unique_id: str,
 ) -> None:
@@ -215,6 +220,7 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
             workspace_result = await load_skill(di, state, "platform-workspace")
             assert workspace_result["success"] is True
             assert workspace_result["depth"] == 0
+            observe(request, "graph", "load_agent_skill", "completed")
 
             docs_result = await load_skill(di, state, "document-workspace")
             assert docs_result["success"] is True
@@ -236,6 +242,7 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
             assert ref_result["success"] is True
             content = ref_result["content"]
             assert isinstance(content, str) and "create_file" in content
+            observe(request, "graph", "read_agent_skill_reference", "completed")
 
             addon_result = await load_skill(di, state, "docx-templates")
             assert addon_result["depth"] == 2

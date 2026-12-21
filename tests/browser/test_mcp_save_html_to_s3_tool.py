@@ -37,7 +37,7 @@ async def test_tool_call_save_html_to_s3_returns_s3_path_and_links(system_user_i
     assert isinstance(session, str) and session
     try:
         _ = await call("browser_navigate", {
-            "session_id": session, "url": "https://example.com/",
+            "session_id": session, "url": "https://linnex.io/blog/ai-agent-code",
             "wait_policy": "domcontentloaded", "navigation_timeout_ms": 30_000,
         })
         saved = await call("browser_save_html_to_s3", {

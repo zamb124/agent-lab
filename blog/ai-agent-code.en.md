@@ -174,6 +174,14 @@ All times are in milliseconds. To find p95, we sorted the 200 calls from fastest
 
 **All 1,000 answers were correct. We received 995 within 50 ms.** All five delays came from C#. The slowest call took 130.49 ms. Assigning the machine took 0.37 ms. The rest of the time elapsed between assignment and the response. To tell how much went into loading the code, we need timestamps inside the guest.
 
+## What did C# do before the first order?
+
+Before declaring the machine ready, our C# launcher would write an empty dictionary to JSON and read it back. What came in with the first order? A number, for a start. The reply also carried a status string and a flag indicating whether the function returned the state itself. By the time .NET first handled some of those types, a customer was waiting.
+
+We gave the launcher a sample that looked more like a real reply. It now writes and reads the sample and opens the input and output streams before it signals readiness. The bookstore code still waits for an order.
+
+We repeated the thousand calls. The C# p95 dropped from 46.07 to **18.52 ms**. Median preparation time rose slightly, from 2.03 to 2.07 seconds. Two calls took more than 50 ms, one in C# (55.12 ms) and one in Go (80.90 ms).
+
 Back at the bookstore, a calculation like this one in Python would take about five milliseconds for the first customer. Preparing the next machine takes almost two and a half seconds. What happens if eight more customers arrive in that time?
 
 ## Eight customers at once
