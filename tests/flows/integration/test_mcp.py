@@ -13,6 +13,7 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.mcp import MCPServerConfig, MCPTransportType
 from apps.flows.src.services.mcp_client import MCPClient, MCPClientError
+from apps.flows.src.services.mcp_defaults import build_default_mcp_servers
 from apps.flows.src.services.platform_facades import call_mcp_tool, get_mcp_client
 from core.integrations.mcp import MCP_PROTOCOL_VERSION, MCPToolDefinition
 from tests.flows.integration.mcp_catalog_helpers import list_server_tools
@@ -31,7 +32,7 @@ class TestMCPJsonrpcBodyParse:
         text = 'event: message\ndata: {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"x"}}}\n\n'
         out = MCPClient._jsonrpc_envelope_from_body(text)
         assert out is not None
-        assert out.get("result", {}).get("serverInfo", {}).get("name") == "x"
+        assert out["result"] == {"serverInfo": {"name": "x"}}
 
     def test_empty_none(self):
         assert MCPClient._jsonrpc_envelope_from_body("") is None
@@ -88,11 +89,18 @@ class TestMCPClientHTTP:
             _ = await MCPClient.open(config, timeout=1.0)
 
     @pytest.mark.asyncio
-    async def test_open_rejects_partial_platform_context(self, local_mcp_http_url: str):
-        config = _local_mcp_config(local_mcp_http_url, server_id="open-context")
-        config.propagate_platform_context = True
-        with pytest.raises(MCPClientError, match="requires both company_id and user_id"):
-            _ = await MCPClient.open(config, {"company_id": "co"}, timeout=5.0)
+    @pytest.mark.parametrize("override", ["source", "url", "headers"])
+    async def test_open_rejects_untrusted_context_destination(self, override: str):
+        config = build_default_mcp_servers()[0]
+        if override == "source":
+            config = _local_mcp_config(config.url, server_id=config.server_id)
+            config.propagate_platform_context = True
+        elif override == "url":
+            config.url += "/other"
+        else:
+            config.headers = {"Authorization": "Bearer other"}
+        with pytest.raises(MCPClientError, match="trusted MCP endpoint"):
+            _ = await MCPClient.open(config, {"company_id": "co", "user_id": "user"}, timeout=5.0)
 
     @pytest.mark.asyncio
     async def test_facade_rejects_blank_server_and_tool(self):

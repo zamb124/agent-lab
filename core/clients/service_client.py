@@ -28,7 +28,7 @@ from core.internal_context_headers import (
     HEADER_SESSION_ID,
     HEADER_SIGNATURE,
     HEADER_USER_ID,
-    build_internal_context_headers,
+    signed_context_headers,
 )
 from core.logging import get_log_context, get_logger
 from core.models.identity_models import is_platform_user_id
@@ -118,22 +118,10 @@ class ServiceClient:
                 trace_id = context.trace_id
             if context.auth_token:
                 headers["Authorization"] = f"Bearer {context.auth_token}"
-            # Аноним и гость звонка по ссылке не являются идентичностью реестра:
-            # peer не может её восстановить, а guest id несёт не-ASCII имя.
-            propagate_user = is_platform_user_id(context.user.user_id)
-            if context.active_company is not None and propagate_user:
-                initiator = context.metadata.get("initiator_user_id")
-                headers.update(
-                    build_internal_context_headers(
-                        company_id=context.active_company.company_id,
-                        user_id=context.user.user_id,
-                        initiator_user_id=initiator if isinstance(initiator, str) else None,
-                        session_id=context.session_id or None,
-                    )
-                )
+            headers.update(signed_context_headers(context))
             if context.active_company:
                 headers[COMPANY_ID_HEADER] = context.active_company.company_id
-            if propagate_user:
+            if is_platform_user_id(context.user.user_id):
                 headers[USER_ID_HEADER] = context.user.user_id
             if context.active_namespace and context.active_namespace != "default":
                 headers[NAMESPACE_HEADER] = context.active_namespace

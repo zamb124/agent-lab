@@ -9,18 +9,27 @@ from apps.flows.src.models.mcp import MCPServerConfig, MCPServerSource, MCPTrans
 from core.search import PUBLIC_SEARCH_WALL_TIME_SECONDS
 
 
-def build_default_mcp_servers() -> list[MCPServerConfig]:
-    settings = get_settings()
-    browser_base = settings.server.get_service_url("browser").rstrip("/")
-    browser_mcp_url = f"{browser_base}/browser/api/v1/mcp"
-    search_base = settings.server.get_service_url("search").rstrip("/")
-    search_mcp_url = f"{search_base}/search/api/v1/mcp"
+def _platform_url(server_id: str) -> str:
+    base = get_settings().server.get_service_url(server_id).rstrip("/")
+    return f"{base}/{server_id}/api/v1/mcp"
 
+
+def is_platform_endpoint(config: MCPServerConfig) -> bool:
+    return (
+        config.source == MCPServerSource.PLATFORM
+        and config.server_id in {"browser", "search"}
+        and config.transport_type == MCPTransportType.HTTP
+        and config.url == _platform_url(config.server_id)
+        and not config.headers
+    )
+
+
+def build_default_mcp_servers() -> list[MCPServerConfig]:
     return [
         MCPServerConfig(
             server_id="browser",
             name="Browser Runtime",
-            url=browser_mcp_url,
+            url=_platform_url("browser"),
             transport_type=MCPTransportType.HTTP,
             headers={},
             propagate_platform_context=True,
@@ -31,7 +40,7 @@ def build_default_mcp_servers() -> list[MCPServerConfig]:
         MCPServerConfig(
             server_id="search",
             name="Search",
-            url=search_mcp_url,
+            url=_platform_url("search"),
             transport_type=MCPTransportType.HTTP,
             headers={},
             propagate_platform_context=True,

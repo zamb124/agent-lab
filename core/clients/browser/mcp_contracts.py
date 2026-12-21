@@ -76,3 +76,28 @@ class ToolSaveStateArgs(BaseModel):
 
     session_id: str
     shared_storage_key: str
+
+
+class ToolSaveHtmlToS3Args(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
+    session_id: str
+    original_name: str = "snapshot.html"
+    links_limit: int = Field(default=10, ge=1, le=100)
+    max_markdown_chars: int | None = Field(default=None, ge=1, le=50_000)
+    metadata: JsonObject = Field(default_factory=dict)
+
+
+def bound_browser_markdown(markdown: str, max_markdown_chars: int) -> tuple[str, bool]:
+    if max_markdown_chars < 1:
+        raise ValueError("max_markdown_chars must be positive")
+    if len(markdown) <= max_markdown_chars:
+        return markdown, False
+    suffix = (
+        "\n\n[markdown truncated "
+        f"original_chars={len(markdown)} max_markdown_chars={max_markdown_chars}]"
+    )
+    if len(suffix) >= max_markdown_chars:
+        return markdown[:max_markdown_chars], True
+    body_limit = max_markdown_chars - len(suffix)
+    return markdown[:body_limit].rstrip() + suffix, True

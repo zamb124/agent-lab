@@ -18,9 +18,9 @@ from apps.flows.src.services.platform_assistant_skills import (
     seed_platform_assistant_skills,
 )
 from apps.flows.src.state import ExecutionState
-from core.authz.company_sync import sync_company_member_roles
 from core.clients.llm.mock import MockLLMQueuedResponse
-from core.context import clear_context, get_context, set_context
+from core.context import reset_context, set_context
+from core.identity.company_membership import remove_company_membership, set_company_member_roles
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
@@ -45,21 +45,35 @@ def company_context(company_id: str, unique_id: str) -> Context:
 
 @asynccontextmanager
 async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIterator[None]:
-    previous = get_context()
     ctx = company_context(company_id, unique_id)
-    set_context(ctx)
-    await sync_company_member_roles(
-        di.authz_service,
-        company_id=company_id,
-        user_id=ctx.user.user_id,
-        roles=["owner", "admin"],
+    company = await Company.get(company_id)
+    if company is None:
+        company = ctx.active_company
+        assert company is not None
+        _ = await Company.set(company)
+    _ = await set_company_member_roles(
+        authz=di.authz_service, company=company, user=ctx.user, roles=["owner", "admin"],
     )
+    token = set_context(ctx.model_copy(update={"active_company": company}))
     try:
         yield
     finally:
-        clear_context()
-        if previous is not None:
-            set_context(previous)
+        reset_context(token)
+        await remove_company_membership(
+            authz=di.authz_service, company=company, user=ctx.user, allow_empty_companies=True,
+        )
+
+
+async def call_skill_tool(
+    di: FlowsDi, name: str, args: JsonObject, state: ExecutionState,
+) -> JsonObject:
+    tool = di.tool_registry.get(name)
+    assert tool is not None, name
+    return require_json_object(await tool.run(args, state), name)
+
+
+async def load_skill(di: FlowsDi, state: ExecutionState, skill_id: str) -> JsonObject:
+    return await call_skill_tool(di, "load_agent_skill", {"agent_skill_id": skill_id}, state)
 
 
 def make_skill_state(*, flow_id: str, unique_id: str, content: str = "run") -> ExecutionState:
@@ -151,6 +165,7 @@ async def ensure_lara_flow(di: FlowsDi) -> FlowConfig:
 
 def assert_lara_attach(flow: FlowConfig) -> None:
     assert flow.flow_id == "lara"
+    assert flow.nodes is not None
     main = flow.nodes["main"]
     assert node_agent_skills(main) == list(LARA_PLATFORM_SKILL_ROOTS)
     assert node_tool_ids(main) == ["ask_user"]
@@ -202,7 +217,7 @@ def text_response(content: str) -> MockLLMQueuedResponse:
     return {"type": "text", "content": content}
 
 
-def tool_call(tool: str, **args: object) -> MockLLMQueuedResponse:
+def tool_call(tool: str, **args: JsonValue) -> MockLLMQueuedResponse:
     return {"type": "tool_call", "tool": tool, "args": dict(args)}
 
 
@@ -233,7 +248,7 @@ async def require_lara_flow(
 ) -> Flow:
     _ = await ensure_lara_flow(di)
     flow = await di.flow_factory.get_flow("lara", branch_id=branch_id, tool_registry=di.tool_registry)
-    assert flow is not None
+    assert isinstance(flow, Flow)
     return flow
 
 
@@ -247,7 +262,9 @@ __all__ = [
     "tool_json",
 
     "assert_lara_attach",
+    "call_skill_tool",
     "company_scope",
+    "load_skill",
     "prepare_lara_runtime",
     "ensure_lara_flow",
     "make_skill_state",

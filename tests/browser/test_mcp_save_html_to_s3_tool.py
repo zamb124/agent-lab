@@ -1,91 +1,62 @@
-from __future__ import annotations
+"""Real Browser MCP, object storage and a signed platform identity."""
 
-import json
-from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
-from types import SimpleNamespace
-from typing import cast
+from urllib.parse import urlparse
 
 import pytest
 
-from apps.browser.api.mcp import _tool_call  # pyright: ignore[reportPrivateUsage]
-from core.files.object_storage import PLATFORM_STORAGE_ID
+from apps.flows.src.services.mcp_client import MCPClient
+from apps.flows.src.services.mcp_defaults import build_default_mcp_servers
+from core.context import require_active_company
+from core.files.create_spec import FileSourceKind
+from core.files.models import FileRecord
+from core.types import JsonObject, parse_json_object
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 
 
-class _FakePage:
-    url: str
-    _html: str
-
-    def __init__(self, url: str, html: str) -> None:
-        self.url = url
-        self._html = html
-
-    async def content(self) -> str:
-        return self._html
-
-
-class _FakeLeaseManager:
-    _page: _FakePage
-
-    def __init__(self, page: _FakePage) -> None:
-        self._page = page
-
-    async def human_takeover_for_session(self, session_id: str) -> None:
-        _ = session_id
-        return None
-
-    @asynccontextmanager
-    async def session_navigate_exclusive(self, session_id: str) -> AsyncGenerator[None]:
-        _ = session_id
-        yield
-
-    async def get_page_for_session(self, session_id: str) -> _FakePage:
-        if session_id != "sess-1":
-            raise KeyError("session not found")
-        return self._page
-
-
-class _FakeFilesService:
-    async def create(self, **kwargs: object) -> SimpleNamespace:
-        data = kwargs["data"]
-        if not isinstance(data, bytes) or len(data) == 0:
-            raise ValueError("expected non-empty bytes")
-        return SimpleNamespace(
-            file_id="file_test_1",
-            storage_id=PLATFORM_STORAGE_ID,
-            s3_key="files/file_test_1.html",
-            storage_url=None,
-            file_size=len(data),
-            content_type=kwargs.get("content_type", "text/html"),
-        )
-
-
+@pytest.mark.network
+@pytest.mark.e2e
 @pytest.mark.asyncio
-async def test_tool_call_save_html_to_s3_returns_s3_path_and_links() -> None:
-    html = """
-    <html><body>
-      <a href="/first">first</a>
-      <a href="https://example.org/second">second</a>
-    </body></html>
-    """.strip()
-    di = SimpleNamespace(
-        browser_runtime=SimpleNamespace(
-            lease_manager=_FakeLeaseManager(_FakePage("https://example.com/root", html))
-        ),
-        files_service=_FakeFilesService(),
+@pytest.mark.timeout(180, func_only=True)
+async def test_tool_call_save_html_to_s3_returns_s3_path_and_links(system_user_id: str) -> None:
+    bind_persisted_user(system_user_id)
+    company_id = require_active_company().company_id
+    config = next(s for s in build_default_mcp_servers() if s.server_id == "browser")
+    client = await MCPClient.open(
+        config, variables={"company_id": "forged-company", "user_id": "forged-user"},
     )
-    result = await _tool_call(
-        tool_name="browser_save_html_to_s3",
-        arguments={"session_id": "sess-1", "links_limit": 5},
-        di=di,  # pyright: ignore[reportArgumentType]
-    )
-    assert result.is_error is False
-    text_raw = result.content[0].get("text")
-    assert isinstance(text_raw, str)
-    payload = cast("dict[str, object]", json.loads(text_raw))
-    assert payload["file_id"] == "file_test_1"
-    assert payload["s3_path"] == "s3://platform/files/file_test_1.html"
-    assert payload["links"] == [
-        "https://example.com/first",
-        "https://example.org/second",
-    ]
+
+    async def call(name: str, arguments: JsonObject) -> JsonObject:
+        result = await client.call_tool(name, arguments)
+        assert not result.is_error, result.get_text()
+        return parse_json_object(result.get_text(), name)
+
+    created = await call("browser_create_session", {
+        "page_mode": "crawl", "context": {"page_mode": "crawl"}, "timeout_ms": 120_000,
+    })
+    session = created["session_id"]
+    assert isinstance(session, str) and session
+    try:
+        _ = await call("browser_navigate", {
+            "session_id": session, "url": "https://example.com/",
+            "wait_policy": "domcontentloaded", "navigation_timeout_ms": 30_000,
+        })
+        saved = await call("browser_save_html_to_s3", {
+            "session_id": session, "max_markdown_chars": 8, "links_limit": 1,
+        })
+    finally:
+        closed = await client.call_tool("browser_close_session", {"session_id": session})
+        assert not closed.is_error, closed.get_text()
+
+    file_id = saved["file_id"]
+    assert isinstance(file_id, str)
+    record = await FileRecord.get(file_id)
+    assert record is not None and record.company_id == company_id
+    assert record.source_kind == FileSourceKind.BROWSER_ARTIFACT and not record.is_public
+    assert record.file_size > 0 and saved["s3_path"] == f"s3://{record.storage_id}/{record.s3_key}"
+    links = saved["links"]
+    assert isinstance(links, list) and len(links) == 1
+    assert isinstance(links[0], str) and urlparse(links[0]).scheme == "https"
+    preview = saved["markdown"]
+    assert isinstance(preview, dict) and preview["truncated"] is True
+    assert isinstance(preview["text"], str) and len(preview["text"]) <= 8
+    assert isinstance(preview["original_chars"], int) and preview["original_chars"] > 8

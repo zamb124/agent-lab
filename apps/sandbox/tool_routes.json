@@ -551,7 +551,7 @@
     {
       "name": "tools.browser_page_markdown",
       "title": "browser_page_markdown",
-      "description": "Открывает URL в режиме crawl, сохраняет HTML в S3 через MCP, читает markdown через capability `files.read` в Sandbox.\n\nОтвет: `markdown`, `truncated`, `original_chars`, `max_markdown_chars`. Ошибки — исключение.\n\nПараметры:\n- `url` (строка): HTTP(S) адрес страницы.\n- `server_id` (строка, по умолчанию `browser`).\n- `navigation_timeout_ms` (целое, по умолчанию 30000, ≥1): таймаут навигации.\n- `ingest_source` (строка, по умолчанию `simple_crawler`): метаданные `source` для загрузки в S3.\n- `max_markdown_chars` (целое, по умолчанию 12000): жесткий лимит markdown, передаваемого обратно в LLM.\n\nКогда вызывать: нужен текст страницы для анализа без полей `file_id` / `s3_path`.",
+      "description": "Открывает страницу в браузере, сохраняет HTML и возвращает Markdown этого снимка.\n\nОтвет: `markdown`, `truncated`, `original_chars`, `max_markdown_chars`. При сбое возвращает `success=false` и `error`.\n\nПараметры:\n- `url` (строка): HTTP(S) адрес страницы.\n- `server_id` (строка, по умолчанию `browser`).\n- `navigation_timeout_ms` (целое, по умолчанию 30000, ≥1): таймаут навигации.\n- `ingest_source` (строка, по умолчанию `simple_crawler`): метаданные `source` для загрузки в S3.\n- `max_markdown_chars` (целое, по умолчанию 12000): жесткий лимит markdown, передаваемого обратно в LLM.\n\nКогда вызывать: нужен текст страницы для анализа без полей `file_id` / `s3_path`.",
       "execution_mode": "async",
       "input_schema": {
         "additionalProperties": false,
@@ -595,7 +595,7 @@
         "required": [
           "url"
         ],
-        "title": "BrowserPageMarkdownArgs",
+        "title": "BrowserPageArgs",
         "type": "object"
       },
       "output_schema": {
@@ -618,7 +618,7 @@
     {
       "name": "tools.browser_page_snapshot",
       "title": "browser_page_snapshot",
-      "description": "Сохраняет текстовый снимок страницы в Markdown и возвращает текст вместе со ссылкой на файл.\n\nОтвет: `url`, `file_id`, `s3_path`, `text` (markdown), `truncated`, `original_chars`, `max_markdown_chars`.\nОшибки — исключение.\n\nПараметры: как у `browser_page_markdown`.\n\nКогда вызывать: нужен markdown и ссылки на файл в платформе (дальнейшее чтение, вложения, трейсинг).",
+      "description": "Сохраняет текстовый снимок страницы в Markdown и возвращает текст вместе со ссылкой на файл.\n\nОтвет: `url`, `file_id`, `s3_path`, `text` (markdown), `truncated`, `original_chars`, `max_markdown_chars`.\nПри сбое возвращает `success=false` и `error`.\n\nПараметры: как у `browser_page_markdown`.\n\nКогда вызывать: нужен markdown и ссылки на файл в платформе (дальнейшее чтение, вложения, трейсинг).",
       "execution_mode": "async",
       "input_schema": {
         "additionalProperties": false,
@@ -662,7 +662,7 @@
         "required": [
           "url"
         ],
-        "title": "BrowserPageSnapshotArgs",
+        "title": "BrowserPageArgs",
         "type": "object"
       },
       "output_schema": {

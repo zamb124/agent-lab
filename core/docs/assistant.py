@@ -52,7 +52,6 @@ class DocsPage:
             "collection_id": self.collection_id,
             "docs_language": self.language,
             "source_url": self.source_url,
-            "page_url": self.source_url,
             "page_title": self.title,
             "page_path": self.page_path,
             "content_hash": self.content_hash,
@@ -98,7 +97,7 @@ def docs_url_for_page(
     page_path: str,
     language: str,
     current_page_url: str | None,
-    fallback_url: str,
+    canonical_url: str,
 ) -> str:
     parsed_current = urlparse((current_page_url or "").strip())
     if parsed_current.scheme in {"http", "https"} and parsed_current.netloc:
@@ -109,7 +108,7 @@ def docs_url_for_page(
             root = f"{root.rstrip('/')}/en/"
         clean_path = page_path.strip("/")
         return f"{origin}{root}{clean_path + '/' if clean_path else ''}"
-    return fallback_url
+    return canonical_url
 
 
 def plain_text_excerpt(markdown: str, *, limit: int = 220) -> str:

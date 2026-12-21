@@ -13,7 +13,9 @@ from core.clients.browser.mcp_contracts import (
     ToolCreateSessionArgs,
     ToolNavigateArgs,
     ToolObserveArgs,
+    ToolSaveHtmlToS3Args,
     ToolSaveStateArgs,
+    bound_browser_markdown,
 )
 
 __all__ = [
@@ -23,5 +25,7 @@ __all__ = [
     "ToolCreateSessionArgs",
     "ToolNavigateArgs",
     "ToolObserveArgs",
+    "ToolSaveHtmlToS3Args",
     "ToolSaveStateArgs",
+    "bound_browser_markdown",
 ]

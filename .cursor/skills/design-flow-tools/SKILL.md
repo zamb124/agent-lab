@@ -21,7 +21,7 @@ description: "Проектировать, создавать, изменять �
 | Платформенный инструмент | Доменная операция через `CapabilityDomain.declare`, вычисление Rust или клиентская команда через `sandbox_tool`, действие графа через `@SandboxTool.declare` |
 | Удобная версия существующего builtin для flow | Editable `ToolBinding`; не копируй и не открывай platform-код |
 | Новый tool с кодом разработчика flow | Immutable user `ToolRevision` в untrusted sandbox |
-| MCP tool | Pin server/tool/schema revision; проверяй trust, scopes и изменения схемы |
+| MCP tool | Проверь сервер, ревизию схемы и права. Для Browser и Search проверь подписанный контекст по `mcp.mdc` и отказ при подмене адреса |
 | Flow/node как tool | Версионированный orchestration contract; не маскируй его под inline code |
 | Только преобразование уже известных данных | Предпочти deterministic node/код; tool LLM не нужен |
 | Ответ из контекста модели без данных или действий | Не создавай tool |

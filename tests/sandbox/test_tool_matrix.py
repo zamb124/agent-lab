@@ -32,7 +32,7 @@ from core.di.platform import PlatformDi
 from core.docs.assistant import (
     DOCS_RAG_NAMESPACE_DESCRIPTION,
     DOCS_RAG_NAMESPACE_ID,
-    docs_collection_for_language,
+    parse_llms_full,
 )
 from core.files.models import FileRecord
 from core.integrations.constants import COMPANY_INTEGRATION_USER_ID
@@ -496,31 +496,34 @@ async def test_guest_team_lookup(call: ToolSession) -> None:
 @lifecycle_timeout
 async def test_guest_documentation(call: ToolSession) -> None:
     client = RagClient(ServiceClient())
-    collection = docs_collection_for_language("ru")
     title = f"Публикация функции sdk{call.key}"
-    url = f"https://docs.example.invalid/sandbox/{call.key}"
+    url = f"https://docs.example.invalid/documentation/sandbox/{call.key}/"
+    (page,) = parse_llms_full(
+        f"## {title}\n\nSource: {url}\n\nПосле сборки сохраните program_id.",
+        language="ru",
+    )
     _ = await client.create_namespace(DOCS_RAG_NAMESPACE_ID, DOCS_RAG_NAMESPACE_DESCRIPTION)
     _ = await client.ingest_text(
-        DOCS_RAG_NAMESPACE_ID, f"{title}. После сборки сохраните program_id.",
-        document_name=title, document_id=call.key,
-        metadata={"collection_id": collection, "source_url": url, "page_title": title},
+        DOCS_RAG_NAMESPACE_ID, page.text_for_rag, document_name=page.title,
+        document_id=page.document_id, metadata=page.metadata(build_hash=call.key),
     )
     try:
         for tool in ("docs_search", "docs_prepare_context"):
             data = await call(tool, {"query": title, "language": "ru", "limit": 3})
-            assert data["namespace_id"] == DOCS_RAG_NAMESPACE_ID and data["collection_id"] == collection
+            assert data["namespace_id"] == DOCS_RAG_NAMESPACE_ID and data["collection_id"] == page.collection_id
             assert data["query"] == title and data["language"] == "ru"
             results = data["results"]
             assert isinstance(results, list) and 0 < len(results) <= 3
             assert any(
-                isinstance(row, dict) and row["url"] == url and row["title"] == title
-                and row["document_id"] == call.key for row in results
+                isinstance(row, dict) and row["url"] == row["canonical_url"] == url and row["title"] == title
+                and row["document_id"] == page.document_id and row["page_path"] == page.page_path
+                for row in results
             ), results
             context = data["prompt_context"]
             assert isinstance(context, str) and title in context and "program_id" in context
             assert url in str(data["prompt_links"])
     finally:
-        _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, call.key)
+        _ = await client.delete_namespace_document(DOCS_RAG_NAMESPACE_ID, page.document_id)
 
 
 @pytest.mark.network
@@ -1379,7 +1382,13 @@ async def test_guest_crm_memory(
     citation, = require_json_array(result["citations"])
     assert isinstance(citation, dict) and citation["entity_id"] == items[0]["fact_id"]
     assert citation["quote"] == text and citation["file_evidence"] == [items[0]["evidence"]]
-    assert any(text in str(request["messages"]) for request in await mock_llm_capture())
+    requests = await mock_llm_capture()
+    messages = [str(request["messages"]) for request in requests]
+    fact_id = items[0]["fact_id"]
+    file_id = require_json_object(source["ref"])["file_id"]
+    assert isinstance(fact_id, str) and isinstance(file_id, str)
+    assert any(text in message and fact_id in message for message in messages)
+    assert all(file_id not in message for message in messages)
 
 
 @pytest.mark.real_taskiq
