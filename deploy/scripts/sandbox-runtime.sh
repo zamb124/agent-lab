@@ -4,14 +4,16 @@ set -euo pipefail
 test "$(uname -sm)" = 'Linux x86_64'
 test -c /dev/kvm
 test -c /dev/vhost-vsock
+controller=$(realpath "${1:?path to the Linux amd64 sandbox-controller binary}")
+[[ $# == 1 || ( $# == 2 && $2 == --check ) ]]
+printf '%s  %s\n' e079e3f92ed5dfe08b7226f30f0e3733f0ed77dd2d7ee42661a3ebb109e5651d "$controller" | sha256sum -c -
+if [[ ${2:-} == --check ]]; then exit 0; fi
 workers=$(systemctl list-units --no-legend --plain --state=active,activating,deactivating,reloading 'linnex-worker*')
 if [[ -n "$workers" ]]; then
     printf 'Drain Sandbox and stop worker units before installation. Active units\n%s\n' "$workers" >&2
     exit 1
 fi
 src=$PWD
-controller=$(realpath "${1:?path to the Linux amd64 sandbox-controller binary}")
-printf '%s  %s\n' c08420d670e6c479499e99b89fcfb71168045a3b1fe908c3277f20447071af02 "$controller" | sha256sum -c -
 root=/var/cache/linnex/sandbox
 install -d -m 0700 "$root"
 cd "$root"

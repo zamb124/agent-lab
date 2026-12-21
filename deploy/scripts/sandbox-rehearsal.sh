@@ -20,8 +20,7 @@ if [[ -n $plan ]]; then
 else
     test -z "$company"
 fi
-test -c /dev/kvm
-test -c /dev/vhost-vsock
+bash "$(dirname "$0")/sandbox-runtime.sh" "$bin/sandbox-controller" --check
 for name in sandbox-controller probe; do test -x "$bin/$name"; done
 test "$(awk '/MemAvailable:/ {print $2}' /proc/meminfo)" -gt 6291456
 test "$(df -Pk /var/tmp | awk 'NR==2 {print $4}')" -gt 10485760

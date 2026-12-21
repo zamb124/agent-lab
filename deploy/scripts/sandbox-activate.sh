@@ -13,6 +13,7 @@ k() { microk8s kubectl -n "$ns" "$@"; }
 current_image() { k get deployment sandbox -o 'jsonpath={.spec.template.spec.containers[0].image}'; }
 controller="$bin/sandbox-controller"
 [[ -x $controller && -x $bin/probe && $(current_image) == "$image" ]]
+bash deploy/scripts/sandbox-runtime.sh "$controller" --check
 "$controller" check
 (cd "$sdk"; sha256sum --check --quiet -) < deploy/sandbox/environments-amd64.sha256
 test "$(df -Pk /var/lib/linnex | awk 'NR==2 {print $4}')" -gt 10485760
