@@ -98,16 +98,17 @@ for _ in {1..100}; do
     kill -0 "$worker"
     sleep .1
 done
-"$bin/probe" <"$input" || {
-    find /var/lib/linnex/containerd -name .linnex-shim -exec namei -l {} \;
-    tail -8 "$work/containerd.log" >&2
-    exit 1
-}
+status=0
+"$bin/probe" <"$input" || status=$?
 scope=$(printf '%s' "$company" | sha256sum | cut -d' ' -f1)
 for _ in {1..45}; do
     if "$bin/sandbox-controller" idle "$scope" 2>/dev/null; then break; fi
     sleep 1
 done
 "$bin/sandbox-controller" idle "$scope"
-kill -TERM "$worker" "$daemon"
+kill -TERM "$worker"
+wait "$worker"
+kill -TERM "$daemon"
+wait "$daemon"
+exit "$status"
 NODE
