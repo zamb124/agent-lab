@@ -98,7 +98,7 @@ async def check_cancellation(state: ExecutionState | None = None, *, refresh: bo
     """
     Проверяет: wall-clock дедлайн run flow, затем отмена по Redis.
 
-    Вызывается из _execute_loop, _react_loop и _call_llm.
+    Вызывается из _execute_loop, _react_loop и stream_turn.
     Бросает FlowWallClockTimeoutError или FlowCancelled.
     Если токен не установлен — отмена по Redis не проверяется.
     """

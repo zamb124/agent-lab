@@ -183,11 +183,19 @@ if [[ $platform == android ]]; then
         exit 0
     fi
 elif [[ ${LINNEX_SIM_FILES:-0} == 1 ]]; then
-    # Avoid competing with two app builds for the simulator's XCTest services.
-    npm install --prefix "$dir" --no-save --ignore-scripts --no-audit --no-fund appium-webdriveragent@17.4.0
-    wda=(-quiet -project "$dir/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj"
-        -scheme WebDriverAgentRunner -destination "id=$device" -derivedDataPath "$dir/wda-dd" -jobs 2 CODE_SIGNING_ALLOWED=NO)
-    xcodebuild "${wda[@]}" build-for-testing
+    # The controller owns one serial iOS queue per run. Only WDA build
+    # products are reusable. Each device gets its own runner and keychain.
+    wda_dir="${LINNEX_TEST_RESOURCE_DIR:-$dir}/webdriveragent"
+    wda=(-quiet -project "$wda_dir/node_modules/appium-webdriveragent/WebDriverAgent.xcodeproj"
+        -scheme WebDriverAgentRunner -destination "id=$device" -derivedDataPath "$wda_dir/build" -jobs 2 CODE_SIGNING_ALLOWED=NO)
+    if mkdir "$wda_dir" 2>/dev/null; then
+        npm install --prefix "$wda_dir" --no-save --ignore-scripts --no-audit --no-fund appium-webdriveragent@17.4.0
+        xcodebuild "${wda[@]}" build-for-testing
+        touch "$wda_dir/ready"
+    elif [[ ! -f $wda_dir/ready ]]; then
+        echo "WebDriverAgent build unavailable in $wda_dir" >&2
+        exit 1
+    fi
     if lsof -nP -iTCP:18106 -sTCP:LISTEN >/dev/null; then echo 'XCTest port 18106 is busy' >&2; exit 1; fi
     TEST_RUNNER_USE_PORT=18106 TEST_RUNNER_USE_IP=127.0.0.1 TEST_RUNNER_MJPEG_SERVER_PORT=0 \
         xcodebuild "${wda[@]}" test-without-building &

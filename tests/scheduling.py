@@ -164,10 +164,9 @@ def pytest_collection_finish(session: pytest.Session) -> None:
         raise pytest.UsageError("Paired Sandbox calls require at least two Kata slots")
     if count > 1:
         session.items[:] = interleave(
-            (
-                (item.path.as_posix() if resources[item] == "flows" else resources[item], item)
-                for item in session.items
-            ),
+            # One queue per resource. Per-file queues put every Flows module
+            # at rank zero and starve other services during the cold start.
+            ((resource, item) for item, resource in resources.items()),
             workers=count,
             sandbox_slots=limits["sandbox"],
         )

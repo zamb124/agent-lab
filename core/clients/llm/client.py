@@ -448,11 +448,11 @@ class LLMClient:
             merged.update(overlay)
         return merged
 
-    async def prepare_billing(self) -> bool:
+    async def prepare_billing(self, *, router_company_id: str | None = None) -> bool:
         """Pre-flight баланса. Повторный вызов на том же клиенте идемпотентен."""
         return await prepare_llm_client_billing(
             self.billing,
-            billing_service=self.billing_service,
+            billing_service=self.billing_service, router_company_id=router_company_id,
             platform_default_free_pool=self.platform_default_free_pool,
             platform_paid_fallback_enabled=self.platform_paid_fallback_enabled,
         )
@@ -490,15 +490,7 @@ class LLMClient:
         ``model`` — per-call override: использует provider, credentials
         и base URL этого клиента без изменения ``self.model``.
         """
-        if flow_turn is None:
-            paid_fallback = await self.prepare_billing()
-        else:
-            paid_fallback = (
-                self.platform_paid_fallback_enabled and self.billing.cost_origin == "platform"
-                and (not self.platform_default_free_pool or await self.billing_service.company_may_incur_billable_operation_charge(
-                    flow_turn.company_id,
-                ))
-            )
+        paid_fallback = await self.prepare_billing(router_company_id=flow_turn.company_id if flow_turn else None)
         normalized_messages = _normalize_messages(messages)
         base_openai_messages = _messages_to_openai(normalized_messages)
         candidates = await self._resolve_candidates(

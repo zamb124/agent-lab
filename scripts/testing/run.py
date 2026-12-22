@@ -93,6 +93,7 @@ class Run:
 
         for key in (
             "PYTEST_ADDOPTS",
+            "TEST_LIVE_SCOPE",
             STACK_LOCK_FD,
             RESOURCE_DIR,
         ):
@@ -105,9 +106,9 @@ class Run:
             for key in list(self.env):
                 if key.startswith("LINNEX_SIM_"):
                     del self.env[key]
-            if self.env.get("TEST_LIVE_MODEL"):
-                self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
             self.env["BROWSER_E2E"] = "1"
+        if self.env.get("TEST_LIVE_MODEL") and intersects(self.paths, "tests/ui/e2e"):
+            self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
         if only in ("", "voice"):
             self.env.update(
                 VOICE__STT__LITSERVE__ENABLED="true",

@@ -21,6 +21,10 @@ from core.types import JsonObject
 FLOW_PREFIX = "lnxf_"
 
 
+def endpoint_digest(endpoint: str) -> Digest:
+    return hashlib.sha256(endpoint.rstrip("/").encode()).hexdigest()
+
+
 def _body_hash(body: bytes) -> str:
     digest = hashlib.sha256()
     for segment in (b"router-flow-body-v1", body):
@@ -31,6 +35,7 @@ def _body_hash(body: bytes) -> str:
 
 class FlowClaims(CapabilityExecutionTokenClaims):
     executor: Identifier
+    endpoint_digest: Digest
     provider: Identifier
     model: Identifier
     cost_origin: BillingCostOrigin
@@ -82,7 +87,7 @@ class FlowTurn:
 
     def authorize(
         self, body: JsonObject, *, model: str, provider: str, source: str,
-        cost_origin: str, key_index: int, attempt: int,
+        cost_origin: str, key_index: int, attempt: int, endpoint: str,
     ) -> tuple[bytes, dict[str, str]]:
         if (cost_origin not in ("platform", "company") or body.get("model") != model
                 or body.get("stream") is not True):
@@ -96,6 +101,7 @@ class FlowTurn:
             source_node_id=self.node_id, audience="router.flows", exp=execution_token_exp(180),
             restrict_capabilities=True, max_calls=1, approved_argument_hash=_body_hash(encoded),
             model=model, provider=provider, cost_origin=cost_origin, key_index=key_index,
+            endpoint_digest=endpoint_digest(endpoint),
             free_pool=source == PLATFORM_FREE_MODEL_SOURCE, attempt=attempt, turn=self.iteration,
             purpose="summary" if self.summary else "chat",
         )

@@ -378,42 +378,8 @@ def _make_linnex_llms_candidate_chain_resolver(
     return _resolve
 
 
-def _make_platform_default_candidate_resolver(
-    settings: LlmDeployment,
-    *,
-    free_models: PlatformFreeModelsCache,
-    include_paid_fallback: bool,
-) -> Callable[[], Awaitable[list[LLMCallConfig]]]:
-    async def _resolve() -> list[LLMCallConfig]:
-        candidates: list[LLMCallConfig] = []
-        records = await free_models.read_records()
-        for record in records:
-            api_keys = _api_keys_for_free_pool_provider(settings, record.provider)
-            for api_key in api_keys:
-                candidates.append(
-                    _candidate_from_platform_free_record(
-                        record,
-                        settings=settings,
-                        api_key=api_key,
-                    )
-                )
-
-        if include_paid_fallback:
-            candidates.append(_platform_paid_fallback_candidate(settings))
-        if not candidates:
-            raise RuntimeError(
-                "platform free-pool: no candidates — set api_key for at least "
-                + "one free-pool provider (usually llm.openrouter) "
-                + "or enable paid_fallback."
-            )
-        return candidates
-
-    return _resolve
-
-
 __all__ = [
     "_first_non_linnex_fallback",
-    "_make_platform_default_candidate_resolver",
     "_make_linnex_llms_candidate_chain_resolver",
     "bootstrap_linnex_llms_config",
     "candidate_chain_uses_linnex_llms",

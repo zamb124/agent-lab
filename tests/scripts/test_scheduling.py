@@ -50,6 +50,25 @@ def test_nested_virtualization_caps_dispatch_without_resizing_the_pool(tmp_path:
     assert _limits(local_guest_budget(profile)) == physical
 
 
+def test_flow_modules_share_one_position_in_the_initial_round(tmp_path: Path) -> None:
+    import json
+
+    suite = tmp_path / "suite"
+    suite.mkdir()
+    for index in range(8):
+        _ = (suite / f"test_flow_{index}.py").write_text(
+            "import pytest\n@pytest.fixture\ndef require_sandbox(): return True\n"
+            "def test_agent(require_sandbox): assert require_sandbox\n"
+        )
+    _ = (suite / "test_other.py").write_text(
+        "import pytest\n@pytest.mark.parametrize('case', range(8))\ndef test_api(case): assert case >= 0\n"
+    )
+    _ = run_pytest_probe(suite, "tests.scheduling", workers=2)
+    ids = json.loads((tmp_path / "report/collected.json").read_text())
+    assert len(ids) == 16
+    assert sum("::test_api" in node for node in ids[:4]) == 2
+
+
 def test_free_slot_goes_to_an_idle_worker() -> None:
     pending = [0, 1, 2, 3]
     resources = bytes([1, 1, 0, 0])

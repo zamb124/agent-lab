@@ -225,16 +225,12 @@ async def run_context_flow(
         result = await run_flow(di=di, flow=flow, state=state)
     assert result["response"] == response
     calls = await capture()
-    recorded_calls = calls[before_count:]
-    main_calls = [
-        call
-        for call in recorded_calls
-        if query in call_text(call)
-        and "Compress this closed conversation segment" not in call_text(call)
-        and "# NETWORKLE Text Analyzer" not in call_text(call)
-    ]
-    assert main_calls
-    return main_calls[-1], result
+    # Background memory and analysis prompts quote the conversation. Only
+    # the agent receives the original query as its own user message.
+    for call in reversed(calls[before_count:]):
+        if any(message["role"] == "user" and message["text"] == query for message in call["messages"]):
+            return call, result
+    raise AssertionError(f"No agent call for {flow_id}/{branch_id} in {context_id}")
 
 
 async def _documents_matching(

@@ -9,9 +9,8 @@ from oxyde import atomic
 
 from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.free_pool import PlatformFreeModelsCache
-from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_control import RouterCall, RouterControl
-from core.ai.router_flow import FLOW_PREFIX, FlowClaims
+from core.ai.router_flow import FLOW_PREFIX, FlowClaims, endpoint_digest
 from core.ai.router_routes import (
     RouterConnection,
     RouterDeployment,
@@ -23,7 +22,10 @@ from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.router import RouterAdmission, RouterBinding
 from core.config import LLMConfig, ProxyConfig
-from core.config.llm_openai_compat import llm_provider_block
+from core.config.llm_openai_compat import (
+    provider_is_configured_for_free_pool,
+    resolve_provider_openai_v1_base_url,
+)
 from core.http.router_egress import NetworkPath, router_proxy_urls
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User, UserStatus
@@ -200,13 +202,12 @@ class RouterApplicationAccess:
         records = await self.free_models.read_records()
         if not any(r.provider == claims.provider and r.id == claims.model for r in records):
             raise RouterAccessDenied
-        block = llm_provider_block(self.llm, claims.provider)
-        if block is None or claims.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS:
+        if not provider_is_configured_for_free_pool(self.llm, claims.provider):
             raise RouterAccessDenied
         return RouterTarget(
             company_id=pool.company_id, user_id=pool.user_id, flow_id=pool.flow_id, project_id=pool.project_id,
             provider=claims.provider, model_id=claims.model, provider_model=claims.model, methods=["chat/completions"],
-            endpoint=(block.base_url or LLM_PROVIDER_DEFAULT_BASE_URLS[claims.provider]).rstrip("/"),
+            endpoint=resolve_provider_openai_v1_base_url(self.llm, claims.provider).rstrip("/"),
             egress=pool.egress, revision="platform_free",
             maximum_usd=Decimal(0) if claims.provider == "openrouter" else None,
             maximum_token_rub=None if claims.provider == "openrouter" else Decimal(0),
@@ -224,6 +225,8 @@ class RouterApplicationAccess:
                 raise InvalidRouterKey from exc
             timing.begin("roles")
             planned = await self._flow_target(flow, call)
+            if flow.endpoint_digest != endpoint_digest(planned.endpoint):
+                raise RouterAccessDenied
             principal_id = f"flows:{flow.flow_id}"
             if not flow.user_id:
                 raise RouterAccessDenied

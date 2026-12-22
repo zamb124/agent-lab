@@ -46,7 +46,6 @@ from core.clients.llm.openai_compat import (
 from core.clients.llm.platform_pool import (
     _first_non_linnex_fallback,
     _make_linnex_llms_candidate_chain_resolver,
-    _make_platform_default_candidate_resolver,
     bootstrap_linnex_llms_config,
     candidate_chain_uses_linnex_llms,
 )
@@ -185,7 +184,7 @@ class LLMClientFactory:
             resolved_temperature = temperature if temperature is not None else settings.llm.temperature
             resolved_max_tokens = max_tokens if max_tokens is not None else settings.llm.max_tokens
             primary_config = LLMCallConfig(
-                provider=LINNEX_LLM_PROVIDER if _is_linnex_llm_provider(provider) else None,
+                provider=LINNEX_LLM_PROVIDER,
                 model=LINNEX_LLM_AUTO_MODEL,
                 temperature=resolved_temperature,
                 max_tokens=resolved_max_tokens,
@@ -219,21 +218,13 @@ class LLMClientFactory:
                 variables=variables,
                 source=PLATFORM_PAID_FALLBACK_SOURCE,
             )
-            candidate_resolver = (
-                _make_linnex_llms_candidate_chain_resolver(
-                    primary_config,
-                    fallback_models,
-                    free_models=self._free_models,
-                    settings=settings,
-                    variables=variables,
-                    include_paid_fallback=allow_platform_paid_fallback,
-                )
-                if _is_linnex_llm_provider(provider)
-                else _make_platform_default_candidate_resolver(
-                    settings,
-                    free_models=self._free_models,
-                    include_paid_fallback=allow_platform_paid_fallback,
-                )
+            candidate_resolver = _make_linnex_llms_candidate_chain_resolver(
+                primary_config,
+                fallback_models,
+                free_models=self._free_models,
+                settings=settings,
+                variables=variables,
+                include_paid_fallback=allow_platform_paid_fallback,
             )
             return LLMClient(
                 model=str(primary_candidate.model),

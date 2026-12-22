@@ -253,35 +253,40 @@ async def prepare_llm_client_billing(
     billing_service: BillingService,
     platform_default_free_pool: bool,
     platform_paid_fallback_enabled: bool,
+    router_company_id: str | None = None,
 ) -> bool:
     """Pre-flight. Возвращает, можно ли брать платный fallback в этом вызове."""
     if billing.cost_origin == COST_ORIGIN_COMPANY:
         billing.prepared = True
         billing.paid_fallback_allowed = False
         return False
-    if billing.prepared:
+    if router_company_id is None and billing.prepared:
         return billing.paid_fallback_allowed
     paid_fallback = platform_paid_fallback_enabled
-    if is_testing():
+    if router_company_id is None and is_testing():
         billing.prepared = True
         billing.paid_fallback_allowed = paid_fallback
         return paid_fallback
     actx = get_context()
-    if actx is None or actx.active_company is None:
+    if router_company_id is not None:
+        company_id = router_company_id
+    elif actx is not None and actx.active_company is not None:
+        company_id = actx.active_company.company_id
+    else:
         raise ValueError("Context with active_company is required for LLM (billing)")
-    user_id = str(actx.user.user_id).strip()
-    if not user_id:
+    if platform_default_free_pool:
+        paid_fallback = paid_fallback and await billing_service.company_may_incur_billable_operation_charge(company_id)
+    # The Router admission transaction checks credit and records the single hold.
+    if router_company_id is not None:
+        return paid_fallback
+    if actx is None or not (user_id := str(actx.user.user_id).strip()):
         raise ValueError("Context with user is required for LLM (billing)")
     if platform_default_free_pool:
-        allow_charge = await billing_service.company_may_incur_billable_operation_charge(
-            actx.active_company.company_id
-        )
-        paid_fallback = paid_fallback and allow_charge
         billing.prepared = True
         billing.paid_fallback_allowed = paid_fallback
         return paid_fallback
     await billing_service.require_balance_for_billable_operation(
-        actx.active_company.company_id,
+        company_id,
         user_id,
         operation_code=billing.operation_code,
         notification_service=billing.notification_service,

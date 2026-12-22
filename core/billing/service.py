@@ -405,7 +405,7 @@ class BillingService:
                 previous = await RouterOperation.by_scope_digest(company.company_id, request.previous_scope)
                 if (previous is None or previous.state != "rejected" or previous.user_id != request.user_id
                         or previous.cost_origin != request.cost_origin):
-                    raise ValueError("Missing confirmed rejection before Router fallback")
+                    raise ValueError("Router requires a confirmed rejection before the next candidate")
             operation = RouterOperation(
                 operation_id=str(request.operation_id), company_id=company.company_id,
                 user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,

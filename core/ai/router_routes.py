@@ -12,6 +12,7 @@ from pydantic import Field, PrivateAttr, SecretStr, StrictBool, model_validator
 from core.ai.company_settings.crypto import decrypt_secret
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
+    CUSTOM_PROVIDER_SLUG,
     CapabilityLiteral,
     CompanyAIProviders,
 )
@@ -75,6 +76,10 @@ class RouterTarget(StrictBaseModel):
     @property
     def cost_origin(self) -> BillingCostOrigin:
         return "company" if self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else "platform"
+
+    @property
+    def runtime_provider(self) -> str:
+        return CUSTOM_PROVIDER_SLUG if self.cost_origin == "company" else self.provider
 
     @property
     def adapter(self) -> RouterAdapter:
@@ -160,8 +165,8 @@ class RouterDeployment(StrictBaseModel):
         for target in self.routes:
             if target.flow_id is not None:
                 owner = (target.company_id, target.user_id, target.flow_id)
-                key = (*owner, target.provider, target.model_id)
-                if (key in self._flows or target.methods != ["chat/completions"]
+                key = (*owner, target.runtime_provider, target.provider_model)
+                if (key in self._flows or target.methods != ["chat/completions"] or target.model_id != target.provider_model
                         or projects.setdefault(owner, target.project_id) != target.project_id):
                     raise ValueError("Ambiguous Router workflow grant")
                 self._flows[key] = target

@@ -123,7 +123,7 @@ async def test_completed_llm_stream_is_replayed_without_second_publication(runne
     ])
 
     async def read(iteration):
-        return [item async for item in runner._call_llm(
+        return [item async for item in runner.stream_turn(
             llm, None, [], None, started_state.context_id, started_state.task_id, None,
             started_state, iteration=iteration,
         )]

@@ -177,7 +177,7 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 make test ONLY=web  # сборка, типы, гейты, Vitest и WTR
 make test ONLY=kit  # web и Playwright для компонентов
 make test ONLY=ui   # web и весь tests/ui
-make test ONLY=tests/ui/e2e/ WORKERS=1
+TEST_LIVE_MODEL=auto make test ONLY=tests/ui/e2e/
 make doc-screenshots
 ```
 

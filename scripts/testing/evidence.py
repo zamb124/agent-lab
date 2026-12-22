@@ -43,7 +43,14 @@ class Evidence:
                 json.dumps(self.ids, ensure_ascii=False), encoding="utf-8"
             )
         elif self.ids != tuple(ids):
-            raise ValueError("Inconsistent worker collection")
+            missing = Counter(self.ids) - Counter(ids)
+            added = Counter(ids) - Counter(self.ids)
+            if missing or added:
+                detail = f"missing={missing.most_common(3)}, added={added.most_common(3)}"
+            else:
+                first = next(i for i, node in enumerate(ids) if self.ids[i] != node)
+                detail = f"order at {first}: expected {self.ids[first]!r}, got {ids[first]!r}"
+            raise ValueError(f"Inconsistent worker collection: {detail}")
 
     def record(self, nodeid: str, phase: str, outcome: str) -> None:
         self.phases[nodeid].append((phase, outcome))

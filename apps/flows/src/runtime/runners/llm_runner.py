@@ -115,7 +115,6 @@ from core.ai.runtime import LLMRuntime
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
     LLMClient,
-    LLMStreamIdleTimeoutError,
     LLMStreamUserCancelledError,
     LLMToolCall,
     MockLLM,
@@ -313,9 +312,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
     """
 
     MAX_ITERATIONS: ClassVar[int] = 25
-    MAX_STREAM_IDLE_RETRIES: ClassVar[int] = (
-        4  # При idle timeout 10с — макс 50с ожидания (5 попыток × 10с)
-    )
     tools: list[BaseTool]
 
     def __init__(
@@ -1020,7 +1016,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             # Same durable model route. Never forward internal deltas to A2A, speech or tools.
             try:
                 async with asyncio.timeout(min(20, remaining)):
-                    async for event in self._call_llm(
+                    async for event in self.stream_turn(
                         llm, SUMMARY_TOKENS, request, None, state.context_id, state.task_id,
                         None, state, iteration=0, internal_summary=True,
                     ):
@@ -1228,7 +1224,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                                 llm_span, llm_messages_for_trace, tools_schema, response_format
                             )
 
-                            async for event in self._call_llm(
+                            async for event in self.stream_turn(
                                 llm,
                                 max_tok,
                                 llm_call_messages,
@@ -1642,7 +1638,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         return llm, max_tok
 
-    async def _call_llm(
+    async def stream_turn(
         self,
         llm: LLMClient | MockLLM,
         max_tok: int | None,
@@ -1685,117 +1681,102 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             + f"llm:schedule:{state.durable_node_schedule_sequence}:input:{hash_state_json(input_payload)}"
         )
         runtime = self.workflow_runtime
-        for attempt in range(1, self.MAX_STREAM_IDLE_RETRIES + 2):
-            scheduled_result = await runtime.record_activity_scheduled(
-                session_id=state.session_id,
-                activity_id=activity_id,
-                activity_type="llm",
-                input_payload=input_payload,
-                node_id=self._source_node_id(),
-                execution_branch_id=branch_id,
-                side_effect_policy=SideEffectPolicy.idempotent,
-            )
-            if scheduled_result is not None:
-                await check_cancellation(state)
-                yield _LLMTurn.model_validate(scheduled_result)
-                return
-            attempt_id = await runtime.record_activity_started(activity_id=activity_id)
-            chunks: list[str] = []
-            received_event = False
-            had_reasoning_event = False
-            tool_calls: list[LLMToolCall] | None = None
-            resolved: dict[str, str] = {}
-            try:
-                if isinstance(llm, LLMClient):
-                    ctx = get_context()
-                    schedule = state.durable_node_schedule_sequence
-                    if ctx is None or ctx.active_company is None or schedule is None:
-                        raise RuntimeError("A scheduled workflow and active company are required for Router")
-                    turn_context = FlowTurn(
-                        url=require_ai_platform().server.get_service_url("router").rstrip("/") + "/v1",
-                        company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
-                        executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
-                        session_id=state.session_id, task_id=task_id, context_id=context_id,
-                        execution_branch=branch_id, schedule=schedule, node_id=node_id, activity_id=activity_id,
-                        iteration=iteration, summary=internal_summary,
-                    )
-                    stream = partial(llm.stream, flow_turn=turn_context)
-                else:
-                    stream = llm.stream
-                context_policy: LLMContextInput = (
-                    {"profile": "off"} if internal_summary
-                    else self.llm_context_policy or self.node_config.llm_context or {}
-                )
-                async for event in stream(
-                    messages=messages,
-                    tools=tools,
-                    response_format=response_format,
-                    task_id=task_id,
-                    context_id=context_id,
-                    max_tokens=max_tok,
-                    llm_context=context_policy,
-                    llm_context_blocks=None if internal_summary else self._agent_skill_context_blocks(),
-                    llm_context_source_registry=None if internal_summary else self.llm_context_source_registry,
-                    stream_cancel_poll=_stream_cancel_poll,
-                ):
-                    await check_cancellation(state)
-                    received_event = True
-                    if isinstance(event, TaskArtifactUpdateEvent):
-                        if event.artifact.name == "reasoning":
-                            had_reasoning_event = True
-                        else:
-                            chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
-                    elif event.status.message.HasField("metadata"):
-                        metadata = _get_message_metadata(event.status.message)
-                        calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
-                        if calls:
-                            tool_calls = calls
-                        for key in ("model", "provider", "source"):
-                            value = metadata.get(key)
-                            if isinstance(value, str) and value.strip():
-                                resolved[key] = value.strip()
-                    yield event
-            except (Exception, asyncio.CancelledError) as exc:
-                failed = await runtime.record_activity_completed(
-                    activity_attempt_id=attempt_id, error=str(exc) or type(exc).__name__,
-                )
-                if not failed:
-                    raise RuntimeError(f"Failed to mark LLM activity as failed: {activity_id!r}") from exc
-                if isinstance(exc, (LLMStreamUserCancelledError, FlowCancelled)):
-                    if not internal_summary:
-                        await self._append_interrupted_stream_assistant(
-                            state, "".join(chunks), sid=node_id, context_id=context_id, task_id=task_id,
-                        )
-                    token = get_cancellation_token()
-                    raise FlowCancelled(token.task_id if token is not None else task_id) from exc
-                if (not isinstance(llm, LLMClient) and isinstance(exc, LLMStreamIdleTimeoutError)
-                        and not received_event and attempt <= self.MAX_STREAM_IDLE_RETRIES):
-                    logger.warning(
-                        "llm.stream.idle_timeout_retry",
-                        attempt=attempt,
-                        max_attempts=self.MAX_STREAM_IDLE_RETRIES + 1,
-                        idle_seconds=exc.idle_seconds,
-                        chunks_received=exc.chunks_received,
-                    )
-                    continue
-                raise
-
-            turn = _LLMTurn(
-                content="".join(chunks),
-                tool_calls=tool_calls,
-                had_reasoning_event=had_reasoning_event,
-                model=resolved.get("model"),
-                provider=resolved.get("provider"),
-                source=resolved.get("source"),
-            )
-            completed = await runtime.record_activity_completed(
-                activity_attempt_id=attempt_id, result_json=turn.model_dump(mode="json"),
-            )
-            if not completed:
-                raise RuntimeError(f"Failed to mark LLM activity as completed: {activity_id!r}")
-            yield turn
+        scheduled_result = await runtime.record_activity_scheduled(
+            session_id=state.session_id,
+            activity_id=activity_id,
+            activity_type="llm",
+            input_payload=input_payload,
+            node_id=self._source_node_id(),
+            execution_branch_id=branch_id,
+            side_effect_policy=SideEffectPolicy.idempotent,
+        )
+        if scheduled_result is not None:
+            await check_cancellation(state)
+            yield _LLMTurn.model_validate(scheduled_result)
             return
-
+        attempt_id = await runtime.record_activity_started(activity_id=activity_id)
+        chunks: list[str] = []
+        had_reasoning_event = False
+        tool_calls: list[LLMToolCall] | None = None
+        resolved: dict[str, str] = {}
+        try:
+            if isinstance(llm, LLMClient):
+                ctx = get_context()
+                schedule = state.durable_node_schedule_sequence
+                if ctx is None or ctx.active_company is None or schedule is None:
+                    raise RuntimeError("A scheduled workflow and active company are required for Router")
+                turn_context = FlowTurn(
+                    url=require_ai_platform().server.get_service_url("router").rstrip("/") + "/v1",
+                    company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
+                    executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
+                    session_id=state.session_id, task_id=task_id, context_id=context_id,
+                    execution_branch=branch_id, schedule=schedule, node_id=node_id, activity_id=activity_id,
+                    iteration=iteration, summary=internal_summary,
+                )
+                stream = partial(llm.stream, flow_turn=turn_context)
+            else:
+                stream = llm.stream
+            context_policy: LLMContextInput = (
+                {"profile": "off"} if internal_summary
+                else self.llm_context_policy or self.node_config.llm_context or {}
+            )
+            async for event in stream(
+                messages=messages,
+                tools=tools,
+                response_format=response_format,
+                task_id=task_id,
+                context_id=context_id,
+                max_tokens=max_tok,
+                llm_context=context_policy,
+                llm_context_blocks=None if internal_summary else self._agent_skill_context_blocks(),
+                llm_context_source_registry=None if internal_summary else self.llm_context_source_registry,
+                stream_cancel_poll=_stream_cancel_poll,
+            ):
+                await check_cancellation(state)
+                if isinstance(event, TaskArtifactUpdateEvent):
+                    if event.artifact.name == "reasoning":
+                        had_reasoning_event = True
+                    else:
+                        chunks.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
+                elif event.status.message.HasField("metadata"):
+                    metadata = _get_message_metadata(event.status.message)
+                    calls = _get_tool_calls_metadata(metadata, "llm.event.metadata")
+                    if calls:
+                        tool_calls = calls
+                    for key in ("model", "provider", "source"):
+                        value = metadata.get(key)
+                        if isinstance(value, str) and value.strip():
+                            resolved[key] = value.strip()
+                yield event
+        except (Exception, asyncio.CancelledError) as exc:
+            failed = await runtime.record_activity_completed(
+                activity_attempt_id=attempt_id, error=str(exc) or type(exc).__name__,
+            )
+            if not failed:
+                raise RuntimeError(f"Failed to mark LLM activity as failed: {activity_id!r}") from exc
+            if isinstance(exc, (LLMStreamUserCancelledError, FlowCancelled)):
+                if not internal_summary:
+                    await self._append_interrupted_stream_assistant(
+                        state, "".join(chunks), sid=node_id, context_id=context_id, task_id=task_id,
+                    )
+                token = get_cancellation_token()
+                raise FlowCancelled(token.task_id if token is not None else task_id) from exc
+            raise
+        turn = _LLMTurn(
+            content="".join(chunks),
+            tool_calls=tool_calls,
+            had_reasoning_event=had_reasoning_event,
+            model=resolved.get("model"),
+            provider=resolved.get("provider"),
+            source=resolved.get("source"),
+        )
+        completed = await runtime.record_activity_completed(
+            activity_attempt_id=attempt_id, result_json=turn.model_dump(mode="json"),
+        )
+        if not completed:
+            raise RuntimeError(f"Failed to mark LLM activity as completed: {activity_id!r}")
+        yield turn
+        return
     def _agent_skill_context_blocks(self) -> list[LLMContextBlock] | None:
         if self.agent_skill_host is None:
             return None

@@ -46,7 +46,7 @@ from core.clients.llm.messages import messages_to_openai as _messages_to_openai
 from core.clients.llm.openai_compat import (
     merge_openai_compatible_usage_into_usage_data as _merge_openai_compatible_usage_into_usage_data,
 )
-from core.http.client import HttpRequestKwargs, ProxyStrategy, get_httpx_client
+from core.http.client import ProxyStrategy, get_httpx_client
 from core.http.egress_route_preference import (
     egress_prefer_proxy_set,
     normalized_http_origin,
@@ -237,14 +237,13 @@ async def stream_once(
         if ttft_ms is None:
             ttft_ms = round((time.monotonic() - stream_start_time) * 1000.0, 2)
 
-    options: HttpRequestKwargs = {}
+    encoded: bytes | None = None
     if flow_attempt is not None:
         encoded, headers = flow_attempt.turn.authorize(
             body, model=client.model, provider=client.llm_provider, source=client.llm_source,
             cost_origin=flow_attempt.cost_origin, key_index=flow_attempt.key_index, attempt=flow_attempt.number,
+            endpoint=client.base_url,
         )
-        options["content"] = encoded
-        options["follow_redirects"] = False
         base_url = flow_attempt.turn.url
         strategy = ProxyStrategy.DIRECT_ONLY
     else:
@@ -252,12 +251,15 @@ async def stream_once(
         headers.update(client.default_headers)
         if extra_headers:
             headers.update(extra_headers)
-        options["json"] = body
         base_url = client.base_url
         strategy = ProxyStrategy.SMART
-    options["headers"] = headers
     async with get_httpx_client(timeout=client.timeout, strategy=strategy) as http_client:
-        async with http_client.stream("POST", f"{base_url}/chat/completions", **options) as http_response:
+        url = f"{base_url}/chat/completions"
+        request = (
+            http_client.stream("POST", url, headers=headers, content=encoded, follow_redirects=False)
+            if encoded is not None else http_client.stream("POST", url, headers=headers, json=body)
+        )
+        async with request as http_response:
             if http_response.status_code != 200:
                 _ = await http_response.aread()
                 _ = http_response.raise_for_status()

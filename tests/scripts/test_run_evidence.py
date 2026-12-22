@@ -48,6 +48,16 @@ def test_missing_duplicate_stale_or_foreign_report_fails(tmp_path: Path) -> None
         evidence.collect(["different"])
 
 
+def test_replacement_worker_reports_changed_node_ids(tmp_path: Path) -> None:
+    evidence = Evidence(tmp_path)
+    evidence.collect(["a", "b"])
+    with pytest.raises(ValueError, match="added=.*router"):
+        evidence.collect(["a", "b", "router"])
+    with pytest.raises(ValueError, match="order at 0"):
+        evidence.collect(["b", "a"])
+    assert evidence.ids == ("a", "b")
+
+
 def test_inventory_detects_missing_kit_and_async_module(tmp_path: Path) -> None:
     tests = tmp_path / "tests"
     tests.mkdir()
@@ -158,6 +168,18 @@ def test_command_result_preserves_observable_differences() -> None:
     rest["items"][0]["status"] = "done"
     assert normalize(ws) != normalize(rest)
     assert normalize("item-restore") == "item-restore"
+
+
+def test_live_scope_is_private_to_a_ui_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from scripts.testing.run import Run
+
+    monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
+    monkeypatch.setenv("TEST_LIVE_MODEL", "auto")
+    assert "TEST_LIVE_SCOPE" not in Run("router", reports=tmp_path).env
+    ui = Run("tests/ui/e2e/test_flows_node_assistant.py", reports=tmp_path)
+    assert ui.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{ui.id}"
+    monkeypatch.delenv("TEST_LIVE_MODEL")
+    assert "TEST_LIVE_SCOPE" not in Run("ui", reports=tmp_path).env
 
 
 def test_worker_budget_includes_ui_paths_and_honours_explicit_count(

@@ -55,7 +55,7 @@ description: "Backend-разработка Платформы: новая фич
 
 - Во время работы — `make lint <path>`; перед завершением — `make lint`. Полный список падений без остановки — `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py`.
 - `make test-up` один раз, затем `uv run pytest tests/<домен>/ -q`; после изменения DI, транспорта или контрактов — архитектурные тесты из `references/testing.md`.
-- Для сетевой проверки Lara создай отдельный прогон в подоболочке. Задай `UI_E2E_WORKER=live$(python3 -c 'import uuid; print(uuid.uuid4().hex)')`, экспортируй его, `TEST_LIVE_SCOPE=test_e2e_$UI_E2E_WORKER` и `TEST_LIVE_MODEL=provider:model` с выбранной моделью. Выполни `WORKERS=1 make test-up`, затем `uv run pytest -n1 -m network tests/ui/e2e/test_flows_node_assistant.py`. Сверь обращения к провайдеру и применение каждой карточки.
+- Для Lara выполни `TEST_LIVE_MODEL=auto make test ONLY=tests/ui/e2e/test_flows_node_assistant.py`. Контроллер создаёт scope. Сверь оба варианта, обращения к бесплатному пулу и применение каждой карточки. Для конкретной модели см. testing.mdc.
 - Для адаптера Flows проверь JSON и SSE на пустом результате, одиночном вызове инструмента, частичной выдаче с ошибкой и разной длительности записи кеша. Убедись, что текст ошибки поставщика не попадает клиенту и после ошибки нет успешного завершения.
 - Права и dual-write: `uv run python -m scripts.gates.authz.canon`, `uv run python -m scripts.gates.authz.dual_write`.
 - Задача завершена, когда lint зелёный (падения до изменения доказаны baseline) и тесты домена проходят.

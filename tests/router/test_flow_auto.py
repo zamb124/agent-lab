@@ -5,6 +5,7 @@ import pytest
 from pydantic import SecretStr
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.frontend.di import FrontendDi
 from core.ai.free_pool import (
@@ -22,30 +23,31 @@ from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import ProxyConfig, get_settings
 from core.config.models import LLMConfig, OpenRouterProviderConfig
+from core.models.billing_models import UsageRecord
 from core.models.identity_models import Company
-from tests.fixtures.auth import temporary_company_context
+from core.utils.time import utcnow
+from tests.fixtures.auth import seed_principal
 from tests.fixtures.llm_runtime import production_llm_env
 from tests.fixtures.messages import text_message
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.state import workflow_state
-from tests.router.application import issue_application_key, policy
 from tests.router.client import SERVICE_TOKEN, Router
 
 
 async def test_flow_auto_free_turn(
-    di: FlowsDi, frontend_client: httpx2.AsyncClient, auth_headers: dict[str, str],
+    di: FlowsDi,
     frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, application_url: str,
     router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
     origin, sends, _ = router_control_url
-    record, _ = await issue_application_key(frontend_client, auth_headers, policy("byok"))
+    record = await seed_principal(frontend_di, unique_id=unique_id)
     company = await Company.get(record.company_id)
     assert company
     if company.balance:
         company = await Company.add_balance(record.company_id, -company.balance)
     assert company.balance == 0
-    owner = record.created_by
+    owner = record.user_id
     flow = "agent"
     pool = FlowPoolGrant(
         company_id=company.company_id, user_id=owner, flow_id=flow, project_id="support", egress="direct",
@@ -76,15 +78,16 @@ async def test_flow_auto_free_turn(
     assert isinstance(client, LLMClient)
     state = workflow_state(flow_id=flow, user_id=owner, unique_id=unique_id)
     state.attach_durable_node_context(execution_branch_id=None, node_schedule_sequence=1, superstep_sequence=1)
-    runner = make_llm_runner(di=di, node_config=NodeConfig(node_id="step", node_type="llm_node", name="Chat"))
+    runner = make_llm_runner(di=di, node_config=NodeConfig(node_id="step", node_type=NodeType.LLM_NODE, name="Chat"))
     messages = [text_message("Привет")]
 
     async def read(iteration: int):
-        return [item async for item in runner._call_llm(
+        return [item async for item in runner.stream_turn(
             client, None, messages, None, state.context_id, state.task_id, None, state, iteration=iteration,
         )]
 
-    with temporary_company_context(company.company_id, subdomain=company.subdomain):
+    since = utcnow()
+    async with record.context():
         await ensure_workflow_started(di=di, state=state, flow_id=flow, branch_id=state.branch_id)
         first = await read(1)
         assert len(first) > 1
@@ -100,5 +103,9 @@ async def test_flow_auto_free_turn(
         with pytest.raises(RuntimeError, match="free-pool"):
             _ = await read(3)
         assert sends == ["Bearer free-key"] * 2
+    usage = await UsageRecord.list_unordered_since(company.company_id, since)
+    assert len(usage) == 2 and len({row.span_id for row in usage}) == 2
+    assert all(row.cost == 0 and row.rule_id == "router:inference" for row in usage)
+    assert all(row.metadata["tariff"] == {"source": "platform_free"} for row in usage)
     current = await Company.get(company.company_id)
     assert current and current.balance == 0

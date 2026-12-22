@@ -85,7 +85,7 @@ alwaysApply: false
 
 - Приёмка Router требует отдельной сквозной проверки через SDK и платформу с фактическим допуском Billing и наблюдением отправок на тестовом поставщике. Проверяются оба режима, изоляция компаний, отзыв, обрыв, отмена, повтор, сверка и отказ без обхода шлюза → `billing.mdc` § Канон. [без гейта]
 
-Сетевой UI-тест использует отдельную компанию и явный scope `test_e2e_live<uuid.hex>`. В режиме TESTING только точное совпадение метки запроса с `TEST_LIVE_SCOPE` включает выбранный оператором `TEST_LIVE_MODEL=provider:model`. Фоновые задачи и обычные прогоны изолированы. Данные синтетические. Ключи провайдера берутся из конфигурации стека.
+Для сетевого UI пометь только сетевой вариант `network`. Контроллер создаёт одноразовый `TEST_LIVE_SCOPE=test_e2e_live<uuid.hex>`. Только точное совпадение в TESTING разрешает `TEST_LIVE_MODEL=auto` (бесплатный пул без платного резерва) или явный `provider:model`. Данные синтетические, ключи из конфигурации стека. Для Crawl используй `make test ONLY=crawl`. Флаги pytest в настройки сервисов не передавай.
 
 - `mock_llm_with_queue([...])` — очередь ответов в процессе теста (текст или `{"type": "tool_call", ...}`); `mock_llm_redis([...])` — очередь `mock_llm:responses:<test_scope>` для granian и воркеров; `mock_llm_capture` — журнал вызовов `mock_llm:capture:<test_scope>`. `MockLLM` любого процесса снимает ответы только из очереди своего scope (`resolve_test_scope`, `core/test_scope.py`). `[без гейта]`
 - Фоновая side-effect задача (NetWorkle daily/period summary, note markdown format) получает scope `{parent}:{kind}` (`side_effect_test_scope`, `core/test_scope.py`) и не снимает FIFO породившего теста. `[без гейта]`
