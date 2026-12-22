@@ -183,6 +183,8 @@ def bootstrap_linnex_llms_config(
 ) -> LLMCallConfig:
     model = _linnex_llms_model(config, settings)
     if model == LINNEX_LLM_AUTO_MODEL:
+        if not _api_keys_for_free_pool_provider(settings, settings.llm.platform_free_pool.paid_fallback.provider):
+            return config
         return _platform_paid_fallback_candidate(settings)
     return _candidate_from_linnex_llms_ref(
         model,
@@ -240,7 +242,9 @@ async def _expand_linnex_llms_config(
                         variables=variables,
                     )
                 )
-        if include_paid_fallback:
+        if include_paid_fallback and _api_keys_for_free_pool_provider(
+            settings, settings.llm.platform_free_pool.paid_fallback.provider,
+        ):
             candidates.append(
                 _with_authoring_overrides(
                     _platform_paid_fallback_candidate(settings),
@@ -300,9 +304,8 @@ def _linnex_empty_chain_error(
                     + f"{provider}:{model_id}. Обновите llm.platform_free_pool cache."
                 )
     return RuntimeError(
-        "linnex_llm auto: нет кандидатов — задайте api_key хотя бы "
-        + "для одного провайдера из free-pool (обычно llm.openrouter) "
-        + "или включите paid_fallback."
+        "linnex_llm auto: нет кандидатов в free-pool. Проверьте актуальность "
+        + "каталога, требования к модели и доступность ключей провайдеров."
     )
 
 

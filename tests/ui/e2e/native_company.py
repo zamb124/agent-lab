@@ -782,7 +782,7 @@ async def test_company(
     if push and (evidence := os.environ.get("LINNEX_PUSH_EVIDENCE")):
         out = Path(evidence) / f"{product}-{_launch_name(cold)}.png"
     async with gateway(directory, frontend_ui, flows_ui, flow_id, traffic) as (_, flows):
-        async with native_flow(device, flows.origin, flow_id, member_token, document) as client:
+        async with native_flow(device, flows, flow_id, member_token, bundle_id="policy_reader") as client:
             if push:
                 assert isinstance(device, (IOSDevice, AndroidDevice))
                 assert push in (("fcm",) if isinstance(device, AndroidDevice) else ("simctl", "apns"))

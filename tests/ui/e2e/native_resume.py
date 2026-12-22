@@ -164,7 +164,9 @@ async def test_resume(
     flow_id = flows_doc_flow_id("native", unique_id)
     traffic = Traffic()
     async with gateway(directory, frontend_ui, flows_ui, flow_id, traffic) as (proxy, flows):
-        async with native_flow(device, flows.origin, flow_id, auth_token_system, document) as client:
+        async with native_flow(
+            device, flows, flow_id, auth_token_system, bundle_id="policy_reader" if document else "return_support",
+        ) as client:
             file_id = await restart(device, flow_id, auth_token_system, proxy, traffic, tmp_path / f"{product}.png", document)
             if document:
                 assert file_id

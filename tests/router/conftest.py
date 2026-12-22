@@ -346,6 +346,10 @@ async def router_control_url(
             sends.append(request.headers["authorization"])
             body = parse_json_object(await request.body(), "provider")
             assert body["model"] == "upstream"
+            if request.headers["authorization"] == "Bearer limited-pool-key":
+                return JSONResponse({"error": {"message": "limited"}}, status_code=429)
+            if request.headers["authorization"] == "Bearer uncertain-pool-key":
+                return Response(status_code=500)
             if isinstance(body.get("fixture_status"), int):
                 status = body["fixture_status"]
                 assert isinstance(status, int)
@@ -426,8 +430,9 @@ async def router_url(router_executable: Path, router_control_url: Router) -> Asy
         yield address, sends, receipts
 
 
-@pytest.fixture
+@pytest.fixture(scope="session")
 async def application_url(router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
+    """One gateway per frontend. Each application still owns its keys and provider routes."""
     with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
         async with running_router(router_executable, origin + CONTROL) as (url, _):
             yield url

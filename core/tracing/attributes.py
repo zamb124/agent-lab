@@ -101,6 +101,7 @@ ATTR_LLM_MODEL = "platform.llm.model"
 ATTR_LLM_PROVIDER = "platform.llm.provider"
 ATTR_LLM_REQUESTED_MODEL = "platform.llm.requested_model"
 ATTR_LLM_CANDIDATE_SOURCE = "platform.llm.candidate_source"
+ATTR_ROUTER_OPERATION_ID = "platform.router.operation_id"
 # Стоимость из ответа провайдера (OpenRouter: usage.cost в USD; расширения OpenAI-совместимых API)
 ATTR_LLM_PROVIDER_REPORTED_COST = "platform.llm.provider_reported_cost"
 # OpenRouter BYOK: поле usage.cost_details.upstream_inference_cost

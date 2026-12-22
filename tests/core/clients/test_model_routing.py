@@ -232,7 +232,6 @@ def test_platform_free_candidate_order_includes_new_account_free_tier_providers(
         "groq",
         "cerebras",
         "google",
-        "github",
         "huggingface",
         "nvidia",
         "mistral",
@@ -244,7 +243,6 @@ def test_platform_free_candidate_order_includes_new_account_free_tier_providers(
             "groq",
             "cerebras",
             "google",
-            "github",
             "huggingface",
             "nvidia",
             "mistral",
@@ -297,7 +295,7 @@ def test_conf_json_openai_compat_blocks_match_specs():
     payload = parse_json_object(conf_path.read_bytes())
     llm = require_json_object(payload["llm"], "llm")
     for slug in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER:
-        if slug in ("openai", "github"):
+        if slug == "openai":
             continue
         assert slug in llm, f"conf.json llm.{slug} отсутствует"
         block = require_json_object(llm[slug], slug)

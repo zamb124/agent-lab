@@ -264,6 +264,9 @@ async def stream_once(
                 _ = await http_response.aread()
                 _ = http_response.raise_for_status()
 
+            if flow_attempt is not None:
+                # This is the gateway response, never an upstream SSE field.
+                flow_attempt.operation_id = str(uuid.UUID(http_response.headers["x-request-id"]))
             cancelled_evt = asyncio.Event()
             idle_timeout_evt = asyncio.Event()
             # Общая мутабельная переменная: watchdog обновляет/читает last_chunk_time

@@ -16,7 +16,6 @@ from pydantic import (
 )
 
 from core.ai.providers import (
-    GITHUB_MODELS_API_VERSION,
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
@@ -1957,17 +1956,6 @@ class GoogleLLMProviderConfig(BaseModel):
     """Image gen/edit модели: у google /models нет output_modalities, список — сиды каталога."""
 
 
-class GitHubModelsProviderConfig(BaseModel):
-    """GitHub Models REST API provider."""
-
-    api_key: str | None = Field(default=None)
-    api_keys: list[str] | None = Field(default=None)
-    base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["github"])
-    models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["github"])
-    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["github"])
-    api_version: str = Field(default=GITHUB_MODELS_API_VERSION)
-
-
 class HuggingFaceProviderConfig(BaseModel):
     """Hugging Face Inference Providers OpenAI-compatible router."""
 
@@ -2131,7 +2119,7 @@ class LLMConfig(BaseModel):
         default=LINNEX_LLM_PROVIDER,
         description=(
             "Провайдер: linnex_llm, openai, openrouter, bothub, "
-            "yandex, groq, cerebras, google, github, huggingface, nvidia, mistral, "
+            "yandex, groq, cerebras, google, huggingface, nvidia, mistral, "
             "zai, sambanova, deepinfra, caila"
         ),
     )
@@ -2150,7 +2138,6 @@ class LLMConfig(BaseModel):
     groq: GroqProviderConfig | None = Field(default=None)
     cerebras: CerebrasProviderConfig | None = Field(default=None)
     google: GoogleLLMProviderConfig | None = Field(default=None)
-    github: GitHubModelsProviderConfig | None = Field(default=None)
     huggingface: HuggingFaceProviderConfig | None = Field(default=None)
     nvidia: NvidiaProviderConfig | None = Field(default=None)
     mistral: MistralProviderConfig | None = Field(default=None)

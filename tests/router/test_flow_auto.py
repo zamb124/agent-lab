@@ -22,7 +22,7 @@ from core.clients.llm.client import LLMClient
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import ProxyConfig, get_settings
-from core.config.models import LLMConfig, OpenRouterProviderConfig
+from core.config.models import GroqProviderConfig, LLMConfig, OpenRouterProviderConfig
 from core.models.billing_models import UsageRecord
 from core.models.identity_models import Company
 from core.utils.time import utcnow
@@ -35,8 +35,9 @@ from tests.flows.fixtures.state import workflow_state
 from tests.router.client import SERVICE_TOKEN, Router
 
 
+@pytest.mark.parametrize("provider", ["openrouter", "groq"])
 async def test_flow_auto_free_turn(
-    di: FlowsDi,
+    di: FlowsDi, platform_free_cache_key: str, provider: str,
     frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, application_url: str,
     router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
@@ -54,18 +55,22 @@ async def test_flow_auto_free_turn(
     )
     deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=[pool])
     assert deployment.projects_for(company.company_id, owner) == []
-    llm = LLMConfig(openrouter=OpenRouterProviderConfig(
-        api_key="free-key", base_url=origin + "/v1", site_url="https://example.org", site_name="Test",
-    ))
+    if provider == "groq":
+        # No credential for the paid reserve. A free catalog must be sufficient.
+        llm = LLMConfig(groq=GroqProviderConfig(api_key="free-key", base_url=origin + "/v1"))
+    else:
+        llm = LLMConfig(openrouter=OpenRouterProviderConfig(
+            api_key="free-key", base_url=origin + "/v1", site_url="https://example.org", site_name="Test",
+        ))
     platform = require_ai_platform()
     monkeypatch.setattr(platform, "llm", llm)
     monkeypatch.setattr(platform.server, "router_service_url", application_url.removesuffix("/v1"))
-    cache_key = f"llm:platform:free_models:router:{unique_id}"
-    monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", cache_key)
+    cache_key = platform_free_cache_key
     cache = PlatformFreeModelsCache(platform_redis_client, get_settings())
     free = PlatformFreeModelRecord(
-        provider="openrouter", id="upstream", score=100, context_length=8192,
+        provider=provider, id="upstream", score=100, context_length=8192,
         supported_parameters=("tools",), input_modalities=("text",), output_modalities=("text",),
+        free_reason="account_free_tier" if provider == "groq" else "verified_zero_price",
     )
     assert await platform_redis_client.set(cache_key, serialize_platform_free_models([free]), ttl=120)
     access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, ProxyConfig(), cache)
@@ -99,12 +104,23 @@ async def test_flow_auto_free_turn(
         assert conflict.value.response.status_code == 409
         assert len(await read(2)) > 1
         assert sends == ["Bearer free-key"] * 2
+        config = llm.groq if provider == "groq" else llm.openrouter
+        assert config
+        config.api_keys = ["free-key"]
+        config.api_key = "limited-pool-key"
+        assert len(await read(3)) > 1
+        assert sends[2:] == ["Bearer limited-pool-key", "Bearer free-key"]
+        config.api_key = "uncertain-pool-key"
+        with pytest.raises(httpx2.HTTPStatusError) as uncertain:
+            _ = await read(4)
+        assert uncertain.value.response.status_code >= 500
+        assert sends[4:] == ["Bearer uncertain-pool-key"]
         assert await platform_redis_client.set(cache_key, serialize_platform_free_models([]), ttl=120)
         with pytest.raises(RuntimeError, match="free-pool"):
-            _ = await read(3)
-        assert sends == ["Bearer free-key"] * 2
+            _ = await read(5)
+        assert len(sends) == 5
     usage = await UsageRecord.list_unordered_since(company.company_id, since)
-    assert len(usage) == 2 and len({row.span_id for row in usage}) == 2
+    assert len(usage) == 3 and len({row.span_id for row in usage}) == 3
     assert all(row.cost == 0 and row.rule_id == "router:inference" for row in usage)
     assert all(row.metadata["tariff"] == {"source": "platform_free"} for row in usage)
     current = await Company.get(company.company_id)

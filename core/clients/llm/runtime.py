@@ -10,7 +10,6 @@ from collections.abc import Sequence
 
 from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
-    PLATFORM_PAID_FALLBACK_SOURCE,
     PlatformFreeModelsCache,
 )
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
@@ -134,7 +133,7 @@ class LLMClientFactory:
             model_name: Имя модели
             temperature: Температура
             provider: Провайдер (openai, openrouter, bothub, yandex, groq, cerebras, google,
-                github, huggingface, nvidia, mistral, zai, sambanova, deepinfra, caila,
+                huggingface, nvidia, mistral, zai, sambanova, deepinfra, caila,
                 linnex_llm)
             api_key: API ключ (напрямую или @var:my_key)
             base_url: Base URL провайдера (напрямую или @var:my_url)
@@ -179,81 +178,8 @@ class LLMClientFactory:
             folder_id=folder_id,
             settings=settings,
         ) and not testing:
-            free_pool_config = settings.llm.platform_free_pool
-            paid_fallback = free_pool_config.paid_fallback
-            resolved_temperature = temperature if temperature is not None else settings.llm.temperature
-            resolved_max_tokens = max_tokens if max_tokens is not None else settings.llm.max_tokens
-            primary_config = LLMCallConfig(
-                provider=LINNEX_LLM_PROVIDER,
-                model=LINNEX_LLM_AUTO_MODEL,
-                temperature=resolved_temperature,
-                max_tokens=resolved_max_tokens,
-                top_p=top_p,
-                top_k=top_k,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                seed=seed,
-                reasoning_effort=reasoning_effort,
-                extra_request_body=extra_request_body,
-                extra_request_headers=extra_request_headers,
-                source=PLATFORM_PAID_FALLBACK_SOURCE,
-            )
-            primary_candidate = _resolve_llm_call_config(
-                LLMCallConfig(
-                    provider=paid_fallback.provider,
-                    model=paid_fallback.model,
-                    temperature=resolved_temperature,
-                    max_tokens=resolved_max_tokens,
-                    top_p=top_p,
-                    top_k=top_k,
-                    frequency_penalty=frequency_penalty,
-                    presence_penalty=presence_penalty,
-                    seed=seed,
-                    reasoning_effort=reasoning_effort,
-                    extra_request_body=extra_request_body,
-                    extra_request_headers=extra_request_headers,
-                    source=PLATFORM_PAID_FALLBACK_SOURCE,
-                ),
-                settings=settings,
-                variables=variables,
-                source=PLATFORM_PAID_FALLBACK_SOURCE,
-            )
-            candidate_resolver = _make_linnex_llms_candidate_chain_resolver(
-                primary_config,
-                fallback_models,
-                free_models=self._free_models,
-                settings=settings,
-                variables=variables,
-                include_paid_fallback=allow_platform_paid_fallback,
-            )
-            return LLMClient(
-                model=str(primary_candidate.model),
-                api_key=str(primary_candidate.api_key),
-                base_url=primary_candidate.base_url,
-                temperature=resolved_temperature,
-                max_tokens=resolved_max_tokens,
-                timeout=settings.llm.timeout,
-                default_headers=dict(primary_candidate.default_headers),
-                llm_provider=primary_candidate.provider,
-                candidates=[primary_candidate] if allow_platform_paid_fallback else [],
-                candidate_resolver=candidate_resolver,
-                first_token_timeout=free_pool_config.first_token_timeout_seconds,
-                candidate_cooldown_seconds=free_pool_config.candidate_cooldown_seconds,
-                max_candidates_total=free_pool_config.max_candidates_total,
-                platform_default_free_pool=True,
-                platform_paid_fallback_enabled=allow_platform_paid_fallback,
-                top_p=top_p,
-                top_k=top_k,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                seed=seed,
-                reasoning_effort=reasoning_effort,
-                extra_request_body=extra_request_body,
-                extra_request_headers=_resolve_headers_vars(extra_request_headers, variables),
-                context_length=primary_candidate.context_length,
-                billing_service=self._billing_service,
-                cooldowns=self._cooldowns,
-            )
+            provider = LINNEX_LLM_PROVIDER
+            model = LINNEX_LLM_AUTO_MODEL
 
         if testing and _is_linnex_llm_provider(provider):
             logger.warning(
@@ -293,7 +219,9 @@ class LLMClientFactory:
                 extra_request_headers=extra_request_headers,
                 source=PLATFORM_FREE_MODEL_SOURCE,
             )
-            if pool_configured:
+            if pool_configured and model == LINNEX_LLM_AUTO_MODEL and not allow_platform_paid_fallback:
+                primary_candidate = primary_config
+            elif pool_configured:
                 primary_candidate = bootstrap_linnex_llms_config(
                     primary_config,
                     settings=settings,
@@ -313,14 +241,14 @@ class LLMClientFactory:
                 )
             return LLMClient(
                 model=str(primary_candidate.model),
-                api_key=str(primary_candidate.api_key),
+                api_key=primary_candidate.api_key or "",
                 base_url=primary_candidate.base_url,
                 temperature=resolved_temperature,
                 max_tokens=resolved_max_tokens,
                 timeout=settings.llm.timeout,
                 default_headers=dict(primary_candidate.default_headers),
                 llm_provider=primary_candidate.provider,
-                candidates=[primary_candidate],
+                candidates=[primary_candidate] if primary_candidate.api_key else [],
                 candidate_resolver=_make_linnex_llms_candidate_chain_resolver(
                     primary_config,
                     fallback_models,

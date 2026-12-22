@@ -46,7 +46,11 @@ elif [[ $platform == android ]]; then
     export ANDROID_AVD_HOME="$dir/avd"
     api=${LINNEX_ANDROID_API:-35}
     [[ $api == 35 || $api == 36 ]] || { echo "Use Android API 35 or 36" >&2; exit 1; }
-    gpu=${LINNEX_ANDROID_GPU:-swiftshader}
+    # SwiftShader competes with WebView and the simultaneous iOS build for CPU.
+    gpu=${LINNEX_ANDROID_GPU:-}
+    if [[ -z $gpu ]]; then
+        if [[ $OSTYPE == darwin* && $HOSTTYPE == arm64 ]]; then gpu=host; else gpu=swiftshader; fi
+    fi
     [[ $gpu == swiftshader || $gpu == host ]] || { echo "Use swiftshader or host graphics" >&2; exit 1; }
     tag=default
     if [[ ${LINNEX_SIM_PUSH:-} == fcm ]]; then

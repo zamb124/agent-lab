@@ -56,9 +56,6 @@
     "google": {
       "api_key": "YOUR_GOOGLE_LLM_API_KEY"
     },
-    "github": {
-      "api_key": "YOUR_GITHUB_MODELS_API_KEY"
-    },
     "huggingface": {
       "api_key": "YOUR_HUGGINGFACE_API_KEY"
     },

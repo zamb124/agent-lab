@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
+import pytest
 import pytest_asyncio
 
 from core.ai.platform_config import ai_platform_config, install_ai_platform, reset_ai_platform
@@ -56,6 +57,19 @@ from core.utils.invite_tokens import (
     reset_invite_token_service,
 )
 from core.utils.tokens import TokenService, install_token_service, reset_token_service
+
+
+@pytest_asyncio.fixture
+async def platform_free_cache_key(
+    unique_id: str, monkeypatch: pytest.MonkeyPatch, platform_redis_client: RedisClient,
+) -> AsyncIterator[str]:
+    """One isolated catalog shared by the real refresher, resolver and admission service."""
+    key = f"llm:platform:free_models:test:{unique_id}"
+    monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
+    try:
+        yield key
+    finally:
+        _ = await platform_redis_client.delete(key)
 
 
 @pytest_asyncio.fixture(scope="session")

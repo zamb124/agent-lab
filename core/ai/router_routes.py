@@ -108,7 +108,7 @@ class RouterTarget(StrictBaseModel):
             if self.maximum_usd is None or self.maximum_token_rub is not None:
                 raise ValueError("Invalid OpenRouter route")
         elif (
-            self.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS or self.provider in {"yandex", "github"}
+            self.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS or self.provider == "yandex"
             or self.maximum_token_rub is None or self.maximum_usd is not None
             or not set(self.methods) <= {"chat/completions", "responses"}
         ):

@@ -9,6 +9,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from typing import Literal
 
 from aiohttp import (
     ClientConnectionError,
@@ -367,10 +368,11 @@ async def open_session(device: Device, flow_id: str, token: str, *, entry: str =
 
 @asynccontextmanager
 async def native_flow(
-    device: Device, origin: str, flow_id: str, token: str, document: Path | None,
+    device: Device, flows: AppUI, flow_id: str, token: str, *, bundle_id: Literal["policy_reader", "return_support"],
 ) -> AsyncGenerator[ClientSession]:
-    bundle = ({"bundle_id": "policy_reader", "name": "Чтение правил"} if document else
-              {"bundle_id": "return_support", "name": "Поддержка по возвратам"})
+    origin = flows.origin
+    names = {"policy_reader": "Чтение правил", "return_support": "Поддержка по возвратам"}
+    bundle = {"bundle_id": bundle_id, "name": names[bundle_id]}
     async with ClientSession(origin, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers()) as client:
         try:
             async with client.post(f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", json=bundle, allow_redirects=False) as response:

@@ -14,6 +14,7 @@ from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
+    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     AICapability,
     linnex_llms_model_ref,
 )
@@ -400,6 +401,9 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
             raise ValueError(
                 f"platform.free_models.cache.models[{idx}] requires provider and id"
             )
+        # Snapshots can outlive a provider retirement or a change of pool policy.
+        if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+            continue
         score_value = item.get("score")
         if isinstance(score_value, bool) or not isinstance(score_value, (int, float)):
             raise ValueError(f"platform.free_models.cache.models[{idx}].score must be numeric")

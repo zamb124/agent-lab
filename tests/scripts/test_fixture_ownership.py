@@ -63,6 +63,7 @@ def _dependencies(node: ast.Import | ast.ImportFrom, package: str) -> list[str]:
 def test_fixture_bodies_have_one_owner() -> None:
     tests = Path(__file__).resolve().parents[1]
     constructors = {
+        "router_binary": tests / "router/conftest.py",
         "EditorCode": tests / "flows/fixtures/editor.py",
         "EditorExamples": tests / "flows/fixtures/editor.py",
         "EditorTemplates": tests / "flows/fixtures/editor.py",

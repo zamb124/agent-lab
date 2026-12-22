@@ -176,7 +176,8 @@ def rule_matches_span(rule: SettlementRule, span: Span) -> bool:
 
 
 def resolve_matched_rules_by_priority_asc(doc: SettlementRulesDocument, span: Span) -> list[SettlementRule]:
-    if trace_attr.ATTR_BILLING_RECONCILIATION_REASON in span.attributes:
+    if (trace_attr.ATTR_ROUTER_OPERATION_ID in span.attributes
+            or trace_attr.ATTR_BILLING_RECONCILIATION_REASON in span.attributes):
         return []
     matched = [r for r in doc.rules if r.enabled and rule_matches_span(r, span)]
     if not matched:

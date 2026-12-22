@@ -109,16 +109,26 @@ V = TypeVar("V")
 
 
 def _confirmed_router_refusal(exc: BaseException) -> bool:
-    if not isinstance(exc, httpx2.HTTPStatusError) or not model_request_refused(exc):
+    # A different candidate requires a confirmed rejection. Router disables
+    # SDK retries of the same request even when this transition is safe.
+    if not isinstance(exc, httpx2.HTTPStatusError):
         return False
+    response = exc.response
+    request_id = response.headers.get("x-request-id")
     try:
-        error = parse_json_object(exc.response.content).get("error")
+        body = parse_json_object(response.content)
     except ValueError:
         return False
-    return isinstance(error, dict) and error.get("code") in (
-        "provider_access_denied", "provider_balance", "provider_model_not_found",
-        "provider_rate_limited", "provider_spend_limit",
-    )
+    error = body.get("error")
+    if not request_id or request_id != body.get("request_id") or not isinstance(error, dict):
+        return False
+    return error.get("code") in {
+        401: ("provider_access_denied",),
+        402: ("provider_balance",),
+        403: ("provider_access_denied",),
+        404: ("provider_model_not_found",),
+        429: ("provider_rate_limited", "provider_balance", "provider_spend_limit"),
+    }.get(response.status_code, ())
 
 
 class LLMClient:
@@ -552,9 +562,8 @@ class LLMClient:
                 stream_source_links(events, links) if links is not None and not response_format else events
             ):
                 yield event
-            if flow_turn is not None:
-                # Router already owns settlement. Do not emit another billable span.
-                return
+            if flow_turn is not None and meter.router_operation_id is None:
+                raise RuntimeError("Missing Router operation ID")
             await record_llm_client_response(
                 tracer=tracer,
                 span=llm_span,
@@ -701,6 +710,8 @@ class LLMClient:
                         meter.observe_stream_event(attached)
                         yield attached
             except StopAsyncIteration:
+                if flow_attempt is not None:
+                    meter.router_operation_id = flow_attempt.operation_id
                 return
             except AI_PROVIDER_IO_ERRORS as exc:
                 last_error = exc
@@ -709,7 +720,7 @@ class LLMClient:
                 await self._cooldown_candidate(candidate, exc)
                 with suppress(Exception):
                     await agen.aclose()
-                if not model_request_refused(exc):
+                if flow_turn is None and not model_request_refused(exc):
                     raise
                 logger.warning(
                     "llm.candidate_refused",

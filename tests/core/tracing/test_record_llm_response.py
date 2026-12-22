@@ -6,7 +6,7 @@ import pytest
 import core.tracing.attributes as attr
 from core.clients.llm.billing import LLMCallMeter, LLMClientBilling, record_llm_client_response
 from core.clients.llm.openai_compat import merge_openai_compatible_usage_into_usage_data
-from core.tracing.tracer import PlatformTracer, _llm_operation_name
+from core.tracing.tracer import PlatformTracer, llm_operation_name
 from core.types import JsonObject
 from tests.core.tracing.spans import sdk_span, span_attr
 
@@ -14,6 +14,19 @@ from tests.core.tracing.spans import sdk_span, span_attr
 @pytest.fixture
 def tracer() -> PlatformTracer:
     return PlatformTracer(service_name="test")
+
+
+async def test_router_span_retains_usage_but_never_reprices(tracer: PlatformTracer) -> None:
+    with sdk_span({attr.ATTR_LLM_MODEL: "auto"}) as span:
+        meter = LLMCallMeter(router_operation_id="receipt-1", resolved_model="selected", input_tokens=25, output_tokens=3)
+        await record_llm_client_response(
+            tracer=tracer, span=span, meter=meter, duration_ms=1,
+            billing=LLMClientBilling(), fallback_provider="openrouter",
+        )
+        assert span_attr(span, attr.ATTR_ROUTER_OPERATION_ID) == "receipt-1"
+        assert span_attr(span, attr.ATTR_LLM_MODEL) == "selected"
+        assert span_attr(span, attr.ATTR_LLM_TOTAL_TOKENS) == 28
+        assert span_attr(span, attr.ATTR_BILLING_PENDING_SETTLEMENT) is False
 
 
 def test_record_llm_response_default_billing_uses_model(tracer: PlatformTracer) -> None:
@@ -86,7 +99,7 @@ def test_record_llm_response_writes_context_layer_observability(tracer: Platform
 
 def test_llm_operation_name_uses_resolved_span_model() -> None:
     with sdk_span({attr.ATTR_LLM_MODEL: "qwen/qwen3-coder:free"}) as span:
-        assert _llm_operation_name(span, "auto") == "llm.qwen/qwen3-coder:free"
+        assert llm_operation_name(span, "auto") == "llm.qwen/qwen3-coder:free"
 
 
 async def test_byok_reported_cost_is_telemetry_only(tracer: PlatformTracer) -> None:

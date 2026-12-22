@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
@@ -23,7 +22,6 @@ from core.config import get_settings
 from core.config.models import (
     BothubProviderConfig,
     CerebrasProviderConfig,
-    GitHubModelsProviderConfig,
     GoogleLLMProviderConfig,
     GroqProviderConfig,
     HuggingFaceProviderConfig,
@@ -56,7 +54,6 @@ def _llm_update_without_free_pool_keys(**provider_overrides: object) -> dict[str
         "groq": GroqProviderConfig(api_key=None),
         "cerebras": CerebrasProviderConfig(api_key=None),
         "google": GoogleLLMProviderConfig(api_key=None),
-        "github": GitHubModelsProviderConfig(api_key=None),
         "huggingface": HuggingFaceProviderConfig(api_key=None),
         "nvidia": NvidiaProviderConfig(api_key=None),
         "mistral": MistralProviderConfig(api_key=None),
@@ -86,16 +83,12 @@ class SeededPool:
 
 @pytest.fixture
 async def seeded_pool(
-    unique_id: str, monkeypatch: pytest.MonkeyPatch, platform_redis_client: RedisClient,
-) -> AsyncIterator[SeededPool]:
-    key = f"llm:platform:free_models:test:{unique_id}"
-    monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
+    unique_id: str, platform_free_cache_key: str, platform_redis_client: RedisClient,
+) -> SeededPool:
+    key = platform_free_cache_key
     snapshot = serialize_platform_free_models([_free_record(unique_id=unique_id)])
     assert await platform_redis_client.set(key, snapshot, ttl=120) is True
-    try:
-        yield SeededPool(platform_redis_client, key, snapshot)
-    finally:
-        _ = await platform_redis_client.delete(key)
+    return SeededPool(platform_redis_client, key, snapshot)
 
 
 @pytest.mark.asyncio
@@ -104,7 +97,7 @@ async def test_refresh_empty_records_keeps_existing_redis(
     unique_id: str,
 ) -> None:
     with pytest.raises(RuntimeError, match="empty records"):
-        await PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys()).refresh()
+        _ = await PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys()).refresh()
     await seeded_pool.assert_unchanged()
     parsed = parse_platform_free_models(seeded_pool.snapshot)
     assert parsed[0].id == f"keep-{unique_id}"
@@ -141,7 +134,7 @@ async def test_refresh_aa_http_500_does_not_change_redis(
             "core.ai.adapters.openrouter._OPENROUTER_BENCHMARKS_URL", f"{url}/benchmarks",
         )
         with pytest.raises(AIProviderAdapterError):
-            await PlatformFreeModelsCache(seeded_pool.client, settings).refresh()
+            _ = await PlatformFreeModelsCache(seeded_pool.client, settings).refresh()
         await seeded_pool.assert_unchanged()
 
 
@@ -157,7 +150,7 @@ def test_rescore_pool_record_without_catalog_raises() -> None:
         free_reason="account_free_tier",
     )
     with pytest.raises(ValueError, match="is missing from the catalog"):
-        compute_platform_free_record_scores(
+        _ = compute_platform_free_record_scores(
             [record],
             catalog_records=[],
             overlays=None,
@@ -201,7 +194,7 @@ async def test_rescore_empty_records_does_not_write_redis(
     }
     try:
         with pytest.raises(RuntimeError, match="empty records"):
-            await PlatformFreeModelsCache(seeded_pool.client, settings).rescore(overlays=overlays)
+            _ = await PlatformFreeModelsCache(seeded_pool.client, settings).rescore(overlays=overlays)
         await seeded_pool.assert_unchanged()
     finally:
         stored_row = await AIModelRecord.by_provider_and_model_id("groq", groq_model.model_id)

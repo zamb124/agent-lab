@@ -41,6 +41,18 @@ def test_matches_llm_tracer_with_total_tokens() -> None:
     assert matched[0].rule_id == "llm_tracer_tokens"
 
 
+def test_router_receipt_excludes_even_requeued_spans() -> None:
+    span = _span("llm.model", {
+        trace_attr.ATTR_LLM_TOTAL_TOKENS: 99,
+        trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB: "2.51",
+        trace_attr.ATTR_BILLING_PENDING_SETTLEMENT: True,
+    })
+    doc = default_settlement_rules_document()
+    assert resolve_matched_rules_by_priority_asc(doc, span)
+    span.attributes[trace_attr.ATTR_ROUTER_OPERATION_ID] = "already-settled"
+    assert not resolve_matched_rules_by_priority_asc(doc, span)
+
+
 def test_provider_reported_cost_does_not_override_model_tariff() -> None:
     doc = default_settlement_rules_document()
     span = _span(

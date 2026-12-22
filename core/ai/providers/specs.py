@@ -18,7 +18,6 @@ OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER: tuple[str, ...] = (
     "groq",
     "cerebras",
     "google",
-    "github",
     "huggingface",
     "nvidia",
     "mistral",
@@ -37,7 +36,6 @@ ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS = frozenset(
         "groq",
         "cerebras",
         "google",
-        "github",
         "huggingface",
         "nvidia",
         "mistral",
@@ -77,7 +75,6 @@ LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
     "groq": "account_free_tier",
     "cerebras": "account_free_tier",
     "google": "account_free_tier",
-    "github": "account_free_tier",
     "huggingface": "account_free_tier",
     "nvidia": "account_free_tier",
     "mistral": "account_free_tier",
@@ -97,7 +94,6 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "groq": "https://api.groq.com/openai/v1",
     "cerebras": "https://api.cerebras.ai/v1",
     "google": "https://generativelanguage.googleapis.com/v1beta/openai",
-    "github": "https://models.github.ai/inference",
     "huggingface": "https://router.huggingface.co/v1",
     "nvidia": "https://integrate.api.nvidia.com/v1",
     "mistral": "https://api.mistral.ai/v1",
@@ -115,7 +111,6 @@ LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
     "groq": "https://api.groq.com/openai/v1/models",
     "cerebras": "https://api.cerebras.ai/v1/models",
     "google": "https://generativelanguage.googleapis.com/v1beta/openai/models",
-    "github": "https://models.github.ai/catalog/models",
     "huggingface": "https://router.huggingface.co/v1/models",
     "nvidia": "https://integrate.api.nvidia.com/v1/models",
     "mistral": "https://api.mistral.ai/v1/models",
@@ -132,7 +127,6 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
     "groq": "openai/gpt-oss-20b",
     "cerebras": "gpt-oss-120b",
     "google": "gemini-2.5-flash-lite",
-    "github": "openai/gpt-4o-mini",
     "huggingface": "meta-llama/Llama-3.2-1B-Instruct:fastest",
     "nvidia": "openai/gpt-oss-20b",
     "mistral": "mistral-small-latest",
@@ -150,7 +144,6 @@ LLM_PROVIDER_DETECTION_HOSTS: dict[str, tuple[str, ...]] = {
     "groq": ("api.groq.com",),
     "cerebras": ("api.cerebras.ai",),
     "google": ("generativelanguage.googleapis.com",),
-    "github": ("models.github.ai",),
     "huggingface": ("router.huggingface.co",),
     "nvidia": ("integrate.api.nvidia.com",),
     "mistral": ("api.mistral.ai",),
@@ -160,7 +153,6 @@ LLM_PROVIDER_DETECTION_HOSTS: dict[str, tuple[str, ...]] = {
     "caila": ("caila.io",),
 }
 
-GITHUB_MODELS_API_VERSION = "2026-03-10"
 
 
 def _provider_field_set(provider: str | None) -> bool:
@@ -211,7 +203,6 @@ def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
 
 __all__ = [
     "ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS",
-    "GITHUB_MODELS_API_VERSION",
     "LINNEX_LLM_AUTO_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",

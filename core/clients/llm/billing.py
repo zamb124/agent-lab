@@ -75,6 +75,7 @@ class LLMCallMeter:
     provider_reported_cost: float | None = None
     provider_upstream_inference_cost: float | None = None
     resolved_model: str | None = None
+    router_operation_id: str | None = None
     resolved_provider: str | None = None
     resolved_source: str | None = None
     ttft_ms: float | None = None
@@ -309,7 +310,9 @@ async def record_llm_client_response(
     provider = meter.resolved_provider or fallback_provider
     reported = meter.provider_reported_cost
     issue = meter.usage_issue if billing.cost_origin == COST_ORIGIN_PLATFORM else None
-    if provider == PROVIDER_OPENROUTER and billing.cost_origin == COST_ORIGIN_PLATFORM:
+    if meter.router_operation_id is not None:
+        issue = None
+    elif provider == PROVIDER_OPENROUTER and billing.cost_origin == COST_ORIGIN_PLATFORM:
         tariff = meter.tariff
         if tariff is not None:
             span.set_attributes({
@@ -346,7 +349,7 @@ async def record_llm_client_response(
         llm_provider=provider,
         llm_model=meter.resolved_model,
         candidate_source=meter.resolved_source,
-        settlement_issue=issue,
+        settlement_issue=issue, router_operation_id=meter.router_operation_id,
         cache_read_tokens=meter.cache.cached_tokens,
         cache_write_tokens=meter.cache.cache_write_tokens,
         cache_write_5m_tokens=meter.cache.cache_write_5m_tokens,

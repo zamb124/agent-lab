@@ -111,9 +111,10 @@ class FlowTurn:
         }
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class FlowAttempt:
     turn: FlowTurn
     cost_origin: str
     key_index: int
     number: int
+    operation_id: str | None = None

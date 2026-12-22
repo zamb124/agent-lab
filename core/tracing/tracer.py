@@ -123,7 +123,7 @@ def _optional_json_string(attributes: JsonObject, key: str) -> str | None:
     return value
 
 
-def _llm_operation_name(span: OtelSpan, fallback_model: str) -> str:
+def llm_operation_name(span: OtelSpan, fallback_model: str) -> str:
     model = _span_attribute(span, attr.ATTR_LLM_MODEL)
     if isinstance(model, str) and model.strip():
         return f"llm.{model.strip()}"
@@ -707,7 +707,7 @@ class PlatformTracer:
             finally:
                 await self._save_span(
                     span,
-                    _llm_operation_name(span, model),
+                    llm_operation_name(span, model),
                     "CLIENT",
                     start_time,
                     trace_ctx,
@@ -759,6 +759,7 @@ class PlatformTracer:
         custom_provider_id: str | None = None,
         llm_context: JsonObject | None = None,
         settlement_issue: str | None = None,
+        router_operation_id: str | None = None,
         cache_read_tokens: int | None = None,
         cache_write_tokens: int | None = None,
         cache_write_5m_tokens: int | None = None,
@@ -813,13 +814,15 @@ class PlatformTracer:
             model = model_attribute
         if model is None:
             model = "unknown"
+        if router_operation_id:
+            span.set_attribute(attr.ATTR_ROUTER_OPERATION_ID, router_operation_id)
         resource_name = billing_resource_name if billing_resource_name else f"llm:{model}"
         span.set_attributes(
             {
                 attr.ATTR_BILLING_USAGE_TYPE: "llm_request",
                 attr.ATTR_BILLING_RESOURCE_NAME: resource_name,
                 attr.ATTR_BILLING_QUANTITY: total_tokens,
-                attr.ATTR_BILLING_PENDING_SETTLEMENT: settlement_issue is None,
+                attr.ATTR_BILLING_PENDING_SETTLEMENT: not router_operation_id and settlement_issue is None,
             }
         )
         if settlement_issue is not None:

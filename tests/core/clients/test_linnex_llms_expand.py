@@ -45,13 +45,6 @@ def _groq_record(*, unique_id: str) -> PlatformFreeModelRecord:
     )
 
 
-@pytest.fixture
-def platform_free_cache_key(unique_id: str, monkeypatch: pytest.MonkeyPatch) -> str:
-    key = f"llm:platform:free_models:expand:{unique_id}"
-    monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    return key
-
-
 def _expand_settings(
     *,
     paid: bool,

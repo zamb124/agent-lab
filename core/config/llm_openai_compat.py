@@ -18,7 +18,6 @@ from core.config.models import (
     CailaProviderConfig,
     CerebrasProviderConfig,
     DeepInfraProviderConfig,
-    GitHubModelsProviderConfig,
     GoogleLLMProviderConfig,
     GroqProviderConfig,
     HuggingFaceProviderConfig,
@@ -41,7 +40,6 @@ _LLMProviderConfig = (
     | GroqProviderConfig
     | CerebrasProviderConfig
     | GoogleLLMProviderConfig
-    | GitHubModelsProviderConfig
     | HuggingFaceProviderConfig
     | NvidiaProviderConfig
     | MistralProviderConfig
@@ -55,7 +53,6 @@ _ACCOUNT_FREE_TIER_PROVIDER_CONFIGS = (
     GroqProviderConfig,
     CerebrasProviderConfig,
     GoogleLLMProviderConfig,
-    GitHubModelsProviderConfig,
     HuggingFaceProviderConfig,
     NvidiaProviderConfig,
     MistralProviderConfig,
@@ -73,7 +70,6 @@ _LLM_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
         "YOUR_GROQ_API_KEY",
         "YOUR_CEREBRAS_API_KEY",
         "YOUR_GOOGLE_LLM_API_KEY",
-        "YOUR_GITHUB_MODELS_API_KEY",
         "YOUR_HUGGINGFACE_API_KEY",
         "YOUR_NVIDIA_API_KEY",
         "YOUR_MISTRAL_API_KEY",
@@ -136,7 +132,6 @@ def llm_provider_block(
         "groq": llm.groq,
         "cerebras": llm.cerebras,
         "google": llm.google,
-        "github": llm.github,
         "huggingface": llm.huggingface,
         "nvidia": llm.nvidia,
         "mistral": llm.mistral,

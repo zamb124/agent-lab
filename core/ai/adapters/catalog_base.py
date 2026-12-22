@@ -12,7 +12,6 @@ from core.ai.adapters.base import AIProviderAdapter
 from core.ai.models import AIModelRecord, AIRuntimeEndpoint
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import (
-    GITHUB_MODELS_API_VERSION,
     LLM_CAPABILITIES,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
@@ -33,7 +32,6 @@ from core.config.models import (
     CailaProviderConfig,
     CerebrasProviderConfig,
     DeepInfraProviderConfig,
-    GitHubModelsProviderConfig,
     GoogleLLMProviderConfig,
     GroqProviderConfig,
     HuggingFaceProviderConfig,
@@ -71,7 +69,6 @@ ConfiguredLLMProvider = (
     | GroqProviderConfig
     | CerebrasProviderConfig
     | GoogleLLMProviderConfig
-    | GitHubModelsProviderConfig
     | HuggingFaceProviderConfig
     | NvidiaProviderConfig
     | MistralProviderConfig
@@ -445,16 +442,9 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             raise ValueError("bothub models response must be object or array")
         return self._records_from_array(items, provider="bothub", primary_key="name", fallback_key="id")
 
-    def _extract_github_catalog_model_records(self, payload: JsonValue) -> list[AIModelRecord]:
-        if not isinstance(payload, list):
-            raise ValueError("github models catalog response must be an array")
-        return self._records_from_array(payload, provider="github", primary_key="id")
-
     def _extract_provider_model_records(self, payload: JsonValue, provider: str) -> list[AIModelRecord]:
         if provider == "bothub":
             return self._extract_bothub_model_records(payload)
-        if provider == "github":
-            return self._extract_github_catalog_model_records(payload)
         payload_object = require_json_object(payload, f"{provider}.models.response")
         return self._extract_openai_compatible_model_records(payload_object, provider)
 
@@ -606,14 +596,6 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                 headers["HTTP-Referer"] = site_url.strip()
             if site_name.strip():
                 headers["X-Title"] = site_name.strip()
-        if isinstance(cfg, GitHubModelsProviderConfig):
-            api_version = cfg.api_version
-            headers["Accept"] = "application/vnd.github+json"
-            headers["X-GitHub-Api-Version"] = (
-                api_version.strip()
-                if api_version.strip()
-                else GITHUB_MODELS_API_VERSION
-            )
         return headers
 
     @override

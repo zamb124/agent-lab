@@ -474,7 +474,8 @@ class AndroidDevice:
         process = rf"^\[\d+,{pid},"
         package = re.escape(self.bundle) + ","
         assert re.search(process + r"\d+," + package, events, re.MULTILINE), "Missing Android process start"
-        assert not re.search(process + package, events, re.MULTILINE), f"Android ANR during launch of {self.bundle}"
+        anr = re.search(process + package + r".*", events, re.MULTILINE)
+        assert anr is None, f"Android ANR during launch of {self.bundle}: {anr.group()}"
 
     async def _retry(self, title: str | None = None) -> ElementTree.Element | None:
         tree = await self._window()

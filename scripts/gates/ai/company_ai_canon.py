@@ -70,7 +70,7 @@ _DIRECT_EMBEDDING_TRANSPORT_CONSTRUCTOR_RE = re.compile(r"\bAIEmbeddingClient\s*
 _DIRECT_RERANK_TRANSPORT_CONSTRUCTOR_RE = re.compile(r"\bAIRerankerHTTPClient\s*\(")
 _APP_MODEL_CATALOG_DISCOVERY_RE = re.compile(
     r"\b(request_with_strategy|httpx2|resolve_provider_openai_v1_base_url|"
-    r"LLM_PROVIDER_DEFAULT_MODELS_URLS|GITHUB_MODELS_API_VERSION|"
+    r"LLM_PROVIDER_DEFAULT_MODELS_URLS|"
     r"yandex_provider_http_headers|models_url|_fetch_provider_catalog_payload)\b"
     r"|https?://"
 )

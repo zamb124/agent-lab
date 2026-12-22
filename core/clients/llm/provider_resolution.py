@@ -6,7 +6,6 @@ from collections.abc import Sequence
 
 from core.ai.llm_config import LLMCallConfig
 from core.ai.providers import (
-    GITHUB_MODELS_API_VERSION,
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
@@ -28,7 +27,6 @@ from core.config.models import (
     CailaProviderConfig,
     CerebrasProviderConfig,
     DeepInfraProviderConfig,
-    GitHubModelsProviderConfig,
     GoogleLLMProviderConfig,
     GroqProviderConfig,
     HuggingFaceProviderConfig,
@@ -56,7 +54,6 @@ _OpenAICompatibleProviderConfig = (
     | GroqProviderConfig
     | CerebrasProviderConfig
     | GoogleLLMProviderConfig
-    | GitHubModelsProviderConfig
     | HuggingFaceProviderConfig
     | NvidiaProviderConfig
     | MistralProviderConfig
@@ -184,26 +181,12 @@ def _get_default_base_url(provider: str, settings: LlmDeployment) -> str:
     raise ValueError(f"Unknown LLM provider: {provider}")
 
 
-def _github_default_headers(settings: LlmDeployment) -> dict[str, str]:
-    provider_config = settings.llm.github
-    api_version = (
-        provider_config.api_version
-        if provider_config and provider_config.api_version and provider_config.api_version.strip()
-        else GITHUB_MODELS_API_VERSION
-    )
-    return {
-        "Accept": "application/vnd.github+json",
-        "X-GitHub-Api-Version": api_version.strip(),
-    }
-
-
 def _provider_display_name(provider: str) -> str:
     return {
         "bothub": "Bothub",
         "caila": "Caila",
         "cerebras": "Cerebras",
         "deepinfra": "DeepInfra",
-        "github": "GitHub Models",
         "google": "Google LLM",
         "groq": "Groq",
         "huggingface": "Hugging Face",
@@ -319,8 +302,6 @@ def _resolve_llm_call_config(
                 "HTTP-Referer": settings.llm.openrouter.site_url,
                 "X-Title": settings.llm.openrouter.site_name,
             }
-        if resolved_provider == "github":
-            default_headers = _github_default_headers(settings)
         if resolved_provider == "yandex":
             yandex_config = settings.llm.yandex
             platform_folder_id = (
@@ -375,8 +356,6 @@ def _resolve_llm_call_config(
                 "HTTP-Referer": provider_config.site_url,
                 "X-Title": provider_config.site_name,
             }
-        elif resolved_provider == "github":
-            default_headers = _github_default_headers(settings)
         elif isinstance(provider_config, YandexLLMProviderConfig):
             if not provider_config.folder_id or not str(provider_config.folder_id).strip():
                 raise ValueError("Yandex LLM folder_id is not configured")

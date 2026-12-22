@@ -56,8 +56,8 @@ async def test_calendar_on_device(
     out = Path(os.environ.get("LINNEX_PUSH_EVIDENCE", str(tmp_path))) / "calendar.png"
     async with (
         member(frontend_di, unique_id, PRIMARY) as token,
-        gateway(directory, frontend_ui, flows_ui, flow_id, traffic) as (_, origin),
-        native_flow(device, origin, flow_id, token, tmp_path / "unused.docx"),
+        gateway(directory, frontend_ui, flows_ui, flow_id, traffic) as (_, flows),
+        native_flow(device, flows, flow_id, token, bundle_id="policy_reader"),
     ):
         _, view = await open_session(device, flow_id, token, entry=SHELL_ORIGIN)
         try:

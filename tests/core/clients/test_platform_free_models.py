@@ -21,7 +21,6 @@ from core.ai.scoring import PlatformModelScoreOverlay
 from core.config.base import BaseSettings
 from core.config.models import (
     CerebrasProviderConfig,
-    GitHubModelsProviderConfig,
     GoogleLLMProviderConfig,
     GroqProviderConfig,
     HuggingFaceProviderConfig,
@@ -41,7 +40,6 @@ def _settings_stub() -> BaseSettings:
                 groq=GroqProviderConfig(api_key="test-key"),
                 cerebras=CerebrasProviderConfig(api_key="test-key"),
                 google=GoogleLLMProviderConfig(api_key="test-key"),
-                github=GitHubModelsProviderConfig(api_key="test-key"),
                 huggingface=HuggingFaceProviderConfig(api_key="test-key"),
                 nvidia=NvidiaProviderConfig(api_key="test-key"),
                 mistral=MistralProviderConfig(api_key="test-key"),
@@ -378,6 +376,15 @@ def test_linnex_llms_model_options_are_auto_plus_provider_prefixed_free_models()
 
 def test_parse_platform_free_models_empty_cache_is_empty() -> None:
     assert parse_platform_free_models(None) == []
+
+
+def test_pool_skips_retired_provider_in_existing_snapshot() -> None:
+    records = parse_platform_free_models(
+        '{"version":1,"models":['
+        '{"provider":"github","id":"old","score":100,"free_reason":"account_free_tier"},'
+        '{"provider":"groq","id":"current","score":90,"free_reason":"account_free_tier"}]}'
+    )
+    assert [(item.provider, item.id) for item in records] == [("groq", "current")]
 
 
 def test_parse_platform_free_models_rejects_corrupt_cache() -> None:
