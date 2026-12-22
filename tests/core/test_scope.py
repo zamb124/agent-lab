@@ -73,6 +73,8 @@ def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyP
         assert live_test_model() is None
         bind_log_context(**{LOG_TEST_SCOPE: scope})
         assert live_test_model() == ("groq", "openai/gpt-oss-120b")
+        monkeypatch.setattr(settings, "test_live_model", "auto")
+        assert live_test_model() == ("linnex_llm", "auto")
         monkeypatch.setattr(settings, "test_live_model", "groq:mock-test")
         with pytest.raises(ValueError, match="provider:model"):
             _ = live_test_model()
@@ -80,5 +82,31 @@ def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyP
         bind_log_context(**{LOG_TEST_SCOPE: "test_e2e_gw0"})
         with pytest.raises(ValueError, match="dedicated"):
             _ = live_test_model()
+    finally:
+        unbind_log_context(LOG_TEST_SCOPE)
+
+
+def test_live_auto_never_uses_paid_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.clients.llm.client import LLMClient
+    from tests.fixtures.llm_runtime import make_test_llm_client_factory
+
+    settings = get_settings()
+    scope = "test_e2e_live" + "b" * 32
+    monkeypatch.setattr(settings, "test_live_scope", scope)
+    monkeypatch.setattr(settings, "test_live_model", "auto")
+    monkeypatch.setattr(settings.llm.openrouter, "api_key", "test-only")
+    pool = settings.llm.platform_free_pool
+    monkeypatch.setattr(pool, "enabled", True)
+    bind_log_context(**{LOG_TEST_SCOPE: scope})
+    try:
+        factory = make_test_llm_client_factory()
+        client = factory.create()
+        assert isinstance(client, LLMClient)
+        assert client.platform_default_free_pool and client.candidate_resolver is not None
+        assert not client.platform_paid_fallback_enabled
+        assert client.static_candidates == ()
+        monkeypatch.setattr(pool, "enabled", False)
+        with pytest.raises(RuntimeError, match="configured platform free pool"):
+            _ = factory.create()
     finally:
         unbind_log_context(LOG_TEST_SCOPE)

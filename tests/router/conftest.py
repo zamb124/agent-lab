@@ -24,9 +24,10 @@ from core.http.egress_route_preference import EgressRoutePreference
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import NetworkPath, RouterEgress
 from core.types import JsonObject, parse_json_object, require_json_object
-from scripts.dev.run import router_binary
+from scripts.dev.run import ROUTER_EXECUTABLE, router_binary
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import AGE, service
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.router.application import CONTROL
 from tests.router.client import SERVICE_TOKEN, Router, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
@@ -34,8 +35,12 @@ from tests.router.provider_events import chat_events, claude_events, gemini_even
 
 
 @pytest.fixture(scope="session")
-def binary() -> Path:
-    return router_binary()
+async def router_executable(shared_setup: SharedSetup) -> Path:
+    async def build() -> None:
+        _ = await asyncio.to_thread(router_binary)
+
+    await shared_setup.once(SharedFixture.router_executable, build)
+    return ROUTER_EXECUTABLE
 
 
 @pytest.fixture
@@ -415,14 +420,14 @@ async def router_control_url(
 
 
 @pytest.fixture
-async def router_url(binary: Path, router_control_url: Router) -> AsyncIterator[Router]:
+async def router_url(router_executable: Path, router_control_url: Router) -> AsyncIterator[Router]:
     url, sends, receipts = router_control_url
-    async with running_router(binary, url) as (address, _):
+    async with running_router(router_executable, url) as (address, _):
         yield address, sends, receipts
 
 
 @pytest.fixture
-async def application_url(binary: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
+async def application_url(router_executable: Path, emulator_server: EmulatorServer, frontend_app: FastAPI) -> AsyncIterator[str]:
     with emulator_server.serve(frontend_app, strip_prefix=True) as origin:
-        async with running_router(binary, origin + CONTROL) as (url, _):
+        async with running_router(router_executable, origin + CONTROL) as (url, _):
             yield url

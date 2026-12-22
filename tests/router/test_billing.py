@@ -101,7 +101,7 @@ async def test_budget_denied_before_provider(
 
 
 async def test_crash_after_first_chunk_preserves_hold(
-    router_control_url: Router, binary: Path, billing_bindings: dict[str, RouterBinding],
+    router_control_url: Router, router_executable: Path, billing_bindings: dict[str, RouterBinding],
     system_user_id: str, rate: ExchangeRate,
 ) -> None:
     control_url, sends, receipts = router_control_url
@@ -110,7 +110,7 @@ async def test_crash_after_first_chunk_preserves_hold(
     headers = {"authorization": "Bearer managed-openrouter", "idempotency-key": "stable-key"}
     payload = {"model": "test/chat", "messages": [{"role": "user", "content": "cancel"}], "stream": True}
     async with (
-        running_router(binary, control_url) as (url, process),
+        running_router(router_executable, control_url) as (url, process),
         httpx2.AsyncClient(base_url=url, trust_env=False) as client,
         client.stream("POST", "chat/completions", headers=headers, json=payload) as response,
     ):
@@ -120,7 +120,7 @@ async def test_crash_after_first_chunk_preserves_hold(
         process.kill()
         _ = await process.wait()
     async with (
-        running_router(binary, control_url) as (url, _process),
+        running_router(router_executable, control_url) as (url, _process),
         httpx2.AsyncClient(base_url=url, trust_env=False) as client,
     ):
         replay = await client.post("chat/completions", headers=headers, json=payload)
@@ -214,7 +214,7 @@ async def test_responses_cache_prices_paid_once(
 
 
 async def test_two_replicas_cannot_overbook_last_ten_rubles(
-    router_control_url: Router, binary: Path, control: RouterControl,
+    router_control_url: Router, router_executable: Path, control: RouterControl,
     billing_bindings: dict[str, RouterBinding], system_user_id: str,
 ) -> None:
     origin, sends, receipts = router_control_url
@@ -223,8 +223,8 @@ async def test_two_replicas_cannot_overbook_last_ten_rubles(
     billing_bindings["Bearer managed"] = binding
     await BillingResourcePrice.replace_catalog(binding.company_id, {"llm": {"*": 0.1}})
     async with (
-        running_router(binary, origin) as (first, _a),
-        running_router(binary, origin) as (second, _b),
+        running_router(router_executable, origin) as (first, _a),
+        running_router(router_executable, origin) as (second, _b),
         httpx2.AsyncClient(trust_env=False, timeout=20) as client,
     ):
         async def invoke(index: int) -> int:

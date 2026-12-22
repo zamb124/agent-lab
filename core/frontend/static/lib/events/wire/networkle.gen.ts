@@ -41,7 +41,7 @@ export interface AIAnalysisRelationshipDraft {
  */
 export interface AIExtractedEntity {
     /**
-     * Стабильный id строки черновика; выставляет только NETWORKLE после analyze
+     * Стабильный id строки черновика; выставляет только NetWorkle после analyze
      */
     "draft_entity_id"?: string | null | undefined;
     "entity_type": string;
@@ -143,7 +143,7 @@ export interface ActivityTaskCreateRequest {
 }
 
 /**
- * Ответ create: NETWORKLE-узел + парный WorkItem.
+ * Ответ create: NetWorkle-узел + парный WorkItem.
  */
 export interface ActivityTaskResponse {
     "entity": EntityResponse;
@@ -973,7 +973,7 @@ export interface MemoryAllowance {
 }
 
 /**
- * Публичный фрагмент. Нет NETWORKLE ID, произвольных атрибутов, файлов и истории.
+ * Публичный фрагмент. Нет NetWorkle ID, произвольных атрибутов, файлов и истории.
  */
 export interface MemoryArticle {
     "title": string;

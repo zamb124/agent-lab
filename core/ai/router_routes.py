@@ -44,12 +44,23 @@ _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
 }
 
 
+class FlowPoolGrant(StrictBaseModel):
+    """A workflow may use the current free catalog, never an arbitrary destination."""
+
+    company_id: Identifier
+    user_id: Identifier
+    flow_id: Identifier
+    project_id: RouterProjectId
+    egress: Literal["direct", "proxy"]
+
+
 class RouterTarget(StrictBaseModel):
     """Trusted deployment grant, never constructed from a public model request."""
 
     company_id: Identifier
     project_id: RouterProjectId
     user_id: Identifier
+    flow_id: Identifier | None = None
     model_id: ModelName
     methods: list[RouterMethod] = Field(min_length=1)
     revision: Identifier
@@ -107,7 +118,17 @@ class RouterDeployment(StrictBaseModel):
     service_token: SecretStr = Field(repr=False, min_length=32)
     network: Identifier
     draining: StrictBool = False
-    routes: list[RouterTarget] = Field(min_length=1)
+    routes: list[RouterTarget] = Field(default_factory=list)
+    flow_pools: list[FlowPoolGrant] = Field(default_factory=list)
+    _pools: dict[tuple[str, str, str], FlowPoolGrant] = PrivateAttr(default_factory=dict)
+    _flows: dict[tuple[str, str, str, str, str], RouterTarget] = PrivateAttr(default_factory=dict)
+
+    def free_pool(self, company: str, user: str, flow: str) -> FlowPoolGrant | None:
+        return self._pools.get((company, user, flow))
+
+    def flow_route(self, company: str, user: str, flow: str, provider: str, model: str) -> RouterTarget | None:
+        return self._flows.get((company, user, flow, provider, model))
+
     _index: dict[RouteScope, dict[str, list[RouterTarget]]] = PrivateAttr(default_factory=dict)
 
     def projects_for(self, company_id: str, user_id: str) -> list[str]:
@@ -125,7 +146,26 @@ class RouterDeployment(StrictBaseModel):
         if not value.isascii() or not value.isprintable() or any(ch.isspace() for ch in value):
             raise ValueError("Invalid Router service token")
         index: dict[RouteScope, dict[str, list[RouterTarget]]] = {}
+        if not self.routes and not self.flow_pools:
+            raise ValueError("Missing Router grants")
+        self._flows = {}
+        self._pools = {}
+        projects: dict[tuple[str, str, str], str] = {}
+        for pool in self.flow_pools:
+            owner = (pool.company_id, pool.user_id, pool.flow_id)
+            if owner in self._pools:
+                raise ValueError("Ambiguous Router pool")
+            self._pools[owner] = pool
+            projects[owner] = pool.project_id
         for target in self.routes:
+            if target.flow_id is not None:
+                owner = (target.company_id, target.user_id, target.flow_id)
+                key = (*owner, target.provider, target.model_id)
+                if (key in self._flows or target.methods != ["chat/completions"]
+                        or projects.setdefault(owner, target.project_id) != target.project_id):
+                    raise ValueError("Ambiguous Router workflow grant")
+                self._flows[key] = target
+                continue
             scope = (target.company_id, target.user_id, target.project_id, target.cost_origin)
             siblings = index.setdefault(scope, {}).setdefault(target.model_id, [])
             if any(not set(target.methods).isdisjoint(other.methods) for other in siblings):
@@ -140,6 +180,7 @@ class RouterConnection:
     target: RouterTarget
     methods: tuple[RouterMethod, ...]
     credential: SecretStr
+    free_pool: bool = False
 
     @property
     def revision(self) -> str:
@@ -168,7 +209,7 @@ class RouterConnection:
 
 
 def resolve_connection(
-    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig,
+    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig, *, key_index: int = 0,
 ) -> RouterConnection | None:
     """Resolve an explicit reference, never pick a replacement key from another payer."""
     if target.cost_origin == "company":
@@ -195,6 +236,6 @@ def resolve_connection(
     if url.rstrip("/") != target.endpoint:
         return None
     keys = collect_provider_api_keys(block)
-    if not keys:
+    if not 0 <= key_index < len(keys):
         return None
-    return RouterConnection(target, tuple(target.methods), SecretStr(keys[0]))
+    return RouterConnection(target, tuple(target.methods), SecretStr(keys[key_index]))

@@ -108,8 +108,6 @@ class Run:
             if self.env.get("TEST_LIVE_MODEL"):
                 self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
             self.env["BROWSER_E2E"] = "1"
-        if only in ("", "crawl"):
-            self.env["CRAWL__E2E_LINNEX_LLM"] = "1"
         if only in ("", "voice"):
             self.env.update(
                 VOICE__STT__LITSERVE__ENABLED="true",
@@ -378,6 +376,7 @@ class Run:
             "--max-worker-restart=4",
             "--reruns=0",
             *coverage,
+            *(("--crawl-live-llm",) if self.only in ("", "crawl") else ()),
             *self.paths,
             fd=fd,
             timeout=float(os.environ.get("PYTEST_COMMAND_TIMEOUT_SECONDS", "5400")),

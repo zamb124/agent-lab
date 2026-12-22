@@ -46,6 +46,8 @@ from pathlib import Path
 from apps.worker_manifest import WORKERS
 
 project_root = Path(__file__).resolve().parents[2]
+_ROUTER_WORKSPACE = project_root / "apps/router"
+ROUTER_EXECUTABLE = _ROUTER_WORKSPACE / "target/debug/linnex-router"
 
 # Парные --static-path-route / --static-path-mount: реестр статики по сервисам
 # (Granian отдаёт Rust-ом, не касаясь ASGI; FastAPI StaticFiles остаётся как
@@ -328,15 +330,13 @@ def router_binary() -> Path:
     """Compile the same locked executable for local development and SDK tests."""
     from scripts.dev.bootstrap_runtimes import runtime_path_env
 
-    workspace = project_root / "apps/router"
-    target = workspace / "target"
     _ = subprocess.run(
-        ["cargo", "build", "--locked", "--target-dir", str(target)],
-        cwd=workspace,
+        ["cargo", "build", "--locked", "--target-dir", str(_ROUTER_WORKSPACE / "target")],
+        cwd=_ROUTER_WORKSPACE,
         env=runtime_path_env(),
         check=True,
     )
-    return target / "debug/linnex-router"
+    return ROUTER_EXECUTABLE
 
 
 def build_command(service: str) -> list[str]:

@@ -5,7 +5,7 @@ Strict crawl E2E: multi-site list → HTTP parse/index → index search → LLM 
 - orchestrator tick через REST → TaskIQ search_worker
 - fetch/enrich/ingest в worker-процессе
 - RAG индексация через rag_worker + provider_litserve embeddings
-- LLM enrichment через linnex_llm free pool при CRAWL__E2E_LINNEX_LLM=1
+- LLM enrichment через linnex_llm free pool при --crawl-live-llm
 """
 
 from __future__ import annotations
@@ -22,7 +22,6 @@ from tests.search.integration.crawl_strict_e2e_support import (
     poll_index_search_hits,
     poll_indexed_url_count,
     queue_crawl_fetch_for_all_domains,
-    require_crawl_linnex_llm_live_gate,
     seed_strict_sites,
 )
 
@@ -86,6 +85,7 @@ async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
         assert site.domain in hit["url"]
 
 
+@pytest.mark.usefixtures("live_crawl_llm")
 @pytest.mark.asyncio
 async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
     search_client,
@@ -102,7 +102,6 @@ async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
     1) parse + index + search (без LLM)
     2) requeue → LLM enrichment → повторный index search с enriched metadata
     """
-    require_crawl_linnex_llm_live_gate()
     _ = (
         search_worker,
         rag_worker,

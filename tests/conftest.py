@@ -168,6 +168,10 @@ async def setup_database_before_tests(shared_setup: "SharedSetup", openfga_setti
 
 def pytest_addoption(parser):
     parser.addoption(
+        "--crawl-live-llm", action="store_true",
+        help="Проверить обогащение Crawl через реальный пул Linnex LLM.",
+    )
+    parser.addoption(
         "--worktracker-http-load", action="store_true",
         help="Запустить полный профиль личного списка с 100 000 задач на тестовом стенде.",
     )

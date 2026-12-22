@@ -151,6 +151,10 @@ class LLMClientFactory:
         testing = _is_testing()
         if testing and (selection := live_test_model()):
             provider, model_name = selection
+            if provider == LINNEX_LLM_PROVIDER:
+                if not _platform_default_pool_is_configured(settings):
+                    raise RuntimeError("TEST_LIVE_MODEL=auto requires a configured platform free pool")
+                allow_platform_paid_fallback = False
             api_key = base_url = folder_id = None
             fallback_models = None
             extra_request_headers = extra_request_body = None

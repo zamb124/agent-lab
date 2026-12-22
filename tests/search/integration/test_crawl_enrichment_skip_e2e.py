@@ -20,7 +20,6 @@ from tests.search.conftest import make_search_index_slug
 from tests.search.integration.crawl_strict_e2e_support import (
     CRAWL_STRICT_ENRICHMENT_MODEL,
     poll_enriched_urls,
-    require_crawl_linnex_llm_live_gate,
 )
 
 pytestmark = [
@@ -31,6 +30,7 @@ pytestmark = [
 REAL_CRAWL_DOMAIN = "example.com"
 
 
+@pytest.mark.usefixtures("live_crawl_llm")
 @pytest.mark.asyncio
 async def test_crawl_enrichment_second_fetch_skips_unchanged_url(
     search_client,
@@ -39,7 +39,6 @@ async def test_crawl_enrichment_second_fetch_skips_unchanged_url(
     crawl_search_di,
     unique_id,
 ):
-    require_crawl_linnex_llm_live_gate()
     _ = provider_litserve_service, search_worker
     search_di = crawl_search_di
     search_index_id = make_search_index_slug(unique_id)

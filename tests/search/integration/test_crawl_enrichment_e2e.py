@@ -20,7 +20,6 @@ from tests.search.integration.crawl_strict_e2e_support import (
     CRAWL_STRICT_ENRICHMENT_MODEL,
     poll_enriched_urls,
     poll_index_search_hits,
-    require_crawl_linnex_llm_live_gate,
 )
 
 pytestmark = [
@@ -32,6 +31,7 @@ REAL_CRAWL_DOMAIN = "example.com"
 REAL_CRAWL_QUERY = "documentation examples"
 
 
+@pytest.mark.usefixtures("live_crawl_llm")
 @pytest.mark.asyncio
 async def test_crawl_enrichment_indexes_example_com_with_page_summary(
     search_client,
@@ -42,7 +42,6 @@ async def test_crawl_enrichment_indexes_example_com_with_page_summary(
     search_system_context,
     unique_id,
 ):
-    require_crawl_linnex_llm_live_gate()
     _ = (
         search_worker,
         rag_worker,

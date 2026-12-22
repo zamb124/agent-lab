@@ -14,7 +14,8 @@ use crate::{
 use axum::Extension;
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Multipart, State},
+    body::Bytes,
+    extract::{DefaultBodyLimit, FromRequest, Multipart, Request, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -122,8 +123,32 @@ async fn json_request(
     headers: HeaderMap,
     uri: axum::http::Uri,
     Extension(context): Extension<RequestContext>,
-    body: Result<Json<Value>, axum::extract::rejection::JsonRejection>,
+    request: Request,
 ) -> Response {
+    // Flows signs the exact bytes sent. Preserve normal Json rejection semantics
+    // for SDK clients and never send the prompt to the control plane.
+    let mut wire_digest = None;
+    let body = if headers
+        .get(header::AUTHORIZATION)
+        .is_some_and(|h| h.as_bytes().starts_with(b"Bearer lnxf_"))
+    {
+        if headers
+            .get(header::CONTENT_TYPE)
+            .is_none_or(|h| h != "application/json")
+        {
+            return Failure::rejection(StatusCode::UNSUPPORTED_MEDIA_TYPE).into_response();
+        }
+        let raw = match Bytes::from_request(request, &g).await {
+            Ok(bytes) => bytes,
+            Err(e) => return Failure::rejection(e.status()).into_response(),
+        };
+        let mut hash = crate::fingerprint::Fingerprint::new(b"router-flow-body-v1");
+        hash.add(&raw);
+        wire_digest = Some(hash.finish());
+        Json::<Value>::from_bytes(&raw)
+    } else {
+        Json::<Value>::from_request(request, &g).await
+    };
     let Json(mut data) = match body {
         Ok(value) => value,
         Err(error) => return Failure::rejection(error.status()).into_response(),
@@ -131,7 +156,7 @@ async fn json_request(
     let Some(path) = providers::json_method(&uri, &mut data) else {
         return INVALID.into_response();
     };
-    dispatch(g, headers, data, path, context, None)
+    dispatch(g, headers, data, path, context, None, wire_digest)
         .await
         .unwrap_or_else(IntoResponse::into_response)
 }
@@ -151,7 +176,7 @@ async fn multipart_request(
         }
         Err(err) => return Failure(StatusCode::BAD_REQUEST, err.code()).into_response(),
     };
-    dispatch(g, headers, data, path, context, Some(upload))
+    dispatch(g, headers, data, path, context, Some(upload), None)
         .await
         .unwrap_or_else(IntoResponse::into_response)
 }
@@ -163,6 +188,7 @@ async fn dispatch(
     path: &str,
     context: RequestContext,
     upload: Option<Upload>,
+    wire_digest: Option<String>,
 ) -> Result<Response, Failure> {
     let op = &context.id;
     let model = data["model"]
@@ -189,7 +215,7 @@ async fn dispatch(
         fingerprint.add(file.digest.as_bytes());
     }
     let deadline = tokio::time::Instant::now() + crate::transport::REQUEST_TIMEOUT;
-    let call = json!({
+    let mut call = json!({
         "operation_id": op,
         "request_digest": fingerprint.finish(),
         "idempotency_digest": retry_key,
@@ -202,6 +228,9 @@ async fn dispatch(
         "body_bytes": normalized.len() + upload.as_ref().map_or(0, Upload::len),
         "max_tokens": max_tokens,
     });
+    if let Some(digest) = wire_digest {
+        call["wire_digest"] = Value::String(digest);
+    }
     drop(normalized);
     let admission_timer = g.metrics.admissions.start_timer();
     let mut admission = g.control("admit", Some(&headers), &call).await?;

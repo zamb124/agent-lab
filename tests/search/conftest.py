@@ -22,6 +22,12 @@ _TEST_CRAWL_TAXONOMY = SearchIndexCrawlTaxonomy(
 )
 
 
+@pytest.fixture(scope="session")
+def live_crawl_llm(pytestconfig: pytest.Config) -> None:
+    if not pytestconfig.getoption("--crawl-live-llm"):
+        pytest.skip("Run make test ONLY=crawl to enable live Linnex LLM enrichment")
+
+
 @pytest.fixture(autouse=True)
 def crawl_taxonomy_for_search_tests(request: pytest.FixtureRequest) -> None:
     """Search taxonomy stub.

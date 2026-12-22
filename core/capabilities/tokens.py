@@ -112,6 +112,11 @@ def issue_execution_token(
 
 
 def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
+    return verify_execution_claims(token, CapabilityExecutionTokenClaims)
+
+
+def verify_execution_claims[T: CapabilityExecutionTokenClaims](token: str, schema: type[T]) -> T:
+    """Verify the envelope before decoding the audience-specific payload."""
     parts = token.split(".")
     if len(parts) != 2:
         raise ValueError("Invalid execution token format")
@@ -124,7 +129,7 @@ def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
     except InvalidSignature as exc:
         raise ValueError("Invalid execution token signature") from exc
     payload_bytes = _b64url_decode(payload_part)
-    claims = CapabilityExecutionTokenClaims.model_validate_json(payload_bytes)
+    claims = schema.model_validate_json(payload_bytes)
     if claims.exp < int(time.time()):
         raise ValueError("Execution token expired")
     return claims

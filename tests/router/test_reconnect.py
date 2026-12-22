@@ -251,7 +251,7 @@ async def test_no_third_connection(
 @pytest.mark.parametrize("fault", ["lost", "withdraw"])
 async def test_reconnect_control_fault(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
-    binary: Path, frontend_app: FastAPI, emulator_server: EmulatorServer,
+    router_executable: Path, frontend_app: FastAPI, emulator_server: EmulatorServer,
     control: RouterControl, monkeypatch: pytest.MonkeyPatch,
     refused_proxy: str, unused_tcp_port_factory: Callable[[], int], fault: str,
 ) -> None:
@@ -278,7 +278,7 @@ async def test_reconnect_control_fault(
 
     with emulator_server.serve(disrupted, strip_prefix=True) as origin:
         async with (
-            running_router(binary, origin + CONTROL) as (url, _),
+            running_router(router_executable, origin + CONTROL) as (url, _),
             AsyncClient(base_url=url, trust_env=False, timeout=20) as client,
         ):
             response = await client.post("chat/completions", headers={"authorization": f"Bearer {secret}"}, json={

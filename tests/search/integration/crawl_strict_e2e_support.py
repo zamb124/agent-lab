@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -25,13 +24,6 @@ if TYPE_CHECKING:
 
 
 CRAWL_STRICT_ENRICHMENT_MODEL = "auto"
-
-
-def require_crawl_linnex_llm_live_gate() -> None:
-    if os.getenv("CRAWL__E2E_LINNEX_LLM") != "1":
-        import pytest
-
-        pytest.skip("CRAWL__E2E_LINNEX_LLM=1 required for crawl Linnex LLM live E2E")
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ ALLOW_SDIST_PATTERN='^(transformers|sentence-transformers|flagembedding|tokenize
 TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 
-uv export --frozen --no-dev --no-default-groups \
+uv export --quiet --frozen --no-dev --no-default-groups \
   --group core --group agents --group worker-base --group networkle --group sync \
   --no-annotate --no-header --no-emit-project \
   -o "$TMPDIR/req.txt"
@@ -21,7 +21,6 @@ uv export --frozen --no-dev --no-default-groups \
 grep -vE "$ALLOW_SDIST_PATTERN" "$TMPDIR/req.txt" > "$TMPDIR/req-strict.txt"
 
 uv venv --python 3.14t "$TMPDIR/venv" >/dev/null
-"$TMPDIR/venv/bin/python" -m pip install --quiet --upgrade pip
-"$TMPDIR/venv/bin/python" -m pip install --only-binary=:all: -r "$TMPDIR/req-strict.txt"
+uv pip install --python "$TMPDIR/venv/bin/python" --only-binary :all: -r "$TMPDIR/req-strict.txt"
 
 echo "check-ft-wheels: OK"

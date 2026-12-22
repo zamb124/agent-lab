@@ -31,6 +31,7 @@ class SharedFixture(StrEnum):
 
     cross_language_tools = "cross-language-tools"
     editor_templates = "editor-templates"
+    router_executable = "router-executable"
     sdk_documentation = "sdk-documentation"
     sdk_manifest = "sdk-manifest"
     tool_sources = "tool-sources"
