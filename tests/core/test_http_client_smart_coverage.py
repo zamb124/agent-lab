@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from typing import cast
@@ -33,15 +32,16 @@ from tests.core.http_proxy_helpers import (
     ClosedCallResponse,
     install_mock_httpx_client,
     live_proxy_configs,
+    local_test_origin,
     unread_json_response,
 )
 
 
 def _proxy_settings(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     mock_settings = MagicMock()
-    mock_settings.proxy.get_next_proxy.return_value = "http://127.0.0.1:9"
+    mock_settings.proxy.enabled = True
+    mock_settings.proxy.proxies = ["http://127.0.0.1:9"]
     mock_settings.proxy.connect_timeout = 15.0
-    mock_settings.proxy.mark_last_proxy_failed = MagicMock()
     monkeypatch.setattr("core.http.client.SmartProxyClient._get_settings", lambda self: mock_settings)
     return mock_settings
 
@@ -242,29 +242,8 @@ async def test_http_method_shortcuts(monkeypatch: pytest.MonkeyPatch) -> None:
     assert methods == ["GET", "POST", "PUT", "DELETE", "PATCH"]
 
 
-@pytest.mark.asyncio
-async def test_smart_proxy_client_aclose_inner_client() -> None:
-    inner = httpx2.AsyncClient()
-    client = get_httpx_client(timeout=5.0, strategy=ProxyStrategy.SMART)
-    client._client = inner
-    await client.aclose()
-    assert inner.is_closed
-    assert client._client is None
-
-
-@pytest.mark.asyncio
-async def test_smart_proxy_client_aexit_closes_inner_client() -> None:
-    inner = httpx2.AsyncClient()
-    client = get_httpx_client(timeout=5.0, strategy=ProxyStrategy.SMART)
-    client._client = inner
-    async with client:
-        pass
-    assert inner.is_closed
-    assert client._client is None
-
-
 def test_get_settings_cached_on_smart_client() -> None:
-    client = SmartProxyClient(timeout=5.0, use_proxy=False)
+    client = SmartProxyClient(timeout=5.0)
     first = client._get_settings()
     second = client._get_settings()
     assert first is second
@@ -306,16 +285,9 @@ async def test_stream_prefer_sticky_success_calls_set(monkeypatch: pytest.Monkey
         assert await _prefer_ttl("https://sticky-ok.example/s") > 60
 
 
-@pytest.mark.asyncio
-async def test_stream_prefer_zero_retries_raises_unexpected_state(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(SmartProxyClient, "MAX_PROXY_RETRIES", 0)
-    monkeypatch.setattr("core.http.client._platform_proxy_active", lambda: True)
-    _proxy_settings(monkeypatch)
-    with pytest.raises(RuntimeError, match="unexpected state"):
-        async with _prefer_proxy_origin(monkeypatch, "https://sticky-zero.example/s"):
-            async with get_httpx_client(timeout=5.0, strategy=ProxyStrategy.SMART) as client:
-                async with client.stream("GET", "https://sticky-zero.example/s"):
-                    pass
+def test_invalid_proxy_budget_rejected_before_any_request() -> None:
+    with pytest.raises(ValueError, match="proxy_attempts"):
+        _ = get_httpx_client(strategy=ProxyStrategy.PROXY_ONLY, proxy_attempts=0)
 
 
 @pytest.mark.asyncio
@@ -649,12 +621,9 @@ async def test_smart_401_retries_when_setting_enabled(monkeypatch: pytest.Monkey
 
 @pytest.mark.asyncio
 async def test_prefer_proxy_rotation_connect_error_invalidates(monkeypatch: pytest.MonkeyPatch) -> None:
-    # 127.0.0.1.nip.io резолвится в loopback, но имя не входит в локальные хосты клиента.
-    # Прогрев DNS вне таймованной секции: холодный резолв wildcard-имени занимает
-    # до секунды на медленных резолверах и не относится к проверяемой ротации.
-    socket.gethostbyname("127.0.0.1.nip.io")
+    local_test_origin(monkeypatch)
     async with _serve_http("127.0.0.1", 200, b"ok") as port:
-        url = f"http://127.0.0.1.nip.io:{port}/x"
+        url = f"http://origin.example:{port}/x"
         _force_proxy(monkeypatch, "http://127.0.0.1:9")
         origin = normalized_http_origin(url)
         await egress_prefer_proxy_set(origin)
@@ -672,8 +641,8 @@ async def test_prefer_proxy_rotation_connect_error_invalidates(monkeypatch: pyte
 async def test_prefer_proxy_error_status_falls_back_direct(monkeypatch: pytest.MonkeyPatch) -> None:
     async with _serve_http("127.0.0.1", 503, b"") as proxy_port:
         async with _serve_http("127.0.0.1", 200, b"ok") as port:
-            socket.gethostbyname("127.0.0.1.nip.io")
-            url = f"http://127.0.0.1.nip.io:{port}/x"
+            local_test_origin(monkeypatch)
+            url = f"http://origin.example:{port}/x"
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
             origin = normalized_http_origin(url)
             await egress_prefer_proxy_set(origin)
@@ -1000,14 +969,11 @@ async def test_request_public_oauth_proxy_fail_then_direct_burst(monkeypatch: py
     assert n["i"] == 5
 
 
-@pytest.mark.asyncio
-async def test_is_local_url_unparsable_uses_false(monkeypatch: pytest.MonkeyPatch) -> None:
-    def boom(url: str) -> object:
-        raise RuntimeError("parse")
-
-    monkeypatch.setattr("core.http.client.urlparse", boom)
-    c = SmartProxyClient(timeout=5.0, use_proxy=False)
-    assert c.is_local_url("http://example.com") is False
+@pytest.mark.parametrize("url", ["http://[broken", "/without-base"])
+async def test_missing_or_invalid_host_never_selects_an_egress(url: str) -> None:
+    async with get_httpx_client(strategy=ProxyStrategy.PROXY_ONLY) as client:
+        with pytest.raises(httpx2.InvalidURL):
+            _ = await client.get(url)
 
 
 @pytest.mark.asyncio
@@ -1057,7 +1023,8 @@ async def test_stream_proxy_only_rotates(monkeypatch: pytest.MonkeyPatch) -> Non
         kwargs.setdefault("_outer", outer)
         return FakeAsyncClient(*args, **kwargs)
 
-    _proxy_settings(monkeypatch)
+    settings = _proxy_settings(monkeypatch)
+    settings.proxy.proxies = [f"http://127.0.0.1:{n}" for n in (7, 8, 9)]
     monkeypatch.setattr("core.http.client.httpx2.AsyncClient", factory)
     async with get_httpx_client(timeout=5.0, strategy=ProxyStrategy.PROXY_ONLY) as client:
         async with client.stream("GET", "https://p-only.example/s") as resp:
@@ -1084,6 +1051,6 @@ async def test_stream_plain_400_does_not_raise_response_not_read(
     async with get_httpx_client(timeout=5.0, strategy=ProxyStrategy.SMART) as client:
         async with client.stream("POST", "https://router.huggingface.co/v1/chat/completions") as resp:
             assert resp.status_code == 400
-            assert "NVIDIA-Nemotron" in resp.text
+            assert await resp.aread() == error_body
 
     assert calls["n"] == 1

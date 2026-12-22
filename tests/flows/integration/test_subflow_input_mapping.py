@@ -12,8 +12,8 @@ FlowNode поддерживает input_mapping для передачи конк
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.runtime.nodes import FlowNode
-from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
+from tests.flows.fixtures.state import workflow_state
 
 
 def flow_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> FlowNode:
@@ -37,11 +37,9 @@ class TestSubflowInputMapping:
             config={"flow_id": "child_flow", "input_mapping": None},
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="123",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="hello",
             variables={"api_key": "secret"},
         )
@@ -58,11 +56,9 @@ class TestSubflowInputMapping:
             config={"flow_id": "child_flow", "input_mapping": None},
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="123",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="hello",
             variables={"api_key": "secret"},
         )
@@ -88,11 +84,9 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="original content",
             prepared_query="processed query",
             user_name="John",
@@ -120,11 +114,9 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="1",
-            session_id=f"test-agent:test-context-{unique_id}",
             user={
                 "name": "Alice",
                 "profile": {
@@ -154,11 +146,9 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             query="user question",
             variables={},
         )
@@ -182,13 +172,7 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            other="data",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user", other="data")
 
         inputs = node._resolve_inputs(state)
 
@@ -211,13 +195,7 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            a={"x": 1},
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user", a={"x": 1})
 
         inputs = node._resolve_inputs(state)
 
@@ -242,12 +220,7 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
 
         inputs = node._resolve_inputs(state)
 
@@ -268,14 +241,13 @@ class TestSubflowInputMapping:
             },
         )
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             context_id=f"test-context-{unique_id}",
             user_id="1",
             query="test",
             user_data="skip",
             variables={"key": "value"},
-            session_id=f"test-agent:test-context-{unique_id}",
         )
 
         inputs = node._resolve_inputs(state)

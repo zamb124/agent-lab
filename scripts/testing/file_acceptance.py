@@ -220,6 +220,36 @@ def matrix_modules(mapping: dict[str, list[str]]) -> list[str]:
     return sorted(modules)
 
 
+def _mapping() -> dict[str, list[str]]:
+    return TypeAdapter(dict[str, list[str]]).validate_python(
+        json.loads(MATRIX.read_text(), object_pairs_hook=_unique_pairs), strict=True
+    )
+
+
+def verify_report(directory: Path, junit: Path, *, before: str, after: str, exit_code: int) -> int:
+    directory.mkdir(exist_ok=True, parents=True)
+    report = directory / "report.json"
+    summary = directory / "scenarios.md"
+    plan = PLAN.read_text()
+    cases = plan_cases(plan)
+    mapping = _mapping()
+    result = review(
+        cases,
+        mapping,
+        junit.read_text() if junit.is_file() else "",
+        before=before,
+        after=after,
+        exit_code=exit_code,
+    )
+    result["live_provider"] = os.environ.get("FILES_LIVE_PROVIDER")
+    result["live_model"] = os.environ.get("FILES_LIVE_MODEL")
+    _ = report.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
+    _ = summary.write_text(scenario_report(plan, result))
+    print(f"Verified {result['passed']}/{result['total']}, mapped {result['mapped']}, tests {result['tests_run']}")
+    print(report)
+    return 0 if result["matrix_passed"] else 1
+
+
 def main() -> int:
     RESULT.mkdir(exist_ok=True, parents=True)
     report = RESULT / "report.json"
@@ -229,11 +259,7 @@ def main() -> int:
     report.unlink(missing_ok=True)
     junit.unlink(missing_ok=True)
     before = tree_digest(ROOT)
-    plan = PLAN.read_text()
-    cases = plan_cases(plan)
-    mapping = TypeAdapter(dict[str, list[str]]).validate_python(
-        json.loads(MATRIX.read_text(), object_pairs_hook=_unique_pairs), strict=True
-    )
+    mapping = _mapping()
     command = [
         sys.executable,
         "-m",
@@ -247,21 +273,7 @@ def main() -> int:
         *matrix_modules(mapping),
     ]
     completed = subprocess.run(command, cwd=ROOT, check=False)
-    result = review(
-        cases,
-        mapping,
-        junit.read_text() if junit.is_file() else "",
-        before=before,
-        after=tree_digest(ROOT),
-        exit_code=completed.returncode,
-    )
-    result["live_provider"] = os.environ.get("FILES_LIVE_PROVIDER")
-    result["live_model"] = os.environ.get("FILES_LIVE_MODEL")
-    _ = report.write_text(json.dumps(result, indent=2, ensure_ascii=False) + "\n")
-    _ = summary.write_text(scenario_report(plan, result))
-    print(f"Verified {result['passed']}/{result['total']}, mapped {result['mapped']}, tests {result['tests_run']}")
-    print(report)
-    return 0 if result["matrix_passed"] else 1
+    return verify_report(RESULT, junit, before=before, after=tree_digest(ROOT), exit_code=completed.returncode)
 
 
 if __name__ == "__main__":

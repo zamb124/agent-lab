@@ -2,40 +2,57 @@
 
 import asyncio
 import datetime
-from typing import Protocol
+from typing import Literal
 
 import pytest
 from a2a.types.a2a_pb2 import TASK_STATE_COMPLETED
+from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
+from apps.flows.src.models.scheduled_task import ContentType, ScheduledTaskInfo
 from apps.flows.src.models.scheduled_task_payload import FlowScheduledTaskPayload
 from apps.flows.src.services.schedule_service import ScheduleService
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_SCHEDULED
+from apps.frontend.di import FrontendDi
 from core.a2a import extract_text_from_task_json, task_to_json_dict
+from core.authz.models import AuthzObject
 from core.clients.scheduler_client import SchedulerClient
-from core.clients.service_client import ServiceClient
-from core.scheduler.models import PlatformScheduledTask
+from core.clients.service_client import ServiceClient, ServiceClientError
+from core.context import get_context, reset_context, set_context
+from core.context.job_context import build_job_context
+from core.identity.flow_employee import flow_employee_user_id
+from core.models.identity_models import Company, User
+from core.scheduler.models import PlatformScheduledTask, ScheduledTaskStatus
 from core.tasks import enqueue
 from core.types import require_json_object
+from tests.fixtures.auth import seed_principal, service_client_asgi_auth_context
+from tests.fixtures.clients import ServiceClients
+from tests.fixtures.flow_graphs import dialog_graph, scheduled_identity_graph
 from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
-from tests.flows.conftest import persist_owned_flow
+from tests.fixtures.variables_helpers import upsert_static_variable_via_secrets_http
+from tests.flows._flow_ui_session import completed_task_id, status_text
+from tests.flows._flow_versions import FLOWS, persist_owned_flow, publish_flow
+from tests.flows.fixtures.state import workflow_state
 
-pytestmark = [pytest.mark.integration, pytest.mark.real_taskiq]
-
-
-@pytest.fixture(autouse=True)
-def require_taskiq_processes(taskiq_worker: object, taskiq_scheduler: object) -> None:
-    """Все тесты в этом модуле требуют реальный TaskIQ worker и scheduler."""
-    _ = taskiq_worker, taskiq_scheduler
+pytestmark = [
+    pytest.mark.integration,
+    pytest.mark.real_taskiq,
+    pytest.mark.usefixtures("taskiq_worker", "taskiq_scheduler"),
+]
 
 
 @pytest.fixture
-def schedule_service() -> ScheduleService:
+def scheduler_client() -> SchedulerClient:
+    return SchedulerClient(ServiceClient())
+
+
+@pytest.fixture
+def schedule_service(scheduler_client: SchedulerClient) -> ScheduleService:
     """ScheduleService, как его собирает процесс flows: control-plane scheduler по HTTP."""
-    return ScheduleService(scheduler_client=SchedulerClient(ServiceClient()))
+    return ScheduleService(scheduler_client=scheduler_client)
 
 
 @pytest.mark.usefixtures("app")
@@ -47,7 +64,6 @@ class TestScheduleService:
         self, unique_id: str, schedule_service: ScheduleService
     ) -> None:
         """schedule_one_time_task создает запись в PostgreSQL."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         service = schedule_service
         run_at = datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1)
@@ -78,7 +94,6 @@ class TestScheduleService:
         self, unique_id: str, schedule_service: ScheduleService
     ) -> None:
         """schedule_cron_task создает периодическую задачу."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         service = schedule_service
         flow_id = f"test_agent_{unique_id}"
@@ -106,7 +121,6 @@ class TestScheduleService:
         self, unique_id: str, schedule_service: ScheduleService
     ) -> None:
         """schedule_interval_task создает интервальную задачу."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         service = schedule_service
         flow_id = f"test_agent_{unique_id}"
@@ -132,7 +146,6 @@ class TestScheduleService:
         self, unique_id: str, schedule_service: ScheduleService
     ) -> None:
         """list_tasks возвращает задачи сессии."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         service = schedule_service
         flow_id = f"test_agent_{unique_id}"
@@ -165,7 +178,6 @@ class TestScheduleService:
         self, unique_id: str, schedule_service: ScheduleService
     ) -> None:
         """cancel_task меняет статус на cancelled."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         service = schedule_service
         flow_id = f"test_agent_{unique_id}"
@@ -194,37 +206,22 @@ class TestScheduleService:
         assert success is False
 
 
-class StateFactory(Protocol):
-    def __call__(self, unique_id: str, session_suffix: str = "") -> ExecutionState: ...
-
-
 class TestSchedulingTools:
     """Тесты scheduling tools через di.tool_registry."""
 
     @pytest.fixture
-    def make_state(self, system_user_id: str) -> StateFactory:
-        """Фабрика для создания ExecutionState."""
-
-        def _make(unique_id: str, session_suffix: str = "") -> ExecutionState:
-            flow_id = f"test_agent_{unique_id}"
-            context_id = f"{session_suffix}_{unique_id}" if session_suffix else unique_id
-            session_id = f"{flow_id}:{context_id}"
-            return ExecutionState(
-                task_id=f"test-task-{unique_id}",
-                context_id=context_id,
-                session_id=session_id,
-                user_id=system_user_id,
-            )
-
-        return _make
+    def scheduled_state(self, system_user_id: str, unique_id: str) -> ExecutionState:
+        return workflow_state(
+            flow_id=f"test_agent_{unique_id}", unique_id=unique_id, user_id=system_user_id,
+        )
 
     @pytest.mark.asyncio
     async def test_schedule_one_time_task_tool(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_one_time_task создает задачу."""
         tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
-        state = make_state(unique_id)
+        state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=2)).isoformat()
         result = await tool.run(
             {
@@ -243,11 +240,11 @@ class TestSchedulingTools:
 
     @pytest.mark.asyncio
     async def test_schedule_cron_task_tool(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_cron_task создает периодическую задачу."""
         tool = await di.tool_registry.materialize({"tool_id": "schedule_cron_task"})
-        state = make_state(unique_id)
+        state = scheduled_state
         result = await tool.run(
             {
                 "cron": "0 8 * * 1-5",
@@ -266,11 +263,11 @@ class TestSchedulingTools:
 
     @pytest.mark.asyncio
     async def test_schedule_interval_task_tool(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool schedule_interval_task создает интервальную задачу."""
         tool = await di.tool_registry.materialize({"tool_id": "schedule_interval_task"})
-        state = make_state(unique_id)
+        state = scheduled_state
         result = await tool.run(
             {"interval_minutes": 60, "content_type": "message", "content": "Hourly check"}, state
         )
@@ -281,12 +278,12 @@ class TestSchedulingTools:
 
     @pytest.mark.asyncio
     async def test_list_scheduled_tasks_tool(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool list_scheduled_tasks показывает задачи."""
         schedule_tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
         list_tool = await di.tool_registry.materialize({"tool_id": "list_scheduled_tasks"})
-        state = make_state(unique_id, "list")
+        state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=3)).isoformat()
         _ = await schedule_tool.run(
             {"run_at": run_at, "content_type": "message", "content": "List test task"}, state
@@ -301,12 +298,12 @@ class TestSchedulingTools:
 
     @pytest.mark.asyncio
     async def test_cancel_scheduled_task_tool(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Tool cancel_scheduled_task отменяет задачу."""
         schedule_tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
         cancel_tool = await di.tool_registry.materialize({"tool_id": "cancel_scheduled_task"})
-        state = make_state(unique_id, "cancel")
+        state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=4)).isoformat()
         _ = await schedule_tool.run(
             {"run_at": run_at, "content_type": "message", "content": "To cancel via tool"}, state
@@ -320,11 +317,11 @@ class TestSchedulingTools:
 
     @pytest.mark.asyncio
     async def test_schedule_tool_call_task(
-        self, di: FlowsDi, unique_id: str, make_state: StateFactory
+        self, di: FlowsDi, scheduled_state: ExecutionState
     ) -> None:
         """Можно запланировать вызов tool."""
         tool = await di.tool_registry.materialize({"tool_id": "schedule_one_time_task"})
-        state = make_state(unique_id)
+        state = scheduled_state
         run_at = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=5)).isoformat()
         result = await tool.run(
             {
@@ -345,6 +342,20 @@ class TestSchedulingTools:
         assert task_data["tool_args"] == {"expression": "2+2"}
 
 
+async def _wait_for_execution(company_id: str, schedule_task_id: str) -> None:
+    async with asyncio.timeout(TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS):
+        while True:
+            updated = await PlatformScheduledTask.by_schedule_task_id(
+                company_id=company_id,
+                schedule_task_id=schedule_task_id,
+            )
+            assert updated is not None
+            if updated.status in (ScheduledTaskStatus.EXECUTED, ScheduledTaskStatus.FAILED):
+                break
+            await asyncio.sleep(0.1)
+    assert updated.status == ScheduledTaskStatus.EXECUTED, updated.error_message
+
+
 class TestScheduledTaskExecution:
     """Тесты выполнения scheduled tasks через worker."""
 
@@ -357,8 +368,6 @@ class TestScheduledTaskExecution:
         system_user_id: str,
     ):
         """Воркер расписания отправляет сообщение, завершение фиксирует воркер flow."""
-        from apps.flows.src.models.scheduled_task import ContentType
-        from core.scheduler.models import ScheduledTaskStatus
 
         flow_id = f"scheduler_test_agent_{unique_id}"
         flow_config = FlowConfig(
@@ -405,17 +414,7 @@ class TestScheduledTaskExecution:
             == "TASK_STATE_SUBMITTED"
         )
         assert result["contextId"] == context_id
-        async with asyncio.timeout(TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS):
-            while True:
-                updated = await PlatformScheduledTask.by_schedule_task_id(
-                    company_id="system",
-                    schedule_task_id=task.schedule_task_id,
-                )
-                assert updated is not None
-                if updated.status in (ScheduledTaskStatus.EXECUTED, ScheduledTaskStatus.FAILED):
-                    break
-                await asyncio.sleep(0.1)
-        assert updated.status == ScheduledTaskStatus.EXECUTED, updated.error_message
+        await _wait_for_execution("system", task.schedule_task_id)
         task_id = result["id"]
         assert isinstance(task_id, str)
         completed = await A2ATaskProjection.any_task_for_owner(
@@ -432,6 +431,148 @@ class TestScheduledTaskExecution:
         )
 
     @pytest.mark.asyncio
+    @pytest.mark.no_test_doubles
+    @pytest.mark.no_service_client_patch
+    @pytest.mark.parametrize("action", ["cancel", "execute"])
+    async def test_employee_schedule_keeps_company_and_curator_bindings_separate(
+        self,
+        action: Literal["cancel", "execute"],
+        di: FlowsDi,
+        frontend_di: FrontendDi,
+        unique_id: str,
+        flows_client_http: AsyncClient,
+        service_clients: ServiceClients,
+        secrets_service: None,
+        scheduler_client: SchedulerClient,
+        schedule_service: ScheduleService,
+    ) -> None:
+        """Фоновая задача принадлежит сотруднику. Личные значения куратора остаются у куратора."""
+        _ = secrets_service
+        first = await seed_principal(frontend_di, unique_id=f"schedule-a-{unique_id}")
+        second = await seed_principal(frontend_di, unique_id=f"schedule-b-{unique_id}")
+        label = f"label_{unique_id}"
+        personal = f"curator_{unique_id}"
+        context_id = f"scheduled-{unique_id}"
+        for owner in (first, second):
+            async with service_clients.open("secrets", owner.headers) as client:
+                _ = await upsert_static_variable_via_secrets_http(client, label, owner.company_id)
+                _ = await upsert_static_variable_via_secrets_http(
+                    client, personal, f"personal-{owner.user_id}", secret=True, scope="user"
+                )
+            with service_client_asgi_auth_context(owner.headers):
+                values = await di.variables_service.get_company_variables_map()
+                assert values[personal] == f"personal-{owner.user_id}"
+
+        for owner, other in ((first, second), (second, first)):
+            flow_id = f"daily_{owner.company_id}"
+            graph = (
+                scheduled_identity_graph(flow_id, label)
+                if action == "execute"
+                else dialog_graph(flow_id=flow_id, name="Daily")
+            )
+            graph["employee"] = {
+                "enabled": True,
+                "roles": ["member"],
+                "curator_user_ids": [owner.user_id],
+            }
+            version = await publish_flow(flows_client_http, owner, graph)
+            employee_id = flow_employee_user_id(flow_id)
+            company = AuthzObject.company(owner.company_id)
+            try:
+                assert await di.authz_service.can_view(company, user_id=employee_id)
+                assert not await di.authz_service.can_view(
+                    AuthzObject.company(other.company_id), user_id=employee_id
+                )
+                obj = AuthzObject.flow(flow_id, company_id=owner.company_id)
+                assert await di.authz_service.can_view(obj, user_id=employee_id)
+                assert not await di.authz_service.can_edit(obj, user_id=employee_id)
+                tenant = await Company.get(owner.company_id)
+                employee = await User.get(employee_id)
+                assert tenant is not None and employee is not None
+                session_id = f"{flow_id}:{context_id}"
+                context = build_job_context(
+                    company=tenant,
+                    user=employee,
+                    host="test",
+                    trace_id=unique_id,
+                    session_id=session_id,
+                    channel="scheduler",
+                )
+                assert not await di.authz_service.can_admin(company, user_id=employee_id)
+                assert await di.authz_service.can_admin(company, user_id=owner.user_id)
+
+                async def create_schedule() -> ScheduledTaskInfo:
+                    return await schedule_service.schedule_one_time_task(
+                        flow_id=flow_id,
+                        session_id=session_id,
+                        user_id=employee_id,
+                        run_at=datetime.datetime.now(datetime.UTC) + datetime.timedelta(hours=1),
+                        content_type=ContentType.MESSAGE,
+                        content="daily",
+                    )
+
+                previous = get_context()
+                token = set_context(context)
+                try:
+                    available = await di.variables_service.get_company_variables_map()
+                    assert available[label] == owner.company_id
+                    assert personal not in available
+                    with pytest.raises(ServiceClientError) as denied:
+                        _ = await create_schedule()
+                    assert denied.value.status_code == 403
+                finally:
+                    reset_context(token)
+                assert get_context() is previous
+                with service_client_asgi_auth_context(owner.headers):
+                    scheduled = await create_schedule()
+                    saved = await scheduler_client.get_schedule(scheduled.schedule_task_id)
+                    assert saved.created_by_user_id == owner.user_id
+                    assert saved.company_id == owner.company_id
+                    assert FlowScheduledTaskPayload.model_validate(
+                        saved.payload
+                    ) == FlowScheduledTaskPayload(
+                        company_id=owner.company_id,
+                        schedule_task_id=scheduled.schedule_task_id,
+                        flow_id=flow_id,
+                        session_id=session_id,
+                        user_id=employee_id,
+                        content_type=ContentType.MESSAGE,
+                        content="daily",
+                    )
+                    if action == "cancel":
+                        assert saved.status == ScheduledTaskStatus.PENDING
+                        cancelled = await scheduler_client.cancel_schedule(
+                            scheduled.schedule_task_id
+                        )
+                        assert cancelled.status == ScheduledTaskStatus.CANCELLED
+                        current = await scheduler_client.get_schedule(scheduled.schedule_task_id)
+                        assert current.company_id == owner.company_id
+                        assert current.status == ScheduledTaskStatus.CANCELLED
+                    else:
+                        _ = await scheduler_client.run_schedule_now(scheduled.schedule_task_id)
+                if action == "cancel":
+                    assert not await A2ATaskProjection.objects.filter(
+                        company_id=owner.company_id, session_id=session_id
+                    ).exists()
+                else:
+                    await _wait_for_execution(owner.company_id, scheduled.schedule_task_id)
+                    completed = await A2ATaskProjection.objects.filter(
+                        company_id=owner.company_id, session_id=session_id
+                    ).get()
+                    assert completed.owner_user_id == employee_id
+                    assert completed.context_id == context_id
+                    assert completed.flow_config_version == version
+                    assert completed_task_id(completed.task_json) == completed.task_id
+                    assert (
+                        status_text(completed.task_json)
+                        == f"{owner.company_id}/{employee_id}/{owner.company_id}"
+                    )
+            finally:
+                removed = await flows_client_http.delete(FLOWS + flow_id, headers=owner.headers)
+                _ = removed.raise_for_status()
+            assert not await di.authz_service.can_view(company, user_id=employee_id)
+
+    @pytest.mark.asyncio
     async def test_tool_call_task_executes_tool(
         self,
         di: FlowsDi,
@@ -440,7 +581,6 @@ class TestScheduledTaskExecution:
         system_user_id: str,
     ):
         """Tool call задача вызывает указанный tool."""
-        from apps.flows.src.models.scheduled_task import ContentType
 
         flow_id = f"test_agent_{unique_id}"
         flow_config = FlowConfig(

@@ -1,24 +1,21 @@
 from apps.flows.src.durable_execution import apply_state_delta, build_state_delta
 from apps.flows.src.state import ExecutionState
+from tests.flows.fixtures.state import workflow_state
 
 
-def _state(**overrides: object) -> ExecutionState:
-    data: dict[str, object] = {
-        "task_id": "task-1",
-        "context_id": "ctx-1",
-        "user_id": "user-1",
-        "session_id": "flow-1:ctx-1",
+def _delta_snapshot(**changes: object) -> ExecutionState:
+    # Both sides must describe the same session with nonempty maps to test deletion.
+    fields: dict[str, object] = {
         "content": "hello",
-        "branch_id": "default",
         "variables": {"a": 1},
         "tool_results": {"t1": {"ok": True}},
     }
-    data.update(overrides)
-    return ExecutionState.model_validate(data)
+    fields.update(changes)
+    return workflow_state(unique_id="delta", state_fields=fields)
 
 
 def test_state_delta_roundtrip_from_empty() -> None:
-    state = _state(response="ok", current_nodes=["n1"])
+    state = _delta_snapshot(response="ok", current_nodes=["n1"])
 
     delta = build_state_delta(None, state)
     restored = apply_state_delta(None, delta)
@@ -30,8 +27,8 @@ def test_state_delta_roundtrip_from_empty() -> None:
 
 
 def test_state_delta_roundtrip_incremental_map_and_fields() -> None:
-    before = _state(variables={"a": 1, "remove_me": True}, current_nodes=["n1"])
-    after = _state(
+    before = _delta_snapshot(variables={"a": 1, "remove_me": True}, current_nodes=["n1"])
+    after = _delta_snapshot(
         variables={"a": 2, "b": 3},
         tool_results={},
         current_nodes=["n2"],
@@ -51,8 +48,8 @@ def test_state_delta_roundtrip_incremental_map_and_fields() -> None:
 
 
 def test_state_delta_preserves_json_string_whitespace() -> None:
-    before = _state(raw_input="apple, banana, cherry")
-    after = _state(
+    before = _delta_snapshot(raw_input="apple, banana, cherry")
+    after = _delta_snapshot(
         raw_input="apple, banana, cherry",
         extracted_data={"items": ["apple", " banana", " cherry"], "count": 3},
     )
@@ -71,8 +68,8 @@ def test_state_delta_preserves_json_string_whitespace() -> None:
 
 
 def test_state_delta_preserves_extra_field_set_to_null() -> None:
-    before = _state(to_remove="value", keep="value")
-    after = _state(to_remove=None, keep="value")
+    before = _delta_snapshot(to_remove="value", keep="value")
+    after = _delta_snapshot(to_remove=None, keep="value")
 
     delta = build_state_delta(before, after)
     restored = apply_state_delta(before, delta)
@@ -94,8 +91,8 @@ def _message(message_id: str, role: str, text: str) -> dict[str, object]:
 
 
 def test_state_delta_appends_messages_when_history_grows() -> None:
-    before = _state(messages=[_message("m1", "ROLE_USER", "hi")])
-    after = _state(
+    before = _delta_snapshot(messages=[_message("m1", "ROLE_USER", "hi")])
+    after = _delta_snapshot(
         messages=[_message("m1", "ROLE_USER", "hi"), _message("m2", "ROLE_AGENT", "hello")],
     )
 
@@ -107,8 +104,8 @@ def test_state_delta_appends_messages_when_history_grows() -> None:
 
 
 def test_state_delta_rewrites_messages_when_history_is_not_a_prefix() -> None:
-    before = _state(messages=[_message("m1", "ROLE_USER", "hi"), _message("m2", "ROLE_AGENT", "a")])
-    after = _state(messages=[_message("m3", "ROLE_USER", "compacted")])
+    before = _delta_snapshot(messages=[_message("m1", "ROLE_USER", "hi"), _message("m2", "ROLE_AGENT", "a")])
+    after = _delta_snapshot(messages=[_message("m3", "ROLE_USER", "compacted")])
 
     delta = build_state_delta(before, after)
 
@@ -118,8 +115,8 @@ def test_state_delta_rewrites_messages_when_history_is_not_a_prefix() -> None:
 
 
 def test_state_delta_unsets_declared_field_and_drops_removed_extra_field() -> None:
-    before = _state(response="done", extra_field="x")
-    after_data = _dump(_state(response="done", extra_field="x"))
+    before = _delta_snapshot(response="done", extra_field="x")
+    after_data = _dump(_delta_snapshot(response="done", extra_field="x"))
     after_data["response"] = None
     del after_data["extra_field"]
     after = ExecutionState.model_validate(after_data)
@@ -136,8 +133,8 @@ def test_state_delta_unsets_declared_field_and_drops_removed_extra_field() -> No
 
 
 def test_state_delta_carries_flow_ui_slots_and_action() -> None:
-    before = _state()
-    after = _state(
+    before = _delta_snapshot()
+    after = _delta_snapshot(
         ui_action={"name": "submit", "source": "send", "payload": {"draft_id": "d1"}},
         ui_slots={
             "summary": [
@@ -161,15 +158,15 @@ def test_state_delta_carries_flow_ui_slots_and_action() -> None:
     assert restored.ui_action is not None and restored.ui_action.name == "submit"
     assert _dump(restored) == _dump(after)
 
-    cleared = build_state_delta(after, _state(nested_states={}))
+    cleared = build_state_delta(after, _delta_snapshot(nested_states={}))
     assert "ui_action" in cleared.fields_unset
     assert cleared.fields_set["ui_slots"] == {}
     assert cleared.nested_states_delete == ["child"]
-    assert _dump(apply_state_delta(after, cleared)) == _dump(_state(nested_states={}))
+    assert _dump(apply_state_delta(after, cleared)) == _dump(_delta_snapshot(nested_states={}))
 
 
 def test_state_delta_from_empty_carries_messages_and_maps() -> None:
-    state = _state(
+    state = _delta_snapshot(
         messages=[_message("m1", "ROLE_USER", "hi")],
         nested_states={"n": {"content": "x"}},
     )
@@ -185,12 +182,12 @@ def test_state_delta_from_empty_carries_messages_and_maps() -> None:
 def test_delta_preserves_json_types_in_maps_messages_and_fields() -> None:
     from apps.flows.src.durable_execution.hashing import hash_state_json, projection_json
 
-    before = _state(
+    before = _delta_snapshot(
         variables={"score": 1, "flags": [False, True]},
         messages=[{**_message("m", "ROLE_USER", "choice"), "metadata": {"selected": True}}],
         data={"value": -0.0},
     )
-    after = _state(
+    after = _delta_snapshot(
         variables={"score": 1.0, "flags": [0, 1]},
         messages=[{**_message("m", "ROLE_USER", "choice"), "metadata": {"selected": 1}}],
         data={"value": 0.0},
@@ -203,13 +200,13 @@ def test_delta_preserves_json_types_in_maps_messages_and_fields() -> None:
 def test_workspace_revision_is_absent_until_bound_and_clears_on_next_turn() -> None:
     from apps.flows.src.durable_execution.hashing import projection_json
 
-    initial = _state()
+    initial = _delta_snapshot()
     snapshot = projection_json(initial)
     assert "workspace_revision" not in snapshot
     restored = ExecutionState.model_validate(snapshot)
     assert projection_json(restored) == snapshot
 
-    turn = _state(workspace_revision="unbound")
+    turn = _delta_snapshot(workspace_revision="unbound")
     bound = apply_state_delta(restored, build_state_delta(restored, turn))
     assert projection_json(bound)["workspace_revision"] == "unbound"
     assert projection_json(apply_state_delta(bound, build_state_delta(bound, initial))) == snapshot

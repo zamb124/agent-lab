@@ -149,7 +149,7 @@ def platform_task(
 
     Биндит функцию к реальному брокеру очереди (broker должен быть зарегистрирован
     через ``create_broker`` до импорта impl-модуля — гарантируется
-    ``apps/worker_manifest.py``: сначала брокер, затем autodiscover).
+    ``apps/worker_manifest/runtime.py``: сначала брокер, затем autodiscover).
     Проставляет ``queue_name`` label (нужен scheduler dispatch и kick-роутингу).
     Функции с параметром ``session_id`` исполняются под session-lock —
     захват внутри границы задачи (``core/tasks/session_lock.py``).

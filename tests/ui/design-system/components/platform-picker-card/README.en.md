@@ -1,6 +1,6 @@
 # Picker Card
 
-`platform-picker-card` is imported from `@platform/lib/components/platform-picker-card.js`. Contract sources: `core/frontend/static/lib/components/platform-picker-card.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-picker-card` is imported from `@platform/lib/components/platform-picker-card.js`. Contract sources: `core/frontend/static/lib/components/platform-picker-card.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-picker-card.spec.ts`.
 
 ## Purpose
 
@@ -53,6 +53,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-picker-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-picker-card.spec.ts
 uv run pytest tests/ui/design-system/components/platform-picker-card/playwright.spec.py -v
 ```

@@ -2,8 +2,8 @@
 
 Строки держат эффективный (resolved) контент: имя/описание/фото
 после цепочки ``shop:<shop_id> → shop → base`` общего каталога.
-Заполняется пересборкой в ``AggregateService.sync_shop_items`` —
-из ребилда снапшота и consumer-группы ``shop`` на события
+Заполняется через ``AggregateService.refresh_storefront`` при публикации,
+изменении каталога и обработке событий
 ``catalog/product/*``. Прямой trgm-поиск по ``shop_products``
 невозможен: контента там больше нет.
 """
@@ -146,10 +146,8 @@ class ShopMarketItem(PlatformModel):
               AND (
                   name ILIKE $2 ESCAPE '\\'
                   OR COALESCE(description, '') ILIKE $2 ESCAPE '\\'
-                  OR name % $1::text
-                  OR name <% $1::text
-                  OR COALESCE(description, '') % $1::text
-                  OR COALESCE(description, '') <% $1::text
+                  OR $1::text <% name
+                  OR $1::text <% description
               )"""
         )
         params: list[SqlParameterValue] = [needle, like, *shop_ids]

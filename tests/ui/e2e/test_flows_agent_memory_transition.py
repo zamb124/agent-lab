@@ -3,13 +3,8 @@
 from __future__ import annotations
 
 import pytest
-from playwright.async_api import Page, expect
+from playwright.async_api import Locator, Page, expect
 
-from tests.ui.e2e.crm_activity_tasks_helpers import (
-    crm_api_create_entity,
-    crm_api_create_relationship,
-    crm_api_ensure_namespace,
-)
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
@@ -17,27 +12,115 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_publish_editor,
 )
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    networkle_api_create_entity,
+    networkle_api_create_relationship,
+    networkle_api_ensure_namespace,
+)
+from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
-
 async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) -> None:
-    first = await crm_api_create_entity(
+    first = await networkle_api_create_entity(
         origin, auth_token, namespace=namespace, entity_type="observation",
         name="Первое впечатление о темпе Ивана",
         description="Иван казался спокойным к срокам — впечатление первой недели.",
         attributes={"kind": "world"},
     )
-    correction = await crm_api_create_entity(
+    correction = await networkle_api_create_entity(
         origin, auth_token, namespace=namespace, entity_type="observation",
         name="Уточнение: Иван жёстко держит дедлайны",
         description="Новое наблюдение вытесняет первое: Иван всегда привязывает работу к жёстким датам.",
         attributes={"kind": "world"},
     )
-    await crm_api_create_relationship(
+    await networkle_api_create_relationship(
         origin, auth_token, namespace=namespace, source_entity_id=correction,
         target_entity_id=first, relationship_type="supersedes",
+    )
+
+
+async def _attach_company_bank(
+    page: Page, flows_ui: AppUI, flow_id: str, bank: str, scenario: ScenarioRecorder | None = None,
+) -> Locator:
+    await page.add_init_script("localStorage.setItem('platform:core:locale', 'ru')")
+    await flows_open_editor(page, flows_ui, flow_id, layout="agent")
+    studio = page.locator("flows-agent-focus-studio")
+    await studio.locator(".studio-nav").get_by_text("Память", exact=True).click()
+    toggle = studio.locator("[data-memory-catalog]")
+    await toggle.click()
+    catalog = studio.locator("networkle-memory-catalog")
+    await catalog.get_by_role("button", name="Компания", exact=True).click()
+    await catalog.locator("input").first.fill(bank)
+    result = catalog.locator(f'article[data-address="{bank}"]')
+    await expect(result).to_be_visible(timeout=30_000)
+    if scenario is not None:
+        await scenario.step(
+            "Найдите банк компании",
+            page,
+            screenshot_name="company-results",
+            focus=result,
+            label_en="Find your company bank",
+            details="В студии агента откройте «Память» → «Выбрать банки из каталога» → «Компания». Начните вводить название банка. В нашем примере клиентские договорённости хранятся в банке reports. Нажмите «Подключить».",
+            details_en="In the studio, select Memory → Choose banks from catalog → Company. Start typing the bank’s name. In this example, the reports bank holds client agreements. Select Connect.",
+        )
+
+    await result.locator("[data-bank-add]").click()
+    await expect(result.locator("[data-bank-added]")).to_be_visible()
+    await toggle.click()
+    card = studio.locator("[data-memory-attached]").filter(has_text=bank)
+    await expect(card).to_contain_text("Без автозаписи")
+    return card
+
+
+@pytest.mark.no_test_doubles
+@pytest.mark.asyncio
+@pytest.mark.e2e
+@pytest.mark.timeout(180, func_only=True)
+async def test_delete_last_memory_record(
+    flows_ui: AppUI, networkle_ui: AppUI, ui_page_system: Page, auth_token_system: str, unique_id: str,
+) -> None:
+    flow_id = flows_doc_flow_id("memory_delete", unique_id)
+    bank = f"notes-{unique_id[:8]}"
+    await flows_api_create_flow(
+        flows_ui.origin, auth_token_system, flows_llm_payload(flow_id, name="Проверка банка", prompt="Отвечай кратко."),
+    )
+    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=bank, template_id="agent_memory")
+    ordinary = f"orders-{unique_id[:8]}"
+    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=ordinary)
+    fact_id = await networkle_api_create_entity(
+        networkle_ui.origin, auth_token_system, namespace=bank, entity_type="fact", attributes={"kind": "world"},
+        name="Выдача заказа", description="Заказ можно получить на складе.",
+    )
+    card = await _attach_company_bank(ui_page_system, flows_ui, flow_id, bank)
+    await card.locator("[data-memory-open]").click()
+    editor = card.locator("flows-agent-memory-resource-editor")
+    item = editor.locator(f'.memory-item[data-entity-id="{fact_id}"]')
+    graph = editor.locator("networkle-mini-graph")
+    await expect(graph).to_have_js_property("entityId", fact_id, timeout=20_000)
+    await expect(item.locator(".memory-item-type")).to_have_text("Факт")
+    await expect(editor.locator(f'datalist option[value="{bank}"]')).to_have_count(1)
+    await expect(editor.locator(f'datalist option[value="{ordinary}"]')).to_have_count(0)
+    await expect(editor.locator(".memory-pulse-line")).to_have_text("1 факт")
+    await expect(editor.locator("a.open-memory")).to_have_attribute("href", "/networkle/notes")
+    await item.locator(".memory-delete").click()
+    await expect(item.locator(".memory-delete-confirm")).to_be_visible()
+    await item.locator(".memory-delete-confirm + platform-button").click()
+    await expect(item.locator(".memory-delete-confirm")).to_have_count(0)
+    await item.locator(".memory-delete").click()
+    await item.locator(".memory-delete-confirm").click()
+    await expect(editor.locator(".memory-pulse-line")).to_contain_text("Память пока пуста", timeout=15_000)
+    await expect(editor.locator(".memory-item")).to_have_count(0)
+    await expect(graph).to_have_count(0)
+    await expect(card.locator("[data-memory-pulse]")).to_contain_text("В банке пока нет записей")
+    await editor.locator("a.open-memory").click(modifiers=["ControlOrMeta"])
+    await ui_page_system.wait_for_function(
+        """([company, name]) => JSON.parse(localStorage.getItem(
+            'platform:networkle:last_namespace_by_company'
+        ) || '{}')[company] === name""",
+        arg=[ui_e2e_company_id(), bank],
+        timeout=10_000,
     )
 
 
@@ -61,12 +144,13 @@ async def _seed_memory_chain(origin: str, auth_token: str, *, namespace: str) ->
         "**Result:** Connect an existing bank, update a record and check what the agent can retrieve."
     ),
 )
+@pytest.mark.no_test_doubles
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(240, func_only=True)
 async def test_flows_agent_memory_transition(
     flows_ui: AppUI,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
@@ -81,10 +165,10 @@ async def test_flows_agent_memory_transition(
         flows_llm_payload(flow_id, name="Помощник Зелёного сада", prompt="Отвечай кратко."),
     )
     # Существующий банк компании — его имя появится в подсказках поля.
-    await crm_api_ensure_namespace(crm_ui.origin, auth_token_system, namespace=bank, template_id="agent_memory")
+    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=bank, template_id="agent_memory")
     # Реальный факт в банке — recall-отладчик доказывается живой находкой с каналами.
-    await crm_api_create_entity(
-        crm_ui.origin,
+    await networkle_api_create_entity(
+        networkle_ui.origin,
         auth_token_system,
         entity_type="fact",
         attributes={"kind": "world"},
@@ -93,34 +177,9 @@ async def test_flows_agent_memory_transition(
         description="Иван сказал, что отчёт нужен строго до полудня пятницы, иначе он не успеет к планёрке.",
     )
     # Пара наблюдений с вытеснением — мини-граф памяти показывает живую supersedes-связь.
-    await _seed_memory_chain(crm_ui.origin, auth_token_system, namespace=bank)
+    await _seed_memory_chain(networkle_ui.origin, auth_token_system, namespace=bank)
 
-    await page.add_init_script("localStorage.setItem('platform:core:locale', 'ru')")
-    await flows_open_editor(page, flows_ui, flow_id, layout="agent")
-    studio = page.locator("flows-agent-focus-studio")
-    await studio.locator(".studio-nav").get_by_text("Память", exact=True).click()
-    toggle = studio.locator("[data-memory-catalog]")
-    await toggle.click()
-    catalog = studio.locator("flows-memory-catalog")
-    await catalog.get_by_role("button", name="Компания", exact=True).click()
-    await catalog.locator("input").first.fill(bank)
-    result = catalog.locator(f'article[data-address="{bank}"]')
-    await expect(result).to_be_visible(timeout=30_000)
-    await scenario.step(
-        "Найдите банк компании",
-        page,
-        screenshot_name="company-results",
-        focus=result,
-        label_en="Find your company bank",
-        details="В студии агента откройте «Память» → «Выбрать банки из каталога» → «Компания». Начните вводить название банка. В нашем примере клиентские договорённости хранятся в банке reports. Нажмите «Подключить».",
-        details_en="In the studio, select Memory → Choose banks from catalog → Company. Start typing the bank’s name. In this example, the reports bank holds client agreements. Select Connect.",
-    )
-
-    await result.locator("[data-bank-add]").click()
-    await expect(result.locator("[data-bank-added]")).to_be_visible()
-    await toggle.click()
-    card = studio.locator("[data-memory-attached]").filter(has_text=bank)
-    await expect(card).to_contain_text("Без автозаписи")
+    card = await _attach_company_bank(page, flows_ui, flow_id, bank, scenario)
     await scenario.step(
         "Проверьте режим записи",
         page,
@@ -135,7 +194,9 @@ async def test_flows_agent_memory_transition(
     memory_editor = card.locator("flows-agent-memory-resource-editor")
     fact = memory_editor.locator(".memory-item").filter(has_text="Срок отчёта для Ивана")
     await expect(fact).to_be_visible(timeout=20_000)
-    await expect(memory_editor.locator("a.open-memory")).to_have_attribute("href", "/crm/notes")
+    await expect(fact.locator(".memory-item-type")).to_have_text("Факт")
+    await expect(memory_editor.locator(".memory-item-type").filter(has_text="Наблюдение").first).to_be_visible()
+    await expect(memory_editor.locator("a.open-memory")).to_have_attribute("href", "/networkle/notes")
     await fact.evaluate("el => el.scrollIntoView({block:'center'})")
     await scenario.step(
         "Найдите договорённость в ленте",
@@ -147,7 +208,7 @@ async def test_flows_agent_memory_transition(
         details_en="Scroll to the recent entries. Ivan expects his report by noon on Friday. If you can edit the bank, select the record title.",
     )
 
-    await fact.locator(".memory-item-head").click()
+    await fact.get_by_role("button", name="Срок отчёта для Ивана").press("Enter")
     name_field = memory_editor.locator(".memory-edit-name input")
     deadline_title = "Срок отчёта для Ивана — пятница до полудня"
     await name_field.fill(deadline_title)
@@ -165,8 +226,15 @@ async def test_flows_agent_memory_transition(
 
     await save.click()
     await expect(memory_editor.locator(".memory-item-name").filter(has_text=deadline_title)).to_be_visible(timeout=15_000)
-    graph = memory_editor.locator("crm-mini-graph")
+    graph = memory_editor.locator("networkle-mini-graph")
     await expect(graph).to_be_visible(timeout=15_000)
+    await expect(graph).to_have_attribute("embed-chrome", "")
+    await expect(graph).to_have_attribute("show-view-mode-toggle", "")
+    await expect(graph).to_have_js_property("namespace", bank)
+    await expect(graph).to_have_js_property("viewMode", "3d")
+    await expect(graph).to_have_js_property(
+        "entityId", await memory_editor.locator(".memory-item").first.get_attribute("data-entity-id"),
+    )
     await expect(page.get_by_text("Сущность обновлена", exact=True)).to_be_hidden(timeout=12_000)
     await graph.evaluate("el => el.scrollIntoView({block:'center'})")
     await scenario.step(

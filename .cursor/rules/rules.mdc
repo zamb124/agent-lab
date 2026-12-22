@@ -30,7 +30,7 @@ alwaysApply: false
   - `description` — одно предложение до 200 символов: тема и когда читать;
   - `globs` — обязательны у доменного правила; каждый glob совпадает хотя бы с одним существующим файлом;
   - `alwaysApply: true` — только `main.mdc` и `architecture.mdc`.
-- Бюджеты: `main.mdc` до 35KB, `architecture.mdc` до 20KB; сквозное и доменное правило — до 150 строк; `flows.mdc`, `flows_runtime.mdc`, `crm.mdc`, `sync.mdc`, `files.mdc`, `testing.mdc`, `ui_factories.mdc`, `ui_components.mdc` — до 220 строк.
+- Бюджеты: `main.mdc` до 35KB, `architecture.mdc` до 20KB; сквозное и доменное правило — до 150 строк; `flows.mdc`, `flows_runtime.mdc`, `networkle.mdc`, `sync.mdc`, `files.mdc`, `testing.mdc`, `ui_factories.mdc`, `ui_components.mdc` — до 220 строк.
 - Заголовки и текст — на русском; имена символов, путей и спек — как в коде.
 - Блок кода — только сигнатура или минимальный шаблон до 15 строк.
 - Разделы `##` — только разделы шаблона и в его порядке; тематический блок — подраздел `###` внутри раздела шаблона (в доменном правиле — «Инварианты», в сквозном — «Канон»). `main.mdc`, `architecture.mdc` и этот файл — вне шаблона.

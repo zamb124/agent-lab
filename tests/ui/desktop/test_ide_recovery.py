@@ -10,8 +10,8 @@ from pathlib import Path
 import pytest
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.harness import (
-    DESKTOP,
     DesktopBridge,
     open_workspace_chat_window,
     queue_responses,
@@ -38,9 +38,7 @@ async def _agent(
         LINNEX_CONFIG_DIR=str(home / "config"),
         LINNEX_CREDENTIALS_FILE=str(home / "credentials.json"),
     )
-    binary = (
-        DESKTOP / "target" / "debug" / ("linnex-agent.exe" if os.name == "nt" else "linnex-agent")
-    )
+    binary = await desktop_binary("linnex-agent")
     process = await asyncio.create_subprocess_exec(
         str(binary),
         stdin=asyncio.subprocess.PIPE,
@@ -124,10 +122,6 @@ async def _agent(
 async def test_ide_history_recovers_offline_result(
     desktop: DesktopBridge, tmp_path: Path, unique_id: str
 ) -> None:
-    build = await asyncio.create_subprocess_exec(
-        "cargo", "build", "--locked", "-p", "linnex-agent", cwd=DESKTOP
-    )
-    assert await build.wait() == 0
     # Stop before login so no outstanding dispatch reply can race list_agents.
     await desktop.stop_dispatch_pump()
     _ = await open_workspace_chat_window(desktop)

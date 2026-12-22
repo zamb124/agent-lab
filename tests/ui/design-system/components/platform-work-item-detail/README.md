@@ -1,6 +1,6 @@
 # Work Item Detail
 
-`platform-work-item-detail` импортируется из `@platform/lib/components/platform-work-item-detail.js`. Источник контракта: `core/frontend/static/lib/components/platform-work-item-detail.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-work-item-detail` импортируется из `@platform/lib/components/platform-work-item-detail.js`. Источник контракта: `core/frontend/static/lib/components/platform-work-item-detail.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Назначение
 
@@ -20,7 +20,7 @@
 ## Публичный контракт
 
 - Реализация не объявляет собственных реактивных свойств.
-- DOM-события из реализации: `work-item-changed`, `open-crm-entity`, `close-requested`.
+- DOM-события из реализации: `work-item-changed`, `open-networkle-entity`, `close-requested`.
 - Значимые элементы шаблона: `platform-spinner`, `platform-field`, `button`, `platform-icon`, `platform-markdown-editor`, `platform-file-attachments`, `platform-button`.
 
 ## Варианты и состояния
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-detail/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-work-item-detail/playwright.spec.py -v
 ```

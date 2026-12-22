@@ -7,7 +7,6 @@ from datetime import UTC, datetime
 import pytest
 from aiohttp import web
 
-import apps.search.services.crawl.orchestrator_service as orchestrator_module
 from apps.search.config import get_search_settings
 from apps.search.models import (
     CrawlDomain,
@@ -29,7 +28,7 @@ from core.config import get_settings
 from core.search.index_models import SearchIndexDefinition
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.fixtures.llm_runtime import make_test_llm_runtime
-from tests.fixtures.taskiq_capture import taskiq_task_name
+from tests.search.builders import record_enqueued
 
 _LONG_HTML = (
     "<html><head><title>Layer one page</title></head><body>"
@@ -51,17 +50,6 @@ def _long_app() -> web.Application:
     return app
 
 
-def _record_enqueued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
-    recorded: list[tuple[object, ...]] = []
-
-    async def record(task: object, *args: object, **kwargs: object) -> None:
-        _ = kwargs
-        recorded.append((taskiq_task_name(task), *args))
-
-    monkeypatch.setattr(orchestrator_module, "enqueue", record)
-    return recorded
-
-
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("llm_enrichment_enabled", [True, False])
@@ -70,7 +58,7 @@ async def test_layer1_enqueues_enrich_only_when_llm_enabled(
     monkeypatch: pytest.MonkeyPatch,
     llm_enrichment_enabled: bool,
 ) -> None:
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     domain_id = f"dom-{unique_id}-{'on' if llm_enrichment_enabled else 'off'}"
     profile_id = f"cr-{unique_id}-{'on' if llm_enrichment_enabled else 'off'}"[:64]
     search_index_id = f"ly-{unique_id}-{'on' if llm_enrichment_enabled else 'off'}"[:64]

@@ -20,7 +20,6 @@ from core.capabilities import (
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH, SANDBOX_VALIDATE_PATH
 from core.types import JsonObject
-from tests.capabilities.capability_language_helpers import fetch_manifest
 from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
@@ -268,8 +267,7 @@ async def test_python_first_function_is_entrypoint(sandbox_services) -> None:
 
 
 @pytest.mark.asyncio
-async def test_python_import_wiki_sdk_module(sandbox_services) -> None:
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
+async def test_python_import_wiki_sdk_module(sandbox_services, sdk_manifest: CapabilityManifest) -> None:
     code = (
         "import wiki\n"
         "from files import read\n"
@@ -282,7 +280,7 @@ async def test_python_import_wiki_sdk_module(sandbox_services) -> None:
     )
     body = await _post_execute(
         sandbox_services,
-        await _execute_payload("python", code, manifest=manifest),
+        await _execute_payload("python", code, manifest=sdk_manifest),
     )
     assert body["status"] == "completed", body
     assert body["result"] == {"wiki_create": True, "files_read": True}
@@ -540,11 +538,9 @@ export async function run(args: Record<string, unknown>, state: Record<string, u
 
 
 @pytest.mark.asyncio
-async def test_python_files_roundtrip_and_missing_delete(sandbox_services) -> None:
+async def test_python_files_roundtrip_and_missing_delete(sandbox_services, sdk_manifest: CapabilityManifest) -> None:
     import base64
 
-    manifest_raw = await fetch_manifest(sandbox_services)
-    manifest = CapabilityManifest.model_validate(manifest_raw)
     code = """
 async def run(args, state):
     created = await files.create(content="alpha", original_name="note.txt", content_mode="raw")
@@ -574,7 +570,7 @@ async def run(args, state):
 """
     body = await _post_execute(
         sandbox_services,
-        await _execute_payload("python", code, manifest=manifest),
+        await _execute_payload("python", code, manifest=sdk_manifest),
         timeout=90.0,
     )
     assert body["status"] == "completed", body

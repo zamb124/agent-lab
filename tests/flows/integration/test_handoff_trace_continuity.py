@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import pytest
 
-from tests.flows.api.test_a2a import _validate_jsonrpc_response
-from tests.flows.api.test_handoff_a2a import (
-    _handoff_parent_child_configs,
-    _save_flow,
-    _send_message,
+from tests.flows._a2a_v1 import validate_jsonrpc_response
+from tests.flows._flow_versions import save_accessible_flow, save_flow_version
+from tests.flows.fixtures.handoff import (
+    handoff_parent_child_configs,
+    run_handoff,
+    send_message,
 )
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
@@ -19,9 +20,9 @@ class TestHandoffTraceContinuity:
     async def test_handoff_sets_handoff_trace_id_on_parent(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-trace-{unique_id}"
@@ -35,9 +36,9 @@ class TestHandoffTraceContinuity:
             "child idle after kickoff",
         ])
 
-        resp = await _send_message(client, parent_fid, context_id, "handoff please")
+        resp = await send_message(client, parent_fid, context_id, "handoff please")
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
 
         parent_session = f"{parent_fid}:{context_id}"
         parent_state = await di.workflow_runtime.get_state(parent_session)
@@ -55,18 +56,16 @@ class TestHandoffTraceContinuity:
     async def test_flownode_handoff_uses_handoff_session_scheme(
         self, di, unique_id
     ):
-        from tests.flows.integration.test_handoff_e2e import _run
-        from tests.flows.integration.test_handoff_e2e import _save_flow as save_flow
 
         parent_fid = f"ht-tr-{unique_id}"
         child_fid = f"ht-tr-child-{unique_id}"
         ctx = f"ctx-tr-{unique_id}"
-        await save_flow(di, {
+        await save_flow_version({
             "flow_id": child_fid, "name": "Child", "entry": "main",
             "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
-        await save_flow(di, {
+        await save_flow_version({
             "flow_id": parent_fid, "name": "Parent", "entry": "call_child",
             "nodes": {
                 "call_child": {"node_type": "flow", "flow_id": child_fid, "call_type": "handoff"},
@@ -76,7 +75,7 @@ class TestHandoffTraceContinuity:
         from core.clients.llm import setup_mock_responses
 
         setup_mock_responses(response_queue=["child done"])
-        result = await _run(di, parent_fid, ctx, "go", ["child done"])
+        result = await run_handoff(di, parent_fid, ctx, "go", ["child done"])
         parent_context_id = f"context-{ctx}"
         child_session = f"{child_fid}:{parent_context_id}:handoff:{child_fid}"
         child_state = await di.workflow_runtime.get_state(child_session)

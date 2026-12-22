@@ -1,7 +1,7 @@
 """
 Фабрика для создания TaskIQ brokers с общими настройками.
 
-Брокеры очередей создаёт ``apps/worker_manifest.py`` (``create_broker`` на очередь).
+Брокеры очередей создаёт ``apps/worker_manifest/runtime.py`` (``create_broker`` на очередь).
 """
 
 from collections.abc import Awaitable, Callable

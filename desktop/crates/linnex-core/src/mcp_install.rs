@@ -265,6 +265,8 @@ struct Registry<'a> {
     _hosted: serde::de::IgnoredAny,
     #[serde(rename = "settings")]
     _settings: serde::de::IgnoredAny,
+    #[serde(rename = "plugin_repository")]
+    _plugin_repository: serde::de::IgnoredAny,
     resource_path: &'a str,
     oauth_path: &'a str,
     #[serde(borrow)]
@@ -713,66 +715,73 @@ mod tests {
             assert!(home.starts_with(std::env::temp_dir()));
             let original = PlatformConnection::new("http://127.0.0.1:39171", "");
             let other = PlatformConnection::new("http://127.0.0.1:39172", "");
-            let codex = binary(McpClient::Codex).ok_or_else(|| invalid("Missing Codex"))?;
-            let config = home.join(".codex");
-            std::fs::create_dir_all(&config)?;
-            std::fs::write(
-                config.join("config.toml"),
-                "mcp_oauth_credentials_store = \"file\"\n",
-            )?;
             let url = endpoint(&original)?;
-            register(McpClient::Codex, &codex, &url, false).await?;
-            assert_eq!(
-                codex_registration(&codex, &url).await?,
-                CodexRegistration::Login
-            );
-            assert!(
-                register(McpClient::Codex, &codex, &endpoint(&other)?, false)
+            let other_url = endpoint(&other)?;
+            // Each CLI owns a separate config. Keep mutations within a client ordered.
+            let codex = async {
+                let codex = binary(McpClient::Codex).ok_or_else(|| invalid("Missing Codex"))?;
+                let config = home.join(".codex");
+                std::fs::create_dir_all(&config)?;
+                std::fs::write(
+                    config.join("config.toml"),
+                    "mcp_oauth_credentials_store = \"file\"\n",
+                )?;
+                register(McpClient::Codex, &codex, &url, false).await?;
+                assert_eq!(
+                    codex_registration(&codex, &url).await?,
+                    CodexRegistration::Login
+                );
+                assert!(register(McpClient::Codex, &codex, &other_url, false)
                     .await
-                    .is_err()
-            );
-            let mut args = registration(McpClient::Codex)?.register;
-            args.extend([
-                url.as_str(),
-                "--bearer-token-env-var",
-                "LINNEX_UNUSED_TEST_TOKEN",
-            ]);
-            assert!(run(&codex, &args).await?.status.success());
-            assert!(register(McpClient::Codex, &codex, &url, false)
-                .await
-                .is_err());
-            let preserved = run(&codex, &["mcp", "get", "linnex", "--json"]).await?;
-            assert!(String::from_utf8_lossy(&preserved.stdout).contains("LINNEX_UNUSED_TEST_TOKEN"));
-            let config_file = config.join("config.toml");
-            let entry = format!("[mcp_servers.linnex]\nurl = \"{url}\"\n");
-            for contents in [
-                String::from("[mcp_servers.linnex"),
-                format!("{entry}enabled = false\n"),
-                format!("{entry}http_headers = {{ X-Test = \"preserve\" }}\n"),
-            ] {
-                std::fs::write(&config_file, &contents)?;
+                    .is_err());
+                let mut args = registration(McpClient::Codex)?.register;
+                args.extend([
+                    url.as_str(),
+                    "--bearer-token-env-var",
+                    "LINNEX_UNUSED_TEST_TOKEN",
+                ]);
+                assert!(run(&codex, &args).await?.status.success());
                 assert!(register(McpClient::Codex, &codex, &url, false)
                     .await
                     .is_err());
-                assert_eq!(std::fs::read_to_string(&config_file)?, contents);
-            }
-            for client in [
-                McpClient::ClaudeCode,
-                McpClient::OpenCode,
-                McpClient::Copilot,
-            ] {
+                let preserved = run(&codex, &["mcp", "get", "linnex", "--json"]).await?;
+                assert!(
+                    String::from_utf8_lossy(&preserved.stdout).contains("LINNEX_UNUSED_TEST_TOKEN")
+                );
+                let config_file = config.join("config.toml");
+                let entry = format!("[mcp_servers.linnex]\nurl = \"{url}\"\n");
+                for contents in [
+                    String::from("[mcp_servers.linnex"),
+                    format!("{entry}enabled = false\n"),
+                    format!("{entry}http_headers = {{ X-Test = \"preserve\" }}\n"),
+                ] {
+                    std::fs::write(&config_file, &contents)?;
+                    assert!(register(McpClient::Codex, &codex, &url, false)
+                        .await
+                        .is_err());
+                    assert_eq!(std::fs::read_to_string(&config_file)?, contents);
+                }
+                Ok::<(), CoreError>(())
+            };
+            let check = async |client| -> CoreResult<()> {
                 let path = binary(client).ok_or_else(|| invalid("Missing client"))?;
                 for _ in 0..2 {
-                    assert_eq!(
-                        register(client, &path, &endpoint(&original)?, false).await?,
-                        Login::Required
-                    );
+                    assert_eq!(register(client, &path, &url, false).await?, Login::Required);
                 }
-                assert!(register(client, &path, &endpoint(&other)?, false)
-                    .await
-                    .is_err());
-                register(client, &path, &endpoint(&original)?, false).await?;
-            }
+                assert!(register(client, &path, &other_url, false).await.is_err());
+                register(client, &path, &url, false).await?;
+                Ok(())
+            };
+            let results = tokio::join!(
+                codex,
+                check(McpClient::ClaudeCode),
+                check(McpClient::OpenCode),
+                check(McpClient::Copilot),
+            );
+            results.0?;
+            results.1?;
+            results.2?;
+            results.3?;
             return Ok(());
         }
         let temp = tempfile::Builder::new()
@@ -788,32 +797,33 @@ mod tests {
                 .ok_or_else(|| invalid("Install all native clients for this test"))?;
             std::os::unix::fs::symlink(path, bin.join(cli))?;
         }
-        let status = Command::new(std::env::current_exe()?)
-            .args([
-                "--ignored",
-                "mcp_install::tests::native_registration_round_trip",
-                "--nocapture",
-            ])
-            .env_clear()
-            .env("HOME", home)
-            .env(CHILD, home)
-            .env("TMPDIR", std::env::temp_dir())
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("NO_PROXY", "*")
-            .env("NO_COLOR", "1")
-            .env("TERM", "dumb")
-            .env("CODEX_HOME", home.join(".codex"))
-            .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
-            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
-            .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
-            .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
-            .env("XDG_CONFIG_HOME", home.join(".config"))
-            .env("XDG_DATA_HOME", home.join(".data"))
-            .env("XDG_CACHE_HOME", home.join(".cache"))
-            .env("XDG_STATE_HOME", home.join(".state"))
-            .current_dir(home)
-            .status()
-            .await?;
+        let status = Command::from(crate::test_env::isolated_case(
+            "mcp_install::tests::native_registration_round_trip",
+        ))
+        .env_clear()
+        .env("HOME", home)
+        .env(CHILD, home)
+        .env("TMPDIR", std::env::temp_dir())
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("NO_PROXY", "*")
+        .env("NO_COLOR", "1")
+        .env("TERM", "dumb")
+        .env("CODEX_HOME", home.join(".codex"))
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+        .env("OPENCODE_DISABLE_AUTOUPDATE", "1")
+        .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("XDG_DATA_HOME", home.join(".data"))
+        .env("XDG_CACHE_HOME", home.join(".cache"))
+        .env("XDG_STATE_HOME", home.join(".state"))
+        .current_dir(home)
+        .status()
+        .await?;
+        assert!(
+            home.join(".codex/config.toml").is_file(),
+            "isolated test did not run"
+        );
         assert!(status.success());
         Ok(())
     }

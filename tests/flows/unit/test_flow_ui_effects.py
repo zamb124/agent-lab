@@ -18,6 +18,7 @@ from core.capabilities.models import (
 from core.capabilities.tokens import execution_identity_digest
 from core.ui_document.document import FlowUIDocument, FlowUIMarkdownText
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
+from tests.flows.fixtures.state import capability_state
 
 
 def _context() -> CapabilityExecutionContext:
@@ -36,10 +37,9 @@ def _context() -> CapabilityExecutionContext:
     )
 
 
-def _state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task-1", context_id="ctx-1", user_id="user-1", session_id="flow-1:ctx-1"
-    )
+@pytest.fixture
+def ui_state() -> ExecutionState:
+    return capability_state(_context())
 
 
 def _interface() -> FlowUIDocument:
@@ -106,9 +106,9 @@ def _render(slot_id: str) -> FlowUIRender:
     )
 
 
-def test_render_into_slot_persists_and_queues_event() -> None:
+def test_render_into_slot_persists_and_queues_event(ui_state: ExecutionState) -> None:
     context = _context()
-    state = _state()
+    state = ui_state
     envelope = _envelope(
         effect_id="effect-1",
         context=context,
@@ -124,9 +124,9 @@ def test_render_into_slot_persists_and_queues_event() -> None:
     assert state.pending_ui_events() == [envelope.effect]
 
 
-def test_navigate_to_known_page_queues_event() -> None:
+def test_navigate_to_known_page_queues_event(ui_state: ExecutionState) -> None:
     context = _context()
-    state = _state()
+    state = ui_state
     navigate = FlowUINavigate(page_id="done")
     envelope = _envelope(
         effect_id="effect-1", context=context, capability_name="ui.navigate", effect=navigate
@@ -144,11 +144,11 @@ def test_navigate_to_known_page_queues_event() -> None:
     assert state.ui_slots == {}
 
 
-def test_unknown_slot_and_page_are_rejected() -> None:
+def test_unknown_slot_and_page_are_rejected(ui_state: ExecutionState) -> None:
     context = _context()
     with pytest.raises(ValueError, match="unknown slot_id"):
         apply_capability_platform_effects(
-            _state(),
+            ui_state,
             [
                 _envelope(
                     effect_id="effect-1",
@@ -163,7 +163,7 @@ def test_unknown_slot_and_page_are_rejected() -> None:
         )
     with pytest.raises(ValueError, match="unknown page_id"):
         apply_capability_platform_effects(
-            _state(),
+            ui_state,
             [
                 _envelope(
                     effect_id="effect-1",
@@ -178,7 +178,7 @@ def test_unknown_slot_and_page_are_rejected() -> None:
         )
 
 
-def test_duplicate_effect_ids_are_rejected() -> None:
+def test_duplicate_effect_ids_are_rejected(ui_state: ExecutionState) -> None:
     context = _context()
     envelope = _envelope(
         effect_id="effect-1",
@@ -188,7 +188,7 @@ def test_duplicate_effect_ids_are_rejected() -> None:
     )
     with pytest.raises(ValueError, match="Duplicate platform effect_id"):
         apply_capability_platform_effects(
-            _state(),
+            ui_state,
             [envelope, envelope],
             context=context,
             manifest=_manifest("ui.render"),
@@ -196,7 +196,7 @@ def test_duplicate_effect_ids_are_rejected() -> None:
         )
 
 
-def test_capability_outside_manifest_is_rejected() -> None:
+def test_capability_outside_manifest_is_rejected(ui_state: ExecutionState) -> None:
     context = _context()
     envelope = _envelope(
         effect_id="effect-1",
@@ -206,7 +206,7 @@ def test_capability_outside_manifest_is_rejected() -> None:
     )
     with pytest.raises(ValueError, match="not declared in the execution manifest"):
         apply_capability_platform_effects(
-            _state(),
+            ui_state,
             [envelope],
             context=context,
             manifest=_manifest("ui.navigate"),
@@ -214,7 +214,7 @@ def test_capability_outside_manifest_is_rejected() -> None:
         )
 
 
-def test_forged_task_binding_is_rejected() -> None:
+def test_forged_task_binding_is_rejected(ui_state: ExecutionState) -> None:
     context = _context()
     envelope = _envelope(
         effect_id="effect-1",
@@ -227,7 +227,7 @@ def test_forged_task_binding_is_rejected() -> None:
     )
     with pytest.raises(ValueError, match="task"):
         apply_capability_platform_effects(
-            _state(),
+            ui_state,
             [forged],
             context=context,
             manifest=_manifest("ui.render"),

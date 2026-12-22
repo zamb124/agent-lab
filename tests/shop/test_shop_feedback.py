@@ -11,31 +11,11 @@ from __future__ import annotations
 from httpx2 import AsyncClient
 
 from apps.shop.models.order_feedback import ShopOrderFeedback
-from core.types import JsonObject, JsonValue, parse_json_object
+from core.types import JsonValue, parse_json_object
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import create_product, field_id, published_shop
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-async def _published_shop(client: AsyncClient, slug: str) -> JsonObject:
-    resp = await client.post(
-        _SHOPS,
-        json={"slug": slug, "name": f"FB {slug}", "kind": "cafe", "lat": 55.7512, "lng": 37.6184},
-    )
-    assert resp.status_code == 200, resp.text
-    shop = parse_json_object(resp.text, "shop")
-    resp = await client.post(f"{_SHOPS}/{_id(shop, 'shop_id')}/publish")
-    assert resp.status_code == 200, resp.text
-    return shop
-
-
-async def _product(client: AsyncClient, shop_id: str, name: str) -> JsonObject:
-    resp = await client.post(
-        f"{_SHOPS}/{shop_id}/products",
-        json={"name": name, "price_minor": 25000},
-    )
-    assert resp.status_code == 200, resp.text
-    return parse_json_object(resp.text, "product")
 
 
 async def _order_done(
@@ -70,18 +50,6 @@ async def _order_done(
     return code, order_id
 
 
-def _id(obj: JsonObject, key: str) -> str:
-    value = obj[key]
-    assert isinstance(value, str)
-    return value
-
-
-def _str_rows(obj: JsonObject, key: str) -> list[str]:
-    raw = obj[key]
-    assert isinstance(raw, list)
-    return [x for x in raw if isinstance(x, str)]
-
-
 def _feedback_url(slug: str, code: str) -> str:
     return f"{PUBLIC_PREFIX}/storefront/{slug}/orders/{code}/feedback"
 
@@ -91,7 +59,7 @@ class TestFeedback:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fba-{unique_id[:8]}"
-        _ = await _published_shop(shop_client, slug)
+        _ = await published_shop(shop_client, slug)
         resp = await shop_public_client.post(
             _feedback_url(slug, "ABCD"), json={"rating": 5}
         )
@@ -102,16 +70,16 @@ class TestFeedback:
     ) -> None:
         """Свежий заказ (``new``) оценить нельзя — 409 feedback_not_ready."""
         slug = f"fbr-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
             json={
                 "customer_name": "Тест Отзывов",
                 "delivery_type": "pickup",
-                "items": [{"product_id": _id(product, "product_id"), "qty": 1}],
+                "items": [{"product_id": field_id(product, "product_id"), "qty": 1}],
             },
         )
         assert resp.status_code == 200, resp.text
@@ -127,13 +95,13 @@ class TestFeedback:
     ) -> None:
         """Чужой по ``public_code`` — 404, строка отзыва не создаётся."""
         slug = f"fbf-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
 
         _ = await auth_customer(shop_public_client, slug)
         code, order_id = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
 
         # Ре-авторизация тем же клиентом — новый покупатель (новый телефон):
@@ -150,12 +118,12 @@ class TestFeedback:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fbc-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         customer = await auth_customer(shop_public_client, slug)
         code, order_id = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
 
         resp = await shop_public_client.post(
@@ -165,7 +133,7 @@ class TestFeedback:
         assert resp.status_code == 200, resp.text
         body = parse_json_object(resp.text, "feedback")
         assert body["rating"] == 5
-        assert _str_rows(body, "chips") == ["quality", "speed"]
+        assert body["chips"] == ["quality", "speed"]
         labels = body["chip_labels"]
         assert isinstance(labels, dict)
         assert labels["quality"] == "Качество на уровне"
@@ -203,12 +171,12 @@ class TestFeedback:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fbv-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
         code, _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         for bad in ({"rating": 0}, {"rating": 6}, {"rating": 5, "chips": ["junk"]}):
             resp = await shop_public_client.post(_feedback_url(slug, code), json=bad)
@@ -222,9 +190,9 @@ class TestFeedback:
     ) -> None:
         """``features.reviews=false``: can_review погашен, рейтинг из снапшота убран."""
         slug = f"fbd-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop_id}", json={"features": {"reviews": False}}
         )
@@ -232,7 +200,7 @@ class TestFeedback:
 
         _ = await auth_customer(shop_public_client, slug)
         code, _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         detail = await shop_public_client.get(f"{PUBLIC_PREFIX}/my/orders/{code}")
         assert detail.json()["can_review"] is False
@@ -246,12 +214,12 @@ class TestFeedback:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fbl-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
         code, _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         resp = await shop_public_client.post(
             _feedback_url(slug, code),
@@ -282,16 +250,16 @@ class TestFeedback:
     ) -> None:
         """customer_name=телефон (UI-заказ без имени) → в ленте «Гость», не PII."""
         slug = f"fbp-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         customer = await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
             json={
                 "customer_name": str(customer["phone_e164"]),
                 "delivery_type": "pickup",
-                "items": [{"product_id": _id(product, "product_id"), "qty": 1}],
+                "items": [{"product_id": field_id(product, "product_id"), "qty": 1}],
             },
         )
         assert resp.status_code == 200, resp.text

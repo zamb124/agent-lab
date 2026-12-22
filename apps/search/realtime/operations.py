@@ -89,6 +89,10 @@ class SearchPagePayload(StrictBaseModel):
     offset: int = Field(default=0, ge=0)
 
 
+class IndexPagePayload(SearchPagePayload):
+    search_index_id: str | None = Field(default=None, min_length=1, max_length=64)
+
+
 class CrawlProfileIdPayload(StrictBaseModel):
     crawl_profile_id: str = Field(min_length=1)
 
@@ -152,7 +156,7 @@ class CrawlUrlRefPayload(StrictBaseModel):
     crawl_profile_id: str = Field(min_length=1)
 
 
-class SearchIndexesListPayload(SearchPagePayload):
+class SearchIndexesListPayload(IndexPagePayload):
     enabled: bool | None = None
 
 
@@ -200,11 +204,13 @@ class SearchOkResult(StrictBaseModel):
 
 
 async def op_crawl_profiles_list(
-    payload: SearchPagePayload, *, user: User, di: Di
+    payload: IndexPagePayload, *, user: User, di: Di
 ) -> OffsetPage[CrawlProfileWithIndex]:
     _ = user
     _ = await require_system_admin(di.authz_service)
-    return await di.crawl_service.list_profiles(limit=payload.limit, offset=payload.offset)
+    return await di.crawl_service.list_profiles(
+        limit=payload.limit, offset=payload.offset, search_index_id=payload.search_index_id
+    )
 
 
 async def op_crawl_profiles_create(
@@ -446,6 +452,7 @@ async def op_indexes_list(
     return await SearchIndexDefinition.page_by_search_index_id_asc(
         company_id=scope.company_id,
         enabled=payload.enabled,
+        search_index_id=payload.search_index_id,
         limit=payload.limit,
         offset=payload.offset,
     )

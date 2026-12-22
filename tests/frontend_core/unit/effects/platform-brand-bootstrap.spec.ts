@@ -15,7 +15,7 @@ const API_PAYLOAD = {
     logo_path: '/static/core/assets/service_logos/frontend_logo.svg',
     apex_origin: 'https://linnex.io/',
     supported_domains: ['linnex.io', 'linnex.io'],
-    models_product_name: 'Linnex Models',
+    models_product_name: 'Linnex Local Models',
     voice_product_name: 'Linnex Voice',
     llms_display_label: 'Linnex LLMs',
     flows_product_label: 'Linnex Flows',

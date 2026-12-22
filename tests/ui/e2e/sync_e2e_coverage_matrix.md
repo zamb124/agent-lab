@@ -38,7 +38,7 @@
 | `test_sync_routes_smoke.py` | `/sync/settings`, `/sync/calls/scheduled` |
 | `test_sync_namespace.py` | Селектор namespace в сайдбаре, список каналов не ломается |
 
-Создание канала и открытие чата: `sync_e2e_helpers.sync_e2e_click_create_channel`, `sync_e2e_create_topic_channel_and_open`, `sync_e2e_create_topic_channel_in_current_space` (кнопка «+» в сайдбаре, модалка `sync-channel-create-modal`).
+Создание через интерфейс использует `sync_e2e_click_create_channel` и `sync-channel-create-modal`. Для подготовки через API служит `sync_e2e_create_topic_channel`, для перехода в чат — `sync_e2e_create_topic_channel_and_open`.
 
 ## Второй пользователь / LiveKit
 

@@ -124,12 +124,6 @@ def _catalog_record_map(
     }
 
 
-def catalog_record_map(
-    catalog_records: Iterable[AIModelRecord],
-) -> dict[tuple[str, str], AIModelRecord]:
-    return _catalog_record_map(catalog_records)
-
-
 def provider_is_configured_for_free_pool(settings: BaseSettings, provider: str) -> bool:
     return llm_provider_is_configured_for_free_pool(settings.llm, provider)
 
@@ -302,13 +296,21 @@ async def persist_catalog_artificial_analysis(
         _ = await AIModelRecord.set(record)
 
 
-async def fetch_platform_free_model_records(
+@dataclass(frozen=True, slots=True)
+class FreePoolSnapshot:
+    catalog: dict[tuple[str, str], AIModelRecord]
+    records: list[PlatformFreeModelRecord]
+
+
+async def fetch_platform_free_pool(
     settings: BaseSettings,
     *,
     overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
     artificial_analysis: Mapping[str, ArtificialAnalysisIndices] | None = None,
     persist_artificial_analysis: bool = False,
-) -> list[PlatformFreeModelRecord]:
+) -> FreePoolSnapshot:
+    """Build the pool and its catalog from the same reads, even during a refresh."""
+    catalog: dict[tuple[str, str], AIModelRecord] = {}
     pool_config = settings.llm.platform_free_pool
     all_records: list[PlatformFreeModelRecord] = []
     for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
@@ -323,6 +325,7 @@ async def fetch_platform_free_model_records(
             catalog_records = attach_artificial_analysis(catalog_records, artificial_analysis)
             if persist_artificial_analysis:
                 await persist_catalog_artificial_analysis(catalog_records)
+        catalog.update(_catalog_record_map(catalog_records))
         provider_records = platform_free_records_from_model_records(
             catalog_records,
             settings=settings,
@@ -343,10 +346,7 @@ async def fetch_platform_free_model_records(
             count=len(provider_records),
         )
         all_records.extend(provider_records)
-    return sort_platform_free_records(
-        all_records,
-        max_candidates=0,
-    )
+    return FreePoolSnapshot(catalog, sort_platform_free_records(all_records, max_candidates=0))
 
 
 def serialize_platform_free_models(records: Sequence[PlatformFreeModelRecord]) -> str:
@@ -508,23 +508,10 @@ class PlatformFreeModelsCache:
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
         return linnex_llms_model_options_from_records(await self.read_records())
 
-    async def configured_catalog_records(self, capability: AICapability) -> list[AIModelRecord]:
-        records: list[AIModelRecord] = []
-        for provider_slug in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
-            if not provider_is_configured_for_free_pool(self._settings, provider_slug):
-                continue
-            provider_records = await AIModelRecord.list_unordered_by_provider_and_capability(
-                provider_slug,
-                capability,
-            )
-            records.extend(provider_records)
-        return records
-
-    async def scored_free_pool_records(
-        self,
-        overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
-    ) -> list[PlatformFreeModelRecord]:
-        return await fetch_platform_free_model_records(self._settings, overlays=overlays)
+    async def scored_catalog(
+        self, overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
+    ) -> FreePoolSnapshot:
+        return await fetch_platform_free_pool(self._settings, overlays=overlays)
 
     async def _write(self, records: Sequence[PlatformFreeModelRecord]) -> None:
         if not records:
@@ -545,13 +532,14 @@ class PlatformFreeModelsCache:
             await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
         )
         artificial_analysis = await fetch_artificial_analysis_indices(settings)
-        records = await fetch_platform_free_model_records(
+        snapshot = await fetch_platform_free_pool(
             settings,
             overlays=overlays,
             artificial_analysis=artificial_analysis,
             persist_artificial_analysis=True,
         )
         overlay_count = len(overlays)
+        records = snapshot.records
         await self._write(records)
         logger.info(
             "platform_free_models.cache_refreshed",
@@ -574,10 +562,11 @@ class PlatformFreeModelsCache:
                 await LLMModelScore.list_unordered_for_capability(AICapability.LLM_CHAT),
             )
         )
-        records = await fetch_platform_free_model_records(
+        snapshot = await fetch_platform_free_pool(
             self._settings,
             overlays=resolved_overlays,
         )
+        records = snapshot.records
         await self._write(records)
         logger.info(
             "platform_free_models.cache_rescored",
@@ -594,10 +583,10 @@ __all__ = [
     "PLATFORM_PAID_FALLBACK_SOURCE",
     "PlatformFreeModelRecord",
     "PlatformFreeModelsCache",
-    "catalog_record_map",
+    "FreePoolSnapshot",
     "compute_platform_free_record_scores",
     "fetch_artificial_analysis_indices",
-    "fetch_platform_free_model_records",
+    "fetch_platform_free_pool",
     "parse_platform_free_models",
     "platform_free_model_policy_for_provider",
     "platform_free_record_from_model_record",

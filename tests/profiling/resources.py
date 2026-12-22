@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TypedDict
 
 from core.types import JsonObject, JsonValue, parse_json_object
+from scripts.testing.paths import RUN_DIR, worker_label
 
 
 def _rss_peak_mb() -> float:
@@ -54,15 +55,6 @@ def metric(row: JsonObject, key: str) -> float:
     """Числовое поле строки отчёта; нечисловое/отсутствующее → 0."""
     value = row.get(key)
     return float(value) if isinstance(value, int | float) else 0.0
-
-
-def _worker_label() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if not worker:
-        return "master"
-    if worker.startswith("gw"):
-        return worker
-    return f"gw{worker}"
 
 
 @dataclass(slots=True)
@@ -113,7 +105,7 @@ class ResourceCollector:
         sample = TestResourceSample(
             nodeid=nodeid,
             outcome=outcome,
-            worker=_worker_label(),
+            worker=worker_label(),
             wall_s=time.monotonic() - self._wall_start,
             cpu_s=_cpu_seconds() - self._cpu_start,
             rss_peak_mb=_rss_peak_mb(),
@@ -128,7 +120,7 @@ class ResourceCollector:
             rows = [sample.as_json() for sample in self.samples]
         rows.sort(key=lambda row: metric(row, "cpu_s"), reverse=True)
         payload: JsonObject = {
-            "worker": _worker_label(),
+            "worker": worker_label(),
             "rss_peak_mb": _rss_peak_mb(),
             "samples": rows,
         }
@@ -180,4 +172,4 @@ def get_resources_collector() -> ResourceCollector:
 
 def default_resources_report_path() -> Path:
     worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    return Path(f"/tmp/platform_test_resources_{worker}.json")
+    return RUN_DIR / f"platform_test_resources_{worker}.json"

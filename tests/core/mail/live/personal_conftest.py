@@ -31,7 +31,7 @@ from core.mail.ports import MailServerPort
 from core.mail.service import MailService
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 
 _SWEEP_FOLDERS = ("INBOX", "Sent", "Drafts", "Trash", "Spam", "Junk", "Archive")
 

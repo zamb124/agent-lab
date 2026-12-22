@@ -1,6 +1,6 @@
 """Join-группы fan-out A2A-вызовов: N pending-рядов → один join-task.
 
-Fan-out пайплайн (например CRM dedup по кандидатам): создаётся join-ряд
+Fan-out пайплайн (например NETWORKLE dedup по кандидатам): создаётся join-ряд
 ``join_total=N``, каждый member-pending несёт ``join_group`` в своих
 ``continuation_kwargs``. Continuation member'а применяет свой результат и
 зовёт ``decrement``; последний ставит ``join_task``. Deadline join'а ловит

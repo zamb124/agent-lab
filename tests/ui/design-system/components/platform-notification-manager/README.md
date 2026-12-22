@@ -1,6 +1,6 @@
 # Notification Manager
 
-`platform-notification-manager` импортируется из `@platform/lib/components/platform-notification-manager.js`. Источник контракта: `core/frontend/static/lib/components/platform-notification-manager.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-notification-manager` импортируется из `@platform/lib/components/platform-notification-manager.js`. Источник контракта: `core/frontend/static/lib/components/platform-notification-manager.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-notification-manager.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-notification-manager/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-notification-manager.spec.ts
 uv run pytest tests/ui/design-system/components/platform-notification-manager/playwright.spec.py -v
 ```

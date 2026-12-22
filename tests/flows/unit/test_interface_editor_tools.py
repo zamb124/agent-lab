@@ -15,14 +15,14 @@ from apps.flows.tools.flows.editor_client_tools import (
     flows_editor_read_interface,
 )
 from core.types import JsonObject
-from tests.flows.agent_skills_harness import make_skill_state
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture
 def editor_state(unique_id: str, signed_tool_actor: str) -> ExecutionState:
-    state = make_skill_state(flow_id="lara", unique_id=unique_id)
+    state = workflow_state(flow_id="lara", unique_id=unique_id, content="run")
     state.user_id = signed_tool_actor
     state.client_tool_names = [flows_editor_read_interface.name, flows_editor_propose_interface.name]
     return state

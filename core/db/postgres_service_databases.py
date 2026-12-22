@@ -10,6 +10,8 @@ postgres.vector_extensions; postgis/pg_trgm/pgrouting — на БД из postgre
 
 from __future__ import annotations
 
+import asyncio
+import errno
 import re
 from typing import Final
 from urllib.parse import parse_qs, unquote, urlparse
@@ -81,9 +83,19 @@ def _pg_target_debug(url: str) -> str:
     )
 
 
+def _transient_connect_error(error: OSError) -> bool:
+    # asyncio combines different failures from IPv6 and IPv4 into one plain
+    # OSError without errno. Never retry DNS, TLS, auth or refused connections.
+    return isinstance(error, (TimeoutError, ConnectionResetError, ConnectionAbortedError)) or (
+        type(error) is OSError and error.errno is None
+        and f"[Errno {errno.ETIMEDOUT}] Connect call failed" in str(error)
+    )
+
+
 async def _open(url: str, database: str, *, command_timeout: float) -> asyncpg.Connection:
     host, port, user, password, _database, ssl = _connect_args(url)
-    try:
+
+    async def connect() -> asyncpg.Connection:
         return await asyncpg.connect(
             host=host,
             port=port,
@@ -94,6 +106,17 @@ async def _open(url: str, database: str, *, command_timeout: float) -> asyncpg.C
             timeout=_CONNECT_TIMEOUT,
             command_timeout=command_timeout,
         )
+
+    # Only the handshake may be repeated. Both attempts share one deadline.
+    try:
+        async with asyncio.timeout(_CONNECT_TIMEOUT):
+            try:
+                return await connect()
+            except OSError as exc:
+                if not _transient_connect_error(exc):
+                    raise
+                logger.warning("db.connect.retry", db_name=database, error_type=type(exc).__name__)
+                return await connect()
     except InvalidPasswordError as exc:
         raise RuntimeError(f"{_PG_AUTH_HINT}\n{_pg_target_debug(url)}") from exc
 

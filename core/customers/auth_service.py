@@ -114,7 +114,7 @@ class CustomerAuthService:
     # -- rate limits / бюджет ---------------------------------------------
 
     async def _rate_limit(self, name: str, key: str, limit: int, ttl: int) -> None:
-        counter = f"{_RL}{name}:{key}"
+        counter = customer_rate_limit_key(name, key)
         count = await self._redis.eval(
             "local n = redis.call('INCR', KEYS[1]) if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end return n",
             1,
@@ -780,8 +780,12 @@ class CustomerAuthService:
         return select_methods_by_priority_asc(self._cfg, self._registry(apex), client=client)
 
 
+def customer_rate_limit_key(name: str, key: str) -> str:
+    return f"{_RL}{name}:{key}"
+
+
 def oauth_state_index_key(state: str) -> str:
     return f"{_CONTACT_USER}oauth:{state}"
 
 
-__all__ = ["CustomerAuthService", "oauth_state_index_key"]
+__all__ = ["CustomerAuthService", "customer_rate_limit_key", "oauth_state_index_key"]

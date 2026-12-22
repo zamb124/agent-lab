@@ -1,3 +1,4 @@
+import { officeDocument } from '../helpers/records.js';
 import { emulateMedia, sendKeys, sendMouse } from '@web/test-runner-commands';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
@@ -138,8 +139,8 @@ describe('Office upload via Files', function () {
         platformWs.request = async opts => {
             requests.push(opts.payload);
             return { items: [
-                { file_id: 'file-1', catalog_id: 'team', title: 'New.pdf' },
-                { file_id: 'old', catalog_id: 'team', title: 'Existing.pdf' },
+                officeDocument({ file_id: 'file-1', catalog_id: 'team', title: 'New.pdf' }),
+                officeDocument({ file_id: 'old', catalog_id: 'team', title: 'Existing.pdf' }),
             ] };
         };
         try {

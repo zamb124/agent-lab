@@ -3,195 +3,45 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
 
 import pytest
-from httpx2 import AsyncClient
 
-from apps.flows.di import FlowsDi
-from apps.flows.src.services.platform_assistant_skills import (
-    LARA_PLATFORM_SKILL_ROOTS,
-)
-from apps.flows.src.state import ExecutionState
-from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
-from core.context import clear_context, get_context, set_context
-from core.context.job_context import build_job_context
-from core.identity.flow_employee import ensure_flow_employee, flow_employee_user_id
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
-from tests.fixtures.auth import service_client_asgi_auth_context
-from tests.fixtures.crm_test_setup import wait_for_crm_semantic_search_hit
+from tests.fixtures.auth import Principal
 from tests.flows.agent_skills_harness import (
-    captured_tool_names,
-    require_lara_flow,
-    seed_lara_skills,
+    LaraTurn,
+    tool_count,
     tool_json,
 )
-from tests.flows.durable_runtime_harness import run_flow
-from tests.sync.api._helpers import seed_namespace_via_repo
+from tests.flows.fixtures.tools import captured_tool_names
 
 pytestmark = [pytest.mark.usefixtures("app"), pytest.mark.timeout(180, func_only=True)]
 
-MockLLMQueue = Callable[[list[MockLLMQueuedResponse]], MockLLM]
-_SYNC_BASE = "http://127.0.0.1:9005"
-
-
-@contextmanager
-def _system_context(
-    *,
-    auth_token: str,
-    system_user_id: str,
-) -> Iterator[None]:
-    previous = get_context()
-    set_context(
-        Context(
-            user=User(user_id=system_user_id, name="Lara runtime test"),
-            active_company=Company(company_id="system", name="System"),
-            auth_token=auth_token,
-            channel="test",
-            active_namespace="default",
-            metadata={"user_id": system_user_id, "email": "test@example.com", "grps": []},
-        )
-    )
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
-
-
-@contextmanager
-def _employee_context(employee_user: User, company: Company) -> Iterator[None]:
-    previous = get_context()
-    set_context(
-        build_job_context(
-            company=company,
-            user=employee_user,
-            host="",
-            trace_id="lara-sync-runtime-test",
-            session_id="lara-sync-runtime",
-            channel="a2a",
-        )
-    )
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
-
-
-def _lara_state(*, unique_id: str, branch_id: str, user_id: str = "system") -> ExecutionState:
-    context_id = f"lara-runtime-{branch_id}-{unique_id}"
-    return ExecutionState(
-        task_id=f"task-{branch_id}-{unique_id}",
-        context_id=context_id,
-        user_id=user_id,
-        session_id=f"lara:{context_id}",
-        branch_id=branch_id,
-        content=f"runtime check {branch_id} {unique_id}",
-    )
-
-
-async def _run_lara(
-    di: FlowsDi,
-    *,
-    state: ExecutionState,
-    branch_id: str,
-) -> ExecutionState:
-    flow = await require_lara_flow(di, branch_id=branch_id)
-    main_node = flow.nodes["main"]
-    assert getattr(main_node, "agent_skill_ids", None) == list(LARA_PLATFORM_SKILL_ROOTS)
-    tool_names = {tool.name for tool in await main_node.get_tools(state)}
-    assert "load_agent_skill" in tool_names
-    assert "crm_search_entities" not in tool_names
-    return await run_flow(
-        di=di,
-        flow=flow,
-        state=state,
-    )
-
 
 @pytest.mark.asyncio
-async def test_lara_crm_branch_load_then_search_entities(
-    di: FlowsDi,
-    crm_service,
-    crm_client,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+async def test_lara_networkle_branch_load_then_search_entities(
+    lara_as_owner: LaraTurn,
+    lara_networkle_search,
     mock_llm_capture,
-    unique_id: str,
 ) -> None:
-    _ = crm_service
-    marker = f"lara_runtime_crm_marker_{unique_id}"
-    create = await crm_client.post(
-        "/crm/api/v1/entities",
-        json={
-            "entity_type": "organization",
-            "name": f"Lara Runtime Org {unique_id}",
-            "description": f"Runtime CRM semantic marker {marker} " + ("context " * 40),
-            "namespace": "default",
-        },
-        headers=auth_headers_system,
-    )
-    assert create.status_code in (200, 201), create.text
-    await wait_for_crm_semantic_search_hit(
-        crm_client,
-        auth_headers_system,
-        query=marker,
-        entity_type="organization",
-        namespace="default",
-    )
-    _ = mock_llm_with_queue(
-        [
-            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "networkle"}},
-            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "crm-entities"}},
-            {
-                "type": "tool_call",
-                "tool": "crm_search_entities",
-                "args": {
-                    "query": marker,
-                    "entity_type": "organization",
-                    "namespace": "default",
-                    "limit": 5,
-                },
-            },
-            {"type": "text", "content": f"Found CRM marker {marker}"},
-        ]
-    )
-    state = _lara_state(unique_id=unique_id, branch_id="crm", user_id=system_user_id)
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state, branch_id="crm")
-
-    assert result.interrupt is None
-    search_body = tool_json(result.tool_results["crm_search_entities"])
+    _, queue = lara_networkle_search
+    result = await lara_as_owner("networkle", queue)
+    search_body = tool_json(result.tool_results["networkle_search_entities"])
     hits = search_body.get("hits")
     assert isinstance(hits, list) and hits
     calls = await mock_llm_capture()
-    assert "crm_search_entities" not in captured_tool_names(calls[0])
-    assert any("crm_search_entities" in captured_tool_names(call) for call in calls[2:])
+    assert "networkle_search_entities" not in captured_tool_names(calls[0])
+    assert any("networkle_search_entities" in captured_tool_names(call) for call in calls[2:])
 
 
 @pytest.mark.asyncio
 async def test_lara_documents_branch_load_then_knowledge_search(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
     unique_id: str,
 ) -> None:
     namespace_id = f"lara_rt_docs_kb_{unique_id}"
     marker = f"lara-docs-kb-marker-{unique_id}"
-    _ = mock_llm_with_queue(
+    result = await lara_as_owner(
+        "documents",
         [
             {
                 "type": "tool_call",
@@ -227,13 +77,6 @@ async def test_lara_documents_branch_load_then_knowledge_search(
             {"type": "text", "content": f"Found Documents knowledge marker {marker}"},
         ]
     )
-    state = _lara_state(unique_id=unique_id, branch_id="documents", user_id=system_user_id)
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state, branch_id="documents")
-
-    assert result.interrupt is None
     search_body = tool_json(result.tool_results["rag_search"])
     results = search_body.get("results")
     assert isinstance(results, list) and results
@@ -242,13 +85,10 @@ async def test_lara_documents_branch_load_then_knowledge_search(
 
 @pytest.mark.asyncio
 async def test_lara_flows_branch_load_then_read_context(
-    di: FlowsDi,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     flows_service,
     flows_client,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
     unique_id: str,
 ) -> None:
     _ = flows_service
@@ -275,10 +115,11 @@ async def test_lara_flows_branch_load_then_read_context(
             "triggers": {},
             "resources": {},
         },
-        headers=auth_headers_system,
+        headers=lara_workspace.headers,
     )
     assert create.status_code == 200, create.text
-    _ = mock_llm_with_queue(
+    result = await lara_as_owner(
+        "flows",
         [
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-platform"}},
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "flows-editor"}},
@@ -290,13 +131,6 @@ async def test_lara_flows_branch_load_then_read_context(
             {"type": "text", "content": "Read flow context"},
         ]
     )
-    state = _lara_state(unique_id=unique_id, branch_id="flows", user_id=system_user_id)
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state, branch_id="flows")
-
-    assert result.interrupt is None
     read_body = tool_json(result.tool_results["flows_read_context"])
     assert read_body.get("success") is True
     assert read_body.get("flow_id") == target_flow_id
@@ -314,48 +148,17 @@ async def test_lara_flows_branch_load_then_read_context(
 
 @pytest.mark.asyncio
 async def test_lara_sync_branch_load_then_send_message(
-    di: FlowsDi,
+    lara_employee: LaraTurn,
+    lara_channel: str,
     flows_service,
     sync_service,
-    frontend_di,
-    auth_token_system: str,
-    mock_llm_with_queue: MockLLMQueue,
     unique_id: str,
 ) -> None:
     _ = flows_service, sync_service
-    flow_id = f"lara_sync_runtime_{unique_id}"
-    company = await Company.get("system")
-    assert company is not None
-    employee = await ensure_flow_employee(
-        frontend_di.authz_service,
-        flow_id=flow_id,
-        company_id="system",
-        name="Lara Sync Runtime",
-        roles=["member"],
-        curator_user_ids=["system"],
-    )
-    employee_user_id = flow_employee_user_id(flow_id)
-    assert employee.user_id == employee_user_id
-    namespace = f"lara_sync_rt_{unique_id}"
-    await seed_namespace_via_repo(frontend_di, "system", namespace)
-    headers = {"Authorization": f"Bearer {auth_token_system}"}
-    async with AsyncClient(base_url=_SYNC_BASE, timeout=60.0) as http:
-        created = await http.post(
-            "/sync/api/v1/channels/",
-            headers=headers,
-            json={"namespace": namespace, "type": "topic", "name": "lara runtime", "is_private": False},
-        )
-        assert created.status_code == 201, created.text
-        channel_id = created.json()["channel_id"]
-        member_added = await http.post(
-            f"/sync/api/v1/channels/{channel_id}/members",
-            headers=headers,
-            json={"user_id": employee_user_id, "role": "member"},
-        )
-        assert member_added.status_code in (200, 201), member_added.text
-
+    channel_id = lara_channel
     text = f"Lara Sync runtime message {unique_id}"
-    _ = mock_llm_with_queue(
+    result = await lara_employee(
+        "sync",
         [
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "sync-platform"}},
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "sync-messaging"}},
@@ -368,68 +171,46 @@ async def test_lara_sync_branch_load_then_send_message(
             {"type": "text", "content": "Sent sync message"},
         ]
     )
-    state = _lara_state(unique_id=unique_id, branch_id="sync", user_id=employee_user_id)
-    with _employee_context(employee, company):
-        await seed_lara_skills(di)
-        result = await _run_lara(di, state=state, branch_id="sync")
-
-    assert result.interrupt is None
     send_body = tool_json(result.tool_results["sync_send_message"])
     assert send_body.get("channel_id") == channel_id
     assert isinstance(send_body.get("message_id"), str) and send_body["message_id"]
     list_body = tool_json(result.tool_results["sync_list_messages"])
     assert list_body.get("channel_id") == channel_id
-    assert int(list_body.get("count", 0)) >= 1
+    assert tool_count(list_body) >= 1
 
 
 @pytest.mark.parametrize(
     "branch_id",
-    ["console", "crm", "flows", "sync", "documents", "worktracker", "litserve"],
+    ["console", "networkle", "flows", "sync", "documents", "worktracker", "litserve"],
 )
 @pytest.mark.asyncio
 async def test_lara_any_entry_can_load_cross_service_skill(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
     mock_llm_capture,
-    unique_id: str,
     branch_id: str,
 ) -> None:
-    _ = mock_llm_with_queue(
+    await lara_as_owner(
+        branch_id,
         [
             {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "networkle"}},
-            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "crm-entities"}},
-            {"type": "text", "content": f"{branch_id} loaded CRM skills"},
+            {"type": "tool_call", "tool": "load_agent_skill", "args": {"agent_skill_id": "networkle-entities"}},
+            {"type": "text", "content": f"{branch_id} loaded NETWORKLE skills"},
         ]
     )
-    state = _lara_state(unique_id=unique_id, branch_id=branch_id, user_id=system_user_id)
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state, branch_id=branch_id)
-
-    assert result.interrupt is None
     calls = await mock_llm_capture()
     rounds = [names for call in calls if "load_agent_skill" in (names := captured_tool_names(call))]
     assert len(rounds) == 3
-    assert "crm_search_entities" not in rounds[0]
-    assert "crm_search_entities" not in rounds[1]
-    assert "crm_search_entities" in rounds[2]
+    assert "networkle_search_entities" not in rounds[0]
+    assert "networkle_search_entities" not in rounds[1]
+    assert "networkle_search_entities" in rounds[2]
 
 
 @pytest.mark.asyncio
 async def test_lara_console_branch_ask_user_interrupts(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
-    unique_id: str,
+    lara_as_owner: LaraTurn,
 ) -> None:
-    _ = mock_llm_with_queue(
-        [
+    result = await lara_as_owner(
+        "console", expect_interrupt=True, queue=[
             {
                 "type": "tool_call",
                 "tool": "ask_user",
@@ -437,11 +218,6 @@ async def test_lara_console_branch_ask_user_interrupts(
             }
         ]
     )
-    state = _lara_state(unique_id=unique_id, branch_id="console", user_id=system_user_id)
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state, branch_id="console")
 
     assert result.interrupt is not None
     assert "консоли" in result.interrupt.question.lower()

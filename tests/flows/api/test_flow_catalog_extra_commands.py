@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -18,29 +15,10 @@ from apps.flows.realtime.operations import (
     op_flows_versions_list,
 )
 from apps.flows.src.models.flow_api import FlowValidateRequest
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.websocket import EmptyPayload
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_store_bundles_rest_and_op_share_payload(
@@ -57,7 +35,7 @@ async def test_store_bundles_rest_and_op_share_payload(
     http_items = http_resp.json()["items"]
     assert isinstance(http_items, list)
     assert len(http_items) > 0
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_store_bundles(
             EmptyPayload(),
             user=user,
@@ -86,7 +64,7 @@ async def test_validate_rest_and_op_share_payload(
     assert http_resp.status_code == 200, http_resp.text
     http_json = http_resp.json()
     assert http_json["valid"] is True
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         validated = await op_flows_validate(
             FlowValidateRequest.model_validate(body),
             user=user,
@@ -124,7 +102,7 @@ async def test_versions_rest_and_op_share_payload(
     version_ids = versions_http.json()["items"]
     assert len(version_ids) >= 1
     first = version_ids[0]
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_versions_list(
             FlowsFlowIdPayload(flow_id=flow_id),
             user=user,

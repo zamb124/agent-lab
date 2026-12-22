@@ -40,7 +40,7 @@ describe('island page inset', function () {
     it('заголовок острова, склада и витрины начинается на одном крае', async () => {
         const stage = await fixture<TestEl>(html`
             <div id="island-stage" style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:stretch;">
-                <platform-island id="crm" style="display:block;width:420px;height:220px;">
+                <platform-island id="networkle" style="display:block;width:420px;height:220px;">
                     <h1 class="page-title" style="margin:0 0 var(--space-6);font-size:var(--text-3xl);font-weight:var(--font-bold);letter-spacing:var(--tracking-tight);color:var(--text-primary);">Задачи</h1>
                     <div style="color:var(--text-secondary);font-size:var(--text-base);">Остров md</div>
                 </platform-island>
@@ -59,30 +59,30 @@ describe('island page inset', function () {
             </div>
         `);
         await waitUntil(() => {
-            const crm = document.querySelector('#crm');
-            return crm instanceof HTMLElement && crm.shadowRoot?.querySelector('.island-content') instanceof HTMLElement;
+            const networkle = document.querySelector('#networkle');
+            return networkle instanceof HTMLElement && networkle.shadowRoot?.querySelector('.island-content') instanceof HTMLElement;
         }, 'islands ready', { timeout: 4000 });
 
-        const crm = document.querySelector('#crm');
+        const networkle = document.querySelector('#networkle');
         const stock = document.querySelector('#stock');
         const shop = document.querySelector('#shop');
-        if (!(crm instanceof HTMLElement) || !(stock instanceof HTMLElement) || !(shop instanceof HTMLElement)) {
+        if (!(networkle instanceof HTMLElement) || !(stock instanceof HTMLElement) || !(shop instanceof HTMLElement)) {
             throw new Error('comparison islands required');
         }
-        const crmPad = getComputedStyle(qs(shadow(crm as TestEl), '.island-content')).paddingTop;
+        const networklePad = getComputedStyle(qs(shadow(networkle as TestEl), '.island-content')).paddingTop;
         const frame = document.createElement('div');
         frame.style.padding = 'var(--island-page-inset)';
         document.body.appendChild(frame);
         const framePad = getComputedStyle(frame).paddingTop;
         frame.remove();
-        expect(crmPad).to.equal(framePad);
-        expect(crmPad).to.not.equal('0px');
+        expect(networklePad).to.equal(framePad);
+        expect(networklePad).to.not.equal('0px');
 
-        const crmInset = inset(crm);
+        const networkleInset = inset(networkle);
         const stockInset = inset(stock);
         const shopInset = inset(shop);
-        expect(Math.abs(crmInset - stockInset)).to.be.below(0.5);
-        expect(Math.abs(crmInset - shopInset)).to.be.below(0.5);
+        expect(Math.abs(networkleInset - stockInset)).to.be.below(0.5);
+        expect(Math.abs(networkleInset - shopInset)).to.be.below(0.5);
 
         const box = stage.getBoundingClientRect();
         await executeServerCommand('review-screenshot', {

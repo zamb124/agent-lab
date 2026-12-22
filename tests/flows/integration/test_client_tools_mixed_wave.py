@@ -22,7 +22,8 @@ from core.a2a.client_tools import (
 )
 from core.clients.llm import setup_mock_responses
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_flow, tool_result_contents, workflow_state
+from tests.flows.durable_runtime_harness import run_flow, tool_result_contents
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture(autouse=True)

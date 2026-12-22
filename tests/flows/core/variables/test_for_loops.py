@@ -91,8 +91,8 @@ class TestForLoops:
         )
         assert result == ""
 
-    def test_crm_entity_types_loop(self):
-        """Реальный пример для CRM - цикл по entity_types"""
+    def test_networkle_entity_types_loop(self):
+        """Реальный пример для NETWORKLE - цикл по entity_types"""
         template = """## ТИПЫ ENTITIES
 
 {for entity_type in entity_types}

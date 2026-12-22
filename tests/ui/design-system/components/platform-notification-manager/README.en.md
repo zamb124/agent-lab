@@ -1,6 +1,6 @@
 # Notification Manager
 
-`platform-notification-manager` is imported from `@platform/lib/components/platform-notification-manager.js`. Contract sources: `core/frontend/static/lib/components/platform-notification-manager.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-notification-manager` is imported from `@platform/lib/components/platform-notification-manager.js`. Contract sources: `core/frontend/static/lib/components/platform-notification-manager.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-notification-manager.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-notification-manager/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-notification-manager.spec.ts
 uv run pytest tests/ui/design-system/components/platform-notification-manager/playwright.spec.py -v
 ```

@@ -38,3 +38,7 @@ def minimal_wav_silence(
     buf.write(struct.pack("<I", data_size))
     buf.write(b"\x00" * data_size)
     return buf.getvalue()
+
+
+def pcm16_silence(*, sample_rate: int, duration_s: float) -> bytes:
+    return bytes(2 * int(sample_rate * duration_s))

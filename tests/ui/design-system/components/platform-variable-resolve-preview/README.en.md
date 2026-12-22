@@ -1,6 +1,6 @@
 # Variable Resolve Preview
 
-`platform-variable-resolve-preview` is imported from `@platform/lib/components/variables/platform-variable-resolve-preview.js`. Contract sources: `core/frontend/static/lib/components/variables/platform-variable-resolve-preview.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-variable-resolve-preview` is imported from `@platform/lib/components/variables/platform-variable-resolve-preview.js`. Contract sources: `core/frontend/static/lib/components/variables/platform-variable-resolve-preview.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-resolve-preview/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-resolve-preview/playwright.spec.py -v
 ```

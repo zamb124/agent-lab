@@ -7,8 +7,6 @@
     "browser_page_markdown",
     "browser_page_snapshot",
     "cancel_scheduled_task",
-    "crm_create_note",
-    "crm_memory_reflect",
     "docs_prepare_context",
     "docs_search",
     "documents_append_text",
@@ -32,6 +30,8 @@
     "hitl_operator_task",
     "list_scheduled_tasks",
     "load_agent_skill",
+    "networkle_create_note",
+    "networkle_memory_reflect",
     "pravo_catalog_search",
     "pravo_document_rag_search",
     "read_agent_skill_reference",
@@ -124,6 +124,21 @@
       "fingerprint": "55a08c733c2ca6c731c44fed53a858af8970100aa656d536086390b8d7b18219",
       "target": "mailbox_binding_id"
     },
+    "networkle.memory_catalog": {
+      "owner": "frontend",
+      "fingerprint": "2f5c1ef8682f4b54b65c6ae80c0a6b5fa012dc185800c267ce92528ebac2e959",
+      "target": "namespace"
+    },
+    "networkle.memory_read": {
+      "owner": "frontend",
+      "fingerprint": "0a7cd489b947c4060ad46001a07f690f2038670d1192f71156d3170956d3d580",
+      "target": "namespace"
+    },
+    "networkle.memory_recall": {
+      "owner": "frontend",
+      "fingerprint": "2a2c1464e66d29f895bab95f644d2b49f66ac706bd531f2e72f91bef11c2a91c",
+      "target": "namespace"
+    },
     "sync.list_channels": {
       "owner": "frontend",
       "fingerprint": "9d6cd921d6ed13fc428fb02f3e06c871ce4261c0a7fda77b7c8006919f766a5b",
@@ -169,35 +184,6 @@
     "calendar_list": "calendar_list",
     "compare_files": "compare_files",
     "create_file": "create_file",
-    "crm_analyze_note_text": "crm_analyze_note_text",
-    "crm_apply_analysis_draft": "crm_apply_analysis_draft",
-    "crm_create_activity_task": "crm_create_activity_task",
-    "crm_create_entity": "crm_create_entity",
-    "crm_create_note_and_analyze": "crm_create_note_and_analyze",
-    "crm_create_relationship": "crm_create_relationship",
-    "crm_daily_summary": "crm_daily_summary",
-    "crm_delete_entity": "crm_delete_entity",
-    "crm_delete_relationship": "crm_delete_relationship",
-    "crm_discard_analysis_draft": "crm_discard_analysis_draft",
-    "crm_dismiss_suggest": "crm_dismiss_suggest",
-    "crm_entity_related": "crm_entity_related",
-    "crm_get_entity": "crm_get_entity",
-    "crm_knowledge_import_status": "crm_knowledge_import_status",
-    "crm_list_activity_tasks": "crm_list_activity_tasks",
-    "crm_list_entity_types": "crm_list_entity_types",
-    "crm_list_notes": "crm_list_notes",
-    "crm_list_relationship_types": "crm_list_relationship_types",
-    "crm_list_relationships": "crm_list_relationships",
-    "crm_list_suggests": "crm_list_suggests",
-    "crm_memory_import": "crm_memory_import",
-    "crm_memory_recall": "crm_memory_recall",
-    "crm_memory_retain": "crm_memory_retain",
-    "crm_merge_entities": "crm_merge_entities",
-    "crm_period_summary": "crm_period_summary",
-    "crm_resolve_suggest": "crm_resolve_suggest",
-    "crm_search_entities": "crm_search_entities",
-    "crm_shortest_path": "crm_shortest_path",
-    "crm_update_entity": "crm_update_entity",
     "db_execute": "db_execute",
     "db_query": "db_query",
     "db_schema": "db_schema",
@@ -233,6 +219,37 @@
     "images_edit": "images_edit",
     "images_generate": "images_generate",
     "list_files": "list_files",
+    "networkle_analyze_note_text": "networkle_analyze_note_text",
+    "networkle_apply_analysis_draft": "networkle_apply_analysis_draft",
+    "networkle_create_activity_task": "networkle_create_activity_task",
+    "networkle_create_entity": "networkle_create_entity",
+    "networkle_create_note_and_analyze": "networkle_create_note_and_analyze",
+    "networkle_create_relationship": "networkle_create_relationship",
+    "networkle_daily_summary": "networkle_daily_summary",
+    "networkle_delete_entity": "networkle_delete_entity",
+    "networkle_delete_relationship": "networkle_delete_relationship",
+    "networkle_discard_analysis_draft": "networkle_discard_analysis_draft",
+    "networkle_dismiss_suggest": "networkle_dismiss_suggest",
+    "networkle_entity_related": "networkle_entity_related",
+    "networkle_get_entity": "networkle_get_entity",
+    "networkle_knowledge_import_status": "networkle_knowledge_import_status",
+    "networkle_list_activity_tasks": "networkle_list_activity_tasks",
+    "networkle_list_entity_types": "networkle_list_entity_types",
+    "networkle_list_notes": "networkle_list_notes",
+    "networkle_list_relationship_types": "networkle_list_relationship_types",
+    "networkle_list_relationships": "networkle_list_relationships",
+    "networkle_list_suggests": "networkle_list_suggests",
+    "networkle_memory_catalog": "networkle_memory_catalog",
+    "networkle_memory_import": "networkle_memory_import",
+    "networkle_memory_read": "networkle_memory_read",
+    "networkle_memory_recall": "networkle_memory_recall",
+    "networkle_memory_retain": "networkle_memory_retain",
+    "networkle_merge_entities": "networkle_merge_entities",
+    "networkle_period_summary": "networkle_period_summary",
+    "networkle_resolve_suggest": "networkle_resolve_suggest",
+    "networkle_search_entities": "networkle_search_entities",
+    "networkle_shortest_path": "networkle_shortest_path",
+    "networkle_update_entity": "networkle_update_entity",
     "rag_add_text": "rag_add_text",
     "rag_create_namespace": "rag_create_namespace",
     "rag_search": "rag_search",
@@ -894,197 +911,6 @@
       ],
       "sdk_namespace": "tools",
       "sdk_method": "create_viz"
-    },
-    {
-      "name": "tools.crm_create_note",
-      "title": "crm_create_note",
-      "description": "Создаёт заметку в CRM NetWorkle. Передай name (заголовок), description (текст). note_date — ISO дата YYYY-MM-DD (опционально). namespace — опционально, иначе берётся из контекста. Возвращает JSON: entity, blocks (карточка для чата).",
-      "execution_mode": "async",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "mode": {
-            "default": "propose",
-            "description": "propose — prepare create for confirmation; apply — execute by pending_action_id.",
-            "enum": [
-              "propose",
-              "apply"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Note title (required for mode=propose).",
-            "title": "Name"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Note body (required for mode=propose).",
-            "title": "Description"
-          },
-          "note_date": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Note date YYYY-MM-DD when meaningful.",
-            "title": "Note Date"
-          },
-          "namespace": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "CRM namespace; null — from session context.",
-            "title": "Namespace"
-          },
-          "pending_action_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Action id from propose. Required for mode=apply.",
-            "title": "Pending Action Id"
-          },
-          "idempotency_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "description": "Idempotency key; defaults to pending_action_id when omitted.",
-            "title": "Idempotency Key"
-          }
-        },
-        "title": "CrmCreateNoteArgs",
-        "type": "object"
-      },
-      "output_schema": {
-        "description": "JSON result with no declared shape."
-      },
-      "languages": [
-        "python",
-        "javascript",
-        "typescript",
-        "go",
-        "csharp"
-      ],
-      "tags": [
-        "tools",
-        "crm"
-      ],
-      "sdk_namespace": "tools",
-      "sdk_method": "crm_create_note"
-    },
-    {
-      "name": "tools.crm_memory_reflect",
-      "title": "crm_memory_reflect",
-      "description": "Reasons over the named NetWorkle memory space to answer a question with citations: recalls evidence across facts, observations and mental models, then synthesizes a grounded answer where every claim cites a live entity (POST /crm/api/v1/namespaces/reflect). Use when plain recall is not enough — contradictions, timelines, 'why' questions, or when the user expects a sourced answer. namespace is required. When insufficient_evidence is true, say so honestly instead of guessing.",
-      "execution_mode": "async",
-      "input_schema": {
-        "additionalProperties": false,
-        "properties": {
-          "namespace": {
-            "description": "Имя пространства памяти.",
-            "minLength": 1,
-            "title": "Namespace",
-            "type": "string"
-          },
-          "query": {
-            "description": "Вопрос или поисковый текст.",
-            "minLength": 1,
-            "title": "Query",
-            "type": "string"
-          },
-          "read_scope": {
-            "default": "company",
-            "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
-            "enum": [
-              "bank",
-              "company",
-              "bank_and_personal"
-            ],
-            "title": "Read Scope",
-            "type": "string"
-          },
-          "budget": {
-            "default": "standard",
-            "description": "Глубина поиска по графу и число кандидатов.",
-            "enum": [
-              "narrow",
-              "standard",
-              "wide"
-            ],
-            "title": "Budget",
-            "type": "string"
-          },
-          "max_tokens": {
-            "default": 4096,
-            "description": "Бюджет доказательств для рассуждения.",
-            "minimum": 256,
-            "title": "Max Tokens",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "namespace",
-          "query"
-        ],
-        "title": "CrmMemoryReflectArgs",
-        "type": "object"
-      },
-      "output_schema": {
-        "description": "JSON result with no declared shape."
-      },
-      "languages": [
-        "python",
-        "javascript",
-        "typescript",
-        "go",
-        "csharp"
-      ],
-      "tags": [
-        "tools",
-        "crm"
-      ],
-      "sdk_namespace": "tools",
-      "sdk_method": "crm_memory_reflect"
     },
     {
       "name": "tools.docs_prepare_context",
@@ -6475,6 +6301,197 @@
       ],
       "sdk_namespace": "tools",
       "sdk_method": "mail_sync_now"
+    },
+    {
+      "name": "tools.networkle_create_note",
+      "title": "networkle_create_note",
+      "description": "Создаёт заметку в NetWorkle. Передай name (заголовок), description (текст). note_date — ISO дата YYYY-MM-DD (опционально). namespace — опционально, иначе берётся из контекста. Возвращает JSON: entity, blocks (карточка для чата).",
+      "execution_mode": "async",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "default": "propose",
+            "description": "propose — prepare create for confirmation; apply — execute by pending_action_id.",
+            "enum": [
+              "propose",
+              "apply"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Note title (required for mode=propose).",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Note body (required for mode=propose).",
+            "title": "Description"
+          },
+          "note_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Note date YYYY-MM-DD when meaningful.",
+            "title": "Note Date"
+          },
+          "namespace": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "NETWORKLE namespace; null — from session context.",
+            "title": "Namespace"
+          },
+          "pending_action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Action id from propose. Required for mode=apply.",
+            "title": "Pending Action Id"
+          },
+          "idempotency_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Idempotency key; defaults to pending_action_id when omitted.",
+            "title": "Idempotency Key"
+          }
+        },
+        "title": "NetworkleCreateNoteArgs",
+        "type": "object"
+      },
+      "output_schema": {
+        "description": "JSON result with no declared shape."
+      },
+      "languages": [
+        "python",
+        "javascript",
+        "typescript",
+        "go",
+        "csharp"
+      ],
+      "tags": [
+        "tools",
+        "networkle"
+      ],
+      "sdk_namespace": "tools",
+      "sdk_method": "networkle_create_note"
+    },
+    {
+      "name": "tools.networkle_memory_reflect",
+      "title": "networkle_memory_reflect",
+      "description": "Reasons over the named NetWorkle memory space to answer a question with citations: recalls evidence across facts, observations and mental models, then synthesizes a grounded answer where every claim cites a live entity (POST /networkle/api/v1/namespaces/reflect). Use when plain recall is not enough — contradictions, timelines, 'why' questions, or when the user expects a sourced answer. namespace is required. When insufficient_evidence is true, say so honestly instead of guessing.",
+      "execution_mode": "async",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "description": "Имя пространства памяти.",
+            "minLength": 1,
+            "title": "Namespace",
+            "type": "string"
+          },
+          "query": {
+            "description": "Вопрос или поисковый текст.",
+            "minLength": 1,
+            "title": "Query",
+            "type": "string"
+          },
+          "read_scope": {
+            "default": "company",
+            "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
+            "enum": [
+              "bank",
+              "company",
+              "bank_and_personal"
+            ],
+            "title": "Read Scope",
+            "type": "string"
+          },
+          "budget": {
+            "default": "standard",
+            "description": "Глубина поиска по графу и число кандидатов.",
+            "enum": [
+              "narrow",
+              "standard",
+              "wide"
+            ],
+            "title": "Budget",
+            "type": "string"
+          },
+          "max_tokens": {
+            "default": 4096,
+            "description": "Бюджет доказательств для рассуждения.",
+            "minimum": 256,
+            "title": "Max Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "namespace",
+          "query"
+        ],
+        "title": "NetworkleMemoryReflectArgs",
+        "type": "object"
+      },
+      "output_schema": {
+        "description": "JSON result with no declared shape."
+      },
+      "languages": [
+        "python",
+        "javascript",
+        "typescript",
+        "go",
+        "csharp"
+      ],
+      "tags": [
+        "tools",
+        "networkle"
+      ],
+      "sdk_namespace": "tools",
+      "sdk_method": "networkle_memory_reflect"
     },
     {
       "name": "tools.pravo_catalog_search",
@@ -15909,7 +15926,7 @@
                   "generic",
                   "agent_job",
                   "operator_handoff",
-                  "crm_activity"
+                  "networkle_activity"
                 ],
                 "type": "string"
               },
@@ -16082,7 +16099,7 @@
               }
             ],
             "default": null,
-            "description": "Фильтр kind: generic|agent_job|operator_handoff|crm_activity.",
+            "description": "Фильтр kind: generic|agent_job|operator_handoff|networkle_activity.",
             "title": "Kind"
           },
           "board_id": {

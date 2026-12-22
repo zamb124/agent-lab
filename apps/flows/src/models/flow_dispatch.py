@@ -49,6 +49,7 @@ class FlowRun(StrictBaseModel):
     trace_context: JsonObject | None = None
     initiator_user_id: str | None = None
     schedule_task_id: str | None = None
+    flow_config_version: str | None = Field(default=None, min_length=1)
     trial_version: str | None = Field(default=None, min_length=1)
 
 
@@ -107,7 +108,7 @@ class FlowDispatch(PlatformModel):
     @classmethod
     async def accept_turn(
         cls, run: FlowRun, *,
-        execution_branch_id: str | None = None, flow_config_version: str | None = None,
+        execution_branch_id: str | None = None,
     ) -> tuple[Task, int | None, Self | None]:
         """Одна транзакция для Task, истории, курсора ответа и поручения воркеру."""
         if run.message is None:
@@ -129,7 +130,7 @@ class FlowDispatch(PlatformModel):
                 created = await A2ATaskProjection.ensure_task(
                     company_id=company_id, session_id=run.session_id, flow_id=run.flow_id,
                     owner_user_id=owner, task=snapshot, execution_branch_id=execution_branch_id,
-                    flow_config_version=flow_config_version,
+                    flow_config_version=run.trial_version or run.flow_config_version,
                     input_message_id=incoming.message_id,
                 )
                 row = await A2ATaskProjection.objects.filter(task_id=run.task_id).for_update().get()

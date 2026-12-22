@@ -1,5 +1,6 @@
 """Обновление каталога редактора на настоящей версии графа компании."""
 
+import json
 from pathlib import Path
 from shutil import copytree
 
@@ -9,7 +10,7 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
-from deploy.scripts.editor_catalog import BUNDLES, SKILLS, sync
+from deploy.scripts.editor_catalog import BUNDLES, SKILLS, editor_branches, sync
 from tests.flows.agent_skills_harness import company_scope, seed_lara_skills
 
 
@@ -28,18 +29,27 @@ async def test_editor_catalog_tracks_stock_only(di: FlowsDi, unique_id: str, tmp
             _ = copytree(BUNDLES / relative, root / relative)
         prompt = root / "lara/prompts/node_helper.md"
         _ = prompt.write_text("Installed prompt", encoding="utf-8")
+        # Старая версия содержит авторский inline-инструмент. Встроенный ask_user
+        # всегда хранится как контракт без исполняемого кода.
+        bundle = root / "lara/flow.json"
+        document = json.loads(bundle.read_bytes())
+        source = "async def run(args, state):\n    return args\n"
+        for name in ("node_helper", "code_helper"):
+            document["branches"][name]["nodes"]["main"]["tools"].append({
+                "tool_id": "archived_echo", "description": "Echo", "code": source,
+                "parameters_schema": {"type": "object", "properties": {}},
+            })
+        _ = bundle.write_text(json.dumps(document), encoding="utf-8")
         archived = canonical.model_copy(deep=True)
-        for key in ("node_helper", "code_helper"):
-            nodes = archived.branches[key].nodes
+        archived.branches.update(await editor_branches(tmp_path))
+        for name in ("node_helper", "code_helper"):
+            nodes = archived.branches[name].nodes
             assert nodes
-            nodes["main"]["prompt"] = prompt.read_text(encoding="utf-8")
             tools = nodes["main"]["tools"]
             assert isinstance(tools, list)
-            tool = tools[0]
-            assert isinstance(tool, dict)
-            code = tool["code"]
-            assert isinstance(code, str)
-            tool["code"] = code.removesuffix("\n")
+            tool = tools[-1]
+            assert isinstance(tool, dict) and tool["code"] == source
+            tool["code"] = source.removesuffix("\n")
             tool["tools"] = []
         archived.name = "Company assistant"
         assert await FlowConfig.create_version(archived, base_version=canonical.version)

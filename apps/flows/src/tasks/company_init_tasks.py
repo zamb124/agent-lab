@@ -2,7 +2,6 @@
 TaskIQ задачи для инициализации компаний и system.
 """
 
-from pathlib import Path
 
 from apps.flows.di import Di
 from apps.flows.src.services.demo_company_variables import seed_demo_company_variables
@@ -94,10 +93,6 @@ async def init_company_resources(
             company_id=company_id,
         )
 
-        # Путь к единому registry
-        registry_path = Path(__file__).parent.parent.parent / "registry.yaml"
-        bundles_dir = Path(__file__).parent.parent.parent / "bundles"
-
         # Загружаем tools (для ВСЕХ компаний, включая system)
         loaded_tools = await load_tools_to_db(
             flow_access_service=di.flow_access_service,
@@ -141,19 +136,12 @@ async def init_company_resources(
             raise
 
         loader = FlowsLoader(
-            bundles_dir=bundles_dir,
-            registry_path=registry_path,
             flow_access_service=di.flow_access_service,
             files_service=di.files_service,
             agent_memory_provisioner=di.agent_memory_provisioner,
         )
 
-        # Универсальный метод - работает и для system и для company
-        # Для system фильтр public отключен, для company - включен
-        stats = await loader.load_all_for_company(
-            company_id=company_id,
-            filter_public=(company_id != "system")
-        )
+        stats = await loader.load_all_for_company(company_id)
 
         seeded_variables = await seed_demo_company_variables(
             di.variables_service,

@@ -21,18 +21,18 @@ async def test_rag_shell_loads(rag_ui: AppUI, ui_page_system: Page) -> None:
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
-async def test_crm_shell_loads(crm_ui: AppUI, ui_page_system: Page) -> None:
-    await crm_ui.open(ui_page_system)
-    await crm_ui.expect_shell(ui_page_system)
+async def test_networkle_shell_loads(networkle_ui: AppUI, ui_page_system: Page) -> None:
+    await networkle_ui.open(ui_page_system)
+    await networkle_ui.expect_shell(ui_page_system)
 
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
-async def test_crm_settings_hub_loads(crm_ui: AppUI, ui_page_system: Page) -> None:
-    await ui_page_system.goto(f"{crm_ui.origin}/crm/settings", wait_until="domcontentloaded")
-    await expect(ui_page_system.locator("crm-app")).to_be_visible(timeout=30000)
-    hub = ui_page_system.locator("crm-settings-hub-page")
+async def test_networkle_settings_hub_loads(networkle_ui: AppUI, ui_page_system: Page) -> None:
+    await ui_page_system.goto(f"{networkle_ui.origin}/networkle/settings", wait_until="domcontentloaded")
+    await expect(ui_page_system.locator("networkle-app")).to_be_visible(timeout=30000)
+    hub = ui_page_system.locator("networkle-settings-hub-page")
     await expect(hub).to_be_visible(timeout=30000)
     await expect(
         hub.get_by_text(re.compile("Настройки NetWorkle|NetWorkle settings"))

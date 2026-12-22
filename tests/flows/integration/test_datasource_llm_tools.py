@@ -12,7 +12,8 @@ from core.config import get_settings
 from core.types import require_json_object
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.datasources import CustomerDatasource
-from tests.flows.durable_runtime_harness import run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(120)]
 
@@ -67,7 +68,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -144,7 +145,7 @@ async def test_llm_node_db_schema_query_execute_live_rows(
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,

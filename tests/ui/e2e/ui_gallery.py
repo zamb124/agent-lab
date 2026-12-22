@@ -10,17 +10,19 @@ from pathlib import Path
 from PIL import Image
 from playwright.async_api import Page, ViewportSize
 
-from tests.fixtures.test_database_env import TEST_CRM_PORT
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
+from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e_worker import ui_e2e_subdomain
-from tests.ui.harness import ui_e2e_use_lvh_me
+from tests.ui.harness import AppUI
 
 OUT = Path(os.getenv("UI_AUDIT_DIR", "/tmp/ui_audit_shots"))
-UI_HOST = "lvh.me" if ui_e2e_use_lvh_me() else "localhost"
-APEX = f"http://{UI_HOST}:9004"
+_FRONTEND = AppUI(SERVICE_UI_REGISTRY["frontend"])
+UI_HOST = _FRONTEND.domain
+APEX = _FRONTEND.apex_origin
 CO = f"http://{ui_e2e_subdomain()}.{UI_HOST}"
 
 PRODUCT_PAGES = {f"products/{product}": f"product-{product}-page" for product in (
-    "crm", "documents", "geo", "linnex-agent", "shop", "stock", "sync", "wiki", "worktracker",
+    "networkle", "documents", "geo", "linnex-agent", "shop", "stock", "sync", "wiki", "worktracker",
 )}
 
 VIEWPORTS: dict[str, ViewportSize] = {
@@ -70,7 +72,7 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
     if entry:
         await app.locator(entry).wait_for(state="visible", timeout=20_000)
     if svc == "litserve":
-        await page.locator("linnex-models-page").wait_for(state="visible", timeout=20_000)
+        await page.locator("linnex-local-models-page").wait_for(state="visible", timeout=20_000)
     if shell == "stock-tsd-app":
         await app.locator("stock-tsd-home-page, stock-tsd-login-page").first.wait_for(state="visible")
         await app.locator("stock-tsd-home-page .center platform-spinner").first.wait_for(state="hidden")
@@ -88,8 +90,8 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
             + "document.documentElement.removeAttribute('data-platform-theme-lock'); }"
         )
     await page.wait_for_load_state("networkidle", timeout=15_000)
-    if url == f"{CO}:{TEST_CRM_PORT}/crm/namespace_imports":
-        await app.locator("crm-namespace-tasks-page page-header platform-button:has(platform-icon[name=refresh]) button:enabled").wait_for()
+    if url == f"{CO}:{TEST_NETWORKLE_PORT}/networkle/namespace_imports":
+        await app.locator("networkle-namespace-tasks-page page-header platform-button:has(platform-icon[name=refresh]) button:enabled").wait_for()
     if url == f"{CO}:9004/company-variables":
         variables = app.locator("platform-company-variables-panel")
         await variables.locator(".records-table, .empty").first.wait_for(state="visible")
@@ -116,11 +118,11 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
                 return rect.right <= panel.left + 1 || rect.bottom <= panel.top + 1;
             }"""
         ), url
-    if url.endswith("/crm/notes"):
+    if url.endswith("/networkle/notes"):
         await app.locator(".cards-scroll .cards-grid, .cards-scroll platform-empty-state[icon=book-open]").first.wait_for(
             state="visible", timeout=20_000,
         )
-    if url.endswith("/crm/graph"):
+    if url.endswith("/networkle/graph"):
         await app.locator(".loading-overlay").first.wait_for(state="hidden", timeout=20_000)
     if url.endswith("/flows/example_react/editor"):
         await app.locator("flows-flow-canvas g.node[data-node-id]").first.wait_for(

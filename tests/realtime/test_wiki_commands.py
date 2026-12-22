@@ -7,29 +7,33 @@ REST — Granian :9023. Namespace — `X-Platform-Namespace` и `meta.namespace`
 
 from __future__ import annotations
 
-import asyncio
 import re
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import unquote
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.wiki.realtime.command_router import WIKI_OPERATIONS
 from core.di.platform import PlatformDi
-from core.types import JsonObject, JsonValue, require_json_object
-from core.utils.tokens import get_token_service
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from core.types import JsonObject, require_json_object
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    event_payload,
+    expect_json,
+    query_params,
+    response_json,
+    str_field,
+)
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 _API = "/wiki/api/v1"
 _NAMESPACE = "default"
 _ORIGIN = "http://localhost:9023"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-_TRANSPORT_MARKER = re.compile(r"-(?:ws|rest)(?=$|\W)")
 _VOLATILE_KEYS = frozenset(
     {
         "wiki_page_id",
@@ -84,43 +88,7 @@ class LiveCtx:
     marker: str | None = None
 
 
-def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
-
-
-def _strip_transport_marker(text: str) -> str:
-    return _TRANSPORT_MARKER.sub("", text)
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _strip_transport_marker(value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
+_normalize = CommandResult(_VOLATILE_KEYS).normalize
 
 
 async def _create_page(ctx: LiveCtx, title: str, extra: JsonObject | None = None) -> JsonObject:
@@ -128,7 +96,7 @@ async def _create_page(ctx: LiveCtx, title: str, extra: JsonObject | None = None
     if extra is not None:
         body.update(extra)
     response = await ctx.client.post(f"{_API}/pages", headers=ctx.headers, json=body)
-    wrapper = await _expect_json(response, ok=(201,), label="create_page")
+    wrapper = expect_json(response, ok=(201,), label="create_page")
     return require_json_object(wrapper.get("page"), "create_page.page")
 
 
@@ -147,7 +115,7 @@ async def _setup_tree(ctx: LiveCtx) -> JsonObject:
 async def _setup_deleted_tree(ctx: LiveCtx) -> JsonObject:
     title = f"Wiki trash {ctx.unique_id}-{ctx.suffix}"
     page = await _create_page(ctx, title)
-    wiki_page_id = _str_field(page, "wiki_page_id")
+    wiki_page_id = str_field(page, "wiki_page_id")
     deleted = await ctx.client.delete(f"{_API}/pages/{wiki_page_id}", headers=ctx.headers)
     assert deleted.status_code == 204, deleted.text
     ctx.marker = title
@@ -162,7 +130,7 @@ async def _setup_namespaces(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_page_get(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki get {ctx.unique_id}-{ctx.suffix}")
-    return {"wiki_page_id": _str_field(page, "wiki_page_id")}
+    return {"wiki_page_id": str_field(page, "wiki_page_id")}
 
 
 async def _setup_page_create(ctx: LiveCtx) -> JsonObject:
@@ -172,7 +140,7 @@ async def _setup_page_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_content(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki content {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "markdown": f"Текст {ctx.unique_id}-{ctx.suffix}",
         "create_revision": True,
     }
@@ -181,7 +149,7 @@ async def _setup_content(ctx: LiveCtx) -> JsonObject:
 async def _setup_properties(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki props {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "title": f"Wiki props done {ctx.unique_id}-{ctx.suffix}",
     }
 
@@ -190,8 +158,8 @@ async def _setup_move(ctx: LiveCtx) -> JsonObject:
     parent = await _create_page(ctx, f"Wiki parent {ctx.unique_id}-{ctx.suffix}")
     child = await _create_page(ctx, f"Wiki child {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(child, "wiki_page_id"),
-        "parent_page_id": _str_field(parent, "wiki_page_id"),
+        "wiki_page_id": str_field(child, "wiki_page_id"),
+        "parent_page_id": str_field(parent, "wiki_page_id"),
         "position": 0,
     }
 
@@ -203,27 +171,27 @@ async def _create_workspace(ctx: LiveCtx, name: str) -> str:
         json={"name": name},
     )
     assert response.status_code == 201, f"create_workspace {response.status_code}: {response.text}"
-    body = _json(response, "create_workspace")
-    return _str_field(body, "name")
+    body = response_json(response, "create_workspace")
+    return str_field(body, "name")
 
 
 async def _setup_move_namespace(ctx: LiveCtx) -> JsonObject:
     target = await _create_workspace(ctx, f"wiki-move-{ctx.unique_id}-{ctx.suffix}")
     page = await _create_page(ctx, f"Wiki ns {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "target_namespace": target,
     }
 
 
 async def _setup_remove(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki del {ctx.unique_id}-{ctx.suffix}")
-    return {"wiki_page_id": _str_field(page, "wiki_page_id")}
+    return {"wiki_page_id": str_field(page, "wiki_page_id")}
 
 
 async def _setup_restore(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki rst {ctx.unique_id}-{ctx.suffix}")
-    wiki_page_id = _str_field(page, "wiki_page_id")
+    wiki_page_id = str_field(page, "wiki_page_id")
     deleted = await ctx.client.delete(f"{_API}/pages/{wiki_page_id}", headers=ctx.headers)
     assert deleted.status_code == 204, deleted.text
     return {"wiki_page_id": wiki_page_id}
@@ -235,7 +203,7 @@ async def _setup_markdown(ctx: LiveCtx) -> JsonObject:
         f"Wiki md {ctx.unique_id}-{ctx.suffix}",
         {"markdown": f"# {ctx.unique_id}"},
     )
-    return {"wiki_page_id": _str_field(page, "wiki_page_id")}
+    return {"wiki_page_id": str_field(page, "wiki_page_id")}
 
 
 async def _setup_markdown_parse(ctx: LiveCtx) -> JsonObject:
@@ -253,7 +221,7 @@ async def _setup_markdown_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_markdown_import(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki imp {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "markdown": f"# Import {ctx.unique_id}-{ctx.suffix}\n\nТело",
         "apply_front_matter": True,
     }
@@ -264,27 +232,27 @@ async def _setup_children(ctx: LiveCtx) -> JsonObject:
     _ = await _create_page(
         ctx,
         f"Wiki kid {ctx.unique_id}-{ctx.suffix}",
-        {"parent_page_id": _str_field(parent, "wiki_page_id")},
+        {"parent_page_id": str_field(parent, "wiki_page_id")},
     )
-    return {"wiki_page_id": _str_field(parent, "wiki_page_id"), "include_self": False}
+    return {"wiki_page_id": str_field(parent, "wiki_page_id"), "include_self": False}
 
 
 async def _setup_access(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki access {ctx.unique_id}-{ctx.suffix}")
-    return {"wiki_page_id": _str_field(page, "wiki_page_id")}
+    return {"wiki_page_id": str_field(page, "wiki_page_id")}
 
 
 async def _setup_company_visible(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki vis {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "company_visible": False,
     }
 
 
 async def _setup_member_add(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki mem {ctx.unique_id}-{ctx.suffix}")
-    wiki_page_id = _str_field(page, "wiki_page_id")
+    wiki_page_id = str_field(page, "wiki_page_id")
     restricted = await ctx.client.patch(
         f"{_API}/pages/{wiki_page_id}/access/company-visible",
         headers=ctx.headers,
@@ -301,13 +269,13 @@ async def _setup_member_add(ctx: LiveCtx) -> JsonObject:
 async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_member_add(ctx)
     added = await ctx.client.post(
-        f"{_API}/pages/{_str_field(payload, 'wiki_page_id')}/access/members",
+        f"{_API}/pages/{str_field(payload, 'wiki_page_id')}/access/members",
         headers=ctx.headers,
         json={"user_id": ctx.system_user2_id, "relation": "viewer"},
     )
     assert added.status_code == 200, added.text
     return {
-        "wiki_page_id": _str_field(payload, "wiki_page_id"),
+        "wiki_page_id": str_field(payload, "wiki_page_id"),
         "member_user_id": ctx.system_user2_id,
     }
 
@@ -315,7 +283,7 @@ async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
 async def _setup_public_link(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki link {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "enabled": True,
         "permission": "viewer",
         "origin": _ORIGIN,
@@ -324,7 +292,7 @@ async def _setup_public_link(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_revisions(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki rev {ctx.unique_id}-{ctx.suffix}")
-    wiki_page_id = _str_field(page, "wiki_page_id")
+    wiki_page_id = str_field(page, "wiki_page_id")
     updated = await ctx.client.put(
         f"{_API}/pages/{wiki_page_id}/content",
         headers=ctx.headers,
@@ -337,26 +305,26 @@ async def _setup_revisions(ctx: LiveCtx) -> JsonObject:
 async def _setup_revision_get(ctx: LiveCtx) -> JsonObject:
     listed = await _setup_revisions(ctx)
     response = await ctx.client.get(
-        f"{_API}/pages/{_str_field(listed, 'wiki_page_id')}/revisions",
+        f"{_API}/pages/{str_field(listed, 'wiki_page_id')}/revisions",
         headers=ctx.headers,
     )
-    body = await _expect_json(response, ok=(200,), label="revisions")
+    body = expect_json(response, ok=(200,), label="revisions")
     items = body.get("items")
     if not isinstance(items, list) or not items:
         raise AssertionError("revisions.items required")
     first = require_json_object(items[0], "revision")
-    return {"wiki_revision_id": _str_field(first, "wiki_revision_id")}
+    return {"wiki_revision_id": str_field(first, "wiki_revision_id")}
 
 
 async def _setup_comments_list(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki cmt {ctx.unique_id}-{ctx.suffix}")
-    return {"wiki_page_id": _str_field(page, "wiki_page_id")}
+    return {"wiki_page_id": str_field(page, "wiki_page_id")}
 
 
 async def _setup_comment_create(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki cadd {ctx.unique_id}-{ctx.suffix}")
     return {
-        "wiki_page_id": _str_field(page, "wiki_page_id"),
+        "wiki_page_id": str_field(page, "wiki_page_id"),
         "body_markdown": f"Комментарий {ctx.unique_id}-{ctx.suffix}",
         "anchor_text": "",
     }
@@ -365,13 +333,13 @@ async def _setup_comment_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_comment_resolve(ctx: LiveCtx) -> JsonObject:
     created_payload = await _setup_comment_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/pages/{_str_field(created_payload, 'wiki_page_id')}/comments",
+        f"{_API}/pages/{str_field(created_payload, 'wiki_page_id')}/comments",
         headers=ctx.headers,
-        json={"body_markdown": _str_field(created_payload, "body_markdown")},
+        json={"body_markdown": str_field(created_payload, "body_markdown")},
     )
-    body = await _expect_json(created, ok=(201,), label="create_comment")
+    body = expect_json(created, ok=(201,), label="create_comment")
     return {
-        "wiki_comment_id": _str_field(body, "wiki_comment_id"),
+        "wiki_comment_id": str_field(body, "wiki_comment_id"),
         "resolved": True,
     }
 
@@ -379,12 +347,12 @@ async def _setup_comment_resolve(ctx: LiveCtx) -> JsonObject:
 async def _setup_comment_remove(ctx: LiveCtx) -> JsonObject:
     created_payload = await _setup_comment_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/pages/{_str_field(created_payload, 'wiki_page_id')}/comments",
+        f"{_API}/pages/{str_field(created_payload, 'wiki_page_id')}/comments",
         headers=ctx.headers,
-        json={"body_markdown": _str_field(created_payload, "body_markdown")},
+        json={"body_markdown": str_field(created_payload, "body_markdown")},
     )
-    body = await _expect_json(created, ok=(201,), label="create_comment")
-    return {"wiki_comment_id": _str_field(body, "wiki_comment_id")}
+    body = expect_json(created, ok=(201,), label="create_comment")
+    return {"wiki_comment_id": str_field(body, "wiki_comment_id")}
 
 
 async def _setup_search(ctx: LiveCtx) -> JsonObject:
@@ -397,7 +365,7 @@ async def _setup_backlinks(ctx: LiveCtx) -> JsonObject:
     page = await _create_page(ctx, f"Wiki bl {ctx.unique_id}-{ctx.suffix}")
     return {
         "target_kind": "wiki_page",
-        "target_id": _str_field(page, "wiki_page_id"),
+        "target_id": str_field(page, "wiki_page_id"),
         "limit": 50,
     }
 
@@ -599,57 +567,6 @@ _CASES: dict[str, OpCase] = {
 }
 
 
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 20.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-            namespace=_NAMESPACE,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            event_type = event.get("type")
-            if event_type not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
-    assert stored.status_code == 200, stored.text
-    assert stored.json()["type"] == canonical_type
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    assert terminal["meta"]["causation_id"] == event_id
-    return terminal_ws
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
@@ -659,19 +576,19 @@ async def _rest_command(
 ) -> JsonObject:
     path_params: dict[str, str] = {}
     for key in _PATH_PLACEHOLDER.findall(rest.url):
-        path_params[key] = _str_field(payload, key)
+        path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query = None
     if rest.strategy == "body_minus_path":
-        body = {
+        body: JsonObject = {
             k: v
             for k, v in payload.items()
             if k not in path_params and k != "origin" and v is not None
         }
         json_body = body if body else None
     elif rest.strategy == "query":
-        query = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        query = query_params(payload, path_params)
     elif rest.strategy == "none":
         pass
     else:
@@ -688,7 +605,7 @@ async def _rest_command(
         disposition = response.headers["content-disposition"]
         encoded_name = disposition.split("filename*=UTF-8''", 1)[1]
         return {"body": response.text, "file_name": unquote(encoded_name)}
-    return await _expect_json(
+    return expect_json(
         response,
         ok=(200, 201, 204),
         label=f"REST {rest.method} {url}",
@@ -741,15 +658,13 @@ async def test_wiki_op_ws_rest_identical(
     realtime_service: None,
     frontend_service: None,
     wiki_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
+    system_commands: CommandSession,
     system_user2_id: str,
     unique_id: str,
     frontend_di,
 ) -> None:
     _ = wiki_service_http, realtime_service, frontend_service
-    headers = {**auth_headers_system, "X-Platform-Namespace": _NAMESPACE}
+    headers = {**system_commands.principal.headers, "X-Platform-Namespace": _NAMESPACE}
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
         client=wiki_client_http,
@@ -760,16 +675,14 @@ async def test_wiki_op_ws_rest_identical(
         di=frontend_di,
     )
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await system_commands.send(
         canonical_type=canonical_type,
         payload=ws_payload,
     )
     assert str(ws_event["type"]).endswith("_succeeded"), (
         f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
     )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
         rest_marker = ws_ctx.marker
@@ -814,17 +727,14 @@ async def test_wiki_op_ws_rest_identical(
 async def test_wiki_get_missing_failed_terminal(
     wiki_service_http: None,
     realtime_service: None,
-    realtime_session_client: AsyncClient,
-    auth_token_system: str,
+    system_commands: CommandSession,
     unique_id: str,
 ) -> None:
     _ = wiki_service_http, realtime_service
-    event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    event = await system_commands.send(
         canonical_type="wiki/pages/item_requested",
         payload={"wiki_page_id": f"wpg_missing_{unique_id}"},
     )
     assert event["type"] == "wiki/pages/item_failed"
-    payload = _event_payload(event)
+    payload = event_payload(event)
     assert payload["error_code"] == "not_found"

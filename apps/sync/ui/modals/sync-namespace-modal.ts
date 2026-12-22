@@ -6,7 +6,7 @@
  * `sync_settings` через PUT `/sync/api/v1/namespaces/{name}` (фабрика
  * `sync/namespace_update`).
  *
- * Создание/удаление namespace выполняется в CRM / frontend console.
+ * Создание/удаление namespace выполняется в NETWORKLE / frontend console.
  */
 
 import type { OpController, ResourceController } from '@platform/lib/base/use-resource.js';

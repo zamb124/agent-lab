@@ -2,7 +2,6 @@
 Сервисы биллинга и учета использования ресурсов.
 """
 
-from .cbr_rate_provider import require_usd_to_rub_rate
 from .exceptions import BillingBalanceBlockedError
 from .service import (
     BALANCE_BLOCK_OPERATION_EMBEDDING,
@@ -29,5 +28,4 @@ __all__ = [
     "BALANCE_BLOCK_OPERATION_VISION",
     "BillingBalanceBlockedError",
     "BillingService",
-    "require_usd_to_rub_rate",
 ]

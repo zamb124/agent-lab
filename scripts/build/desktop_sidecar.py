@@ -35,9 +35,11 @@ def exe_suffix(triple: str) -> str:
     return ".exe" if "windows" in triple else ""
 
 
-def build(triple: str | None, profile: str) -> Path:
+def build(triple: str | None, profile: str, *, driver: bool = False) -> Path:
     """Без `triple` — сборка под хост в общий `target/<profile>`, который делят clippy и тесты."""
     args = ["cargo", "build", "--locked", "-p", PACKAGE]
+    if driver:
+        args += ["--bin", PACKAGE, "-p", "linnex-core", "--example", "core_stdio"]
     if profile == "release":
         args.append("--release")
     if triple is not None:
@@ -52,15 +54,9 @@ class _Args(Protocol):
     release: bool
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    _ = parser.add_argument(
-        "--target", help=f"target triple; {UNIVERSAL_MACOS} — lipo двух архитектур macOS"
-    )
-    _ = parser.add_argument("--release", action="store_true")
-    args = cast(_Args, cast(object, parser.parse_args()))
-    profile = "release" if args.release else "debug"
-    triple = args.target or host_triple()
+def prepare(target: str | None, profile: str, *, driver: bool = False) -> Path:
+    """Собрать агент и подготовить externalBin Tauri для выбранной платформы."""
+    triple = target or host_triple()
     _ = BINARIES.mkdir(parents=True, exist_ok=True)
     destination = BINARIES / f"{PACKAGE}-{triple}{exe_suffix(triple)}"
     if triple == UNIVERSAL_MACOS:
@@ -75,8 +71,19 @@ def main() -> None:
             slices.append(str(arch_destination))
         _ = subprocess.run(["lipo", "-create", "-output", str(destination), *slices], check=True)
     else:
-        _ = shutil.copy2(build(args.target, profile), destination)
-    print(destination.relative_to(ROOT))
+        _ = shutil.copy2(build(target, profile, driver=driver), destination)
+    return destination
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    _ = parser.add_argument(
+        "--target", help=f"target triple; {UNIVERSAL_MACOS} — lipo двух архитектур macOS"
+    )
+    _ = parser.add_argument("--release", action="store_true")
+    args = cast(_Args, cast(object, parser.parse_args()))
+    profile = "release" if args.release else "debug"
+    print(prepare(args.target, profile).relative_to(ROOT))
 
 
 if __name__ == "__main__":

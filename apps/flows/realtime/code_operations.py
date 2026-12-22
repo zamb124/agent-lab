@@ -157,7 +157,7 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             '    rows = list(csv.DictReader(["name,namespace", args["row"]]))\n'
             "    parsed = json.dumps(rows)\n"
             "    state.parsed = parsed\n"
-            "    entity = await crm.create_entity(\n"
+            "    entity = await networkle.create_entity(\n"
             '        entity_type="person", name=rows[0]["name"], namespace=rows[0]["namespace"]\n'
             "    )\n"
             "    return entity\n"
@@ -166,7 +166,7 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             "async function run(args, state) {\n"
             "  const rows = JSON.parse(args.csv_json);\n"
             "  state.parsed = rows;\n"
-            "  const entity = await crm.create_entity({\n"
+            "  const entity = await networkle.create_entity({\n"
             "    entity_type: 'person', name: rows[0].name, namespace: rows[0].namespace,\n"
             "  });\n"
             "  return entity;\n"
@@ -176,7 +176,7 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             "async function run(args: {csv_json: string}, state: Record<string, unknown>) {\n"
             "  const rows = JSON.parse(args.csv_json) as Array<{name: string, namespace: string}>;\n"
             "  state.parsed = rows;\n"
-            "  const entity = await crm.create_entity({\n"
+            "  const entity = await networkle.create_entity({\n"
             "    entity_type: 'person', name: rows[0].name, namespace: rows[0].namespace,\n"
             "  });\n"
             "  return entity;\n"
@@ -191,7 +191,7 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             "        return nil, err\n"
             "    }\n"
             '    state["parsed"] = rows\n'
-            '    return crm.CreateEntity(map[string]any{"entity_type": "person", "name": rows[0]["name"], "namespace": rows[0]["namespace"]})\n'
+            '    return networkle.CreateEntity(map[string]any{"entity_type": "person", "name": rows[0]["name"], "namespace": rows[0]["namespace"]})\n'
             "}\n"
         ),
         "csharp": (
@@ -202,7 +202,7 @@ def _capability_templates(language: CapabilityLanguage) -> list[CodeTemplate]:
             "{\n"
             '    var rows = JsonSerializer.Deserialize<List<Dictionary<string, object?>>>(args["csv_json"]?.ToString() ?? "[]");\n'
             '    state["parsed"] = rows;\n'
-            '    return await crm.CreateEntity(new Dictionary<string, object?> { ["entity_type"] = "person", ["name"] = rows[0]["name"], ["namespace"] = rows[0]["namespace"] });\n'
+            '    return await networkle.CreateEntity(new Dictionary<string, object?> { ["entity_type"] = "person", ["name"] = rows[0]["name"], ["namespace"] = rows[0]["namespace"] });\n'
             "}\n"
         ),
     }

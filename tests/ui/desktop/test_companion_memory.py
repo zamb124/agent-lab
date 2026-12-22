@@ -7,13 +7,13 @@ import json
 import pytest
 from playwright.async_api import Page, expect
 
-from apps.crm.models.crm_entity import CRMEntity
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.clients.llm.mock import setup_mock_responses_redis
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import JsonObject
 from tests.ui.desktop.assertions import assert_turn_completes
-from tests.ui.desktop.crm_memory_helpers import (
+from tests.ui.desktop.networkle_memory_helpers import (
     ensure_agent_memory_namespace,
     seed_agent_memory_fact,
 )
@@ -29,7 +29,7 @@ _LARA_MEMORY_NAMESPACE = "lara-memory"
 @pytest.mark.timeout(180, func_only=True)
 async def test_desktop_companion_lara_memory_journey(
     desktop: DesktopBridge,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
@@ -44,16 +44,16 @@ async def test_desktop_companion_lara_memory_journey(
     fact_name = f"DM{unique_id}"
     final_answer = f"memory-desktop-final-{unique_id}"
     for memory_namespace in (_LARA_MEMORY_NAMESPACE, "sales-assistant-memory"):
-        _ = await CRMEntity.objects.filter(
+        _ = await NetworkleEntity.objects.filter(
             company_id=ui_e2e_company_id(), namespace=memory_namespace
         ).delete()
     await ensure_agent_memory_namespace(
-        crm_ui.origin,
+        networkle_ui.origin,
         auth_token_system,
         namespace=_LARA_MEMORY_NAMESPACE,
     )
     await seed_agent_memory_fact(
-        crm_ui.origin,
+        networkle_ui.origin,
         auth_token_system,
         namespace=_LARA_MEMORY_NAMESPACE,
         name=fact_name,
@@ -79,7 +79,7 @@ async def test_desktop_companion_lara_memory_journey(
             redis_client,
             [
                 {"type": "text", "content": final_answer},
-                # Retain — настоящий CRM note analysis после ответа агента. Без
+                # Retain — настоящий NETWORKLE note analysis после ответа агента. Без
                 # второго structured response durable memory_write законно ретраится,
                 # а финальный ход не доходит до ленты.
                 {"type": "text", "content": json.dumps(memory_analysis, ensure_ascii=False)},
@@ -157,9 +157,9 @@ async def test_desktop_companion_lara_memory_journey(
     assert head_box["height"] > 45
 
     # NetWorkle link — внешняя платформенная ссылка. В desktop root-relative
-    # `/crm/...` вёл бы на origin companion; контракт — absolute URL `credentials.host`.
+    # `/networkle/...` вёл бы на origin companion; контракт — absolute URL `credentials.host`.
     networkle = panel.locator("a.networkle-link")
     await expect(networkle).to_have_attribute(
-        "href", f"{desktop.host}/crm/namespaces/{_LARA_MEMORY_NAMESPACE}"
+        "href", f"{desktop.host}/networkle/namespaces/{_LARA_MEMORY_NAMESPACE}"
     )
     await expect(networkle).to_have_attribute("target", "_blank")

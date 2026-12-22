@@ -109,7 +109,6 @@ from core.a2a import (
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.providers import AICapability
 from core.ai.runtime import LLMRuntime
-from core.clients.crm_client import CrmClient
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
     LLMClient,
@@ -124,6 +123,7 @@ from core.clients.llm.mock_control import (
     resolve_llm_node_mock,
     resolve_tool_mock_result,
 )
+from core.clients.networkle_client import NetworkleClient
 from core.clients.redis_client import RedisClient
 from core.config.models import ImageGenConfig
 from core.context import get_context
@@ -323,7 +323,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         llm_node: LlmNodeRunnerHost | None = None,
         *,
         workflow_runtime: DurableWorkflowRuntime,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         text_transform_service: TextTransformService,
         llm_runtime: LLMRuntime,
         llm_models_service: LLMModelsService,
@@ -342,16 +342,16 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             llm=llm,
             prompt=prompt,
             llm_node=llm_node,
+            tool_registry=tool_registry,
         )
         self.workflow_runtime: DurableWorkflowRuntime = workflow_runtime
-        self.crm_client: CrmClient = crm_client
+        self.networkle_client: NetworkleClient = networkle_client
         self.text_transform_service: TextTransformService = text_transform_service
         self.llm_runtime: LLMRuntime = llm_runtime
         self.llm_models_service: LLMModelsService = llm_models_service
         self.image_gen: ImageGenConfig = image_gen
         self.emitter_factory: EmitterFactory = emitter_factory
         self.redis_client: RedisClient = redis_client
-        self.tool_registry: ToolRegistryProtocol = tool_registry
         self.llm_context_policy: LLMContextProfile | None = llm_context_policy
         self.llm_context_source_registry: LLMContextSourceRegistry | None = (
             llm_context_source_registry
@@ -477,7 +477,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 },
             ):
                 result = await write_runtime_memory_close(
-                    crm_client=self.crm_client,
+                    networkle_client=self.networkle_client,
                     placement=placement,
                     decision=decision,
                     session_id=state.session_id,
@@ -485,7 +485,7 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                 )
                 if experience_decision is not None:
                     _ = await write_runtime_experience_fact(
-                        crm_client=self.crm_client,
+                        networkle_client=self.networkle_client,
                         placement=placement,
                         decision=experience_decision,
                         session_id=state.session_id,

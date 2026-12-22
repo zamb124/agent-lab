@@ -5,13 +5,9 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from core.capabilities.sandbox_codegen import codegen_provider
-from apps.flows.src.runtime.nodes import (
-    code_agent_capability_url,
-    code_agent_flows_llm_url,
-)
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
+from core.capabilities.sandbox_codegen import codegen_provider
 from core.clients.pravo import PravoClient, pravo_request_headers
 from core.config.models import (
     AuthConfig,
@@ -68,13 +64,13 @@ def test_codegen_provider_blank_section_raises() -> None:
         _ = codegen_provider("   ", LLMConfig(provider="   "))
 
 
-def test_code_agent_urls_come_from_server_section() -> None:
+def test_flows_and_sandbox_routes_use_server_section() -> None:
     server = ServerConfig(
         flows_service_url="http://flows.test",
         sandbox_service_url="http://sandbox.test",
     )
-    assert code_agent_flows_llm_url(server) == "http://flows.test/flows/api/v1/llm/v1"
-    assert code_agent_capability_url(server) == "http://sandbox.test"
+    assert server.get_flows_service_url() == "http://flows.test"
+    assert server.get_service_url("sandbox") == "http://sandbox.test"
 
 
 def test_bus_keeps_command_deadline_from_realtime_section() -> None:

@@ -36,25 +36,25 @@ async def test_latest_terminal_ignores_request_and_other_causation(unique_id: st
     rows = [
         _row(
             event_id=f"req-{unique_id}",
-            event_type="crm/entity/update_requested",
+            event_type="networkle/entity/update_requested",
             causation_id=causation_id,
             created_at=now,
         ),
         _row(
             event_id=f"ok-{unique_id}",
-            event_type="crm/entity/update_succeeded",
+            event_type="networkle/entity/update_succeeded",
             causation_id=causation_id,
             created_at=now - timedelta(minutes=2),
         ),
         _row(
             event_id=f"bad-{unique_id}",
-            event_type="crm/entity/update_failed",
+            event_type="networkle/entity/update_failed",
             causation_id=causation_id,
             created_at=now - timedelta(minutes=1),
         ),
         _row(
             event_id=f"foreign-{unique_id}",
-            event_type="crm/entity/update_succeeded",
+            event_type="networkle/entity/update_succeeded",
             causation_id=other,
             created_at=now,
         ),
@@ -67,7 +67,7 @@ async def test_latest_terminal_ignores_request_and_other_causation(unique_id: st
         latest = await PlatformEventLog.latest_terminal_by_created_at_desc(causation_id)
         assert latest is not None
         assert latest.event_id == f"bad-{unique_id}"
-        assert latest.type == "crm/entity/update_failed"
+        assert latest.type == "networkle/entity/update_failed"
     finally:
         for row in rows:
             _ = await PlatformEventLog.objects.filter(event_id=row.event_id).delete()

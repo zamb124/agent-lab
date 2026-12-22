@@ -10,8 +10,8 @@ describe('путь после подтверждения смены компан
         const path = '/desktop-auth?challenge=a&state=b&callback_port=1234&device_name=My%20PC&client=desktop';
         expect(companySwitchRoute(page(path), null, false)).toEqual({ path, replace: false });
     });
-    it('оставляет раздел и фильтр при переключении в CRM', () => {
-        const path = '/crm/tasks?sort=due#today';
+    it('оставляет раздел и фильтр при переключении в NETWORKLE', () => {
+        const path = '/networkle/tasks?sort=due#today';
         expect(companySwitchRoute(page(path), null, false)).toEqual({ path, replace: false });
     });
     it.each(['/flows', '/flows/agent/session/agent:private?file=doc#draft'])('очищает путь диалога %s', path => {

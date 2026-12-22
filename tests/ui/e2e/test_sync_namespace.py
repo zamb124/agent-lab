@@ -7,7 +7,7 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
     sync_sidebar_channel_nav,
 )
 from tests.ui.harness import AppUI
@@ -21,7 +21,7 @@ async def test_sync_namespace_select_keeps_channel_list_usable(
     ui_page_system: Page,
     unique_id: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="ns")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")
     ).to_have_count(0)

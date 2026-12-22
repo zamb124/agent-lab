@@ -11,8 +11,7 @@ import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.e2e.shop_e2e_helpers import shop_e2e_publish
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import create_storefront, storefront_url
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -54,7 +53,7 @@ async def test_publish_storefront(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"pub{unique_id[:8]}",
@@ -124,7 +123,7 @@ async def test_publish_storefront(
     )
 
     await page.goto(
-        f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await scenario.step(

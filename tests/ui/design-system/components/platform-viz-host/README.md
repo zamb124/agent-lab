@@ -1,6 +1,6 @@
 # Viz Host
 
-`platform-viz-host` импортируется из `@platform/lib/components/platform-viz-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-viz-host.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-viz-host` импортируется из `@platform/lib/components/platform-viz-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-viz-host.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-viz-host.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-viz-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-viz-host.spec.ts
 uv run pytest tests/ui/design-system/components/platform-viz-host/playwright.spec.py -v
 ```

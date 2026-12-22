@@ -13,7 +13,7 @@ import uuid
 import pytest
 
 from apps.flows.src.models import FlowConfig
-from tests.flows.conftest import persist_owned_flow
+from tests.flows._flow_versions import persist_owned_flow
 
 INLINE_CALCULATOR = {
     "tool_id": "calculator",
@@ -28,7 +28,6 @@ INLINE_CALCULATOR = {
 
 
 @pytest.mark.asyncio
-@pytest.mark.requires_sandbox
 class TestReasoningInAgent:
     """Тесты reasoning в flow с llm_node."""
 

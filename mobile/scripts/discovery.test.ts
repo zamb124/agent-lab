@@ -4,19 +4,19 @@ import { mobileBrowser, mobilePage, ownsMobileLink, storeLink } from '../../core
 
 const site = (path: string) => new URL(path, 'https://linnex.io');
 test('product discovery is independent of app link ownership', () => {
-    for (const path of ['/', '/en', '/en/products/crm/', '/crm', '/sync/chat']) {
+    for (const path of ['/', '/en', '/en/products/networkle/', '/networkle', '/sync/chat']) {
         assert.equal(mobilePage(site(path))?.android, 'io.linnex.app');
     }
     for (const path of ['/products/agents', '/en/products/agents', '/flows/chat', 'https://org.linnex.io/flows/']) {
         assert.equal(mobilePage(site(path))?.android, 'io.linnex.agents.app');
     }
     for (const path of ['/products/linnex-agent', '/flows-alt', '/flows/api/data', '/flows/embed/token',
-        '/join/code', '/login', '/auth', '/api', '/shop', '/crm/checkout', 'https://linnex.io.example.com/']) {
+        '/join/code', '/login', '/auth', '/api', '/shop', '/networkle/checkout', 'https://linnex.io.example.com/']) {
         assert.equal(mobilePage(site(path)), undefined);
     }
     assert.equal(ownsMobileLink('agents', site('/flows')), true);
     assert.equal(ownsMobileLink('agents', site('/flows-other')), false);
-    assert.equal(ownsMobileLink('agents', site('/crm')), false);
+    assert.equal(ownsMobileLink('agents', site('/networkle')), false);
     assert.equal(ownsMobileLink('linnex', site('/flows')), false);
     assert.equal(ownsMobileLink('agents', site('https://agents-lab.ru/flows')), false);
     assert.equal(ownsMobileLink('agents', site('https://test@linnex.io/flows')), false);

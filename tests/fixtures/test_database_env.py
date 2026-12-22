@@ -27,13 +27,14 @@ def _service_port(name: str, default: int) -> int:
 
 
 TEST_RAG_PORT = _service_port("RAG", 9002)
-TEST_CRM_PORT = _service_port("CRM", 9003)
+TEST_NETWORKLE_PORT = _service_port("NETWORKLE", 9003)
 TEST_SANDBOX_PORT = _service_port("SANDBOX", 9029)
-if len({TEST_RAG_PORT, TEST_CRM_PORT, TEST_SANDBOX_PORT}) != 3:
-    raise ValueError("TEST_RAG_PORT, TEST_CRM_PORT and TEST_SANDBOX_PORT must differ")
+if len({TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT}) != 3:
+    raise ValueError("TEST_RAG_PORT, TEST_NETWORKLE_PORT and TEST_SANDBOX_PORT must differ")
 
 
-_POSTGRES_TEST = "postgresql+asyncpg://platform_user:admin@localhost:54322"
+# Match the IPv4-only port published by docker-compose-test.yaml for every service.
+_POSTGRES_TEST = "postgresql+asyncpg://platform_user:admin@127.0.0.1:54322"
 _ROOT = Path(__file__).resolve().parents[2]
 _OPENFGA_TEST_ENV_PATH = _ROOT / "reports" / "openfga-test.env"
 
@@ -47,14 +48,15 @@ if len(TEST_HS256_JWT_SECRET) < 32:
 if len(TEST_LIVEKIT_API_SECRET) < 32:
     raise ValueError("TEST_LIVEKIT_API_SECRET must be at least 32 characters for LiveKit")
 
-# Subprocess (TaskIQ worker и т.д.) не наследует os.environ из conftest целиком: те же ключи,
-# что выставляются в tests/conftest.py через setdefault, должны быть в TEST_DATABASE_ENV.
+_BYPASS = ("localhost", "127.0.0.1", "::1", ".localhost", "lvh.me", ".lvh.me", ".invalid")
+
+# Controller, xdist workers, applications and service probes share the same endpoints.
 _TEST_SERVICE_ENV: dict[str, str] = {
     # Локальные сервисы тест-стека не должны идти через внешний HTTP_PROXY.
     # `.invalid` — зарезервированный TLD фейковых доменов тестов: через прокси
     # он даёт 502/ProxyError вместо детерминированного ConnectError.
-    "NO_PROXY": "localhost,127.0.0.1,::1,.localhost,lvh.me,.lvh.me,.invalid",
-    "no_proxy": "localhost,127.0.0.1,::1,.localhost,lvh.me,.lvh.me,.invalid",
+    "NO_PROXY": ",".join(_BYPASS),
+    "no_proxy": ",".join(_BYPASS),
     # Платформенный egress-прокси из conf.local.json разработчика не должен
     # делать тесты недетерминированными: несуществующий домен через живой
     # прокси даёт 502/ProxyError вместо ConnectError. Тесты стратегий прокси
@@ -68,7 +70,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__DEFAULT_TENANT_ID": "test_tenant",
     "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
     "SERVER__RAG_SERVICE_URL": f"http://localhost:{TEST_RAG_PORT}",
-    "SERVER__CRM_SERVICE_URL": f"http://localhost:{TEST_CRM_PORT}",
+    "SERVER__NETWORKLE_SERVICE_URL": f"http://localhost:{TEST_NETWORKLE_PORT}",
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
     "SERVER__BROWSER_SERVICE_URL": "http://localhost:9009",
@@ -84,12 +86,18 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__REALTIME_SERVICE_URL": "http://localhost:9025",
     "SERVER__STOCK_SERVICE_URL": "http://localhost:9026",
     "SERVER__SHOP_SERVICE_URL": "http://localhost:9027",
-    "SERVER__GEO_SERVICE_URL": "http://localhost:9028",
+    "SERVER__GEO_SERVICE_URL": "http://127.0.0.1:9028",
+    "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
+    "SERVER__ENV": "test",
+    # Export test spans only to the test Alloy, never to the developer's OTLP receiver.
+    "TRACING__OTLP_ENDPOINT": "http://127.0.0.1:4327",
+    "TRACING__TEMPO_ENABLED": "false",
+    "OFFICE__DOCUMENT_SERVER_PUBLIC_URL": "http://localhost:18088",
+    "OFFICE__CALLBACK_PUBLIC_BASE_URL": "http://host.docker.internal:9008",
     "REALTIME__CENTRIFUGO_API_URL": "http://127.0.0.1:19000/api",
     "REALTIME__CENTRIFUGO_API_KEY": "platform-test-centrifugo-http-api-key",
     "CENTRIFUGO_WS_URL": "ws://127.0.0.1:19000/connection/websocket",
     "DATABASE__SEARCH_URL": f"{_POSTGRES_TEST}/platform_search",
-    "DATABASE__SECRETS_URL": f"{_POSTGRES_TEST}/platform_secrets",
     "SECRETS__ENCRYPTION_KEY": "test-secrets-encryption-key-fixed",
     "S3__ENABLED": "true",
     "S3__ENDPOINT_URL": "http://localhost:19002",
@@ -129,7 +137,7 @@ def ensure_local_no_proxy() -> None:
     """
     for key in ("NO_PROXY", "no_proxy"):
         bypass = [part.strip() for part in os.environ.get(key, "").split(",") if part.strip()]
-        for host in ("localhost", "127.0.0.1", "::1", ".localhost", "lvh.me", ".lvh.me", ".invalid"):
+        for host in _BYPASS:
             if host not in bypass:
                 bypass.append(host)
         os.environ[key] = ",".join(bypass)
@@ -145,7 +153,7 @@ def load_openfga_test_env_overlay() -> dict[str, str]:
         if not raw or raw.startswith("#") or "=" not in raw:
             continue
         key, value = raw.split("=", 1)
-        if key.startswith("OPENFGA__"):
+        if key.startswith(("OPENFGA__", "TRACING__")):
             overlay[key] = value
     return overlay
 
@@ -161,7 +169,7 @@ TEST_DATABASE_ENV: dict[str, str] = {
     "DATABASE__POOL_ACQUIRE_TIMEOUT_SECONDS": "90",
     "DATABASE__SHARED_URL": f"{_POSTGRES_TEST}/platform_shared",
     "DATABASE__FLOWS_URL": f"{_POSTGRES_TEST}/platform_agents",
-    "DATABASE__CRM_URL": f"{_POSTGRES_TEST}/platform_crm",
+    "DATABASE__NETWORKLE_URL": f"{_POSTGRES_TEST}/platform_networkle",
     "DATABASE__SYNC_URL": f"{_POSTGRES_TEST}/platform_sync",
     "DATABASE__RAG_URL": f"{_POSTGRES_TEST}/platform_rag",
     "DATABASE__OFFICE_URL": f"{_POSTGRES_TEST}/platform_office",
@@ -186,3 +194,15 @@ TEST_DATABASE_ENV: dict[str, str] = {
     **_TEST_SERVICE_ENV,
     **load_openfga_test_env_overlay(),
 }
+
+
+def configure_test_process() -> None:
+    """Install test endpoints before constructing DI, preserving local proxy exceptions."""
+    ensure_local_no_proxy()
+    os.environ["TESTING"] = "true"
+    for key, value in TEST_DATABASE_ENV.items():
+        if key.startswith("OPENFGA__") or (key.startswith("SERVER__") and key.endswith("_SERVICE_URL")):
+            os.environ[key] = value
+        else:
+            _ = os.environ.setdefault(key, value)
+    os.environ["SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL"] = os.environ["OFFICE__DOCUMENT_SERVER_PUBLIC_URL"]

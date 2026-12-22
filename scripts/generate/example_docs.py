@@ -16,9 +16,9 @@ from __future__ import annotations
 import sys
 import time
 from pathlib import Path
-from typing import TypedDict, cast
 
 import httpx2
+from pydantic import BaseModel
 
 REPO = "Unstructured-IO/unstructured"
 BRANCH = "main"
@@ -30,27 +30,40 @@ REPO_ROOT = Path(__file__).parents[2]
 CORPUS_DIR = REPO_ROOT / "tests" / "core" / "files" / "example-docs"
 
 
-class GitHubTreeBlob(TypedDict):
+class TreeItem(BaseModel):
     path: str
     type: str
-    size: int
+    size: int | None = None
 
 
-class GitHubTreeResponse(TypedDict):
-    tree: list[GitHubTreeBlob]
+class GitHubTree(BaseModel):
+    tree: list[TreeItem]
+    truncated: bool
 
 
-def _get_tree(client: httpx2.Client) -> list[GitHubTreeBlob]:
-    """Возвращает плоский список всех blob-записей example-docs из git tree."""
+def fetch_example_tree() -> dict[str, int]:
+    """Read all example-docs paths and sizes from one complete upstream tree."""
+    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     url = f"{BASE_API}/repos/{REPO}/git/trees/{BRANCH}?recursive=1"
-    resp = client.get(url)
-    _ = resp.raise_for_status()
-    data = cast(GitHubTreeResponse, resp.json())
-    return [
-        item
-        for item in data["tree"]
-        if item["type"] == "blob" and item["path"].startswith(EXAMPLE_DOCS_PREFIX)
-    ]
+    with httpx2.Client(headers=headers, timeout=60.0, follow_redirects=True) as client:
+        response = client.get(url)
+        _ = response.raise_for_status()
+        tree = GitHubTree.model_validate_json(response.content, strict=True)
+    if tree.truncated:
+        raise ValueError("Incomplete GitHub tree")
+    result: dict[str, int] = {}
+    for item in tree.tree:
+        if item.type != "blob" or not item.path.startswith(EXAMPLE_DOCS_PREFIX):
+            continue
+        rel = item.path.removeprefix(EXAMPLE_DOCS_PREFIX)
+        if not rel or ".." in Path(rel).parts or Path(rel).is_absolute() or rel in result:
+            raise ValueError(f"Invalid example-docs path: {item.path}")
+        if item.size is None or item.size < 0:
+            raise ValueError(f"Invalid GitHub blob size: {item.path}")
+        result[rel] = item.size
+    if not result:
+        raise ValueError("Empty example-docs tree")
+    return result
 
 
 def _download_blob(client: httpx2.Client, path_in_repo: str) -> bytes:
@@ -77,18 +90,12 @@ def main(argv: list[str] | None = None) -> int:
 
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
 
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
     missing: list[str] = []
-    with httpx2.Client(headers=headers, follow_redirects=True) as client:
-        print("Получаю список файлов из GitHub API...")
-        tree = _get_tree(client)
-        print(f"Найдено {len(tree)} файлов в example-docs/")
-
+    tree = fetch_example_tree()
+    print(f"Найдено {len(tree)} файлов в example-docs/")
+    with httpx2.Client(follow_redirects=True) as client:
         downloaded = skipped = 0
-        for item in tree:
-            path_in_repo = item["path"]
-            rel = path_in_repo[len(EXAMPLE_DOCS_PREFIX) :]
-            size = item["size"]
+        for rel, size in tree.items():
             dest = CORPUS_DIR / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
 
@@ -99,19 +106,15 @@ def main(argv: list[str] | None = None) -> int:
             size_mb = size / 1024 / 1024
             label = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{size} B"
             print(f"  [{label:>10}] {rel}")
-            data = _download_blob(client, path_in_repo)
+            data = _download_blob(client, EXAMPLE_DOCS_PREFIX + rel)
             if len(data) != size:
-                raise RuntimeError(
-                    f"Размер {rel} не совпал: GitHub={size}, downloaded={len(data)}"
-                )
+                raise RuntimeError(f"Размер {rel} не совпал: GitHub={size}, downloaded={len(data)}")
             _ = dest.write_bytes(data)
             downloaded += 1
             time.sleep(0.05)
 
-        for item in tree:
-            rel = item["path"][len(EXAMPLE_DOCS_PREFIX) :]
+        for rel, expected in tree.items():
             dest = CORPUS_DIR / rel
-            expected = item["size"]
             if not dest.exists():
                 missing.append(rel)
                 continue

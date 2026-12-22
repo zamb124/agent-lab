@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from apps.crm.tasks.task_names import (
-    CRM_RECONCILE_DAILY_SUMMARY,
-    CRM_REEMBED_STALE_DOCUMENTS,
+from apps.networkle.tasks.task_names import (
+    NETWORKLE_RECONCILE_DAILY_SUMMARY,
+    NETWORKLE_REEMBED_STALE_DOCUMENTS,
 )
 from apps.idle.tasks.task_names import (
     TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK,
@@ -20,7 +20,7 @@ from apps.rag.tasks.task_names import (
     RAG_REEMBED_STALE_DOCUMENTS_TICK,
 )
 from apps.scheduler.main import (
-    CRM_RECONCILE_DAILY_SUMMARY_CRON,
+    NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON,
     SYSTEM_SCHEDULER_COMPANY_ID,
     ensure_platform_schedules,
 )
@@ -42,6 +42,22 @@ from core.scheduler.models import (
 )
 
 
+class _RecordingScheduler:
+    def __init__(self) -> None:
+        self.created_requests: list = []
+
+    async def create(self, company_id, user_id, request):
+        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        assert user_id is None
+        self.created_requests.append(request)
+        n = len(self.created_requests)
+        return type(
+            "CreatedTask",
+            (),
+            {"schedule_task_id": f"task-{n}", "schedule_id": f"schedule-{n}"},
+        )()
+
+
 @pytest.mark.asyncio
 async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -> None:
     class _FakeSettings:
@@ -57,10 +73,7 @@ async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -
         files = FilesConfig()
         mcp_catalog = MCPCatalogConfig()
 
-    class _FakeSchedulerService:
-        def __init__(self) -> None:
-            self.created_requests: list = []
-
+    class _FakeSchedulerService(_RecordingScheduler):
         async def list(self, company_id, filters):
             assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
             if filters.task_name == TASK_CALENDAR_SYNC_TICK.name:
@@ -75,24 +88,13 @@ async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -
                 return []
             if filters.task_name == RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name:
                 return []
-            if filters.task_name == CRM_REEMBED_STALE_DOCUMENTS.name:
+            if filters.task_name == NETWORKLE_REEMBED_STALE_DOCUMENTS.name:
                 return []
-            if filters.task_name == CRM_RECONCILE_DAILY_SUMMARY.name:
+            if filters.task_name == NETWORKLE_RECONCILE_DAILY_SUMMARY.name:
                 return []
             if filters.task_name == TASK_FILE_RETENTION_PURGE_TICK.name:
                 return []
             raise AssertionError(f"unexpected task_name={filters.task_name!r}")
-
-        async def create(self, company_id, user_id, request):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            assert user_id is None
-            self.created_requests.append(request)
-            n = len(self.created_requests)
-            return type(
-                "CreatedTask",
-                (),
-                {"schedule_task_id": f"task-{n}", "schedule_id": f"schedule-{n}"},
-            )()
 
     fake_service = _FakeSchedulerService()
     await ensure_platform_schedules(fake_service, _FakeSettings())
@@ -106,21 +108,22 @@ async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -
         RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name,
         RAG_REEMBED_STALE_DOCUMENTS_TICK.name,
         RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name,
-        CRM_REEMBED_STALE_DOCUMENTS.name,
-        CRM_RECONCILE_DAILY_SUMMARY.name,
+        NETWORKLE_REEMBED_STALE_DOCUMENTS.name,
+        NETWORKLE_RECONCILE_DAILY_SUMMARY.name,
     }
     by_name = {r.task_name: r for r in fake_service.created_requests}
     assert by_name[TASK_CALENDAR_SYNC_TICK.name].schedule_type == PlatformScheduleType.CRON
     assert by_name[TASK_CALENDAR_SYNC_TICK.name].cron == "*/15 * * * *"
     assert (
-        by_name[TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name].schedule_type == PlatformScheduleType.CRON
+        by_name[TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name].schedule_type
+        == PlatformScheduleType.CRON
     )
     assert by_name[TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name].cron == "*/15 * * * *"
     assert (
         by_name[RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name].schedule_type == PlatformScheduleType.CRON
     )
-    assert by_name[CRM_RECONCILE_DAILY_SUMMARY.name].queue_name == "crm_summary"
-    assert by_name[CRM_RECONCILE_DAILY_SUMMARY.name].cron == CRM_RECONCILE_DAILY_SUMMARY_CRON
+    assert by_name[NETWORKLE_RECONCILE_DAILY_SUMMARY.name].queue_name == "networkle_summary"
+    assert by_name[NETWORKLE_RECONCILE_DAILY_SUMMARY.name].cron == NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON
 
 
 @pytest.mark.asyncio
@@ -163,9 +166,9 @@ async def test_scheduler_startup_resumes_paused_calendar_sync_schedule() -> None
                 return []
             if filters.task_name == RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name:
                 return []
-            if filters.task_name == CRM_REEMBED_STALE_DOCUMENTS.name:
+            if filters.task_name == NETWORKLE_REEMBED_STALE_DOCUMENTS.name:
                 return []
-            if filters.task_name == CRM_RECONCILE_DAILY_SUMMARY.name:
+            if filters.task_name == NETWORKLE_RECONCILE_DAILY_SUMMARY.name:
                 return []
             if filters.task_name == TASK_FILE_RETENTION_PURGE_TICK.name:
                 return []
@@ -249,7 +252,8 @@ async def test_scheduler_startup_resumes_paused_calendar_sync_schedule() -> None
     assert fake_service.resumed_schedule_task_id == "paused-1"
     assert fake_service.meeting_reminder_create is not None
     assert (
-        fake_service.meeting_reminder_create.task_name == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name
+        fake_service.meeting_reminder_create.task_name
+        == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name
     )
 
 
@@ -270,30 +274,18 @@ async def test_scheduler_startup_creates_span_billing_schedule_when_enabled() ->
         files = FilesConfig()
         mcp_catalog = MCPCatalogConfig()
 
-    class _FakeSchedulerService:
-        def __init__(self) -> None:
-            self.created_requests: list = []
-
+    class _FakeSchedulerService(_RecordingScheduler):
         async def list(self, company_id, filters):
             assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
             return []
-
-        async def create(self, company_id, user_id, request):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            assert user_id is None
-            self.created_requests.append(request)
-            n = len(self.created_requests)
-            return type(
-                "CreatedTask",
-                (),
-                {"schedule_task_id": f"task-{n}", "schedule_id": f"schedule-{n}"},
-            )()
 
     fake_service = _FakeSchedulerService()
     await ensure_platform_schedules(fake_service, _FakeSettings())
 
     span_reqs = [
-        r for r in fake_service.created_requests if r.task_name == TASK_SPAN_BILLING_SETTLEMENT_TICK.name
+        r
+        for r in fake_service.created_requests
+        if r.task_name == TASK_SPAN_BILLING_SETTLEMENT_TICK.name
     ]
     assert len(span_reqs) == 1
     assert span_reqs[0].schedule_type == PlatformScheduleType.CRON

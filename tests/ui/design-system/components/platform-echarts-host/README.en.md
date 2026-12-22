@@ -1,6 +1,6 @@
 # Echarts Host
 
-`platform-echarts-host` is imported from `@platform/lib/components/platform-echarts-host.js`. Contract sources: `core/frontend/static/lib/components/platform-echarts-host.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-echarts-host` is imported from `@platform/lib/components/platform-echarts-host.js`. Contract sources: `core/frontend/static/lib/components/platform-echarts-host.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-media-surfaces.spec.ts`.
 
 ## Purpose
 
@@ -54,6 +54,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-echarts-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-media-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-echarts-host/playwright.spec.py -v
 ```

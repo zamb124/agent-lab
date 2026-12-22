@@ -37,7 +37,7 @@ alwaysApply: false
 
 1. `logging.getLogger`, `print`, `loguru`, файловые хендлеры в `apps/**` и `core/**`.
 2. Голый `asyncio.create_task`; прямые `.kiq(`, `find_task(`, `AsyncKicker(`, `create_broker(` вне whitelist (постановка — `core.tasks.enqueue` → `taskiq.mdc`).
-3. `setup_logging` в `apps/worker_manifest.py`.
+3. `setup_logging` в `apps/worker_manifest/runtime.py`.
 4. Скоуп и `bind_log_context` в `apps/**`.
 
 ## Исключения

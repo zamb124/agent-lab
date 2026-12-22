@@ -10,7 +10,7 @@ async def test_mail_bindings_me_available_in_all_services(
     unique_id: str,
     frontend_client,
     flows_client,
-    crm_client,
+    networkle_client,
     rag_client,
     sync_client,
     auth_headers_system,
@@ -19,7 +19,7 @@ async def test_mail_bindings_me_available_in_all_services(
     clients = [
         ("frontend", frontend_client, "/frontend/api/mail/bindings/me"),
         ("flows", flows_client, "/flows/api/mail/bindings/me"),
-        ("crm", crm_client, "/crm/api/mail/bindings/me"),
+        ("networkle", networkle_client, "/networkle/api/mail/bindings/me"),
         ("rag", rag_client, "/rag/api/mail/bindings/me"),
         ("sync", sync_client, "/sync/api/mail/bindings/me"),
     ]

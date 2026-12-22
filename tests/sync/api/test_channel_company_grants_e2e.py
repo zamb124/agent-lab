@@ -32,7 +32,7 @@ async def _put_grants(
 async def test_cascade_grant_opens_channel_without_member_row(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -93,7 +93,7 @@ async def test_cascade_grant_opens_channel_without_member_row(
 async def test_cascade_revoke_closes_access(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -126,7 +126,7 @@ async def test_cascade_revoke_closes_access(
 async def test_grants_update_denied_for_non_admin_and_stranger(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -153,7 +153,7 @@ async def test_grants_update_denied_for_non_admin_and_stranger(
 async def test_grants_unknown_subdomain_rejected(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -178,7 +178,7 @@ async def test_grants_unknown_subdomain_rejected(
 async def test_support_channel_grants_frozen_by_provisioning(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     """Гранты support-канала заморожены провижинингом (sync.mdc): редактирование

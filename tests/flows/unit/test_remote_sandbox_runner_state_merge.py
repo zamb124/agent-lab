@@ -8,20 +8,11 @@ from apps.flows.src.runners.remote import (
     _restore_frozen_fields_from_snapshot,
 )
 from apps.flows.src.state import ExecutionState, snapshot_frozen_fields
-
-
-def _minimal_state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task_1",
-        context_id="ctx_1",
-        user_id="user_1",
-        session_id="public_search:ctx_1",
-        content="query",
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_merge_returned_state_fields_ignores_node_history_echo() -> None:
-    state = _minimal_state()
+    state = workflow_state(flow_id="public_search", content="query")
     state.node_history["search_answer"] = {
         "node_type": "llm_node",
         "calls": [{"response": "answer"}],

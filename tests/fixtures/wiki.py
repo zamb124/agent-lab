@@ -28,12 +28,6 @@ from apps.wiki.services.wiki_service import WikiService
 from core.di import require_di
 from core.namespace.service import NamespaceService
 from tests.fixtures.auth import service_client_asgi_auth_context
-from tests.fixtures.platform_events import (
-    PlatformEventsReceive,
-)
-from tests.fixtures.platform_events import (
-    platform_events_listener as open_platform_events_stream,
-)
 from tests.fixtures.service_processes import ServiceProcesses
 
 API_PREFIX = "/wiki/api/v1"
@@ -233,9 +227,3 @@ def wiki_domain_context(auth_headers_system):
     """
     with service_client_asgi_auth_context(auth_headers_system):
         yield
-
-
-@pytest_asyncio.fixture()
-async def platform_events_listener() -> AsyncIterator[PlatformEventsReceive]:
-    async with open_platform_events_stream() as receive:
-        yield receive

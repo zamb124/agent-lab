@@ -7,90 +7,22 @@ Live Google: tests/flows/core/tools/test_google_sheets_integration.py (-m networ
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
-from a2a.helpers.proto_helpers import get_message_text
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.state import ExecutionState
 from core.clients.google_sheets_client import GoogleSheetsClient
-from core.types import JsonObject, require_json_object
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
+from tests.flows.core.tools.tool_messages import tool_payloads
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture()
 def sheets_client(google_api_emulator: GoogleApiEmulatorHandle) -> GoogleSheetsClient:
     return GoogleSheetsClient(access_token=google_api_emulator.oauth_token)
-
-
-def _make_state(
-    unique_id: str,
-    flow_id: str,
-    google_api_emulator: GoogleApiEmulatorHandle,
-) -> ExecutionState:
-    context_id = f"ctx-sheets-emu-llm-{unique_id}"
-    return ExecutionState(
-        task_id=f"task-sheets-emu-llm-{unique_id}",
-        context_id=context_id,
-        user_id="system",
-        session_id=f"{flow_id}:{context_id}",
-        content="Выполни",
-        variables={"google_access_token": google_api_emulator.oauth_token},
-    )
-
-
-def _parse_tool_payload(content: object) -> JsonObject:
-    if isinstance(content, dict):
-        return require_json_object(content, "sheets.tool_message")
-    if isinstance(content, str):
-        return require_json_object(json.loads(content), "sheets.tool_message")
-    raise TypeError(f"unexpected tool content type: {type(content).__name__}")
-
-
-def _metadata_tool_call_id(metadata: object) -> object | None:
-    """tool_call_id из dict или protobuf Struct (A2A Message.metadata)."""
-    if metadata is None:
-        return None
-    if isinstance(metadata, dict):
-        return metadata.get("tool_call_id")
-    try:
-        if "tool_call_id" not in metadata:
-            return None
-        return metadata["tool_call_id"]
-    except TypeError:
-        return None
-
-
-def _message_is_tool(message: object) -> bool:
-    # A2A Message: и tool-result, и финальный assistant text могут иметь один role —
-    # отличить можно только по metadata.tool_call_id.
-    if isinstance(message, dict):
-        if _metadata_tool_call_id(message.get("metadata")):
-            return True
-        return message.get("role") == "tool"
-    return _metadata_tool_call_id(getattr(message, "metadata", None)) is not None
-
-
-
-def _message_text(message: object) -> str:
-    if isinstance(message, dict):
-        content = message.get("content")
-        if isinstance(content, str):
-            return content
-        return ""
-    return get_message_text(message)
-
-
-def _tool_payloads_from_state(state: ExecutionState) -> list[JsonObject]:
-    payloads: list[JsonObject] = []
-    for message in state.messages:
-        if not _message_is_tool(message):
-            continue
-        payloads.append(_parse_tool_payload(_message_text(message)))
-    return payloads
 
 
 async def _run_single_tool_flow(
@@ -126,7 +58,13 @@ async def _run_single_tool_flow(
         ]
     )
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-    state = _make_state(unique_id, flow_id, google_api_emulator)
+    state = workflow_state(
+        user_id="system",
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="Выполни",
+        variables={"google_access_token": google_api_emulator.oauth_token},
+    )
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -158,7 +96,7 @@ async def test_create_spreadsheet_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert isinstance(payload["spreadsheet_id"], str)
 
 
@@ -184,7 +122,7 @@ async def test_get_metadata_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert payload["spreadsheet_id"] == book.spreadsheet_id
 
 
@@ -211,7 +149,7 @@ async def test_list_sheets_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    titles = _tool_payloads_from_state(state)[0]["titles"]
+    titles = tool_payloads(state)[0]["titles"]
     assert "Alpha" in titles and "Beta" in titles
 
 
@@ -239,7 +177,7 @@ async def test_get_and_batch_get_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["values"] == [["hello", unique_id]]
+    assert tool_payloads(state)[0]["values"] == [["hello", unique_id]]
 
     result, state = await _run_single_tool_flow(
         f"{unique_id}-bg",
@@ -254,7 +192,7 @@ async def test_get_and_batch_get_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert len(_tool_payloads_from_state(state)[0]["value_ranges"]) == 2
+    assert len(tool_payloads(state)[0]["value_ranges"]) == 2
 
 
 @pytest.mark.asyncio
@@ -285,7 +223,7 @@ async def test_update_batch_update_append_clear_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["spreadsheet_id"] == sid
+    assert tool_payloads(state)[0]["spreadsheet_id"] == sid
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-bu",
@@ -301,7 +239,7 @@ async def test_update_batch_update_append_clear_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["spreadsheet_id"] == sid
+    assert tool_payloads(state)[0]["spreadsheet_id"] == sid
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-ap",
@@ -318,7 +256,7 @@ async def test_update_batch_update_append_clear_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["spreadsheet_id"] == sid
+    assert tool_payloads(state)[0]["spreadsheet_id"] == sid
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-cl",
@@ -330,7 +268,7 @@ async def test_update_batch_update_append_clear_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["spreadsheet_id"] == sid
+    assert tool_payloads(state)[0]["spreadsheet_id"] == sid
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-bc",
@@ -342,7 +280,7 @@ async def test_update_batch_update_append_clear_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["spreadsheet_id"] == sid
+    assert tool_payloads(state)[0]["spreadsheet_id"] == sid
 
 
 @pytest.mark.asyncio
@@ -368,7 +306,7 @@ async def test_share_and_structure_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["anyone"] is True
+    assert tool_payloads(state)[0]["anyone"] is True
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-se",
@@ -385,7 +323,7 @@ async def test_share_and_structure_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["email"] == "peer@example.com"
+    assert tool_payloads(state)[0]["email"] == "peer@example.com"
 
     _, add_state = await _run_single_tool_flow(
         f"{unique_id}-add",
@@ -397,7 +335,7 @@ async def test_share_and_structure_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    sheet_id = _tool_payloads_from_state(add_state)[0]["sheet_id"]
+    sheet_id = tool_payloads(add_state)[0]["sheet_id"]
     assert isinstance(sheet_id, int)
 
     _, rename_state = await _run_single_tool_flow(
@@ -414,7 +352,7 @@ async def test_share_and_structure_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(rename_state)[0]["title"] == f"Renamed-{unique_id}"
+    assert tool_payloads(rename_state)[0]["title"] == f"Renamed-{unique_id}"
 
     _, delete_state = await _run_single_tool_flow(
         f"{unique_id}-del",
@@ -426,4 +364,4 @@ async def test_share_and_structure_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(delete_state)[0]["sheet_id"] == sheet_id
+    assert tool_payloads(delete_state)[0]["sheet_id"] == sheet_id

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
+from math import isfinite
 
 from core.http.client import ProxyStrategy, request_with_strategy
 from core.logging import get_logger
@@ -34,21 +35,27 @@ async def fetch_usd_rub_rate() -> tuple[float, date]:
     return _parse_usd_rate(response.text)
 
 
-async def require_usd_to_rub_rate(*, max_age: timedelta) -> float:
+async def require_usd_to_rub_rate(*, max_age: timedelta) -> ExchangeRate:
     """Последний курс USD/RUB. Нет строки или съём старше max_age — ValueError."""
+    row = await ExchangeRate.latest_for_pair_by_fetched_at_desc(_USD, _RUB)
+    return validate_usd_to_rub_rate(row, max_age=max_age)
+
+
+def validate_usd_to_rub_rate(row: ExchangeRate | None, *, max_age: timedelta) -> ExchangeRate:
     if max_age.total_seconds() <= 0:
         raise ValueError("max_age must be positive")
-    row = await ExchangeRate.latest_for_pair_by_fetched_at_desc(_USD, _RUB)
     if row is None:
         raise ValueError("USD/RUB exchange rate is not loaded")
     if row.fetched_at.tzinfo is None:
         raise ValueError("exchange rate fetched_at must be timezone-aware")
     age = utcnow() - row.fetched_at
-    if age > max_age:
+    if age < timedelta(0) or age > max_age:
         raise ValueError(
             f"USD/RUB exchange rate is stale: fetched_at={format_instant(row.fetched_at)} max_age={max_age}"
         )
-    return row.rate
+    if not isfinite(row.rate) or row.rate <= 0:
+        raise ValueError("Invalid stored USD/RUB exchange rate")
+    return row
 
 
 async def store_usd_rub_rate() -> ExchangeRate:
@@ -97,7 +104,10 @@ def _parse_usd_rate(xml_text: str) -> tuple[float, date]:
             if not value_text:
                 raise CbrRateError("Neither VunitRate nor Value for USD in CBR response")
             try:
-                rate = float(value_text.replace(",", ".")) / float(nominal_text.replace(",", "."))
+                nominal = int(nominal_text)
+                if nominal <= 0:
+                    raise ValueError("Nominal must be positive")
+                rate = float(value_text.replace(",", ".")) / nominal
             except ValueError as exc:
                 raise CbrRateError(f"Failed to parse USD Value/Nominal: {exc}") from exc
         else:
@@ -106,7 +116,7 @@ def _parse_usd_rate(xml_text: str) -> tuple[float, date]:
             except ValueError as exc:
                 raise CbrRateError(f"Failed to parse USD VunitRate: {exc}") from exc
 
-        if rate <= 0:
+        if not isfinite(rate) or rate <= 0:
             raise CbrRateError(f"USD rate from CBR is invalid: {rate}")
 
         return rate, effective_date

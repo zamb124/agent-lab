@@ -1,6 +1,6 @@
 # Data Table Host
 
-`platform-data-table-host` is imported from `@platform/lib/components/platform-data-table-host.js`. Contract sources: `core/frontend/static/lib/components/platform-data-table-host.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-data-table-host` is imported from `@platform/lib/components/platform-data-table-host.js`. Contract sources: `core/frontend/static/lib/components/platform-data-table-host.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-table-editing.spec.ts`.
 
 ## Purpose
 
@@ -57,6 +57,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-data-table-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-table-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-data-table-host/playwright.spec.py -v
 ```

@@ -8,14 +8,15 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import Literal, override
+from typing import Literal, Protocol, override
 
 import pytest
 
-from core.types import JsonObject
+from core.types import JsonObject, JsonValue, parse_json_object
 
 MCP_STUB_PROTOCOL_VERSION = "2025-11-25"
 
@@ -33,6 +34,7 @@ class MCPStubMode:
     """Профиль поведения локального MCP сервера."""
 
     response_format: Literal["json", "sse"] = "json"
+    sse_extra_events: bool = False
     issue_session_id: bool = True
     http_status: int = 200
     tools: list[JsonObject] = field(default_factory=list)
@@ -46,6 +48,10 @@ class MCPStubMode:
 class MCPStubState:
     mode: MCPStubMode
     recorded_requests: list[MCPStubRecordedRequest] = field(default_factory=list)
+
+
+class MCPStubFactory(Protocol):
+    def __call__(self, mode: MCPStubMode | None = None) -> tuple[str, MCPStubState]: ...
 
 
 def default_stub_tools() -> list[JsonObject]:
@@ -100,7 +106,7 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
         def _write_jsonrpc(
             self,
             *,
-            req_id: object,
+            req_id: JsonValue,
             result: JsonObject | None = None,
             error: JsonObject | None = None,
             status: int = 200,
@@ -113,6 +119,8 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
                 envelope["result"] = result if result is not None else {}
             if self.stub_state.mode.response_format == "sse":
                 payload = f"event: message\ndata: {json.dumps(envelope, separators=(',', ':'))}\n\n"
+                if self.stub_state.mode.sse_extra_events:
+                    payload = 'data: {"noise":true}\n\n' + payload + "data: [DONE]\n\n"
                 self._write_bytes(status, "text/event-stream", payload.encode("utf-8"), extra_headers)
                 return
             self._write_bytes(status, "application/json", json.dumps(envelope).encode("utf-8"), extra_headers)
@@ -121,7 +129,7 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
             mode = self.stub_state.mode
             length = int(self.headers.get("Content-Length", "0"))
             raw = self.rfile.read(length)
-            req = json.loads(raw.decode("utf-8"))
+            req = parse_json_object(raw, "MCP request")
             req_id = req.get("id")
             method = req.get("method")
             if not isinstance(method, str):
@@ -174,7 +182,7 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
 
             if method == "tools/list":
                 tools = mode.tools if mode.tools else default_stub_tools()
-                self._write_jsonrpc(req_id=req_id, result={"tools": tools})
+                self._write_jsonrpc(req_id=req_id, result={"tools": [*tools]})
                 return
 
             if method == "tools/call":
@@ -189,19 +197,11 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
                 if not isinstance(tool_name, str):
                     self.send_error(400, "tool name required")
                     return
-                known_tools = {
-                    tool["name"]
-                    for tool in (mode.tools if mode.tools else default_stub_tools())
-                    if isinstance(tool.get("name"), str)
-                }
-                if tool_name not in known_tools:
+                if not any(tool.get("name") == tool_name for tool in mode.tools or default_stub_tools()):
                     self._write_jsonrpc(
                         req_id=req_id,
                         error={"code": -32601, "message": "Tool not found"},
                     )
-                    return
-                if mode.tool_call_rpc_error is not None:
-                    self._write_jsonrpc(req_id=req_id, error=mode.tool_call_rpc_error)
                     return
                 result_payload = mode.tool_call_result if mode.tool_call_result is not None else default_tool_call_success()
                 self._write_jsonrpc(req_id=req_id, result=result_payload)
@@ -216,51 +216,31 @@ def _registry_handler_factory(state: MCPStubState) -> type[BaseHTTPRequestHandle
     return MCPModesStubHandler
 
 
-@pytest.fixture
-def mcp_modes_stub() -> Iterator:
-    """
-    Фабрика локальных MCP stub-серверов.
-
-    Usage:
-        url, state = mcp_modes_stub(MCPStubMode(response_format="sse"))
-    """
-    servers: list[HTTPServer] = []
-
-    def _start(mode: MCPStubMode | None = None) -> tuple[str, MCPStubState]:
-        resolved_mode = mode if mode is not None else MCPStubMode(tools=default_stub_tools())
-        state = MCPStubState(mode=resolved_mode)
-        handler_cls = _registry_handler_factory(state)
-        server = HTTPServer(("127.0.0.1", 0), handler_cls)
-        servers.append(server)
+@contextmanager
+def _serve_mcp(mode: MCPStubMode | None = None) -> Generator[tuple[str, MCPStubState]]:
+    state = MCPStubState(mode=mode or MCPStubMode(tools=default_stub_tools()))
+    with HTTPServer(("127.0.0.1", 0), _registry_handler_factory(state)) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
-        port = server.server_address[1]
-        return f"http://127.0.0.1:{port}/mcp", state
+        try:
+            yield f"http://127.0.0.1:{server.server_port}/mcp", state
+        finally:
+            server.shutdown()
+            thread.join()
 
-    yield _start
 
-    for server in servers:
-        server.shutdown()
-        server.server_close()
+@pytest.fixture
+def mcp_modes_stub() -> Iterator[MCPStubFactory]:
+    """Каждый вызов запускает отдельный локальный сервер до конца теста."""
+    with ExitStack() as servers:
+        def start(mode: MCPStubMode | None = None) -> tuple[str, MCPStubState]:
+            return servers.enter_context(_serve_mcp(mode))
+
+        yield start
 
 
 @pytest.fixture(scope="session")
-def local_mcp_http_url(mcp_modes_stub_session: str) -> str:
-    """Session-scoped JSON MCP stub для legacy-тестов."""
-    return mcp_modes_stub_session
-
-
-@pytest.fixture(scope="session")
-def mcp_modes_stub_session() -> Iterator[str]:
-    """Session-scoped default JSON MCP stub для существующих тестов."""
-    state = MCPStubState(mode=MCPStubMode(tools=default_stub_tools()))
-    handler_cls = _registry_handler_factory(state)
-    server = HTTPServer(("127.0.0.1", 0), handler_cls)
-    port = server.server_address[1]
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield f"http://127.0.0.1:{port}/mcp"
-    finally:
-        server.shutdown()
-        server.server_close()
+def local_mcp_http_url() -> Iterator[str]:
+    """Один локальный JSON MCP-сервер на тестовую сессию."""
+    with _serve_mcp() as (url, _state):
+        yield url

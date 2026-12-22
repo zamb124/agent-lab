@@ -48,6 +48,6 @@ this.openModal('platform.calendar');
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-calendar-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/ui/design-system/components/platform-calendar-modal/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-calendar-modal/playwright.spec.py -v
 ```

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import pytest
-from oxyde import execute_raw
+from oxyde import atomic, execute_raw
 
 from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
@@ -17,6 +17,7 @@ from apps.geo.models.geo_road_vertex import GeoRoadVertex
 from apps.geo.models.geo_suppression import GeoSuppression
 from apps.geo.models.geo_turn_restriction import GeoTurnRestriction
 from core.types import SqlParameterValue, require_json_object
+from tests.fixtures.geo import Road
 
 
 def _generation(unique_id: str) -> int:
@@ -177,6 +178,16 @@ async def test_overlay_enrich_wins_until_admin_patch_and_suppression(unique_id: 
 
 
 async def test_edge_mask_closes_only_car_and_purge_keeps_current(unique_id: str) -> None:
+    """Глобальная чистка поколений работает на копии схемы в текущем соединении."""
+    async with atomic(using="geo"):
+        _ = await execute_raw(
+            "CREATE TEMP TABLE geo_road_edges (LIKE public.geo_road_edges INCLUDING ALL) ON COMMIT DROP",
+            using="geo",
+        )
+        await _check_edge_swap(unique_id)
+
+
+async def _check_edge_swap(unique_id: str) -> None:
     """Маска car гасит только car. Своп удаляет старое поколение и оставляет новое."""
     generation = _generation(unique_id)
     older = generation - 1
@@ -184,28 +195,9 @@ async def test_edge_mask_closes_only_car_and_purge_keeps_current(unique_id: str)
     lat, lng = _origin(unique_id)
     now = datetime.now(UTC)
     try:
-        edge: dict[str, SqlParameterValue] = {
-            "source": 11,
-            "target": 12,
-            "src_lat": lat,
-            "src_lng": lng,
-            "dst_lat": lat,
-            "dst_lng": lng + 0.001,
-            "length_m": 80.0,
-            "car_cost": 10.0,
-            "car_reverse_cost": 10.0,
-            "foot_cost": 40.0,
-            "foot_reverse_cost": 40.0,
-            "bike_cost": -1.0,
-            "bike_reverse_cost": -1.0,
-            "scooter_cost": -1.0,
-            "scooter_reverse_cost": -1.0,
-            "oneway": 0,
-            "highway": "residential",
-            "name": "mask",
-            "osm_way_id": way_id,
-            "region": f"rg{unique_id}",
-        }
+        edge = Road(11, 12, way_id, length=80, foot=40, bike=-1, scooter=-1, name="mask").row(
+            {11: (lat, lng), 12: (lat, lng + 0.001)}, region=f"rg{unique_id}"
+        )
         await GeoRoadEdge.insert_osm_batch([edge], generation=generation, batch_size=10)
         await GeoRoadEdge.insert_osm_batch([edge], generation=older, batch_size=10)
         _ = await GeoEdgeOverride.upsert_by_way(
@@ -249,8 +241,9 @@ async def test_edge_mask_closes_only_car_and_purge_keeps_current(unique_id: str)
         with pytest.raises(ValueError, match="generation must be positive"):
             await GeoRoadEdge.delete_generations_before(0)
     finally:
-        await _wipe(generation, way_id, way_id)
-        await _wipe(older, way_id, way_id)
+        _ = await execute_raw(
+            "DELETE FROM geo_edge_overrides WHERE osm_way_id = $1", [way_id], using="geo"
+        )
 
 
 async def test_barrier_suppression_and_via_coordinate(unique_id: str) -> None:

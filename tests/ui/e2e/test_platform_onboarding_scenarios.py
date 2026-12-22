@@ -7,7 +7,8 @@ import re
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.e2e.flows_e2e_helpers import flows_company_origin
+from tests.ui.e2e.platform_menu import language_button, open_user_menu
+from tests.ui.e2e_worker import ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -20,15 +21,6 @@ async def _close_modal(page: Page, selector: str) -> None:
         "\n        (el) => {\n            if (typeof el.close === 'function') el.close();\n            else el.removeAttribute('open');\n        }\n        "
     )
     await expect(host).not_to_be_visible(timeout=10000)
-
-
-async def _open_user_menu(page: Page):
-    button = page.locator("platform-user button.user-button").first
-    await expect(button).to_be_visible(timeout=30000)
-    await button.click()
-    menu = page.locator("platform-user .user-menu").first
-    await expect(menu).to_be_visible(timeout=30000)
-    return menu
 
 
 @pytest.mark.scenario(
@@ -58,17 +50,17 @@ async def _open_user_menu(page: Page):
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_platform_main_dashboard_user_menu_scenario(
-    scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_company2: Page, _ui_subdomain_mappings
+    scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_company2: Page
 ) -> None:
     page = ui_page_company2
-    company_origin = flows_company_origin(frontend_ui.origin)
+    company_origin = frontend_ui.company_origin(ui_e2e_subdomain_company2())
     await page.goto(f"{company_origin}/dashboard", wait_until="domcontentloaded")
     await expect(page.locator("frontend-app")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-page")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='flows']")).to_be_visible(
         timeout=30000
     )
-    await expect(page.locator("dashboard-service-card[svc-id='crm']")).to_be_visible(timeout=30000)
+    await expect(page.locator("dashboard-service-card[svc-id='networkle']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='documents']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='sync']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='litserve']")).to_have_count(0)
@@ -82,7 +74,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
         details_en="The main screen shows your company's services: documents, chats, tasks — the whole workspace in one window. Internal system services are hidden so they don't distract.",
         focus=None,
     )
-    menu = await _open_user_menu(page)
+    menu = await open_user_menu(page)
     await expect(menu.locator("[data-menu-action='apps']")).to_be_visible(timeout=30000)
     await expect(menu.locator("[data-menu-action='profile']")).to_be_visible(timeout=30000)
     await expect(menu.locator("[data-menu-action='company-selector']")).to_be_visible(timeout=30000)
@@ -127,7 +119,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
         focus=services_modal.locator("[data-service-id='flows']"),
     )
     await _close_modal(page, "platform-services-modal")
-    menu = await _open_user_menu(page)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='profile']").click()
     profile_modal = page.locator("platform-user-info-modal").first
     await expect(profile_modal).to_be_visible(timeout=30000)
@@ -141,11 +133,10 @@ async def test_platform_main_dashboard_user_menu_scenario(
         focus=profile_modal,
     )
     await _close_modal(page, "platform-user-info-modal")
-    menu = await _open_user_menu(page)
+    menu = await open_user_menu(page)
     await expect(menu.locator("[data-menu-action='documentation']")).to_be_visible(timeout=30000)
-    await expect(menu.locator("[data-menu-action='language'] [data-locale='ru']")).to_be_visible(
-        timeout=30000
-    )
+    await expect(language_button(menu, "ru")).to_be_visible()
+    await expect(language_button(menu, "en")).to_be_visible()
     await expect(menu.locator("[data-menu-action='theme']")).to_be_visible(timeout=30000)
     await expect(menu.locator("[data-menu-action='logout']")).to_be_visible(timeout=30000)
     await scenario.step(

@@ -46,10 +46,10 @@ def pytest_runtest_makereport(
 
 
 @pytest_asyncio.fixture
-async def desktop(
+async def desktop_shell(
     request: pytest.FixtureRequest,
     ui_page_system: Page,
-    frontend_ui: AppUI,
+    frontend_shell: AppUI,
     tmp_path: Path,
     unique_id: str,
 ) -> AsyncIterator[DesktopBridge]:
@@ -67,11 +67,11 @@ async def desktop(
         # Имя реальной рабочей папки видно под полем ввода на каждом кадре.
         workspace = workspace.rename(tmp_path / "Отчёты")
     traffic = CoreTrafficLogger(pack)
-    driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin, traffic=traffic)
+    driver = await CoreDriver.start(tmp_path, origin=frontend_shell.origin, traffic=traffic)
     bridge = DesktopBridge(
         ui_page_system,
         driver,
-        host=frontend_ui.origin,
+        host=frontend_shell.origin,
         workspace=workspace,
         device_name=f"Linnex Desktop · e2e · {unique_id}",
         approve_login=browser_login_approver(ui_page_system),
@@ -119,3 +119,10 @@ async def desktop(
         pack.finish(failed=failed or bool(errors))
         if errors:
             pytest.fail(f"unexpected console errors: {errors[:4]}")
+
+
+@pytest.fixture
+def desktop(_ui_e2e_company_resources: None, desktop_shell: DesktopBridge) -> DesktopBridge:
+    """Chat and workspace scenarios require the worker company's published flows."""
+    _ = _ui_e2e_company_resources
+    return desktop_shell

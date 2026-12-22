@@ -25,11 +25,12 @@ from decimal import Decimal
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index
+from oxyde import Index, execute_raw
 
 from core.catalog.models.product import QTY_DB
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.models.platform_model import PlatformModel
+from core.utils.ids import generate_id
 
 QTY_ZERO = Decimal("0")
 
@@ -99,13 +100,26 @@ class CatalogUom(PlatformModel):
         return await query.order_by("product_id", "factor").all()
 
     @classmethod
-    async def exists_by_name(cls, company_id: str, name: str) -> bool:
-        return await cls.objects.filter(company_id=company_id, name=name).exists()
+    async def ensure_defaults(cls, company_id: str) -> None:
+        """Insert missing global units in a single statement, preserving existing IDs and factors."""
+        _ = await execute_raw(
+            """
+            INSERT INTO catalog_uoms (uom_id, company_id, name, category, factor, is_reference)
+            VALUES ($2, $1, 'Units', 'unit',   1,     TRUE),
+                   ($3, $1, 'kg',    'weight', 1,     TRUE),
+                   ($4, $1, 'g',     'weight', 0.001, FALSE),
+                   ($5, $1, 'm',     'length', 1,     TRUE),
+                   ($6, $1, 'l',     'volume', 1,     TRUE)
+            ON CONFLICT (company_id, name) WHERE product_id IS NULL DO NOTHING
+            """,
+            [company_id, *(generate_id("uom") for _ in range(5))],
+            using="shared",
+        )
 
     @classmethod
     async def by_name(cls, company_id: str, name: str) -> Self | None:
         return await cls.objects.filter(
-            company_id=company_id, name=name
+            company_id=company_id, name=name, product_id__isnull=True
         ).get_or_none()
 
     @classmethod

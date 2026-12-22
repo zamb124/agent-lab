@@ -5,7 +5,7 @@
 Использование:
     python -m scripts.dev.run flows       # Запуск flows сервиса
     python -m scripts.dev.run frontend    # Запуск frontend сервиса
-    python -m scripts.dev.run crm         # Запуск crm сервиса
+    python -m scripts.dev.run networkle         # Запуск networkle сервиса
     python -m scripts.dev.run rag         # Запуск rag сервиса
     python -m scripts.dev.run sync        # Запуск sync сервиса
     python -m scripts.dev.run office      # Запуск office (Documents / OnlyOffice BFF + UI)
@@ -18,8 +18,8 @@
     python -m scripts.dev.run sandbox     # Исполнение кода: язык в теле запроса
     python -m scripts.dev.run rag_worker  # Запуск RAG worker
     python -m scripts.dev.run sync_worker # Запуск Sync worker
-    python -m scripts.dev.run crm_worker  # Запуск CRM worker
-    python -m scripts.dev.run crm_summary_worker  # Запуск CRM daily/period summary worker
+    python -m scripts.dev.run networkle_worker  # Запуск NETWORKLE worker
+    python -m scripts.dev.run networkle_summary_worker  # Запуск NETWORKLE daily/period summary worker
     python -m scripts.dev.run idle_worker # Запуск Idle worker
     python -m scripts.dev.run all         # Все сервисы через mprocs (раздельные логи)
     python -m scripts.dev.run all --kill  # устаревший флаг: сироты стека зачищаются всегда
@@ -43,10 +43,9 @@ import sys
 import tempfile
 from pathlib import Path
 
-# Добавляем корень проекта в PYTHONPATH
-project_root = Path(__file__).parents[2]
-if str(project_root) not in sys.path:
-    sys.path.insert(0, str(project_root))
+from apps.worker_manifest import WORKERS
+
+project_root = Path(__file__).resolve().parents[2]
 
 # Парные --static-path-route / --static-path-mount: реестр статики по сервисам
 # (Granian отдаёт Rust-ом, не касаясь ASGI; FastAPI StaticFiles остаётся как
@@ -83,14 +82,14 @@ SERVICES = {
             ("/static/frontend", "apps/frontend/ui-dist"),
         ],
     },
-    "crm": {
+    "networkle": {
         "type": "granian",
-        "app": "apps.crm.main:app",
+        "app": "apps.networkle.main:app",
         "port": "8003",
         "static": [
             CORE_FRONTEND_EMBED,
             CORE_FRONTEND_STATIC,
-            ("/crm/ui/static", "apps/crm/ui-dist"),
+            ("/networkle/ui/static", "apps/networkle/ui-dist"),
         ],
     },
     "rag": {
@@ -224,66 +223,23 @@ SERVICES = {
         "app": "apps.voice.main:app",
         "port": "8015",
     },
+    "router": {
+        "type": "native",
+        "port": "8030",
+        "autostart": False,
+    },
     "sandbox": {
         "type": "native",
         "port": "8029",
     },
 
-    # TaskIQ workers
-    "flows_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.flows.worker:worker_app",
-        "workers": "1",
-    },
-    "rag_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.rag.worker:worker_app",
-        "workers": "1",
-    },
-    "search_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.search.worker:worker_app",
-        "workers": "2",
-    },
-    "sync_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.sync.worker:worker_app",
-        "workers": "1",
-    },
-    "stock_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.stock.worker:worker_app",
-        "workers": "1",
-    },
-    "shop_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.shop.worker:worker_app",
-        "workers": "1",
-    },
-    "geo_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.geo.worker:worker_app",
-        "workers": "1",
-    },
-    "crm_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.crm.worker:worker_app",
-        "workers": "1",
-    },
-    "crm_summary_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.crm.worker_summary:worker_app",
-        "workers": "1",
-    },
-    "idle_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.idle.worker:worker_app",
-        "workers": "1",
-    },
-    "a2a_push_worker": {
-        "type": "taskiq-worker",
-        "worker_app": "apps.idle.worker_a2a_push:worker_app",
-        "workers": "1",
+    **{
+        worker.service: {
+            "type": "taskiq-worker",
+            "worker_app": worker.target,
+            "workers": "2" if queue == "search" else "1",
+        }
+        for queue, worker in WORKERS.items()
     },
 
     # TaskIQ scheduler
@@ -327,7 +283,7 @@ def _granian_reload_enabled(service: str) -> bool:
 def _granian_reload_apps_path(service: str) -> str:
     """Каталог apps/<pkg> для watch: из module path SERVICES[service].app.
 
-    Нельзя watch'ить весь apps/: правка flows UI иначе релоадит rag/crm/...
+    Нельзя watch'ить весь apps/: правка flows UI иначе релоадит rag/networkle/...
     и может оставить granian без живого worker (LISTEN без HTTP).
     """
     config = SERVICES[service]
@@ -368,15 +324,32 @@ def _python_m_prefix() -> list[str]:
     return [sys.executable, "-u", "-m"]
 
 
+def router_binary() -> Path:
+    """Compile the same locked executable for local development and SDK tests."""
+    from scripts.dev.bootstrap_runtimes import runtime_path_env
+
+    workspace = project_root / "apps/router"
+    target = workspace / "target"
+    _ = subprocess.run(
+        ["cargo", "build", "--locked", "--target-dir", str(target)],
+        cwd=workspace,
+        env=runtime_path_env(),
+        check=True,
+    )
+    return target / "debug/linnex-router"
+
+
 def build_command(service: str) -> list[str]:
     if service not in SERVICES:
         raise ValueError(f"Неизвестный сервис: {service}")
     config = SERVICES[service]
     service_type = str(config["type"])
+    if service == "router":
+        return [str(router_binary())]
     if service_type == "native":
-        from scripts.testing.sandbox_kata import ensure_local_node, sandbox_binary
-
         from scripts.dev.editor_packages import ensure_editor_packages
+        from scripts.dev.sandbox_cargo import sandbox_binary
+        from scripts.testing.sandbox_kata import ensure_local_node
 
         ensure_editor_packages()
         ensure_local_node()
@@ -661,13 +634,15 @@ def _mprocs_proc_key(name: str) -> str:
     return name
 
 
-def _render_mprocs_yaml(names: list[str]) -> str:
+def render_mprocs_yaml(names: list[str]) -> str:
     lines = [
         "# Generated by scripts/dev/run.py (APP_EXCLUDE / --ex).",
         "procs:",
     ]
     for name in names:
         lines.append(f"  {_mprocs_proc_key(name)}:")
+        if SERVICES[name].get("autostart") is False:
+            lines.append("    autostart: false")
         lines.append(
             f'    shell: "exec .venv/bin/python -m scripts.dev.run {name}"'
         )
@@ -700,7 +675,7 @@ def run_all(exclude: set[str] | None = None) -> None:
         )
         os.close(fd)
         config_path = Path(config_path_str)
-        _ = config_path.write_text(_render_mprocs_yaml(names), encoding="utf-8")
+        _ = config_path.write_text(render_mprocs_yaml(names), encoding="utf-8")
     else:
         config_path = project_root / "mprocs.yaml"
         if not config_path.is_file():

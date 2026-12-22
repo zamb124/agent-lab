@@ -8,19 +8,19 @@ from tests.sync.api._helpers import create_topic_channel_via_http
 
 
 @pytest.mark.asyncio
-async def test_http_namespaces_unauthorized(sync_client, sync_db_clean: None) -> None:
+async def test_http_namespaces_unauthorized(sync_client, sync_database: None) -> None:
     r = await sync_client.get("/sync/api/v1/namespaces")
     assert r.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_http_channels_unauthorized(sync_client, sync_db_clean: None) -> None:
+async def test_http_channels_unauthorized(sync_client, sync_database: None) -> None:
     r = await sync_client.get("/sync/api/v1/channels/")
     assert r.status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_http_messages_unauthorized(sync_client, sync_db_clean: None) -> None:
+async def test_http_messages_unauthorized(sync_client, sync_database: None) -> None:
     r = await sync_client.get("/sync/api/v1/channels/ch1/messages")
     assert r.status_code == 401
 
@@ -29,7 +29,7 @@ async def test_http_messages_unauthorized(sync_client, sync_db_clean: None) -> N
 async def test_http_put_namespace_not_found_returns_404(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await sync_client.put(
         "/sync/api/v1/namespaces/nonexistent_ns",
@@ -43,7 +43,7 @@ async def test_http_put_namespace_not_found_returns_404(
 async def test_http_channel_members_404(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     # FGA check до existence (authorization.mdc): несуществующий канал неотличим
     # от запрещённого — ответ 403, а не 404.
@@ -59,7 +59,7 @@ async def test_http_channel_members_403_not_member(
     sync_client,
     sync_auth_headers,
     sync_auth_headers_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -82,7 +82,7 @@ async def test_http_channel_members_403_not_member(
 async def test_http_company_members_ok(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await sync_client.get("/sync/api/v1/company/members", headers=sync_auth_headers)
     assert r.status_code == 200
@@ -98,7 +98,7 @@ async def test_http_company_members_ok(
 async def test_http_git_resource_not_found(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await sync_client.get(
         "/sync/api/v1/git/resources/gitlab:repo:x:no_such",
@@ -111,7 +111,7 @@ async def test_http_git_resource_not_found(
 async def test_http_thread_not_found(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await sync_client.get(
         "/sync/api/v1/threads/00000000000000000000000000000000",
@@ -124,7 +124,7 @@ async def test_http_thread_not_found(
 async def test_http_list_threads_and_messages(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -154,7 +154,7 @@ async def test_http_list_threads_and_messages(
 async def test_http_send_message_and_mark_read_flow(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -197,7 +197,7 @@ async def test_http_send_message_and_mark_read_flow(
 async def test_http_git_upsert(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     body = {
         "provider": "gitlab",
@@ -229,7 +229,7 @@ async def test_http_git_upsert(
 async def test_http_messages_default_limit_and_cursor_pagination(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -286,7 +286,7 @@ async def test_http_messages_default_limit_and_cursor_pagination(
 async def test_http_messages_invalid_cursor_returns_400(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

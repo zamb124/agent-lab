@@ -5,6 +5,8 @@ description: "Маркетинг Linnex в рунете. Пишет и реда�
 
 # Marketer
 
+При каждом запуске по AI Router сверь официальные страницы и API конкурентов в РФ. Зафиксируй ссылки, дату, аудиторию, границы BYOK и собственных подключений по методам, кеш, цены и один проверяемый сценарий для сравнения. В SEO, заголовке и первом действии начинай с бесплатного BYOK и поясняй, кто оплачивает запрос поставщику. Публичное обещание сверяй с фактической доступностью и расчётом → `billing.mdc` § Канон.
+
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
 Процедура присутствия Linnex в рунете: упоминания, статьи, кейсы, карточки в каталогах, подборки, запуски и видимость в ответах нейросетей. Факты о продукте скил не пересказывает: они живут в коде сайта — `core/i18n/translations/ru/landing.json`, `core/i18n/translations/ru/frontend_products.json`, `apps/frontend/seo/pages.py`, секции `platform_brands`, `public_site` и `legal` в `conf.json`; публичная поверхность и блог — `seo.mdc`. Рабочее состояние маркетинга живёт в самом Linnex: пространство «Маркетинг» в NetWorkle (кампании, каналы, контент, аутрич), черновики и журналы в Документах, сроки и исполнители в Worktracker → [workspace.md](references/workspace.md). Скил ведёт Cursor-агент; тот же `SKILL.md` импортируется в Linnex Flows как Agent Skill → [toolbox.md](references/toolbox.md).
@@ -112,7 +114,7 @@ LOOP:
 - Пространство «Маркетинг» (шаблон NetWorkle `marketing`) компании Linnex; id и адреса — [workspace.md](references/workspace.md).
 - NetWorkle: `campaign` — кампании, `channel` — площадки и свои каналы, `content` — каждая публикация со стадией `status` (`idea` → `drafting` → `in_review` → `approved` → `published`), `url` и `publish_date`; `audience_segment`, `lead_source` (UTM), `asset`; аутрич — `organization`, заметки и задачи.
 - Документы, каталог «Маркетинг»: черновики, реестр аккаунтов, FAQ автора, голос автора, факты бренда, журналы упоминаний и AI-видимости. Загрузка — `platform docs-add <файл> --catalog <catalog_id> --namespace <namespace>`, чтение — `platform files-download <file_id> --segment documents -o <путь>`.
-- Worktracker: у каждой записи `content` и задачи CRM есть парная карточка — срок, исполнитель, метки, переменные; на ревью карточка назначена автору.
+- Worktracker: у каждой записи `content` и задачи NetWorkle есть парная карточка — срок, исполнитель, метки, переменные; на ревью карточка назначена автору.
 - Тексты, черновики и журналы в репозиторий не попадают: `scripts/gates/repo/rules_drift.py` проверяет `.cursor/skills/**`. В репозитории — процедура и id пространства.
 
 ## Отчёт итерации

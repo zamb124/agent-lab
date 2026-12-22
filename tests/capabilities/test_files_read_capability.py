@@ -870,9 +870,9 @@ async def test_comparison_distinguishes_bytes_images_and_review_layers(
         stream = BytesIO()
         doc.save(stream)
         versions.append(stream.getvalue())
-    documents = await compare_pair(versions, "docx")
-    assert not documents.changed and documents.text_available_on_both_sides
-    assert any("комментари" in note for note in documents.warnings)
+    comparison = await compare_pair(versions, "docx")
+    assert not comparison.changed and comparison.text_available_on_both_sides
+    assert any("комментари" in note for note in comparison.warnings)
     assert not await mock_llm_capture()
 
 
@@ -1867,7 +1867,8 @@ async def test_session_publication_after_long_conversion(
     from core.errors.boundary import PlatformConflictError
     from core.files.writer import ContentMode, FileWriter, FileWriteResult, WriteOptions
     from core.files.writer.content_kind import SourceContent
-    from tests.flows.durable_runtime_harness import ensure_workflow_started, workflow_state
+    from tests.flows.durable_runtime_harness import ensure_workflow_started
+    from tests.flows.fixtures.state import workflow_state
 
     req = capability_files_read_request(
         user_id=system_user_id, file_ids=["input"], task_id=f"job-{unique_id}", context_id=unique_id,
@@ -1876,8 +1877,9 @@ async def test_session_publication_after_long_conversion(
     call = file_caller(documents.invoke, req)
     state = workflow_state(
         flow_id=ctx.flow_id, branch_id=ctx.branch_id, unique_id=unique_id, user_id=system_user_id,
-        task_id=ctx.task_id, session_id=ctx.session_id, context_id=ctx.context_id,
+        task_id=ctx.task_id, context_id=ctx.context_id,
     )
+    assert state.session_id == ctx.session_id
     await ensure_workflow_started(di=di, state=state, flow_id=ctx.flow_id, branch_id=ctx.branch_id)
     initial = FileRef.model_validate(await call("create", {
         "original_name": f"input-{unique_id}.txt", "content": "Delivery schedule",

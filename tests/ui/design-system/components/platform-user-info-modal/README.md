@@ -1,6 +1,6 @@
 # User Info Modal
 
-`platform-user-info-modal` импортируется из `@platform/lib/components/platform-user-info-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-user-info-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-user-info-modal` импортируется из `@platform/lib/components/platform-user-info-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-user-info-modal.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-user-info-modal.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-user-info-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-user-info-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-user-info-modal/playwright.spec.py -v
 ```

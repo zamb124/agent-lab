@@ -14,7 +14,7 @@ from apps.flows.src.services.mcp_sync import ensure_default_mcp_servers_for_comp
 from core.integrations.mcp import mcp_tool_reference_id
 from tests.flows.integration.mcp_catalog_helpers import list_server_tools
 
-pytest_plugins = ["tests.search.conftest"]
+pytestmark = pytest.mark.usefixtures("search_worker_prerequisites")
 
 
 @pytest.mark.asyncio

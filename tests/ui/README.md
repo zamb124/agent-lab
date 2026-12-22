@@ -5,24 +5,18 @@ Playwright E2E для SPA платформы. Сценарии с `@pytest.mark.
 ## Запуск
 
 ```bash
-make test-ui          # test-up + pytest tests/ui/e2e -n<ресурсы> --dist=loadfile (+ perf SUMMARY)
-make test-ui-doc      # test-ui + make doc
-UI_E2E_WORKERS=1 make test-ui   # serial (отладка)
-UI_E2E_WORKERS=auto make test-ui  # явно: то же число, что и дефолт
+make test ONLY=ui
+make test ONLY=tests/ui/e2e/ WORKERS=1
+make doc-screenshots
 ```
 
-`UI_E2E_WORKERS` по умолчанию выводится из ресурсов машины —
-`scripts.testing.stack.default_ui_e2e_workers()` = `min(8, cpu//2, ram_gb//3)`,
-минимум 2. UI-воркер держит отдельный Chromium (~2-3GB RSS под нагрузкой),
-поэтому ram-бюджет жёстче, чем у unit-воркеров (`ram_gb//4` там, браузер
-тяжелее). На 8+ воркерах `--dist=loadfile` уже не ускоряет прогон — таймауты
-и шум растут быстрее параллелизма.
+`WORKERS` по умолчанию учитывает CPU и RAM. Воркеры используют общий Chromium и отдельные компании. Каждый тест получает собственный контекст и очередь MockLLM.
 
 Бюджет тела теста — **15 с** (`tests/ui/e2e/conftest.py`). Дольше только через `scenario(timeout_seconds=N)`.
 
 ### UI perf
 
-На **каждый** прогон `tests/ui/e2e` (включая `make test-ui` / `make test-ui-chat`) collector автоматически пишет подробный отчёт — без флагов и без правок тел тестов.
+На **каждый** прогон `tests/ui/e2e` collector автоматически пишет подробный отчёт — без флагов и без правок тел тестов.
 
 Собирается:
 
@@ -33,7 +27,7 @@ UI_E2E_WORKERS=auto make test-ui  # явно: то же число, что и д
 Артефакты:
 
 ```text
-artifacts/ui-perf/
+reports/tests/<id>/ui-perf/
 ├── SUMMARY.md                 # slowest tests, API paths, long tasks, errors
 └── gw0/
     └── tests_ui_e2e_....json  # per-test отчёт
@@ -43,7 +37,7 @@ artifacts/ui-perf/
 
 ### Параллель и изоляция
 
-- **xdist:** `UI_E2E_WORKERS` — ресурсозависимый дефолт (см. выше), `--dist=loadfile` (файл целиком на одном worker).
+- **xdist:** `--dist=load` распределяет сценарии по мере освобождения воркеров. Для тестов и снимков портала действует один лимит `WORKERS`.
 - **Company:** `ui_e2e_gw{N}` / subdomain `ui-gw{N}` — не shared `system` roster.
 - **MockLLM:** scope `test_e2e_gw{N}`; браузер шлёт `X-Test-Scope` (см. `tests/ui/e2e_worker.py`).
 - **Запрещено:** дописывать members в `system` из UI session fixtures; assert'ы на глобальный `system.members`.
@@ -88,7 +82,7 @@ async def test_user_sends_message(scenario: ScenarioRecorder, sync_ui: AppUI, pa
 ```
 
 3. Делайте **4–7** пользовательских шагов. У каждого обязательны `page`, `details` и короткий смысловой `screenshot_name`.
-4. `make test-ui-doc` — обновить README и статический сайт.
+4. `make doc-screenshots` — обновить README и статический сайт.
 
 README и его PNG всегда лежат в одном каталоге:
 
@@ -109,7 +103,7 @@ docs/scenarios/sync/chat/send-message-in-channel/
 
 ```bash
 uv run pytest tests/ui/shots/test_marketing_shots.py -q          # весь suite (32 кадра)
-uv run pytest tests/ui/shots/test_marketing_shots.py -k crm -q   # подмножество
+uv run pytest tests/ui/shots/test_marketing_shots.py -k networkle -q   # подмножество
 ```
 
 - **Сиды:** `seed_content.py` — session-фикстура `marketing_seeded`; идемпотентна
@@ -122,7 +116,7 @@ uv run pytest tests/ui/shots/test_marketing_shots.py -k crm -q   # подмно�
   экспорт URL в `apps/frontend/ui/_helpers/land-product-images.ts`.
 - **Особенности:** cookie-баннер снимается до кадра (`dismiss_cookie_banner`);
   geo-кадры ждут реальный рендер карты (source features + `map.loaded()`);
-  CRM-граф кадрируется через `_fitNonce`, глубина — `_maxDepth` + `_rebuildGraphByMode()`.
+  NetWorkle-граф кадрируется через `_fitNonce`, глубина — `_maxDepth` + `_rebuildGraphByMode()`.
 
 ### Кадры статей блога
 
@@ -155,7 +149,7 @@ uv run python -m scripts.tools.blog_shots_optimize --slug ai-agent-memory
 
 | Поле | Правило |
 |---|---|
-| `service` | Ключ из taxonomy: `sync`, `flows`, `platform`, `crm`, `rag`, `frontend`, `office` |
+| `service` | Ключ из taxonomy: `sync`, `flows`, `platform`, `networkle`, `rag`, `frontend`, `office` |
 | `tag` | Обязан существовать в `taxonomy.yaml` для этого `service` |
 | `doc_slug` | kebab-case, уникален внутри `service` |
 | URL в доке | `/documentation/scenarios/{service}/{doc_slug}/` |

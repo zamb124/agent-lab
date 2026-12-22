@@ -60,8 +60,8 @@ def test_openfga_write_retryable_detection() -> None:
 
 def test_ids_validation_edges() -> None:
     with pytest.raises(AuthzConfigError):
-        format_object_id(AuthzObjectType.CRM_ENTITY, "")
-    assert format_object_id(AuthzObjectType.CRM_ENTITY, "a:b") == "crm_entity:a%3Ab"
+        format_object_id(AuthzObjectType.NETWORKLE_ENTITY, "")
+    assert format_object_id(AuthzObjectType.NETWORKLE_ENTITY, "a:b") == "networkle_entity:a%3Ab"
     with pytest.raises(AuthzConfigError):
         format_namespace_key("", "ns")
     with pytest.raises(AuthzConfigError):
@@ -71,7 +71,7 @@ def test_ids_validation_edges() -> None:
     with pytest.raises(AuthzConfigError):
         parse_object_id("nocolon")
     with pytest.raises(AuthzConfigError):
-        parse_object_id("crm_entity:")
+        parse_object_id("networkle_entity:")
     with pytest.raises(AuthzConfigError):
         format_user_id("")
     with pytest.raises(AuthzConfigError):
@@ -125,7 +125,7 @@ def test_authz_object_factories_and_subject_kinds() -> None:
     assert parse_flow_branch_key("c/flow1/main") == ("c", "flow1", "main")
     assert AuthzObject.tool("tool1", company_id="c").fga_id == "tool:c/tool1"
     assert AuthzObject.flow_ui_share("share1").fga_id == "flow_ui_share:share1"
-    assert AuthzObject.from_fga_id("crm_entity:e1").object_key == "e1"
+    assert AuthzObject.from_fga_id("networkle_entity:e1").object_key == "e1"
 
     assert AuthzSubject(AuthzSubjectKind.API_KEY, "k1").fga_user == "api_key:k1"
     with pytest.raises(ValueError):
@@ -299,13 +299,13 @@ async def test_list_users_public_and_company_member(
     authz_service: AuthzService,
     unique_id: str,
 ) -> None:
-    from apps.crm.authz import crm_grant_tuple
+    from apps.networkle.authz import networkle_grant_tuple
 
     entity_id = f"lu-{unique_id}"
     company_id = f"co-lu-{unique_id}"
     await authz_service.write(
         [
-            crm_grant_tuple(
+            networkle_grant_tuple(
                 resource_type="entity",
                 resource_id=entity_id,
                 resource_company_id=company_id,
@@ -314,7 +314,7 @@ async def test_list_users_public_and_company_member(
                 target_user_id=None,
                 target_company_id=None,
             ),
-            crm_grant_tuple(
+            networkle_grant_tuple(
                 resource_type="entity",
                 resource_id=entity_id,
                 resource_company_id=company_id,
@@ -325,7 +325,7 @@ async def test_list_users_public_and_company_member(
             ),
         ]
     )
-    entity = AuthzObject.crm_entity(entity_id)
+    entity = AuthzObject.networkle_entity(entity_id)
     viewers = await authz_service.list_users(
         entity,
         AuthzRelation.VIEWER,

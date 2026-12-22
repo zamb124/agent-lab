@@ -6,89 +6,22 @@ LlmNode + MockLLM matrix for gdocs_* against Google API emulator.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
-from a2a.helpers.proto_helpers import get_message_text
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.state import ExecutionState
 from core.clients.google_docs_client import GoogleDocsClient
-from core.types import JsonObject, require_json_object
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
+from tests.flows.core.tools.tool_messages import tool_payloads
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture()
 def gdocs_client(google_api_emulator: GoogleApiEmulatorHandle) -> GoogleDocsClient:
     return GoogleDocsClient(access_token=google_api_emulator.oauth_token)
-
-
-def _make_state(
-    unique_id: str,
-    flow_id: str,
-    google_api_emulator: GoogleApiEmulatorHandle,
-) -> ExecutionState:
-    context_id = f"ctx-gdocs-emu-llm-{unique_id}"
-    return ExecutionState(
-        task_id=f"task-gdocs-emu-llm-{unique_id}",
-        context_id=context_id,
-        user_id="system",
-        session_id=f"{flow_id}:{context_id}",
-        content="Выполни",
-        variables={"google_access_token": google_api_emulator.oauth_token},
-    )
-
-
-def _parse_tool_payload(content: object) -> JsonObject:
-    if isinstance(content, dict):
-        return require_json_object(content, "gdocs.tool_message")
-    if isinstance(content, str):
-        return require_json_object(json.loads(content), "gdocs.tool_message")
-    raise TypeError(f"unexpected tool content type: {type(content).__name__}")
-
-
-def _metadata_tool_call_id(metadata: object) -> object | None:
-    """tool_call_id из dict или protobuf Struct (A2A Message.metadata)."""
-    if metadata is None:
-        return None
-    if isinstance(metadata, dict):
-        return metadata.get("tool_call_id")
-    try:
-        if "tool_call_id" not in metadata:
-            return None
-        return metadata["tool_call_id"]
-    except TypeError:
-        return None
-
-
-def _message_is_tool(message: object) -> bool:
-    # A2A Message: и tool-result, и финальный assistant text могут иметь один role —
-    # отличить можно только по metadata.tool_call_id.
-    if isinstance(message, dict):
-        if _metadata_tool_call_id(message.get("metadata")):
-            return True
-        return message.get("role") == "tool"
-    return _metadata_tool_call_id(getattr(message, "metadata", None)) is not None
-
-
-
-def _message_text(message: object) -> str:
-    if isinstance(message, dict):
-        content = message.get("content")
-        if isinstance(content, str):
-            return content
-        return ""
-    return get_message_text(message)
-
-
-def _tool_payloads_from_state(state: ExecutionState) -> list[JsonObject]:
-    return [
-        _parse_tool_payload(_message_text(message))
-        for message in state.messages
-        if _message_is_tool(message)
-    ]
 
 
 async def _run_single_tool_flow(
@@ -123,7 +56,13 @@ async def _run_single_tool_flow(
         ]
     )
     flow = await di.flow_factory.create_flow(flow_config, tool_registry=di.tool_registry)
-    state = _make_state(unique_id, flow_id, google_api_emulator)
+    state = workflow_state(
+        user_id="system",
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="Выполни",
+        variables={"google_access_token": google_api_emulator.oauth_token},
+    )
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -155,7 +94,7 @@ async def test_create_document_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert isinstance(payload["document_id"], str)
 
 
@@ -183,7 +122,7 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert "Hello world." in str(_tool_payloads_from_state(state)[0]["text"])
+    assert "Hello world." in str(tool_payloads(state)[0]["text"])
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-ap",
@@ -195,7 +134,7 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["document_id"] == doc_id
+    assert tool_payloads(state)[0]["document_id"] == doc_id
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-in",
@@ -207,7 +146,7 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["document_id"] == doc_id
+    assert tool_payloads(state)[0]["document_id"] == doc_id
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-fr",
@@ -219,7 +158,7 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert "occurrences_changed" in _tool_payloads_from_state(state)[0]
+    assert "occurrences_changed" in tool_payloads(state)[0]
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-del",
@@ -231,7 +170,7 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["document_id"] == doc_id
+    assert tool_payloads(state)[0]["document_id"] == doc_id
 
     _, state = await _run_single_tool_flow(
         f"{unique_id}-sh",
@@ -243,4 +182,4 @@ async def test_read_append_insert_find_delete_share_via_llm_node(
         google_api_emulator,
         di=di,
     )
-    assert _tool_payloads_from_state(state)[0]["document_id"] == doc_id
+    assert tool_payloads(state)[0]["document_id"] == doc_id

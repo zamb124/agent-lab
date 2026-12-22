@@ -5,19 +5,19 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from core.capabilities import CapabilityManifest
 from core.types import require_json_object
 from tests.fixtures.datasources import CustomerDatasource
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
 
-async def test_db_capabilities_in_manifest(sandbox_client) -> None:
-    manifest = await sandbox_client.manifest()
-    names = {item.name for item in manifest.capabilities}
+async def test_db_capabilities_in_manifest(sdk_manifest: CapabilityManifest) -> None:
+    names = {item.name for item in sdk_manifest.capabilities}
     assert "db.schema" in names
     assert "db.query" in names
     assert "db.execute" in names
-    schema = next(item for item in manifest.capabilities if item.name == "db.schema")
+    schema = next(item for item in sdk_manifest.capabilities if item.name == "db.schema")
     assert schema.sdk_namespace == "db"
     assert schema.sdk_method == "schema"
 

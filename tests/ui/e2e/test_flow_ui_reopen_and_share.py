@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -29,13 +28,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
-
-@pytest.fixture
-def flows_chat_browser_stack_ready(flows_service, frontend_service, taskiq_worker):
-    _ = flows_service, frontend_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker", "frontend_service")
 
 
 def _context_id(session_url: str, flow_id: str) -> str:
@@ -58,13 +51,11 @@ async def _open_share(page: Page, frontend_ui: AppUI, share_url: str) -> Page:
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_reply_survives_reload_same_context(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"reload-reply-{unique_id}"
@@ -89,13 +80,11 @@ async def test_flow_ui_reply_survives_reload_same_context(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_second_tab_same_context_shows_same_conversation(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"tab-reply-{unique_id}"
@@ -123,13 +112,11 @@ async def test_flow_ui_second_tab_same_context_shows_same_conversation(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_new_screen_creates_separate_context(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"copy-reply-{unique_id}"
@@ -159,14 +146,12 @@ async def test_flow_ui_new_screen_creates_separate_context(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_viewer_opens_same_context_read_only(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"share-view-{unique_id}"
@@ -206,14 +191,12 @@ async def test_flow_ui_share_viewer_opens_same_context_read_only(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_writer_continues_same_context(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     owner_line = f"share-owner-{unique_id}"
@@ -258,14 +241,12 @@ async def test_flow_ui_share_writer_continues_same_context(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_revoke_blocks_viewer_bootstrap(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"revoke-{unique_id}"
@@ -300,14 +281,12 @@ async def test_flow_ui_share_revoke_blocks_viewer_bootstrap(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_revoke_from_owner_ui_blocks_viewer(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"revoke-ui-{unique_id}"
@@ -349,14 +328,12 @@ async def test_flow_ui_share_revoke_from_owner_ui_blocks_viewer(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_expiry_blocks_viewer_bootstrap(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"expire-{unique_id}"
@@ -407,14 +384,12 @@ def _echo_payload_with_state_text(flow_id: str) -> dict[str, object]:
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_redacts_state_path_for_viewer(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("share_redact", unique_id)

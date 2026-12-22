@@ -24,14 +24,14 @@ pytestmark = pytest.mark.usefixtures("native_window_slot")
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_native_window_opens_and_shows_login(
-    frontend_ui: AppUI, tmp_path: Path, unused_tcp_port: int,
+    frontend_shell: AppUI, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     """Окно открывается против тестового стека: companion-shell в DOM, экран входа виден.
 
     Инвариант первого запуска: без credentials — форма входа, а не пустое окно
     и не crash. Скриншот из настоящего WKWebView — доказательство для осмотра.
     """
-    app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port)
+    app = await start_native_app(frontend_shell.origin, tmp_path, port=unused_tcp_port)
     try:
         shell = await app.driver.find("companion-shell")
         assert await shell.visible(), "companion-shell не виден в настоящем окне"
@@ -59,7 +59,7 @@ async def test_native_window_opens_and_shows_login(
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_native_close_hides_to_tray_and_second_instance_forwards(
-    frontend_ui: AppUI, tmp_path: Path, unused_tcp_port: int,
+    frontend_shell: AppUI, tmp_path: Path, unused_tcp_port: int,
 ) -> None:
     """Инвариант 6 desktop.mdc: закрытие прячет в трей, второй запуск — то же окно.
 
@@ -71,9 +71,7 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(
     import os
     import subprocess
 
-    from tests.ui.desktop.native import BINARY
-
-    app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port)
+    app = await start_native_app(frontend_shell.origin, tmp_path, port=unused_tcp_port)
     try:
         shell = await app.driver.find("companion-shell")
         assert await shell.visible(), "companion-shell не виден до закрытия"
@@ -96,7 +94,7 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(
         # Второй запуск: single-instance forward+exit — дублёр обязан умереть сам.
         env = {
             **os.environ,
-            "LINNEX_HOST": frontend_ui.origin,
+            "LINNEX_HOST": frontend_shell.origin,
             "TAURI_WEBDRIVER_PORT": str(unused_tcp_port),
             "LINNEX_CONFIG_DIR": str(tmp_path / "native-config-2"),
             "LINNEX_CREDENTIALS_FILE": str(tmp_path / "native-config-2" / "credentials.json"),
@@ -105,7 +103,7 @@ async def test_native_close_hides_to_tray_and_second_instance_forwards(
             "NO_PROXY": "*",
         }
         second = subprocess.Popen(  # noqa: S603
-            [str(BINARY)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            [str(app.binary)], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
         )
         try:
             _ = second.wait(timeout=15)

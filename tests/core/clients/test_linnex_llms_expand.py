@@ -11,6 +11,7 @@ from core.ai.free_pool import (
 from core.ai.llm_config import LLMCallConfig
 from core.ai.models import AIModelRecord
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.clients.llm.client import LLMClient
 from core.clients.llm.platform_pool import _make_linnex_llms_candidate_chain_resolver
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings, set_settings
@@ -22,13 +23,13 @@ from core.config.models import (
     PlatformFreePoolConfig,
     PlatformFreePoolPaidFallbackConfig,
 )
-from tests.core.clients.test_llm_candidate_fallback_integration import (
-    _message,
-    _OpenAICompatibleTestServer,
-    _production_llm_env,
-    _write_sse_text,
+from tests.fixtures.llm_runtime import (
+    make_test_free_models,
+    make_test_llm_client_factory,
+    production_llm_env,
 )
-from tests.fixtures.llm_runtime import make_test_free_models, make_test_llm_client_factory
+from tests.fixtures.messages import text_message
+from tests.fixtures.openai_emulator import OpenAIEmulator, sse_text
 
 
 def _groq_record(*, unique_id: str) -> PlatformFreeModelRecord:
@@ -107,7 +108,7 @@ async def test_auto_empty_redis_without_fallbacks_raises(
         include_paid_fallback=False,
     )
     with pytest.raises(RuntimeError, match="linnex_llm auto: нет кандидатов"):
-        await resolver()
+        _ = await resolver()
 
 
 @pytest.mark.asyncio
@@ -196,7 +197,7 @@ async def test_pinned_missing_without_fallback_raises(
         include_paid_fallback=False,
     )
     with pytest.raises(RuntimeError, match="не найден в verified free-pool cache"):
-        await resolver()
+        _ = await resolver()
 
 
 @pytest.mark.asyncio
@@ -247,7 +248,7 @@ async def test_records_without_api_key_are_skipped(
         include_paid_fallback=False,
     )
     with pytest.raises(RuntimeError, match="linnex_llm auto: нет кандидатов"):
-        await resolver()
+        _ = await resolver()
 
 
 @pytest.mark.asyncio
@@ -310,15 +311,13 @@ async def test_empty_models_snapshot_uses_authored_fallback(
 @pytest.mark.usefixtures("llm_billing_service")
 @pytest.mark.asyncio
 async def test_empty_redis_authored_fallback_http_only_openai(
+    openai_api: OpenAIEmulator,
     platform_free_cache_key: str,
     unique_id: str,
 ) -> None:
     _ = platform_free_cache_key
     fallback_model = f"openai-fallback-{unique_id}"
-    server = _OpenAICompatibleTestServer(
-        {fallback_model: lambda writer: _write_sse_text(writer, "openai-ok")}
-    )
-    await server.start()
+    openai_api.models.update({fallback_model: sse_text("openai-ok")})
     original_settings = get_settings()
     settings = original_settings.model_copy(
         update={
@@ -328,7 +327,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
                 default_model=LINNEX_LLM_AUTO_MODEL,
                 openai=OpenAIProviderConfig(
                     api_key="sk-openai",
-                    base_url=server.base_url,
+                    base_url=openai_api.base_url,
                 ),
                 platform_free_pool=PlatformFreePoolConfig(enabled=True),
             ),
@@ -336,7 +335,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
     )
     try:
         set_settings(settings)
-        with _production_llm_env():
+        with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
@@ -345,17 +344,16 @@ async def test_empty_redis_authored_fallback_http_only_openai(
                         provider="openai",
                         model=fallback_model,
                         api_key="sk-openai",
-                        base_url=server.base_url,
+                        base_url=openai_api.base_url,
                     )
                 ],
                 allow_platform_paid_fallback=False,
             )
-            message = await client.chat([_message("hello")])
+            message = await client.chat([text_message("hello")])
         assert get_message_text(message) == "openai-ok"
-        assert [request.model for request in server.requests] == [fallback_model]
+        assert [request.model for request in openai_api.requests] == [fallback_model]
     finally:
         set_settings(original_settings)
-        await server.close()
 
 
 @pytest.mark.asyncio
@@ -382,7 +380,7 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
         include_paid_fallback=False,
     )
     with pytest.raises(ValueError):
-        await resolver()
+        _ = await resolver()
 
 
 def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
@@ -397,9 +395,9 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
     )
     try:
         set_settings(settings)
-        with _production_llm_env():
+        with production_llm_env():
             with pytest.raises(ValueError, match="linnex_llm is unavailable"):
-                make_test_llm_client_factory().create(
+                _ = make_test_llm_client_factory().create(
                     provider=LINNEX_LLM_PROVIDER,
                     model_name=LINNEX_LLM_AUTO_MODEL,
                 )
@@ -423,7 +421,7 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
     )
     try:
         set_settings(settings)
-        with _production_llm_env():
+        with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
@@ -439,9 +437,10 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
             )
     finally:
         set_settings(original_settings)
+    assert isinstance(client, LLMClient)
     assert client.model == "gpt-4o-mini"
     assert client.llm_provider == "openai"
-    assert client._candidate_resolver is not None
+    assert client.candidate_resolver is not None
 
 
 @pytest.mark.asyncio
@@ -452,13 +451,17 @@ async def test_auto_skips_mandatory_reasoning_only_when_disabled(
     disable_reasoning: bool,
 ) -> None:
     mandatory = platform_free_record_from_model_record(
-        AIModelRecord(provider="groq", model_id="mandatory", payload={"reasoning": {"mandatory": True}}),
+        AIModelRecord(
+            provider="groq", model_id="mandatory", payload={"reasoning": {"mandatory": True}}
+        ),
         free_reason="account_free_tier",
     )
     optional = _groq_record(unique_id=unique_id)
     redis_client = RedisClient(get_settings().database.redis_url)
     assert await redis_client.set(
-        platform_free_cache_key, serialize_platform_free_models([mandatory, optional]), ttl=120,
+        platform_free_cache_key,
+        serialize_platform_free_models([mandatory, optional]),
+        ttl=120,
     )
     config = LLMCallConfig(
         provider=LINNEX_LLM_PROVIDER,

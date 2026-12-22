@@ -68,6 +68,9 @@ _helpers/           чистые функции сервиса, резолвер
 
 ### Дизайн
 
+- Страница Linnex AI Router различает доступные функции и предварительный показ. На примере запроса объясняй плательщика, адресата данных и учёт кеша → `billing.mdc` § Канон. [без гейта]
+- В консоли Router до подтверждения видны источник оплаты, тариф и лимит. После исполнения доступны статус, расход и действие при ошибке. Все точки выбора берут доступные режимы и ограничения из общего контракта → `ai_models.mdc` § Единый путь Linnex AI Router. [без гейта]
+
 - Полотно, ввод, действие, выбор и перекрывающий слой различимы в обеих темах без наведения. Объём залитой кнопки задают тон и статическая контактная кромка, падающая тень отмечает перекрытие. Ссылки и строки сохраняют свою роль. Фокус виден независимо от рельефа. `[без гейта]`
 - Самостоятельная цель касания занимает минимум 48 × 48 CSS px, включая вложенные команды. Видимая высота контрола задаётся отдельно. Зоны соседей не пересекаются. При нехватке места меняй компоновку. Ссылки внутри сплошного текста следуют метрикам строки. `[без гейта]`
 - Поведение контрола → `ui_components.mdc` § Один компонент на задачу. Закрытие и уведомления → `ui_components.mdc` § Плавающие слои. Переход → `ui_components.mdc` § Motion. Перенос задачи → `ui_components.mdc` § WorkItem в чужом UI. Команда → `ui_factories.mdc` § Намерение и исход. Приёмка → `testing.mdc` § UI-тесты.
@@ -139,4 +142,4 @@ _helpers/           чистые функции сервиса, резолвер
 - `scripts/gates/frontend/css_template_balance.py` — баланс `(`/`{` в `css`` `: `;`/`{`/`}` на ненулевой глубине `(` и stray `}` запрещены — незакрытая скобка молча убивает остаток stylesheet при adoptedStyleSheets.
 - `scripts/gates/files/files_canon.py`, `scripts/gates/files/files_ui_canon.sh` — upload UI только через `platform/file_create`.
 - `tests/realtime/test_frontend_commands.py` — тождество WS≡REST команд консоли.
-- Сборка: `make lint-ts` = `tsc` + `python -m scripts.gates --suite lint_ts`; `make lint <file>.ts` — `lint-ts`; `make ui` = `ui-build` + `ui-typecheck` + `lint-ts` + `test-frontend-core`. UI до старта собирают `make app` (и держит процесс `ui_watch`), `make test-up`, `make doc` и стадия `ui-builder` образов (`Dockerfile`, `Dockerfile.gpu`).
+- Сборка: `make lint-ts` = `tsc` + `python -m scripts.gates --suite lint_ts`; `make lint <file>.ts` — `lint-ts`; `make ui` = `make test ONLY=web`. UI до старта собирают `make app` (и держит процесс `ui_watch`), `make test-up`, `make doc` и стадия `ui-builder` образов (`Dockerfile`, `Dockerfile.gpu`).

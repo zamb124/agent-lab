@@ -1,6 +1,6 @@
 # Services Modal
 
-`platform-services-modal` импортируется из `@platform/lib/components/platform-services-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-services-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-services-modal` импортируется из `@platform/lib/components/platform-services-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-services-modal.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-service-shell.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-services-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-service-shell.spec.ts
 uv run pytest tests/ui/design-system/components/platform-services-modal/playwright.spec.py -v
 ```

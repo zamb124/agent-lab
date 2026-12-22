@@ -33,7 +33,7 @@ Separate advice from changes. For a proposed edit, load the appropriate skill an
 
 ## Cross-domain
 
-If the user asks about NetWorkle CRM, docs, files, viz, or work items — load the matching Tier-1 domain skill (`networkle`, `docs-knowledge`, `platform-workspace`, …).
+If the user asks about NetWorkle, docs, files, viz, or work items — load the matching Tier-1 domain skill (`networkle`, `docs-knowledge`, `platform-workspace`, …).
 
 ## Reference
 

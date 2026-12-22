@@ -14,7 +14,7 @@ from core.llm_context import (
     LLMContextRetrievalPolicy,
 )
 from core.types import require_json_object
-from tests.flows.agent_skills_harness import make_skill_state
+from tests.flows.fixtures.state import workflow_state
 
 
 def _policy(mode: LLMContextMode = "smart", compaction: LLMContextCompactionMode = "auto") -> LLMContextProfile:
@@ -45,7 +45,7 @@ def _messages() -> list:
 
 
 def test_close_decision_renders_prefix_and_deterministic_key() -> None:
-    state = make_skill_state(flow_id="flow_x", unique_id="u1")
+    state = workflow_state(flow_id="flow_x", unique_id="u1", content="run")
     decision = build_state_messages_memory_close_decision(
         state=state,
         node_id="agent",
@@ -72,7 +72,7 @@ def test_close_decision_renders_prefix_and_deterministic_key() -> None:
 
 
 def test_close_decision_none_when_policy_off_or_nothing_new() -> None:
-    state = make_skill_state(flow_id="flow_x", unique_id="u2")
+    state = workflow_state(flow_id="flow_x", unique_id="u2", content="run")
     assert build_state_messages_memory_close_decision(
         state=state, node_id="agent", policy=_policy(mode="off"), messages=_messages(), namespace="mem-bank"
     ) is None
@@ -83,7 +83,7 @@ def test_close_decision_none_when_policy_off_or_nothing_new() -> None:
         state=state, node_id="agent", policy=None, messages=_messages(), namespace="mem-bank"
     ) is None
 
-    advanced = make_skill_state(flow_id="flow_x", unique_id="u2")
+    advanced = workflow_state(flow_id="flow_x", unique_id="u2", content="run")
     advanced.llm_context_memory_cursor = {memory_cursor_key("agent"): 3}
     assert build_state_messages_memory_close_decision(
         state=advanced, node_id="agent", policy=_policy(), messages=_messages(), namespace="mem-bank"
@@ -91,7 +91,7 @@ def test_close_decision_none_when_policy_off_or_nothing_new() -> None:
 
 
 def test_close_decision_requires_namespace() -> None:
-    state = make_skill_state(flow_id="flow_x", unique_id="u3")
+    state = workflow_state(flow_id="flow_x", unique_id="u3", content="run")
     try:
         _ = build_state_messages_memory_close_decision(
             state=state, node_id="agent", policy=_policy(), messages=_messages(), namespace="  "
@@ -102,7 +102,7 @@ def test_close_decision_requires_namespace() -> None:
 
 
 def test_cursor_advances_only_forward() -> None:
-    state = make_skill_state(flow_id="flow_x", unique_id="u4")
+    state = workflow_state(flow_id="flow_x", unique_id="u4", content="run")
     apply_runtime_memory_write_result(
         state,
         RuntimeMemoryWriteResult(note_id="n1", cursor_key=memory_cursor_key("agent"), next_cursor=2),
@@ -119,7 +119,7 @@ def test_cursor_advances_only_forward() -> None:
 def test_experience_decision_extracts_tools_entities_and_deterministic_key() -> None:
     from apps.flows.src.runtime.llm_context_memory import build_state_experience_decision
 
-    state = make_skill_state(flow_id="flow_x", unique_id="u2")
+    state = workflow_state(flow_id="flow_x", unique_id="u2", content="run")
     messages = [
         require_json_object({"role": "user", "content": "создай контакт"}),
         require_json_object(
@@ -130,7 +130,7 @@ def test_experience_decision_extracts_tools_entities_and_deterministic_key() -> 
                     "tool_calls": [
                         {
                             "id": "call1",
-                            "name": "crm_create_entity",
+                            "name": "networkle_create_entity",
                             "arguments": {"entity_type": "contact", "name": "Ivan"},
                         }
                     ]
@@ -147,9 +147,9 @@ def test_experience_decision_extracts_tools_entities_and_deterministic_key() -> 
     ]
     decision = build_state_experience_decision(state=state, node_id="agent", messages=messages)
     assert decision is not None
-    assert decision.tool_names == ["crm_create_entity"]
+    assert decision.tool_names == ["networkle_create_entity"]
     assert decision.touched_entity_ids == ["ent-1"]
-    assert "crm_create_entity" in decision.content
+    assert "networkle_create_entity" in decision.content
     assert "Создал контакт Ивана." in decision.content
     assert decision.experience_key.startswith("llm-experience:")
 
@@ -161,7 +161,7 @@ def test_experience_decision_extracts_tools_entities_and_deterministic_key() -> 
 def test_experience_decision_collects_argument_entity_ids_and_skips_empty_turn() -> None:
     from apps.flows.src.runtime.llm_context_memory import build_state_experience_decision
 
-    state = make_skill_state(flow_id="flow_x", unique_id="u3")
+    state = workflow_state(flow_id="flow_x", unique_id="u3", content="run")
     messages = [
         require_json_object(
             {
@@ -171,12 +171,12 @@ def test_experience_decision_collects_argument_entity_ids_and_skips_empty_turn()
                     "tool_calls": [
                         {
                             "id": "call1",
-                            "name": "crm_update_entity",
+                            "name": "networkle_update_entity",
                             "arguments": {"entity_id": "ent-9", "description": "x"},
                         },
                         {
                             "id": "call2",
-                            "name": "crm_link",
+                            "name": "networkle_link",
                             "arguments": {"entity_ids": ["ent-9", "ent-10"]},
                         },
                     ]
@@ -187,7 +187,7 @@ def test_experience_decision_collects_argument_entity_ids_and_skips_empty_turn()
     decision = build_state_experience_decision(state=state, node_id="agent", messages=messages)
     assert decision is not None
     assert decision.touched_entity_ids == ["ent-10", "ent-9"]
-    assert decision.tool_names == ["crm_update_entity", "crm_link"]
+    assert decision.tool_names == ["networkle_update_entity", "networkle_link"]
 
     empty = build_state_experience_decision(
         state=state,
@@ -200,7 +200,7 @@ def test_experience_decision_collects_argument_entity_ids_and_skips_empty_turn()
 def test_experience_decision_reads_openai_wire_tool_calls() -> None:
     from apps.flows.src.runtime.llm_context_memory import build_state_experience_decision
 
-    state = make_skill_state(flow_id="flow_x", unique_id="u4")
+    state = workflow_state(flow_id="flow_x", unique_id="u4", content="run")
     messages = [
         require_json_object(
             {
@@ -211,7 +211,7 @@ def test_experience_decision_reads_openai_wire_tool_calls() -> None:
                         "id": "call1",
                         "type": "function",
                         "function": {
-                            "name": "crm_update_entity",
+                            "name": "networkle_update_entity",
                             "arguments": '{"entity_id": "ent-42", "description": "x"}',
                         },
                     }
@@ -223,5 +223,5 @@ def test_experience_decision_reads_openai_wire_tool_calls() -> None:
     ]
     decision = build_state_experience_decision(state=state, node_id="agent", messages=messages)
     assert decision is not None
-    assert decision.tool_names == ["crm_update_entity"]
+    assert decision.tool_names == ["networkle_update_entity"]
     assert decision.touched_entity_ids == ["ent-42"]

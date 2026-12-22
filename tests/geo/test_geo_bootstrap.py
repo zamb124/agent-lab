@@ -12,8 +12,8 @@
   ошибки источника, очистка поколений, мульти-батч.
 - Регистрация ``GEO_OSM_SYNC_TICK`` на брокере очереди ``geo``.
 
-Весь модуль — ``xdist_group("geo")``: синглтон ``geo_import_state``
-и поколения общие с ``test_geo_services`` и shop ETA-тестами.
+Планировщик резервирует единственный активный импорт на время сценария.
+Сервисные проверки используют отдельные поколения без изменения реестра.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import asyncio
 import os
 import tempfile
 import time
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -31,6 +32,7 @@ from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.api import GeoBbox, GeoRegionUpsertRequest
+from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_building import GeoBuilding
 from apps.geo.models.geo_enrich_item import GeoEnrichItem, GeoEnrichStatus
 from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
@@ -48,22 +50,17 @@ from apps.geo.services.osm_import_service import OsmImportService
 from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
 from apps.geo.worker import ensure_import_bootstrapped
 from apps.scheduler.dispatch import require_scheduled_tasks_registered
-from apps.worker_manifest import wire_all
+from apps.worker_manifest.runtime import wire_all
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.tasks import enqueue
 from core.tasks.registry import registered_queue_brokers, scheduled_task_specs
+from core.types import SqlParameterValue
+from tests.fixtures.geo import SEED_FLOOR
 
 _MICRO = Path(__file__).parent / "fixtures" / "micro.osm"
 _MICRO_PBF = Path(__file__).parent / "fixtures" / "micro.osm.pbf"
 _EMU_URL = "http://127.0.0.1:18099/extracts/micro.osm.pbf"
 _EMU_NO_LM_URL = "http://127.0.0.1:18099/extracts/no-last-modified.osm.pbf"
-
-pytestmark = pytest.mark.xdist_group("geo")
-
-# Поколения ниже порога — продукт импортов (тестовые сиды живут выше:
-# 880M ETA-граф, 990M — test_geo_services). Чистка даёт каждому тесту
-# детерминированную «пустую директорию», не трогая сиды.
-_SEED_FLOOR = 500_000_000
 
 
 def _import_svc(settings: GeoSettings) -> OsmImportService:
@@ -71,8 +68,12 @@ def _import_svc(settings: GeoSettings) -> OsmImportService:
     return OsmImportService(settings, GeoCoverageService(settings))
 
 
-@pytest.fixture(autouse=True)
-async def _clean_import_generations() -> None:
+@pytest.fixture
+async def clean_geo_import(geo_service: None) -> AsyncIterator[None]:
+    """Один владелец живого импорта. Приватные поколения других воркеров сохраняются."""
+    _ = geo_service
+    state = await GeoImportState.get_state()
+    previous = (state.current_generation, state.source_modified_at) if state else (0, None)
     for table in (
         "geo_addresses",
         "geo_road_vertices",
@@ -82,8 +83,8 @@ async def _clean_import_generations() -> None:
         "geo_traffic_signals",
     ):
         _ = await execute_raw(
-            f"DELETE FROM {table} WHERE generation < $1",
-            [_SEED_FLOOR],
+            f"DELETE FROM {table} WHERE generation > 0 AND generation < $1",
+            [SEED_FLOOR],
             using="geo",
         )
     for table in (
@@ -94,22 +95,24 @@ async def _clean_import_generations() -> None:
         "geo_buildings",
     ):
         _ = await execute_raw(f"DELETE FROM {table}", using="geo")
+    try:
+        await _set_state(generation=0)
+        yield
+    finally:
+        await _restore_state(previous)
 
 
 async def _set_state(
     *,
     generation: int,
     source_modified_at: datetime | None = None,
-    status: GeoImportStatus = GeoImportStatus.IDLE,
 ) -> None:
     """Синглтон в известное состояние (создаёт строку при холодном старте)."""
     state = await GeoImportState.get_state()
     if state is None:
-        state = await GeoImportState.objects.create(
-            instance=GeoImportState(id=1, updated_at=datetime.now(UTC))
-        )
+        state = await GeoImportState.create_singleton()
     state.current_generation = generation
-    state.status = status
+    state.status = GeoImportStatus.IDLE
     state.source_modified_at = source_modified_at
     state.last_error = ""
     state.updated_at = datetime.now(UTC)
@@ -153,11 +156,6 @@ async def _wait_generation_at_least(
     )
 
 
-async def _snapshot_state() -> tuple[int, datetime | None]:
-    state = await _state()
-    return state.current_generation, state.source_modified_at
-
-
 async def _restore_state(snapshot: tuple[int, datetime | None]) -> None:
     """Указатель на живое поколение: сохранённое, а если его строки уже
     удалены новым publish — на свежее присутствующее (как в проде после
@@ -168,13 +166,14 @@ async def _restore_state(snapshot: tuple[int, datetime | None]) -> None:
         SELECT max(generation) AS m FROM (
             SELECT generation FROM geo_addresses
             UNION ALL SELECT generation FROM geo_road_edges
-        ) t
+        ) t WHERE generation > 0 AND generation < $1
         """,
+        [SEED_FLOOR],
         using="geo",
     )
     max_present = cast(int, rows[0]["m"]) or 0
-    live = await _count("geo_addresses", gen) + await _count(
-        "geo_road_edges", gen
+    live = 0 < gen < SEED_FLOOR and (
+        await _count("geo_addresses", gen) or await _count("geo_road_edges", gen)
     )
     await _set_state(
         generation=gen if live > 0 else max_present,
@@ -200,6 +199,7 @@ def _osm_with_addresses(count: int, *, base_lat: float = 55.75) -> str:
     )
 
 
+@pytest.mark.usefixtures("clean_geo_import")
 class TestEnsureBootstrapped:
     """Пустой справочник → первый импорт стартует немедленно, без cron-тика."""
 
@@ -208,7 +208,6 @@ class TestEnsureBootstrapped:
     ) -> None:
         """Lifecycle воркера: поколение 0 → enqueue → живой импорт → publish."""
         _ = geo_worker
-        await _set_state(generation=0, source_modified_at=None)
         # Сид региона — тем же источником, что env стека воркера
         # (file://micro.osm): импортёр читает region.extract_urls.
         settings = GeoSettings(osm_extract_urls=[f"file://{_MICRO}"])
@@ -234,291 +233,270 @@ class TestEnsureBootstrapped:
     async def test_no_state_row_also_bootstraps(self, geo_worker: None) -> None:
         """Холодный старт до первой строки state: строка создаётся, тик уходит."""
         _ = geo_worker
-        snapshot = await _snapshot_state()
         _ = await execute_raw(
             "DELETE FROM geo_import_state WHERE geo_import_state_id = 1",
             using="geo",
         )
-        try:
-            svc = _import_svc(GeoSettings())
-            assert await svc.ensure_bootstrapped() is True
-            state = await _wait_generation_at_least(1)
-            assert state.rows_addresses == 4
-        finally:
-            await _restore_state(snapshot)
+        svc = _import_svc(GeoSettings())
+        assert await svc.ensure_bootstrapped() is True
+        state = await _wait_generation_at_least(1)
+        assert state.rows_addresses == 4
 
-    async def test_noop_when_generation_published(self, geo_service: None) -> None:
+    async def test_noop_when_generation_published(self) -> None:
         """Справочник уже наполнен — bootstrap не ставит лишний тик."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=max(snapshot[0], 5))
-            svc = _import_svc(GeoSettings())
-            assert await svc.ensure_bootstrapped() is False
-            # Состояние не тронуто — enqueue не произошёл.
-            assert (await _state()).current_generation == max(snapshot[0], 5)
-        finally:
-            await _restore_state(snapshot)
+        await _set_state(generation=5)
+        svc = _import_svc(GeoSettings())
+        assert await svc.ensure_bootstrapped() is False
+        # Состояние не тронуто — enqueue не произошёл.
+        assert (await _state()).current_generation == 5
 
-    async def test_noop_when_disabled_or_no_sources(
-        self, geo_service: None
-    ) -> None:
+    async def test_noop_when_disabled_or_no_sources(self) -> None:
         """sync_enabled=False и пустой список источников — тихий no-op."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            disabled = _import_svc(GeoSettings(sync_enabled=False))
-            no_urls = _import_svc(GeoSettings(osm_extract_urls=[]))
-            assert await disabled.ensure_bootstrapped() is False
-            assert await no_urls.ensure_bootstrapped() is False
-            assert (await _state()).current_generation == 0
-        finally:
-            await _restore_state(snapshot)
+        disabled = _import_svc(GeoSettings(sync_enabled=False))
+        no_urls = _import_svc(GeoSettings(osm_extract_urls=[]))
+        assert await disabled.ensure_bootstrapped() is False
+        assert await no_urls.ensure_bootstrapped() is False
+        assert (await _state()).current_generation == 0
 
 
+async def _assert_imported_graph(gen: int) -> None:
+    addr = await GeoAddress.objects.filter(generation=gen).all()
+    assert {a.display_name for a in addr} == {
+        "Москва, Тверская улица, 1",
+        "Москва, Тверская улица, 3",
+        "Москва, Никольская улица, 10",
+        "Москва, Арбат, 5",
+    }
+    # mode-стоимости импортёра на реальных тегах
+    edges = await execute_raw(
+        "SELECT highway, oneway, car_cost, car_reverse_cost, foot_cost,"
+        + " foot_reverse_cost, bike_cost, bike_reverse_cost, scooter_cost"
+        + " FROM geo_road_edges WHERE generation = $1 AND osm_way_id = $2",
+        [gen, 11],  # oneway residential
+        using="geo",
+    )
+    assert edges and edges[0]["car_reverse_cost"] == -1
+    assert edges[0]["bike_reverse_cost"] == -1
+    assert edges[0]["foot_reverse_cost"] > 0  # пешеходу oneway не закон
+    motor = await execute_raw(
+        "SELECT car_cost, foot_cost, bike_cost, scooter_cost FROM geo_road_edges"
+        + " WHERE generation = $1 AND highway = 'motorway'",
+        [gen],
+        using="geo",
+    )
+    assert motor and motor[0]["car_cost"] > 0
+    assert motor[0]["foot_cost"] == -1
+    assert motor[0]["bike_cost"] == -1
+    assert motor[0]["scooter_cost"] == -1
+    footway = await execute_raw(
+        "SELECT car_cost, foot_cost FROM geo_road_edges"
+        + " WHERE generation = $1 AND highway = 'footway'",
+        [gen],
+        using="geo",
+    )
+    assert footway and footway[0]["car_cost"] == -1
+    assert footway[0]["foot_cost"] > 0
+    # maxspeed=20 на way 10 ниже residential-дефолта 25км/ч:
+    # car_cost = length / (20/3.6); way 12 без лимита — по дефолту.
+    limited: list[dict[str, SqlParameterValue]] = await execute_raw(
+        "SELECT length_m, car_cost FROM geo_road_edges"
+        + " WHERE generation = $1 AND osm_way_id = 10",
+        [gen],
+        using="geo",
+    )
+    assert limited
+    for e in limited:
+        assert float(str(e["car_cost"])) == pytest.approx(
+            float(str(e["length_m"])) * 3.6 / 20.0
+        )
+    plain: list[dict[str, SqlParameterValue]] = await execute_raw(
+        "SELECT length_m, car_cost FROM geo_road_edges"
+        + " WHERE generation = $1 AND osm_way_id = 12",
+        [gen],
+        using="geo",
+    )
+    assert plain
+    for e in plain:
+        assert float(str(e["car_cost"])) == pytest.approx(
+            float(str(e["length_m"])) * 3.6 / 25.0
+        )
+
+
+@pytest.mark.usefixtures("clean_geo_import")
 class TestRunSyncFile:
     """``run_sync`` in-process — тот же код, что исполняет таск на воркере."""
 
-    async def test_file_import_publishes_and_preserves_source(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_file_import_publishes_and_preserves_source(self, tmp_path: Path) -> None:
         """file:// .osm → publish; источник на диске не удаляется."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         src = tmp_path / "extract.osm"
         _ = src.write_bytes(_MICRO.read_bytes())
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{src}"])
-            )
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 4
-            assert result["rows_vertices"] == 8
-            assert result["rows_edges"] == 9
-            assert result["rows_restrictions"] == 2
-            assert result["rows_barriers"] == 1
-            assert result["rows_signals"] == 1
-            assert src.is_file()
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{src}"])
+        )
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 4
+        assert result["rows_vertices"] == 8
+        assert result["rows_edges"] == 9
+        assert result["rows_restrictions"] == 2
+        assert result["rows_barriers"] == 1
+        assert result["rows_signals"] == 1
+        assert src.is_file()
 
-            state = await _state()
-            assert state.current_generation == 1
-            assert state.status == GeoImportStatus.IDLE
-            assert state.source_modified_at is not None
-            assert state.finished_at is not None
-            assert state.last_error == ""
-        finally:
-            await _restore_state(snapshot)
+        state = await _state()
+        assert state.current_generation == 1
+        assert state.status == GeoImportStatus.IDLE
+        assert state.source_modified_at is not None
+        assert state.finished_at is not None
+        assert state.last_error == ""
+        await _assert_imported_graph(state.current_generation)
 
-    async def test_pbf_file_import_same_counts(self, geo_service: None) -> None:
+    async def test_pbf_file_import_same_counts(self) -> None:
         """file:// .osm.pbf — бинарный формат парсится тем же конвейером."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{_MICRO_PBF}"])
-            )
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 4
-            assert result["rows_edges"] == 9
-            assert result["rows_restrictions"] == 2
-            assert result["rows_barriers"] == 1
-            assert result["rows_signals"] == 1
-            assert _MICRO_PBF.is_file()
-        finally:
-            await _restore_state(snapshot)
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{_MICRO_PBF}"])
+        )
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 4
+        assert result["rows_edges"] == 9
+        assert result["rows_restrictions"] == 2
+        assert result["rows_barriers"] == 1
+        assert result["rows_signals"] == 1
+        assert _MICRO_PBF.is_file()
 
-    async def test_second_run_not_modified(self, geo_service: None) -> None:
+    async def test_second_run_not_modified(self) -> None:
         """Та же mtime → If-Modified-Since → skip без нового поколения."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{_MICRO}"])
-            )
-            first = await svc.run_sync()
-            assert first["imported"] is True
-            second = await svc.run_sync()
-            assert second == {"skipped": True, "reason": "not_modified"}
-            assert (await _state()).current_generation == 1
-        finally:
-            await _restore_state(snapshot)
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{_MICRO}"])
+        )
+        first = await svc.run_sync()
+        assert first["imported"] is True
+        second = await svc.run_sync()
+        assert second == {"skipped": True, "reason": "not_modified"}
+        assert (await _state()).current_generation == 1
 
-    async def test_reimport_on_newer_source_and_cleanup(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_reimport_on_newer_source_and_cleanup(self, tmp_path: Path) -> None:
         """mtime вырос → переимпорт; строки старого поколения удалены."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         src = tmp_path / "extract.osm"
         _ = src.write_bytes(_MICRO.read_bytes())
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{src}"])
-            )
-            _ = await svc.run_sync()
-            gen_old = (await _state()).current_generation
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{src}"])
+        )
+        _ = await svc.run_sync()
+        gen_old = (await _state()).current_generation
 
-            future = datetime.now(UTC).timestamp() + 10
-            src.touch()
-            os.utime(src, (future, future))
-            _ = await svc.run_sync()
+        future = datetime.now(UTC).timestamp() + 10
+        src.touch()
+        os.utime(src, (future, future))
+        _ = await svc.run_sync()
 
-            state = await _state()
-            gen_new = state.current_generation
-            assert gen_new == gen_old + 1
-            assert await _count("geo_addresses", gen_new) == 4
-            assert await _count("geo_addresses", gen_old) == 0
-            assert await _count("geo_road_edges", gen_old) == 0
-        finally:
-            await _restore_state(snapshot)
+        state = await _state()
+        gen_new = state.current_generation
+        assert gen_new == gen_old + 1
+        assert await _count("geo_addresses", gen_new) == 4
+        assert await _count("geo_addresses", gen_old) == 0
+        assert await _count("geo_road_edges", gen_old) == 0
 
-    async def test_failure_preserves_published_generation(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_failure_preserves_published_generation(self, tmp_path: Path) -> None:
         """Источник исчез → FAILED + last_error; старое поколение обслуживает."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         src = tmp_path / "extract.osm"
         _ = src.write_bytes(_MICRO.read_bytes())
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{src}"])
-            )
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{src}"])
+        )
+        _ = await svc.run_sync()
+        gen_live = (await _state()).current_generation
+        assert await _count("geo_addresses", gen_live) == 4
+
+        src.unlink()
+        with pytest.raises(OSError):
             _ = await svc.run_sync()
-            gen_live = (await _state()).current_generation
-            assert await _count("geo_addresses", gen_live) == 4
 
-            src.unlink()
-            with pytest.raises(OSError):
-                _ = await svc.run_sync()
+        state = await _state()
+        assert state.status == GeoImportStatus.FAILED
+        assert state.last_error != ""
+        assert state.current_generation == gen_live
+        # Опубликованные данные не пострадали — geo продолжает отвечать.
+        assert await _count("geo_addresses", gen_live) == 4
+        assert await _count("geo_road_edges", gen_live) == 9
 
-            state = await _state()
-            assert state.status == GeoImportStatus.FAILED
-            assert state.last_error != ""
-            assert state.current_generation == gen_live
-            # Опубликованные данные не пострадали — geo продолжает отвечать.
-            assert await _count("geo_addresses", gen_live) == 4
-            assert await _count("geo_road_edges", gen_live) == 9
-        finally:
-            await _restore_state(snapshot)
-
-    async def test_malformed_osm_fails_and_preserves_generation(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_malformed_osm_fails_and_preserves_generation(self, tmp_path: Path) -> None:
         """Битый XML → pyosmium-ошибка → FAILED, поколение не двигается."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         bad = tmp_path / "broken.osm"
         _ = bad.write_text("<osm><node", encoding="utf-8")
-        try:
-            await _set_state(generation=7, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{bad}"])
-            )
-            with pytest.raises(Exception):
-                _ = await svc.run_sync()
-            state = await _state()
-            assert state.status == GeoImportStatus.FAILED
-            assert state.current_generation == 7
-        finally:
-            await _restore_state(snapshot)
+        await _set_state(generation=7)
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{bad}"])
+        )
+        with pytest.raises(Exception):
+            _ = await svc.run_sync()
+        state = await _state()
+        assert state.status == GeoImportStatus.FAILED
+        assert state.current_generation == 7
 
-    async def test_empty_extract_publishes_empty_generation(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_empty_extract_publishes_empty_generation(self, tmp_path: Path) -> None:
         """Валидный, но пустой экстракт → нулевые счётчики, publish честный."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         empty = tmp_path / "empty.osm"
         _ = empty.write_text(
             '<?xml version="1.0" encoding="UTF-8"?>'
             + '<osm version="0.6" generator="t"/>',
             encoding="utf-8",
         )
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{empty}"])
-            )
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 0
-            state = await _state()
-            assert state.current_generation == 1
-            assert state.rows_addresses == 0
-        finally:
-            await _restore_state(snapshot)
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{empty}"])
+        )
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 0
+        state = await _state()
+        assert state.current_generation == 1
+        assert state.rows_addresses == 0
 
-    async def test_multi_batch_import(self, geo_service: None, tmp_path: Path) -> None:
+    async def test_multi_batch_import(self, tmp_path: Path) -> None:
         """import_batch_size < числа строк → цикл батчей, все строки на месте."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         big = tmp_path / "many.osm"
         _ = big.write_text(_osm_with_addresses(150), encoding="utf-8")
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(
-                    osm_extract_urls=[f"file://{big}"],
-                    import_batch_size=100,
-                )
+        svc = _import_svc(
+            GeoSettings(
+                osm_extract_urls=[f"file://{big}"],
+                import_batch_size=100,
             )
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 150
-            gen = (await _state()).current_generation
-            assert await _count("geo_addresses", gen) == 150
-        finally:
-            await _restore_state(snapshot)
+        )
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 150
+        gen = (await _state()).current_generation
+        assert await _count("geo_addresses", gen) == 150
 
-    async def test_retry_into_same_generation_no_duplicates(
-        self, geo_service: None
-    ) -> None:
+    async def test_retry_into_same_generation_no_duplicates(self) -> None:
         """Retry задачи в то же поколение: ON CONFLICT, строк не дублирует."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[f"file://{_MICRO}"])
-            )
-            _ = await svc.run_sync()
-            gen = (await _state()).current_generation
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[f"file://{_MICRO}"])
+        )
+        _ = await svc.run_sync()
+        gen = (await _state()).current_generation
 
-            # Воркер убит после публикации? Откат указателя → тот же gen.
-            await _set_state(generation=gen - 1, source_modified_at=None)
-            _ = await svc.run_sync()
+        # Воркер убит после публикации? Откат указателя → тот же gen.
+        await _set_state(generation=gen - 1)
+        _ = await svc.run_sync()
 
-            assert await _count("geo_addresses", gen) == 4
-            assert await _count("geo_road_vertices", gen) == 8
-            assert await _count("geo_road_edges", gen) == 9
-        finally:
-            await _restore_state(snapshot)
+        assert await _count("geo_addresses", gen) == 4
+        assert await _count("geo_road_vertices", gen) == 8
+        assert await _count("geo_road_edges", gen) == 9
 
-    async def test_sync_disabled_noop(self, geo_service: None) -> None:
+    async def test_sync_disabled_noop(self) -> None:
         """sync_enabled=False → skip, состояние и данные не тронуты."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=3, source_modified_at=None)
-            svc = _import_svc(GeoSettings(sync_enabled=False))
-            result = await svc.run_sync()
-            assert result == {"skipped": True, "reason": "sync_disabled"}
-            state = await _state()
-            assert state.current_generation == 3
-            assert state.status == GeoImportStatus.IDLE
-        finally:
-            await _restore_state(snapshot)
+        await _set_state(generation=3)
+        svc = _import_svc(GeoSettings(sync_enabled=False))
+        result = await svc.run_sync()
+        assert result == {"skipped": True, "reason": "sync_disabled"}
+        state = await _state()
+        assert state.current_generation == 3
+        assert state.status == GeoImportStatus.IDLE
 
 
+@pytest.mark.usefixtures("clean_geo_import")
 class TestRunSyncHttp:
     """http://-источник: реальный HEAD/GET против эмулятора зеркала на 18099."""
 
@@ -527,96 +505,77 @@ class TestRunSyncHttp:
     ) -> None:
         """HEAD Last-Modified → GET-стриминг → publish; повтор → skip."""
         _ = osm_extract_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[_EMU_URL])
-            )
-            before_tmps = set(Path(tempfile.gettempdir()).glob("tmp*.osm.pbf"))
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 4
-            assert result["rows_edges"] == 9
-            assert result["rows_restrictions"] == 2
-            assert result["rows_barriers"] == 1
-            assert result["rows_signals"] == 1
-            state = await _state()
-            assert state.current_generation == 1
-            assert state.source_modified_at is not None
-            # Скачанный tmp-файл удалён после парсинга.
-            assert set(Path(tempfile.gettempdir()).glob("tmp*.osm.pbf")) == before_tmps
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[_EMU_URL])
+        )
+        before_tmps = set(Path(tempfile.gettempdir()).glob("tmp*.osm.pbf"))
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 4
+        assert result["rows_edges"] == 9
+        assert result["rows_restrictions"] == 2
+        assert result["rows_barriers"] == 1
+        assert result["rows_signals"] == 1
+        state = await _state()
+        assert state.current_generation == 1
+        assert state.source_modified_at is not None
+        # Скачанный tmp-файл удалён после парсинга.
+        assert set(Path(tempfile.gettempdir()).glob("tmp*.osm.pbf")) == before_tmps
 
-            second = await svc.run_sync()
-            assert second == {"skipped": True, "reason": "not_modified"}
-            assert (await _state()).current_generation == 1
-        finally:
-            await _restore_state(snapshot)
+        second = await svc.run_sync()
+        assert second == {"skipped": True, "reason": "not_modified"}
+        assert (await _state()).current_generation == 1
 
     async def test_http_no_last_modified_reimports(
         self, osm_extract_service: None
     ) -> None:
         """Зеркало без Last-Modified → источник «всегда свежий», реимпорт."""
         _ = osm_extract_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(osm_extract_urls=[_EMU_NO_LM_URL])
-            )
-            first = await svc.run_sync()
-            assert first["imported"] is True
-            # modified=now() на каждый запуск → второй проход тоже импортирует.
-            second = await svc.run_sync()
-            assert second["imported"] is True
-            assert (await _state()).current_generation == 2
-        finally:
-            await _restore_state(snapshot)
+        svc = _import_svc(
+            GeoSettings(osm_extract_urls=[_EMU_NO_LM_URL])
+        )
+        first = await svc.run_sync()
+        assert first["imported"] is True
+        # modified=now() на каждый запуск → второй проход тоже импортирует.
+        second = await svc.run_sync()
+        assert second["imported"] is True
+        assert (await _state()).current_generation == 2
 
     async def test_http_404_fails_and_preserves_generation(
         self, osm_extract_service: None
     ) -> None:
         """404 на HEAD → FAILED; опубликованное поколение не тронуто."""
         _ = osm_extract_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=5, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(
-                    osm_extract_urls=[
-                        "http://127.0.0.1:18099/extracts/missing.osm.pbf"
-                    ]
-                )
+        await _set_state(generation=5)
+        svc = _import_svc(
+            GeoSettings(
+                osm_extract_urls=[
+                    "http://127.0.0.1:18099/extracts/missing.osm.pbf"
+                ]
             )
-            with pytest.raises(Exception):
-                _ = await svc.run_sync()
-            state = await _state()
-            assert state.status == GeoImportStatus.FAILED
-            assert state.last_error != ""
-            assert state.current_generation == 5
-        finally:
-            await _restore_state(snapshot)
+        )
+        with pytest.raises(Exception):
+            _ = await svc.run_sync()
+        state = await _state()
+        assert state.status == GeoImportStatus.FAILED
+        assert state.last_error != ""
+        assert state.current_generation == 5
 
-    async def test_http_unreachable_fails(self, geo_service: None) -> None:
+    async def test_http_unreachable_fails(self) -> None:
         """Зеркало недоступно (порт закрыт) → FAILED, поколение на месте."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=6, source_modified_at=None)
-            svc = _import_svc(
-                GeoSettings(
-                    osm_extract_urls=[
-                        "http://127.0.0.1:19999/extracts/x.osm.pbf"
-                    ]
-                )
+        await _set_state(generation=6)
+        svc = _import_svc(
+            GeoSettings(
+                osm_extract_urls=[
+                    "http://127.0.0.1:19999/extracts/x.osm.pbf"
+                ]
             )
-            with pytest.raises(Exception):
-                _ = await svc.run_sync()
-            state = await _state()
-            assert state.status == GeoImportStatus.FAILED
-            assert state.current_generation == 6
-        finally:
-            await _restore_state(snapshot)
+        )
+        with pytest.raises(Exception):
+            _ = await svc.run_sync()
+        state = await _state()
+        assert state.status == GeoImportStatus.FAILED
+        assert state.current_generation == 6
 
 
 class TestTickAndRegistration:
@@ -647,12 +606,12 @@ class TestTickAndRegistration:
         for name, spec in IMPORT_RUN_SPECS.items():
             assert brokers["geo"].find_task(spec.name) is not None, name
 
+    @pytest.mark.usefixtures("clean_geo_import")
     async def test_tick_executes_real_import(self, geo_worker: None) -> None:
         """enqueue(tick) → воркер исполняет run_sync → поколение растёт."""
         _ = geo_worker
         # Указатель ниже сид-пола: публикация в gen=1, cleanup сидов не трогает;
         # source_modified_at=None → воркер делает полный импорт micro.osm.
-        await _set_state(generation=0, source_modified_at=None)
         task = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
         result = await task.wait_result(timeout=120)
         assert not result.is_err
@@ -669,10 +628,10 @@ class TestTickAndRegistration:
         assert state.current_generation == 1
         assert state.status == GeoImportStatus.IDLE
 
+    @pytest.mark.usefixtures("clean_geo_import")
     async def test_double_tick_publishes_once(self, geo_worker: None) -> None:
         """Два тика подряд → один импорт; второй завершается not_modified."""
         _ = geo_worker
-        await _set_state(generation=0, source_modified_at=None)
         first = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
         second = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
         results = [
@@ -687,94 +646,79 @@ class TestTickAndRegistration:
         assert (await _state()).current_generation == 1
 
 
+@pytest.mark.usefixtures("clean_geo_import")
 class TestCoverageRegistry:
     """Реестр покрытия: сид дефолтного региона, per-регион счётчики,
     источники, курсоры и очередь обогащения."""
 
-    async def test_import_seeds_region_stats_and_marks_rows(
-        self, geo_service: None
-    ) -> None:
+    async def test_import_seeds_region_stats_and_marks_rows(self) -> None:
         """Первый импорт сидит регион: строки данных и geo_stats его помечены."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(GeoSettings(osm_extract_urls=[f"file://{_MICRO}"]))
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            gen = (await _state()).current_generation
+        svc = _import_svc(GeoSettings(osm_extract_urls=[f"file://{_MICRO}"]))
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        gen = (await _state()).current_generation
 
-            region = await GeoRegion.by_name("moscow")
-            assert region is not None
-            assert region.extract_urls == [f"file://{_MICRO}"]
-            assert region.last_imported_at is not None
+        region = await GeoRegion.by_name("moscow")
+        assert region is not None
+        assert region.extract_urls == [f"file://{_MICRO}"]
+        assert region.last_imported_at is not None
 
-            rows = await execute_raw(
-                "SELECT DISTINCT region FROM geo_addresses WHERE generation = $1",
-                [gen],
-                using="geo",
-            )
-            assert [r["region"] for r in rows] == ["moscow"]
+        rows = await execute_raw(
+            "SELECT DISTINCT region FROM geo_addresses WHERE generation = $1",
+            [gen],
+            using="geo",
+        )
+        assert [r["region"] for r in rows] == ["moscow"]
 
-            stats = await GeoStats.list_for_generation_by_source_region_entity_asc(gen)
-            assert {s.entity: s.rows for s in stats} == {
-                "addresses": 4,
-                "vertices": 8,
-                "edges": 9,
-                "restrictions": 2,
-                "barriers": 1,
-                "signals": 1,
-            }
-            assert {s.source for s in stats} == {"osm"}
+        stats = await GeoStats.list_for_generation_by_source_region_entity_asc(gen)
+        assert {s.entity: s.rows for s in stats} == {
+            "addresses": 4,
+            "vertices": 8,
+            "edges": 9,
+            "restrictions": 2,
+            "barriers": 1,
+            "signals": 1,
+        }
+        assert {s.source for s in stats} == {"osm"}
 
-            coverage = GeoCoverageService(GeoSettings())
-            overview = await coverage.stats_overview()
-            assert overview.generation == gen
-            assert overview.totals["addresses"] == 4
-            regions = await coverage.regions_response()
-            assert regions.generation == gen
-            assert regions.items[0].addresses == 4
-        finally:
-            await _restore_state(snapshot)
+        coverage = GeoCoverageService(GeoSettings())
+        overview = await coverage.stats_overview()
+        assert overview.generation == gen
+        assert overview.totals["addresses"] == 4
+        regions = await coverage.regions_response()
+        assert regions.generation == gen
+        assert regions.items[0].addresses == 4
 
-    async def test_registry_overrides_settings(
-        self, geo_service: None, tmp_path: Path
-    ) -> None:
+    async def test_registry_overrides_settings(self, tmp_path: Path) -> None:
         """Непустой ``geo_regions`` — источник истины: настройки не сидятся."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
         src = tmp_path / "town.osm"
         _ = src.write_bytes(_MICRO.read_bytes())
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            now = datetime.now(UTC)
-            _ = await GeoRegion.objects.create(
-                instance=GeoRegion(
-                    name="town",
-                    title="Городок",
-                    kind=GeoRegionKind.CITY,
-                    bbox_south=54.0,
-                    bbox_west=35.0,
-                    bbox_north=57.0,
-                    bbox_east=41.0,
-                    extract_urls=[f"file://{src}"],
-                    enabled=True,
-                    created_at=now,
-                    updated_at=now,
-                )
+        now = datetime.now(UTC)
+        _ = await GeoRegion.objects.create(
+            instance=GeoRegion(
+                name="town",
+                title="Городок",
+                kind=GeoRegionKind.CITY,
+                bbox_south=54.0,
+                bbox_west=35.0,
+                bbox_north=57.0,
+                bbox_east=41.0,
+                extract_urls=[f"file://{src}"],
+                enabled=True,
+                created_at=now,
+                updated_at=now,
             )
-            # Настройки указывают на несуществующий файл — он не должен читаться.
-            svc = _import_svc(GeoSettings(osm_extract_urls=["file:///absent.osm"]))
-            result = await svc.run_sync()
-            assert result["imported"] is True
-            assert result["rows_addresses"] == 4
-            assert await GeoRegion.count_all() == 1
-            stats = await GeoStats.list_for_generation_by_source_region_entity_asc(
-                (await _state()).current_generation
-            )
-            assert {s.region for s in stats} == {"town"}
-        finally:
-            await _restore_state(snapshot)
+        )
+        # Настройки указывают на несуществующий файл — он не должен читаться.
+        svc = _import_svc(GeoSettings(osm_extract_urls=["file:///absent.osm"]))
+        result = await svc.run_sync()
+        assert result["imported"] is True
+        assert result["rows_addresses"] == 4
+        assert await GeoRegion.count_all() == 1
+        stats = await GeoStats.list_for_generation_by_source_region_entity_asc(
+            (await _state()).current_generation
+        )
+        assert {s.region for s in stats} == {"town"}
 
     async def test_region_crud_and_errors(self) -> None:
         """create/update/delete + конфликт, отсутствие и невалидный bbox."""
@@ -894,124 +838,117 @@ class TestCoverageRegistry:
 class TestLayers:
     """Канонические слои карты: реестр, счётчики и фичи по рамке."""
 
-    async def test_layers_counts_and_bbox_features(
-        self, geo_service: None
-    ) -> None:
+    @pytest.mark.usefixtures("clean_geo_import")
+    async def test_layers_counts_and_bbox_features(self) -> None:
         """Импорт наполняет слои: счётчики, зум-фильтры, GeoJSON-фичи."""
-        _ = geo_service
-        snapshot = await _snapshot_state()
-        try:
-            await _set_state(generation=0, source_modified_at=None)
-            svc = _import_svc(GeoSettings(osm_extract_urls=[f"file://{_MICRO}"]))
-            result = await svc.run_sync()
-            assert result["imported"] is True
+        svc = _import_svc(GeoSettings(osm_extract_urls=[f"file://{_MICRO}"]))
+        result = await svc.run_sync()
+        assert result["imported"] is True
 
-            _ = await GeoBuilding.upsert_by_cadastral_number(
-                GeoBuilding(
-                    cadastral_number="77:01:0001001:1001",
-                    address="Москва, Тверская, 1",
-                    lat=55.76,
-                    lng=37.61,
-                    geojson=(
-                        '{"type":"Polygon","coordinates":[[[37.60,55.75],'
-                        + '[37.62,55.75],[37.62,55.77],[37.60,55.77],'
-                        + '[37.60,55.75]]]}'
-                    ),
-                    region="moscow",
-                    source="nspd",
-                    created_at=datetime.now(UTC),
-                    updated_at=datetime.now(UTC),
-                )
+        _ = await GeoBuilding.upsert_by_cadastral_number(
+            GeoBuilding(
+                cadastral_number="77:01:0001001:1001",
+                address="Москва, Тверская, 1",
+                lat=55.76,
+                lng=37.61,
+                geojson=(
+                    '{"type":"Polygon","coordinates":[[[37.60,55.75],'
+                    + '[37.62,55.75],[37.62,55.77],[37.60,55.77],'
+                    + '[37.60,55.75]]]}'
+                ),
+                region="moscow",
+                source="nspd",
+                created_at=datetime.now(UTC),
+                updated_at=datetime.now(UTC),
             )
+        )
 
-            layers_svc = GeoLayerService()
-            listed = await layers_svc.layers_response()
-            counts = {layer.name: layer.features for layer in listed.layers}
-            assert counts == {
-                "regions": 1,
-                "roads": 9,
-                "addresses": 4,
-                "restrictions": 2,
-                "barriers": 1,
-                "signals": 1,
-                "buildings": 1,
-            }
-            by_name = {layer.name: layer for layer in listed.layers}
-            assert by_name["roads"].min_zoom < by_name["addresses"].min_zoom
+        layers_svc = GeoLayerService()
+        listed = await layers_svc.layers_response()
+        counts = {layer.name: layer.features for layer in listed.layers}
+        assert counts == {
+            "regions": 1,
+            "roads": 9,
+            "addresses": 4,
+            "restrictions": 2,
+            "barriers": 1,
+            "signals": 1,
+            "buildings": 1,
+        }
+        by_name = {layer.name: layer for layer in listed.layers}
+        assert by_name["roads"].min_zoom < by_name["addresses"].min_zoom
 
-            features = await layers_svc.features_response(
-                south=54.0, west=35.0, north=57.0, east=41.0, zoom=15,
-                layer_names=[],
-            )
-            per_layer = {f.layer for f in features.features}
-            assert per_layer == {
-                "regions", "roads", "addresses",
-                "restrictions", "barriers", "signals", "buildings",
-            }
-            buildings = [
-                f for f in features.features if f.layer == "buildings"
-            ]
-            assert len(buildings) == 1
-            assert buildings[0].geometry["type"] == "Polygon"
-            assert (
-                buildings[0].properties["cadastral_number"]
-                == "77:01:0001001:1001"
-            )
-            roads = [f for f in features.features if f.layer == "roads"]
-            assert roads[0].geometry["type"] == "LineString"
-            assert "highway" in roads[0].properties
-            # via-node рестрикция резолвит координаты; via-way — без geom,
-            # слой её не рендерит.
-            restrictions = [
-                f for f in features.features if f.layer == "restrictions"
-            ]
-            assert len(restrictions) == 1
-            assert restrictions[0].geometry["type"] == "Point"
-            assert restrictions[0].properties["restriction"] == "no_left_turn"
-            barriers = [
-                f for f in features.features if f.layer == "barriers"
-            ]
-            assert len(barriers) == 1
-            assert barriers[0].properties["barrier"] == "bollard"
-            assert barriers[0].properties["block_car"] is True
-            assert barriers[0].properties["block_foot"] is False
-            signals = [
-                f for f in features.features if f.layer == "signals"
-            ]
-            assert len(signals) == 1
-            assert signals[0].properties["osm_node_id"] == 2
-            assert features.truncated is False
+        features = await layers_svc.features_response(
+            south=54.0, west=35.0, north=57.0, east=41.0, zoom=15,
+            layer_names=[],
+        )
+        per_layer = {f.layer for f in features.features}
+        assert per_layer == {
+            "regions", "roads", "addresses",
+            "restrictions", "barriers", "signals", "buildings",
+        }
+        buildings = [
+            f for f in features.features if f.layer == "buildings"
+        ]
+        assert len(buildings) == 1
+        assert buildings[0].geometry["type"] == "Polygon"
+        assert (
+            buildings[0].properties["cadastral_number"]
+            == "77:01:0001001:1001"
+        )
+        roads = [f for f in features.features if f.layer == "roads"]
+        assert roads[0].geometry["type"] == "LineString"
+        assert "highway" in roads[0].properties
+        # via-node рестрикция резолвит координаты; via-way — без geom,
+        # слой её не рендерит.
+        restrictions = [
+            f for f in features.features if f.layer == "restrictions"
+        ]
+        assert len(restrictions) == 1
+        assert restrictions[0].geometry["type"] == "Point"
+        assert restrictions[0].properties["restriction"] == "no_left_turn"
+        barriers = [
+            f for f in features.features if f.layer == "barriers"
+        ]
+        assert len(barriers) == 1
+        assert barriers[0].properties["barrier"] == "bollard"
+        assert barriers[0].properties["block_car"] is True
+        assert barriers[0].properties["block_foot"] is False
+        signals = [
+            f for f in features.features if f.layer == "signals"
+        ]
+        assert len(signals) == 1
+        assert signals[0].properties["osm_node_id"] == 2
+        assert features.truncated is False
 
-            # Сырые ссылки отношений: from/to way, via node/way.
-            rel_rows = await execute_raw(
-                "SELECT restriction, via_node, via_way, via_lat IS NOT NULL"
-                + " AS has_coords FROM geo_turn_restrictions"
-                + " WHERE generation = $1 ORDER BY osm_relation_id",
-                [(await _state()).current_generation],
-                using="geo",
-            )
-            assert [
-                (r["restriction"], r["via_node"], r["via_way"], r["has_coords"])
-                for r in rel_rows
-            ] == [
-                ("no_left_turn", 2, None, True),
-                ("no_u_turn", None, 16, False),
-            ]
+        # Сырые ссылки отношений: from/to way, via node/way.
+        rel_rows = await execute_raw(
+            "SELECT restriction, via_node, via_way, via_lat IS NOT NULL"
+            + " AS has_coords FROM geo_turn_restrictions"
+            + " WHERE generation = $1 ORDER BY osm_relation_id",
+            [(await _state()).current_generation],
+            using="geo",
+        )
+        assert [
+            (r["restriction"], r["via_node"], r["via_way"], r["has_coords"])
+            for r in rel_rows
+        ] == [
+            ("no_left_turn", 2, None, True),
+            ("no_u_turn", None, 16, False),
+        ]
 
-            # Под min_zoom адресного слоя — дороги видны, адреса нет.
-            low_zoom = await layers_svc.features_response(
-                south=54.0, west=35.0, north=57.0, east=41.0, zoom=12,
-                layer_names=[],
-            )
-            assert {f.layer for f in low_zoom.features} == {"regions", "roads"}
+        # Под min_zoom адресного слоя — дороги видны, адреса нет.
+        low_zoom = await layers_svc.features_response(
+            south=54.0, west=35.0, north=57.0, east=41.0, zoom=12,
+            layer_names=[],
+        )
+        assert {f.layer for f in low_zoom.features} == {"regions", "roads"}
 
-            only_roads = await layers_svc.features_response(
-                south=54.0, west=35.0, north=57.0, east=41.0, zoom=15,
-                layer_names=["roads"],
-            )
-            assert {f.layer for f in only_roads.features} == {"roads"}
-        finally:
-            await _restore_state(snapshot)
+        only_roads = await layers_svc.features_response(
+            south=54.0, west=35.0, north=57.0, east=41.0, zoom=15,
+            layer_names=["roads"],
+        )
+        assert {f.layer for f in only_roads.features} == {"roads"}
 
     async def test_features_errors(self) -> None:
         """Невалидная рамка и неизвестный слой — доменные ошибки."""

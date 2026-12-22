@@ -571,7 +571,7 @@
   ],
   "mention_kinds": [
     "user",
-    "crm_entity",
+    "networkle_entity",
     "wiki_page",
     "file"
   ],

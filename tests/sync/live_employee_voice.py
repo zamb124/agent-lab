@@ -1,4 +1,4 @@
-"""Explicit CPU/GPU lane: make test-sync-voice. Requires GigaAM + Qwen3-TTS model weights.
+"""Explicit CPU/GPU lane: make test ONLY=voice. Requires GigaAM + Qwen3-TTS model weights.
 
 The two prerecorded Russian inputs are spoken concurrently through separate
 LiveKit clients. Assert the audio received by a different person, not just the
@@ -24,7 +24,8 @@ from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 from core.identity.employee_turn import EMPLOYEE_CALL_PREFIX, MAX_MEETING_NOTES
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
-from tests.flows.agent_skills_harness import captured_tool_names, text_response, tool_call
+from tests.flows.agent_skills_harness import text_response, tool_call
+from tests.flows.fixtures.tools import captured_tool_names
 from tests.sync.employee_helpers import (
     CREATE,
     DONE,
@@ -56,7 +57,7 @@ pytestmark = [
     pytest.mark.usefixtures(
         "sync_service",
         "sync_worker",
-        "sync_db_clean",
+        "sync_database",
         "flows_service",
         "worktracker_di",
         "worktracker_http_service",
@@ -187,8 +188,9 @@ async def speak_and_listen(
             metadata = client.remote_participants[uid].metadata
             assert json.loads(metadata)["created_count"] == created_count
             assert "wi_" not in metadata and "work_item_create" not in metadata
-        if interrupt:
-            reply_id, created = await interrupt_answer(room, company_id, uid, speaker)
+        interrupted = await interrupt_answer(room, company_id, uid, speaker) if interrupt else None
+        if interrupted is not None:
+            reply_id, _ = interrupted
             assert not audio.subscriptions
             # Even the meeting host cannot replay another person's answer.
             assert await command(listener, uid, "replay", reply_id=reply_id) == "unavailable"
@@ -203,7 +205,8 @@ async def speak_and_listen(
         ready = monotonic() - sent
         await wait_phase(room, uid, "idle", timeout=30)
         assert json.loads(room.remote_participants[uid].metadata)["created_count"] == 0
-        if interrupt:
+        if interrupted is not None:
+            reply_id, created = interrupted
             assert await command(room, uid, "replay", reply_id=reply_id) == "unavailable"
             assert await assert_created(company_id, uid, speaker) == created
     audible_at = audio.first
@@ -562,20 +565,22 @@ async def test_simultaneous_voice_questions_keep_separate_tracks_and_take_turns(
             await asyncio.gather(send(host, left), send(member, right))
         calls = await mock_llm_capture()
         assert len(calls) == 2
-        windows = {}
+        windows: dict[str, tuple[float, float]] = {}
+        texts = [call["messages"][-1]["text"].casefold() for call in calls]
         for (_, uid, room, _), audio, expected, absent in (
             (pairs[0], a, "проверить каталог", "кто сейчас говорит"),
             (pairs[1], b, "кто сейчас говорит", "проверить каталог"),
         ):
-            texts = [call["messages"][-1]["text"].casefold() for call in calls]
             [prompt] = [text for text in texts if uid in text]
             assert expected in prompt and absent not in prompt, prompt
             assert room.local_participant.identity in prompt
             (tmp_path / f"{uid}.wav").write_bytes(audio.wav())
             assert audio.last and audio.first and audio.last - audio.first > 0.25
-            windows[uid] = [round(t - sent, 3) for t in (audio.first, audio.last)]
-        (tmp_path / "parallel.json").write_text(json.dumps(windows, indent=2))
-        assert a.last < b.first or b.last < a.first, windows
+            windows[uid] = (audio.first, audio.last)
+        report = {uid: [round(t - sent, 3) for t in interval] for uid, interval in windows.items()}
+        (tmp_path / "parallel.json").write_text(json.dumps(report, indent=2))
+        (_, first_end), (second_start, _) = sorted(windows.values())
+        assert first_end < second_start, report
         assert not await WorkItem.list_created_desc(company_id)
 
 

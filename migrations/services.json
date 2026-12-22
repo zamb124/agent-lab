@@ -11,9 +11,9 @@
       "database_url_key": "flows_url"
     },
     {
-      "name": "crm",
-      "models_module": "apps.crm.models",
-      "database_url_key": "crm_url"
+      "name": "networkle",
+      "models_module": "apps.networkle.models",
+      "database_url_key": "networkle_url"
     },
     {
       "name": "sync",
@@ -80,7 +80,7 @@
     "databases": [
       "platform_shared",
       "platform_agents",
-      "platform_crm",
+      "platform_networkle",
       "platform_sync",
       "platform_rag",
       "platform_office",
@@ -97,7 +97,7 @@
     ],
     "vector_extensions": [
       "platform_shared",
-      "platform_crm",
+      "platform_networkle",
       "platform_rag"
     ],
     "postgis_extensions": [

@@ -30,9 +30,9 @@
 | Button, round button | `<platform-button>` (`variant`: `primary`, `accent`, `secondary`, `danger`, `ghost`; `icon-only`, `density`) или классы `buttonStyles`; самописный pill не делаем |
 | Text input, dropdown, date input | `<platform-field>` + `fieldPillStyles`; дата — `platform-field type="date"` → `ui_fields.mdc` |
 | Modal | `PlatformModal` / `PlatformFormModal` + `<platform-modal-stack>`; размер — `size` и `--modal-width` |
-| Note, Daily summary, task list, повторяемая карточка | `glass-card`, `platform-island` или компонент сервиса на semantic tokens; для CRM — сначала `--crm-summary-*`, `--crm-note-*` |
+| Note, Daily summary, task list, повторяемая карточка | `glass-card`, `platform-island` или компонент сервиса на semantic tokens; для NetWorkle — сначала `--networkle-summary-*`, `--networkle-note-*` |
 | Sidebar, navigation, header, breadcrumbs | `<platform-service-sidebar>`, `<platform-sidebar-nav-tree>`, `<platform-top-bar>`, `<page-header>`, `<platform-breadcrumbs>` |
-| Tags, entity chips, user | `tag-input`, chip на `--crm-note-related-*`, `<platform-user-chip>` для пользователя |
+| Tags, entity chips, user | `tag-input`, chip на `--networkle-note-related-*`, `<platform-user-chip>` для пользователя |
 
 ## CSS discipline
 

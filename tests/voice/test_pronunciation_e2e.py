@@ -6,8 +6,6 @@
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
 
 from core.clients.tts_client import MockTTSClient, PronunciationAwareTTSClient
@@ -17,6 +15,7 @@ from core.clients.tts_pronunciation.models import (
     PronunciationRule,
     PronunciationRuleSet,
 )
+from tests.voice.builders import pronunciation_rule
 
 
 def _compile_rules(rules: list[PronunciationRule]) -> CompiledPronunciation:
@@ -30,20 +29,10 @@ def _compile_rules(rules: list[PronunciationRule]) -> CompiledPronunciation:
     )
 
 
-def _rule(kind, pattern, replacement, **kwargs) -> PronunciationRule:
-    return PronunciationRule(
-        pronunciation_rule_id=str(uuid.uuid4()),
-        kind=kind,
-        pattern=pattern,
-        replacement=replacement,
-        **kwargs,
-    )
-
-
 @pytest.mark.asyncio
 async def test_pronunciation_aware_client_transforms_text():
     """PronunciationAwareTTSClient применяет alias-правило перед синтезом."""
-    compiled = _compile_rules([_rule("alias", "Хуманитик", "хуманитэк")])
+    compiled = _compile_rules([pronunciation_rule("alias", "Хуманитик", "хуманитэк")])
     received_texts: list[str] = []
 
     class _CapturingMock(MockTTSClient):
@@ -86,7 +75,7 @@ async def test_pronunciation_aware_client_empty_rules_passthrough():
 @pytest.mark.asyncio
 async def test_pronunciation_aware_stress_skipped_for_cloud_ru():
     """Stress-правило не применяется для cloud_ru."""
-    compiled = _compile_rules([_rule("stress", "Хуманитик", "хум+анитэк")])
+    compiled = _compile_rules([pronunciation_rule("stress", "Хуманитик", "хум+анитэк")])
     received_texts: list[str] = []
 
     class _CapturingMock(MockTTSClient):
@@ -108,8 +97,8 @@ async def test_pronunciation_aware_stress_skipped_for_cloud_ru():
 async def test_pronunciation_aware_multiple_rules():
     """Несколько правил применяются по порядку."""
     compiled = _compile_rules([
-        _rule("alias", "foo", "бар"),
-        _rule("alias", "baz", "кей"),
+        pronunciation_rule("alias", "foo", "бар"),
+        pronunciation_rule("alias", "baz", "кей"),
     ])
     received_texts: list[str] = []
 
@@ -131,7 +120,7 @@ async def test_pronunciation_aware_multiple_rules():
 @pytest.mark.asyncio
 async def test_pronunciation_aware_provider_filter():
     """Правило с providers=[litserve] не применяется для mock."""
-    compiled = _compile_rules([_rule("alias", "hello", "привет", providers=["litserve"])])
+    compiled = _compile_rules([pronunciation_rule("alias", "hello", "привет", providers=["litserve"])])
     received_texts: list[str] = []
 
     class _CapturingMock(MockTTSClient):

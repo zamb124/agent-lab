@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -27,12 +26,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_publish_editor,
     flows_seed_mock_llm,
-    flows_set_platform_field,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _RETURN_SKILL_BODY = (
     "# Возврат заказа\n\n"
@@ -108,9 +104,9 @@ async def test_flows_manage_agent_skills(
     modal = page.locator("flows-agent-skill-create-modal").first
     await expect(modal).to_be_visible(timeout=30_000)
     fields = modal.locator("platform-field")
-    await flows_set_platform_field(fields.nth(0), skill_id)
-    await flows_set_platform_field(fields.nth(1), skill_name)
-    await flows_set_platform_field(
+    await ui_set_platform_field(fields.nth(0), skill_id)
+    await ui_set_platform_field(fields.nth(1), skill_name)
+    await ui_set_platform_field(
         fields.nth(2),
         "Процедура возврата заказа для покупателей Зелёного сада.",
     )
@@ -624,8 +620,8 @@ async def test_flows_duplicate_and_edit_skill(
     )
 
     dup_fields = panel.locator("platform-field")
-    await flows_set_platform_field(dup_fields.nth(0), copy_id)
-    await flows_set_platform_field(dup_fields.nth(1), copy_name)
+    await ui_set_platform_field(dup_fields.nth(0), copy_id)
+    await ui_set_platform_field(dup_fields.nth(1), copy_name)
     await flows_click_platform_button(
         panel, "Создать копию", "Create copy", "Дублировать", "Duplicate"
     )

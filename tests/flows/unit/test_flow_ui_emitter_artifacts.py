@@ -11,7 +11,6 @@ import pytest
 from a2a.types import TaskArtifactUpdateEvent
 
 from apps.flows.src.flow_ui.runtime import apply_ui_navigate, apply_ui_render
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.state_path import assign_state_path
 from apps.flows.src.streaming import InMemoryEmitter
 from core.a2a.codec import get_part_data
@@ -27,17 +26,9 @@ from core.ui_document.protocol import (
     FlowUINavigate,
     FlowUIRender,
 )
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.no_test_doubles]
-
-
-def _state(unique_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id="u1",
-        session_id=f"emitter:{unique_id}",
-    )
 
 
 def _interface() -> FlowUIDocument:
@@ -77,7 +68,7 @@ def _single_part(event: TaskArtifactUpdateEvent) -> tuple[str, JsonValue]:
 class TestStateArtifact:
     @pytest.mark.asyncio
     async def test_snapshot_then_patches_then_silence(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         assign_state_path(state, "name", "Ann")
         assign_state_path(state, "order", {"total": 1, "secret": "x"})
         assign_state_path(state, "unreferenced", "hidden")
@@ -108,7 +99,7 @@ class TestStateArtifact:
 
     @pytest.mark.asyncio
     async def test_missing_paths_are_absent_and_appear_via_add(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         emitter = InMemoryEmitter(state)
         await emitter.emit_state(_interface())
         assert _single_part(_artifact_events(emitter, STATE_ARTIFACT_ID)[0]) == (JSON_MEDIA_TYPE, {})
@@ -129,7 +120,7 @@ class TestStateArtifact:
 
     @pytest.mark.asyncio
     async def test_frozen_fields_never_reach_the_client(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         emitter = InMemoryEmitter(state)
         interface = FlowUIDocument.model_validate(
             {
@@ -148,7 +139,7 @@ class TestStateArtifact:
 
     @pytest.mark.asyncio
     async def test_rendered_slot_blocks_extend_the_projection(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         assign_state_path(state, "metrics", {"total": 7})
         emitter = InMemoryEmitter(state)
         await emitter.emit_state(_interface())
@@ -184,7 +175,7 @@ class TestStateArtifact:
 class TestUiArtifact:
     @pytest.mark.asyncio
     async def test_flush_publishes_queued_events_in_order_then_state(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         emitter = InMemoryEmitter(state)
         render = FlowUIRender.model_validate(
             {"slot_id": "details", "blocks": [{"type": "heading", "block_id": "h", "text": "Hi"}]}
@@ -212,7 +203,7 @@ class TestUiArtifact:
 
     @pytest.mark.asyncio
     async def test_conversation_render_extends_projection_with_nested_block_paths(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         assign_state_path(state, "report", {"rows": [{"a": 1}], "title": "Q3"})
         emitter = InMemoryEmitter(state)
         await emitter.emit_state(_interface())
@@ -240,7 +231,7 @@ class TestUiArtifact:
 
     @pytest.mark.asyncio
     async def test_ui_event_payload_keeps_block_defaults_for_the_client(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="emitter", unique_id=unique_id, user_id="u1")
         emitter = InMemoryEmitter(state)
         await emitter.emit_ui_event(
             FlowUIRender.model_validate(

@@ -12,30 +12,13 @@
 mock НЕ применяется автоматически. Используем mock_llm_with_queue.
 """
 
-import time
 
 import pytest
 import pytest_asyncio
 
-from apps.flows.src.state import ExecutionState
 from core.context import require_context
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
-
-
-def make_graph_state(
-    *,
-    content: str,
-    branch_id: str = "default",
-    **extra: object,
-) -> ExecutionState:
-    return workflow_state(
-        flow_id="example_graph",
-        unique_id=str(time.time_ns()),
-        branch_id=branch_id,
-        content=content,
-        user_id=require_context().user.user_id,
-        **extra,
-    )
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestFastTrackSkill:
@@ -86,7 +69,12 @@ class TestFastTrackSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="fast_track", content=input_text)
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="fast_track",
+            content=input_text,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == expected_route
@@ -101,7 +89,12 @@ class TestFastTrackSkill:
         """fast_track: greeting -> greeting_node -> formatter (полное покрытие маршрутов)."""
         agent = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="fast_track", content="привет")
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="fast_track",
+            content="привет",
+        )
         result = await run_flow(di=di, flow=agent, state=state)
 
         assert result.get("route") == "greeting"
@@ -138,7 +131,12 @@ class TestOrdersOnlySkill:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="orders_only", content="оформить заказ")
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="orders_only",
+            content="оформить заказ",
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
@@ -152,7 +150,12 @@ class TestOrdersOnlySkill:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="orders_only", content="хочу подать жалобу")
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="orders_only",
+            content="хочу подать жалобу",
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # С orders_only classifier направляет все кроме заказов в general
@@ -167,7 +170,12 @@ class TestOrdersOnlySkill:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="orders_only", content="какой график работы?")
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="orders_only",
+            content="какой график работы?",
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "general"
@@ -178,15 +186,10 @@ class TestOrdersOnlySkill:
 class TestCodeNodesSkill:
     """Тесты базовых code nodes: classifier и formatter."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     async def test_classifier_routes_correctly(self, app, mock_llm_with_queue, di):
@@ -196,11 +199,15 @@ class TestCodeNodesSkill:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         # Базовый classifier определяет route по содержимому
-        state = make_graph_state(content="заказ")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="заказ"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.get("route") == "order"
 
-        state = make_graph_state(content="вопрос")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="вопрос"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.get("route") == "general"
 
@@ -211,7 +218,9 @@ class TestCodeNodesSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="вопрос")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="вопрос"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Formatter добавляет [ROUTE] префикс
@@ -222,15 +231,10 @@ class TestCodeNodesSkill:
 class TestLlmNodesSkill:
     """Тесты LLM nodes базового графа."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     async def test_order_processor_executes(self, app, mock_llm_with_queue, di):
@@ -239,7 +243,9 @@ class TestLlmNodesSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="заказ")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="заказ"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
@@ -253,7 +259,9 @@ class TestLlmNodesSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="жалоба")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="жалоба"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
@@ -267,7 +275,9 @@ class TestLlmNodesSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="вопрос")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="вопрос"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "general"
@@ -278,15 +288,10 @@ class TestLlmNodesSkill:
 class TestLlmGraphSkill:
     """Тесты полного LLM graph базового flow."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("input_text,expected_route,expected_prefix", [
@@ -302,7 +307,9 @@ class TestLlmGraphSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content=input_text)
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content=input_text
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == expected_route
@@ -313,15 +320,10 @@ class TestLlmGraphSkill:
 class TestRouteOrderSkill:
     """Тесты order route базового graph."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     async def test_order_route_executes(self, app, mock_llm_with_queue, di):
@@ -330,7 +332,9 @@ class TestRouteOrderSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="заказ")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="заказ"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
@@ -344,7 +348,9 @@ class TestRouteOrderSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="жалоба")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="жалоба"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Базовый classifier определяет route по содержимому
@@ -356,15 +362,10 @@ class TestRouteOrderSkill:
 class TestRouteComplaintSkill:
     """Тесты complaint route базового graph."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     async def test_complaint_route_executes(self, app, mock_llm_with_queue, di):
@@ -373,7 +374,9 @@ class TestRouteComplaintSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="жалоба")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="жалоба"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
@@ -387,7 +390,9 @@ class TestRouteComplaintSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="заказ")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="заказ"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Базовый classifier определяет route по содержимому
@@ -399,15 +404,10 @@ class TestRouteComplaintSkill:
 class TestFullGraphSkill:
     """Тесты полного базового graph."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает базовый flow."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_with_skill(self, flow):
+    async def test_flow_created_with_skill(self, example_graph):
         """Agent создается."""
-        assert flow is not None
+        assert example_graph is not None
 
     @pytest.mark.asyncio
     async def test_full_graph_execution(self, app, mock_llm_with_queue, di):
@@ -416,7 +416,9 @@ class TestFullGraphSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="вопрос")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="вопрос"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Базовый classifier определяет route
@@ -432,7 +434,9 @@ class TestFullGraphSkill:
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
         for content, expected_route in [("заказ", "order"), ("жалоба", "complaint"), ("вопрос", "general")]:
-            state = make_graph_state(content=content)
+            state = workflow_state(
+                flow_id="example_graph", user_id=require_context().user.user_id, content=content
+            )
             result = await run_flow(di=di, flow=flow, state=state)
             assert result.get("route") == expected_route
             assert result.get("processed") is True
@@ -441,27 +445,22 @@ class TestFullGraphSkill:
 class TestDefaultSkill:
     """Тесты для default skill (без указания branch_id)."""
 
-    @pytest_asyncio.fixture
-    async def flow(self, app, di):
-        """Загружает flow без skill."""
-        return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
-
     @pytest.mark.asyncio
-    async def test_flow_created_without_skill(self, flow):
+    async def test_flow_created_without_skill(self, example_graph):
         """Agent создается без skill."""
-        assert flow is not None
-        assert flow.flow_id == "example_graph"
+        assert example_graph is not None
+        assert example_graph.flow_id == "example_graph"
 
     @pytest.mark.asyncio
-    async def test_all_nodes_present(self, flow):
+    async def test_all_nodes_present(self, example_graph):
         """Все ноды из базового конфига присутствуют."""
-        assert "classifier" in flow.nodes
-        assert "order_processor" in flow.nodes
-        assert "complaint_processor" in flow.nodes
-        assert "general_processor" in flow.nodes
-        assert "formatter" in flow.nodes
-        assert "cat_fact_api" in flow.nodes
-        assert "greeting_node" in flow.nodes
+        assert "classifier" in example_graph.nodes
+        assert "order_processor" in example_graph.nodes
+        assert "complaint_processor" in example_graph.nodes
+        assert "general_processor" in example_graph.nodes
+        assert "formatter" in example_graph.nodes
+        assert "cat_fact_api" in example_graph.nodes
+        assert "greeting_node" in example_graph.nodes
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("input_text,expected_route", [
@@ -480,7 +479,9 @@ class TestDefaultSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content=input_text)
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content=input_text
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == expected_route, f"Для '{input_text}' ожидался route={expected_route}, получен {result.get('route')}"
@@ -492,7 +493,9 @@ class TestDefaultSkill:
         """Маршрут greeting использует переменные."""
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="привет")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="привет"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "greeting"
@@ -506,7 +509,9 @@ class TestDefaultSkill:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="заказ")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content="заказ"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "order"
@@ -526,7 +531,8 @@ class TestSkillStatePreservation:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
 
-        state = make_graph_state(
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id,
             branch_id="fast_track",
             content="заказ",
             custom_field="test_value",
@@ -544,7 +550,8 @@ class TestSkillStatePreservation:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
 
-        state = make_graph_state(
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id,
             branch_id="orders_only",
             content="заказ",
             custom_field="preserved",
@@ -563,7 +570,12 @@ class TestSkillStatePreservation:
         for branch_id in ["fast_track", "orders_only"]:
             flow = await di.flow_factory.get_flow("example_graph", branch_id=branch_id, tool_registry=di.tool_registry)
 
-            state = make_graph_state(branch_id=branch_id, content="заказ")
+            state = workflow_state(
+                flow_id="example_graph",
+                user_id=require_context().user.user_id,
+                branch_id=branch_id,
+                content="заказ",
+            )
             result = await run_flow(di=di, flow=flow, state=state)
 
             assert "variables" in result, f"Variables отсутствуют в skill {branch_id}"
@@ -580,7 +592,9 @@ class TestSkillEdgeCases:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_graph_state(content="")
+        state = workflow_state(
+            flow_id="example_graph", user_id=require_context().user.user_id, content=""
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Пустой content идет в general route
@@ -603,7 +617,12 @@ class TestSkillEdgeCases:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
 
-        state = make_graph_state(branch_id="fast_track", content="заказ")
+        state = workflow_state(
+            flow_id="example_graph",
+            user_id=require_context().user.user_id,
+            branch_id="fast_track",
+            content="заказ",
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None

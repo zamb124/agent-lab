@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -25,8 +24,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(
@@ -475,7 +472,7 @@ async def test_flows_chat_with_lara(
 async def test_lara_is_attached_in_all_platform_spa_shells(
     ui_page_system: Page,
     frontend_ui: AppUI,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     flows_ui: AppUI,
     sync_ui: AppUI,
     rag_ui: AppUI,
@@ -486,7 +483,7 @@ async def test_lara_is_attached_in_all_platform_spa_shells(
     # LitServe UI — только company system (AuthMiddleware); worker-компании UI E2E сюда не входят.
     matrix = [
         (frontend_ui, "frontend-app", "console", "/settings"),
-        (crm_ui, "crm-app", "crm", None),
+        (networkle_ui, "networkle-app", "networkle", None),
         (flows_ui, "flows-app", "flows", "/flows/"),
         (sync_ui, "sync-app", "sync", None),
         (rag_ui, "rag-app", "documents", None),

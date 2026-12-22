@@ -32,12 +32,11 @@ from apps.stock.models.common import StockMoveSpec
 from apps.stock.models.location import StockLocation
 from apps.stock.models.lot import StockLot
 from core.errors.boundary import PlatformNotFoundError
-
-from .test_stock_domain import StockEnv, _make_env, _receipt
+from tests.stock.builders import StockEnv, make_stock_env, receipt
 
 
 async def _env(stock_di, unique_id: str, tag: str) -> StockEnv:
-    return await _make_env(
+    return await make_stock_env(
         stock_di, f"co-{tag}-{unique_id}", f"{tag}{unique_id}",
         ValuationMethod.FIFO,
     )
@@ -75,7 +74,7 @@ class TestReadIsolation:
     ) -> None:
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("3"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("3"))
         tid = await _outgoing_transfer(env_a, Decimal("2"))
         _ = await env_a.di.move_engine.confirm_transfer(
             company_id=env_a.company_id, transfer_id=tid
@@ -141,7 +140,7 @@ class TestReadIsolation:
         """Слои оценки — деньги: у B не должно быть видно слоёв A."""
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("7"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("7"))
         layers_b = await StockValueLayer.list_by_entry_no_asc(
             env_b.company_id,
             product_id=None,
@@ -207,7 +206,7 @@ class TestMutationIsolation:
     ) -> None:
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("3"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("3"))
         tid = await _outgoing_transfer(env_a, Decimal("2"))
         for verb in ("confirm", "assign", "validate", "cancel"):
             with pytest.raises(PlatformNotFoundError) as exc:
@@ -249,7 +248,7 @@ class TestMutationIsolation:
     ) -> None:
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("3"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("3"))
         tid = await _outgoing_transfer(env_a, Decimal("2"))
         _ = await env_a.di.move_engine.confirm_transfer(
             company_id=env_a.company_id, transfer_id=tid
@@ -277,7 +276,7 @@ class TestMutationIsolation:
     ) -> None:
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("3"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("3"))
         tid = await _outgoing_transfer(env_a, Decimal("2"))
         _ = await env_a.di.move_engine.confirm_transfer(
             company_id=env_a.company_id, transfer_id=tid
@@ -408,7 +407,7 @@ class TestMutationIsolation:
     ) -> None:
         env_a = await _env(stock_di, unique_id, "a")
         env_b = await _env(stock_di, unique_id, "b")
-        _ = await _receipt(env_a, Decimal("5"), Decimal("3"))
+        _ = await receipt(env_a, Decimal("5"), Decimal("3"))
         tid = await _outgoing_transfer(env_a, Decimal("2"))
         _ = await env_a.di.move_engine.confirm_transfer(
             company_id=env_a.company_id, transfer_id=tid

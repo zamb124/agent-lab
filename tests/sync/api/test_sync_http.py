@@ -9,7 +9,7 @@ from core.types import parse_json_object
 from tests.sync.api._helpers import seed_namespace_via_repo
 from tests.sync.conftest import require_sync_di
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("sync_db_clean")]
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("sync_database")]
 
 
 async def test_http_list_namespaces_returns_default(

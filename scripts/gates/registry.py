@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass
 
 SUITES = frozenset({"lint", "lint_ts", "static", "network", "events"})
@@ -20,6 +21,13 @@ class Gate:
     name: str
     argv: tuple[str, ...]
     suites: frozenset[str]
+
+    @property
+    def command(self) -> tuple[str, ...]:
+        """Run scripts under the same interpreter as the coordinator."""
+        if self.argv[0] == "python":
+            return (sys.executable, *self.argv[1:])
+        return self.argv
 
     def __post_init__(self) -> None:
         unknown = self.suites - SUITES
@@ -122,7 +130,7 @@ GATES: tuple[Gate, ...] = (
         _py("scripts.gates.repo.scenario_docs_quality", "--warnings-ok"),
         _LINT,
     ),
-    Gate("repo.mobile_discovery", ("make", "mobile-test"), _LINT),
+    Gate("repo.mobile_discovery", ("make", "-j2", "mobile-test"), _LINT),
     Gate("repo.mobile_stores", _py("unittest", "tests.frontend.test_mobile_discovery"), _LINT),
     Gate("repo.public_seo", _py("scripts.gates.repo.public_seo"), _LINT),
     Gate("repo.scripts_layout", _py("scripts.gates.repo.scripts_layout"), _LINT),

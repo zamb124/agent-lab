@@ -67,7 +67,7 @@ class TestSpanRepositoryServiceQuery:
                 span_id=sid,
                 trace_id=tid,
                 service_name=f"svc_{unique_id}",
-                operation_name="crm.note.touch",
+                operation_name="networkle.note.touch",
                 start_time=t0,
                 event_type="note.updated",
             )
@@ -76,7 +76,7 @@ class TestSpanRepositoryServiceQuery:
         assert row is not None
         assert row.span_id == sid
         assert row.service_name == f"svc_{unique_id}"
-        assert row.operation_name == "crm.note.touch"
+        assert row.operation_name == "networkle.note.touch"
         assert row.event_type == "note.updated"
         assert row.trace_id == tid
         await Span.insert_span_once(
@@ -84,21 +84,21 @@ class TestSpanRepositoryServiceQuery:
                 span_id=sid,
                 trace_id=tid,
                 service_name=f"svc_{unique_id}",
-                operation_name="crm.note.replaced",
+                operation_name="networkle.note.replaced",
                 start_time=t0,
                 event_type="note.updated",
             )
         )
         again = await Span.get(sid)
         assert again is not None
-        assert again.operation_name == "crm.note.touch"
+        assert again.operation_name == "networkle.note.touch"
         with pytest.raises(ValueError, match="span.service_name is required to persist the span"):
             await Span.insert_span_once(
                 _span_row(
                     span_id=f"{unique_id}_empty_service",
                     trace_id=tid,
                     service_name="",
-                    operation_name="crm.note.touch",
+                    operation_name="networkle.note.touch",
                     start_time=t0,
                 )
             )
@@ -313,9 +313,9 @@ class TestSpanRepositoryServiceQuery:
         base = datetime.now(timezone.utc)
         await Span.insert_span_once(
             _span_row(
-                span_id=f"{unique_id}_crm",
-                trace_id=f"{unique_id}_tcrm",
-                service_name=f"crm_{unique_id}",
+                span_id=f"{unique_id}_networkle",
+                trace_id=f"{unique_id}_tnetworkle",
+                service_name=f"networkle_{unique_id}",
                 operation_name="entity.save",
                 start_time=base,
             )
@@ -329,9 +329,9 @@ class TestSpanRepositoryServiceQuery:
                 start_time=base,
             )
         )
-        crm_rows = (
+        networkle_rows = (
             await Span.span_page_and_cursor_for_service_by_start_time_and_span_id_desc(
-                service_name=f"crm_{unique_id}", limit=20
+                service_name=f"networkle_{unique_id}", limit=20
             )
         ).items
         sync_rows = (
@@ -339,9 +339,9 @@ class TestSpanRepositoryServiceQuery:
                 service_name=f"sync_{unique_id}", limit=20
             )
         ).items
-        assert len(crm_rows) == 1
+        assert len(networkle_rows) == 1
         assert len(sync_rows) == 1
-        assert crm_rows[0].operation_name == "entity.save"
+        assert networkle_rows[0].operation_name == "entity.save"
         assert sync_rows[0].operation_name == "channel.send"
 
 

@@ -13,26 +13,16 @@ import json
 import os
 import socket
 import subprocess
-import sys
-import tempfile
 from pathlib import Path
 from typing import final
 
 import httpx
-from filelock import AsyncFileLock, BaseAsyncFileLock
 
+from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.webdriver import WebDriver, WebDriverError
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-BINARY = REPO_ROOT / "desktop" / "target" / "debug" / (
-    "linnex-agent-app.exe" if sys.platform == "win32" else "linnex-agent-app"
-)
 WEBDRIVER_PORT = 4445
-
-
-def native_window_lock() -> BaseAsyncFileLock:
-    """The foreground window and keyboard are shared across all checkouts."""
-    return AsyncFileLock(Path(tempfile.gettempdir()) / "linnex-desktop-e2e.lock", timeout=600)
 
 
 @final
@@ -40,11 +30,12 @@ class NativeApp:
     """Процесс настоящего окна и WebDriver-сессия к нему."""
 
     def __init__(
-        self, process: subprocess.Popen[bytes], driver: WebDriver, config_dir: Path,
+        self, process: subprocess.Popen[bytes], driver: WebDriver, config_dir: Path, binary: Path,
     ) -> None:
         self.process = process
         self.driver = driver
         self.config_dir = config_dir
+        self.binary = binary
 
     def _send_input(self, command: str, **payload: str | float) -> None:
         stream = self.process.stdin
@@ -93,26 +84,13 @@ def _stop(process: subprocess.Popen[bytes]) -> None:
 
 
 async def start_native_app(
-    host: str, tmp_path: Path, *, port: int = WEBDRIVER_PORT, binary: Path = BINARY
+    host: str, tmp_path: Path, *, port: int = WEBDRIVER_PORT, binary: Path | None = None
 ) -> NativeApp:
-    """Поднимает настоящее окно против тестового стека и ждёт WebDriver-сервер.
-
-    Требование окружения: собранный debug-бинарник с feature e2e. Отсутствие бинарника —
-    инфраструктурная ошибка с явной инструкцией, а не молчаливый skip: тест обязан быть
-    красным, если движок не собран.
-    """
-    if binary == BINARY:
-        # e2e и non-e2e сборки пишут в один путь: любой чужой cargo build затирает
-        # WebDriver-фичу. Инкрементальная пересборка тёплая — тест самовосстанавливается.
-        build = await asyncio.create_subprocess_exec(
-            "cargo", "build", "--locked", "-p", "linnex-agent-app", "--features", "e2e", cwd=REPO_ROOT / "desktop"
-        )
-        if await build.wait() != 0:
-            raise RuntimeError("cargo build -p linnex-agent-app --features e2e failed")
-    if not binary.exists():
-        raise RuntimeError(
-            f"native binary не собран: {binary}. Выполните: cd desktop && cargo build -p linnex-agent-app --features e2e"
-        )
+    """Открыть тестовый экземпляр или явно переданный подписанный бандл обновления."""
+    if binary is None:
+        binary = await desktop_binary("linnex-agent-app", standalone=tmp_path)
+    if not binary.is_file():
+        raise FileNotFoundError(binary)
     with socket.socket() as probe:
         if probe.connect_ex(("127.0.0.1", port)) == 0:
             raise RuntimeError(f"WebDriver port {port} is already in use")
@@ -174,7 +152,7 @@ async def start_native_app(
                         raise
                     await asyncio.sleep(0.25)
                 else:
-                    return NativeApp(process, driver, config_dir)
+                    return NativeApp(process, driver, config_dir, binary)
         raise RuntimeError(f"WebDriver-сервер окна не поднялся за 60с: {last_error}")
     except BaseException:
         _stop(process)

@@ -38,14 +38,14 @@ alwaysApply: false
 1. `AgentMemoryResourceConfig.capture_scope` (`agent`/`user`/`session`, дефолт `agent`) — единственная точка выбора скоупа записи для memory-ресурса; скоуп чтения конфигом не управляется — recall всегда несёт честный контекст исполнения (`subject_user_id` инициатора, `session_id` сессии).
 2. `build_memory_capture_placement` выбирает namespace и штамп области один раз при подготовке ноды. Заметка и факт опыта получают один адрес записи. Штамп входит в ключ идемпотентности операции.
 3. При `capture_scope=user` без инициатора или его личного пространства пропускается вся автоматическая запись памяти этого хода. Диалог продолжается. Запись в общий банк запрещена.
-4. Retain в personal namespace — легальный write-path CRM (`require_memory_writable_namespace`): личное пространство не обязано быть банком; типы памяти (fact/observation/mental_model) материализуются лениво `ensure_memory_types_in_namespace` внутри retain. Note без subtype разрешён в любом namespace корневым правилом каталога.
+4. Retain в personal namespace — легальный write-path NetWorkle (`require_memory_writable_namespace`): личное пространство не обязано быть банком; типы памяти (fact/observation/mental_model) материализуются лениво `ensure_memory_types_in_namespace` внутри retain. Note без subtype разрешён в любом namespace корневым правилом каталога.
 5. Recall runtime всегда передаёт `session_id` исполнения — experience-факты (всегда session-штампованные) видны внутри своей сессии и фильтруются вне её; сквозное обучение агента — обязанность reflect-контура, дистиллирующего observations/mental_models без session-штампа.
 
 #### Дистилляция — инвариант correct-by-construction
 
 1. Extraction НИКОГДА не кроссит границу namespace: `_create_entity_from_draft_row` пишет дистиллированные сущности в namespace анализируемой заметки. User-scope слой защищён placement'ом по построению — дистилляция в personal пространстве остаётся owner-only через FGA без единой строчки scope-кода.
 2. Де-скопификация session→bank при дистилляции — НАМЕРЕННЫЙ механизм сквозного обучения, не утечка: session-штамп это фильтр релевантности, не security boundary (банк company-visible). Distilled observations/mental_models осознанно пишутся без session-штампа — знание переживает сессию, эфемерный контекст умирает с ней.
-3. Reflect читает с теми же scope-фильтрами что recall (subject_user_id/session_id в запросе): рассуждение агента никогда не видит evidence шире, чем видит recall этого исполнения — синтез не де-скопифицирует. Tools `crm_memory_recall`/`crm_memory_reflect` берут измерения из ExecutionState сервер-side; LLM не может подменить их аргументами.
+3. Reflect читает с теми же scope-фильтрами что recall (subject_user_id/session_id в запросе): рассуждение агента никогда не видит evidence шире, чем видит recall этого исполнения — синтез не де-скопифицирует. Tools `networkle_memory_recall`/`networkle_memory_reflect` берут измерения из ExecutionState сервер-side; LLM не может подменить их аргументами.
 4. Probe-секция memory-редактора — dev-инспекция банка без execution-контекста: показывает agent-scope глаза по построению, не глаза конкретного исполнения. Known limitation, не security boundary.
 5. Merge-видимость при дистилляции — инвариант безопасного направления: dedup-merge (`merged_attrs`) наследует атрибуты СУЩЕСТВУЮЩЕЙ сущности, а draft никогда не несёт штампов — поэтому session/user-штампы персистят, но никогда не сбрасываются и не расширяются. Видимость через extraction может только сохраниться или сузиться, не расшириться. Обратная сторона (принятая): знание, дистиллированное в другой сессии поверх session-штампованной сущности, остаётся в видимости исходной сессии — потеря доступности, не утечка.
 
@@ -53,9 +53,9 @@ alwaysApply: false
 
 ### OpenFGA enforcement
 
-1. Personal namespace — owner-only канон: при создании пишется только owner tuple (viewer/editor выводятся из owner по схеме FGA), company viewer/editor тюплов не существует. Сущности в personal — TTU-цепь `crm_entity → crm_namespace`: владелец пространства получает персональные viewer/editor тюплы на crm_namespace и видит ВСЕ сущности своего пространства, включая записанные агентами от его имени.
-2. Доступ других к personal пространству — только явными грантами владельца (`crm_grant_tuple` на namespace): канонический путь «несколько агентов работают с пространством Ивана». Employee-агент читает personal собеседника только с грантом; отсутствие гранта — честное отсутствие user-слоя, не ошибка.
-3. Backfill owner-only — `core/namespace/authz/backfill.py` и `apps/crm/authz/backfill.py` снимают легаси company-тюплы с personal пространств (оба FGA-объекта) и дописывают owner-цепь; идемпотентны при ре-ране.
+1. Personal namespace — owner-only канон: при создании пишется только owner tuple (viewer/editor выводятся из owner по схеме FGA), company viewer/editor тюплов не существует. Сущности в personal — TTU-цепь `networkle_entity → networkle_namespace`: владелец пространства получает персональные viewer/editor тюплы на networkle_namespace и видит ВСЕ сущности своего пространства, включая записанные агентами от его имени.
+2. Доступ других к personal пространству — только явными грантами владельца (`networkle_grant_tuple` на namespace): канонический путь «несколько агентов работают с пространством Ивана». Employee-агент читает personal собеседника только с грантом; отсутствие гранта — честное отсутствие user-слоя, не ошибка.
+3. Backfill owner-only — `core/namespace/authz/backfill.py` и `apps/networkle/authz/backfill.py` снимают легаси company-тюплы с personal пространств (оба FGA-объекта) и дописывают owner-цепь; идемпотентны при ре-ране.
 
 ### Секреты/переменные
 
@@ -69,20 +69,20 @@ alwaysApply: false
 
 ### Файлы/DataTables
 
-Файл не несёт собственного scope enum — доступ к файлу наследуется от родительского доменного объекта (CRM entity, канал sync, WorkItem, flow-сессия), к которому он привязан через `FileSourceKind`. Триумвират материализуется в файлах двумя ортогональными осями:
+Файл не несёт собственного scope enum — доступ к файлу наследуется от родительского доменного объекта (NetWorkle entity, канал sync, WorkItem, flow-сессия), к которому он привязан через `FileSourceKind`. Триумвират материализуется в файлах двумя ортогональными осями:
 
 1. **Lifecycle-скоуп** (время жизни): `FileSourceKind.FLOW_SESSION` — session-lifecycle, TTL `flow_session_ttl_seconds` после конца сессии; `FLOW_ASSET` — agent-lifecycle, перманентный ассет flow; `GENERATED_EPHEMERAL` — эфемерный артефакт исполнения. Остальные kinds — перманентные записи доменов.
-2. **Access-скоуп** (кто видит) — всегда наследование от родителя: файл на CRM-сущности в personal namespace owner-only автоматически (FGA-цепь entity→namespace после hardening этапа 2.5), файл в канале — участникам канала, файл flow-сессии — по доступу к flow. Отдельной файловой ACL не существует — второй механизм скоупинга запрещён.
+2. **Access-скоуп** (кто видит) — всегда наследование от родителя: файл на NetWorkle-сущности в personal namespace owner-only автоматически (FGA-цепь entity→namespace после hardening этапа 2.5), файл в канале — участникам канала, файл flow-сессии — по доступу к flow. Отдельной файловой ACL не существует — второй механизм скоупинга запрещён.
 
 ### RAG
 
 - Каталог индекса — `namespace_id = Namespace.name` платформы (rag.mdc): скоуп RAG-выдачи совпадает со скоупом платформенного пространства по построению. Personal namespace как RAG-namespace owner-only enforced автоматически через `require_registered_rag_namespace` → OpenFGA Check на `platform_namespace` — hardening этапа 2.5 покрывает RAG без отдельного кода.
-- Двойной индексации памяти в RAG нет: memory-факты — CRM-сущности со своим recall (FTS/semantic/graph/time по entity), в RAG индексируются только файловые attachments сущностей (`attachment_service` → `index_file` в namespace сущности). Точка правды семантического поиска по фактам — memory recall, не RAG.
+- Двойной индексации памяти в RAG нет: memory-факты — NetWorkle-сущности со своим recall (FTS/semantic/graph/time по entity), в RAG индексируются только файловые attachments сущностей (`attachment_service` → `index_file` в namespace сущности). Точка правды семантического поиска по фактам — memory recall, не RAG.
 - DataTable — flow-owned структура: скоуп доступа совпадает с доступом к flow (agent-scope по конституции «flow = агент всегда»); session-изоляция таблиц не вводится — строки таблицы перманентны, эфемерность сессии выражается файлами FLOW_SESSION.
 
 ### Zero-trust read/write границы
 
-1. Read-path изоляция — во ВСЕХ путях чтения CRM, не только recall: `list_entities`, `search_entities`, `hybrid_search_by_score_desc`, `text_search` фильтруют `artifact_visible_in_context` после FGA `batch_filter_readable` тем же refill-конвейером (пагинация отдаёт limit видимых); item-read — 404 (не 403: существование scope-невидимого не раскрывается); mentions autocomplete фильтрован; graph — canonical placeholder FGA-скрытых. Штамп — граница приватности, не recall-only декорация.
+1. Read-path изоляция — во ВСЕХ путях чтения NetWorkle, не только recall: `list_entities`, `search_entities`, `hybrid_search_by_score_desc`, `text_search` фильтруют `artifact_visible_in_context` после FGA `batch_filter_readable` тем же refill-конвейером (пагинация отдаёт limit видимых); item-read — 404 (не 403: существование scope-невидимого не раскрывается); mentions autocomplete фильтрован; graph — canonical placeholder FGA-скрытых. Штамп — граница приватности, не recall-only декорация.
 2. Mutation-ownership write-граница: существующую user/session защиту мутациирует только её владелец (`initiator == subject` для user, session match для session). Голая coherence-валидация пропускала три формы кражи: перезапись `scope:agent` (agent когерентен всегда), удаление штамп-ключей, lateral move `user/victim → user/attacker` (когерентен для attacker'а — initiator==subject!). Echo-сохранение не мутация. Merge никогда не переносит штампы со source на survivor — de-scoping в обход op невыразим по построению.
 3. Bulk create/update — per-item валидация (ValueError-варианты канонических правил: batch не срывается, per-item errors по контракту).
 4. Attribution-coherence: wire `user_id` сущности — только executor или initiator исполнения; произвольный чужой — 400. Employee легитимно атрибутирует инициатору (память о собеседнике).
@@ -91,7 +91,7 @@ alwaysApply: false
 
 ### Аудированные векторы и принятые ограничения
 
-1. **RAG pgvector retrieval**: закрыт архитектурно — scope-штампы проецируются в chunk metadata, `rag_visibility_filter` зеркалит `scope_visible` на search-границе, `$exists` исполняется в pgvector. Операционный остаток — обязательный `apps/crm/backfill_rag_scope_stamps.py` на существующих базах: unstamped memory chunks неотличимы от легитимно unstamped non-memory контента и потому остаются видимыми до переиндексации; это операционная дыра, не compatibility fallback. Backfill обязателен перед считанием контура закрытым на конкретной базе.
+1. **RAG pgvector retrieval**: закрыт архитектурно — scope-штампы проецируются в chunk metadata, `rag_visibility_filter` зеркалит `scope_visible` на search-границе, `$exists` исполняется в pgvector. Операционный остаток — обязательный `apps/networkle/backfill_rag_scope_stamps.py` на существующих базах: unstamped memory chunks неотличимы от легитимно unstamped non-memory контента и потому остаются видимыми до переиндексации; это операционная дыра, не compatibility fallback. Backfill обязателен перед считанием контура закрытым на конкретной базе.
 2. **Live membership**. Проверку внешних запросов выполняй при создании контекста по [правилу авторизации](authorization.mdc#live-membership). Internal signed context читает `User`/`Company` fresh и отвергает non-member, кроме явной `runtime_identity`; flow employees — roster members.
 3. **public-флаг переменных**: устранён полностью (A1 закрыт). Secrets/PlatformVariable/ResolvedVariable/VariableWriteRequest не несут public ни в одном слое; колонки dropped миграцией 0003 в обеих ledger-таблицах; wire-поле прошлого контура — strict 422. A2A agent-card exposure — отдельная честная семантика `FlowVariableConfig.public` в flow config: она управляет публикацией metadata/reference в agent-card и не имеет отношения к company-переменным.
 
@@ -104,7 +104,7 @@ alwaysApply: false
 ## Гейты
 
 - `tests/core/scopes/test_scopes.py` — матрица `scope_visible`, штамповка, инварианты измерений.
-- `tests/crm/test_memory_scope_recall.py` — recall со скоупами триумвирата.
+- `tests/networkle/test_memory_scope_recall.py` — recall со скоупами триумвирата.
 - `tests/flows/integration/test_memory_capture_scopes.py` — capture-маршрутизация и штампы retain.
 - `tests/scopes/test_memory_trust_boundary.py` — write-граница: wire-поля невыразимы, stamp forgery/mutation/attribution forgery — 400 с живым attacker'ом за ASGI.
 - `tests/scopes/test_memory_read_path_isolation.py` — read-path изоляция: query/list/text/item/mentions не раскрывают чужие штампы member'у компании.

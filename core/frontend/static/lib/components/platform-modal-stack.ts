@@ -28,9 +28,9 @@ export class PlatformModalStack extends PlatformElement {
     override connectedCallback(): void {
         super.connectedCallback();
         const shell = mobileShell;
-        if (shell) {
+        if (shell?.modal) {
             this.stopObserving = observeModalLayers(this.ownerDocument, open => {
-                void shell.modal({ open });
+                void shell.modal?.({ open });
             });
         }
     }

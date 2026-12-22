@@ -31,27 +31,7 @@ from core.errors.boundary import (
     PlatformConflictError,
     PlatformNotFoundError,
 )
-
-from .test_stock_domain import _delivery, _make_env, _receipt, _stock_quant
-
-
-async def _tracked_env(stock_di, unique_id: str, tracking: StockTracking):
-    """Склад + продукт с трассировкой (партия/серийник)."""
-    env = await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
-    )
-    env.product = await stock_di.stock_catalog_service.create_product(
-        company_id=env.company_id,
-        name=f"Tracked {unique_id}",
-        sku=f"TRK-{unique_id}",
-        uom_id=env.uom_id,
-        valuation_method=ValuationMethod.FIFO,
-        standard_price=Decimal("0"),
-        tracking=tracking,
-        is_storable=True,
-        category="general",
-    )
-    return env
+from tests.stock.builders import delivery, make_stock_env, receipt, stock_quant, tracked_env
 
 
 async def _lot(stock_di, env, name: str):
@@ -115,7 +95,7 @@ class TestTransferMoveErrors:
     async def test_transfer_not_found_on_all_steps(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         calls = {
@@ -137,7 +117,7 @@ class TestTransferMoveErrors:
 
             assert exc_transfer_not_found.value.error_code == "transfer_not_found"
     async def test_move_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_move_not_found:
@@ -151,10 +131,10 @@ class TestTransferMoveErrors:
     ) -> None:
         """Проведённая накладная не «подтверждается» заново:
         confirm на done-move — конфликт состояния."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("5"), Decimal("10"))
+        transfer_id = await receipt(env, Decimal("5"), Decimal("10"))
         with pytest.raises(PlatformConflictError) as exc_move_state_conflict:
             await env.di.move_engine.confirm_transfer(
                 company_id=env.company_id, transfer_id=transfer_id
@@ -167,7 +147,7 @@ class TestTransferMoveErrors:
         """Confirm — шаг «draft → confirmed». Уже зарезервированная
         накладная (assigned) вернуться на шаг назад не может —
         состояние только вперёд."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("5"))
@@ -181,10 +161,10 @@ class TestTransferMoveErrors:
         self, stock_di, unique_id: str
     ) -> None:
         """Проведённую накладную нельзя отменить — только возврат."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("5"), Decimal("10"))
+        transfer_id = await receipt(env, Decimal("5"), Decimal("10"))
         with pytest.raises(PlatformConflictError) as exc_transfer_done:
             await env.di.move_engine.cancel_transfer(
                 company_id=env.company_id, transfer_id=transfer_id
@@ -195,10 +175,10 @@ class TestTransferMoveErrors:
         self, stock_di, unique_id: str
     ) -> None:
         """Возврат строится только на проведённой накладной."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
         open_delivery_id = await self._assigned_delivery(env)
         with pytest.raises(PlatformConflictError) as exc_transfer_not_done:
             await env.di.move_engine.return_transfer(
@@ -239,10 +219,10 @@ class TestTransferMoveErrors:
     async def test_move_closed_blocks_update_line(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("3"), Decimal("10"))
+        transfer_id = await receipt(env, Decimal("3"), Decimal("10"))
         line = await _open_line(env, transfer_id)
         with pytest.raises(PlatformConflictError) as exc_move_closed:
             await env.di.task_service.update_move_line(
@@ -260,7 +240,7 @@ class TestTransferMoveErrors:
     ) -> None:
         """Тип операции чужого склада не принимается — накладная
         не должна «ехать» по чужому процессу."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh_b = await env.di.warehouse_service.create_warehouse(
@@ -297,10 +277,10 @@ class TestTransferMoveErrors:
         self, stock_di, unique_id: str
     ) -> None:
         """Скан-коммит в проведённый move → move_state_conflict."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("2"), Decimal("10"))
+        transfer_id = await receipt(env, Decimal("2"), Decimal("10"))
         move = (
             await StockMove.list_for_transfer_by_created_at_asc(env.company_id, transfer_id)
         )[0]
@@ -325,7 +305,7 @@ class TestTransferMoveErrors:
     async def test_scan_commit_move_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_move_not_found:
@@ -349,7 +329,7 @@ class TestTransferMoveErrors:
     async def test_scan_nothing_to_commit(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_scan_nothing_to_commit:
@@ -372,7 +352,7 @@ class TestMoveLineErrors:
     async def test_move_line_not_found_update(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_move_line_not_found:
@@ -389,7 +369,7 @@ class TestMoveLineErrors:
     async def test_move_line_not_found_exception(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_move_line_not_found:
@@ -408,10 +388,10 @@ class TestMoveLineErrors:
     ) -> None:
         """Исключение по закрытой (проведённой) строке — поздний
         сигнал, отклонён."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("3"), Decimal("10"))
+        transfer_id = await receipt(env, Decimal("3"), Decimal("10"))
         line = await _open_line(env, transfer_id)
         with pytest.raises(PlatformConflictError) as exc_move_line_not_open:
             await env.di.task_service.report_exception(
@@ -429,7 +409,7 @@ class TestMoveLineErrors:
     ) -> None:
         """Недостача больше зарезервированного — нельзя «снять»
         больше, чем строка обещала."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("4"))
@@ -448,7 +428,7 @@ class TestMoveLineErrors:
     async def test_move_line_exception_qty_zero(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("4"))
@@ -465,7 +445,7 @@ class TestMoveLineErrors:
 
         assert exc_move_line_exception_qty.value.error_code == "move_line_exception_qty"
     async def test_done_quantity_invalid(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("4"))
@@ -484,7 +464,7 @@ class TestMoveLineErrors:
     async def test_location_not_found_on_redirect(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("4"))
@@ -506,7 +486,7 @@ class TestMoveLineErrors:
         """Переназначить приём прихода на partner-локацию — «вернуть
         туда, откуда виртуально пришёл» — запрещено: это уничтожило бы
         товар без списания на внутреннем конце."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("4"))
@@ -551,7 +531,7 @@ class TestUomErrors:
     async def test_uom_not_found_on_spec(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         op = env.op_types[StockOperationCode.INCOMING]
@@ -575,7 +555,7 @@ class TestUomErrors:
     ) -> None:
         """«5 кг» в строке штучного товара — конверсия между
         несвязанными категориями ЕИ невозможна."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         uoms = await env.di.catalog_service.list_uoms(
@@ -603,7 +583,7 @@ class TestUomErrors:
     ) -> None:
         """Фасовка чужого товара — упаковка жёстко привязана
         к карточке, иначе в остатки попадёт чужая конверсия."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         other = await env.di.stock_catalog_service.create_product(
@@ -666,7 +646,7 @@ class TestTrackingErrors:
     ) -> None:
         """Приёмка партионного товара без партии — проводка
         обязана остановиться: иначе остаток станет безликим."""
-        env = await _tracked_env(stock_di, unique_id, StockTracking.LOT)
+        env = await tracked_env(stock_di, unique_id, StockTracking.LOT)
         transfer_id, _ = await self._assigned_lot_move(env)
         with pytest.raises(PlatformConflictError) as exc_lot_required:
             await env.di.move_engine.validate_transfer(
@@ -679,7 +659,7 @@ class TestTrackingErrors:
     ) -> None:
         """Партия на нетрассируемом товаре — мусор в учёте,
         отклоняется ещё на записи строки."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_inbound(env, Decimal("1"))
@@ -697,7 +677,7 @@ class TestTrackingErrors:
 
         assert exc_lot_not_allowed.value.error_code == "lot_not_allowed"
     async def test_lot_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _tracked_env(stock_di, unique_id, StockTracking.LOT)
+        env = await tracked_env(stock_di, unique_id, StockTracking.LOT)
         _, line_id = await self._assigned_lot_move(env)
         with pytest.raises(PlatformNotFoundError) as exc_lot_not_found:
             await env.di.task_service.update_move_line(
@@ -713,7 +693,7 @@ class TestTrackingErrors:
     async def test_lot_product_mismatch(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _tracked_env(stock_di, unique_id, StockTracking.LOT)
+        env = await tracked_env(stock_di, unique_id, StockTracking.LOT)
         other = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"Other {unique_id}",
@@ -749,7 +729,7 @@ class TestTrackingErrors:
     ) -> None:
         """Серийник — это единица. Строка qty=2 по серийному
         товару непроводима."""
-        env = await _tracked_env(stock_di, unique_id, StockTracking.SERIAL)
+        env = await tracked_env(stock_di, unique_id, StockTracking.SERIAL)
         transfer_id = await _open_inbound(env, Decimal("2"))
         line = await _open_line(env, transfer_id)
         serial = await _lot(stock_di, env, f"SN-{unique_id[:6]}")
@@ -772,7 +752,7 @@ class TestTrackingErrors:
     ) -> None:
         """Один серийник = одна единица на складе. Повторный приход
         того же SN недопустим даже через новую накладную."""
-        env = await _tracked_env(stock_di, unique_id, StockTracking.SERIAL)
+        env = await tracked_env(stock_di, unique_id, StockTracking.SERIAL)
         serial = await _lot(stock_di, env, f"SN-{unique_id[:6]}")
 
         async def receipt_with_sn() -> str:
@@ -809,7 +789,7 @@ class TestInventoryErrors:
     async def test_quant_not_found_inventory_set(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_quant_not_found:
@@ -823,11 +803,11 @@ class TestInventoryErrors:
     async def test_inventory_qty_invalid(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
-        quant = await _stock_quant(env)
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
+        quant = await stock_quant(env)
         assert quant is not None
         with pytest.raises(PlatformConflictError) as exc_inventory_qty_invalid:
             await env.di.move_engine.inventory_set(
@@ -839,11 +819,11 @@ class TestInventoryErrors:
         assert exc_inventory_qty_invalid.value.error_code == "inventory_qty_invalid"
     async def test_inventory_empty(self, stock_di, unique_id: str) -> None:
         """Применение без черновика подсчёта — проводить нечего."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
-        quant = await _stock_quant(env)
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
+        quant = await stock_quant(env)
         assert quant is not None
         with pytest.raises(PlatformConflictError) as exc_inventory_empty:
             await env.di.move_engine.inventory_apply(
@@ -856,11 +836,11 @@ class TestInventoryErrors:
     ) -> None:
         """Пересчёт совпал с остатком → дельта 0 отклоняется, чтобы
         журнал не замусоривался нулевыми проводками."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
-        quant = await _stock_quant(env)
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
+        quant = await stock_quant(env)
         assert quant is not None
         _ = await env.di.move_engine.inventory_set(
             company_id=env.company_id,
@@ -885,10 +865,10 @@ class TestValuationErrors:
     ) -> None:
         """Метод оценки заперт после первой проводки: слои посчитаны
         в одном методе, задним числом их не переводят."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("2"), Decimal("10"))
+        _ = await receipt(env, Decimal("2"), Decimal("10"))
         with pytest.raises(PlatformConflictError) as exc_valuation_method_locked:
             await env.di.stock_catalog_service.update_product(
                 company_id=env.company_id,
@@ -905,7 +885,7 @@ class TestValuationErrors:
     ) -> None:
         """Переоценка по цене при нулевом остатке — не к чему
         применять, только дельта-стоимость имеет смысл."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_revalue_empty_stock:
@@ -921,10 +901,10 @@ class TestValuationErrors:
     async def test_revalue_input_invalid(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("2"), Decimal("10"))
+        _ = await receipt(env, Decimal("2"), Decimal("10"))
         # Ни одного способа.
         with pytest.raises(PlatformConflictError) as exc_revalue_input_invalid:
             await env.di.valuation_service.revalue(
@@ -949,10 +929,10 @@ class TestValuationErrors:
     async def test_revalue_delta_zero(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("2"), Decimal("10"))
+        _ = await receipt(env, Decimal("2"), Decimal("10"))
         with pytest.raises(PlatformConflictError) as exc_revalue_delta_zero:
             await env.di.valuation_service.revalue(
                 company_id=env.company_id,
@@ -966,7 +946,7 @@ class TestValuationErrors:
     async def test_layer_not_found_on_correction(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_layer_not_found:
@@ -987,7 +967,7 @@ class TestValuationErrors:
 
 class TestWaveErrors:
     async def test_wave_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_wave_not_found:
@@ -999,7 +979,7 @@ class TestWaveErrors:
 
         assert exc_wave_not_found.value.error_code == "wave_not_found"
     async def test_wave_empty(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_wave_empty:
@@ -1014,7 +994,7 @@ class TestWaveErrors:
     async def test_wave_move_line_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_move_line_not_found:
@@ -1028,7 +1008,7 @@ class TestWaveErrors:
         assert exc_move_line_not_found.value.error_code == "move_line_not_found"
     async def _assigned_outbound_line(self, env) -> tuple[str, str]:
         """Исходящая накладная до assigned → (transfer_id, line_id)."""
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
         op = env.op_types[StockOperationCode.OUTGOING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -1059,7 +1039,7 @@ class TestWaveErrors:
     async def test_wave_state_conflict_double_release(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         _, line_id = await self._assigned_outbound_line(env)
@@ -1084,7 +1064,7 @@ class TestWaveErrors:
         assert exc_wave_state_conflict.value.error_code == "wave_state_conflict"
     async def test_wave_line_conflict(self, stock_di, unique_id: str) -> None:
         """Строка уже в другой волне — сменное задание не дублируется."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         _, line_id = await self._assigned_outbound_line(env)
@@ -1106,7 +1086,7 @@ class TestWaveErrors:
     async def test_wave_stop_duplicate(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id, line_id = await self._assigned_outbound_line(env)
@@ -1123,7 +1103,7 @@ class TestWaveErrors:
     async def test_wave_stop_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         _, line_id = await self._assigned_outbound_line(env)
@@ -1141,11 +1121,11 @@ class TestWaveErrors:
         self, stock_di, unique_id: str
     ) -> None:
         """Закрытую (проведённую) строку в волну не включить."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("10"))
-        delivery_id = await _delivery(env, Decimal("2"))
+        _ = await receipt(env, Decimal("5"), Decimal("10"))
+        delivery_id = await delivery(env, Decimal("2"))
         line = await _open_line(env, delivery_id)
         with pytest.raises(PlatformConflictError) as exc_move_line_not_open:
             await env.di.wave_service.create(
@@ -1187,7 +1167,7 @@ class TestLocationContainerErrors:
     async def test_warehouse_code_conflict(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_warehouse_code_conflict:
@@ -1206,7 +1186,7 @@ class TestLocationContainerErrors:
     ) -> None:
         """Контейнер без типа тары — система не знает ни габаритов,
         ни правил вложения."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_container_type_missing:
@@ -1223,7 +1203,7 @@ class TestLocationContainerErrors:
     async def test_container_not_found_move(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformNotFoundError) as exc_container_not_found:
@@ -1240,7 +1220,7 @@ class TestLocationContainerErrors:
     ) -> None:
         """Ячейка внутри ячейки — нарушение иерархии хранения:
         bin — листовая точка, детей у неё нет."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh_id = env.warehouse.warehouse_id
@@ -1268,7 +1248,7 @@ class TestLocationContainerErrors:
     ) -> None:
         """Руками создать partner/adjustment локацию в складе нельзя —
         виртуальные локации рождаются только через company init."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc_location_usage_invalid:
@@ -1287,7 +1267,7 @@ class TestLocationContainerErrors:
     ) -> None:
         """Тип тары не в allowed_parent_type_ids родителя —
         «мешок нельзя в эту паллету»."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh_id = env.warehouse.warehouse_id
@@ -1339,7 +1319,7 @@ class TestRouteErrors:
     async def test_route_step_sequence_duplicate(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         incoming = env.op_types[StockOperationCode.INCOMING]
@@ -1362,7 +1342,7 @@ class TestRouteErrors:
     ) -> None:
         """Локальный маршрут не может шагать через типы операций
         чужого склада — цепочка «разъедется» без транзита."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh_b = await env.di.warehouse_service.create_warehouse(

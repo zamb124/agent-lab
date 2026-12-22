@@ -173,37 +173,7 @@ async def test_code_agent_import_git_file_url(
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_git_{unique_id}"
     await _create_python_cli(flows_client_http, headers, flow_id=flow_id)
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "main.py").write_bytes(example_main_py_bytes())
-    git = shutil.which("git")
-    if git is None:
-        raise RuntimeError("git is required for code_agent import-git test")
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = "code-agent-test"
-    env["GIT_AUTHOR_EMAIL"] = "code-agent@example.test"
-    env["GIT_COMMITTER_NAME"] = "code-agent-test"
-    env["GIT_COMMITTER_EMAIL"] = "code-agent@example.test"
-    env["GIT_TERMINAL_PROMPT"] = "0"
-
-    async def _git(*args: str) -> str:
-        process = await asyncio.create_subprocess_exec(
-            git,
-            *args,
-            cwd=str(repo),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-        out, _ = await process.communicate()
-        if process.returncode != 0:
-            raise RuntimeError(out.decode("utf-8", errors="replace"))
-        return out.decode("utf-8").strip()
-
-    await _git("init")
-    await _git("add", "main.py")
-    await _git("commit", "-m", "seed")
-    sha = await _git("rev-parse", "HEAD")
+    repo, sha = await _seed_git_repo(tmp_path)
     imported = await flows_client_http.post(
         f"/flows/api/v1/flows/{flow_id}/nodes/agent/code-agent/import-git",
         headers=headers,
@@ -255,37 +225,7 @@ async def test_code_agent_import_git_without_node_in_graph(
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_unsaved_git_{unique_id}"
     await _create_python_cli(flows_client_http, headers, flow_id=flow_id, node_id="saved")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "main.py").write_bytes(example_main_py_bytes())
-    git = shutil.which("git")
-    if git is None:
-        raise RuntimeError("git is required for code_agent import-git test")
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = "code-agent-test"
-    env["GIT_AUTHOR_EMAIL"] = "code-agent@example.test"
-    env["GIT_COMMITTER_NAME"] = "code-agent-test"
-    env["GIT_COMMITTER_EMAIL"] = "code-agent@example.test"
-    env["GIT_TERMINAL_PROMPT"] = "0"
-
-    async def _git(*args: str) -> str:
-        process = await asyncio.create_subprocess_exec(
-            git,
-            *args,
-            cwd=str(repo),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-        out, _ = await process.communicate()
-        if process.returncode != 0:
-            raise RuntimeError(out.decode("utf-8", errors="replace"))
-        return out.decode("utf-8").strip()
-
-    await _git("init")
-    await _git("add", "main.py")
-    await _git("commit", "-m", "seed")
-    sha = await _git("rev-parse", "HEAD")
+    repo, sha = await _seed_git_repo(tmp_path)
     imported = await flows_client_http.post(
         f"/flows/api/v1/flows/{flow_id}/nodes/unsaved/code-agent/import-git",
         headers=headers,
@@ -351,37 +291,7 @@ async def test_code_agent_import_git_empty_sha_pins_head(
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_git_head_{unique_id}"
     await _create_python_cli(flows_client_http, headers, flow_id=flow_id)
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    (repo / "main.py").write_bytes(example_main_py_bytes())
-    git = shutil.which("git")
-    if git is None:
-        raise RuntimeError("git is required for code_agent import-git test")
-    env = dict(os.environ)
-    env["GIT_AUTHOR_NAME"] = "code-agent-test"
-    env["GIT_AUTHOR_EMAIL"] = "code-agent@example.test"
-    env["GIT_COMMITTER_NAME"] = "code-agent-test"
-    env["GIT_COMMITTER_EMAIL"] = "code-agent@example.test"
-    env["GIT_TERMINAL_PROMPT"] = "0"
-
-    async def _git(*args: str) -> str:
-        process = await asyncio.create_subprocess_exec(
-            git,
-            *args,
-            cwd=str(repo),
-            env=env,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.STDOUT,
-        )
-        out, _ = await process.communicate()
-        if process.returncode != 0:
-            raise RuntimeError(out.decode("utf-8", errors="replace"))
-        return out.decode("utf-8").strip()
-
-    await _git("init")
-    await _git("add", "main.py")
-    await _git("commit", "-m", "seed")
-    sha = await _git("rev-parse", "HEAD")
+    repo, sha = await _seed_git_repo(tmp_path)
     imported = await flows_client_http.post(
         f"/flows/api/v1/flows/{flow_id}/nodes/agent/code-agent/import-git",
         headers=headers,
@@ -641,3 +551,38 @@ async def test_code_agent_import_git_empty_url_rejected(
     body = imported.json()
     detail = body.get("error_detail") or body.get("detail") or ""
     assert detail.strip() != "", f"error detail must explain the failure: {body}"
+
+
+async def _seed_git_repo(tmp_path: Path) -> tuple[Path, str]:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "main.py").write_bytes(example_main_py_bytes())
+    git = shutil.which("git")
+    if git is None:
+        raise RuntimeError("git is required for code_agent import-git test")
+    env = dict(os.environ)
+    env["GIT_AUTHOR_NAME"] = "code-agent-test"
+    env["GIT_AUTHOR_EMAIL"] = "code-agent@example.test"
+    env["GIT_COMMITTER_NAME"] = "code-agent-test"
+    env["GIT_COMMITTER_EMAIL"] = "code-agent@example.test"
+    env["GIT_TERMINAL_PROMPT"] = "0"
+
+    async def _git(*args: str) -> str:
+        process = await asyncio.create_subprocess_exec(
+            git,
+            *args,
+            cwd=str(repo),
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        out, _ = await process.communicate()
+        if process.returncode != 0:
+            raise RuntimeError(out.decode("utf-8", errors="replace"))
+        return out.decode("utf-8").strip()
+
+    await _git("init")
+    await _git("add", "main.py")
+    await _git("commit", "-m", "seed")
+    sha = await _git("rev-parse", "HEAD")
+    return repo, sha

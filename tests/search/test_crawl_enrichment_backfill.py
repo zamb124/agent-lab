@@ -6,7 +6,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-import apps.search.services.crawl.orchestrator_service as orchestrator_module
 from apps.search.config import get_search_settings
 from apps.search.models import (
     CrawlDomain,
@@ -28,18 +27,7 @@ from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.search.index_models import SearchIndexDefinition
 from tests.fixtures.llm_runtime import make_test_llm_runtime
-from tests.fixtures.taskiq_capture import taskiq_task_name
-
-
-def _record_enqueued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
-    recorded: list[tuple[object, ...]] = []
-
-    async def record(task: object, *args: object, **kwargs: object) -> None:
-        _ = kwargs
-        recorded.append((taskiq_task_name(task), *args))
-
-    monkeypatch.setattr(orchestrator_module, "enqueue", record)
-    return recorded
+from tests.search.builders import record_enqueued
 
 
 @pytest.mark.asyncio
@@ -109,7 +97,7 @@ async def test_enqueue_enrichment_backfill_enqueues_missing_urls(
         extract_structural_signals=CrawlStructuralSignals(title="Done"),
         enriched_content_hash="enriched-hash",
     )
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     crawl_config = get_search_settings().crawl
     orchestrator = CrawlOrchestratorService(
         fetch_service=CrawlFetchService(

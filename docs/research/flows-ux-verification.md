@@ -126,7 +126,7 @@
 | [hitl_custom_ui](../../tests/ui/e2e/test_hitl_custom_ui.py) | `hitl_custom_ui_host_composer_completes` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_activity_comment_not_in_customer_feed` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_composer_readonly_after_done` | Пройден |
-| [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_crm_open_in_tasks` | Пройден |
+| [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_networkle_open_in_tasks` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_inbox_panel_takeover_send` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_operator_attach_file` | Пройден |
 | [hitl_operator_matrix](../../tests/ui/e2e/test_hitl_operator_matrix.py) | `hitl_operator_without_queue_access` | Пройден |

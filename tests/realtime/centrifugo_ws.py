@@ -37,10 +37,24 @@ class CentrifugoWsClient:
         self._company_id: str | None = None
         self.client_id: str | None = None
 
+    @property
+    def connected(self) -> bool:
+        return self._connection.close_code is None
+
+    def discard_publications(self) -> None:
+        while not self._publications.empty():
+            _ = self._publications.get_nowait()
+
     def bind_company_id(self, company_id: str) -> None:
         if not company_id:
             raise ValueError("company_id is required for Centrifugo RPC")
         self._company_id = company_id
+
+    @property
+    def company_id(self) -> str:
+        if not self._company_id:
+            raise RuntimeError("Centrifugo client is not authenticated")
+        return self._company_id
 
     def _next_id(self) -> int:
         self._command_id += 1
@@ -68,6 +82,8 @@ class CentrifugoWsClient:
 
     def _resolve_reply(self, reply_id: int, frame: JsonObject) -> None:
         future = self._pending.pop(reply_id)
+        if future.done():
+            return
         error = frame.get("error")
         if error is not None:
             future.set_exception(RuntimeError(f"Centrifugo command error: {error}"))
@@ -77,8 +93,8 @@ class CentrifugoWsClient:
     async def pump_until_closed(self) -> None:
         async for raw in self._connection:
             for frame in parse_frames(raw):
-                if _maybe_pong(frame):
-                    await self._send({"pong": {}})
+                if not frame:
+                    await self._send({})
                     continue
                 reply_id = frame.get("id")
                 if isinstance(reply_id, int) and reply_id in self._pending:
@@ -103,10 +119,6 @@ def parse_frames(raw: str | bytes) -> list[JsonObject]:
     if not frames:
         raise AssertionError("empty Centrifugo frame")
     return frames
-
-
-def _maybe_pong(frame: JsonObject) -> bool:
-    return "ping" in frame
 
 
 def _publication_data(frame: JsonObject) -> JsonObject | None:
@@ -164,12 +176,13 @@ def _matches(value: JsonValue, expected: Mapping[str, object] | None) -> bool:
 async def wait_platform_event(
     client: CentrifugoWsClient,
     *,
-    type_: str,
+    type_: str | tuple[str, ...],
     where: Mapping[str, object] | None = None,
     meta_where: Mapping[str, object] | None = None,
     timeout: float = 10.0,
 ) -> JsonObject:
     deadline = asyncio.get_running_loop().time() + timeout
+    types = (type_,) if isinstance(type_, str) else type_
     last_seen: list[str] = []
     while asyncio.get_running_loop().time() < deadline:
         remaining = deadline - asyncio.get_running_loop().time()
@@ -178,7 +191,7 @@ async def wait_platform_event(
         if not isinstance(event_type, str):
             continue
         last_seen.append(event_type)
-        if event_type != type_:
+        if event_type not in types:
             continue
         if not _matches(event.get("payload"), where) or not _matches(event.get("meta"), meta_where):
             continue

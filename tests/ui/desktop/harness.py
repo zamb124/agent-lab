@@ -28,11 +28,10 @@ from core.clients.llm.mock import MockLLMQueuedResponse, setup_mock_responses_re
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import JsonObject, JsonValue, require_json_object
+from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.evidence import CoreTrafficLogger
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
-DESKTOP = REPO_ROOT / "desktop"
 APPROVAL_EVENT = "desktop://approval-request"
 APPROVAL_EXPIRED_EVENT = "desktop://approval-expired"
 PERMISSION_MODE_EVENT = "desktop://permission-mode"
@@ -153,16 +152,6 @@ class CoreError(RuntimeError):
         self.kind: str = kind
 
 
-async def build_core_driver() -> Path:
-    process = await asyncio.create_subprocess_exec(
-        "cargo", "build", "--locked", "-p", "linnex-core", "--example", "core_stdio", cwd=DESKTOP
-    )
-    if await process.wait() != 0:
-        raise RuntimeError("cargo build --example core_stdio failed")
-    suffix = ".exe" if os.name == "nt" else ""
-    return DESKTOP / "target" / "debug" / "examples" / f"core_stdio{suffix}"
-
-
 class CoreDriver:
     """Процесс `core_stdio`: запросы по одному; строки `approval`/`open_url` приходят во время запроса."""
 
@@ -195,7 +184,7 @@ class CoreDriver:
         # до 5s — двадцать итераций pump'а, shell-driven claim успевает с запасом.
         env["LINNEX_PUMP_GRACE_SECS"] = "5"
         process = await asyncio.create_subprocess_exec(
-            str(await build_core_driver()),
+            str(await desktop_binary("core_stdio")),
             hostname,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,

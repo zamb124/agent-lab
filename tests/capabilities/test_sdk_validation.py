@@ -11,23 +11,12 @@ from core.capabilities import (
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionRequest,
-    CodeSandboxPolicy,
     CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
-    locked_down_code_sandbox_policy,
 )
 from core.clients.sandbox_client import SandboxClient
-
-
-def _sandbox_policy(wall_time_limit_seconds: int) -> CodeSandboxPolicy:
-    return locked_down_code_sandbox_policy(
-        wall_time_limit_seconds=wall_time_limit_seconds,
-        cpu_time_limit_seconds=wall_time_limit_seconds,
-        memory_limit_mb=256,
-        filesystem_limit_mb=64,
-        stdout_stderr_limit_bytes=1_048_576,
-    )
+from tests.fixtures.sandbox import sandbox_policy
 
 
 def _claims() -> CapabilityExecutionTokenClaims:
@@ -90,11 +79,10 @@ def _validation_request(
         code=code,
         entrypoint=None,
         wall_time_limit_seconds=30,
-        sandbox=_sandbox_policy(30),
+        sandbox=sandbox_policy(30),
         context=context or _signed_context(),
         capability_manifest=CapabilityManifest(version="unit-test", capabilities=[]),
     )
-
 
 
 @pytest.mark.asyncio

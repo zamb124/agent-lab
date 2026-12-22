@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from core.ai.company_settings import PLATFORM_LLM_PROVIDERS
+from core.ai.llm_config import LLMCallConfig
 from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     LINNEX_LLM_PROVIDER,
@@ -17,7 +18,9 @@ from core.ai.providers import (
     split_linnex_llms_model_ref,
     split_provider_prefixed_model,
 )
+from core.clients.llm.candidates import candidate_supports_request
 from core.config.models import PlatformFreePoolConfig, PlatformFreePoolPaidFallbackConfig
+from core.types import parse_json_object, require_json_object
 
 
 def test_split_when_provider_set_unchanged():
@@ -76,7 +79,7 @@ def test_split_accepts_all_platform_slugs(slug: str):
 
 def test_platform_free_pool_has_no_configured_provider_list():
     with pytest.raises(ValidationError):
-        PlatformFreePoolConfig(providers=OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
+        _ = PlatformFreePoolConfig.model_validate({"providers": OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER})
 
 
 def test_platform_free_pool_candidate_order_is_canonical():
@@ -117,7 +120,6 @@ def test_free_model_policy_is_explicit_for_every_provider():
 
 
 def test_candidate_key_includes_api_key_hash():
-    from core.ai.llm_config import LLMCallConfig
     from core.clients.llm.candidates import candidate_key
 
     c1 = LLMCallConfig(
@@ -267,7 +269,7 @@ def test_llm_provider_block_rejects_unknown_slug():
     from core.config.models import LLMConfig
 
     with pytest.raises(ValueError, match="is not supported for the OpenAI-compatible API"):
-        llm_provider_block(LLMConfig(), "cloudflare")
+        _ = llm_provider_block(LLMConfig(), "cloudflare")
 
 
 def test_placeholder_api_key_is_not_configured_for_free_pool():
@@ -283,7 +285,6 @@ def test_placeholder_api_key_is_not_configured_for_free_pool():
 
 
 def test_conf_json_openai_compat_blocks_match_specs():
-    import json
     from pathlib import Path
 
     from core.ai.providers import (
@@ -293,13 +294,13 @@ def test_conf_json_openai_compat_blocks_match_specs():
     )
 
     conf_path = Path(__file__).resolve().parents[3] / "conf.json"
-    payload = json.loads(conf_path.read_text(encoding="utf-8"))
-    llm = payload["llm"]
+    payload = parse_json_object(conf_path.read_bytes())
+    llm = require_json_object(payload["llm"], "llm")
     for slug in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER:
         if slug in ("openai", "github"):
             continue
         assert slug in llm, f"conf.json llm.{slug} отсутствует"
-        block = llm[slug]
+        block = require_json_object(llm[slug], slug)
         assert block["base_url"] == LLM_PROVIDER_DEFAULT_BASE_URLS[slug]
         if slug != "yandex":
             assert block["models_url"] == LLM_PROVIDER_DEFAULT_MODELS_URLS[slug]
@@ -324,8 +325,6 @@ def test_zai_openai_compat_root_keeps_v4_suffix():
 
 def test_candidate_supports_request_vision_and_json():
     from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
-    from core.ai.llm_config import LLMCallConfig
-    from core.clients.llm.candidates import candidate_supports_request
 
     text_only = LLMCallConfig(
         provider="groq",
@@ -354,7 +353,7 @@ def test_candidate_supports_request_vision_and_json():
             text_only,
             has_files=True,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=False,
         )
         is False
@@ -364,7 +363,7 @@ def test_candidate_supports_request_vision_and_json():
             vision,
             has_files=True,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=False,
         )
         is True
@@ -374,7 +373,7 @@ def test_candidate_supports_request_vision_and_json():
             paid_fallback_text,
             has_files=True,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=False,
         )
         is False
@@ -384,7 +383,7 @@ def test_candidate_supports_request_vision_and_json():
             paid_fallback_text,
             has_files=False,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=False,
         )
         is True
@@ -394,7 +393,7 @@ def test_candidate_supports_request_vision_and_json():
             text_only,
             has_files=False,
             has_tools=False,
-            has_response_format=True,
+            response_format={"type": "json_schema"},
             requires_image_output=False,
         )
         is False
@@ -404,7 +403,7 @@ def test_candidate_supports_request_vision_and_json():
             json_schema,
             has_files=False,
             has_tools=False,
-            has_response_format=True,
+            response_format={"type": "json_schema"},
             requires_image_output=False,
         )
         is True
@@ -414,20 +413,26 @@ def test_candidate_supports_request_vision_and_json():
             structured,
             has_files=False,
             has_tools=False,
-            has_response_format=True,
+            response_format={"type": "json_schema"},
             requires_image_output=False,
         )
         is True
     )
 
 
+def test_json_mode_does_not_imply_schema_validation() -> None:
+    candidate = LLMCallConfig(
+        provider="openai", model="json-only", supported_parameters=frozenset({"response_format"}),
+    )
+    for kind, supported in (("text", True), ("json_object", True), ("json_schema", False)):
+        assert candidate_supports_request(
+            candidate, has_files=False, has_tools=False, response_format={"type": kind}, requires_image_output=False,
+        ) is supported
+
+
 def test_candidate_image_output_keeps_image_models() -> None:
     from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
-    from core.ai.llm_config import LLMCallConfig
-    from core.clients.llm.candidates import (
-        candidate_supports_request,
-        request_requires_image_output,
-    )
+    from core.clients.llm.candidates import request_requires_image_output
 
     text_only = LLMCallConfig(
         provider="groq",
@@ -457,7 +462,7 @@ def test_candidate_image_output_keeps_image_models() -> None:
             text_only,
             has_files=False,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=True,
         )
         is False
@@ -467,7 +472,7 @@ def test_candidate_image_output_keeps_image_models() -> None:
             image_model,
             has_files=False,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=True,
         )
         is True
@@ -477,7 +482,7 @@ def test_candidate_image_output_keeps_image_models() -> None:
             paid_fallback,
             has_files=False,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=True,
         )
         is False
@@ -487,7 +492,7 @@ def test_candidate_image_output_keeps_image_models() -> None:
             explicit,
             has_files=False,
             has_tools=False,
-            has_response_format=False,
+            response_format=None,
             requires_image_output=True,
         )
         is True
@@ -509,7 +514,7 @@ def test_retry_after_ttl_seconds_http_date():
         request=httpx2.Request("POST", "https://example.test/v1/chat/completions"),
     )
     ttl = retry_after_ttl_seconds(response)
-    assert 40 <= ttl <= 50
+    assert ttl is not None and 40 <= ttl <= 50
 
 
 def test_retry_after_ttl_seconds_empty_header_raises():
@@ -523,4 +528,4 @@ def test_retry_after_ttl_seconds_empty_header_raises():
         request=httpx2.Request("POST", "https://example.test/v1/chat/completions"),
     )
     with pytest.raises(ValueError, match="Retry-After header is empty"):
-        retry_after_ttl_seconds(response)
+        _ = retry_after_ttl_seconds(response)

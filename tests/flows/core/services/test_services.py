@@ -3,6 +3,7 @@
 """
 
 import socket
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
@@ -16,6 +17,7 @@ from apps.flows.src.models import (
     NodeConfig,
     ToolReference,
 )
+from apps.flows.src.models.flow_config import normalize_flow_variables_map
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.services.flow_discovery import FlowDiscoveryService
 from core.clients.a2a_client import A2AClient
@@ -86,10 +88,10 @@ class TestFlowFactory:
                     "prompt": "Test",
                 }
             },
-            variables={
+            variables=normalize_flow_variables_map({
                 "test_var": "@var:factory_var",
-                "static_var": "static_value"
-            },
+                "static_var": "static_value",
+            }),
         )
         await FlowConfig.create_version(flow_config)
 
@@ -119,11 +121,11 @@ class TestFlowFactory:
                     "prompt": "Test",
                 }
             },
-            variables={
+            variables=normalize_flow_variables_map({
                 "only_ref": "@var:factory_nonexistent_key_xyz",
                 "composite": "Bearer @var:factory_nonexistent_token_xyz",
                 "literal": "ok",
-            },
+            }),
         )
         await FlowConfig.create_version(flow_config)
 
@@ -213,35 +215,33 @@ class TestFlowsLoader:
 
     @pytest.mark.asyncio
     @pytest.mark.timeout(120)
-    async def test_load_tools_to_db(self, app, di):
-        """load_tools_to_db загружает tools в БД."""
+    async def test_load_tools_to_db(self, di, unique_id: str) -> None:
+        """Встроенный инструмент сохраняет схему в БД и получает исполнителя из реестра."""
         from apps.flows.src.services.flows_loader import load_tools_to_db
+        from apps.flows.src.tools.sandbox_tool import SandboxTool
+        from apps.flows.tools.builtin_catalog import builtin_tools
+        from core.types import require_json_object
+        from tests.flows.agent_skills_harness import company_scope
 
-
-        # Загружаем tools
-        loaded = await load_tools_to_db(
-            flow_access_service=di.flow_access_service,
-        )
-
-        assert len(loaded) > 0
-
-        # Проверяем calculator
-        if "calculator" in loaded:
-            tool = await ToolReference.get(ToolReference.row_id_for_active_company("calculator"))
-            assert tool is not None
-            assert isinstance(tool.code, str) and "async def calculator" in tool.code
-            assert tool.parameters_schema is not None
-            assert tool.parameters_schema.get("type") == "object"
-            assert "properties" in tool.parameters_schema
-
-        if "crm_search_entities" in loaded:
-            crm_tool = await ToolReference.get(ToolReference.row_id_for_active_company("crm_search_entities"))
-            assert crm_tool is not None
-            assert isinstance(crm_tool.code, str) and "async def crm_search_entities" in crm_tool.code
-            assert crm_tool.parameters_schema is not None
-            props = crm_tool.parameters_schema.get("properties") or {}
-            assert "query" in props
-            assert "minimum" in props.get("limit", {})
+        company = f"tools_{unique_id}"
+        async with company_scope(company, unique_id, di):
+            loaded = await load_tools_to_db(
+                flow_access_service=di.flow_access_service, company_id=company,
+            )
+            assert loaded == list(builtin_tools())
+            expected = {"calculator": "expression", "networkle_search_entities": "query"}
+            for name, argument in expected.items():
+                tool = await ToolReference.get(ToolReference.row_id_for_active_company(name))
+                assert tool is not None and tool.tool_id == name and tool.code is None
+                executor = await di.tool_registry.materialize(tool)
+                assert isinstance(executor, SandboxTool)
+                assert executor is di.tool_registry.require_builtin(name)
+                schema = require_json_object(tool.parameters_schema)
+                assert schema["type"] == "object"
+                properties = require_json_object(schema["properties"])
+                assert argument in properties
+                if name == "networkle_search_entities":
+                    assert "minimum" in require_json_object(properties["limit"])
 
 
 class _AgentCards:
@@ -281,7 +281,7 @@ class TestFlowDiscoveryService:
     """Тесты FlowDiscoveryService."""
 
     @pytest.fixture
-    async def agent_cards(self) -> _AgentCards:
+    async def agent_cards(self) -> AsyncIterator[_AgentCards]:
         cards = _AgentCards()
         async with ephemeral_web_server(_agent_card_app(cards)) as url_a:
             async with ephemeral_web_server(_agent_card_app(cards)) as url_b:

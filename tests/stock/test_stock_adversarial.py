@@ -32,7 +32,6 @@ from apps.stock.models.enums import (
     StockContainerKind,
     StockDecisionStatus,
     StockLayoutPreset,
-    StockLocationUsage,
     StockMoveLineKind,
     StockOperationCode,
     StockRemovalStrategy,
@@ -57,28 +56,13 @@ from core.errors.boundary import (
 from core.types import require_json_object
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
-
-from .test_stock_domain import StockEnv, _make_env, _receipt, _stock_quant
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di,
-        company_id=f"co-{unique_id}",
-        unique=unique_id,
-        valuation=ValuationMethod.FIFO,
-    )
-
-
-async def _bin(env: StockEnv, suffix: str) -> StockLocation:
-    return await env.di.topology_service.create_location(
-        company_id=env.company_id,
-        warehouse_id=env.warehouse.warehouse_id,
-        parent_id=env.warehouse.view_location_id,
-        name=f"BIN-{suffix}",
-        usage=StockLocationUsage.BIN,
-        barcode=None,
-    )
+from tests.stock.builders import (
+    StockEnv,
+    create_bin,
+    receipt,
+    stock_env,
+    stock_quant,
+)
 
 
 async def _pallet(
@@ -110,7 +94,7 @@ async def _receipt_to_location(env: StockEnv, dest_id: str, qty: Decimal) -> Non
     """Положить товар в конкретную локацию/тару: приход на склад +
     внутренний перенос из фактического места прихода (putaway-рефлекс
     волён выбрать любую ячейку — источник читаем из остатка)."""
-    _ = await _receipt(env, qty, Decimal("4"))
+    _ = await receipt(env, qty, Decimal("4"))
     quants = await StockQuant.list_unordered_for_locations(
         env.company_id,
         await StockLocation.list_subtree_ids_by_parent_path_asc(env.company_id, env.warehouse.view_location_id),
@@ -187,10 +171,10 @@ class TestCorruptedReservation:
         """Резервная строка есть, а остаток удалён (краш/ручная правка
         БД) → release падает ``reservation_state_invalid``, а не
         молча «отпускает» несуществующее."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
         _, move_id = await _assigned_outgoing(env, Decimal("3"))
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None and quant.reserved_quantity == Decimal("3")
 
         _ = await StockQuant.objects.filter(
@@ -207,10 +191,10 @@ class TestCorruptedReservation:
         """quant.reserved < сумма строк → release падает
         ``reservation_underflow``: списывать резерв ниже нуля нельзя,
         иначе «доступное» раздуется мимо полки."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
         _, move_id = await _assigned_outgoing(env, Decimal("4"))
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
 
         quant.reserved_quantity = Decimal("1")  # < 4 по строке
@@ -228,7 +212,7 @@ class TestContainerGuards:
 
     async def test_move_container_into_own_child_cycle(self, stock_di, unique_id: str) -> None:
         """Паллета в свой же короб — цикл дерева, запрещён."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         pallet = await _pallet(env, unique_id)
         box_type = await env.di.topology_service.create_container_type(
             company_id=env.company_id,
@@ -257,9 +241,9 @@ class TestContainerGuards:
 
     async def test_move_bin_as_container_rejected(self, stock_di, unique_id: str) -> None:
         """Ячейка — не тара: move_container на BIN → container_not_container."""
-        env = await _env(stock_di, unique_id)
-        bin_a = await _bin(env, f"A{unique_id}")
-        bin_b = await _bin(env, f"B{unique_id}")
+        env = await stock_env(stock_di, unique_id)
+        bin_a = await create_bin(env, f"A{unique_id}")
+        bin_b = await create_bin(env, f"B{unique_id}")
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.topology_service.move_container(
                 company_id=env.company_id,
@@ -272,9 +256,9 @@ class TestContainerGuards:
     async def test_bin_inside_container_nesting_invalid(self, stock_di, unique_id: str) -> None:
         """rebind поддерева: внутрь тары кладут только тару —
         «ячейка в коробе» невозможна физически."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         pallet = await _pallet(env, unique_id)
-        bin_a = await _bin(env, f"C{unique_id}")
+        bin_a = await create_bin(env, f"C{unique_id}")
         with pytest.raises(PlatformConflictError) as exc:
             _ = await StockLocation.rebind_subtree(
                 company_id=env.company_id,
@@ -292,7 +276,7 @@ class TestContainerGuards:
         """Строка-контейнер в полосе склада А со ссылкой на тару
         склада B → container_warehouse_mismatch: постинг не трогает
         чужие остатки без чужой полосы."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         other = await env.di.warehouse_service.create_warehouse(
             company_id=env.company_id,
             code=f"W2{unique_id[:8]}",
@@ -307,7 +291,7 @@ class TestContainerGuards:
             parent_id=other.stock_location_id,
             warehouse_id=other.warehouse_id,
         )
-        dest = await _bin(env, f"D{unique_id}")
+        dest = await create_bin(env, f"D{unique_id}")
         _, move_id = await _assigned_outgoing(env, Decimal("1"))
 
         with pytest.raises(PlatformConflictError) as exc:
@@ -329,10 +313,10 @@ class TestContainerGuards:
     async def test_container_line_without_container(self, stock_di, unique_id: str) -> None:
         """Строка kind=container без container_id (битая вставка) —
         проводка падает ``container_missing``, а не NPE."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
         transfer_id, move_id = await _assigned_outgoing(env, Decimal("1"))
-        bin_a = await _bin(env, f"E{unique_id}")
+        bin_a = await create_bin(env, f"E{unique_id}")
         _ = await StockMoveLine.objects.create(
             instance=StockMoveLine(
                 move_line_id=generate_id("mli"),
@@ -359,7 +343,7 @@ class TestContainerGuards:
         проводки на неё физически доложили чужой товар. При постинге
         проверка видит смесь → container_mixed_contents: «лишнее»
         не уедет за границу запаса мимо леджера."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         env.product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"LC {unique_id}",
@@ -442,7 +426,7 @@ class TestBrokenConfiguration:
     async def test_create_transfer_without_any_locations(self, stock_di, unique_id: str) -> None:
         """Тип операции без дефолтных локаций + строка без явных —
         движок не может вывести направление → move_locations_missing."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         bare = env.op_types[StockOperationCode.INTERNAL]
         _ = await StockOperationType.objects.filter(
             company_id=env.company_id, operation_type_id=bare.operation_type_id
@@ -473,7 +457,7 @@ class TestBrokenConfiguration:
         assert exc.value.error_code == "move_locations_missing"
 
     async def test_create_transfer_ghost_product(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.move_engine.create_transfer(
@@ -499,7 +483,7 @@ class TestBrokenConfiguration:
     async def test_confirm_after_operation_type_deleted(self, stock_di, unique_id: str) -> None:
         """Черновик накладной пережил удаление типа операции —
         confirm отвечает operation_type_not_found, а не молча едет."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -531,7 +515,7 @@ class TestBrokenConfiguration:
 
     async def test_apply_decision_after_warehouse_deleted(self, stock_di, unique_id: str) -> None:
         """Move живёт, а склад-владелец удалён → transfer_config_invalid."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -567,7 +551,7 @@ class TestBrokenConfiguration:
     async def test_claim_with_deleted_resource_type(self, stock_di, unique_id: str) -> None:
         """Ресурс жив, а его класс удалён из справочника —
         захват задания на нём → resource_type_not_found."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         rtype = await env.di.topology_service.create_resource_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -584,7 +568,7 @@ class TestBrokenConfiguration:
             code=f"RES-{unique_id}",
             barcode=None,
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
         _, move_id = await _assigned_outgoing(env, Decimal("2"))
         lines = await StockMoveLine.list_open_for_move_by_created_at_asc(env.company_id, move_id)
         _ = await StockResourceType.objects.filter(
@@ -603,7 +587,7 @@ class TestBrokenConfiguration:
     async def test_uom_zero_factor(self, stock_di, unique_id: str) -> None:
         """ЕИ с factor=0 в спецификации строки → uom_factor_zero:
         конвертация «в ноль» запрещена, иначе количество обнулится."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         base = await CatalogUom.by_id(env.company_id, env.uom_id)
         assert base is not None
         _ = await CatalogUom.create(
@@ -643,7 +627,7 @@ class TestBrokenConfiguration:
         assert exc.value.error_code == "uom_factor_zero"
 
     async def test_register_empty_barcode(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.barcode_service.register(
                 company_id=env.company_id,
@@ -683,7 +667,7 @@ class TestPutawayModes:
     async def test_putaway_mode_invalid(self, stock_di, unique_id: str) -> None:
         """Неизвестный режим (данные приехали мимо валидации —
         битая строка в БД) → putaway_mode_invalid."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         move = await self._draft_move(env)
         bad = op.model_copy(update={"putaway_mode": "bogus"})
@@ -698,7 +682,7 @@ class TestPutawayModes:
 
     async def test_inline_without_flow(self, stock_di, unique_id: str) -> None:
         """INLINE требует flow_id — иначе putaway_flow_missing."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         move = await self._draft_move(env)
         broken = op.model_copy(update={"putaway_mode": ReflexMode.INLINE, "putaway_flow_id": None})
@@ -715,7 +699,7 @@ class TestPutawayModes:
         """INLINE с flow_id, но сервис flows недоступен →
         putaway_flow_failed (ошибка вызова мапится в конфликт,
         а не проглатывается)."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         move = await self._draft_move(env)
         inline = op.model_copy(
@@ -791,8 +775,8 @@ class TestBackorderLifecycle:
         """Отгрузили 4 из 10 → бэкордер на 6. Довозим его же
         документом — итог по складу ровно 10 уехало, денежная
         проводка делится на две записи журнала."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
         delivery = await self._partial_delivery(env, Decimal("10"), Decimal("4"))
         done = await env.di.move_engine.validate_transfer(
             company_id=env.company_id, transfer_id=delivery.transfer_id
@@ -817,7 +801,7 @@ class TestBackorderLifecycle:
         _ = await env.di.move_engine.validate_transfer(
             company_id=env.company_id, transfer_id=backorder.transfer_id
         )
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         # 10 − 4 − 6 = 0 на полке.
         assert quant.quantity == Decimal("0")
@@ -826,7 +810,7 @@ class TestBackorderLifecycle:
         """Политика never: частичная отгрузка НЕ создаёт доказку —
         move закрывается done с done_qty < product_qty, остаток
         списан с требования без нового документа."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.OUTGOING]
         _ = await env.di.warehouse_service.update_operation_type(
             company_id=env.company_id,
@@ -839,7 +823,7 @@ class TestBackorderLifecycle:
             auto_validate=None,
             scan_flow=None,
         )
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
         delivery = await self._partial_delivery(env, Decimal("10"), Decimal("4"))
         done = await env.di.move_engine.validate_transfer(
             company_id=env.company_id, transfer_id=delivery.transfer_id
@@ -853,7 +837,7 @@ class TestBackorderLifecycle:
             offset=0,
         )
         assert all(t.backorder_of_id is None for t in transfers.items)
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("6")  # уехало только 4
 
@@ -862,7 +846,7 @@ class TestReadSurfaces:
     """Читающие поверхности, которые до аудита не имели прямых тестов."""
 
     async def test_update_warehouse_renames(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         updated = await env.di.warehouse_service.update_warehouse(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -872,14 +856,14 @@ class TestReadSurfaces:
         assert updated.name == f"Renamed {unique_id}"
 
     async def test_container_contents(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         pallet = await _pallet(env, unique_id)
         contents = await env.di.topology_service.container_contents(
             company_id=env.company_id, container_id=pallet.location_id
         )
         assert contents.container.location_id == pallet.location_id
         assert contents.quants == [] and contents.children == []
-        bin_a = await _bin(env, f"G{unique_id}")
+        bin_a = await create_bin(env, f"G{unique_id}")
         with pytest.raises(PlatformNotFoundError):
             _ = await env.di.topology_service.container_contents(
                 company_id=env.company_id, container_id=bin_a.location_id
@@ -887,8 +871,8 @@ class TestReadSurfaces:
 
     async def test_collect_candidates_subtree(self, stock_di, unique_id: str) -> None:
         """Вселенная кандидатов — всё поддерево склада (bin'ы и тара)."""
-        env = await _env(stock_di, unique_id)
-        bin_a = await _bin(env, f"H{unique_id}")
+        env = await stock_env(stock_di, unique_id)
+        bin_a = await create_bin(env, f"H{unique_id}")
         op = env.op_types[StockOperationCode.INCOMING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -917,7 +901,7 @@ class TestReadSurfaces:
     async def test_line_fits_resource_rules(self, stock_di, unique_id: str) -> None:
         """Чистая проверка допуска техники: ярус, тип хранения,
         допуск к таре и россыпи — по контракту StockResourceType."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         line = StockMoveLine(
             move_line_id="mli-x",
             company_id=env.company_id,
@@ -927,7 +911,7 @@ class TestReadSurfaces:
             location_dest_id="loc-b",
             created_at=utcnow(),
         )
-        src = await _bin(env, f"I{unique_id}")
+        src = await create_bin(env, f"I{unique_id}")
         src = src.model_copy(update={"level": 3})
         rtype = StockResourceType(
             resource_type_id="rt-x",
@@ -990,7 +974,7 @@ class TestAtConfirmReserve:
     пишет аудируемый StockDecision — «горячая» приёмка одной кнопкой."""
 
     async def test_confirm_writes_applied_decision(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         _ = await env.di.warehouse_service.update_operation_type(
             company_id=env.company_id,
@@ -1003,7 +987,7 @@ class TestAtConfirmReserve:
             auto_validate=None,
             scan_flow=None,
         )
-        bin_a = await _bin(env, f"AC{unique_id}")
+        bin_a = await create_bin(env, f"AC{unique_id}")
         _ = await StockPutawayRule.create(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1049,7 +1033,7 @@ class TestShadowPutaway:
 
     async def test_shadow_decision_is_suggested(self, stock_di, unique_id: str) -> None:
         """SHADOW: команда не ждёт flow — решение пишет continuation по webhook."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         shadow = op.model_copy(update={"putaway_mode": ReflexMode.SHADOW})
         transfer = await env.di.move_engine.create_transfer(
@@ -1085,7 +1069,7 @@ class TestShadowPutaway:
 
         from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 
-        location = await _bin(env, f"shadow-{unique_id}")
+        location = await create_bin(env, f"shadow-{unique_id}")
 
         async def handle_rpc(request: web.Request) -> web.Response:
             data = require_json_object(await request.json(), "rpc")
@@ -1097,6 +1081,7 @@ class TestShadowPutaway:
                         "id": data.get("id"),
                         "result": {
                             "id": params.get("id"),
+                            "contextId": f"shadow-context-{unique_id}",
                             "status": {"state": "TASK_STATE_COMPLETED"},
                             "artifacts": [
                                 {
@@ -1142,7 +1127,7 @@ class TestShadowPutaway:
         self, stock_di, unique_id: str
     ) -> None:
         """Терминальный сбой тени — REJECTED без подстановки полки."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         op = env.op_types[StockOperationCode.INCOMING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,

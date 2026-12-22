@@ -282,8 +282,8 @@ tool handler → operation-specific application port → domain service/reposito
 ```
 
 Не возвращайте handler общий service locator или raw platform HTTP.
-Например, `CreateCrmNotePort.create(command, actor)` безопаснее, чем
-`get_crm_service()` с десятками методов.
+Например, `CreateNetworkleNotePort.create(command, actor)` безопаснее, чем
+`get_networkle_service()` с десятками методов.
 
 Trusted handler всё равно проходит общий policy pipeline. Trusted означает
 доверие к реализации, а не автоматическое право конкретного user/flow.

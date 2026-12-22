@@ -2,51 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from httpx2 import AsyncClient
 
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import order_body, shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-async def _shop_with_product(
-    client: AsyncClient, slug: str, *, delivery_fee: int = 0
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resp = await client.post(
-        _SHOPS,
-        json={
-            "slug": slug,
-            "name": f"Shop {slug}",
-            "kind": "restaurant",
-            "lat": 55.7512,
-            "lng": 37.6184,
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    if delivery_fee:
-        resp = await client.patch(
-            f"{_SHOPS}/{shop['shop_id']}", json={"delivery_fee_minor": delivery_fee}
-        )
-        assert resp.status_code == 200
-    await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    resp = await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Маргарита", "price_minor": 50000},
-    )
-    assert resp.status_code == 200, resp.text
-    return shop, resp.json()
-
-
-def _order_body(product_id: str, **overrides: Any) -> dict[str, Any]:
-    return {
-        "items": [{"product_id": product_id, "qty": 2}],
-        "customer_name": "Иван",
-        "delivery_type": "pickup",
-        **overrides,
-    }
 
 
 class TestOrderCreate:
@@ -54,12 +15,12 @@ class TestOrderCreate:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"ord-{unique_id[:8]}"
-        shop, product = await _shop_with_product(
-            shop_client, slug, delivery_fee=30000
+        shop, product = await shop_with_product(
+            shop_client, slug, patch={"delivery_fee_minor": 30000}
         )
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=order_body(
                 product["product_id"],
                 delivery_type="delivery",
                 address="ул. Ленина, 1",
@@ -76,8 +37,8 @@ class TestOrderCreate:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"idem-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
-        body = _order_body(product["product_id"], idempotency_key=f"k-{unique_id}")
+        _, product = await shop_with_product(shop_client, slug)
+        body = order_body(product["product_id"], idempotency_key=f"k-{unique_id}")
         first = (
             await shop_public_client.post(
                 f"{PUBLIC_PREFIX}/storefront/{slug}/orders", json=body
@@ -98,11 +59,11 @@ class TestOrderCreate:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"st-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         created = (
             await shop_public_client.post(
                 f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                json=_order_body(product["product_id"]),
+                json=order_body(product["product_id"]),
             )
         ).json()
         status = await shop_public_client.get(
@@ -128,7 +89,7 @@ class TestOrderCreate:
         await auth_customer(shop_public_client, company_id="system")
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body("whatever"),
+            json=order_body("whatever"),
         )
         assert resp.status_code == 404
 
@@ -136,10 +97,10 @@ class TestOrderCreate:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"noaddr-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"], delivery_type="delivery"),
+            json=order_body(product["product_id"], delivery_type="delivery"),
         )
         assert resp.status_code == 409
 
@@ -150,7 +111,7 @@ class TestOrderCreate:
         from httpx2 import ASGITransport, AsyncClient
 
         slug = f"rl-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         async with AsyncClient(
             transport=ASGITransport(app=shop_app),
             base_url="http://linnex.io",
@@ -163,14 +124,14 @@ class TestOrderCreate:
             for i in range(10):
                 resp = await limited.post(
                     f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                    json=_order_body(
+                    json=order_body(
                         product["product_id"], idempotency_key=f"rl-{i}-{unique_id}"
                     ),
                 )
                 assert resp.status_code == 200, resp.text
             resp = await limited.post(
                 f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                json=_order_body(
+                json=order_body(
                     product["product_id"], idempotency_key=f"rl-x-{unique_id}"
                 ),
             )
@@ -181,14 +142,14 @@ class TestOrderCreate:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"unav-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}/products/{product['product_id']}",
             json={"is_available": False},
         )
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"]),
+            json=order_body(product["product_id"]),
         )
         assert resp.status_code == 409
 
@@ -198,13 +159,13 @@ class TestOrderStatusFlow:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"flow-{unique_id[:8]}"
-        shop, product = await _shop_with_product(
-            shop_client, slug, delivery_fee=10000
+        shop, product = await shop_with_product(
+            shop_client, slug, patch={"delivery_fee_minor": 10000}
         )
         created = (
             await shop_public_client.post(
                 f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                json=_order_body(
+                json=order_body(
                     product["product_id"],
                     delivery_type="delivery",
                     address="ул. Ленина, 1",
@@ -227,10 +188,10 @@ class TestOrderStatusFlow:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"badtr-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"]),
+            json=order_body(product["product_id"]),
         )
         orders = (await shop_client.get(f"{_SHOPS}/{shop['shop_id']}/orders")).json()
         order_id = orders["items"][0]["shop_order_id"]
@@ -245,10 +206,10 @@ class TestOrderStatusFlow:
     ) -> None:
         """`delivering` — только курьерская доставка: у самовывоза нет этапа 'едет'."""
         slug = f"nopik-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"]),
+            json=order_body(product["product_id"]),
         )
         orders = (await shop_client.get(f"{_SHOPS}/{shop['shop_id']}/orders")).json()
         order_id = orders["items"][0]["shop_order_id"]
@@ -267,10 +228,10 @@ class TestOrderStatusFlow:
         unique_id: str,
     ) -> None:
         slug = f"oiso-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"]),
+            json=order_body(product["product_id"]),
         )
         resp = await shop_client_company2.get(f"{_SHOPS}/{shop['shop_id']}/orders")
         assert resp.status_code == 404
@@ -280,11 +241,11 @@ class TestOrderStatusFlow:
     ) -> None:
         """Заказ из embed-виджета помечается source=embed и виден в админ-списке."""
         slug = f"emb-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         created = (
             await shop_public_client.post(
                 f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                json=_order_body(product["product_id"], source="embed"),
+                json=order_body(product["product_id"], source="embed"),
             )
         )
         assert created.status_code == 200, created.text

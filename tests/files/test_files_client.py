@@ -8,20 +8,10 @@ import pytest
 
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
-from core.files.create_spec import FileCreateSpec
 from core.files.object_storage import PLATFORM_STORAGE_ID
+from tests.files.chunked_upload_helpers import platform_auxiliary_spec
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.s3 import require_s3_configured
-
-
-def _platform_auxiliary_spec() -> FileCreateSpec:
-    return FileCreateSpec.model_validate(
-        {
-            "source_kind": "platform_auxiliary",
-            "source_ref": {},
-            "retention": {"kind": "platform_default"},
-        }
-    )
 
 
 @pytest.mark.asyncio
@@ -32,7 +22,7 @@ async def test_files_client_create_via_frontend(frontend_client, auth_headers_sy
     client = FilesClient(ServiceClient(), service="frontend")
     with service_client_asgi_auth_context(auth_headers_system):
         response = await client.create(
-            _platform_auxiliary_spec(),
+            platform_auxiliary_spec(),
             payload,
             original_name=f"client-{unique_id}.txt",
             content_type="text/plain",
@@ -68,7 +58,7 @@ async def test_files_client_register_s3(
     client = FilesClient(ServiceClient(), service="frontend")
     with service_client_asgi_auth_context(auth_headers_system):
         response = await client.register_s3(
-            _platform_auxiliary_spec(),
+            platform_auxiliary_spec(),
             s3_key=s3_key,
             storage_id=PLATFORM_STORAGE_ID,
             original_name=f"{unique_id}.bin",

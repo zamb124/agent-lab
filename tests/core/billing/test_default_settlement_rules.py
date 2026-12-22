@@ -41,20 +41,20 @@ def test_matches_llm_tracer_with_total_tokens() -> None:
     assert matched[0].rule_id == "llm_tracer_tokens"
 
 
-def test_matches_openrouter_llm_usd_to_rub_before_tokens() -> None:
+def test_provider_reported_cost_does_not_override_model_tariff() -> None:
     doc = default_settlement_rules_document()
     span = _span(
         "llm.gpt-4o",
         {
             trace_attr.ATTR_LLM_PROVIDER: "openrouter",
-            trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB: 43,
+            trace_attr.ATTR_LLM_PROVIDER_REPORTED_COST: 0.025,
             trace_attr.ATTR_LLM_TOTAL_TOKENS: 9999,
         },
     )
     matched = resolve_matched_rules_by_priority_asc(doc, span)
     assert len(matched) == 1
-    assert matched[0].rule_id == "llm_openrouter_usd_to_rub"
-    assert matched[0].resource_name == "billing:rub"
+    assert matched[0].rule_id == "llm_tracer_tokens"
+    assert matched[0].resource_name == "llm:*"
 
 
 def test_matches_flows_llm_resource() -> None:

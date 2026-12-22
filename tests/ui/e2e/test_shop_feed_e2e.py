@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from pathlib import Path
 from typing import cast
 
 import httpx2
@@ -18,16 +17,16 @@ import pytest_asyncio
 from playwright.async_api import Page, ViewportSize, expect
 
 from core.types import JsonObject, JsonValue, require_json_object
+from tests.ui.e2e.storefront import _PHONE, storefront_shot
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 
 _SHOP_API = "/shop/api/v1"
 _SHOP_PUBLIC = f"{_SHOP_API}/public"
 _SHOP_ORIGIN = "http://127.0.0.1:9027"
-_PHONE = ViewportSize(width=390, height=844)
+
 _TABLET = ViewportSize(width=834, height=1112)
 _DESKTOP = ViewportSize(width=1440, height=900)
 _SNAPSHOT_WAIT_SECONDS = 45.0
-_ARTIFACTS = Path(__file__).resolve().parents[3] / "artifacts" / "shop-feed"
 
 
 async def _post(
@@ -207,20 +206,6 @@ def _url(sf: FeedStorefront, suffix: str = "") -> str:
     return f"{_SHOP_ORIGIN}{_SHOP_PUBLIC}/s/{sf.slug}{suffix}"
 
 
-async def _shot(page: Page, name: str, slug: str) -> None:
-    _ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    # Анимации fade-in (.sh/.item/.cchunk) при full_page-захвате перезапускаются
-    # и ловятся на середине — для детерминированного снимка выключаем их.
-    # Fixed-элементы (нав, корзина, шиты) в full_page дорисовываются на месте
-    # вьюпорта — переводим в absolute, чтобы легли по краю документа.
-    _ = await page.add_style_tag(
-        content="*{animation:none!important;transition:none!important}"
-        + "body{position:relative!important}"
-        + ".acctnav,.cart,.sheet,.toast,.bdrop{position:absolute!important}"
-    )
-    _ = await page.screenshot(path=str(_ARTIFACTS / f"{slug}-{name}.png"), full_page=True)
-
-
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(90)
@@ -238,7 +223,7 @@ async def test_feed_renders_banners_shelves_comeback(
     await expect(comeback.locator(".shcard")).to_have_count(1)
     await expect(comeback.locator(".soon")).to_have_text("Скоро")
     await expect(comeback.locator("[data-qty]")).to_have_count(0)
-    await _shot(page, "phone-feed", feed_storefront.slug)
+    await storefront_shot(page, "phone-feed", feed_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -288,7 +273,7 @@ async def test_nutrition_strip_recalculates_on_option(
         ),
     )
     assert top_el, "sheet must overlay the bottom nav"
-    await _shot(page, "phone-nutrition", feed_storefront.slug)
+    await storefront_shot(page, "phone-nutrition", feed_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -324,7 +309,7 @@ async def test_cart_upsell_shelf(
     panel = page.locator("#sheet .panel")
     await expect(panel.locator(".sh h2")).to_have_text("Добавить к заказу")
     await expect(panel.locator(".shcard")).to_have_count(1)
-    await _shot(page, "phone-cart-upsell", feed_storefront.slug)
+    await storefront_shot(page, "phone-cart-upsell", feed_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -361,7 +346,7 @@ async def test_favorites_heart_auth_and_shelf(
 
     # Полка «Избранное» дорисовалась с позицией — без перезагрузки.
     await expect(fav_shelf.locator(".shcard")).to_have_count(1)
-    await _shot(page, "phone-favorites", feed_storefront.slug)
+    await storefront_shot(page, "phone-favorites", feed_storefront.slug)
 
     # Повторный тап снимает отметку — полка снова пустая.
     await heart.click()
@@ -392,11 +377,11 @@ async def test_feed_screenshot_matrix(
         _ = await page.goto(_url(feed_storefront), wait_until="load")
         await expect(page.locator(".bnr")).to_have_count(1)
         await expect(page.locator(".shcard").first).to_be_visible()
-        await _shot(page, name, feed_storefront.slug)
+        await storefront_shot(page, name, feed_storefront.slug)
     await page.set_viewport_size(_PHONE)
     _ = await page.goto(_url(feed_storefront, "?embed=1"), wait_until="load")
     await expect(page.locator(".bnr")).to_have_count(1)
-    await _shot(page, "embed", feed_storefront.slug)
+    await storefront_shot(page, "embed", feed_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -468,4 +453,4 @@ async def test_hero_shelf_panel(
             assert row_box["y"] + row_box["height"] <= (
                 shelf_box["y"] + shelf_box["height"] + 1
             )
-        await _shot(page, f"hero-{name}", feed_storefront.slug)
+        await storefront_shot(page, f"hero-{name}", feed_storefront.slug)

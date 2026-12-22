@@ -20,7 +20,7 @@ from tests.sync.conftest import require_sync_di
 @pytest.mark.asyncio
 async def test_turn_credentials_requires_auth(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """Endpoint TURN credentials требует авторизацию."""
     r = await sync_client.get("/sync/api/v1/calls/turn-credentials")
@@ -31,7 +31,7 @@ async def test_turn_credentials_requires_auth(
 async def test_turn_credentials_returns_structure(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """TURN credentials возвращают корректную структуру — turn_host задан в conf.json."""
     r = await sync_client.get("/sync/api/v1/calls/turn-credentials", headers=sync_auth_headers)
@@ -46,7 +46,7 @@ async def test_turn_credentials_returns_structure(
 @pytest.mark.asyncio
 async def test_create_call_link_requires_auth(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await sync_client.post(
         "/sync/api/v1/calls/links",
@@ -59,7 +59,7 @@ async def test_create_call_link_requires_auth(
 async def test_create_call_link_invalid_channel(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """Несуществующий канал → 403 (нет доступа)."""
     r = await sync_client.post(
@@ -73,7 +73,7 @@ async def test_create_call_link_invalid_channel(
 @pytest.mark.asyncio
 async def test_join_nonexistent_link_returns_404(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """Несуществующая ссылка → 404."""
     r = await sync_client.get("/sync/api/v1/calls/join/nonexistent_token_xyz_abc")
@@ -83,7 +83,7 @@ async def test_join_nonexistent_link_returns_404(
 @pytest.mark.asyncio
 async def test_join_link_post_without_guest_name_returns_error(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """POST на join без тела и без auth → 404 (ссылка не найдена)."""
     r = await sync_client.post("/sync/api/v1/calls/join/nonexistent_token_abc")
@@ -94,7 +94,7 @@ async def test_join_link_post_without_guest_name_returns_error(
 async def test_get_call_not_found(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """Несуществующий call_id → 404."""
     r = await sync_client.get(
@@ -108,7 +108,7 @@ async def test_get_call_not_found(
 async def test_full_link_flow(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -153,7 +153,7 @@ async def test_full_link_flow(
 async def test_join_link_flow_registered_and_guest(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -229,7 +229,7 @@ async def test_join_link_flow_registered_and_guest(
 async def test_create_link_with_call_id_guest_joins_same_livekit_call(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     sync_user_id: str,
     company_id: str,
     unique_id: str,
@@ -288,7 +288,7 @@ async def test_create_link_with_call_id_guest_joins_same_livekit_call(
 async def test_create_link_call_id_wrong_channel_returns_400(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     sync_user_id: str,
     company_id: str,
     unique_id: str,
@@ -338,7 +338,7 @@ async def test_short_join_url_redirects_to_sync_join(
     sync_client,
     frontend_app,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -381,7 +381,7 @@ async def test_short_join_url_redirects_to_sync_join(
 async def test_invite_uses_persistent_link_livekit_room_name(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -424,7 +424,7 @@ async def test_invite_uses_persistent_link_livekit_room_name(
 async def test_persistent_channel_link_create_twice_same_token(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -461,7 +461,7 @@ async def test_persistent_channel_link_create_twice_same_token(
 async def test_join_after_call_ended_new_call_same_livekit_room(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

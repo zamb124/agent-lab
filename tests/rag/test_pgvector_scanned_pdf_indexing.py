@@ -10,10 +10,7 @@ import pytest
 
 from core.rag.models import VectorDocument
 from tests.core.files.corpus.manifest import CORPUS_DIR
-from tests.rag.test_pgvector_provider import (
-    _upload_metadata,
-    _vector_chunk_count,
-)
+from tests.rag.helpers import upload_metadata, vector_chunk_count
 
 
 @pytest.mark.asyncio
@@ -42,7 +39,7 @@ async def test_pgvector_indexes_scanned_pdf_with_hybrid_ocr(
             ns_name,
             scanned_pdf_path,
             document_name="single_table.pdf",
-            metadata=_upload_metadata(
+            metadata=upload_metadata(
                 rag_company_id,
                 {"document_id": document_id},
             ),
@@ -51,7 +48,7 @@ async def test_pgvector_indexes_scanned_pdf_with_hybrid_ocr(
         os.unlink(scanned_pdf_path)
 
     assert doc.document_id == document_id
-    chunk_count = await _vector_chunk_count(ns_name, rag_company_id)
+    chunk_count = await vector_chunk_count(ns_name, rag_company_id)
     assert chunk_count > 0
 
     rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, document_id)

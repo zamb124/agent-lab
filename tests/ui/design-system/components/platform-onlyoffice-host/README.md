@@ -1,6 +1,6 @@
 # Onlyoffice Host
 
-`platform-onlyoffice-host` импортируется из `@platform/lib/components/platform-onlyoffice-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-onlyoffice-host.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-onlyoffice-host` импортируется из `@platform/lib/components/platform-onlyoffice-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-onlyoffice-host.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-onlyoffice-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-onlyoffice-host/playwright.spec.py -v
 ```

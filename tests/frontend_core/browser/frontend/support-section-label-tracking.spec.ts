@@ -11,6 +11,7 @@ import { setPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
+import { accountDeletionOp } from '@platform/lib/events/resources/account-deletion.resource.js';
 import { publicSiteBundleOp } from '../../../../apps/frontend/ui/events/resources/public-site.resource.js';
 import { cookieConsentSlice } from '../../../../apps/frontend/ui/events/resources/cookie-consent.resource.js';
 import '../../../../apps/frontend/ui/pages/support-page.js';
@@ -102,7 +103,7 @@ describe('support section label tracking', function () {
 
     beforeEach(async () => {
         resetPlatformState();
-        bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice] });
+        bootstrapTestBus({ factories: [publicSiteBundleOp, cookieConsentSlice, accountDeletionOp] });
         setDefaultI18nNamespace('frontend');
         seedFrontend();
         await ensureTokensLoaded();
@@ -190,7 +191,7 @@ describe('support section label tracking', function () {
             logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
             apexOrigin: 'http://localhost:8002/',
             supportedDomains: ['localhost'],
-            modelsProductName: 'Linnex Models',
+            modelsProductName: 'Linnex Local Models',
             voiceProductName: 'Linnex Voice',
             llmsDisplayLabel: 'Linnex LLMs',
             flowsProductLabel: 'Linnex Flows',

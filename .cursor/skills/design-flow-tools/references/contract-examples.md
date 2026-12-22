@@ -8,12 +8,12 @@
 ### Immutable definition
 
 ```yaml
-id: crm.note.create
+id: networkle.note.create
 version: 3
-machine_name: crm_create_note
-title: Create CRM note
+machine_name: networkle_create_note
+title: Create NetWorkle note
 description: >-
-  Creates one plain-text note on an existing CRM entity. Use it only after the
+  Creates one plain-text note on an existing NetWorkle entity. Use it only after the
   target entity is known and the user asked to persist information. Do not use
   it for searching or updating entity fields. Returns the created note id and
   entity id; it does not return the full entity.
@@ -25,7 +25,7 @@ canonical_input_schema:
     entity_id:
       type: string
       minLength: 1
-      description: Stable CRM entity identifier.
+      description: Stable NetWorkle entity identifier.
     text:
       type: string
       minLength: 1
@@ -48,24 +48,24 @@ argument_sources:
   text: [model]
 effects:
   kind: create
-  data_classes: [crm_note]
+  data_classes: [networkle_note]
   read_only: false
   destructive: false
   open_world: false
 required_scopes:
-  - crm.notes:create
+  - networkle.notes:create
 confirmation_floor: preview
 idempotency: required
 executor:
   kind: trusted_adapter
-  ref: crm.create_note
+  ref: networkle.create_note
 ```
 
 ### Binding for one flow
 
 ```yaml
 id: support.add_note
-definition: crm.note.create@3
+definition: networkle.note.create@3
 flow_id: support
 node_id: support_agent
 llm_name: add_customer_note
@@ -103,11 +103,11 @@ LLM не может подменить `entity_id`: он отсутствует 
 Целевой псевдокод:
 
 ```python
-async def execute_create_crm_note(
-    command: CreateCrmNoteCommand,
+async def execute_create_networkle_note(
+    command: CreateNetworkleNoteCommand,
     context: AuthorizedToolContext,
-    port: CreateCrmNotePort,
-) -> CreateCrmNoteResult:
+    port: CreateNetworkleNotePort,
+) -> CreateNetworkleNoteResult:
     return await port.create(
         tenant_id=context.tenant_id,
         actor_id=context.actor_id,
@@ -118,7 +118,7 @@ async def execute_create_crm_note(
 ```
 
 Handler получает ровно одну operation-specific capability. Он не получает
-generic CRM service или platform request.
+generic NetWorkle service или platform request.
 
 ## 2. OpenAI strict projection
 
@@ -306,11 +306,11 @@ Gateway:
   "branch_id": "default",
   "source_node_id": "support_agent",
   "tool_call_id": "call_123",
-  "definition": "crm.note.create@3",
+  "definition": "networkle.note.create@3",
   "binding_id": "support.add_note",
   "allowed_capabilities": [
     {
-      "operation": "crm.notes:create",
+      "operation": "networkle.notes:create",
       "resources": {"entity_ids": ["entity_9"]}
     }
   ],
@@ -351,7 +351,7 @@ Failure:
   "data": null,
   "error": {
     "code": "entity_not_found",
-    "message": "The selected CRM entity no longer exists.",
+    "message": "The selected NetWorkle entity no longer exists.",
     "retryable": false,
     "field": "entity_id"
   }
@@ -406,11 +406,11 @@ Use when the user asks to record…
 
 What will execute
 ────────────────────────────────────────
-Capability   crm.note.create@3
+Capability   networkle.note.create@3
 Entity       Current customer (ent…9)     [from state]
 Text         "Call back on Friday"         [from model]
-Effect       CREATE crm_note
-Permission   crm.notes:create
+Effect       CREATE networkle_note
+Permission   networkle.notes:create
 Approval     Preview required
 Idempotency  Required
 ```

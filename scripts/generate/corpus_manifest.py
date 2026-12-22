@@ -12,16 +12,12 @@ import sys
 from pathlib import Path
 from typing import TypedDict, cast
 
-import httpx2
 import yaml
 
 from core.files.reader import FileReader
 from core.files.reader.models import FileReadKind
+from scripts.generate.example_docs import fetch_example_tree
 from tests.core.files.corpus.models import CORPUS_DIR, READER_CORPUS_PREFIX_EXCLUDE, CorpusFile
-
-REPO = "Unstructured-IO/unstructured"
-BRANCH = "main"
-EXAMPLE_DOCS_PREFIX = "example-docs/"
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 OVERRIDES_PATH = REPO_ROOT / "tests" / "core" / "files" / "corpus" / "overrides.yaml"
@@ -65,36 +61,8 @@ class OverrideEntry(TypedDict, total=False):
     skip_reason: str | None
 
 
-class GitHubTreeBlob(TypedDict):
-    path: str
-    type: str
-
-
-class GitHubTreeResponse(TypedDict):
-    tree: list[GitHubTreeBlob]
-
-
-def _fetch_reader_paths() -> list[str]:
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    with httpx2.Client(headers=headers, timeout=60.0) as client:
-        response = client.get(
-            f"https://api.github.com/repos/{REPO}/git/trees/{BRANCH}?recursive=1"
-        )
-        _ = response.raise_for_status()
-        tree_raw = cast(GitHubTreeResponse, response.json())["tree"]
-    paths: list[str] = []
-    for item in tree_raw:
-        if item["type"] != "blob":
-            continue
-        path_in_repo = item["path"]
-        if not path_in_repo.startswith(EXAMPLE_DOCS_PREFIX):
-            continue
-        rel = path_in_repo[len(EXAMPLE_DOCS_PREFIX) :]
-        if rel.startswith(READER_CORPUS_PREFIX_EXCLUDE):
-            continue
-        paths.append(rel)
-    paths.sort()
-    return paths
+def corpus_reader_paths(tree: dict[str, int]) -> list[str]:
+    return sorted(path for path in tree if not path.startswith(READER_CORPUS_PREFIX_EXCLUDE))
 
 
 def _load_overrides() -> dict[str, OverrideEntry]:
@@ -126,7 +94,9 @@ def _infer_kind(rel_path: str, reader: FileReader) -> FileReadKind:
     return info.detected_kind
 
 
-def _build_entry(rel_path: str, overrides: dict[str, OverrideEntry], reader: FileReader) -> CorpusFile:
+def _build_entry(
+    rel_path: str, overrides: dict[str, OverrideEntry], reader: FileReader
+) -> CorpusFile:
     override = overrides.get(rel_path, {})
     inferred_kind = _infer_kind(rel_path, reader)
     kind_raw = str(override.get("expected_kind", inferred_kind.value)).lower()
@@ -134,11 +104,11 @@ def _build_entry(rel_path: str, overrides: dict[str, OverrideEntry], reader: Fil
 
     uses_vision_llm = bool(override.get("uses_vision_llm", rel_path.startswith("img/")))
     uses_mock_stt_tier = bool(
-        override.get("uses_mock_stt_tier", expected_kind in (FileReadKind.AUDIO, FileReadKind.VIDEO))
+        override.get(
+            "uses_mock_stt_tier", expected_kind in (FileReadKind.AUDIO, FileReadKind.VIDEO)
+        )
     )
-    is_unsupported = bool(
-        override.get("is_unsupported", rel_path in DEFAULT_UNSUPPORTED_PATHS)
-    )
+    is_unsupported = bool(override.get("is_unsupported", rel_path in DEFAULT_UNSUPPORTED_PATHS))
     allows_empty_text = bool(
         override.get("allows_empty_text", rel_path in DEFAULT_ALLOWS_EMPTY_TEXT)
     )
@@ -218,12 +188,10 @@ def _render_generated(entries: tuple[CorpusFile, ...], reader_paths: list[str]) 
 
 def generate(reader_paths: list[str] | None = None) -> str:
     if reader_paths is None:
-        reader_paths = _fetch_reader_paths()
+        reader_paths = corpus_reader_paths(fetch_example_tree())
     overrides = _load_overrides()
     reader = FileReader()
-    entries = tuple(
-        _build_entry(rel_path, overrides, reader) for rel_path in reader_paths
-    )
+    entries = tuple(_build_entry(rel_path, overrides, reader) for rel_path in reader_paths)
     return _render_generated(entries, reader_paths)
 
 

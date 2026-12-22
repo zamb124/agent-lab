@@ -17,8 +17,9 @@ import pytest
 from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerStatus, TriggerType
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
 from core.authz.company_sync import sync_company_member_roles
-from tests.flows.conftest import persist_owned_flow
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows._flow_versions import persist_owned_flow
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestTriggerModels:

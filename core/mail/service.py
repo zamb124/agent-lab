@@ -989,7 +989,7 @@ class MailService:
             )
         return await self._store_calendar_autolink_status(
             binding=binding,
-            status=outcome.status,
+            status=CalendarAutolinkStatus(outcome.status),
             detail=outcome.detail,
         )
 

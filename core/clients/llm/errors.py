@@ -7,6 +7,10 @@ class LLMStreamUserCancelledError(Exception):
     """Отмена flow обнаружена при чтении LLM stream."""
 
 
+class LLMStreamIncompleteError(Exception):
+    """Поставщик принял запрос, но не подтвердил завершение. Повтор небезопасен."""
+
+
 class LLMStreamIdleTimeoutError(TimeoutError):
     """SSE stream не отдавал чанки дольше настроенного idle-лимита."""
 
@@ -29,6 +33,7 @@ INTER_CHUNK_WARN_SECONDS: float = 5.0
 __all__ = [
     "INTER_CHUNK_WARN_SECONDS",
     "LLMStreamIdleTimeoutError",
+    "LLMStreamIncompleteError",
     "LLMStreamUserCancelledError",
     "STREAM_IDLE_TIMEOUT_SECONDS",
 ]

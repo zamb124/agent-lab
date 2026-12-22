@@ -56,8 +56,11 @@ import {
     memoryAddress,
 } from '../../_helpers/flows-memory-attach.js';
 import '../resources/flows-agent-memory-resource-editor.js';
-import '../resources/flows-memory-catalog.js';
-import type { MemoryCatalog, MemoryPublication, MemoryBankPolicy } from '@platform/lib/events/wire/crm.gen.js';
+import '../../../../networkle/ui/components/networkle-memory-catalog.js';
+import { isPublication } from '../../../../networkle/ui/_helpers/memory-query.js';
+import type { MemoryPulse } from '../resources/flows-memory-status.js';
+import '../resources/flows-memory-status.js';
+import type { MemoryCatalog, MemoryPublication, MemoryBankPolicy } from '@platform/lib/events/wire/networkle.gen.js';
 import { AGENT_SKILL_ICON, replaceAttachedAgentSkillId } from '../../_helpers/agent-skill-map.js';
 import { getNodeTypeMeta } from '../../_helpers/node-icons.js';
 import {
@@ -424,7 +427,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
             .memory-empty-body {
                 font-size: var(--text-sm); color: var(--text-secondary);
             }
-            .memory-card + .memory-card, flows-memory-catalog {
+            .memory-card + .memory-card, networkle-memory-catalog {
                 border-top: 1px solid var(--border-default);
                 padding-top: var(--space-3);
             }
@@ -480,7 +483,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private readonly _resourceItems;
     private _agentSkills: ResourceController;
     private _llmContextParent: OpController;
-    private _memoryAggregateOp: ControllerFor<'crm/entity_aggregate'> | null;
+    private _memoryAggregateOp: ControllerFor<'networkle/entity_aggregate'> | null;
     private _branchResourcesSlice: SelectController<Record<string, unknown> | null>;
     private _branchDataSlice: SelectController<Record<string, unknown> | null>;
     private _pendingFromCanvas: SelectController<{ pendingNodeToolId: string | null; selectedNodeId: string | null }>;
@@ -490,7 +493,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
     private declare _memoryCatalog: MemoryCatalog | null;
     private declare _memoryExpanded: string;
     private declare _memoryDetachConfirm: string;
-    private declare _memoryPulse: Record<string, number> | 'failed' | null;
+    private declare _memoryPulse: MemoryPulse;
     private _memoryPulseLoadedFor: string;
 
     constructor() {
@@ -1393,9 +1396,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         `;
     }
 
-    _memoryAggregate(): ControllerFor<'crm/entity_aggregate'> {
+    _memoryAggregate(): ControllerFor<'networkle/entity_aggregate'> {
         if (this._memoryAggregateOp === null) {
-            this._memoryAggregateOp = this.useOp('crm/entity_aggregate');
+            this._memoryAggregateOp = this.useOp('networkle/entity_aggregate');
         }
         return this._memoryAggregateOp;
     }
@@ -1413,17 +1416,17 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         return data;
     }
 
-    private _catalogOp?: ControllerFor<'crm/memory_catalog'>;
+    private _catalogOp?: ControllerFor<'networkle/memory_catalog'>;
 
     async _onAttachMemory() {
         if (this._creatingMemory) return;
         this._creatingMemory = true;
         const id = this.nodeId;
-        const catalog = await (this._catalogOp ??= this.useOp('crm/memory_catalog')).run({});
+        const catalog = await (this._catalogOp ??= this.useOp('networkle/memory_catalog')).run({});
         this._creatingMemory = false;
         if (!this.isConnected || id !== this.nodeId) return;
         if (!catalog) {
-            this.toast('flows:memory_catalog.error', { type: 'error' });
+            this.toast('platform:memory_catalog.error', { type: 'error' });
             return;
         }
         const result = attachMemoryToNode({
@@ -1445,7 +1448,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const resources = asObject(this.nodeConfig?.resources);
         const inherited = asObject(this._memoryBranchData().resources);
         const key = freeResourceKey({ ...inherited, ...resources });
-        const published = 'publication_id' in bank;
+        const published = isPublication(bank);
         const ref = {
             resource_type: 'agent_memory',
             name: published ? bank.title : bank.namespace,
@@ -1526,39 +1529,6 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         this._memoryPulse = counts === null ? 'failed' : counts;
     }
 
-    _memoryPlural(n: number, one: string, few: string, many: string) {
-        const mod10 = n % 10;
-        const mod100 = n % 100;
-        if (mod10 === 1 && mod100 !== 11) return one;
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-        return many;
-    }
-
-    _memoryPulseText() {
-        const pulse = this._memoryPulse;
-        if (pulse === 'failed') return this.t('agent_memory_resource_editor.pulse_failed');
-        if (pulse === null) {
-            return this.t('agent_memory_resource_editor.pulse_loading');
-        }
-        const parts: string[] = [];
-        const facts = typeof pulse.fact === 'number' ? pulse.fact : 0;
-        const observations = typeof pulse.observation === 'number' ? pulse.observation : 0;
-        const models = typeof pulse.mental_model === 'number' ? pulse.mental_model : 0;
-        if (facts > 0) {
-            parts.push(`${facts} ${this._memoryPlural(facts, this.t('agent_memory_resource_editor.plural_fact_one'), this.t('agent_memory_resource_editor.plural_fact_few'), this.t('agent_memory_resource_editor.plural_fact_many'))}`);
-        }
-        if (observations > 0) {
-            parts.push(`${observations} ${this._memoryPlural(observations, this.t('agent_memory_resource_editor.plural_observation_one'), this.t('agent_memory_resource_editor.plural_observation_few'), this.t('agent_memory_resource_editor.plural_observation_many'))}`);
-        }
-        if (models > 0) {
-            parts.push(`${models} ${this._memoryPlural(models, this.t('agent_memory_resource_editor.plural_model_one'), this.t('agent_memory_resource_editor.plural_model_few'), this.t('agent_memory_resource_editor.plural_model_many'))}`);
-        }
-        if (parts.length > 0) {
-            return parts.join(' · ');
-        }
-        return this.t('llm_node_editor.memory_status_pending');
-    }
-
     _memoryResourceViewModel(memory: { key: string; resource: Record<string, unknown> }) {
         return {
             resource_id: memory.key,
@@ -1598,10 +1568,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         </div>
                     `}
                     ${this._memoryPicker || attached.some(entry => memoryNamespaceOf(entry.resource)) ? html`
-                        <flows-memory-catalog ?hidden=${!this._memoryPicker} .selected=${selected}
+                        <networkle-memory-catalog ?hidden=${!this._memoryPicker} .selected=${selected}
                             @catalog-loaded=${(event: CustomEvent<MemoryCatalog>) => { this._memoryCatalog = event.detail; }}
                             @bank-select=${(event: CustomEvent<MemoryBankPolicy | MemoryPublication>) => this._selectBank(event.detail)}>
-                        </flows-memory-catalog>` : nothing}
+                        </networkle-memory-catalog>` : nothing}
                 </div>
             </section>
         `;
@@ -1627,10 +1597,10 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                 }}>
                 <span class="memory-empty-title">
                     <platform-icon name=${catalog ? 'book-open' : 'brain'} size="16"></platform-icon>
-                    ${this.t(catalog ? 'memory_catalog.choose' : 'llm_node_editor.memory_empty_title')}
+                    ${catalog ? this.t('memory_catalog.choose', {}, 'platform') : this.t('llm_node_editor.memory_empty_title')}
                 </span>
                 <span class="memory-empty-body">
-                    ${this._creatingMemory && !catalog ? this.t('memory_catalog.loading') : this.t(catalog ? 'memory_catalog.choose_hint' : 'llm_node_editor.memory_empty_body')}
+                    ${this._creatingMemory && !catalog ? this.t('memory_catalog.loading', {}, 'platform') : this.t(catalog ? 'memory_catalog.choose_hint' : 'llm_node_editor.memory_empty_body')}
                 </span>
             </article>
         `;
@@ -1665,12 +1635,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     <span class="memory-card-namespace">${published ? memory.resource.name || config.publication_id : namespace}</span>
                 </div>
                 <div class="memory-card-status" data-memory-pulse role="status">
-                    ${locked ? this.t('memory_catalog.locked') : config.capture_enabled === false ? this.t('memory_catalog.read') : this.t('memory_catalog.write')}
-                    ${pulse ? html` · ${this._memoryPulseText()}` : nothing}
-                    ${pulse && this._memoryPulse === 'failed' ? html`
-                        <platform-button variant="secondary" density="compact" @click=${() => this._loadMemoryPulse(namespace)}>
-                            ${this.t('flows_sidebar.retry')}
-                        </platform-button>` : nothing}
+                    ${locked ? this.t('memory_catalog.locked', {}, 'platform') : config.capture_enabled === false ? this.t('memory_catalog.read') : this.t('memory_catalog.write')}
+                    ${pulse ? html` · <flows-memory-status compact .pulse=${this._memoryPulse}
+                        @retry=${() => this._loadMemoryPulse(namespace)}></flows-memory-status>` : nothing}
                 </div>
                 <div class="memory-card-actions">
                     <platform-button
@@ -1695,6 +1662,9 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                             .inheritedCapture=${inheritedCapture}
                             .resourceId=${memory.key}
                             .resource=${this._memoryResourceViewModel(memory)}
+                            @memory-counts=${(event: CustomEvent<{ namespace: string; counts: Record<string, number> }>) => {
+                                if (event.detail.namespace === this._memoryPulseLoadedFor) this._memoryPulse = event.detail.counts;
+                            }}
                             @change=${(e: CustomEvent) => this._onMemoryResourceChange(e, memory.key)}
                         ></flows-agent-memory-resource-editor>
                     </div>

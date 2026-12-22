@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -16,7 +15,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_get_flow,
     flows_doc_flow_id,
     flows_drop_resource_type,
-    flows_e2e_ensure_canvas_layout,
     flows_llm_payload,
     flows_open_editor,
     flows_open_node_editor,
@@ -25,8 +23,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(
@@ -73,7 +69,6 @@ async def test_flows_reuse_with_resources(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     resource_node_id = await flows_drop_resource_type(
         page,
         "files",
@@ -367,7 +362,6 @@ async def test_flows_llm_context_resource(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     await scenario.step(
         "Откройте агента на схеме",
         page,

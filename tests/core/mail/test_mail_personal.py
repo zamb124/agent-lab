@@ -19,7 +19,7 @@ from core.mail.models import (
     PersonalMailboxConnectPayload,
 )
 from core.mail.service import MailService
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 from tests.core.mail.fakes import RecordingMailServerPort
 
 

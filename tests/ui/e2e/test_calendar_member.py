@@ -5,7 +5,7 @@ from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
 from tests.realtime.calendar_notifications import calendar_run
-from tests.ui.e2e.native_company import PRIMARY, member
+from tests.ui.e2e.company_scenario import PRIMARY, member
 
 
 @pytest.mark.asyncio

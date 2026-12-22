@@ -2,7 +2,7 @@
  * I18n: дефолтный namespace из baseUrl сервиса.
  *
  * Бандлы хранятся в core/i18n/translations/<locale>/<namespace>.json. Сервис
- * выбирает свой namespace по своему URL-префиксу: '/crm' -> 'crm', '/sync' -> 'sync'.
+ * выбирает свой namespace по своему URL-префиксу: '/networkle' -> 'networkle', '/sync' -> 'sync'.
  *
  * Уровня приложения default namespace задаётся через `static defaultI18nNamespace`
  * на подклассе `PlatformApp`; PlatformApp при boot'е приземляет его в

@@ -3,16 +3,16 @@
 from __future__ import annotations
 
 import json
-import os
-import subprocess
-import sys
 from decimal import Decimal
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
 from core.types import JsonValue, parse_json_object
+from scripts.testing.inventory import PytestInventory, Receipt, verify_pytest
 from scripts.testing.timing_report import resolve_merged
+from tests.scripts.pytest_probe import run_pytest_probe
 from tests.timing.episodes import WorkerSnapshot, classify_episode
 from tests.timing.measure import (
     ExclusiveStack,
@@ -29,7 +29,6 @@ from tests.timing.report import (
     render_text,
 )
 
-_REPO_ROOT = Path(__file__).resolve().parents[1]
 _THRESHOLDS = TimingThresholds(fixture_s=0.25, setup_s=1.0, live_s=5.0)
 
 
@@ -76,7 +75,7 @@ def test_unattributed_setup_is_phase_minus_exclusive() -> None:
 def test_timing_line_names_only_slow_fixtures() -> None:
     line = format_timing_line(
         worker="gw3",
-        nodeid="tests/crm/test_x.py::test_x",
+        nodeid="tests/networkle/test_x.py::test_x",
         setup_s=12.4,
         call_s=0.21,
         teardown_s=0.05,
@@ -143,7 +142,7 @@ def test_idle_workers_on_load_are_scheduler_hold() -> None:
 
 def test_one_slow_worker_without_idle_is_self_slow() -> None:
     snapshots = [
-        _worker("gw0", "setup", 9.0, fixture_name="crm_client"),
+        _worker("gw0", "setup", 9.0, fixture_name="networkle_client"),
         _worker("gw1", "call", 0.4),
     ]
     assert (
@@ -169,12 +168,12 @@ def test_fast_phases_have_no_episode() -> None:
 def test_merge_fixture_rows_sums_workers_and_keeps_max() -> None:
     merged = merge_fixture_rows(
         [
-            _fixture_row("crm_client", "function", count=2, setup_sum_s=1.0, setup_max_s=0.7),
-            _fixture_row("crm_client", "function", count=1, setup_sum_s=0.5, setup_max_s=0.5),
+            _fixture_row("networkle_client", "function", count=2, setup_sum_s=1.0, setup_max_s=0.7),
+            _fixture_row("networkle_client", "function", count=1, setup_sum_s=0.5, setup_max_s=0.5),
         ]
     )
     assert merged == [
-        _fixture_row("crm_client", "function", count=3, setup_sum_s=1.5, setup_max_s=0.7)
+        _fixture_row("networkle_client", "function", count=3, setup_sum_s=1.5, setup_max_s=0.7)
     ]
 
 
@@ -226,6 +225,10 @@ def test_report_script_renders_explicit_directory(tmp_path: Path) -> None:
             }
         ],
         "episodes": [],
+        "waits": [{
+            "resource": "window", "waiting": "gw1", "held_by": "gw0",
+            "seconds": 0.84, "acquired": True,
+        }],
     }
     _ = (tmp_path / "merged.json").write_text(
         json.dumps(document), encoding="utf-8"
@@ -233,10 +236,13 @@ def test_report_script_renders_explicit_directory(tmp_path: Path) -> None:
     text = render_text(load_merged(str(resolve_merged(tmp_path))))
     assert "slow_resource" in text
     assert "episodes: none" in text
+    assert "resource waits=1 worker_seconds=0.84" in text
+    assert "waiting=gw1 held_by=gw0" in text
     assert "dist=load" in text
 
 
-def test_plugin_prints_slow_fixture_during_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize("workers", [0, 1])
+def test_plugin_prints_slow_fixture_during_run(tmp_path: Path, workers: int) -> None:
     timing_dir = tmp_path / "timing"
     test_file = tmp_path / "test_slow_fixture.py"
     _ = test_file.write_text(
@@ -245,9 +251,13 @@ def test_plugin_prints_slow_fixture_during_run(tmp_path: Path) -> None:
 import pytest
 
 
+from tests.sandbox.evidence import guest_phase
+
+
 @pytest.fixture
-def slow_resource() -> str:
-    time.sleep(0.35)
+def slow_resource(request) -> str:
+    with guest_phase(request, "warm"):
+        time.sleep(0.35)
     yield "ready"
     time.sleep(0.35)
 
@@ -257,8 +267,10 @@ def fast_resource() -> str:
     return "fast"
 
 
-def test_uses_slow_resource(slow_resource: str) -> None:
+def test_uses_slow_resource(slow_resource: str, request) -> None:
     assert slow_resource == "ready"
+    with pytest.raises(RuntimeError), guest_phase(request, "validate"):
+        raise RuntimeError("validation stopped")
 
 
 def test_uses_fast_resource(fast_resource: str, subtests: pytest.Subtests) -> None:
@@ -268,38 +280,14 @@ def test_uses_fast_resource(fast_resource: str, subtests: pytest.Subtests) -> No
 """,
         encoding="utf-8",
     )
-    env = os.environ.copy()
-    env["PLATFORM_TEST_TIMING"] = "1"
-    env["PLATFORM_TEST_TIMING_DIR"] = str(timing_dir)
-    for name in (
-        "PYTEST_XDIST_WORKER",
-        "PYTEST_XDIST_WORKER_COUNT",
-        "PYTEST_XDIST_TESTRUNUID",
-    ):
-        _ = env.pop(name, None)
-    completed = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pytest",
-            "--noconftest",
-            "--rootdir",
-            str(_REPO_ROOT),
-            "--override-ini",
-            "addopts=-q --tb=short --reruns 0",
-            "-p",
-            "tests.timing.plugin",
-            str(test_file),
-        ],
-        cwd=_REPO_ROOT,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=False,
+    output = run_pytest_probe(
+        test_file, "tests.timing.plugin", workers=workers, subtests=4,
+        env={"PLATFORM_TEST_TIMING": "1", "PLATFORM_TEST_TIMING_DIR": str(timing_dir)},
     )
-    output = completed.stdout + completed.stderr
-    assert completed.returncode == 0, output
+    report = ElementTree.parse(tmp_path / "report" / "junit.xml")
+    for phase in ("warm", "validate"):
+        metric, = report.findall(f".//property[@name='guest_seconds.{phase}']")
+        assert float(metric.attrib["value"]) >= (0.3 if phase == "warm" else 0)
     assert "slow_resource:" in output
     assert "fixtures=fast_resource" not in output
     assert sum("timing " in line and "test_uses_fast_resource" in line for line in output.splitlines()) == 1
@@ -318,6 +306,8 @@ def test_uses_fast_resource(fast_resource: str, subtests: pytest.Subtests) -> No
         (timing_dir / "merged.json").read_text(encoding="utf-8"),
         "merged.json",
     )
+    assert document["workers"] == (["gw0"] if workers else ["master"])
+    assert document["dist"] == ("load" if workers else "no")
     fixtures = document["fixtures"]
     assert isinstance(fixtures, list)
     slow = next(_fixture_object(row) for row in fixtures if _fixture_name(row) == "slow_resource")
@@ -391,3 +381,74 @@ def _phase_seconds(line: str, phase: str) -> float:
     start = line.index(token) + len(token)
     end = line.index("s", start)
     return float(line[start:end])
+
+
+def test_idle_after_last_dispatch_is_not_scheduler_hold() -> None:
+    snapshots = [_worker("gw0", "call", 8.0), _worker("gw1", "idle", 7.0)]
+    assert classify_episode(
+        snapshots, dist="load", tests_remaining=1, live_seconds=5.0,
+    ) == "self_slow"
+
+
+def test_interleave_separates_scarce_resources_without_dropping_parameters() -> None:
+    from tests.scheduling import interleave
+
+    regular = [f"case[{i}]" for i in range(12)]
+    guests = [f"vm[{i}]" for i in range(4)]
+    entries = [("regular", node) for node in regular] + [("sandbox", node) for node in guests]
+    items = interleave(entries, workers=2, sandbox_slots=2)
+    assert interleave(entries, workers=4, sandbox_slots=2) == guests + regular
+    assert items[::4] == guests
+    assert [item for item in items if item not in guests] == regular
+
+
+async def test_postgres_wait_names_the_actual_blocker() -> None:
+    import asyncio
+    import time
+    from contextlib import AsyncExitStack
+
+    from core.db.postgres_service_databases import open_postgres_connection
+    from tests.timing.pg_snapshot import take_lock_snapshot
+
+    dsn = require_test_base_dsn()
+    async with AsyncExitStack() as stack:
+        holder = await open_postgres_connection(dsn, command_timeout=10)
+        stack.push_async_callback(holder.close)
+        reader = await open_postgres_connection(dsn, command_timeout=10)
+        stack.push_async_callback(reader.close)
+        pid = holder.get_server_pid()
+        sql = "SELECT pg_advisory_xact_lock($1::bigint)"
+        async with asyncio.TaskGroup() as group:
+            async with holder.transaction():
+                _ = await holder.execute(sql, pid)
+                _ = group.create_task(reader.execute(sql, pid))
+                async with asyncio.timeout(5):
+                    while True:
+                        snapshot = await asyncio.to_thread(take_lock_snapshot, taken_wall=time.time())
+                        rows = waiting_rows(snapshot["rows"])
+                        if any(row["pid"] == reader.get_server_pid() and pid in row["blocking_pids"] for row in rows):
+                            break
+                        await asyncio.sleep(0.02)
+
+
+def test_monitor_failure_preserves_completed_test_evidence(tmp_path: Path) -> None:
+    probe = tmp_path / "test_diagnostics.py"
+    _ = probe.write_text(
+        "from tests.timing import plugin\n"
+        "def test_recorded():\n"
+        "    plugin._runtime._store_failure(TimeoutError('snapshot deadline'))\n"
+    )
+    output = run_pytest_probe(
+        probe, "tests.timing.plugin", expected_exit=pytest.ExitCode.TESTS_FAILED,
+        env={"PLATFORM_TEST_TIMING": "1", "PLATFORM_TEST_TIMING_DIR": str(tmp_path / "timing")},
+    )
+    assert "timing failed: TimeoutError: snapshot deadline" in output
+    assert "1 passed" in output
+    report = tmp_path / "report"
+    receipt = Receipt.model_validate_json((report / "results.json").read_bytes(), strict=True)
+    assert not receipt.complete and receipt.executed == receipt.collected == 1
+    assert not receipt.failed and not receipt.missing
+    assert 'name="test_recorded"' in (report / "junit.xml").read_text()
+    inventory = PytestInventory.model_validate_json((report / "inventory.json").read_bytes(), strict=True)
+    with pytest.raises(ValueError, match="Incomplete pytest results"):
+        verify_pytest(tmp_path, report, inventory)

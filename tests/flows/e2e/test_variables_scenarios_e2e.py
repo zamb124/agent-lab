@@ -10,7 +10,8 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.variables.models import ResolutionContext
 from core.variables.scenarios import DEMO_VARIABLE_KEYS, VariableScenario
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 def _system_context(*, user_id: str = "test_user", namespace: str = "default", channel: str = "test") -> Context:

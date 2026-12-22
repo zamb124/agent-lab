@@ -9,38 +9,15 @@
 
 import json
 import uuid
-from typing import Any, Dict, List
+from typing import Any
 
 import pytest
 
-from apps.flows.src.models import FlowConfig
-from tests.flows._a2a_v1 import A2A_HEADERS
+from apps.flows.src.models.flow_config import Edge, FlowConfig
+from tests.flows._a2a_v1 import A2A_HEADERS, a2a_text_message, parse_sse, validate_jsonrpc_response
 
 
-def _msg(text: str, task_id: str = None, context_id: str = None) -> Dict[str, Any]:
-    """Создаёт A2A Message с ОБЯЗАТЕЛЬНЫМИ полями по спецификации."""
-    m = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}
-    if task_id:
-        m["taskId"] = task_id
-    if context_id:
-        m["contextId"] = context_id
-    return m
-
-
-def _parse_sse(text: str) -> List[Dict]:
-    """Парсит SSE ответ."""
-    events = []
-    for line in text.strip().split("\n"):
-        if line.startswith("data:"):
-            try:
-                data = json.loads(line[5:].strip())
-                events.append(data)
-            except json.JSONDecodeError:
-                pass
-    return events
-
-
-def _validate_task(task: Dict, *, require_history: bool = False) -> None:
+def _validate_task(task: dict[str, Any], *, require_history: bool = False) -> None:
     """Строгая валидация Task по A2A SDK спецификации."""
     assert "id" in task, "Task MUST have 'id' field"
     assert isinstance(task["id"], str), "Task.id MUST be string"
@@ -55,7 +32,7 @@ def _validate_task(task: Dict, *, require_history: bool = False) -> None:
             _validate_message(msg)
 
 
-def _validate_task_status(status: Dict) -> None:
+def _validate_task_status(status: dict[str, Any]) -> None:
     """Строгая валидация TaskStatus по A2A SDK спецификации."""
     assert "state" in status, "TaskStatus MUST have 'state' field"
     valid_states = [
@@ -74,7 +51,7 @@ def _validate_task_status(status: Dict) -> None:
         _validate_message(status["message"])
 
 
-def _validate_message(msg: Dict) -> None:
+def _validate_message(msg: dict[str, Any]) -> None:
     """Строгая валидация Message по A2A SDK спецификации."""
     assert "messageId" in msg, "Message MUST have 'messageId' field"
     assert isinstance(msg["messageId"], str), "Message.messageId MUST be string"
@@ -87,7 +64,7 @@ def _validate_message(msg: Dict) -> None:
         _validate_part(part)
 
 
-def _validate_part(part: Dict) -> None:
+def _validate_part(part: dict[str, Any]) -> None:
     """Строгая валидация Part по A2A Protocol 1.0 ProtoJSON."""
     has_text = "text" in part
     has_raw = "raw" in part
@@ -100,7 +77,7 @@ def _validate_part(part: Dict) -> None:
         assert "filename" in part, "File Part MUST have filename"
 
 
-def _stream_payload(result: Dict) -> tuple[Dict, str]:
+def _stream_payload(result: dict[str, Any]) -> tuple[dict[str, Any], str]:
     """Unwrap StreamResponse ProtoJSON: statusUpdate / artifactUpdate."""
     if "statusUpdate" in result:
         body = result["statusUpdate"]
@@ -113,7 +90,7 @@ def _stream_payload(result: Dict) -> tuple[Dict, str]:
     raise AssertionError(f"StreamResponse MUST have statusUpdate or artifactUpdate, got keys={sorted(result.keys())}")
 
 
-def _validate_status_update_event(event: Dict) -> None:
+def _validate_status_update_event(event: dict[str, Any]) -> None:
     """Строгая валидация StreamResponse.statusUpdate."""
     result = event.get("result", event)
     body, kind = _stream_payload(result)
@@ -126,7 +103,7 @@ def _validate_status_update_event(event: Dict) -> None:
     _validate_task_status(body["status"])
 
 
-def _validate_artifact_update_event(event: Dict) -> None:
+def _validate_artifact_update_event(event: dict[str, Any]) -> None:
     """Строгая валидация StreamResponse.artifactUpdate."""
     result = event.get("result", event)
     body, kind = _stream_payload(result)
@@ -136,23 +113,8 @@ def _validate_artifact_update_event(event: Dict) -> None:
     assert "artifact" in body, "TaskArtifactUpdateEvent MUST have 'artifact'"
 
 
-def _validate_jsonrpc_response(data: Dict) -> None:
-    """Строгая валидация JSON-RPC 2.0 response."""
-    assert "jsonrpc" in data, "JSON-RPC response MUST have 'jsonrpc' field"
-    assert data["jsonrpc"] == "2.0", "jsonrpc MUST be '2.0'"
-    assert "id" in data, "JSON-RPC response MUST have 'id' field"
-    assert "result" in data or "error" in data, "JSON-RPC response MUST have 'result' or 'error'"
-    if "error" in data:
-        assert "code" in data["error"], "JSON-RPC error MUST have 'code'"
-        assert "message" in data["error"], "JSON-RPC error MUST have 'message'"
-
-
 class TestA2AAgentCard:
     """Тесты Agent Card - строгая проверка структуры."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_agent_card_exists(self, client, flow_id, auth_headers_system):
@@ -215,10 +177,6 @@ class TestA2AAgentCard:
 class TestA2AMessageSend:
     """Тесты SendMessage - строгая проверка Task response."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_message_send_returns_valid_task(
         self, client, flow_id, mock_llm_with_queue, sync_tools
@@ -232,12 +190,12 @@ class TestA2AMessageSend:
                 "jsonrpc": "2.0",
                 "id": "test-1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello")},
+                "params": {"message": a2a_text_message("Hello")},
             },
         )
         assert resp.status_code == 200
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         assert "result" in data
         task = data["result"]["task"]
         _validate_task(task)
@@ -257,11 +215,11 @@ class TestA2AMessageSend:
                 "jsonrpc": "2.0",
                 "id": "test-2",
                 "method": "SendMessage",
-                "params": {"message": _msg("Test", context_id=context_id)},
+                "params": {"message": a2a_text_message("Test", context_id=context_id)},
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         task = data["result"]["task"]
         _validate_task(task)
         assert task["contextId"] == context_id
@@ -277,7 +235,7 @@ class TestA2AMessageSend:
                 "jsonrpc": "2.0",
                 "id": "test-3",
                 "method": "SendMessage",
-                "params": {"message": _msg("User message")},
+                "params": {"message": a2a_text_message("User message")},
             },
         )
         data = resp.json()
@@ -304,7 +262,7 @@ class TestA2AMessageSend:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Test")},
+                "params": {"message": a2a_text_message("Test")},
             },
         )
         assert resp.status_code == 403
@@ -312,10 +270,6 @@ class TestA2AMessageSend:
 
 class TestA2ATasksGet:
     """Тесты GetTask - строгая проверка."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_tasks_get_returns_valid_task(
@@ -331,7 +285,7 @@ class TestA2ATasksGet:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Create task", context_id=context_id)},
+                "params": {"message": a2a_text_message("Create task", context_id=context_id)},
             },
         )
         resp = await client.post(
@@ -340,7 +294,7 @@ class TestA2ATasksGet:
             json={"jsonrpc": "2.0", "id": "2", "method": "GetTask", "params": {"id": created.json()["result"]["task"]["id"]}},
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         task = data["result"]
         _validate_task(task)
 
@@ -351,6 +305,7 @@ class TestA2ATasksGet:
         """GetTask с historyLength ограничивает историю."""
         mock_llm_with_queue(["Response 1", "Response 2", "Response 3"])
         context_id = str(uuid.uuid4())
+        created = None
         for i in range(3):
             created = await client.post(
                 f"/flows/api/v1/{flow_id}",
@@ -359,9 +314,11 @@ class TestA2ATasksGet:
                     "jsonrpc": "2.0",
                     "id": str(i),
                     "method": "SendMessage",
-                    "params": {"message": _msg(f"Message {i}", context_id=context_id)},
+                    "params": {"message": a2a_text_message(f"Message {i}", context_id=context_id)},
                 },
             )
+            assert created.status_code == 200, created.text
+        assert created is not None
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
@@ -390,17 +347,13 @@ class TestA2ATasksGet:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         assert "error" in data
         assert data["error"]["code"] == -32001
 
 
 class TestA2ATasksCancel:
     """Тесты CancelTask - строгая проверка."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_tasks_cancel_returns_canceled_task(
@@ -418,11 +371,11 @@ class TestA2ATasksCancel:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Create", context_id=context_id)},
+                "params": {"message": a2a_text_message("Create", context_id=context_id)},
             },
         )
         create_data = create_resp.json()
-        _validate_jsonrpc_response(create_data)
+        validate_jsonrpc_response(create_data)
         assert create_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
@@ -435,7 +388,7 @@ class TestA2ATasksCancel:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         task = data["result"]
         _validate_task(task)
         assert task["status"]["state"] == "TASK_STATE_CANCELED"
@@ -443,10 +396,6 @@ class TestA2ATasksCancel:
 
 class TestA2AMessageStream:
     """Тесты SendStreamingMessage - строгая проверка SSE событий."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_stream_returns_sse(self, client, flow_id, mock_llm_with_queue, sync_tools):
@@ -459,7 +408,7 @@ class TestA2AMessageStream:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Stream test")},
+                "params": {"message": a2a_text_message("Stream test")},
             },
         )
         assert resp.status_code == 200
@@ -476,13 +425,13 @@ class TestA2AMessageStream:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test events")},
+                "params": {"message": a2a_text_message("Test events")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         assert len(events) > 0, "Stream MUST contain events"
         for event in events:
-            _validate_jsonrpc_response(event)
+            validate_jsonrpc_response(event)
             result = event.get("result", {})
             if "statusUpdate" in result:
                 _validate_status_update_event(event)
@@ -502,10 +451,10 @@ class TestA2AMessageStream:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test final")},
+                "params": {"message": a2a_text_message("Test final")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         final_events = [
             e
             for e in events
@@ -528,7 +477,7 @@ class TestA2AMessageStream:
         user_text = f"Snapshot first {unique_id}"
         reply = f"Reply {unique_id}"
         mock_llm_with_queue([reply])
-        message = _msg(user_text)
+        message = a2a_text_message(user_text)
         resp = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=A2A_HEADERS,
@@ -540,7 +489,7 @@ class TestA2AMessageStream:
             },
         )
         assert resp.status_code == 200
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         assert len(events) >= 2
         first = events[0]["result"]
         assert set(first.keys()) == {"task"}, f"first frame MUST be Task, got {sorted(first)}"
@@ -574,10 +523,6 @@ class TestA2AMessageStream:
 class TestA2AInterrupt:
     """Тесты interrupt (input-required) - строгая проверка."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_interrupt_returns_input_required(
         self, client, flow_id, mock_llm_with_queue, sync_tools
@@ -593,11 +538,11 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Start")},
+                "params": {"message": a2a_text_message("Start")},
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         task = data["result"]["task"]
         _validate_task(task)
         assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
@@ -621,7 +566,7 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Start", context_id=context_id)},
+                "params": {"message": a2a_text_message("Start", context_id=context_id)},
             },
         )
         data1 = r1.json()
@@ -633,11 +578,11 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("John", context_id=context_id)},
+                "params": {"message": a2a_text_message("John", context_id=context_id)},
             },
         )
         data2 = r2.json()
-        _validate_jsonrpc_response(data2)
+        validate_jsonrpc_response(data2)
         task2 = data2["result"]["task"]
         _validate_task(task2)
         assert task2["status"]["state"] == "TASK_STATE_COMPLETED"
@@ -658,7 +603,7 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Start", context_id=context_id)},
+                "params": {"message": a2a_text_message("Start", context_id=context_id)},
             },
         )
         resp = await client.post(
@@ -685,10 +630,10 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Stream interrupt")},
+                "params": {"message": a2a_text_message("Stream interrupt")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         input_required = [
             e
             for e in events
@@ -727,11 +672,11 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello", context_id=context_id)},
+                "params": {"message": a2a_text_message("Hello", context_id=context_id)},
             },
         )
         data1 = r1.json()
-        _validate_jsonrpc_response(data1)
+        validate_jsonrpc_response(data1)
         task1 = data1["result"]["task"]
         _validate_task(task1)
         assert task1["status"]["state"] == "TASK_STATE_INPUT_REQUIRED", (
@@ -754,11 +699,11 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("TestUser", context_id=context_id)},
+                "params": {"message": a2a_text_message("TestUser", context_id=context_id)},
             },
         )
         data2 = r2.json()
-        _validate_jsonrpc_response(data2)
+        validate_jsonrpc_response(data2)
         task2 = data2["result"]["task"]
         _validate_task(task2)
         assert task2["status"]["state"] == "TASK_STATE_COMPLETED", (
@@ -804,10 +749,10 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Start", context_id=context_id)},
+                "params": {"message": a2a_text_message("Start", context_id=context_id)},
             },
         )
-        events1 = _parse_sse(r1.text)
+        events1 = parse_sse(r1.text)
         input_required_events = [
             e
             for e in events1
@@ -821,10 +766,10 @@ class TestA2AInterrupt:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Moscow", context_id=context_id)},
+                "params": {"message": a2a_text_message("Moscow", context_id=context_id)},
             },
         )
-        events2 = _parse_sse(r2.text)
+        events2 = parse_sse(r2.text)
         completed_events = [
             e for e in events2 if e.get("result", {}).get("statusUpdate", {}).get("status", {}).get("state") == "TASK_STATE_COMPLETED"
         ]
@@ -841,10 +786,6 @@ class TestA2AInterrupt:
 
 class TestA2APushNotificationConfig:
     """Тесты Push Notification Config - строгая проверка."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_set_config_valid_response(self, client, flow_id):
@@ -865,7 +806,7 @@ class TestA2APushNotificationConfig:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         result = data["result"]
         assert result["id"] == config_id
         assert "url" in result
@@ -900,7 +841,7 @@ class TestA2APushNotificationConfig:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         if data["result"] is not None:
             assert "id" in data["result"] and "url" in data["result"]
 
@@ -934,7 +875,7 @@ class TestA2APushNotificationConfig:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         configs = data["result"].get("configs") if isinstance(data["result"], dict) else data["result"]
         assert isinstance(configs, list)
         assert len(configs) == 3
@@ -968,16 +909,12 @@ class TestA2APushNotificationConfig:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         assert data["result"] is None
 
 
 class TestA2ABranches:
     """CRUD веток — тот же `op_*`, что и WS. Чтение — GET flow."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_create_branch_valid(self, client, mutable_flow_id, unique_id):
@@ -1138,7 +1075,7 @@ class TestA2ABranches:
             name="Branch mutation test",
             entry="main",
             nodes={"main": {"node_type": "llm_node", "prompt": "Test"}},
-            edges=[{"from_node": "main", "to_node": None}],
+            edges=[Edge(from_node="main", to_node=None)],
         )
         await FlowConfig.create_version(fc)
         ctx = require_context()
@@ -1191,10 +1128,6 @@ class TestA2ABranches:
 class TestA2AConversation:
     """Тесты multi-turn conversation."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_list_tasks_empty_context_returns_tasks_array(self, client, flow_id):
         """ListTasks по свежему contextId: `tasks` — массив, `nextPageToken` — строка.
@@ -1213,7 +1146,7 @@ class TestA2AConversation:
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         result = data["result"]
         assert "error" not in data
         assert isinstance(result["tasks"], list)
@@ -1236,11 +1169,11 @@ class TestA2AConversation:
                     "jsonrpc": "2.0",
                     "id": str(i),
                     "method": "SendMessage",
-                    "params": {"message": _msg(f"Message {i}", context_id=context_id)},
+                    "params": {"message": a2a_text_message(f"Message {i}", context_id=context_id)},
                 },
             )
             data = resp.json()
-            _validate_jsonrpc_response(data)
+            validate_jsonrpc_response(data)
             task = data["result"]["task"]
             _validate_task(task)
             assert task["contextId"] == context_id
@@ -1269,7 +1202,7 @@ class TestA2AConversation:
             },
         )
         list_data = list_resp.json()
-        _validate_jsonrpc_response(list_data)
+        validate_jsonrpc_response(list_data)
         listed = list_data["result"]["tasks"]
         assert len(listed) == 3
         assert {item["contextId"] for item in listed} == {context_id}
@@ -1285,7 +1218,7 @@ class TestA2AConversation:
             },
         )
         get_data = get_resp.json()
-        _validate_jsonrpc_response(get_data)
+        validate_jsonrpc_response(get_data)
         latest = get_data["result"]
         assert latest["contextId"] == context_id
         assert latest["id"] == task_ids[-1]
@@ -1312,10 +1245,6 @@ class TestA2AConversation:
 class TestA2AJSONRPCErrors:
     """Тесты JSON-RPC ошибок."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_unknown_method_error(self, client, flow_id):
         """Неизвестный метод возвращает -32601."""
@@ -1325,7 +1254,7 @@ class TestA2AJSONRPCErrors:
             json={"jsonrpc": "2.0", "id": "1", "method": "unknown/method", "params": {}},
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         assert "error" in data
         assert data["error"]["code"] == -32601
 
@@ -1361,10 +1290,6 @@ class TestA2AJSONRPCErrors:
 class TestA2AEdgeCases:
     """Edge cases."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_empty_message_handled(self, client, flow_id, mock_llm_with_queue, sync_tools):
         """Пустое сообщение обрабатывается."""
@@ -1376,7 +1301,7 @@ class TestA2AEdgeCases:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg("")},
+                "params": {"message": a2a_text_message("")},
             },
         )
         data = resp.json()
@@ -1396,11 +1321,11 @@ class TestA2AEdgeCases:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendMessage",
-                "params": {"message": _msg(special)},
+                "params": {"message": a2a_text_message(special)},
             },
         )
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
 
 
 class TestA2ARealisticStreaming:
@@ -1415,10 +1340,6 @@ class TestA2ARealisticStreaming:
     """
 
     pytestmark = pytest.mark.timeout(15, func_only=True)
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_stream_content_arrives_in_chunks(
@@ -1438,11 +1359,11 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "stream-chunks",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test streaming")},
+                "params": {"message": a2a_text_message("Test streaming")},
             },
         )
         assert resp.status_code == 200
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         assert len(events) > 0, "Should receive events from Redis"
         # Flow UI also streams ui.document; LLM text is only name=response.
         response_events = [
@@ -1477,10 +1398,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "artifact-id-test",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test artifact ID consistency")},
+                "params": {"message": a2a_text_message("Test artifact ID consistency")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         text_stream_events = [
             e
             for e in events
@@ -1510,10 +1431,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "last-chunk-test",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Check last chunk")},
+                "params": {"message": a2a_text_message("Check last chunk")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         content_artifacts = [
             e
             for e in events
@@ -1543,10 +1464,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "status-events",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test status events")},
+                "params": {"message": a2a_text_message("Test status events")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         status_events = [e for e in events if "statusUpdate" in e.get("result", {})]
         assert len(status_events) >= 1, "Should have at least one status event"
         final_events = [
@@ -1567,10 +1488,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "event-order",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Test order")},
+                "params": {"message": a2a_text_message("Test order")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         assert len(events) > 0, "Should receive events"
         last_result = events[-1].get("result", {})
         if "statusUpdate" in last_result:
@@ -1607,10 +1528,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "turn1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("First message", context_id=context_id)},
+                "params": {"message": a2a_text_message("First message", context_id=context_id)},
             },
         )
-        events1 = _parse_sse(resp1.text)
+        events1 = parse_sse(resp1.text)
         assert len(events1) > 0, "First turn should produce events"
         resp2 = await client.post(
             f"/flows/api/v1/{flow_id}",
@@ -1619,10 +1540,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "turn2",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Second message", context_id=context_id)},
+                "params": {"message": a2a_text_message("Second message", context_id=context_id)},
             },
         )
-        events2 = _parse_sse(resp2.text)
+        events2 = parse_sse(resp2.text)
         assert len(events2) > 0, "Second turn should also produce events"
 
     @pytest.mark.asyncio
@@ -1639,10 +1560,10 @@ class TestA2ARealisticStreaming:
                 "jsonrpc": "2.0",
                 "id": "id-consistency",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Check IDs", context_id=context_id)},
+                "params": {"message": a2a_text_message("Check IDs", context_id=context_id)},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         assert len(events) > 0, "Should receive events"
         task_ids = set()
         context_ids = set()

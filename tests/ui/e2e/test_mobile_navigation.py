@@ -3,7 +3,7 @@
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.fixtures.test_database_env import TEST_CRM_PORT
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
 from tests.ui.e2e.shop_e2e_helpers import shop_e2e_create_shop, shop_e2e_open_home
 from tests.ui.e2e.ui_gallery import CO, OUT, capture_screen
 from tests.ui.harness import AppUI
@@ -14,7 +14,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
 @pytest.mark.timeout(240)
 @pytest.mark.parametrize(("service", "path"), [
     ("frontend", "9004/dashboard"),
-    ("crm", f"{TEST_CRM_PORT}/crm/notes"),
+    ("networkle", f"{TEST_NETWORKLE_PORT}/networkle/notes"),
     ("office", "9008/documents/"),
     ("wiki", "9023/wiki/"),
 ])
@@ -41,15 +41,15 @@ async def test_mobile_header_overflow(ui_mobile_page: Page) -> None:
     """На узком экране действия остаются доступны в меню и возвращаются в ряд после поворота."""
     page = ui_mobile_page
     await page.set_viewport_size({"width": 320, "height": 640})
-    await page.goto(f"{CO}:{TEST_CRM_PORT}/crm/notes", wait_until="domcontentloaded")
-    header = page.locator("crm-daily-notes-page page-header")
+    await page.goto(f"{CO}:{TEST_NETWORKLE_PORT}/networkle/notes", wait_until="domcontentloaded")
+    header = page.locator("networkle-daily-notes-page page-header")
     more = header.locator(".more")
     await expect(more).to_be_visible(timeout=20_000)
     await expect(header.locator('button[slot="overflow"]')).to_have_count(2)
     await more.tap()
     summary = header.locator(".mobile-header-summary-btn")
     await expect(summary).to_be_visible()
-    await capture_screen(page, OUT / "crm" / "crm_notes_menu_320_mobile.png")
+    await capture_screen(page, OUT / "networkle" / "networkle_notes_menu_320_mobile.png")
     await page.keyboard.press("Escape")
     await expect(more).to_be_focused()
     await expect(more).to_have_attribute("aria-expanded", "false")
@@ -135,14 +135,14 @@ async def test_mobile_flow_palette(ui_mobile_page: Page) -> None:
 async def test_mobile_suggestions_workspace(ui_mobile_page: Page) -> None:
     """Из пустой очереди можно выбрать пространство без доступа к боковой панели."""
     page = ui_mobile_page
-    await page.goto(f"{CO}:{TEST_CRM_PORT}/crm/suggests", wait_until="domcontentloaded")
-    queue = page.locator("crm-suggests-page")
+    await page.goto(f"{CO}:{TEST_NETWORKLE_PORT}/networkle/suggests", wait_until="domcontentloaded")
+    queue = page.locator("networkle-suggests-page")
     choose = queue.locator("platform-empty-state[icon=folder] platform-button")
     await expect(choose).to_be_visible(timeout=20_000)
     await choose.tap()
-    picker = page.locator("crm-workspace-picker-sheet")
+    picker = page.locator("networkle-workspace-picker-sheet")
     await picker.locator(".ws-item").nth(1).tap()
     await expect(picker).to_be_hidden()
     await expect(queue.locator(".namespace-line")).to_be_visible()
     await expect(queue.locator("page-header platform-button[icon=refresh] button")).to_be_enabled()
-    await capture_screen(page, OUT / "crm" / "crm_suggests_selected_mobile.png")
+    await capture_screen(page, OUT / "networkle" / "networkle_suggests_selected_mobile.png")

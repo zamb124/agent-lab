@@ -16,9 +16,9 @@ from apps.flows.src.models import FlowConfig, TriggerConfig, TriggerType
 from core.types import JsonObject, require_json_object
 from tests.flows._a2a_v1 import A2A_HEADERS
 from tests.flows._flow_ui_session import a2a_get_task, a2a_send, text_message
+from tests.flows._flow_versions import persist_owned_flow
 from tests.flows.a2a_conformance.helpers.flows import delete_flow
 from tests.flows.a2a_conformance.helpers.rpc import send_streaming, stream_terminal_state
-from tests.flows.conftest import persist_owned_flow
 
 pytestmark = pytest.mark.asyncio
 

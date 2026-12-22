@@ -2,7 +2,7 @@
 
 Импорт модуля с ``@platform_task`` регистрирует задачу на брокере очереди.
 Здесь — только generic обход дерева модулей; apps-специфичная топология
-(очередь → пакеты задач) живёт в ``apps/worker_manifest.py``.
+(очередь → пакеты задач) живёт в ``apps/worker_manifest/__init__.py``.
 """
 
 from __future__ import annotations

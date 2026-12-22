@@ -8,7 +8,6 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from apps.flows.src.state import ExecutionState
 from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
@@ -25,6 +24,7 @@ from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import CORPUS, POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -150,11 +150,11 @@ async def test_read_image_vision_heic_from_corpus(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="vision_flow",
         task_id="vision_task",
         context_id="vision_ctx",
         user_id="test_user",
-        session_id="vision_flow:vision_ctx",
         files=[file_ref],
     )
     payload = require_json_object(
@@ -189,11 +189,11 @@ async def test_read_image_vision_shrink_on_error_flag_accepted(
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     from apps.flows.tools.files.files import read_file
 
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="vision_flow",
         task_id="vision_task2",
         context_id="vision_ctx2",
         user_id="test_user",
-        session_id="vision_flow:vision_ctx2",
         files=[file_ref],
     )
     for shrink in (True, False):

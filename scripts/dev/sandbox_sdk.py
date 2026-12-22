@@ -9,7 +9,9 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from core.capabilities.runtime_executables import resolve_runtime_executable
-from scripts.testing.sandbox_kata import sandbox_binary
+from scripts.dev.sandbox_cargo import sandbox_binary
+
+ALIASES = {"typescript": "javascript", "node": "javascript", "dotnet": "csharp", "php": "php-semver"}
 
 
 def csharp_launcher(staging: Path) -> Path:
@@ -51,11 +53,12 @@ def build(kit: Path, *, python: Path, node_modules: Path, destination: Path) -> 
             _ = subprocess.run(
                 [binary, "bundle", base / language, source, release / language], check=True,
             )
-        for name in ("typescript", "node"):
-            (release / name).symlink_to("javascript", target_is_directory=True)
         for folder in base.iterdir():
-            if folder.is_dir() and not (release / folder.name).exists():
+            if folder.name not in ALIASES and folder.is_dir() and not (release / folder.name).exists():
                 _ = shutil.copytree(folder, release / folder.name, symlinks=True)
+        for name, target in ALIASES.items():
+            if (release / target).is_dir():
+                (release / name).symlink_to(target, target_is_directory=True)
         _ = release.rename(destination)
 
 

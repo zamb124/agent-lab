@@ -8,7 +8,6 @@ import pytest_asyncio
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.services.flows_client import FlowsClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.flows.flows_editor_tools import (
     flows_get_node,
     flows_list_nodes,
@@ -19,6 +18,7 @@ from apps.flows.tools.flows.flows_editor_tools import (
 from core.ui_document.document import FlowUIActionPreview, FlowUIActionResult, FlowUIButton
 from tests.flows._flow_ui import conversation_block, conversation_blocks
 from tests.flows.fixtures.editor_nodes import editor_scenario
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [
     pytest.mark.timeout(90, func_only=True),
@@ -55,15 +55,6 @@ def _bound(tool, di: FlowsDi):
                 service_client=di.service_client,
             )
         ]
-    )
-
-
-def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"lara-flows-tool-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id=system_user_id,
-        session_id=f"lara-flows:ctx-{unique_id}",
     )
 
 
@@ -107,7 +98,7 @@ async def test_flows_read_context_returns_selected_node(
     di: FlowsDi,
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
     raw = await _bound(flows_read_context, di)._run_impl(
         {"flow_id": flow_id, "branch_id": "base", "node_id": "main"}, state
     )
@@ -139,7 +130,7 @@ async def test_flows_get_node_returns_single_node_without_graph(
     di: FlowsDi,
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
     raw = await _bound(flows_get_node, di)._run_impl(
         {"flow_id": flow_id, "branch_id": "base", "node_id": "main"}, state
     )
@@ -164,7 +155,7 @@ async def test_flows_list_nodes_returns_index_without_prompt_bodies(
     di: FlowsDi,
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
     raw = await _bound(flows_list_nodes, di)._run_impl(
         {"flow_id": flow_id, "branch_id": "base"}, state
     )
@@ -191,7 +182,7 @@ async def test_flows_patch_node_confirm_first_apply_persists_flow(
     di: FlowsDi,
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
     updated_prompt = f"Updated prompt {unique_id}"
     patch_node = _bound(flows_patch_node, di)
     propose_raw = await patch_node._run_impl(
@@ -246,7 +237,7 @@ async def test_flows_patch_flow_propose_does_not_persist(
     di: FlowsDi,
 ) -> None:
     flow_id = await _create_test_flow(flows_client, unique_id, auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
     proposed_name = f"Proposed {unique_id}"
     raw = await _bound(flows_patch_flow, di)._run_impl(
         {"flow_id": flow_id, "patch_json": json.dumps({"name": proposed_name}), "mode": "propose"},
@@ -290,7 +281,7 @@ async def test_lara_reads_live_sdk_and_applies_reviewed_code(
     created = await flows_client.post("/flows/api/v1/flows/", json=payload, headers=auth_headers_system)
     assert created.status_code == 200, created.text
     try:
-        state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+        state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
         target = {"flow_id": flow_id, "node_id": "step", "branch_id": "base"}
         reader = _bound(flows_get_node, di)
         before = json.loads(await reader._run_impl({**target, "sdk_namespace": "files"}, state))
@@ -339,7 +330,7 @@ async def test_lara_reviews_and_applies_typed_node_settings(
     try:
         for graph in graphs:
             await create(graph)
-        state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+        state = workflow_state(flow_id="lara-flows", unique_id=unique_id, user_id=system_user_id)
         target = {"flow_id": flow_id, "node_id": "step", "branch_id": "base"}
         reader = _bound(flows_get_node, di)
         patcher = _bound(flows_patch_node, di)

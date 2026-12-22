@@ -95,7 +95,6 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationTraceAssertion,
 )
 from apps.flows.src.models.node_config import NodeConfig
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.evaluation_tasks import (
     enqueue_pending_evaluation_runs,
     execute_evaluation_run,
@@ -121,6 +120,7 @@ from core.types import JsonObject
 from core.websocket import WsCommandError
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.flows.e2e.evaluation.helpers import ensure_judge_and_tester_nodes
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq]
 
@@ -517,19 +517,6 @@ def _taskiq_context(
             kwargs={},
         ),
         broker=flows_worker_broker,
-    )
-
-
-def _state(flow_id: str, unique_id: str, flow_config_version: str = "test-version") -> ExecutionState:
-    return ExecutionState.model_validate(
-        {
-            "task_id": f"task-{unique_id}",
-            "context_id": f"ctx-{unique_id}",
-            "session_id": f"{flow_id}:ctx-{unique_id}",
-            "user_id": "evaluation_lab_test",
-            "content": "",
-            "flow_config_version": flow_config_version,
-        }
     )
 
 
@@ -1343,7 +1330,13 @@ class TestEvaluationLabAPI:
         try:
             flow = await FlowConfig.current_for_flow(flow_id)
             assert flow is not None
-            state = _state(flow_id, unique_id, flow.version)
+            state = workflow_state(
+                flow_id=flow_id,
+                unique_id=unique_id,
+                user_id="evaluation_lab_test",
+                content="",
+                flow_config_version=flow.version,
+            )
             await service._start_evaluation_workflow(
                 state,
                 flow_id=flow_id,
@@ -1356,7 +1349,13 @@ class TestEvaluationLabAPI:
             )
             with pytest.raises(RuntimeError):
                 await service._start_evaluation_workflow(
-                    _state("other_flow", unique_id),
+                    workflow_state(
+                        flow_id="other_flow",
+                        unique_id=unique_id,
+                        user_id="evaluation_lab_test",
+                        content="",
+                        flow_config_version="test-version",
+                    ),
                     flow_id=flow_id,
                     branch_id="default",
                 )
@@ -2732,7 +2731,13 @@ class TestEvaluationLabAPI:
 
             flow = await FlowConfig.current_for_flow(flow_id)
             assert flow is not None
-            state = _state(flow_id, f"{unique_id}-llm", flow.version)
+            state = workflow_state(
+                flow_id=flow_id,
+                unique_id=f"{unique_id}-llm",
+                user_id="evaluation_lab_test",
+                content="",
+                flow_config_version=flow.version,
+            )
             dialog = [EvaluationDialogMessage(role="assistant", content="ok")]
             usage = LlmUsageAccumulator()
 
@@ -2954,7 +2959,13 @@ class TestEvaluationLabAPI:
             service: EvaluationLabService = di.evaluation_lab_service
             updated_flow = await FlowConfig.current_for_flow(flow_id)
             assert updated_flow is not None
-            resolution_state = _state(flow_id, f"{unique_id}-flow-judge", updated_flow.version)
+            resolution_state = workflow_state(
+                flow_id=flow_id,
+                unique_id=f"{unique_id}-flow-judge",
+                user_id="evaluation_lab_test",
+                content="",
+                flow_config_version=updated_flow.version,
+            )
             judge = await service._evaluation_node("eval_judge", resolution_state, role="judge")
             assert judge.prompt == "Flow-owned judge prompt. Call the judgment tool once."
             with pytest.raises(EvaluationLabValidationError, match="evaluation_role=judge"):

@@ -1,7 +1,6 @@
 """Тесты для программируемой стратегии прокси в HTTP клиенте."""
 
 import asyncio
-import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
@@ -19,10 +18,15 @@ from core.http.egress_route_preference import (
     normalized_http_origin,
     redis_key_for_origin,
 )
-from tests.core.http_proxy_helpers import ClosedCallResponse, live_proxy_configs
+from tests.core.http_proxy_helpers import (
+    ClosedCallResponse,
+    install_mock_httpx_client,
+    live_proxy_configs,
+    local_test_origin,
+)
 
-# Имя резолвится в 127.0.0.1, но не входит в локальные хосты клиента, поэтому запрос идёт в прокси.
-_NON_LOCAL_HOST = "127.0.0.1.nip.io"
+# Use real loopback listeners, explicitly selecting the external routing policy.
+_ORIGIN_HOST = "origin.example"
 
 
 def _force_proxy(
@@ -31,6 +35,7 @@ def _force_proxy(
     *,
     connect_timeout: float = 0.4,
 ) -> None:
+    local_test_origin(monkeypatch)
     for proxy in live_proxy_configs():
         monkeypatch.setattr(proxy, "enabled", True)
         monkeypatch.setattr(proxy, "proxies", [proxy_url])
@@ -86,64 +91,46 @@ async def _serve_http(
         await server.wait_closed()
 
 
-async def _ephemeral_port() -> int:
-    async with _serve_http(200, b"") as port:
-        return port
-
-
-async def _origin_ok(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-    while True:
-        line = await reader.readline()
-        if line in (b"\r\n", b""):
-            break
-    writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-    await writer.drain()
-    writer.close()
-    await writer.wait_closed()
-
-
 class TestProxyStrategy:
     """Тесты стратегии прокси."""
 
     @pytest.mark.asyncio
-    async def test_direct_only_success(self):
-        """Тест DIRECT_ONLY - успешный прямой запрос."""
-        with patch("core.http.client._request_direct_burst") as mock_direct:
-            mock_response = MagicMock()
-            mock_response.status_code = 200
-            mock_direct.return_value = mock_response
+    @pytest.mark.parametrize(
+        "strategy", [None, ProxyStrategy.DIRECT_ONLY, ProxyStrategy.DIRECT_FIRST, ProxyStrategy.PROXY_FIRST]
+    )
+    async def test_direct_without_proxy(
+        self, monkeypatch: pytest.MonkeyPatch, strategy: ProxyStrategy | None,
+    ) -> None:
+        local_test_origin(monkeypatch)
+        for config in live_proxy_configs():
+            monkeypatch.setattr(config, "enabled", False)
+        received: list[bytes] = []
+        async with _serve_http(200, b"direct", captured=received) as port:
+            url = f"http://{_ORIGIN_HOST}:{port}/x"
+            if strategy is None:
+                response = await request_with_strategy("GET", url)
+            else:
+                response = await request_with_strategy("GET", url, strategy=strategy)
+        assert response.status_code == 200 and response.content == b"direct"
+        assert received == [b""]
 
-            response = await request_with_strategy(
-                "GET",
-                "https://example.com",
-                strategy=ProxyStrategy.DIRECT_ONLY,
-                direct_attempts=2,
-                timeout=10.0,
-            )
+    @pytest.mark.parametrize("strategy,budget", [(ProxyStrategy.DIRECT_ONLY, 2), (ProxyStrategy.DIRECT_FIRST, 3)])
+    async def test_direct_connection_budget(
+        self, monkeypatch: pytest.MonkeyPatch, strategy: ProxyStrategy, budget: int
+    ) -> None:
+        for config in live_proxy_configs():
+            monkeypatch.setattr(config, "enabled", False)
+        calls = 0
 
-            assert response.status_code == 200
-            mock_direct.assert_called_once()
-            call_kwargs = mock_direct.call_args[1]
-            assert call_kwargs["attempts"] == 2
+        def refuse(request: httpx2.Request) -> httpx2.Response:
+            nonlocal calls
+            calls += 1
+            raise httpx2.ConnectError("offline", request=request)
 
-    @pytest.mark.asyncio
-    async def test_direct_only_failure(self):
-        """Тест DIRECT_ONLY - прямой запрос не удался."""
-        import httpx2
-
-        with patch("core.http.client._request_direct_burst") as mock_direct:
-            mock_direct.side_effect = httpx2.ConnectError("Connection failed")
-
-            with pytest.raises(httpx2.ConnectError):
-                await request_with_strategy(
-                    "GET",
-                    "https://example.com",
-                    strategy=ProxyStrategy.DIRECT_ONLY,
-                    direct_attempts=2,
-                    timeout=10.0,
-                )
-
-            mock_direct.assert_called_once()
+        install_mock_httpx_client(monkeypatch, refuse)
+        with pytest.raises(httpx2.ConnectError, match="offline"):
+            _ = await request_with_strategy("GET", "https://origin.example", strategy=strategy, direct_attempts=budget)
+        assert calls == budget
 
     @pytest.mark.asyncio
     async def test_proxy_only_with_active_proxy(self, monkeypatch: pytest.MonkeyPatch):
@@ -152,7 +139,7 @@ class TestProxyStrategy:
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
             response = await request_with_strategy(
                 "GET",
-                f"http://{_NON_LOCAL_HOST}:1/x",
+                f"http://{_ORIGIN_HOST}:1/x",
                 strategy=ProxyStrategy.PROXY_ONLY,
                 proxy_attempts=3,
                 timeout=1.0,
@@ -175,32 +162,9 @@ class TestProxyStrategy:
                 )
 
     @pytest.mark.asyncio
-    async def test_direct_first_success_on_direct(self):
-        """Тест DIRECT_FIRST - успешный прямой запрос."""
-        with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=False):
-            with patch("core.http.client._request_direct_burst") as mock_direct:
-                mock_response = MagicMock()
-                mock_response.status_code = 200
-                mock_direct.return_value = mock_response
-
-                response = await request_with_strategy(
-                    "GET",
-                    "https://example.com",
-                    strategy=ProxyStrategy.DIRECT_FIRST,
-                    direct_attempts=3,
-                    proxy_attempts=3,
-                    timeout=10.0,
-                )
-
-                assert response.status_code == 200
-                mock_direct.assert_called_once()
-                call_kwargs = mock_direct.call_args[1]
-                assert call_kwargs["attempts"] == 3
-
-    @pytest.mark.asyncio
     async def test_direct_first_fallback_to_proxy(self, monkeypatch: pytest.MonkeyPatch):
         """Тест DIRECT_FIRST - прямой запрос не удался, fallback на прокси."""
-        url = f"http://{_NON_LOCAL_HOST}:1/x"
+        url = f"http://{_ORIGIN_HOST}:1/x"
         origin = normalized_http_origin(url)
         async with _serve_http(200, b"via-proxy") as proxy_port:
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
@@ -224,7 +188,7 @@ class TestProxyStrategy:
         self, monkeypatch: pytest.MonkeyPatch
     ):
         """POST json к Telegram: fallback на прокси не должен пробрасывать json в AsyncClient."""
-        url = f"http://{_NON_LOCAL_HOST}:1/sendMessage"
+        url = f"http://{_ORIGIN_HOST}:1/sendMessage"
         origin = normalized_http_origin(url)
         captured: list[bytes] = []
         async with _serve_http(200, b"ok", captured=captured) as proxy_port:
@@ -249,34 +213,26 @@ class TestProxyStrategy:
     @pytest.mark.timeout(10)
     async def test_direct_first_fallback_to_direct_after_proxy(self, monkeypatch: pytest.MonkeyPatch):
         """Тест DIRECT_FIRST - прямой и прокси не удались, повторное прямое."""
-        port = await _ephemeral_port()
-        url = f"http://{_NON_LOCAL_HOST}:{port}/x"
-        origin = normalized_http_origin(url)
+        async with _serve_http(200, b"origin") as port:
+            url = f"http://{_ORIGIN_HOST}:{port}/x"
+            _force_proxy(monkeypatch, "http://127.0.0.1:9")
+            attempts: list[str] = []
+            original = httpx2.AsyncClient
 
-        async def open_origin() -> asyncio.Server:
-            await asyncio.sleep(0.6)
-            return await asyncio.start_server(_origin_ok, "127.0.0.1", port)
+            def factory(**kwargs: object) -> httpx2.AsyncClient:
+                attempts.append("proxy" if kwargs.get("proxy") else "direct")
+                if len(attempts) <= 2:
+                    def refused(request: httpx2.Request) -> httpx2.Response:
+                        raise httpx2.ConnectError("refused", request=request)
+                    return original(transport=httpx2.MockTransport(refused), trust_env=False)
+                return original(trust_env=False)
 
-        _force_proxy(monkeypatch, "http://203.0.113.1:81", connect_timeout=0.4)
-        opener = asyncio.create_task(open_origin())
-        started = time.monotonic()
-        try:
+            monkeypatch.setattr(httpx2, "AsyncClient", factory)
             response = await request_with_strategy(
-                "GET",
-                url,
-                strategy=ProxyStrategy.DIRECT_FIRST,
-                direct_attempts=1,
-                proxy_attempts=1,
-                timeout=1.0,
+                "GET", url, strategy=ProxyStrategy.DIRECT_FIRST, direct_attempts=1, proxy_attempts=1,
             )
-            assert response.status_code == 200
-            await response.aclose()
-            assert time.monotonic() - started > 1.0
-        finally:
-            server = await opener
-            server.close()
-            await server.wait_closed()
-            await egress_prefer_proxy_delete(origin)
+            assert attempts == ["direct", "proxy", "direct"]
+            assert response.status_code == 200 and response.content == b"origin"
 
     @pytest.mark.asyncio
     async def test_proxy_first_success_on_proxy(self, monkeypatch: pytest.MonkeyPatch):
@@ -285,7 +241,7 @@ class TestProxyStrategy:
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
             response = await request_with_strategy(
                 "GET",
-                f"http://{_NON_LOCAL_HOST}:1/x",
+                f"http://{_ORIGIN_HOST}:1/x",
                 strategy=ProxyStrategy.PROXY_FIRST,
                 proxy_attempts=1,
                 direct_attempts=1,
@@ -301,7 +257,7 @@ class TestProxyStrategy:
             _force_proxy(monkeypatch, "http://127.0.0.1:9")
             response = await request_with_strategy(
                 "GET",
-                f"http://{_NON_LOCAL_HOST}:{port}/x",
+                f"http://{_ORIGIN_HOST}:{port}/x",
                 strategy=ProxyStrategy.PROXY_FIRST,
                 proxy_attempts=1,
                 direct_attempts=1,
@@ -310,27 +266,6 @@ class TestProxyStrategy:
             assert response.status_code == 200
             assert response.text == "direct"
             await response.aclose()
-
-    @pytest.mark.asyncio
-    async def test_proxy_first_without_proxy_configured(self):
-        """Тест PROXY_FIRST - прокси не настроен, сразу прямое."""
-        with patch("core.http.client._platform_proxy_active", return_value=False):
-            with patch("core.http.client._request_direct_burst") as mock_direct:
-                mock_response = MagicMock()
-                mock_response.status_code = 200
-                mock_direct.return_value = mock_response
-
-                response = await request_with_strategy(
-                    "GET",
-                    "https://example.com",
-                    strategy=ProxyStrategy.PROXY_FIRST,
-                    proxy_attempts=3,
-                    direct_attempts=2,
-                    timeout=10.0,
-                )
-
-                assert response.status_code == 200
-                mock_direct.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_get_httpx_client_rejects_proxy_kwarg(self):
@@ -425,9 +360,9 @@ class TestProxyStrategy:
                 return second
 
         mock_settings = MagicMock()
-        mock_settings.proxy.get_next_proxy.return_value = "http://127.0.0.1:1"
+        mock_settings.proxy.enabled = True
+        mock_settings.proxy.proxies = ["http://127.0.0.1:1"]
         mock_settings.proxy.connect_timeout = 15.0
-        mock_settings.proxy.mark_last_proxy_failed = MagicMock()
 
         with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=False):
             with patch("core.http.client.egress_prefer_proxy_set", new_callable=AsyncMock):
@@ -471,9 +406,9 @@ class TestProxyStrategy:
                 return second
 
         mock_settings = MagicMock()
-        mock_settings.proxy.get_next_proxy.return_value = "http://127.0.0.1:1"
+        mock_settings.proxy.enabled = True
+        mock_settings.proxy.proxies = ["http://127.0.0.1:1"]
         mock_settings.proxy.connect_timeout = 15.0
-        mock_settings.proxy.mark_last_proxy_failed = MagicMock()
 
         with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=False):
             with patch("core.http.client.egress_prefer_proxy_set", new_callable=AsyncMock):
@@ -554,7 +489,7 @@ class TestProxyStrategy:
     async def test_request_with_strategy_smart_delegates(self, monkeypatch: pytest.MonkeyPatch):
         """request_with_strategy(SMART) при 403 повторяет запрос через platform proxy."""
         async with _serve_http(403, b"blocked") as origin_port:
-            url = f"http://{_NON_LOCAL_HOST}:{origin_port}/x"
+            url = f"http://{_ORIGIN_HOST}:{origin_port}/x"
             origin = normalized_http_origin(url)
             async with _serve_http(200, b"via-proxy") as proxy_port:
                 _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
@@ -582,32 +517,14 @@ class TestProxyStrategy:
                 timeout=10.0,
             )
 
-    @pytest.mark.asyncio
-    async def test_default_strategy_is_direct_first(self):
-        """Тест что стратегия по умолчанию DIRECT_FIRST."""
-        with patch("core.http.client.egress_prefer_proxy_get", new_callable=AsyncMock, return_value=False):
-            with patch("core.http.client._request_direct_burst") as mock_direct:
-                mock_response = MagicMock()
-                mock_response.status_code = 200
-                mock_direct.return_value = mock_response
-
-                response = await request_with_strategy(
-                    "GET",
-                    "https://example.com",
-                    timeout=10.0,
-                )
-
-                assert response.status_code == 200
-                mock_direct.assert_called_once()
-
 
 class TestSmartProxyClientStrategyParity:
-    """SmartProxyClient._request_with_retry повторяет семантику request_with_strategy."""
+    """Контекстный клиент и разовые вызовы используют одну стратегию."""
 
     @pytest.mark.asyncio
     async def test_direct_first_falls_back_to_proxy(self, monkeypatch: pytest.MonkeyPatch):
         """DIRECT_FIRST через client.get: прямой connect падает, уходит в прокси и учится."""
-        url = f"http://{_NON_LOCAL_HOST}:1/x"
+        url = f"http://{_ORIGIN_HOST}:1/x"
         origin = normalized_http_origin(url)
         async with _serve_http(200, b"via-proxy") as proxy_port:
             _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy_port}")
@@ -633,7 +550,7 @@ class TestSmartProxyClientStrategyParity:
             timeout=1.0, strategy=ProxyStrategy.DIRECT_FIRST
         ) as client:
             with pytest.raises(httpx2.ConnectError):
-                _ = await client.get(f"http://{_NON_LOCAL_HOST}:1/x")
+                _ = await client.get(f"http://{_ORIGIN_HOST}:1/x")
 
     @pytest.mark.asyncio
     async def test_proxy_first_falls_back_to_direct(self, monkeypatch: pytest.MonkeyPatch):
@@ -643,7 +560,30 @@ class TestSmartProxyClientStrategyParity:
             async with get_httpx_client(
                 timeout=1.0, strategy=ProxyStrategy.PROXY_FIRST
             ) as client:
-                response = await client.get(f"http://{_NON_LOCAL_HOST}:{port}/x")
+                response = await client.get(f"http://{_ORIGIN_HOST}:{port}/x")
             assert response.status_code == 200
             assert response.text == "direct"
             await response.aclose()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("status", [403, 429, 451])
+async def test_smart_never_replays_submitted_body(
+    monkeypatch: pytest.MonkeyPatch, stream: bool, status: int
+) -> None:
+    received: list[bytes] = []
+    forwarded: list[bytes] = []
+    async with _serve_http(status, b"blocked", captured=received) as origin, _serve_http(
+        200, b"duplicate", captured=forwarded
+    ) as proxy:
+        _force_proxy(monkeypatch, f"http://127.0.0.1:{proxy}")
+        url = f"http://{_ORIGIN_HOST}:{origin}/model"
+        async with get_httpx_client(strategy=ProxyStrategy.SMART) as client:
+            if stream:
+                async with client.stream("POST", url, content=b"paid") as response:
+                    assert await response.aread() == b"blocked"
+            else:
+                response = await client.post(url, content=b"paid")
+            assert response.status_code == status
+    assert received == [b"paid"]
+    assert forwarded == []

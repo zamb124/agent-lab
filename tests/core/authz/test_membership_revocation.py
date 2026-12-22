@@ -10,34 +10,10 @@ from core.identity.company_membership import (
 )
 from core.identity.membership_revocation import get_membership_revocation_registry
 from core.middleware.auth.company_resolver import CompanyResolver
-from core.models.identity_models import Company, User
+from core.models.identity_models import User
+from tests.fixtures.auth import seed_membership
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
-
-
-async def _seed_membership(
-    authz_service: AuthzService, unique_id: str
-) -> tuple[Company, User, str]:
-    company_id = f"co-rev-{unique_id}"
-    user_id = f"u-rev-{unique_id}"
-    company = Company(
-        company_id=company_id,
-        name="Rev",
-        subdomain=f"rev-{unique_id}",
-        members={},
-    )
-    user = User(
-        user_id=user_id,
-        name="Rev User",
-        companies={company_id: ["member"]},
-        active_company_id=company_id,
-    )
-    _ = await Company.set(company)
-    _ = await User.set(user)
-    await set_company_member_roles(
-        authz=authz_service, company=company, user=user, roles=["member"]
-    )
-    return company, user, company_id
 
 
 @pytest.mark.asyncio
@@ -48,7 +24,7 @@ async def test_revocation_rejects_already_loaded_membership(
 ) -> None:
     """Проверка запроса, начатого до исключения из компании."""
     _ = frontend_di
-    company, user, company_id = await _seed_membership(authz_service, unique_id)
+    company, user, company_id = await seed_membership(authz_service, unique_id)
     in_flight = await User.get(user.user_id)
     assert in_flight is not None
     assert await CompanyResolver.has_current_membership(in_flight, company_id) is True
@@ -75,7 +51,7 @@ async def test_remembership_clears_revocation(
 ) -> None:
     """Повторное добавление членства стирает revocation-факт — доступ восстанавливается."""
     _ = frontend_di
-    company, user, company_id = await _seed_membership(authz_service, unique_id)
+    company, user, company_id = await seed_membership(authz_service, unique_id)
     assert await CompanyResolver.has_current_membership(user, company_id) is True
     await remove_company_membership(
         authz=authz_service, company=company, user=user, allow_empty_companies=True

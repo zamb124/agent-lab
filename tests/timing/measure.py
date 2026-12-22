@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from scripts.testing.paths import RUN_DIR
+
 _FIXTURE_SECONDS_DEFAULT = 0.25
 _SETUP_SECONDS_DEFAULT = 1.0
 _LIVE_SECONDS_DEFAULT = 5.0
@@ -115,7 +117,7 @@ def load_thresholds() -> TimingThresholds:
 
 
 def default_timing_directory() -> Path:
-    return Path(f"/tmp/platform_test_timing_{os.getpid()}")
+    return RUN_DIR / f"platform_test_timing_{os.getpid()}"
 
 
 def timing_directory() -> Path:
@@ -123,15 +125,6 @@ def timing_directory() -> Path:
     if raw is None or not raw.strip():
         raise RuntimeError("PLATFORM_TEST_TIMING_DIR is not set")
     return Path(raw)
-
-
-def worker_label() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if worker is None or not worker.strip():
-        return "master"
-    if worker.startswith("gw"):
-        return worker
-    return f"gw{worker}"
 
 
 def heartbeat_path(worker: str) -> Path:
@@ -234,9 +227,12 @@ def format_live_line(
     if fixture_name:
         fixture = f" fixture={fixture_name} scope={scope}"
     episode_part = f" episode={episode}" if episode else ""
-    return (
-        f"timing LIVE {worker} {phase} {age_s:.0f}s{fixture}{episode_part} {nodeid}"
-    )
+    # Host pressure is context, never evidence that another test owns a lock.
+    try:
+        pressure = f" load1={os.getloadavg()[0]:.1f} cpus={os.cpu_count()}"
+    except (AttributeError, OSError):
+        pressure = ""
+    return f"timing LIVE {worker} {phase} {age_s:.0f}s{fixture}{episode_part}{pressure} {nodeid}"
 
 
 def write_json(path: Path, payload: object) -> None:

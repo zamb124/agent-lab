@@ -1,6 +1,6 @@
 # Date Picker
 
-`platform-date-picker` is imported from `@platform/lib/components/platform-date-picker.js`. Contract sources: `core/frontend/static/lib/components/platform-date-picker.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-date-picker` is imported from `@platform/lib/components/platform-date-picker.js`. Contract sources: `core/frontend/static/lib/components/platform-date-picker.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/date-picker-dialog.spec.ts`.
 
 ## Purpose
 
@@ -57,6 +57,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-date-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/date-picker-dialog.spec.ts
 uv run pytest tests/ui/design-system/components/platform-date-picker/playwright.spec.py -v
 ```

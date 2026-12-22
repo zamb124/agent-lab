@@ -12,7 +12,7 @@ from playwright.async_api import Page, expect
 
 from apps.frontend.di import FrontendDi
 from core.types import parse_json_object, require_json_object
-from tests.ui.auth_worker_fixtures import create_ui_e2e_member_token
+from tests.fixtures.auth import Accounts
 from tests.ui.desktop.native_chat import FIND, open_native_chat
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
@@ -22,6 +22,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_chat_page,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
+from tests.ui.e2e_worker import ui_e2e_worker_id
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiPersona, UiTestUser, ui_test_user_from_token
 
@@ -89,10 +90,12 @@ async def check_native(
 async def test_purchase_review(
     flows_ui: AppUI, frontend_ui: AppUI, worktracker_ui: AppUI, ui_page_system: Page, ui_page_system_member: Page,
     ui_user_system_member: UiTestUser, unique_id: str, auth_token_system: str, tmp_path: Path, unused_tcp_port: int,
-    frontend_di: FrontendDi, ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+    accounts: Accounts, frontend_di: FrontendDi, ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
 ) -> None:
     page = ui_page_system
-    third = await create_ui_e2e_member_token(frontend_di, reviewer=True)
+    third = (await accounts.primary.company.provision(
+        frontend_di, user_id=f"ui_reviewer_{ui_e2e_worker_id()}", name="Finance Reviewer", roles=["member"],
+    )).token
     finance_page = await ui_authenticated_page_factory(third)
     manager = ui_user_system_member.user_id
     finance = ui_test_user_from_token(UiPersona.SYSTEM_MEMBER, third).user_id

@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+from scripts.testing.paths import RUN_DIR
 from tests.timing.report import load_merged, render_text
 
 
@@ -21,7 +22,7 @@ def resolve_merged(explicit: Path | None) -> Path:
             raise SystemExit(f"missing {path}")
         return path
     found = sorted(
-        Path("/tmp").glob("platform_test_timing_*/merged.json"),
+        RUN_DIR.glob("platform_test_timing_*/merged.json"),
         key=lambda item: item.stat().st_mtime,
     )
     if not found:

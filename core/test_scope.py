@@ -17,8 +17,8 @@ Event-driven side-effect (daily/period summary, note markdown format) при enq
 фона не снимал FIFO ``mock_llm:responses:<parent>``, который тест готовил
 для note-analyze / flow.
 
-E2E UI (Playwright): браузер шлёт ``X-Test-Scope`` per xdist-worker
-(``test_e2e_gwN``, см. ``tests/ui/e2e_worker.py``); pytest биндит тот же scope
+E2E UI (Playwright): браузер шлёт ``X-Test-Scope`` на каждый тест
+(``test_e2e_gwN_<id>``, см. ``tests/ui/e2e_worker.py``); pytest биндит тот же scope
 для ``flows_seed_mock_llm``. Desktop/agent E2E без заголовка читает
 ``test_scope_default`` (ENV ``TEST_SCOPE_DEFAULT``, значение ``test_e2e_static``).
 
@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 TEST_SCOPE_HEADER = "X-Test-Scope"
 TEST_SCOPE_DEFAULT_ENV = "TEST_SCOPE_DEFAULT"
 TEST_SCOPE_STATIC_E2E = "test_e2e_static"
-MOCK_LLM_SIDE_EFFECT_CRM_SUMMARY = "crm_summary"
+MOCK_LLM_SIDE_EFFECT_NETWORKLE_SUMMARY = "networkle_summary"
 MOCK_LLM_SIDE_EFFECT_NOTE_MARKDOWN = "note_markdown"
 MOCK_LLM_SIDE_EFFECT_NOTE_ANALYZE = "note_analyze"
 

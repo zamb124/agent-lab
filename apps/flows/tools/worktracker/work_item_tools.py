@@ -21,7 +21,7 @@ TerminalCompleteState = Literal["done", "failed"]
 PriorityLiteral = Literal["low", "normal", "high", "urgent"]
 
 
-KindLiteral = Literal["generic", "agent_job", "operator_handoff", "crm_activity"]
+KindLiteral = Literal["generic", "agent_job", "operator_handoff", "networkle_activity"]
 
 
 class _Assignment(StrictBaseModel):
@@ -137,7 +137,7 @@ class WorkItemListArgs(StrictBaseModel):
     )
     kind: str | None = Field(
         default=None,
-        description="Фильтр kind: generic|agent_job|operator_handoff|crm_activity.",
+        description="Фильтр kind: generic|agent_job|operator_handoff|networkle_activity.",
     )
     board_id: str | None = Field(default=None, description="Фильтр по board_id.")
     namespace: str | None = Field(default=None, description="Фильтр по namespace.")

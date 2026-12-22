@@ -41,6 +41,6 @@ Expand the section in the gallery. The submit button stays disabled until confir
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-account-deletion/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-account-deletion.spec.ts
 uv run pytest tests/ui/design-system/components/platform-account-deletion/playwright.spec.py -v
 ```

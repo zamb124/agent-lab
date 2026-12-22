@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from io import BytesIO
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from httpx2 import AsyncClient, Response
@@ -16,6 +16,7 @@ from tests.files.chunked_upload_helpers import (
     platform_auxiliary_upload_spec_json,
 )
 from tests.fixtures.s3 import require_s3_configured
+from tests.office.helpers import export_bytes
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(120)]
 
@@ -95,31 +96,7 @@ async def _patch_row(
     )
 
 
-async def _export_bytes(
-    client: AsyncClient,
-    headers: dict[str, str],
-    file_id: str,
-    table_name: str,
-    *,
-    source_format: str,
-) -> tuple[Response, bytes]:
-    """Экспорт отдаёт ephemeral FileRecord; байты — по его `download_url` через Files API."""
-    exported = await client.get(
-        f"/documents/api/v1/data-tables/{file_id}/tables/{table_name}/export",
-        headers=headers,
-        params={"source_format": source_format},
-    )
-    assert exported.status_code == 200, exported.text
-    record = exported.json()
-    assert record["original_name"] == f"{table_name}.{source_format}"
-    download_url = record["download_url"]
-    assert isinstance(download_url, str) and download_url
-    downloaded = await client.get(download_url, headers=headers)
-    assert downloaded.status_code == 200, downloaded.text
-    return downloaded, downloaded.content
-
-
-def _assert_user_export(payload: bytes, *, source_format: str, columns: list[str]) -> None:
+def _assert_user_export(payload: bytes, *, source_format: Literal["csv", "xlsx"], columns: list[str]) -> None:
     assert not payload.startswith(_SQLITE_MAGIC)
     assert _SQLITE_MAGIC not in payload[:64]
     parsed_columns, parsed_rows = parse_tabular_bytes(payload, source_format=source_format)
@@ -353,7 +330,7 @@ async def test_data_table_excel_string_patch_delete_and_export(
     assert values["flag"] is False
     assert values["meta"] == {"b": 2}
 
-    csv_response, csv_bytes = await _export_bytes(
+    csv_response, csv_bytes = await export_bytes(
         office_client, auth_headers_system, file_id, "typed", source_format="csv"
     )
     assert csv_response.headers["content-type"].startswith("text/csv")
@@ -370,7 +347,7 @@ async def test_data_table_excel_string_patch_delete_and_export(
     assert csv_rows[0]["title"] == "Ada"
     assert csv_rows[0]["flag"] == "false"
 
-    xlsx_response, xlsx_bytes = await _export_bytes(
+    xlsx_response, xlsx_bytes = await export_bytes(
         office_client, auth_headers_system, file_id, "typed", source_format="xlsx"
     )
     assert "spreadsheetml.sheet" in xlsx_response.headers["content-type"]
@@ -440,8 +417,7 @@ async def test_data_table_all_column_types_excel_strings_persist(
     assert seeded["score"] == 10
     assert seeded["ratio"] == 1.5
     assert seeded["flag"] is True
-    assert isinstance(seeded["seen_at"], str)
-    assert seeded["seen_at"].startswith("2026-08-14T12:00:00")
+    assert seeded["seen_at"] == "2026-08-14T12:00:00Z"
     assert seeded["meta"] == [1, 2]
     assert seeded["doc"] == "file_seed"
 
@@ -485,7 +461,7 @@ async def test_data_table_all_column_types_excel_strings_persist(
     assert values["score"] == -7
     assert values["ratio"] == 100.0
     assert values["flag"] is False
-    assert values["seen_at"] == "2026-08-14T15:30:00+00:00"
+    assert values["seen_at"] == "2026-08-14T15:30:00Z"
     assert values["meta"] == {"b": 2}
     assert values["doc"] == "file_abc"
 
@@ -700,7 +676,7 @@ async def test_data_table_schema_import_paging_and_export_isolation(
     }
     assert titles == {"alpha_one", "alpha_two", "alpha_three"}
 
-    csv_response, csv_export = await _export_bytes(
+    csv_response, csv_export = await export_bytes(
         office_client, auth_headers_system, file_id, "alpha", source_format="csv"
     )
     assert csv_response.headers["content-type"].startswith("text/csv")
@@ -710,7 +686,7 @@ async def test_data_table_schema_import_paging_and_export_isolation(
     assert "beta_secret" not in csv_text
     assert "row_id" not in csv_text.splitlines()[0]
 
-    xlsx_response, xlsx_export = await _export_bytes(
+    xlsx_response, xlsx_export = await export_bytes(
         office_client, auth_headers_system, file_id, "alpha", source_format="xlsx"
     )
     assert "spreadsheetml.sheet" in xlsx_response.headers["content-type"]
@@ -718,11 +694,10 @@ async def test_data_table_schema_import_paging_and_export_isolation(
     _assert_user_export(xlsx_export, source_format="xlsx", columns=["title", "note"])
     _exported_columns, xlsx_rows = parse_tabular_bytes(xlsx_export, source_format="xlsx")
     assert [column.name for column in _exported_columns] == ["title", "note"]
-    assert {row["title"] for row in xlsx_rows} == {
-        "alpha_one",
-        "alpha_two",
-        "alpha_three",
-    }
+    assert len(xlsx_rows) == 3
+    assert sorted(row["title"] for row in xlsx_rows if isinstance(row["title"], str)) == [
+        "alpha_one", "alpha_three", "alpha_two",
+    ]
     assert all(row["title"] != "beta_secret" for row in xlsx_rows)
 
     sqlite_rejected = await office_client.get(

@@ -15,7 +15,7 @@ from core.redis_inventory.service import _inventory_db, prefix_for_key
         ("flows:workflow_projection:company:session", "flows:workflow_projection:"),
         ("platform_schedules:data:abc", "platform_schedules:data:"),
         ("search", "search"),
-        ("crm:foo:bar", "crm:foo:"),
+        ("networkle:foo:bar", "networkle:foo:"),
     ],
 )
 def test_prefix_for_key(key: str, expected_prefix: str) -> None:

@@ -22,14 +22,14 @@ async def _backlinks(client, target_kind: str, target_id: str) -> list[dict[str,
     return response.json()["items"]
 
 
-async def test_crm_mention_creates_backlink(wiki_client, create_page, unique_id):
+async def test_networkle_mention_creates_backlink(wiki_client, create_page, unique_id):
     entity_id = f"ent-{unique_id}"
     page = await create_page(
         f"Заметка о клиенте {unique_id}",
         markdown=f"Обсудили с @[Клиент](entity:{entity_id}) условия.",
     )
 
-    items = await _backlinks(wiki_client, "crm_entity", entity_id)
+    items = await _backlinks(wiki_client, "networkle_entity", entity_id)
 
     assert [item["wiki_page_id"] for item in items] == [page["wiki_page_id"]]
 
@@ -62,7 +62,7 @@ async def test_several_pages_link_to_same_entity(wiki_client, create_page, uniqu
     first = await create_page(f"Первая {unique_id}", markdown=f"@[К](entity:{entity_id})")
     second = await create_page(f"Вторая {unique_id}", markdown=f"@[К](entity:{entity_id})")
 
-    items = await _backlinks(wiki_client, "crm_entity", entity_id)
+    items = await _backlinks(wiki_client, "networkle_entity", entity_id)
 
     assert {item["wiki_page_id"] for item in items} == {
         first["wiki_page_id"],
@@ -73,7 +73,7 @@ async def test_several_pages_link_to_same_entity(wiki_client, create_page, uniqu
 async def test_removing_mention_removes_backlink(wiki_client, create_page, unique_id):
     entity_id = f"ent-drop-{unique_id}"
     page = await create_page(f"Черновик {unique_id}", markdown=f"@[К](entity:{entity_id})")
-    assert await _backlinks(wiki_client, "crm_entity", entity_id)
+    assert await _backlinks(wiki_client, "networkle_entity", entity_id)
 
     updated = await wiki_client.put(
         f"{PAGES_URL}/{page['wiki_page_id']}/content",
@@ -83,7 +83,7 @@ async def test_removing_mention_removes_backlink(wiki_client, create_page, uniqu
 
     # Набор ссылок переписывается целиком: иначе карточка сущности показывала бы
     # связь, которой в тексте уже нет.
-    assert await _backlinks(wiki_client, "crm_entity", entity_id) == []
+    assert await _backlinks(wiki_client, "networkle_entity", entity_id) == []
 
 
 async def test_duplicate_mentions_produce_single_backlink(wiki_client, create_page, unique_id):
@@ -93,7 +93,7 @@ async def test_duplicate_mentions_produce_single_backlink(wiki_client, create_pa
         markdown=f"@[К](entity:{entity_id}) и снова @[К](entity:{entity_id})",
     )
 
-    items = await _backlinks(wiki_client, "crm_entity", entity_id)
+    items = await _backlinks(wiki_client, "networkle_entity", entity_id)
 
     assert len(items) == 1
 
@@ -104,7 +104,7 @@ async def test_deleted_page_disappears_from_backlinks(wiki_client, create_page, 
 
     assert (await wiki_client.delete(f"{PAGES_URL}/{page['wiki_page_id']}")).status_code == 204
 
-    assert await _backlinks(wiki_client, "crm_entity", entity_id) == []
+    assert await _backlinks(wiki_client, "networkle_entity", entity_id) == []
 
 
 async def test_backlinks_span_namespaces_of_same_company(
@@ -119,7 +119,7 @@ async def test_backlinks_span_namespaces_of_same_company(
     assert second_response.status_code == 201, second_response.text
     second = second_response.json()["page"]
 
-    items = await _backlinks(wiki_client, "crm_entity", entity_id)
+    items = await _backlinks(wiki_client, "networkle_entity", entity_id)
 
     # Карточка сущности в Networkle собирает связи из всех пространств компании.
     assert {item["wiki_page_id"] for item in items} == {
@@ -134,24 +134,24 @@ async def test_restricted_page_is_hidden_from_colleague_backlinks(
     entity_id = f"ent-secret-{unique_id}"
     page = await create_page(f"Закрытая {unique_id}", markdown=f"@[К](entity:{entity_id})")
 
-    assert await _backlinks(wiki_client_member, "crm_entity", entity_id)
+    assert await _backlinks(wiki_client_member, "networkle_entity", entity_id)
 
     _ = await wiki_client.patch(
         f"{PAGES_URL}/{page['wiki_page_id']}/access/company-visible",
         json={"company_visible": False},
     )
 
-    assert await _backlinks(wiki_client_member, "crm_entity", entity_id) == []
+    assert await _backlinks(wiki_client_member, "networkle_entity", entity_id) == []
 
 
 async def test_backlinks_of_unknown_target_are_empty(wiki_client, unique_id):
-    assert await _backlinks(wiki_client, "crm_entity", f"nothing-{unique_id}") == []
+    assert await _backlinks(wiki_client, "networkle_entity", f"nothing-{unique_id}") == []
 
 
 async def test_backlinks_require_authentication(wiki_client_anonymous, unique_id):
     response = await wiki_client_anonymous.get(
         f"{API_PREFIX}/backlinks",
-        params={"target_kind": "crm_entity", "target_id": f"x-{unique_id}"},
+        params={"target_kind": "networkle_entity", "target_id": f"x-{unique_id}"},
     )
 
     assert response.status_code in (401, 403)

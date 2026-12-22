@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strict capture_scope триумвирата: placement-резолв и retain в personal namespace.
 
-Доказываем на реальной инфраструктуре (CRM, OpenFGA):
+Доказываем на реальной инфраструктуре (NETWORKLE, OpenFGA):
 1. placement-матрица: agent в банк, session в банк со штампом, user в personal,
    без инициатора или его личного пространства автоматической записи нет
 2. retain в personal namespace: write-path принимает личное пространство,
@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import pytest
 
-from apps.crm.di import CrmDi
-from apps.crm.models.api import MemoryRecallRequest, MemoryRetainRequest
+from apps.networkle.di import NetworkleDi
+from apps.networkle.models.api import MemoryRecallRequest, MemoryRetainRequest
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.resource import AgentMemoryResourceConfig
 from apps.flows.src.runtime.llm_context_memory import build_memory_capture_placement
@@ -104,7 +104,7 @@ def _user_context(company_id: str, user_id: str, tag: str) -> Context:
 @pytest.mark.asyncio
 async def test_retain_into_personal_namespace_round_trip(
     di: FlowsDi,
-    crm_di: CrmDi,
+    networkle_di: NetworkleDi,
     unique_id: str,
 ) -> None:
     company = f"capco-{unique_id}"
@@ -127,13 +127,13 @@ async def test_retain_into_personal_namespace_round_trip(
 
     _ = set_context(_user_context(company, user_1, f"init_{unique_id}"))
     try:
-        _ = await crm_di.company_init_service.initialize_company(company)
-        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+        _ = await networkle_di.company_init_service.initialize_company(company)
+        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
             bank, None, "agent_memory"
         )
         from core.namespace.membership import ensure_personal_namespace_for_user
 
-        await ensure_personal_namespace_for_user(crm_di.namespace_service, user_row)
+        await ensure_personal_namespace_for_user(networkle_di.namespace_service, user_row)
         placement = build_memory_capture_placement(
             config=_config("user", bank),
             session_id=f"flow-1:{unique_id}",
@@ -150,15 +150,15 @@ async def test_retain_into_personal_namespace_round_trip(
             title="LLM window user-scope",
             metadata=dict(placement.stamp),
         )
-        first = await crm_di.task_service.retain_memory(request)
+        first = await networkle_di.task_service.retain_memory(request)
         assert first.created is True
         assert first.namespace == personal_ns
-        second = await crm_di.task_service.retain_memory(request)
+        second = await networkle_di.task_service.retain_memory(request)
         assert second.created is False
         assert second.note_id == first.note_id
 
         # типы памяти материализовались: fact записывается без ручного ensure
-        _ = await crm_di.entity_service.create_entity(
+        _ = await networkle_di.entity_service.create_entity(
             entity_type="fact",
             name=f"materialized-proof-{unique_id}",
             description="тип доступен после retain",
@@ -169,7 +169,7 @@ async def test_retain_into_personal_namespace_round_trip(
         # round-trip: recall с subject видит personal слой, без subject — нет.
         # Ищем fact: заметка retain — сырой материал для асинхронного разбора,
         # а experience-контур runtime пишет fact напрямую — он recallable сразу.
-        response_subject = await crm_di.entity_service.recall_memory(
+        response_subject = await networkle_di.entity_service.recall_memory(
             MemoryRecallRequest(
                 namespace=bank,
                 query="materialized proof тип доступен после retain",
@@ -188,7 +188,7 @@ async def test_retain_into_personal_namespace_round_trip(
             **outsider_context.metadata,
             "initiator_user_id": f"capuser-outsider-{unique_id}",
         }
-        response_plain = await crm_di.entity_service.recall_memory(
+        response_plain = await networkle_di.entity_service.recall_memory(
             MemoryRecallRequest(
                 namespace=bank,
                 query="materialized proof тип доступен после retain",

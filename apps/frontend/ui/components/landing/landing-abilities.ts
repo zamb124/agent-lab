@@ -9,7 +9,7 @@ import type { SelectController } from '@platform/lib/events/select-controller.js
 import {
     landFlowsEditorUrl,
     landRagSearchUrl,
-    landCrmGraphUrl,
+    landNetworkleGraphUrl,
     landSyncChatUrl,
     landOfficeEditorUrl,
     landOfficeDocumentsUrl,
@@ -334,7 +334,7 @@ export class LandingAbilities extends PlatformElement {
                 <div class="ability-item">
                     <div class="ability-image">
                         <img
-                            src=${landCrmGraphUrl}
+                            src=${landNetworkleGraphUrl}
                             alt=${t('features.ability_alt_networkle')}
                             width="1200"
                             height="675"

@@ -11,7 +11,7 @@ fail=0
 forbidden_ops=(
   "sync/file_upload"
   "flows/file_upload"
-  "crm/file_upload"
+  "networkle/file_upload"
   "worktracker/file_upload"
   "rag/file_upload"
 )

@@ -8,8 +8,8 @@ import pytest
 
 from apps.flows.src.durable_execution import WorkflowEventType
 from apps.flows.src.durable_execution.manager import _WORKFLOW_PROJECTION_CACHE_TTL_SECONDS
-from apps.flows.src.state import ExecutionState
 from core.context import require_context
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.mark.asyncio
@@ -21,10 +21,10 @@ async def test_projection_cache_follows_durable_head(di, unique_id: str, damage:
     company = require_context().active_company
     assert company is not None
     key = f"flows:workflow_projection:{company.company_id}:{session_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id="projection",
+        unique_id=unique_id,
         context_id=unique_id,
-        session_id=session_id,
         user_id=require_context().user.user_id,
         content="first",
     )
@@ -80,9 +80,13 @@ async def test_cancellation_fences_late_worker_and_allows_next_turn(di, unique_i
 
     runtime = di.workflow_runtime
     session_id = f"cancel:{unique_id}"
-    state = ExecutionState(
-        task_id=f"old-{unique_id}", context_id=unique_id,
-        session_id=session_id, user_id=require_context().user.user_id, content="first",
+    state = workflow_state(
+        flow_id="cancel",
+        task_id=f"old-{unique_id}",
+        unique_id=unique_id,
+        context_id=unique_id,
+        user_id=require_context().user.user_id,
+        content="first",
     )
     event_type = WorkflowEventType.state_projection_committed
     state.interrupt = InterruptData(
@@ -122,9 +126,12 @@ async def test_replay_preserves_search_scores_and_json_types(di, unique_id: str)
     company = require_context().active_company
     assert company is not None
     key = f"flows:workflow_projection:{company.company_id}:{session_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}", context_id=unique_id, session_id=session_id,
-        user_id=require_context().user.user_id, content="search",
+    state = workflow_state(
+        flow_id="precision",
+        unique_id=unique_id,
+        context_id=unique_id,
+        user_id=require_context().user.user_id,
+        content="search",
     )
     event = WorkflowEventType.state_projection_committed
     state.variables["results"] = [{"score": 1 / 65, "selected": 1}]
@@ -149,10 +156,10 @@ async def test_mixed_session_batch_rejected_before_any_append(di, unique_id: str
 
     runtime = di.workflow_runtime
     session_id = f"projection:{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id="projection",
+        unique_id=unique_id,
         context_id=unique_id,
-        session_id=session_id,
         user_id=require_context().user.user_id,
         content="first",
     )

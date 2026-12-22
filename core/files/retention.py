@@ -15,8 +15,8 @@ class FileRetentionKind(StrEnum):
     PERMANENT = "permanent"
     FLOW_SESSION = "flow_session"
     FLOW_ASSET = "flow_asset"
-    CRM_ENTITY = "crm_entity"
-    CRM_KNOWLEDGE_IMPORT = "crm_knowledge_import"
+    NETWORKLE_ENTITY = "networkle_entity"
+    NETWORKLE_KNOWLEDGE_IMPORT = "networkle_knowledge_import"
     WORK_ITEM = "work_item"
     SYNC_MESSAGE_ATTACHMENT = "sync_message_attachment"
     SYNC_CHANNEL_ASSET = "sync_channel_asset"
@@ -71,8 +71,8 @@ def resolve_retention_ttl_seconds(spec: FileRetentionSpec) -> int:
         return retention.generated_ephemeral_ttl_seconds
     if kind in {
         FileRetentionKind.FLOW_ASSET,
-        FileRetentionKind.CRM_ENTITY,
-        FileRetentionKind.CRM_KNOWLEDGE_IMPORT,
+        FileRetentionKind.NETWORKLE_ENTITY,
+        FileRetentionKind.NETWORKLE_KNOWLEDGE_IMPORT,
         FileRetentionKind.WORK_ITEM,
         FileRetentionKind.SYNC_MESSAGE_ATTACHMENT,
         FileRetentionKind.SYNC_CHANNEL_ASSET,

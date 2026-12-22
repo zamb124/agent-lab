@@ -273,7 +273,7 @@ async def test_calendar_google_oauth_start_redirects_to_provider(
 
     response = await frontend_client.get(
         "/frontend/api/calendar/integrations/google/start",
-        params={"return_path": "/crm/calendar"},
+        params={"return_path": "/networkle/calendar"},
         headers=auth_headers_system,
         follow_redirects=False,
     )
@@ -295,7 +295,7 @@ async def test_calendar_google_oauth_callback_redirects_to_return_path(
         code: str,
     ) -> str:
         _ = (self, state, code)
-        return "/crm/calendar?view=month"
+        return "/networkle/calendar?view=month"
 
     monkeypatch.setattr(CalendarService, "complete_google_oauth", fake_complete_google_oauth)
 
@@ -311,7 +311,7 @@ async def test_calendar_google_oauth_callback_redirects_to_return_path(
     assert location is not None
     assert "calendar_provider=google" in location
     assert "calendar_status=connected" in location
-    assert location.startswith("/crm/calendar?view=month")
+    assert location.startswith("/networkle/calendar?view=month")
 
 
 @pytest.mark.asyncio
@@ -321,7 +321,7 @@ async def test_auth_google_callback_can_finalize_calendar_integration_state(
 ) -> None:
     async def fake_complete_google_oauth(self, state: str, code: str) -> str:
         _ = (self, state, code)
-        return "/crm/calendar"
+        return "/networkle/calendar"
 
     monkeypatch.setattr(CalendarService, "complete_google_oauth", fake_complete_google_oauth)
 
@@ -334,7 +334,7 @@ async def test_auth_google_callback_can_finalize_calendar_integration_state(
     assert response.status_code in {302, 307}
     location = response.headers.get("location")
     assert location is not None
-    assert location.startswith("/crm/calendar")
+    assert location.startswith("/networkle/calendar")
     assert "integration_provider=google" in location
     assert "integration_service=calendar" in location
     assert "integration_status=connected" in location

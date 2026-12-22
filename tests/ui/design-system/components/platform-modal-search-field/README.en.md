@@ -1,6 +1,6 @@
 # Modal Search Field
 
-`platform-modal-search-field` is imported from `@platform/lib/components/platform-modal-search-field.js`. Contract sources: `core/frontend/static/lib/components/platform-modal-search-field.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-modal-search-field` is imported from `@platform/lib/components/platform-modal-search-field.js`. Contract sources: `core/frontend/static/lib/components/platform-modal-search-field.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-modal-search-field.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-modal-search-field/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-modal-search-field.spec.ts
 uv run pytest tests/ui/design-system/components/platform-modal-search-field/playwright.spec.py -v
 ```

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -24,30 +21,11 @@ from apps.flows.src.models.flow_api import (
     FlowNodeTypeCard,
     FlowResourceTypeCard,
 )
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.websocket import EmptyPayload
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_node_types_rest_and_op_share_payload(
@@ -65,7 +43,7 @@ async def test_node_types_rest_and_op_share_payload(
     static_types = {card.node_type for card in FLOW_NODE_TYPE_CARDS}
     listed_types = {card.node_type for card in http_body.items}
     assert static_types <= listed_types
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_node_types(
             EmptyPayload(),
             user=user,
@@ -89,7 +67,7 @@ async def test_resource_types_rest_and_op_share_payload(
     assert [card.model_dump(mode="json") for card in http_body.items] == [
         card.model_dump(mode="json") for card in FLOW_RESOURCE_TYPE_CARDS
     ]
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_resource_types(
             EmptyPayload(),
             user=user,
@@ -111,7 +89,7 @@ async def test_exception_absorb_allow_names_rest_and_op_share_payload(
     assert http_resp.status_code == 200, http_resp.text
     http_body = ListResponse[str].model_validate(http_resp.json())
     assert http_body.items == list_exception_absorb_allow_values()
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_exception_absorb_allow_names(
             EmptyPayload(),
             user=user,
@@ -133,7 +111,7 @@ async def test_execution_limits_rest_and_op_share_payload(
     assert http_resp.status_code == 200, http_resp.text
     http_body = FlowExecutionLimits.model_validate(http_resp.json())
     assert http_body.graph_max_iterations == get_graph_max_iterations()
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_execution_limits(
             EmptyPayload(),
             user=user,

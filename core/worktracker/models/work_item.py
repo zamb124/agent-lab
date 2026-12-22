@@ -19,9 +19,9 @@ from core.worktracker.models.types import (
     TERMINAL_WORK_ITEM_STATES,
     AssigneeKind,
     CalendarEventLink,
-    CrmEntityLink,
     FileLink,
     FlowSessionLink,
+    NetworkleEntityLink,
     QueueAssignment,
     RagDocumentLink,
     StockLocationLink,
@@ -94,7 +94,7 @@ class WorkItem(PlatformModel):
     hooks: list[WorkItemHook] = DbField(default_factory=list, db_type="JSONB")
     resolution: WorkItemResolution | None = DbField(default=None, db_type="JSONB")
     links: list[
-        CrmEntityLink
+        NetworkleEntityLink
         | FlowSessionLink
         | SyncMessageLink
         | RagDocumentLink
@@ -236,36 +236,36 @@ class WorkItem(PlatformModel):
         return None
 
     @classmethod
-    async def any_crm_activity_by_entity_id(
+    async def any_networkle_activity_by_entity_id(
         cls, company_id: str, entity_id: str
     ) -> Self | None:
-        """Любая задача kind=crm_activity, у которой CrmEntityLink.entity_id совпал. Порядок строк не задан. Нет совпадения — None."""
+        """Любая задача kind=networkle_activity, у которой NetworkleEntityLink.entity_id совпал. Порядок строк не задан. Нет совпадения — None."""
         rows = await cls.objects.filter(
             company_id=company_id,
-            kind=WorkItemKind.CRM_ACTIVITY,
+            kind=WorkItemKind.NETWORKLE_ACTIVITY,
         ).all()
         for row in rows:
             for link in row.links:
-                if isinstance(link, CrmEntityLink) and link.entity_id == entity_id:
+                if isinstance(link, NetworkleEntityLink) and link.entity_id == entity_id:
                     return row
         return None
 
     @classmethod
-    async def ids_by_crm_entity_id(
+    async def ids_by_networkle_entity_id(
         cls, company_id: str, entity_ids: list[str]
     ) -> dict[str, str]:
-        """entity_id к work_item_id среди crm_activity. Пустой список — {}. Нет связи — ключа нет. Порядок строк не задан, повторный entity_id перезаписывает значение."""
+        """entity_id к work_item_id среди networkle_activity. Пустой список — {}. Нет связи — ключа нет. Порядок строк не задан, повторный entity_id перезаписывает значение."""
         if len(entity_ids) == 0:
             return {}
         wanted = set(entity_ids)
         mapped: dict[str, str] = {}
         rows = await cls.objects.filter(
             company_id=company_id,
-            kind=WorkItemKind.CRM_ACTIVITY,
+            kind=WorkItemKind.NETWORKLE_ACTIVITY,
         ).all()
         for row in rows:
             for link in row.links:
-                if isinstance(link, CrmEntityLink) and link.entity_id in wanted:
+                if isinstance(link, NetworkleEntityLink) and link.entity_id in wanted:
                     mapped[link.entity_id] = row.work_item_id
         return mapped
 

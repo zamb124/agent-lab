@@ -23,11 +23,11 @@ describe('calendarReducer', () => {
     it('does not expose unrelated events in a mounted schedule', () => {
         const filter = { scheduled_meetings_only: true };
         const loading = calendarReducer(initialCalendarState, ev(CALENDAR_EVENTS.EVENTS_LOAD_REQUESTED, filter));
-        const all = calendarReducer(loading, ev(CALENDAR_EVENTS.EVENTS_LOADED, { items: [{ event_id: 'crm' }] }));
+        const all = calendarReducer(loading, ev(CALENDAR_EVENTS.EVENTS_LOADED, { items: [{ event_id: 'networkle' }] }));
         expect(all.scheduled.loading).toBe(true);
         const result = calendarReducer(all, ev(CALENDAR_EVENTS.EVENTS_LOADED, { ...filter, items: [{ event_id: 'meeting' }] }));
         expect(result.scheduled).toEqual({ loading: false, events: [{ event_id: 'meeting' }] });
-        expect(result.events).toEqual([{ event_id: 'crm' }]);
+        expect(result.events).toEqual([{ event_id: 'networkle' }]);
     });
 
     it('EVENT_CREATED добавляет', () => {

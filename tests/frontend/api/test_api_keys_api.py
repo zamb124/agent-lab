@@ -92,7 +92,7 @@ class TestApiKeysAPI:
                 "scopes": [
                     "agents:read",
                     "agents:write",
-                    "crm:read",
+                    "networkle:read",
                     "rag:read"
                 ]
             }
@@ -257,8 +257,8 @@ class TestApiKeysAPI:
         valid_scopes = [
             "agents:read",
             "agents:write",
-            "crm:read",
-            "crm:write",
+            "networkle:read",
+            "networkle:write",
             "rag:read",
             "rag:write",
             "billing:read"

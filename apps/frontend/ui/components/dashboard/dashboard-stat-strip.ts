@@ -83,7 +83,7 @@ export class DashboardStatStrip extends PlatformElement {
     }
 
     _balanceValue(subscription: unknown) {
-        const formatted = isPlainRecord(subscription) ? this._formatCurrency(subscription.balance) : null;
+        const formatted = isPlainRecord(subscription) ? this._formatCurrency(subscription.available_balance) : null;
         if (formatted === null) return '—';
         return `${formatted} ${this.t('console_home.currency_rub')}`;
     }
@@ -104,8 +104,8 @@ export class DashboardStatStrip extends PlatformElement {
         if (activeCompanyId === 'system') {
             return `${total} / ${total}`;
         }
-        const hasLinnexModelsInternalService = items.some((item) => isPlainRecord(item) && item.name === 'provider_litserve');
-        const online = hasLinnexModelsInternalService ? total - 1 : total;
+        const hasLinnexLocalModelsInternalService = items.some((item) => isPlainRecord(item) && item.name === 'provider_litserve');
+        const online = hasLinnexLocalModelsInternalService ? total - 1 : total;
         return `${online} / ${total}`;
     }
 

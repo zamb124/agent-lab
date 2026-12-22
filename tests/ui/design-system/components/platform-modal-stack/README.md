@@ -1,6 +1,6 @@
 # Modal Stack
 
-`platform-modal-stack` импортируется из `@platform/lib/components/platform-modal-stack.js`. Источник контракта: `core/frontend/static/lib/components/platform-modal-stack.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-modal-stack` импортируется из `@platform/lib/components/platform-modal-stack.js`. Источник контракта: `core/frontend/static/lib/components/platform-modal-stack.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-modal-stack.spec.ts`.
 
 ## Назначение
 
@@ -54,6 +54,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-modal-stack/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-modal-stack.spec.ts
 uv run pytest tests/ui/design-system/components/platform-modal-stack/playwright.spec.py -v
 ```

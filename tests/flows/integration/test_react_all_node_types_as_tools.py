@@ -8,7 +8,6 @@
 - Проверяем state после каждой итерации
 """
 
-import time
 
 import pytest
 
@@ -18,12 +17,14 @@ from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.reflection import CriticCriterion, CriticPolicy, ReflectionTarget
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.a2a import mapping_from_struct
 from core.context import require_context
 from core.types import JsonObject, require_json_object
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
+
+pytestmark = pytest.mark.sandbox_vm
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
 REQUEST_PARAMETERS_SCHEMA: JsonObject = {
@@ -31,11 +32,6 @@ REQUEST_PARAMETERS_SCHEMA: JsonObject = {
     "properties": {"request": {"type": "string"}},
     "required": ["request"],
 }
-
-
-def make_state(*, flow_id: str = "test-agent", **kwargs) -> ExecutionState:
-    """Создаёт ExecutionState."""
-    return workflow_state(flow_id=flow_id, unique_id=str(time.time_ns()), user_id=require_context().user.user_id, **kwargs)
 
 
 def reflection_policy() -> CriticPolicy:
@@ -117,7 +113,7 @@ class TestReactToolsModifyState:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="Run pipeline")
+        state = workflow_state(content="Run pipeline", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
         assert result.step1_done is True, "step1 должен был выполниться"
         assert result.step1_value == 10, "step1: 5*2=10"
@@ -180,7 +176,7 @@ class TestReactToolsModifyState:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="Process list")
+        state = workflow_state(content="Process list", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
         assert result.list_created is True
         assert result.my_list == [1, 2, 3, 4], f"Список должен быть [1,2,3,4], got {result.my_list}"
@@ -243,7 +239,7 @@ class TestCodeNodeWithNamedParams:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="Test params")
+        state = workflow_state(content="Test params", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
         assert result.all_received is True
         assert result.received_str == "hello"
@@ -341,7 +337,7 @@ class TestAgentSkillsAsTools:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="Use skills")
+        state = workflow_state(content="Use skills", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
         assert result.math_executed is True, "math skill должен был выполниться"
         assert result.math_result == 30, "math: 10+20=30"
@@ -382,7 +378,10 @@ class TestAllNodeTypesAsToolsWithStateChange:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        result = await run_node(di=di, node=react, state=make_state(content="test"))
+        result = await run_node(di=di, node=react, state=workflow_state(
+            content="test",
+            user_id=require_context().user.user_id,
+        ))
         assert result.code_executed is True, "CODE должен изменить state"
         assert result.code_result == 500, "CODE: 5*100=500"
 
@@ -419,7 +418,10 @@ class TestAllNodeTypesAsToolsWithStateChange:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        result = await run_node(di=di, node=react, state=make_state(content="test"))
+        result = await run_node(di=di, node=react, state=workflow_state(
+            content="test",
+            user_id=require_context().user.user_id,
+        ))
         assert result.helper_flag is True, "LLM_NODE subagent должен изменить state"
         assert result.helper_value == 42, "LLM_NODE: helper_value=42"
 
@@ -475,7 +477,10 @@ class TestAllNodeTypesAsToolsWithStateChange:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        result = await run_node(di=di, node=react, state=make_state(content="test"))
+        result = await run_node(di=di, node=react, state=workflow_state(
+            content="test",
+            user_id=require_context().user.user_id,
+        ))
         assert result.skill_executed is True, "AGENT skill должен изменить state"
         assert result.skill_result == "skill:test_value", "AGENT: skill_result"
         await FlowConfig.delete_by_flow_id("skill_test_agent")
@@ -498,7 +503,10 @@ class TestAllNodeTypesAsToolsWithStateChange:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        result = await run_node(di=di, node=node, state=make_state(content="start"))
+        result = await run_node(di=di, node=node, state=workflow_state(
+            content="start",
+            user_id=require_context().user.user_id,
+        ))
         assert tool_id in result.tool_results
         return result
 
@@ -638,7 +646,11 @@ class TestAgentCallsOwnSkillsAsTools:
         )
         agent = await di.flow_factory.get_flow("self_skill_agent", tool_registry=di.tool_registry)
         assert agent is not None
-        state = make_state(flow_id="self_skill_agent", content="Use your skills")
+        state = workflow_state(
+            flow_id="self_skill_agent",
+            content="Use your skills",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=agent, state=state)
         assert result.skill_a_executed is True, "Skill A должен выполниться"
         assert result.skill_a_result == 25, "Skill A: 5^2 = 25"
@@ -739,7 +751,11 @@ class TestAgentCallsOwnSkillsAsTools:
         )
         agent = await di.flow_factory.get_flow("main_agent", tool_registry=di.tool_registry)
         assert agent is not None
-        state = make_state(flow_id="main_agent", content="Use skills")
+        state = workflow_state(
+            flow_id="main_agent",
+            content="Use skills",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=agent, state=state)
         assert result.own_skill_executed is True, "Own skill должен выполниться"
         assert result.own_result == 70, "Own skill: 7*10=70"
@@ -816,7 +832,7 @@ class TestParallelToolExecution:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="Run parallel")
+        state = workflow_state(content="Run parallel", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
         assert result.slow_done is True, "slow_tool должен выполниться"
         assert result.fast_done is True, "fast_tool должен выполниться"
@@ -839,6 +855,7 @@ class TestParallelToolExecution:
         )
 
     @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm(exclusive=True)
     async def test_parallel_execution_is_actually_parallel(self, mock_llm_with_queue, di):
         """
         Проверяем что tools РЕАЛЬНО выполняются параллельно.
@@ -888,7 +905,7 @@ class TestParallelToolExecution:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        state = make_state(content="test")
+        state = workflow_state(content="test", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
 
         def execution_window(tool_name: str) -> tuple[float, float]:
@@ -949,7 +966,10 @@ class TestParallelToolExecution:
             flow_factory=di.flow_factory,
             tool_registry=di.tool_registry,
         )
-        result = await run_node(di=di, node=llm_node, state=make_state(content="test"))
+        result = await run_node(di=di, node=llm_node, state=workflow_state(
+            content="test",
+            user_id=require_context().user.user_id,
+        ))
         assert result.first_wrote is True
         assert result.second_wrote is True
         assert result.shared_value == 999, "Последний (second_writer) должен победить"

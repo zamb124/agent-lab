@@ -90,7 +90,7 @@ wire-типы (*.gen.ts)                     генерируются из Pydan
 
 ## Контракт kit
 
-- Один компонент на задачу: тег `platform-*`, UIKDS-карточка `tests/ui/design-system/components/<tag>/` (`contract.spec.ts`, `playwright.spec.py`, README), запись в `tests/ui/design-system/catalog.yaml`.
+- Один компонент на задачу: тег `platform-*`, UIKDS-карточка `tests/ui/design-system/components/<tag>/` (`contract.spec.ts`, `playwright.spec.py`, README), запись с путями к WTR в `contracts` реестра `tests/ui/design-system/catalog.yaml`.
 - Компонент kit не знает сервисов: нет импортов `apps/`, нет доменных типов в props — generic-контракт и типизированные события в `HTMLElementEventMap`.
 - Поля — через `<platform-field-shell>`; label, hint, error — props.
 - Стили — токены и shared-модули; `static styles` компонента — только layout своего shadow.

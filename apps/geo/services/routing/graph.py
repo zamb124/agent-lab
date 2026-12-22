@@ -66,6 +66,9 @@ class ModeGraphs:
     # вершине, выезжаю по этому ребру». Вершина без gadget — её base-индекс.
     arr_node: dict[tuple[int, int], int]
     dep_node: dict[tuple[int, int], int]
+    # В special-вершине base служит только стартом. У финиша нет выходов,
+    # иначе транзит мог бы обойти штраф vin → vout через общую вершину.
+    finish_node: dict[int, int]
 
     def arrival(self, base_vidx: int, edge_id: int) -> int:
         return self.arr_node.get((base_vidx, edge_id), base_vidx)

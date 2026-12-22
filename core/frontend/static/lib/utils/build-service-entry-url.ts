@@ -8,7 +8,7 @@ import { PLATFORM_SERVICES } from './platform-services-catalog.js';
 const SERVICE_DEV_PORTS: Readonly<Record<string, string>> = Object.freeze({
     flows: '8001',
     frontend: '8002',
-    crm: '8003',
+    networkle: '8003',
     rag: '8004',
     sync: '8005',
     worktracker: '8021',

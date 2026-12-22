@@ -1,23 +1,11 @@
 """Интеграционные тесты ноды type=resource (pass-through)."""
 
-import uuid
 
 import pytest
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.runtime.nodes import ResourceNode, create_node
-from apps.flows.src.state import ExecutionState
-
-
-def _minimal_state() -> ExecutionState:
-    uid = uuid.uuid4().hex[:12]
-    return ExecutionState(
-        task_id=f"test-task-{uid}",
-        context_id=f"test-context-{uid}",
-        user_id="test-user",
-        session_id=f"test-flow:test-context-{uid}",
-        messages=[],
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestResourceNode:
@@ -38,7 +26,7 @@ class TestResourceNode:
             config={"node_type": NodeType.RESOURCE.value, "resources": {}},
             execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
-        state = _minimal_state()
+        state = workflow_state(flow_id="test-flow", user_id="test-user")
         state.content = "keep"
         out = await node.execute(state)
         assert out is state

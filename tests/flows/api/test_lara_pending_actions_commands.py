@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import pytest
 from httpx2 import AsyncClient
 
-from apps.crm.di import CrmDi
+from apps.networkle.di import NetworkleDi
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.lara_operations import (
     LaraPendingActionApplyPayload,
@@ -56,22 +56,22 @@ def _apply_payload(*, pending_action_id: str, context_id: str) -> LaraPendingAct
     )
 
 
-async def test_lara_pending_actions_apply_http_equals_op_after_crm_propose(
+async def test_lara_pending_actions_apply_http_equals_op_after_networkle_propose(
     client: AsyncClient,
     di: FlowsDi,
-    crm_service: object,
-    crm_client: AsyncClient,
-    crm_di,
+    networkle_service: object,
+    networkle_client: AsyncClient,
+    networkle_di,
     system_user_id: str,
     unique_id: str,
 ) -> None:
-    _ = crm_service, crm_client
-    if not isinstance(crm_di, CrmDi):
-        raise TypeError("crm_di fixture must be CrmDi")
+    _ = networkle_service, networkle_client
+    if not isinstance(networkle_di, NetworkleDi):
+        raise TypeError("networkle_di fixture must be NetworkleDi")
     context_id = f"ctx-lara-apply-{unique_id}"
     namespace = f"g_{unique_id}"
     with _user_scope(system_user_id, name="System"):
-        proposed = await di.lara_facade.preview_crm_create_note(
+        proposed = await di.lara_facade.preview_networkle_create_note(
             name=f"lara-cmd-note-{unique_id}",
             description="identity: HTTP apply == op apply",
             note_date=None,
@@ -95,13 +95,13 @@ async def test_lara_pending_actions_apply_http_equals_op_after_crm_propose(
         raise AssertionError("Lara apply: result должен быть объектом")
     entity_payload = result_payload["entity"]
     if not isinstance(entity_payload, dict):
-        raise AssertionError("Lara apply: result.entity должен быть CRM-сущностью")
+        raise AssertionError("Lara apply: result.entity должен быть NETWORKLE-сущностью")
     entity_id = entity_payload["entity_id"]
     if not isinstance(entity_id, str) or entity_id == "":
-        raise AssertionError("Lara apply: CRM entity_id обязателен")
-    note = await crm_di.entity_service.get_entity(entity_id)
+        raise AssertionError("Lara apply: NETWORKLE entity_id обязателен")
+    note = await networkle_di.entity_service.get_entity(entity_id)
     if note is None:
-        raise AssertionError(f"Lara apply: CRM-заметка {entity_id} не найдена")
+        raise AssertionError(f"Lara apply: NETWORKLE-заметка {entity_id} не найдена")
     assert note.name == f"lara-cmd-note-{unique_id}"
 
     with _user_scope(system_user_id, name="System") as user:
@@ -129,7 +129,7 @@ async def test_lara_pending_actions_apply_owner_mismatch_is_forbidden(
     context_id = f"ctx-lara-owner-{unique_id}"
     foreign_user_id = f"user-lara-foreign-{unique_id}"
     with _user_scope(foreign_user_id, name="Foreign"):
-        proposed = await di.lara_facade.preview_crm_create_note(
+        proposed = await di.lara_facade.preview_networkle_create_note(
             name=f"lara-owner-note-{unique_id}",
             description="identity: чужой pending_action_id",
             note_date=None,

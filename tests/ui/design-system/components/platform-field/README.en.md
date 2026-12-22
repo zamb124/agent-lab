@@ -1,6 +1,6 @@
 # Field
 
-`platform-field` is imported from `@platform/lib/components/fields/platform-field.js`. Contract sources: `core/frontend/static/lib/components/fields/platform-field.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-field` is imported from `@platform/lib/components/fields/platform-field.js`. Contract sources: `core/frontend/static/lib/components/fields/platform-field.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/control-matrix.spec.ts`, `tests/frontend_core/browser/components/fields.spec.ts`.
 
 ## Purpose
 
@@ -60,6 +60,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/control-matrix.spec.ts tests/frontend_core/browser/components/fields.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field/playwright.spec.py -v
 ```

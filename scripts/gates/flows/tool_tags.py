@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CI gate: builtin tool tags — whitelist, 1 tag (dual only crm+worktracker)."""
+"""CI gate: builtin tool tags — whitelist, 1 tag (dual only networkle+worktracker)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from apps.flows.tools.builtin_catalog import builtin_tools
 
 TOOL_TAG_WHITELIST: frozenset[str] = frozenset(
     {
-        "crm",
+        "networkle",
         "documents",
         "files",
         "sync",
@@ -34,7 +34,7 @@ TOOL_TAG_WHITELIST: frozenset[str] = frozenset(
     }
 )
 
-ALLOWED_DUAL: frozenset[str] = frozenset({"crm", "worktracker"})
+ALLOWED_DUAL: frozenset[str] = frozenset({"networkle", "worktracker"})
 
 
 def _collect_errors() -> list[str]:
@@ -54,7 +54,7 @@ def _collect_errors() -> list[str]:
             continue
         if len(tags) == 2 and frozenset(tags) != ALLOWED_DUAL:
             errors.append(
-                f"{tool_id}: dual tags must be {{crm, worktracker}}, got {tags!r}"
+                f"{tool_id}: dual tags must be {{networkle, worktracker}}, got {tags!r}"
             )
     return errors
 

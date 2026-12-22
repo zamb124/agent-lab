@@ -14,25 +14,9 @@ from tests.fixtures.platform_events import (
     wait_platform_event_payload,
 )
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX
+from tests.shop.builders import shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-async def _shop_with_product(
-    client: AsyncClient, slug: str, price: int = 50000
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Shop {slug}", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    resp = await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Пицца", "price_minor": price},
-    )
-    assert resp.status_code == 200, resp.text
-    return shop, resp.json()
 
 
 async def _make_group(
@@ -79,7 +63,7 @@ class TestModifierAdmin:
     async def test_group_option_crud_and_attach(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop, product = await _shop_with_product(
+        shop, product = await shop_with_product(
             shop_client, f"mod-{unique_id[:8]}"
         )
         shop_id = shop["shop_id"]
@@ -114,7 +98,7 @@ class TestModifierAdmin:
     async def test_isolation_other_company(
         self, shop_client: AsyncClient, shop_client_company2: AsyncClient, unique_id: str
     ) -> None:
-        shop, _ = await _shop_with_product(shop_client, f"iso-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"iso-{unique_id[:8]}")
         resp = await shop_client_company2.get(
             f"{_SHOPS}/{shop['shop_id']}/modifier-groups"
         )
@@ -126,7 +110,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"dp-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         shop_id = shop["shop_id"]
         group = await _make_group(shop_client, shop_id, "Добавки")
         gid = group["shop_modifier_group_id"]
@@ -152,7 +136,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"req-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         shop_id = shop["shop_id"]
         group = await _make_group(
             shop_client, shop_id, "Размер", selection_mode="single", min_selected=1
@@ -170,7 +154,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"abs-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         shop_id = shop["shop_id"]
         size = await _make_group(
             shop_client,
@@ -206,7 +190,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"lim-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         shop_id = shop["shop_id"]
         group = await _make_group(shop_client, shop_id, "Добавки", max_selected=10)
         gid = group["shop_modifier_group_id"]
@@ -227,7 +211,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sg-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         shop_id = shop["shop_id"]
         group = await _make_group(
             shop_client, shop_id, "Соус", selection_mode="single", max_selected=1
@@ -252,7 +236,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"un-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         shop_id = shop["shop_id"]
         group = await _make_group(shop_client, shop_id, "Добавки")
         gid = group["shop_modifier_group_id"]
@@ -284,7 +268,7 @@ class TestModifierPricing:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"nest-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         shop_id = shop["shop_id"]
         size = await _make_group(
             shop_client, shop_id, "Размер", selection_mode="single", min_selected=1
@@ -333,7 +317,7 @@ class TestModifierSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"snap-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         shop_id = shop["shop_id"]
         size = await _make_group(
             shop_client,
@@ -371,7 +355,7 @@ class TestModifierSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"ois-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         shop_id = shop["shop_id"]
         group = await _make_group(shop_client, shop_id, "Добавки")
         gid = group["shop_modifier_group_id"]
@@ -416,7 +400,7 @@ class TestAiSuggestOptions:
         Под MockLLM flow возвращает схему-заглушку ``{"options": []}`` → сервис
         отвечает честным ``ai_empty_result``; 200 с items — на живом провайдере.
         """
-        shop, _ = await _shop_with_product(shop_client, f"ais-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"ais-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/suggest-options",

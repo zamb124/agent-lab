@@ -23,9 +23,13 @@ alwaysApply: false
 - Группы: `group:{company_id}/{name}`; `group:admin` глобальный → `platform:global#admin` (`ensure_platform_global_admin`); `AuthzObject.group` без `company_id` — только для `admin`.
 - Company-visible — запись `company:{id}#member` → `viewer` ресурса (у `wiki_page` — `company_viewer`), а не другая формула `can_view`.
 - Ключи объектов — `core/authz/ids.py`: составной `{company}/{id}` (`format_namespace_key`, `format_flow_branch_key`) с percent-encode; простой — `to_fga_object_id`; сырой `:` в ключе запрещён.
-- Оси wire не смешиваются: link/share permission — только `viewer`/`editor`; CRM-гранты — `viewer`/`editor`/`admin`/`owner`; mailbox — `owner`/`member`/`manager`; роли компании — `owner`/`admin`/`developer`/`viewer` (идентичность, не Check).
+- Оси wire не смешиваются: link/share permission — только `viewer`/`editor`; NetWorkle-гранты — `viewer`/`editor`/`admin`/`owner`; mailbox — `owner`/`member`/`manager`; роли компании — `owner`/`admin`/`developer`/`viewer` (идентичность, не Check).
 
 ## Канон
+
+- В Router право использовать подключение проверяется по субъекту, компании и проекту перед каждой отправкой. Право использования не даёт права чтения секрета. Отзыв запрещает новые попытки. Ключ приложения, ключ поставщика и служебный контекст имеют разные назначения и невзаимозаменяемы. [без гейта]
+- Внутренний вызов модели связывай с действующей служебной идентичностью и проверяемым контекстом исполнения. Проверяй компанию, инициатора, исполнителя, проект, работу и область операции. Поля запроса модели и заголовки внешнего клиента не задают полномочия. [без гейта]
+- Ключ приложения Router хранит общий ApiKeyRecord. Назначение отделено от ключей консоли и Desktop. Обязательны срок действия, проект, режим оплаты, разрешённые модели и операции. Пустое разрешение не означает полный доступ. Каталог и вызов проверяют одну политику. Выданный ключ только сужает права на маршрут. Источник маршрута проверяет действующую ревизию подключения, проект, владельца и плательщика до резерва. Статус компании и создателя ключа должен оставаться активным. Снимок каталога не даёт права на отправку. Отзыв и новый допуск сериализуются до резерва, завершение допущенной операции не требует действующего ключа приложения. [без гейта]
 
 1. Check объекта — метод сервиса: `authz.require_can_view|edit|admin(AuthzObject.<type>(id))`, `require_relation(...)`, `require_company_admin()`; subject — из request context. `op_*` проверяет только членство (`core/request_scope.py`) → `architecture.mdc`.
 2. Check до existence: нет tuples или нет объекта — 403; 404 — только после успешного Check (ветка или версия внутри видимого объекта).
@@ -45,7 +49,7 @@ alwaysApply: false
 | Тип | Tenancy `company` | Company-visible | Helpers / backfill |
 |---|---|---|---|
 | `platform_namespace` | всегда | `company#member` viewer и editor | `core/namespace/authz/` |
-| `crm_namespace`, `crm_entity` | всегда | namespace — viewer и editor; entity public — `user:*` viewer | `apps/crm/authz/` |
+| `networkle_namespace`, `networkle_entity` | всегда | namespace — viewer и editor; entity public — `user:*` viewer | `apps/networkle/authz/` |
 | `wiki_page` | всегда | `company_viewer` (не каскадирует через `parent`) | `apps/wiki/authz/` |
 | `document_catalog` / `document_file` | каталог — всегда / файл — через `catalog` | `lister` корня, `source` якоря, viewer каталога | `core/documents/authz/` |
 | `sync_channel` | всегда | не пишется; `can_view = can_edit` = member ∨ admin ∨ owner; `member: [user, company#member]` — кросс-компанейский каскад компании | `apps/sync/authz/` |

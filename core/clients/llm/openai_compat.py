@@ -2,26 +2,35 @@
 
 from __future__ import annotations
 
-import json
+from math import isfinite
 
+from core.a2a.usage_tokens import coerce_usage_token_count
 from core.types import JsonObject, require_json_object
 
 
-def masked_headers(headers: dict[str, str]) -> dict[str, str]:
-    sanitized = dict(headers)
-    for key in list(sanitized.keys()):
-        lower_key = key.lower()
-        if (
-            lower_key == "authorization"
-            or lower_key in ("api-key", "x-api-key")
-            or lower_key.endswith("-api-key")
-        ):
-            sanitized[key] = "***"
-    return sanitized
+def chat_token_counts(usage: JsonObject) -> tuple[int, int, bool]:
+    """Check both OpenAI and internal A2A counters without turning missing evidence into a free call."""
+    confirmed = usage.get("usage_unconfirmed", False) is False
 
+    def counter(field: str, alias: str | None = None) -> int:
+        nonlocal confirmed
+        try:
+            value = coerce_usage_token_count(usage.get(field, usage.get(alias) if alias else None), field)
+            if alias and alias in usage and field in usage and coerce_usage_token_count(usage[alias], alias) != value:
+                confirmed = False
+        except ValueError:
+            confirmed = False
+            return 0
+        if value < 0:
+            confirmed = False
+            return 0
+        return value
 
-def pretty_json(payload: JsonObject) -> str:
-    return json.dumps(payload, ensure_ascii=False, indent=2)
+    prompt = counter("prompt_tokens", "input_tokens")
+    completion = counter("completion_tokens", "output_tokens")
+    if usage.get("total_tokens") is not None and counter("total_tokens") != prompt + completion:
+        confirmed = False
+    return prompt, completion, confirmed
 
 
 def merge_openai_compatible_usage_into_usage_data(
@@ -33,29 +42,38 @@ def merge_openai_compatible_usage_into_usage_data(
     Токены — стандартные поля OpenAI. Поля cost / cost_details — расширения
     (OpenRouter и др. совместимые шлюзы); пишем только если ключ есть и значение число.
     """
-    prompt_tokens = usage.get("prompt_tokens")
-    completion_tokens = usage.get("completion_tokens")
-    input_tokens = (
-        int(prompt_tokens)
-        if isinstance(prompt_tokens, (int, float)) and not isinstance(prompt_tokens, bool)
-        else 0
-    )
-    output_tokens = (
-        int(completion_tokens)
-        if isinstance(completion_tokens, (int, float)) and not isinstance(completion_tokens, bool)
-        else 0
-    )
+    for key in ("usage_unconfirmed", "provider_reported_cost", "provider_upstream_inference_cost"):
+        _ = usage_data.pop(key, None)
+
+    input_tokens, output_tokens, confirmed = chat_token_counts(usage)
+    if not confirmed:
+        usage_data["usage_unconfirmed"] = True
     usage_data["input_tokens"] = input_tokens
     usage_data["output_tokens"] = output_tokens
-    total = usage.get("total_tokens")
-    if isinstance(total, (int, float)) and not isinstance(total, bool):
-        usage_data["total_tokens"] = int(total)
-    else:
-        usage_data["total_tokens"] = input_tokens + output_tokens
+    # These are subsets of prompt_tokens. Keep explicit zero distinct from unknown.
+    _ = usage_data.pop("prompt_tokens_details", None)
+    prompt_details = usage.get("prompt_tokens_details", usage.get("input_tokens_details"))
+    if isinstance(prompt_details, dict):
+        counters: JsonObject = {
+            key: prompt_details[key]
+            for key in (
+                "cached_tokens", "cache_write_tokens", "cache_write_5m_tokens", "cache_write_1h_tokens",
+                "cache_write_tokens_details",
+            )
+            if key in prompt_details
+        }
+        if counters:
+            usage_data["prompt_tokens_details"] = counters
+    elif prompt_details is not None:
+        usage_data["usage_unconfirmed"] = True
+    usage_data["total_tokens"] = input_tokens + output_tokens
 
     cost = usage.get("cost")
-    if isinstance(cost, (int, float)) and not isinstance(cost, bool):
-        usage_data["provider_reported_cost"] = float(cost)
+    if cost is not None:
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool) and isfinite(cost) and cost >= 0:
+            usage_data["provider_reported_cost"] = float(cost)
+        else:
+            usage_data["usage_unconfirmed"] = True
 
     details = usage.get("cost_details")
     if isinstance(details, dict):
@@ -66,7 +84,6 @@ def merge_openai_compatible_usage_into_usage_data(
 
 
 __all__ = [
-    "masked_headers",
+    "chat_token_counts",
     "merge_openai_compatible_usage_into_usage_data",
-    "pretty_json",
 ]

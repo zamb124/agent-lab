@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from playwright.async_api import Page, expect
 
@@ -43,11 +41,9 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_open_queues,
     worktracker_open_task_page,
 )
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_create_from_header, ui_set_platform_field
 from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 OPERATOR_FOLLOWUP = "Уточните, пожалуйста, номер заказа для возврата."
 
@@ -185,6 +181,7 @@ async def test_worktracker_setup_operator_queue(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
+@pytest.mark.sandbox_vm
 async def test_worktracker_operator_inbox_single_reply(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -300,6 +297,7 @@ async def test_worktracker_operator_inbox_single_reply(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
+@pytest.mark.sandbox_vm
 async def test_worktracker_operator_takeover_dialog(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -429,6 +427,7 @@ async def test_worktracker_operator_takeover_dialog(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
+@pytest.mark.sandbox_vm
 async def test_worktracker_route_and_reassign_tasks(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -754,7 +753,7 @@ async def test_worktracker_my_tasks(
     )
 
     await page.keyboard.press("Escape")
-    await page.locator("worktracker-my-tasks-page platform-button[icon-only][icon='plus']").click()
+    await ui_create_from_header(my_page)
     create_modal = page.locator("worktracker-work-item-create-modal")
     await expect(create_modal).to_be_visible(timeout=30_000)
     fields = create_modal.locator("platform-field")

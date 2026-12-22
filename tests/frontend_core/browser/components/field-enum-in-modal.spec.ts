@@ -14,7 +14,7 @@ import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
 const ENUM_VALUES = [
     { value: 'flows/flow/updated', label: 'flows/flow/updated — Flow updated' },
-    { value: 'crm/entity/created', label: 'crm/entity/created — Entity created' },
+    { value: 'networkle/entity/created', label: 'networkle/entity/created — Entity created' },
     { value: 'sync/message/created', label: 'sync/message/created — Message created' },
 ];
 
@@ -108,7 +108,7 @@ describe('platform-field-enum inside glass-modal', () => {
         const values = Array.from(qsa(shadow(pfEnum), '[data-enum-value]'))
             .map((li) => li.getAttribute('data-enum-value'));
         expect(values).to.include('flows/flow/updated');
-        expect(values).to.include('crm/entity/created');
+        expect(values).to.include('networkle/entity/created');
         expect(values).to.include('');
 
         const rect = popover.getBoundingClientRect();

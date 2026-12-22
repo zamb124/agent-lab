@@ -20,9 +20,9 @@ describe('platform service-shell', function () {
 
     it('preserves real links, disabled semantics, stable press geometry and a single keyboard activation', async () => {
         const el = await fixture<TestEl>(html`<platform-services-launcher
-            .includeServiceIds=${['crm', 'wiki']} .disabledById=${{ wiki: true }}
+            .includeServiceIds=${['networkle', 'wiki']} .disabledById=${{ wiki: true }}
         ></platform-services-launcher>`);
-        expect(qs(shadow(el), 'a[href][data-service-id="crm"]').href).to.contain('crm');
+        expect(qs(shadow(el), 'a[href][data-service-id="networkle"]').href).to.contain('networkle');
         el.navigateMode = 'event-only';
         await elementUpdated(el);
         const calls: string[] = [];
@@ -45,7 +45,7 @@ describe('platform service-shell', function () {
         expect(calls).to.deep.equal([]);
         tile.focus();
         await sendKeys({ press: 'Space' });
-        expect(calls).to.deep.equal(['crm']);
+        expect(calls).to.deep.equal(['networkle']);
     });
 
     it('switches company inside the real catalog and restores the sidebar trigger', async () => {
@@ -66,7 +66,7 @@ describe('platform service-shell', function () {
         await elementUpdated(launcher);
         expect(system.isConnected).to.be.false;
         expect(qsa(shadow(launcher), '[data-service-id="litserve"]')).to.be.empty;
-        qs(shadow(launcher), 'button[data-service-id="crm"]').focus();
+        qs(shadow(launcher), 'button[data-service-id="networkle"]').focus();
         await sendKeys({ press: 'Escape' });
         await waitUntil(() => !modal.isConnected && shadow(el).activeElement === trigger, 'restore logo');
     });

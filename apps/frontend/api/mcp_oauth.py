@@ -452,7 +452,7 @@ def _consent_page(
     methods: list[CapabilityDefinition], auth: Authorization, client_name: str, ticket: str
 ) -> HTMLResponse:
     limits = "".join(
-        f'<label>{_label(domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
+        f'<label>{_label(domain.target.label_key or domain.target.field)}<input type="text" name="target.{escape(domain.name)}" maxlength="1024" autocomplete="off"></label>'
         for domain in DOMAINS
         if domain.target is not None
     )

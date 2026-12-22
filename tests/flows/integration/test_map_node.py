@@ -26,7 +26,8 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
 from core.files.models import FileRecord
 from core.types import JsonObject, require_json_array, require_json_object
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.timeout(300)
 

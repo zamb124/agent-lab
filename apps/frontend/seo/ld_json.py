@@ -79,8 +79,12 @@ def product_document_meta(
     """Заголовок и описание из того же перевода, что использует SPA."""
     product = _product_bundle(page, locale)
     meta_title = _interpolate_brand(str(product["meta_title"]), brand)
-    title = f"{meta_title} | {brand.platform_name}"
+    title = meta_title if meta_title.startswith(brand.platform_name + " ") else f"{meta_title} | {brand.platform_name}"
     return title, _interpolate_brand(str(product["meta_description"]), brand)
+
+
+def _product_name(product: JsonObject, brand: PlatformBrandConfig) -> str:
+    return _interpolate_brand(str(product["meta_title"]), brand).split(" — ", 1)[0]
 
 
 def product_marketing_names(locale: SeoLocale, brand: PlatformBrandConfig) -> tuple[str, ...]:
@@ -90,7 +94,7 @@ def product_marketing_names(locale: SeoLocale, brand: PlatformBrandConfig) -> tu
     попадает сюда автоматически."""
     bundle = _translations("frontend_products", locale)
     return tuple(
-        _interpolate_brand(str(_bundle_object(bundle, key)["meta_title"]), brand).split(" — ", 1)[0]
+        _product_name(_bundle_object(bundle, key), brand)
         for key in PUBLIC_PRODUCT_KEYS
     )
 
@@ -132,7 +136,7 @@ def _software_app(
 ) -> JsonObject:
     if page.kind == "product":
         product = _product_bundle(page, locale)
-        title = _interpolate_brand(str(product["meta_title"]), brand)
+        title = _product_name(product, brand)
         description = _interpolate_brand(str(product["meta_description"]), brand)
     else:
         title = brand.platform_name
@@ -156,16 +160,18 @@ def _software_app(
     return app
 
 
-def _faq_graph(locale: SeoLocale, brand: PlatformBrandConfig) -> JsonObject | None:
-    bundle = _translations("landing", locale)
-    faq = bundle.get("faq")
-    if not isinstance(faq, dict):
-        return None
+def _faq_graph(page: PublicPage, locale: SeoLocale, brand: PlatformBrandConfig) -> JsonObject | None:
+    if page.kind == "product":
+        faq = _product_bundle(page, locale)
+        prefix = "faq"
+    else:
+        faq = _bundle_object(_translations("landing", locale), "faq")
+        prefix = "slot"
     slots: list[tuple[str, str]] = []
     i = 1
     while True:
-        q = faq.get(f"slot{i}_q")
-        a = faq.get(f"slot{i}_a")
+        q = faq.get(f"{prefix}{i}_q")
+        a = faq.get(f"{prefix}{i}_a")
         if not isinstance(q, str) or not isinstance(a, str) or not q.strip() or not a.strip():
             break
         slots.append((_interpolate_brand(q, brand), _interpolate_brand(a, brand)))
@@ -236,7 +242,7 @@ def build_ld_graph(
     if "software_app" in page.ld:
         graph.append(_software_app(brand, seo_base_url, page, locale))
     if "faq" in page.ld:
-        faq = _faq_graph(locale, brand)
+        faq = _faq_graph(page, locale, brand)
         if faq is not None:
             graph.append(faq)
     if "blog" in page.ld:

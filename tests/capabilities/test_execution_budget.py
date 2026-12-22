@@ -11,7 +11,10 @@ from apps.flows.realtime.tool_runtime_operations import (
     ToolRuntimeCallPayload,
     op_flows_tool_runtime_call,
 )
-from apps.flows.src.runners.capability_context import capability_execution_context, inherit_execution_context
+from apps.flows.src.runners.capability_context import (
+    capability_execution_context,
+    inherit_execution_context,
+)
 from apps.flows.src.runtime.exception_policy import should_absorb_exception
 from apps.flows.src.state.cancellation import (
     CancellationToken,
@@ -36,9 +39,9 @@ from core.context import get_context
 from core.context.capability import capability_context
 from core.identity.company_membership import remove_company_membership
 from core.models.identity_models import User
-from tests.core.authz.test_membership_revocation import _seed_membership
 from tests.core.files.corpus.e2e_helpers import bind_persisted_user
-from tests.flows.durable_runtime_harness import workflow_state
+from tests.fixtures.auth import seed_membership
+from tests.flows.fixtures.state import workflow_state
 
 
 def _context(user_id: str, task: str, *, max_calls: int = 0) -> CapabilityExecutionContext:
@@ -112,10 +115,18 @@ async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_
         user = await User.get(system_user_id)
         assert user is not None
         with pytest.raises(ServiceClientError) as blocked:
-            await op_flows_tool_runtime_call(ToolRuntimeCallPayload(
-                context=context, tool_id="calculator", arguments={"expression": "2+2"},
-                state=workflow_state(flow_id="budget", unique_id=unique_id, user_id=system_user_id).model_dump(mode="json"),
-            ), user=user, di=di)
+            await op_flows_tool_runtime_call(
+                ToolRuntimeCallPayload(
+                    context=context,
+                    tool_id="calculator",
+                    arguments={"expression": "2+2"},
+                    state=workflow_state(
+                        flow_id="budget", unique_id=unique_id, user_id=system_user_id
+                    ).model_dump(mode="json"),
+                ),
+                user=user,
+                di=di,
+            )
         assert blocked.value.status_code == 409
     finally:
         await token.cleanup()
@@ -173,7 +184,7 @@ async def test_cancel_bypasses_stream_cache_and_exception_policy(di, unique_id):
 @pytest.mark.no_service_client_patch
 async def test_membership_revocation_stops_active_execution(frontend_di, sandbox_client, unique_id):
     authz = frontend_di.authz_service
-    company, user, company_id = await _seed_membership(authz, unique_id)
+    company, user, company_id = await seed_membership(authz, unique_id)
     claims = CapabilityExecutionTokenClaims(
         company_id=company_id, user_id=user.user_id, flow_id="budget", branch_id="main",
         task_id=unique_id, session_id=f"budget:{unique_id}", context_id=unique_id, channel="a2a",

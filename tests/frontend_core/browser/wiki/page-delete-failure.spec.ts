@@ -3,6 +3,7 @@
  * Отказ показывает текст транспорта и не уводит с экрана.
  */
 
+import { wikiSummary } from '../helpers/records.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
@@ -130,13 +131,7 @@ describe('wiki page delete failure', function () {
             if (opts.type === 'wiki/pages/list_requested') {
                 listCalls += 1;
                 return Promise.resolve({
-                    items: [{
-                        wiki_page_id: PAGE_ID,
-                        title: TITLE,
-                        parent_page_id: null,
-                        namespace: 'docs',
-                        icon: '📄',
-                    }],
+                    items: [wikiSummary(PAGE_ID, TITLE, PAGE.icon)],
                     total: 1,
                     limit: 100,
                     offset: 0,

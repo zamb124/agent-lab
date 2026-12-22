@@ -29,7 +29,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
 )
 from tests.ui.e2e.hitl_e2e_bridge import HITL_COMPOSER_SELECTOR, hitl_operator_claim_and_complete
-from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
+from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX, task_picker_button
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiTestUser
@@ -143,7 +143,7 @@ async def test_return_support(
             started = perf_counter()
             await page.get_by_role("button", name="Выбрать задачу", exact=True).click()
             picker = page.locator("platform-work-item-picker")
-            row = picker.get_by_role("button").filter(has_text=title)
+            row = task_picker_button(picker, title)
             await expect(row).to_be_visible(timeout=20_000)
             list_time = perf_counter() - started
             await expect(picker).not_to_contain_text(secret)
@@ -392,7 +392,7 @@ async def test_task_picker_access_revoked_and_restored(
         await flows_chat_wait_ready(page)
         await page.get_by_role("button", name="Выбрать задачу", exact=True).click()
         picker = page.locator("platform-work-item-picker")
-        row = picker.get_by_role("button").filter(has_text=title)
+        row = task_picker_button(picker, title)
         forward = picker.get_by_role("button", name="Дальше", exact=True)
         previous = picker.get_by_role("button", name="Назад", exact=True)
         start = picker.get_by_role("button", name="К началу", exact=True)
@@ -824,7 +824,7 @@ async def test_english_mobile_review(
             await expect(page.locator("flows-chat-page .agent-switch")).to_have_attribute("title", "Refund support")
             await page.get_by_role("button", name="Choose a task", exact=True).tap()
             picker = page.locator("platform-work-item-picker")
-            await picker.get_by_role("button").filter(has_text=title).tap()
+            await task_picker_button(picker, title).tap()
             await expect(picker.locator(".status")).to_have_text("Open")
             await expect(picker.get_by_text("doesn’t confirm")).to_be_visible()
             _ = await page.screenshot(path=tmp_path / "status.png")

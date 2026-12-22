@@ -7,7 +7,7 @@ HTTP — `127.0.0.1:9005`. User WS — Centrifugo JSON protocol
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator
 
@@ -18,6 +18,7 @@ from core.models.identity_models import Company, User
 from core.realtime.presence import is_user_connected
 from core.types import JsonObject, require_json_object
 from core.utils.tokens import get_token_service
+from tests.fixtures.auth import Principal
 from tests.realtime.centrifugo_ws import (
     CentrifugoWsClient,
     connect_centrifugo,
@@ -196,7 +197,6 @@ async def add_third_user(
 
 async def add_member_via_http(
     client: AsyncClient,
-    headers: dict[str, str],
     *,
     channel_id: str,
     user_id: str,
@@ -205,7 +205,6 @@ async def add_member_via_http(
     """REST-обёртка добавления участника канала."""
     r = await client.post(
         f"/sync/api/v1/channels/{channel_id}/members",
-        headers=headers,
         json={"user_id": user_id, "role": role},
     )
     if r.status_code not in (200, 201):
@@ -214,7 +213,6 @@ async def add_member_via_http(
 
 async def send_text_message(
     client: AsyncClient,
-    headers: dict[str, str],
     *,
     channel_id: str,
     text: str,
@@ -233,7 +231,6 @@ async def send_text_message(
         body["mentioned_user_ids"] = mentioned_user_ids
     r = await client.post(
         f"/sync/api/v1/channels/{channel_id}/messages",
-        headers=headers,
         json=body,
     )
     if r.status_code != 201:
@@ -241,23 +238,12 @@ async def send_text_message(
     return r.json()
 
 
-PubSubReceive = Callable[[str, float], Awaitable[list[dict[str, Any]]]]
+def http_owner(token: str) -> AsyncClient:
+    return AsyncClient(base_url=SYNC_BASE_URL, timeout=60.0, headers=Principal(token).headers)
 
 
-@asynccontextmanager
-async def http_owner(token: str) -> AsyncIterator[AsyncClient]:
-    """`AsyncClient` к sync_service с готовыми Bearer-заголовками."""
-    async with AsyncClient(base_url=SYNC_BASE_URL, timeout=60.0) as client:
-        client.headers.update({"Authorization": f"Bearer {token}"})
-        yield client
-
-
-@asynccontextmanager
-async def http_frontend(token: str) -> AsyncIterator[AsyncClient]:
-    """`AsyncClient` к frontend_service для Files API."""
-    async with AsyncClient(base_url=FRONTEND_BASE_URL, timeout=60.0) as client:
-        client.headers.update({"Authorization": f"Bearer {token}"})
-        yield client
+def http_frontend(token: str) -> AsyncClient:
+    return AsyncClient(base_url=FRONTEND_BASE_URL, timeout=60.0, headers=Principal(token).headers)
 
 
 def require_payload_object(event: dict[str, Any]) -> dict[str, Any]:

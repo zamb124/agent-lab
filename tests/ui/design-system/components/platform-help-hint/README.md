@@ -1,6 +1,6 @@
 # Help Hint
 
-`platform-help-hint` импортируется из `@platform/lib/components/platform-help-hint.js`. Источник контракта: `core/frontend/static/lib/components/platform-help-hint.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-help-hint` импортируется из `@platform/lib/components/platform-help-hint.js`. Источник контракта: `core/frontend/static/lib/components/platform-help-hint.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-help-hint.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-help-hint/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-help-hint.spec.ts
 uv run pytest tests/ui/design-system/components/platform-help-hint/playwright.spec.py -v
 ```

@@ -1,6 +1,6 @@
 # Menu
 
-`platform-menu` импортируется из `@platform/lib/components/platform-menu.js`. Источник контракта: `core/frontend/static/lib/components/platform-menu.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-menu` импортируется из `@platform/lib/components/platform-menu.js`. Источник контракта: `core/frontend/static/lib/components/platform-menu.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-menu.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-menu/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-menu.spec.ts
 uv run pytest tests/ui/design-system/components/platform-menu/playwright.spec.py -v
 ```

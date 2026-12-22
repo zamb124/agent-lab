@@ -152,7 +152,7 @@ def test_mentions_become_typed_nodes():
     mentions = [node for node in document.content[0].content if node.type == "platform_mention"]
     assert [(m.attrs["mention_kind"], m.attrs["target_id"]) for m in mentions] == [
         ("user", "u-1"),
-        ("crm_entity", "e-9"),
+        ("networkle_entity", "e-9"),
     ]
 
 

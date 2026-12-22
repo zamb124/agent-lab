@@ -20,7 +20,7 @@ from scripts.gates.kit import REPO_ROOT
 
 APPS_ROOT = REPO_ROOT / "apps"
 COMMAND_WS_SERVICES: tuple[str, ...] = (
-    "sync", "worktracker", "wiki", "rag", "office", "crm", "flows", "search", "secrets", "scheduler", "frontend", "stock", "shop"
+    "sync", "worktracker", "wiki", "rag", "office", "networkle", "flows", "search", "secrets", "scheduler", "frontend", "stock", "shop"
 )
 HTTP_METHODS: frozenset[str] = frozenset({"get", "post", "put", "patch", "delete", "websocket", "api_route"})
 
@@ -145,6 +145,8 @@ PROTOCOL_HANDLERS: frozenset[str] = frozenset(
         "apps/frontend/api/public_site.py::get_public_blog_post",
         "apps/frontend/api/public_site.py::get_site_bundle",
         "apps/frontend/api/public_site.py::get_startup_card",
+        # Anonymous 303 to the registered editor URI before a platform session exists.
+        "apps/frontend/api/public_site.py::install_mcp",
         "apps/frontend/api/public_site.py::list_public_blog_posts",
         "apps/frontend/api/public_site.py::record_cookie_consent",
     }

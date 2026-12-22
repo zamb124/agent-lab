@@ -6,7 +6,7 @@ Subcommands:
   report — combine coverage, HTML, terminal summary, symlink latest
   term   — top-N файлов с наименьшим line coverage из .coverage
 
-Opt-out: TEST_COVERAGE=0 make test
+Полный прогон включает coverage.
 HTML: reports/coverage/latest/report.html
 """
 
@@ -30,7 +30,7 @@ _REPORTS_ROOT = _REPO_ROOT / "reports" / "coverage"
 _TOP_UNCOVERED_FILES = 20
 
 _PYTHON_SCOPE_NOTE = (
-    "Python: apps + core из pytest phase 1/2/4 (без integration/network маркеров)."
+    "Python: apps + core, весь набор pytest."
 )
 _JS_SCOPE_NOTE = "JS: Vitest unit (core/frontend/static/lib/events/**)."
 _TOP_UNCOVERED_NOTE = (
@@ -143,7 +143,7 @@ def cmd_reset(run_id: str, *, workers: str | None) -> Path:
         "run_id": run_id,
         "reset_at": utcnow_iso(),
         "workers": workers,
-        "python_phases": ["phase1", "phase2_optional", "phase3_ui_optional", "phase4a", "phase4c"],
+        "python_phases": ["pytest"],
         "notes": [_PYTHON_SCOPE_NOTE, _JS_SCOPE_NOTE],
     }
     _write_meta(run_dir, meta)

@@ -14,8 +14,6 @@ from apps.geo.config import GeoSettings
 from apps.geo.services.geo_tiles_service import GeoTilesService
 from core.errors.boundary import PlatformUnavailableError
 
-pytestmark = pytest.mark.xdist_group("geo")
-
 _EMULATOR = "http://127.0.0.1:18099"
 _ASSETS_URL = f"{_EMULATOR}/tiles-assets/basemaps-assets.tar.gz"
 

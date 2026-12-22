@@ -13,19 +13,7 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_seed_namespace,
 )
 from tests.ui.e2e_worker import ui_e2e_company_id
-from tests.ui.harness import AppUI
-
-
-async def wiki_e2e_set_locale_ru(page: Page) -> None:
-    _ = await page.add_init_script(
-        """
-        (() => {
-            window.localStorage.setItem('platform_locale', 'ru');
-            document.cookie = 'language=ru; path=/; SameSite=Lax';
-            document.documentElement.lang = 'ru';
-        })();
-        """
-    )
+from tests.ui.harness import AppUI, ui_set_locale_ru
 
 
 async def wiki_e2e_open_with_namespace(
@@ -40,7 +28,7 @@ async def wiki_e2e_open_with_namespace(
     company_id = ui_e2e_company_id()
     namespace = await sync_e2e_seed_namespace(di, unique_id, suffix=suffix, company_id=company_id)
     await sync_e2e_activate_namespace_for_next_load(page, namespace, company_id=company_id)
-    await wiki_e2e_set_locale_ru(page)
+    await ui_set_locale_ru(page)
     await wiki_ui.open(page)
     await expect(page.locator("wiki-app")).to_be_visible(timeout=30_000)
     return namespace

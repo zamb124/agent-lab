@@ -576,7 +576,7 @@ uv run pytest tests/flows/ tests/realtime/test_flows_commands.py -q
 uv run pytest tests/core/di/ tests/core/realtime/ tests/sdk/ -q
 uv run pytest tests/megaflow/ -q
 make ui
-make test-ui
+make test ONLY=ui
 make test
 ```
 

@@ -13,7 +13,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_doc_flow_id,
     flows_open_chat_page,
 )
-from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX
+from tests.ui.e2e.worktracker_e2e_helpers import WORKTRACKER_API_PREFIX, task_picker_button
 from tests.ui.harness import AppUI
 
 
@@ -60,7 +60,7 @@ async def test_platform_work_item_picker_default_gallery(
         await flows_chat_wait_ready(page)
         await page.get_by_role("button", name="Выбрать задачу", exact=True).click()
         root = page.locator("platform-work-item-picker")
-        row = root.get_by_role("button").filter(has_text=title).first
+        row = task_picker_button(root, title).first
         await expect(row).to_be_visible(timeout=20_000)
         chosen = root.locator("platform-work-item-row").filter(has_text=title).first
         await expect(chosen.locator("time")).to_be_visible()
@@ -98,6 +98,6 @@ async def test_platform_work_item_picker_default_gallery(
         )
         await root.get_by_role("button", name="Выбрать другую").click()
         await expect(row).to_be_visible()
-        await expect(row).to_contain_text("Готово")
+        await expect(chosen).to_contain_text("Готово")
     finally:
         await flows_api_delete_flow(flows_ui.origin, auth_token_system, flow_id)

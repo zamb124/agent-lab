@@ -25,6 +25,19 @@
 | [Mistral Vibe](https://docs.mistral.ai/vibe/code/cli/mcp-servers) | Штатная команда из раздела `commands` | Проверь запись OAuth в конфигурации и вход. Параметр `--no-login` используется только при проверке регистрации. |
 | Другие клиенты MCP | URL из открытой компании | До проверки входа и каталога действий фиксируй статус «совместимость не проверена». |
 
+## Установщики и клиентские пакеты
+
+| Канал | Источник | Подтверждение |
+|---|---|---|
+| Desktop | `desktop-v<версия>` в [Releases](https://github.com/zamb124/linnex-plugins/releases) | Сверь 7 установщиков по исходному релизу и скачай без входа. Публикуй сведения о подписи отдельно по ОС. |
+| [Homebrew](https://docs.brew.sh/Tap-Trust) | [Собственный tap](https://github.com/zamb124/homebrew-linnex) | Перенеси только сгенерированный cask. Проверь `brew install --cask zamb124/linnex/linnex-desktop` в чистом профиле. Не меняй существующее приложение и доверие пользователя. |
+| [ACP Registry](https://github.com/agentclientprotocol/registry/blob/main/CONTRIBUTING.md) | `acp-v<версия>`, один sidecar от Desktop для каждой архитектуры | Сверь архивы, проверь запуск и вход. Обновляй [текущую заявку](../../../docs/publications/acp-registry/README.md). |
+| CLI, Python и TypeScript | `sdk-v<версия>` | Проверь установку обоих архивов. Учитывай [PyPI](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) и [npm](https://docs.npmjs.com/trusted-publishers/) только после появления доступной версии в самом реестре. |
+
+После публикации выполни `uv run python -m deploy.scripts.agent_packages --output <каталог сборки> --verify-public <тег>`. Команда сравнит скачанные файлы, включая `SHA256SUMS`, с исходным результатом сборки. Для возобновления сверяй состояние черновика и хеш каждого загруженного файла. Догружай только отсутствующие файлы. При конфликте остановись до публикации.
+
+В Homebrew проверь `brew livecheck --cask zamb124/linnex/linnex-desktop`. Должна определяться версия тега `desktop-v…`. Для правки рецепта без изменения приложения обновляй только tap. Сохраняй выпущенные файлы и контрольные суммы неизменными.
+
 ## Публичные каталоги
 
 Сверено 20.12.2026. Для приоритета см. [опрос разработчиков](https://survey.stackoverflow.co/2026/ai/data/ai-code-agent). Различай Gemini Code Assist и Gemini CLI. Для клиентов с поддержкой [Agent Plugins](https://agent-plugins.org/) сначала проверяй общий пакет и опубликованный адрес. Для новых IDE без поддержки формата начинай с удалённого MCP.

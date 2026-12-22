@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFi
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
+import { prepareAurora } from './aurora.ts';
 import { isMobilePaymentPath } from '../../core/frontend/static/lib/utils/mobile-product.ts';
 import { linkPatterns, mobileProducts } from '../../scripts/build/mobile-links.ts';
 
@@ -18,14 +19,14 @@ for (const [key, profile] of Object.entries(products)) {
     }
 }
 const spec = product && Object.hasOwn(products, product) ? products[product] : undefined;
-if (!spec || (platform !== 'ios' && platform !== 'android')) {
-    throw new Error('Usage: node mobile/scripts/prepare.ts <product> <ios|android> [version build]');
+if (!spec || (platform !== 'ios' && platform !== 'android' && platform !== 'aurora')) {
+    throw new Error('Usage: node mobile/scripts/prepare.ts <product> <ios|android|aurora> [version build]');
 }
 const versioned = version !== undefined || build !== undefined;
 if (versioned && (!version || !build || !/^\d+\.\d+\.\d+$/.test(version) || !/^[1-9]\d*$/.test(build) || Number(build) > 2100000000)) {
     throw new Error('Expected a numeric version and build, e.g. 1.0.0 42');
 }
-const id = spec[platform];
+const id = spec.android; // validateLinks enforces a single package name across platforms.
 if (!/^\/(?:[a-z0-9-]+\/)*$/.test(spec.entry) || !/^[a-zA-Z0-9 -]+$/.test(spec.name)) {
     throw new Error('Expected a local entry path and a product name');
 }
@@ -39,26 +40,17 @@ function projectFiles(path: string, includeNewSources = false) {
     const files = execFileSync('git', ['ls-files', ...flags, '-z', '--', path], { cwd: root, encoding: 'utf8' });
     return files.split('\0').filter(file => file && (!includeNewSources || existsSync(join(root, file))));
 }
-// Only source files may be added before staging. Never copy local credentials or generated builds.
-const sourceRoot = platform === 'ios' ? 'ios/App/App/' : 'android/app/src/';
-const suffix = platform === 'ios' ? '.swift' : '.java';
-const nativeFiles = [
-    ...projectFiles(platform).filter(file => !file.startsWith(sourceRoot) || !file.endsWith(suffix)),
-    ...projectFiles(':(glob)' + sourceRoot + '**/*' + suffix, true),
-];
-for (const file of ['package.json', 'package-lock.json', ...projectFiles('www'), ...nativeFiles]) {
-    copy(file, file);
-}
 const config = JSON.parse(readFileSync(join(root, 'capacitor.config.json'), 'utf8'));
 config.appId = id;
 config.appName = spec.name;
-config[platform].appendUserAgent += ' LinnexProduct/' + product;
+
 const verified = spec.domains.flatMap(host => [host, '*.' + host]);
 if (verified.some(host => !config.server.allowNavigation.includes(host))) throw new Error('Domain outside shell');
 const target = new URL(spec.entry, config.plugins.LinnexShell.origin);
 // A cold request to a private page redirects to the public home and loses the path.
 const start = new URL('/login', target);
 if (spec.entry !== '/') start.searchParams.set('redirect_uri', target.href);
+copy('www/index.html', 'www/index.html');
 const bootstrap = join(out, 'www/index.html');
 writeFileSync(bootstrap, readFileSync(bootstrap, 'utf8').replace('__START_URL__', start.href).replace('__PRODUCT__', spec.name)
     .replace('__ENTRY_ORIGIN__', start.origin)
@@ -67,6 +59,23 @@ writeFileSync(bootstrap, readFileSync(bootstrap, 'utf8').replace('__START_URL__'
     .replace('__LINK_ROOTS__', JSON.stringify(spec.links))
     .replace('__HOSTS__', JSON.stringify(spec.domains)));
 config.plugins.LinnexShell.entry = start.href;
+if (platform === 'aurora') {
+    if (!version || !build || !spec.auroraStoreId) throw new Error('Aurora requires a version, build and RuStore card');
+    prepareAurora(out, product, spec, version, build, config, start);
+    console.log(out);
+    process.exit(0);
+}
+config[platform].appendUserAgent += ' LinnexProduct/' + product;
+// Only source files may be added before staging. Never copy local credentials or generated builds.
+const sourceRoot = platform === 'ios' ? 'ios/App/App/' : 'android/app/src/';
+const suffix = platform === 'ios' ? '.swift' : '.java';
+const nativeFiles = [
+    ...projectFiles(platform).filter(file => !file.startsWith(sourceRoot) || !file.endsWith(suffix)),
+    ...projectFiles(':(glob)' + sourceRoot + '**/*' + suffix, true),
+];
+for (const file of ['package.json', 'package-lock.json', ...nativeFiles]) {
+    copy(file, file);
+}
 // A native shell without Firebase must never call FirebaseMessaging.getInstance().
 const testFcm = platform === 'android' && process.env.LINNEX_SIM_PUSH === 'fcm' && !process.env.PUSH_TEST_FCM_FILE;
 const firebaseRoot = testFcm ? process.env.LINNEX_TEST_FIREBASE_DIR : join(homedir(), '.android-keys');

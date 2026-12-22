@@ -27,116 +27,26 @@ apps/voice в точности тот же, что из web-клиента. Ес
 from __future__ import annotations
 
 import json
-from concurrent.futures import CancelledError as FuturesCancelledError
-from contextlib import contextmanager, suppress
 
 import pytest
-from fastapi.testclient import TestClient
 
-
-@contextmanager
-def _websocket_session(client: TestClient, url: str, cookies: dict[str, str]):
-    """Starlette TestClient: при выходе из сессии ``fut.result()`` после cancel даёт ``CancelledError``."""
-    cm = client.websocket_connect(url, cookies=cookies)
-    ws = cm.__enter__()
-    try:
-        yield ws
-    finally:
-        with suppress(FuturesCancelledError):
-            cm.__exit__(None, None, None)
-
-
-def _receive_frame(ws: object) -> dict[str, object]:
-    msg = ws.receive()
-    if not isinstance(msg, dict):
-        raise AssertionError(f"voice websocket frame must be a dict, got {type(msg).__name__}")
-    if msg.get("type") == "websocket.close":
-        raise AssertionError(
-            f"voice websocket closed: code={msg.get('code')} reason={msg.get('reason')}"
-        )
-    return msg
-
-
-def _voice_session_url(session_id: str) -> str:
-    return (
-        f"/voice/api/ws/session/{session_id}"
-        "?company_id=system"
-        "&stt_provider_name=mock"
-        "&tts_provider_name=mock"
-        "&vad_provider_name=mock"
-    )
+from tests.voice.builders import VoiceSockets, check_playback, expect_event
 
 
 @pytest.mark.e2e
-def test_voice_chat_e2e_speak_roundtrip(voice_app, unique_id: str, auth_token_system: str) -> None:
+def test_voice_chat_e2e_speak_roundtrip(voice_sockets: VoiceSockets, unique_id: str) -> None:
     """speak от клиента → PCM из mock TTS + tts_state переключается."""
-    with TestClient(voice_app) as client:
-        with _websocket_session(
-            client,
-            _voice_session_url(f"e2e-{unique_id}"),
-            {"auth_token": auth_token_system},
-        ) as ws:
-            media_cfg = None
-            for _ in range(10):
-                msg = _receive_frame(ws)
-                text = msg.get("text")
-                if not isinstance(text, str):
-                    continue
-                payload = json.loads(text)
-                if payload.get("type") == "media_config":
-                    media_cfg = payload
-                    break
-            assert media_cfg is not None
-            assert media_cfg["mime"].startswith("audio/")
-            assert media_cfg["sample_rate"] > 0
-
-            ws.send_text(
-                json.dumps(
-                    {
-                        "type": "speak",
-                        "text": "Привет мир это короткое приветствие.",
-                    }
-                )
-            )
-
-            saw_playing = False
-            saw_pcm = False
-            saw_stopped = False
-            for _ in range(120):
-                msg = _receive_frame(ws)
-                if msg.get("bytes"):
-                    saw_pcm = True
-                text = msg.get("text")
-                if isinstance(text, str):
-                    payload = json.loads(text)
-                    if payload.get("type") == "tts_state":
-                        if payload.get("state") == "playing":
-                            saw_playing = True
-                        if payload.get("state") == "stopped":
-                            saw_stopped = True
-                if saw_playing and saw_pcm:
-                    break
-            assert saw_playing, "speak должен начаться: tts_state=playing"
-            assert saw_pcm, "должен прийти PCM (binary) от mock TTS"
-
-            ws.send_text(json.dumps({"type": "stop_playback"}))
-            for _ in range(30):
-                msg = _receive_frame(ws)
-                text = msg.get("text")
-                if isinstance(text, str):
-                    payload = json.loads(text)
-                    if (
-                        payload.get("type") == "tts_state"
-                        and payload.get("state") == "stopped"
-                    ):
-                        saw_stopped = True
-                        break
-            assert saw_stopped, "stop_playback должен вызвать tts_state=stopped"
+    with voice_sockets.open(f"e2e-{unique_id}") as ws:
+        config = expect_event(ws, "media_config", max_frames=10)
+        mime, rate = config["mime"], config["sample_rate"]
+        assert isinstance(mime, str) and mime.startswith("audio/")
+        assert isinstance(rate, (int, float)) and rate > 0
+        check_playback(ws, "Привет мир это короткое приветствие.", stop_frames=30)
 
 
 @pytest.mark.e2e
 def test_voice_chat_e2e_binary_pcm_upload_smoke(
-    voice_app, unique_id: str, auth_token_system: str
+    voice_sockets: VoiceSockets, unique_id: str
 ) -> None:
     """Клиентский uplink PCM принимается без ошибок.
 
@@ -145,37 +55,9 @@ def test_voice_chat_e2e_binary_pcm_upload_smoke(
     подтверждает, что binary frame path не падает и сессия остаётся
     живой (последующий ``speak`` всё ещё работает).
     """
-    with TestClient(voice_app) as client:
-        with _websocket_session(
-            client,
-            _voice_session_url(f"pcm-{unique_id}"),
-            {"auth_token": auth_token_system},
-        ) as ws:
-            for _ in range(10):
-                msg = _receive_frame(ws)
-                text = msg.get("text")
-                if isinstance(text, str) and json.loads(text).get("type") == "media_config":
-                    break
-
-            silence_frame = b"\x00" * 640
-            for _ in range(5):
-                ws.send_bytes(silence_frame)
-
-            ws.send_text(
-                json.dumps({"type": "speak", "text": "После PCM ещё работает."})
-            )
-            saw_playing = False
-            for _ in range(60):
-                msg = _receive_frame(ws)
-                text = msg.get("text")
-                if isinstance(text, str):
-                    payload = json.loads(text)
-                    if (
-                        payload.get("type") == "tts_state"
-                        and payload.get("state") == "playing"
-                    ):
-                        saw_playing = True
-                        break
-            assert saw_playing, (
-                "После uplink PCM сессия обязана продолжать принимать speak"
-            )
+    with voice_sockets.open(f"pcm-{unique_id}") as ws:
+        _ = expect_event(ws, "media_config", max_frames=10)
+        for _ in range(5):
+            ws.send_bytes(b"\x00" * 640)
+        ws.send_text(json.dumps({"type": "speak", "text": "После PCM ещё работает."}))
+        _ = expect_event(ws, "tts_state", state="playing", max_frames=60)

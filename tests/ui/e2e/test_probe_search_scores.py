@@ -5,11 +5,11 @@ from __future__ import annotations
 import httpx2
 import pytest
 
-from tests.ui.e2e.crm_activity_tasks_helpers import (
-    CRM_API_PREFIX,
-    crm_api_create_entity,
-    crm_api_ensure_namespace,
-    crm_api_origin,
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    NETWORKLE_API_PREFIX,
+    networkle_api_create_entity,
+    networkle_api_ensure_namespace,
+    networkle_api_origin,
 )
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
@@ -18,11 +18,11 @@ from tests.ui.harness import AppUI
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120, func_only=True)
-async def test_probe_search_scores(crm_ui: AppUI, auth_token_system: str, unique_id: str) -> None:
+async def test_probe_search_scores(networkle_ui: AppUI, auth_token_system: str, unique_id: str) -> None:
     namespace = f"probe_{unique_id}"
-    await crm_api_ensure_namespace(crm_ui.origin, auth_token_system, namespace=namespace, template_id="agent_memory")
-    await crm_api_create_entity(
-        crm_ui.origin,
+    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=namespace, template_id="agent_memory")
+    await networkle_api_create_entity(
+        networkle_ui.origin,
         auth_token_system,
         entity_type="note",
         namespace=namespace,
@@ -30,7 +30,7 @@ async def test_probe_search_scores(crm_ui: AppUI, auth_token_system: str, unique
         description="Иван предпочитает короткие отчёты: без воды, только цифры",
     )
     async with httpx2.AsyncClient(
-        base_url=crm_api_origin(crm_ui.origin),
+        base_url=networkle_api_origin(networkle_ui.origin),
         cookies={"auth_token": auth_token_system},
         headers=ui_e2e_scope_headers(),
         timeout=60.0,
@@ -42,7 +42,7 @@ async def test_probe_search_scores(crm_ui: AppUI, auth_token_system: str, unique
                 "марсианские переговоры",
             ):
                 response = await client.post(
-                    f"{CRM_API_PREFIX}/entities/query",
+                    f"{NETWORKLE_API_PREFIX}/entities/query",
                     json={
                         "query": query,
                         "entity_type": "note",

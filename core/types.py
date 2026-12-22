@@ -152,7 +152,7 @@ ASGIApp: TypeAlias = Callable[[ASGIScope, ASGIReceive, ASGISend], Awaitable[None
 MigrationDatabaseUrlKey: TypeAlias = Literal[
     "shared_url",
     "flows_url",
-    "crm_url",
+    "networkle_url",
     "sync_url",
     "rag_url",
     "office_url",

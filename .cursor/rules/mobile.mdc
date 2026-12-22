@@ -1,5 +1,5 @@
 ---
-description: "Мобильные оболочки Linnex и Linnex Agents на Capacitor. Читать при правке mobile/ и сборок для сторов"
+description: "Мобильные оболочки Linnex и Linnex Agents для iOS, Android и Авроры. Читать при правке mobile/ и сборок для сторов"
 globs:
   - "mobile/**"
   - ".github/workflows/mobile-*.yml"
@@ -8,11 +8,11 @@ alwaysApply: false
 
 # Мобильные приложения
 
-Оболочка iOS и Android живёт в `mobile/`. Веб-интерфейс → `frontend.mdc`. Сборка и выпуск → скил `mobile-engineer`.
+Оболочки iOS, Android и Авроры живут в `mobile/`. Веб-интерфейс → `frontend.mdc`. Сборка и выпуск → скил `mobile-engineer`.
 
 ## Модель
 
-Профили продуктов — `mobile/config/products.json`. Bundle ID iOS и applicationId Android совпадают. Для Linnex это `io.linnex.app`, для профильного приложения — `io.linnex.<ключ>.app`. Каталог проверяет `scripts/build/mobile-links.ts`. ОС определяет транспорт подписки. База Capacitor — `mobile/capacitor.config.json`. [`make mobile-test`]
+Профили продуктов — `mobile/config/products.json`. Bundle ID iOS, applicationId Android и имя RPM Авроры совпадают. Для Linnex это `io.linnex.app`, для профильного приложения — `io.linnex.<ключ>.app`. Каталог проверяет `scripts/build/mobile-links.ts`. ОС определяет транспорт подписки. Настройки запуска всех оболочек — `mobile/capacitor.config.json`. [`make mobile-test`]
 
 ## Инварианты
 
@@ -33,4 +33,5 @@ alwaysApply: false
 7. Для Universal Links и App Links используются только проверенные `domains`. Список переходов WebView остаётся отдельным. Публичные страницы `landing` совпадают целиком, рабочие `services` задаются корнями из `links`. `[make mobile-test]`
 8. Сайт предлагает только каналы `stores` с действующим подтверждением из Redis. Проверки магазинов и порядок отключения описаны в `mobile/docs/DISCOVERY.md`. `[make lint]`
 9. Витрины для активных магазинов берут ID и платформы из `mobile/config/products.json`, тексты RU/EN и демонстрационные диалоги — из `mobile/config/aso.json`. Экспорт `mobile/scripts/aso.ts` проверяет поля после переопределений магазина. Поисковые запросы остаются в локальном обзоре. `[make mobile-test]`
-10. Режим черновика в `mobile/scripts/aso-drafts.ts` исключает отправку сборки, модерацию и публикацию. Для записи в RuStore обязаны совпасть ID приложения из профиля, ID выбранной версии, релизный канал и статус черновика. При заполненной галерее скрипт сохраняет существующие снимки. `[make mobile-test]`
+10. Для Авроры имя RPM берётся из проверенного общего ID. Карточка RuStore Авроры использует собственный UUID `auroraStoreId`. Канал Android, подпись Play и Android API черновиков изолированы от RPM. Проверка → `mobile/docs/AURORA.md`. [`make mobile-test`]
+11. Режим черновика в `mobile/scripts/aso-drafts.ts` исключает отправку сборки, модерацию и публикацию. Для записи в RuStore обязаны совпасть ID приложения из профиля, ID выбранной версии, релизный канал и статус черновика. При заполненной галерее скрипт сохраняет существующие снимки. `[make mobile-test]`

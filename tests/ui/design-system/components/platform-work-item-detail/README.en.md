@@ -1,6 +1,6 @@
 # Work Item Detail
 
-`platform-work-item-detail` is imported from `@platform/lib/components/platform-work-item-detail.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-detail.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-work-item-detail` is imported from `@platform/lib/components/platform-work-item-detail.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-detail.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Purpose
 
@@ -20,7 +20,7 @@ The component provides the shared platform interface for work item detail. The i
 ## Public contract
 
 - The implementation declares no component-specific reactive properties.
-- DOM events emitted by the implementation: `work-item-changed`, `open-crm-entity`, `close-requested`.
+- DOM events emitted by the implementation: `work-item-changed`, `open-networkle-entity`, `close-requested`.
 - Significant rendered elements: `platform-spinner`, `platform-field`, `button`, `platform-icon`, `platform-markdown-editor`, `platform-file-attachments`, `platform-button`.
 
 ## Variants and states
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-detail/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-work-item-detail/playwright.spec.py -v
 ```

@@ -17,7 +17,9 @@ from apps.flows.tools.builtin_specs import require_not_builtin_tool_id
 from core.context import require_active_company
 from core.integrations.mcp import mcp_tool_reference_id
 from core.logging import get_logger
+from core.types import JsonObject
 from core.utils.time import utcnow
+from core.variables import VarResolver
 from core.variables.service import VariablesService
 
 logger = get_logger(__name__)
@@ -26,12 +28,11 @@ logger = get_logger(__name__)
 async def resolve_mcp_client_variables(
     variables_service: VariablesService,
     server_config: MCPServerConfig,
-) -> dict[str, str]:
+) -> JsonObject:
     """Переменные компании для @var: в заголовках внешнего MCP."""
-    if not any("@var:" in value for value in server_config.headers.values()):
+    if not any(VarResolver.contains_reference(value) for value in server_config.headers.values()):
         return {}
-    resolved = await variables_service.get_company_variables_map()
-    return {key: str(value) for key, value in resolved.items()}
+    return await variables_service.get_company_variables_map()
 
 
 async def sync_mcp_server_tools(

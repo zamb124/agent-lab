@@ -10,7 +10,7 @@ alwaysApply: false
 
 # Поля форм
 
-`<platform-field>` (`core/frontend/static/lib/components/fields/platform-field.ts`) — единственный способ ввести и показать поле формы в любом сервисе: имя, email, url, пароль, запрос, описание, комментарий, типизированный атрибут CRM. Модалки и формы → `ui_components.mdc` § Модалки; состояние формы → `ui_factories.mdc` (`createForm`).
+`<platform-field>` (`core/frontend/static/lib/components/fields/platform-field.ts`) — единственный способ ввести и показать поле формы в любом сервисе: имя, email, url, пароль, запрос, описание, комментарий, типизированный атрибут NetWorkle. Модалки и формы → `ui_components.mdc` § Модалки; состояние формы → `ui_factories.mdc` (`createForm`).
 
 ## Модель
 
@@ -83,7 +83,7 @@ alwaysApply: false
 
 1. Подкомпонент `platform-field-<type>.ts` в `core/frontend/static/lib/components/fields/` и ключ в `FIELD_TYPE_MAP`.
 2. Подписи — `platform:platform_field.*` в ru и en → `frontend.mdc` § i18n.
-3. Тип атрибута CRM — каталог типов и серверная проверка значения → `crm.mdc` § Модель.
+3. Тип атрибута NetWorkle — каталог типов и серверная проверка значения → `networkle.mdc` § Модель.
 4. UIKDS-карточка `tests/ui/design-system/components/platform-field-<type>/` → `ui_components.mdc` § UI Kit Documentation System.
 
 ## Гейты

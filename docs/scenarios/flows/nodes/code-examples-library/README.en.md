@@ -44,7 +44,7 @@ The example is inserted exactly where the cursor was — your surrounding code i
 
 ## Step 7. The editor suggests platform methods right inside the inserted example
 
-**Result demonstration.** Completion works immediately after insertion, with no restart needed: type a platform namespace with a dot — for example files. — and the editor lists available methods with short hints, like a regular IDE. Suggestions cover all platform namespaces (files, http, tables, crm, wiki and more) plus your node's typed args/state.
+**Result demonstration.** Completion works immediately after insertion, with no restart needed: type a platform namespace with a dot — for example files. — and the editor lists available methods with short hints, like a regular IDE. Suggestions cover all platform namespaces (files, http, tables, networkle, wiki and more) plus your node's typed args/state.
 
 **Summary.** You can insert a ready-made example and verify available platform methods directly in the editor.
 

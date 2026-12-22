@@ -7,13 +7,9 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
-from typing import Iterator
+from typing import Any
 
-from core.context import clear_context, get_context, set_context
 from core.di.platform import PlatformDi
-from core.models.context_models import Context
-from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from core.namespace.authz.tuples import (
     platform_namespace_company_editor_tuple,
@@ -21,52 +17,8 @@ from core.namespace.authz.tuples import (
     platform_namespace_company_viewer_tuple,
 )
 from core.utils.tokens import get_token_service
-from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
-
-
-@contextmanager
-def _temporary_company_context(
-    company_id: str,
-    *,
-    subdomain: str | None = None,
-) -> Iterator[None]:
-    """Поднимает минимальный Context с `active_company` для записи в KV.
-
-    Префикс storage: ``company:{subdomain or company_id}:`` (см. `BaseRepository`).
-    Если у компании в БД задан subdomain (UI E2E ``ui-gwN``), его нужно передать —
-    иначе seed уйдёт в ключ ``company:{company_id}:``, а runtime читает
-    ``company:{subdomain}:``.
-    """
-    previous = get_context()
-    company = Company(
-        company_id=company_id,
-        name=f"sync test {company_id}",
-        owner_user_id="seed_owner",
-        members={},
-        subdomain=subdomain,
-    )
-    user = User(
-        user_id="seed_owner",
-        name="seed",
-        active_company_id=company_id,
-        companies={company_id: ["owner"]},
-    )
-    set_context(
-        Context(
-            user=user,
-            active_company=company,
-            user_companies=[company],
-            channel="test",
-            language=Language.RU,
-        )
-    )
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
+from tests.files.chunked_upload_helpers import platform_auxiliary_upload_spec_json
+from tests.fixtures.auth import set_test_company_member_roles, temporary_company_context
 
 
 async def seed_namespace_via_repo(
@@ -87,7 +39,7 @@ async def seed_namespace_via_repo(
         ):
             resolved_subdomain = company.subdomain
 
-    with _temporary_company_context(company_id, subdomain=resolved_subdomain):
+    with temporary_company_context(company_id, subdomain=resolved_subdomain):
         existing = await di.namespace_service.get(name)
         if existing is None:
             _ = await di.namespace_service.create(
@@ -107,7 +59,7 @@ async def seed_namespace_via_repo(
 
 async def create_topic_channel_via_http(
     sync_client,
-    sync_auth_headers: dict[str, str],
+    sync_auth_headers: dict[str, str] | None = None,
     *,
     company_id: str,
     unique_id: str,
@@ -133,19 +85,6 @@ async def create_topic_channel_via_http(
     return cr.json()["channel_id"]
 
 
-def platform_auxiliary_file_spec_json(*, is_public: bool = True) -> str:
-    import json
-
-    return json.dumps(
-        {
-            "source_kind": "platform_auxiliary",
-            "source_ref": {},
-            "retention": {"kind": "platform_default"},
-            "post_create": {"is_public": is_public},
-        }
-    )
-
-
 async def upload_platform_file(
     frontend_client,
     auth_headers,
@@ -163,7 +102,7 @@ async def upload_platform_file(
         content=content,
         original_name=filename,
         content_type=content_type,
-        spec_json=platform_auxiliary_file_spec_json(is_public=is_public),
+        spec_json=platform_auxiliary_upload_spec_json(is_public=is_public),
     )
 
 
@@ -191,7 +130,7 @@ async def upload_platform_file_http(
             content=content,
             original_name=filename,
             content_type=content_type,
-            spec_json=platform_auxiliary_file_spec_json(is_public=is_public),
+            spec_json=platform_auxiliary_upload_spec_json(is_public=is_public),
         )
 
 
@@ -229,3 +168,17 @@ async def make_company_user(
     )
     token = get_token_service().create_token(user_id, company_id=company_id)
     return company_id, user_id, {"Authorization": f"Bearer {token}"}
+
+
+def audio_content_block(file_payload: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "type": "file/audio",
+        "order": 0,
+        "data": {
+            "file_id": file_payload["file_id"],
+            "original_name": "note.wav",
+            "content_type": "audio/wav",
+            "file_size": file_payload["file_size"],
+            "duration_ms": 800,
+        },
+    }

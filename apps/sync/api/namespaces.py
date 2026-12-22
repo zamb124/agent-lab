@@ -1,6 +1,6 @@
 """REST-зеркало команд пространств Sync (`sync/namespaces/*`).
 
-Sync space = platform namespace 1:1. Создание/удаление — CRM; Sync читает список
+Sync space = platform namespace 1:1. Создание/удаление — NETWORKLE; Sync читает список
 и пишет свою секцию `Namespace.sync_settings`.
 """
 

@@ -1,8 +1,13 @@
 """Предикат hang-guard: idle под нагрузкой не убиваем, зависший call/setup и
 shutdown-тейл — да."""
 
+import asyncio
+
+import pytest
+
 from tests.hang_guard import (
     WorkerHeartbeat,
+    bounded_call,
     heartbeat_is_hung,
     hung_worker_deadline_seconds,
 )
@@ -47,6 +52,13 @@ def test_idle_worker_after_last_report_is_killed_on_grace() -> None:
 
 def test_session_finish_shutdown_tail_is_killed_on_grace() -> None:
     heartbeat = _heartbeat("session_finish", timeout_sec=0.0)
+    # A second worker ran until t=700. The first gateway only now starts shutting down.
+    assert not heartbeat_is_hung(
+        heartbeat, now_monotonic=701.0, global_active=False, last_active=700.0
+    )
+    assert heartbeat_is_hung(
+        heartbeat, now_monotonic=821.0, global_active=False, last_active=700.0
+    )
     assert (
         heartbeat_is_hung(heartbeat, now_monotonic=100.0 + 121.0, global_active=False)
         is True
@@ -95,3 +107,30 @@ def test_setup_uses_floor_so_readiness_retry_is_not_killed() -> None:
         )
         is True
     )
+
+
+@pytest.mark.parametrize("suppress", [False, True])
+async def test_deadline_fails_only_the_stalled_call(suppress: bool) -> None:
+    released = asyncio.Event()
+
+    async def stalled() -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            if not suppress:
+                raise
+        finally:
+            released.set()
+
+    with pytest.raises(TimeoutError, match="stalled"):
+        await bounded_call(stalled, 0)()
+    assert released.is_set()
+    assert await bounded_call(released.wait, 1)()
+
+
+async def test_deadline_preserves_operation_timeout() -> None:
+    async def operation() -> None:
+        raise TimeoutError("upstream")
+
+    with pytest.raises(TimeoutError, match="^upstream$"):
+        await bounded_call(operation, 1)()

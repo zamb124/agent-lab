@@ -71,7 +71,7 @@ async def test_human_is_not_flow_employee(
     assert is_flow_employee(human) is False
 
 
-@pytest.mark.usefixtures("sync_service", "sync_worker", "sync_db_clean")
+@pytest.mark.usefixtures("sync_service", "sync_worker", "sync_database")
 async def test_call_turn_is_bound_to_speaker_and_employee(
     sync_user2_id: str,
     sync_auth_token_user2: str,

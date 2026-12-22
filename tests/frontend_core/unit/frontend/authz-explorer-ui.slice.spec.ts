@@ -21,14 +21,14 @@ describe('authzExplorerUiSlice reducer', () => {
 
     it('grantTypeFilter не меняет pickerTypeFilter', () => {
         const withPicker = reduce(authzExplorerUiSlice.events.SET_PICKER_TYPE_FILTER, {
-            pickerTypeFilter: 'crm_entity',
+            pickerTypeFilter: 'networkle_entity',
         });
         const next = reduce(
             authzExplorerUiSlice.events.SET_GRANT_TYPE_FILTER,
             { grantTypeFilter: 'wiki_page' },
             withPicker,
         );
-        expect(next.pickerTypeFilter).toBe('crm_entity');
+        expect(next.pickerTypeFilter).toBe('networkle_entity');
         expect(next.grantTypeFilter).toBe('wiki_page');
     });
 

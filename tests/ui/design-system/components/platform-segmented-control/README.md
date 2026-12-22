@@ -1,6 +1,6 @@
 # Segmented Control
 
-`platform-segmented-control` импортируется из `@platform/lib/components/platform-segmented-control.js`. Источник контракта: `core/frontend/static/lib/components/platform-segmented-control.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-segmented-control` импортируется из `@platform/lib/components/platform-segmented-control.js`. Источник контракта: `core/frontend/static/lib/components/platform-segmented-control.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-segmented-control.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-segmented-control/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-segmented-control.spec.ts
 uv run pytest tests/ui/design-system/components/platform-segmented-control/playwright.spec.py -v
 ```

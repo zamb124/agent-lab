@@ -9,6 +9,7 @@ Integration тесты для API настроек.
 import pytest
 from httpx2 import AsyncClient
 
+from core.llm_context.models import LLMContextRetrievalPatch
 from core.models.identity_models import Company
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
 
@@ -240,6 +241,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
 
         payload = {
@@ -258,10 +260,11 @@ class TestSettingsAPI:
         assert response.json()["success"] is True
 
         company = await Company.get(company_id)
+        assert company is not None
         aip = CompanyAIProviders.from_metadata(company.metadata or {})
         assert aip.llm_context is not None
         assert aip.llm_context.profile == "agent"
-        assert aip.llm_context.retrieval is not None
+        assert isinstance(aip.llm_context.retrieval, LLMContextRetrievalPatch)
         assert aip.llm_context.retrieval.top_k == 24
 
         snapshot = await frontend_client.get(
@@ -282,6 +285,7 @@ class TestSettingsAPI:
         )
         assert cleared.status_code == 200
         company = await Company.get(company_id)
+        assert company is not None
         aip = CompanyAIProviders.from_metadata(company.metadata or {})
         assert aip.llm_context is None
 
@@ -329,6 +333,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
         model_id = "qwen/qwen3-embedding-0.6b"
         await AIModelRecord.set(
@@ -354,6 +359,7 @@ class TestSettingsAPI:
 
         assert response.status_code == 200
         company = await Company.get(company_id)
+        assert company is not None
         aip = CompanyAIProviders.from_metadata(company.metadata or {})
         assert aip.embedding is not None
         assert aip.embedding.provider == "provider_litserve"
@@ -409,6 +415,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
         model_id = "unit/rerank-model"
         await AIModelRecord.set(
@@ -431,6 +438,7 @@ class TestSettingsAPI:
 
         assert response.status_code == 200
         company = await Company.get(company_id)
+        assert company is not None
         aip = CompanyAIProviders.from_metadata(company.metadata or {})
         assert aip.rerank is not None
         assert aip.rerank.provider == "openrouter"
@@ -444,7 +452,11 @@ class TestSettingsAPI:
     ):
         """Custom provider model_by_capability is part of the same backend catalog payload."""
         provider_id = f"custom_{unique_id}"
-        model_id = f"custom-model-{unique_id}"
+        capabilities = {
+            "llm_chat", "llm_vision", "llm_summarize", "llm_codegen", "llm_format_markdown",
+            "embedding", "rerank", "image_gen", "image_edit", "voice_stt", "voice_tts",
+        }
+        models = {cap: f"{cap}-{unique_id}" for cap in sorted(capabilities)}
 
         created = await frontend_client.post(
             "/frontend/api/settings/ai-providers/custom",
@@ -454,8 +466,9 @@ class TestSettingsAPI:
                 "label": "Custom Chat",
                 "base_url": "https://custom-ai.test/v1",
                 "api_key": "test-key",
-                "capabilities": ["llm_chat"],
-                "model_by_capability": {"llm_chat": model_id},
+                "capabilities": sorted(capabilities),
+                "rerank_path": "/rerank",
+                "model_by_capability": models,
             },
         )
         assert created.status_code == 200
@@ -466,11 +479,32 @@ class TestSettingsAPI:
         )
         assert snapshot.status_code == 200
         body = snapshot.json()
-        chat_catalog = body["catalog"]["llm_chat"]
-        custom_item = next(item for item in chat_catalog if item["value"] == f"custom:{provider_id}")
-        assert custom_item["models"] == [
-            {"value": model_id, "label": model_id, "kind": "custom_model"}
-        ]
+        assert set(body["custom_capabilities"]) == capabilities
+        assert "test-key" not in snapshot.text
+        for capability, model_id in models.items():
+            item = next(row for row in body["catalog"][capability] if row["value"] == f"custom:{provider_id}")
+            assert item["models"] == [
+                {"value": model_id, "label": model_id, "kind": "custom_model"}
+            ]
+        path = f"/frontend/api/settings/ai-providers/custom/{provider_id}"
+        for patch in [
+            {"base_url": "https://other.test/v1"},
+            {"capabilities": ["embedding"]},
+            {"model_by_capability": {"embedding": " "}},
+            {"capabilities": ["voice_vad"], "model_by_capability": {}},
+        ]:
+            rejected = await frontend_client.patch(path, headers=auth_headers, json=patch)
+            assert rejected.status_code in {400, 422}
+        changed = await frontend_client.patch(path, headers=auth_headers, json={
+            "base_url": "https://other.test/v1", "api_key": "replacement-key",
+            "capabilities": ["embedding"], "model_by_capability": {}, "rerank_path": "",
+        })
+        assert changed.status_code == 200
+        saved = await frontend_client.get("/frontend/api/settings/ai-providers", headers=auth_headers)
+        connection = next(row for row in saved.json()["custom_providers"] if row["id"] == provider_id)
+        assert connection["model_by_capability"] == {}
+        assert connection["rerank_path"] is None
+        assert "replacement-key" not in saved.text
 
     async def test_ai_providers_rejects_user_company_admin_role_when_company_members_stale(
         self,
@@ -534,6 +568,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
 
         updated_name = "Updated Company Name"
@@ -551,6 +586,7 @@ class TestSettingsAPI:
 
         # Проверяем что изменение сохранилось в БД
         company = await Company.get(company_id)
+        assert company is not None
         assert company.name == updated_name
 
     async def test_update_company_settings_monthly_budget(
@@ -564,6 +600,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
 
         updated_budget = 5000.0
@@ -581,6 +618,7 @@ class TestSettingsAPI:
 
         # Проверяем БД
         company = await Company.get(company_id)
+        assert company is not None
         assert company.monthly_budget == updated_budget
 
     async def test_update_company_settings_negative_budget(
@@ -609,6 +647,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
 
         metadata = {
@@ -628,6 +667,7 @@ class TestSettingsAPI:
 
         # Проверяем БД
         company = await Company.get(company_id)
+        assert company is not None
         assert "custom_field" in company.metadata
         assert company.metadata["custom_field"] == "value"
 
@@ -646,7 +686,7 @@ class TestSettingsAPI:
         company = Company(
             company_id=company_id,
             name="Test Company",
-            owner_id="owner_user",
+            owner_user_id="owner_user",
             members={"viewer_user": ["viewer"]}
         )
         await Company.set(company)
@@ -694,7 +734,7 @@ class TestSettingsAPI:
             company_id=company1_id,
             name="Company 1",
             subdomain=subdomain1,
-            owner_id=user1_id,
+            owner_user_id=user1_id,
             members={user1_id: ["owner"]},
             monthly_budget=1000.0,
             metadata={"feature": "value1"}
@@ -703,7 +743,7 @@ class TestSettingsAPI:
             company_id=company2_id,
             name="Company 2",
             subdomain=subdomain2,
-            owner_id=user2_id,
+            owner_user_id=user2_id,
             members={user2_id: ["owner"]},
             monthly_budget=5000.0,
             metadata={"feature": "value2"}
@@ -769,6 +809,7 @@ class TestSettingsAPI:
 
         token_service = get_token_service()
         token_data = token_service.validate_token(auth_headers["Authorization"].replace("Bearer ", ""))
+        assert token_data is not None and token_data.company_id
         company_id = token_data.company_id
 
         response = await frontend_client.patch(
@@ -787,6 +828,7 @@ class TestSettingsAPI:
 
         # Проверяем БД
         company = await Company.get(company_id)
+        assert company is not None
         assert company.name == "Fully Updated Company"
         assert company.monthly_budget == 3000.0
         assert "updated" in company.metadata

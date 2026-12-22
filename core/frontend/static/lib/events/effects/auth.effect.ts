@@ -34,6 +34,7 @@ import { isPlainRecord, payloadFields, stringField } from '../payload.js';
 export const CoreAuthEvents = Object.freeze({
     USER_LOAD_REQUESTED:           'auth/user/load_requested',
     USER_SILENT_PROBE_REQUESTED:   'auth/user/silent_probe_requested',
+    USER_SILENT_PROBE_FAILED:      'auth/user/silent_probe_failed',
     OAUTH_CANCELLED:               'auth/oauth/cancelled',
     OAUTH_START_REQUESTED:         'auth/oauth/start_requested',
     OAUTH_REDIRECTED:              'auth/oauth/redirected',
@@ -166,6 +167,7 @@ export function createAuthEffect({ baseUrl }: { baseUrl?: string }): (event: Pla
                         ctx.dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, null, { causation_id: event.id, source: 'http' });
                         return;
                     }
+                    ctx.dispatch(CoreAuthEvents.USER_SILENT_PROBE_FAILED, null, { causation_id: event.id, source: 'http' });
                     throw err;
                 }
                 return;

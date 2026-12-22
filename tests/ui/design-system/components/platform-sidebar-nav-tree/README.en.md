@@ -1,6 +1,6 @@
 # Sidebar Nav Tree
 
-`platform-sidebar-nav-tree` is imported from `@platform/lib/components/layout/platform-sidebar-nav-tree.js`. Contract sources: `core/frontend/static/lib/components/layout/platform-sidebar-nav-tree.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-sidebar-nav-tree` is imported from `@platform/lib/components/layout/platform-sidebar-nav-tree.js`. Contract sources: `core/frontend/static/lib/components/layout/platform-sidebar-nav-tree.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-service-shell.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-sidebar-nav-tree/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-service-shell.spec.ts
 uv run pytest tests/ui/design-system/components/platform-sidebar-nav-tree/playwright.spec.py -v
 ```

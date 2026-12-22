@@ -8,16 +8,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Any
 from zoneinfo import ZoneInfo
 
 from httpx2 import AsyncClient
 
 from apps.shop.services.hours import shop_open_state
-from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
-from tests.shop.test_shop_delivery_zone import _order_body, _shop_with_product
-
-_SHOPS = f"{API_PREFIX}/shops"
+from tests.fixtures.shop import PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import order_body, shop_with_product
 
 _NOW = datetime(2026, 11, 4, 15, 0, tzinfo=UTC)  # среда 18:00 Москвы (UTC+3)
 
@@ -81,29 +78,26 @@ class TestShopOpenState:
         assert st.open
 
 
-async def _patch_hours(
-    client: AsyncClient, shop: dict[str, Any], hours: dict[str, str]
-) -> None:
-    resp = await client.patch(
-        f"{_SHOPS}/{shop['shop_id']}", json={"working_hours": hours}
-    )
-    assert resp.status_code == 200, resp.text
+async def _storefront(
+    client: AsyncClient, public: AsyncClient, slug: str, span: str
+) -> tuple[str, str]:
+    hours = dict.fromkeys(map(str, range(7)), span)
+    _, product = await shop_with_product(client, slug, patch={"working_hours": hours})
+    await auth_customer(public, slug)
+    return f"{PUBLIC_PREFIX}/storefront/{slug}/orders", product["product_id"]
 
 
 class TestClosedShopOrderRejection:
     async def test_closed_shop_rejects_all_types(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
-        slug = f"closed-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
-        await _patch_hours(
-            shop_client, shop, dict.fromkeys((str(d) for d in range(7)), "00:00-00:00")
+        url, product_id = await _storefront(
+            shop_client, shop_public_client, f"closed-{unique_id[:8]}", "00:00-00:00"
         )
-        await auth_customer(shop_public_client, slug)
         for dtype in ("pickup", "delivery"):
             resp = await shop_public_client.post(
-                f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-                json=_order_body(product["product_id"], delivery_type=dtype),
+                url,
+                json=order_body(product_id, delivery_type=dtype),
             )
             assert resp.status_code == 409, (dtype, resp.text)
             assert resp.json()["error_code"] == "shop_closed"
@@ -111,33 +105,30 @@ class TestClosedShopOrderRejection:
     async def test_open_now_range_accepts_order(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
-        slug = f"open-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
         # Диапазон вокруг текущего часа по Москве — детерминированно открыто.
         hour = datetime.now(ZoneInfo("Europe/Moscow")).hour
-        span = f"{(hour - 1) % 24:02d}:00-{(hour + 1) % 24:02d}:00"
-        await _patch_hours(
-            shop_client, shop, dict.fromkeys((str(d) for d in range(7)), span)
+        span = f"{(hour - 1) % 24:02d}:00-{(hour + 2) % 24:02d}:00"
+        url, product_id = await _storefront(
+            shop_client, shop_public_client, f"open-{unique_id[:8]}", span
         )
-        await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
-            f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"], delivery_type="pickup"),
+            url,
+            json=order_body(product_id),
         )
         assert resp.status_code == 200, resp.text
 
     async def test_shop_closed_includes_next_open(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
-        slug = f"nxt-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
-        await _patch_hours(
-            shop_client, shop, dict.fromkeys((str(d) for d in range(7)), "00:00-00:01")
+        # Окно на завтра или позже сегодня, вдали от границы текущего часа.
+        hour = datetime.now(ZoneInfo("Europe/Moscow")).hour
+        span = f"{(hour + 6) % 24:02d}:00-{(hour + 7) % 24:02d}:00"
+        url, product_id = await _storefront(
+            shop_client, shop_public_client, f"nxt-{unique_id[:8]}", span
         )
-        await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
-            f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"], delivery_type="pickup"),
+            url,
+            json=order_body(product_id),
         )
         assert resp.status_code == 409
         assert "next_open" in resp.json().get("error_params", {})

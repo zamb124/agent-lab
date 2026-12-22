@@ -9,7 +9,7 @@ import '@platform/lib/components/platform-icon.js';
 
 /**
  * <platform-breadcrumbs> — единый компонент хлебных крошек для всех сервисов
- * платформы (CRM, RAG, Documents и др.).
+ * платформы (NETWORKLE, RAG, Documents и др.).
  *
  * Источник правды — slice `state.router`:
  *   - routes  — массив { key, path, parent? }, регистрируется через

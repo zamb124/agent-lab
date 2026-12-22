@@ -2,6 +2,7 @@ import browserSuite, { launchUiBrowser } from './web-test-runner.config.ts';
 
 export default {
     ...browserSuite,
+    concurrentBrowsers: 2,
     files: [
         'tests/frontend_core/touch/**/*.spec.ts',
         'tests/ui/design-system/components/platform-field-array/contract.spec.ts',

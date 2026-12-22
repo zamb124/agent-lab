@@ -18,7 +18,7 @@ def upgrade(ctx):
     'generic',
     'operator_handoff',
     'agent_job',
-    'crm_activity'
+    'networkle_activity'
 ])
     ctx.create_enum_type('work_item_priority_enum', [
     'low',

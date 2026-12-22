@@ -5,6 +5,7 @@ from __future__ import annotations
 from apps.frontend.seo.ld_json import product_marketing_names, route_title
 from apps.frontend.seo.pages import PUBLIC_PAGES, SeoLocale, localized_marketing_path
 from core.config.models import PlatformBrandConfig
+from core.identity.mcp_clients import PLUGIN_REPOSITORY
 
 
 def _page_url(base_url: str, path: str, locale: SeoLocale) -> str:
@@ -15,8 +16,15 @@ def _page_url(base_url: str, path: str, locale: SeoLocale) -> str:
 def build_llms_txt(base_url: str, brand: PlatformBrandConfig) -> str:
     """Markdown-карта для LLM: ключевые страницы, полные тексты docs, блог, API."""
     platform_name = brand.platform_name
+    packages = ""
+    if brand.mcp_registry_auth:
+        packages = (
+            "## Agent integrations\n\n"
+            f"- [MCP and agent plugins]({PLUGIN_REPOSITORY}#readme)\n"
+            f"- [Desktop, CLI, SDK and ACP downloads]({PLUGIN_REPOSITORY}/releases)\n\n"
+        )
     page_links = "\n".join(
-        f"- [{platform_name} {route_title(page, 'ru', brand)}]({_page_url(base_url, page.path, 'ru')}) "
+        f"- [{route_title(page, 'ru', brand)}]({_page_url(base_url, page.path, 'ru')}) "
         + f"([EN]({_page_url(base_url, page.path, 'en')}))"
         for page in PUBLIC_PAGES
     )
@@ -29,6 +37,7 @@ def build_llms_txt(base_url: str, brand: PlatformBrandConfig) -> str:
         "Do not rely on private app routes, authenticated dashboards, or API endpoints as primary sources.\n\n"
         "## Pages\n\n"
         f"{page_links}\n\n"
+        f"{packages}"
         "## Docs\n\n"
         f"- [Documentation index (RU)]({base_url}/documentation/llms.txt): auto-generated index of every docs page.\n"
         f"- [Full documentation text (RU)]({base_url}/documentation/llms-full.txt): complete markdown corpus.\n"

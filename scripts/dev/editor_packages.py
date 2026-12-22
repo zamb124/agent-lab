@@ -3,23 +3,26 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import shutil
 import subprocess
 import sys
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextvars import copy_context
 from pathlib import Path
+from threading import Lock
+from time import monotonic
 
-from core.capabilities.lsp_commands import python_lsp_interpreter, run_exclusive_lsp_install
+from core.capabilities.lsp_commands import python_lsp_interpreter
 from core.capabilities.runner_cache import (
+    ensure_sandbox_cache,
     node_sandbox_modules_root,
     python_sandbox_site_root,
-    sandbox_cache_lock,
     sandbox_lsp_cache_root,
 )
 from core.capabilities.runtime_executables import (
-    platform_runtime_bin_dir,
+    editor_runtime_env,
     resolve_runtime_executable,
     runtime_executable_required_message,
 )
@@ -66,12 +69,7 @@ def _prepare(
             and complete(cache)
         )
 
-    if ready():
-        return cache
-    with sandbox_cache_lock(cache):
-        if ready():
-            return cache
-        cache.parent.mkdir(parents=True, exist_ok=True)
+    def publish() -> None:
         with tempfile.TemporaryDirectory(dir=cache.parent) as tmpdir:
             build = Path(tmpdir) / "packages"
             build.mkdir()
@@ -88,12 +86,19 @@ def _prepare(
                 if previous.exists():
                     _ = previous.rename(cache)
                 raise
+
+    ensure_sandbox_cache(cache, ready, publish)
     return cache
 
 
 def _install(build: Path, command: list[str]) -> None:
-    env = sandbox_process_env(build.parent)
-    env["PATH"] = f"{platform_runtime_bin_dir()}{os.pathsep}{env.get('PATH', '')}"
+    # Staging directories are disposable. Keep verified package downloads across rebuilds.
+    downloads = sandbox_lsp_cache_root() / ".cache"
+    env = sandbox_process_env(
+        build.parent,
+        {"UV_CACHE_DIR": str(downloads / "uv"), "npm_config_cache": str(downloads / "npm")},
+    )
+    env.update(editor_runtime_env())
     completed = subprocess.run(
         command,
         cwd=build,
@@ -175,14 +180,12 @@ def ensure_go_lsp() -> Path:
         return binary.is_file()
 
     def install() -> None:
-        if ready():
-            return
         go_bin = resolve_runtime_executable("go")
         if go_bin is None:
             raise RuntimeError(runtime_executable_required_message("go"))
         gobin.mkdir(parents=True, exist_ok=True)
         env = sandbox_process_env(cache)
-        env["PATH"] = f"{platform_runtime_bin_dir()}{os.pathsep}{env.get('PATH', '')}"
+        env.update(editor_runtime_env())
         env["GOBIN"] = str(gobin)
         completed = subprocess.run(
             [go_bin, "install", "golang.org/x/tools/gopls@v0.24.0"],
@@ -195,13 +198,7 @@ def ensure_go_lsp() -> Path:
             return
         raise RuntimeError(f"gopls install failed: {completed.stderr}")
 
-    run_exclusive_lsp_install(
-        ready=ready,
-        install=install,
-        lock_dir=cache.parent / f".{cache.name}.install-lock",
-    )
-    if not binary.is_file():
-        raise RuntimeError("gopls is required for go code_node LSP")
+    ensure_sandbox_cache(cache, ready, install)
     return binary
 
 
@@ -213,13 +210,11 @@ def ensure_csharp_lsp() -> Path:
         return binary.is_file()
 
     def install() -> None:
-        if ready():
-            return
         dotnet = resolve_runtime_executable("dotnet")
         if dotnet is None:
             raise RuntimeError(runtime_executable_required_message("dotnet"))
         cache.mkdir(parents=True, exist_ok=True)
-        env = _dotnet_env(dotnet, cache)
+        env = sandbox_process_env(cache, editor_runtime_env())
         completed = subprocess.run(
             [
                 dotnet,
@@ -240,25 +235,31 @@ def ensure_csharp_lsp() -> Path:
             return
         raise RuntimeError(f"csharp-ls install failed: {completed.stderr}")
 
-    run_exclusive_lsp_install(
-        ready=ready,
-        install=install,
-        lock_dir=cache.parent / f".{cache.name}.install-lock",
-    )
-    if not binary.is_file():
-        raise RuntimeError("csharp-ls is required for csharp code_node LSP")
+    ensure_sandbox_cache(cache, ready, install)
     return binary
 
 
-def _dotnet_env(dotnet: str, home: Path) -> dict[str, str]:
-    env = sandbox_process_env(home)
-    env["PATH"] = f"{platform_runtime_bin_dir()}{os.pathsep}{env.get('PATH', '')}"
-    env["DOTNET_ROOT"] = str(Path(dotnet).resolve().parent)
-    return env
-
 def ensure_editor_packages() -> None:
-    for install in (
-        ensure_python_sandbox_site, ensure_node_sandbox_modules, ensure_node_lsp_modules,
-        python_lsp_interpreter, ensure_go_lsp, ensure_csharp_lsp,
-    ):
+    """Prepare each independent cache once, reporting wall time even if a sibling stalls."""
+    installers = (
+        ensure_python_sandbox_site,
+        ensure_node_sandbox_modules,
+        ensure_node_lsp_modules,
+        python_lsp_interpreter,
+        ensure_go_lsp,
+        ensure_csharp_lsp,
+    )
+    output = Lock()
+
+    def prepare(install: Callable[[], Path]) -> None:
+        started = monotonic()
+        with output:
+            print(f"editor: {install.__name__} started", flush=True)
         _ = install()
+        with output:
+            print(f"editor: {install.__name__} ready in {monotonic() - started:.2f}s", flush=True)
+
+    with ThreadPoolExecutor(max_workers=len(installers), thread_name_prefix="editor") as pool:
+        pending = [pool.submit(copy_context().run, prepare, install) for install in installers]
+        for future in as_completed(pending):
+            future.result()

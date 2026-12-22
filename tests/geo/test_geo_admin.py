@@ -1,6 +1,6 @@
 """Geo: правки админа — оверлеи, переживающие своп поколения.
 
-``xdist_group("geo")``: модуль делит сид и поколение с test_geo_services.
+Каждый воркер использует отдельное поколение графа.
 Инвариант фазы: правка, записанная админом, применяется к живому
 поколению мгновенно и перенакатывается импортёром на каждое следующее;
 ручные адреса (generation=0) чистка импорта не трогает.
@@ -15,109 +15,74 @@ from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.api import GeoAddressUpdateRequest
+from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_address_override import GeoAddressOverride
-from apps.geo.models.geo_import_state import GeoImportState
+from apps.geo.models.geo_road_edge import GeoRoadEdge
 from apps.geo.services.geo_admin_service import GeoAdminService
 from apps.geo.services.geo_coverage_service import GeoCoverageService
 from apps.geo.services.osm_import_service import OsmImportService
-from apps.geo.services.routing.engine import GeoRoutingEngine
 from core.types import SqlParameterValue
+from tests.fixtures.geo import Road
+from tests.geo.generation import use_generation, worker_generation
 
-_GEN = 990_000_004
-_NEW_GEN = 990_000_005
+_GEN = worker_generation(4)
+_NEW_GEN = worker_generation(5)
 _USER = "test-admin"
 
 
+_test_generation = use_generation(_GEN)
 
-@pytest.fixture(scope="module", autouse=True)
-def _worker_generation(worker_id: str):
-    """Поколение сдвигается по индексу xdist-воркера: module-scope исполняется
-    в каждом воркере, параллельные сиды одних строк иначе гоняются."""
-    global _GEN, _NEW_GEN
-    if worker_id != "master":
-        _GEN = _GEN + int(worker_id[2:]) * 1000
-        _NEW_GEN = _NEW_GEN + int(worker_id[2:]) * 1000
+
+_ADDRESS = _GEN * 10 + 1
+_EXTRA = _ADDRESS + 1
+_WAY = _ADDRESS + 2
+_BARRIER = _ADDRESS + 3
 
 
 @pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-    async def _gen(_cls: type[GeoImportState]) -> int:
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
-
-
-@pytest.fixture(autouse=True)
-async def _clean_overlays():
-    """Оверлеи и manual-строки чисты на старте каждого теста."""
-    # Overlay-таблицы глобальны (без поколения): чистим только ключи своих
-    # синтетических сущностей — wipe-all ломает параллельные geo-модули
-    # (testing.mdc: shared state чинится архитектурно, сериализация запрещена).
+async def _clean_overlays() -> None:
+    """Ключи глобальных оверлеев, как и поколения, принадлежат одному воркеру."""
+    for table in ("geo_address_overrides", "geo_address_enrich", "geo_suppressions"):
+        _ = await execute_raw(
+            f"DELETE FROM {table} WHERE osm_id BETWEEN $1 AND $2",
+            [_ADDRESS, _BARRIER], using="geo",
+        )
     _ = await execute_raw(
-        "DELETE FROM geo_address_overrides WHERE osm_id IN (9001, 9002)", using="geo"
+        "DELETE FROM geo_edge_overrides WHERE osm_way_id = $1", [_WAY], using="geo"
     )
-    _ = await execute_raw(
-        "DELETE FROM geo_address_enrich WHERE osm_id IN (9001, 9002)", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_suppressions WHERE osm_id IN (555, 777, 9001, 9002)", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_edge_overrides WHERE osm_way_id = 777", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE generation = $1", [_NEW_GEN],
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE osm_type = 'manual' AND display_name LIKE 'Ручной адрес%'",
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE generation = $1 AND osm_id IN (9001, 9002)",
-        [_GEN],
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_road_edges WHERE generation = $1", [_NEW_GEN],
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_road_edges WHERE generation = $1 AND osm_way_id = 777",
-        [_GEN],
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_barriers WHERE generation = $1 AND osm_node_id = 555",
-        [_GEN],
-        using="geo",
-    )
+    for table in ("geo_addresses", "geo_road_edges", "geo_barriers"):
+        _ = await execute_raw(
+            f"DELETE FROM {table} WHERE generation IN ($1, $2)", [_GEN, _NEW_GEN], using="geo"
+        )
 
 
-@pytest.fixture
-async def admin() -> GeoAdminService:
-    settings = GeoSettings()
-    return GeoAdminService(settings, GeoRoutingEngine(settings))
+async def _insert_address(generation: int, osm_id: int) -> None:
+    street, number, postcode, lat, lng = {
+        _ADDRESS: ("Тверская улица", "1", "125009", 55.7501, 37.6173),
+        _EXTRA: ("Лишняя", "5", "", 55.75, 37.62),
+    }[osm_id]
+    await GeoAddress.insert_osm_batch(
+        [{
+            "osm_type": "node", "osm_id": osm_id, "region": "moscow", "city": "Москва",
+            "display_name": "Лишний адрес" if osm_id == _EXTRA else f"{street}, {number}",
+            "street": street, "housenumber": number, "postcode": postcode, "lat": lat, "lng": lng,
+        }],
+        generation=generation, batch_size=1,
+    )
 
 
 @pytest.fixture
 async def osm_addr() -> tuple[str, int]:
-    """Одна OSM-строка адреса в активном поколении."""
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_addresses (
-            osm_type, osm_id, display_name, city, street, housenumber,
-            postcode, lat, lng, region, generation, created_at
-        ) VALUES ('node', 9001, 'Тверская улица, 1', 'Москва',
-                  'Тверская улица', '1', '125009', 55.7501, 37.6173,
-                  'moscow', $1, $2)
-        ON CONFLICT (osm_type, osm_id, generation) DO NOTHING
-        """,
-        [_GEN, datetime.now(UTC)],
-        using="geo",
-    )
-    return ("node", 9001)
+    await _insert_address(_GEN, _ADDRESS)
+    return "node", _ADDRESS
+
+
+async def _reimport(*ids: int) -> None:
+    for osm_id in ids:
+        await _insert_address(_NEW_GEN, osm_id)
+    settings = GeoSettings()
+    importer = OsmImportService(settings, GeoCoverageService(settings))
+    await importer._apply_overlays(_NEW_GEN)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
 async def test_manual_address_create_update_remove(admin: GeoAdminService) -> None:
@@ -215,49 +180,20 @@ async def test_overrides_survive_generation_swap(
         ),
         user_id=_USER,
     )
-    osm_type2, osm_id2 = "node", 9002
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_addresses (
-            osm_type, osm_id, display_name, city, street, housenumber,
-            postcode, lat, lng, region, generation, created_at
-        ) VALUES ($1, $2, 'Лишний адрес', 'Москва', 'Лишняя', '5',
-                  '', 55.75, 37.62, 'moscow', $3, $4)
-        ON CONFLICT (osm_type, osm_id, generation) DO NOTHING
-        """,
-        [osm_type2, osm_id2, _GEN, datetime.now(UTC)],
-        using="geo",
-    )
+    await _insert_address(_GEN, _EXTRA)
     await admin.remove_address(
-        osm_type=osm_type2, osm_id=osm_id2, reason="лишний", user_id=_USER
+        osm_type="node", osm_id=_EXTRA, reason="лишний", user_id=_USER
     )
 
-    # Реимпорт: те же OSM-объекты приходят в новом поколении исходными.
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_addresses (
-            osm_type, osm_id, display_name, city, street, housenumber,
-            postcode, lat, lng, region, generation, created_at
-        ) VALUES
-        ('node', 9001, 'Тверская улица, 1', 'Москва', 'Тверская улица', '1',
-         '125009', 55.7501, 37.6173, 'moscow', $1, $2),
-        ('node', 9002, 'Лишний адрес', 'Москва', 'Лишняя', '5',
-         '', 55.75, 37.62, 'moscow', $1, $2)
-        """,
-        [_NEW_GEN, datetime.now(UTC)],
-        using="geo",
-    )
-    importer = OsmImportService(GeoSettings(), GeoCoverageService(GeoSettings()))
-    await importer._apply_overlays(_NEW_GEN)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage] — проверяем сам шаг
-
+    await _reimport(osm_id, _EXTRA)
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
         "SELECT osm_id, housenumber FROM geo_addresses"
-        + " WHERE generation = $1 AND osm_id IN (9001, 9002) ORDER BY osm_id",
+        + " WHERE generation = $1 ORDER BY osm_id",
         [_NEW_GEN],
         using="geo",
     )
     assert len(rows) == 1
-    assert int(str(rows[0]["osm_id"])) == 9001
+    assert int(str(rows[0]["osm_id"])) == osm_id
     assert rows[0]["housenumber"] == "1Б"
 
 
@@ -277,25 +213,11 @@ async def test_enrich_applies_on_reimport_but_override_wins(
             updated_at=datetime.now(UTC),
         )
     )
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_addresses (
-            osm_type, osm_id, display_name, city, street, housenumber,
-            postcode, lat, lng, region, generation, created_at
-        ) VALUES ('node', 9001, 'Тверская улица, 1', 'Москва',
-                  'Тверская улица', '1', '125009', 55.7501, 37.6173,
-                  'moscow', $1, $2)
-        """,
-        [_NEW_GEN, datetime.now(UTC)],
-        using="geo",
-    )
-    importer = OsmImportService(GeoSettings(), GeoCoverageService(GeoSettings()))
-    await importer._apply_overlays(_NEW_GEN)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-
+    await _reimport(osm_id)
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
         "SELECT gar_guid, canonical_name, housenumber FROM geo_addresses"
-        + " WHERE generation = $1 AND osm_id = 9001",
-        [_NEW_GEN],
+        + " WHERE generation = $1 AND osm_id = $2",
+        [_NEW_GEN, osm_id],
         using="geo",
     )
     assert rows[0]["gar_guid"] == "aaaa-bbbb"
@@ -304,59 +226,46 @@ async def test_enrich_applies_on_reimport_but_override_wins(
 
 async def test_edge_close_open_and_suppression(admin: GeoAdminService) -> None:
     """Закрытие way: costs -1 в живом поколении; снятие — только оверлей."""
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_road_edges (
-            source, target, src_lat, src_lng, dst_lat, dst_lng, length_m,
-            car_cost, car_reverse_cost, foot_cost, foot_reverse_cost,
-            bike_cost, bike_reverse_cost, scooter_cost, scooter_reverse_cost,
-            oneway, highway, name, osm_way_id, generation
-        ) VALUES (1, 2, 55.75, 37.617, 55.75, 37.618, 100.0,
-                  10, 10, 90, 90, 22, 22, 20, 20,
-                  0, 'residential', 'тест', 777, $1)
-        ON CONFLICT (generation, osm_way_id, source, target) DO NOTHING
-        """,
-        [_GEN],
-        using="geo",
-    )
+    edge = Road(1, 2, _WAY).row({1: (55.75, 37.617), 2: (55.75, 37.618)})
+    await GeoRoadEdge.insert_osm_batch([edge], generation=_GEN, batch_size=1)
     await admin.close_way(
-        osm_way_id=777, modes=["car", "bike"], reason="ремонт", user_id=_USER
+        osm_way_id=_WAY, modes=["car", "bike"], reason="ремонт", user_id=_USER
     )
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
         "SELECT car_cost, bike_cost, foot_cost FROM geo_road_edges"
-        + " WHERE osm_way_id = 777 AND generation = $1",
-        [_GEN],
+        + " WHERE osm_way_id = $2 AND generation = $1",
+        [_GEN, _WAY],
         using="geo",
     )
     assert float(str(rows[0]["car_cost"])) == -1
     assert float(str(rows[0]["bike_cost"])) == -1
     assert float(str(rows[0]["foot_cost"])) == 90
 
-    await admin.open_way(osm_way_id=777)
+    await admin.open_way(osm_way_id=_WAY)
     from apps.geo.models.geo_edge_override import GeoEdgeOverride
 
-    assert await GeoEdgeOverride.by_way(osm_way_id=777) is None
+    assert await GeoEdgeOverride.by_way(osm_way_id=_WAY) is None
 
     _ = await execute_raw(
         """
         INSERT INTO geo_barriers (
             osm_node_id, barrier, block_car, block_foot, block_bike,
             block_scooter, lat, lng, generation, created_at
-        ) VALUES (555, 'bollard', true, false, false, false,
+        ) VALUES ($3, 'bollard', true, false, false, false,
                   55.75, 37.62, $1, $2)
         ON CONFLICT (osm_node_id, generation) DO NOTHING
         """,
-        [_GEN, datetime.now(UTC)],
+        [_GEN, datetime.now(UTC), _BARRIER],
         using="geo",
     )
     await admin.suppress_feature(
-        entity="barrier", osm_id=555, reason="лишний", user_id=_USER
+        entity="barrier", osm_id=_BARRIER, reason="лишний", user_id=_USER
     )
     barrier_rows: list[dict[str, SqlParameterValue]] = await execute_raw(
         "SELECT count(*) AS c FROM geo_barriers"
-        + " WHERE osm_node_id = 555 AND generation = $1",
-        [_GEN],
+        + " WHERE osm_node_id = $2 AND generation = $1",
+        [_GEN, _BARRIER],
         using="geo",
     )
     assert int(str(barrier_rows[0]["c"])) == 0
-    await admin.unsuppress_feature(entity="barrier", osm_id=555)
+    await admin.unsuppress_feature(entity="barrier", osm_id=_BARRIER)

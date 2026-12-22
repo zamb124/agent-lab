@@ -132,7 +132,7 @@ describe('wiki document title', function () {
 
     it('заголовок документа совпадает с заголовком острова', async () => {
         const stage = await fixture<TestEl>(html`
-            <div style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-6);width:760px;">
+            <div style="display:flex;flex-direction:column;gap:var(--space-4);padding:var(--space-6);width:900px;">
                 <platform-island style="display:block;height:140px;">
                     <page-header id="island-title" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>

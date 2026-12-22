@@ -1,9 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Strict-цепь recall: resolution → compile → recall в CRM → artifact в эмиттере.
+"""Strict-цепь recall: resolution → compile → recall в NetWorkle → artifact в эмиттере.
 
 Без моков кроме санкционированного MockLLM. Любой разрыв цепи — громкое падение:
 (1) memory source обязан попасть в registry из ресурсов агента или узла;
-(2) recall обязан дойти до реального CRM и вернуть посеянный fact;
+(2) recall обязан дойти до реального NetWorkle и вернуть посеянный fact;
 (3) событие memory:recall:* обязано эмититься в A2A-контур задачи.
 """
 
@@ -24,27 +24,27 @@ from apps.flows.src.models.a2a_projection.task_event import A2ATaskEvent
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.models.resource import ResourceReference
+from apps.flows.src.runtime.llm_context_memory import NetworkleContextMemorySource
 from apps.flows.src.runtime.nodes import LlmNode
 from core.config import get_settings
+from core.llm_context.sources import LLMContextSourceRequest
 from core.types import JsonObject, require_json_array, require_json_object
-from tests.flows.agent_skills_harness import company_scope, make_skill_state
+from tests.flows.agent_skills_harness import company_scope, consume_runner, memory_resource
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-from tests.flows.integration.test_agent_skills_runtime import (
-    _consume_runner,
-    _persist_runner_state,
-)
+from tests.flows.fixtures.durable import persist_runner_state
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
 
 @pytest.mark.parametrize("on_flow", [False, True], ids=["node", "flow"])
-async def test_recall_chain_resolution_compile_crm_artifact(
+async def test_recall_chain_resolution_compile_networkle_artifact(
     on_flow: bool,
     app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
     di,
-    crm_di,
+    networkle_di,
     labor_law_revision: int,
 ) -> None:
     company_id = "system"
@@ -53,11 +53,11 @@ async def test_recall_chain_resolution_compile_crm_artifact(
 
     fact_name = f"Сверхурочная работа {unique_id}"
     async with company_scope(company_id, unique_id, di=di):
-        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
         )
         # Посев факта каноничным сервисом — recall обязан найти его по тексту запроса
-        await crm_di.entity_service.create_entity(
+        await networkle_di.entity_service.create_entity(
             entity_type="fact",
             name=fact_name,
             description="Отчётность сдаётся до 5 числа каждого месяца",
@@ -67,10 +67,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
 
         mock_llm_with_queue(["Ответ про регламент."])
         resources = {
-            "memory": ResourceReference.model_validate({
-                "resource_type": "agent_memory",
-                "config": {"namespace": namespace},
-            }),
+            "memory": memory_resource(namespace),
             "memory_aux": ResourceReference.model_validate({
                 "resource_type": "agent_memory",
                 "config": {"publication_id": "ru-law"},
@@ -94,8 +91,8 @@ async def test_recall_chain_resolution_compile_crm_artifact(
                 nodes={node_config.node_id: {"node_type": "llm_node", "prompt": node_config.prompt}},
                 resources=resources,
             ))
-        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content=fact_name)
-        di = await _persist_runner_state(app, state)
+        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content=fact_name)
+        di = await persist_runner_state(app, state)
         await ensure_workflow_started(
             di=di,
             state=state,
@@ -108,7 +105,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -151,7 +148,7 @@ async def test_recall_chain_resolution_compile_crm_artifact(
             superstep_sequence=superstep_event.sequence,
         )
 
-        await _consume_runner(runner, state, content=fact_name)
+        await consume_runner(runner, state, content=fact_name)
 
         rows = await A2ATaskEvent.objects.filter(company_id=company_id, task_id=state.task_id).all()
         recalls: list[JsonObject] = []
@@ -175,3 +172,37 @@ async def test_recall_chain_resolution_compile_crm_artifact(
         assert banks == [namespace]
         top = require_json_array(recall["top"], "recall.top")
         assert fact_name in [require_json_object(hit, "recall.hit")["name"] for hit in top]
+
+async def test_memory_recall_events_with_live_bank(unique_id: str, di, networkle_di) -> None:
+    """Every retrieval reaches NetWorkle. Only distinct questions add an activity event."""
+    bank = f"events-{unique_id}"
+    events: list[JsonObject] = []
+
+    async def on_recall(**values: object) -> None:
+        events.append(require_json_object(values, "memory event"))
+
+    async with company_scope("system", unique_id, di=di):
+        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(bank, None, "agent_memory")
+        _ = await networkle_di.entity_service.create_entity(
+            entity_type="fact", name="Срок поставки", description="Отгрузка витрин 19 марта",
+            attributes={"kind": "world"}, namespace=bank,
+        )
+        client = di.node_constructor.networkle_client
+        source = NetworkleContextMemorySource(
+            networkle_client=client, namespace=bank, session_id=unique_id, on_recall=on_recall,
+        )
+        request = LLMContextSourceRequest(query="Срок поставки")
+        for _ in range(3):
+            assert await source.collect(request)
+        assert len(events) == 1
+        event = events[0]
+        assert event["namespace"] == bank and event["query_preview"] == request.query
+        assert event["hit_count"] == 1
+        assert require_json_object(event["channels"], "channels")["text"] == 1
+        assert len(require_json_array(event["top"], "top")) == 1
+        assert isinstance(event["duration_ms"], int)
+        _ = await source.collect(LLMContextSourceRequest(query="Отгрузка витрин"))
+        assert len(events) == 2
+        silent = NetworkleContextMemorySource(networkle_client=client, namespace=bank, session_id=unique_id)
+        assert await silent.collect(request)
+        assert len(events) == 2

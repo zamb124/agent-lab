@@ -7,12 +7,13 @@ initializing LLM transports.
 
 from __future__ import annotations
 
+PROVIDER_OPENROUTER = "openrouter"
 LINNEX_LLM_PROVIDER = "linnex_llm"
 LINNEX_LLM_AUTO_MODEL = "auto"
 LINNEX_LLMS_DISPLAY_LABEL = "Linnex LLMs"
 
 OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER: tuple[str, ...] = (
-    "openrouter",
+    PROVIDER_OPENROUTER,
     "bothub",
     "groq",
     "cerebras",
@@ -30,7 +31,7 @@ OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER: tuple[str, ...] = (
 )
 OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
 
-ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset({"openrouter", "bothub"})
+ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset({PROVIDER_OPENROUTER, "bothub"})
 ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS = frozenset(
     {
         "groq",
@@ -71,7 +72,7 @@ LLM_ROUTING_PROVIDER_SLUGS = frozenset(
 )
 
 LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
-    "openrouter": "zero_price_catalog",
+    PROVIDER_OPENROUTER: "zero_price_catalog",
     "bothub": "zero_price_catalog",
     "groq": "account_free_tier",
     "cerebras": "account_free_tier",
@@ -89,7 +90,7 @@ LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
 }
 
 LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
-    "openrouter": "https://openrouter.ai/api/v1",
+    PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1",
     "openai": "https://api.openai.com/v1",
     "bothub": "https://openai.bothub.chat/v1",
     "yandex": "https://llm.api.cloud.yandex.net/v1",
@@ -107,7 +108,7 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
 }
 
 LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
-    "openrouter": "https://openrouter.ai/api/v1/models",
+    PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1/models",
     "bothub": "https://bothub.chat/api/v2/model/list?children=1",
     "openai": "https://api.openai.com/v1/models",
     "yandex": "https://llm.api.cloud.yandex.net/v1/models",
@@ -125,7 +126,7 @@ LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
 }
 
 LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
-    "openrouter": "openrouter/free",
+    PROVIDER_OPENROUTER: "openrouter/free",
     "bothub": "gpt-4o-mini",
     "openai": "gpt-4o-mini",
     "groq": "openai/gpt-oss-20b",
@@ -142,7 +143,7 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
 }
 
 LLM_PROVIDER_DETECTION_HOSTS: dict[str, tuple[str, ...]] = {
-    "openrouter": ("openrouter.ai",),
+    PROVIDER_OPENROUTER: ("openrouter.ai",),
     "bothub": ("bothub.chat", "openai.bothub.chat"),
     "openai": ("api.openai.com",),
     "yandex": ("llm.api.cloud.yandex.net",),

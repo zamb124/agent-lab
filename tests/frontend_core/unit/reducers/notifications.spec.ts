@@ -44,7 +44,7 @@ describe('notificationsReducer', () => {
     });
 
     it('notify без _received сохраняет kind', () => {
-        const next = notificationsReducer(initialNotificationsState, ev('notify/crm/note_created', { title: 'N' }));
+        const next = notificationsReducer(initialNotificationsState, ev('notify/networkle/note_created', { title: 'N' }));
         expect(next.list[0]?.kind).toBe('note_created');
     });
 

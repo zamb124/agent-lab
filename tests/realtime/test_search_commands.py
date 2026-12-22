@@ -9,18 +9,25 @@ from __future__ import annotations
 
 import asyncio
 import re
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.search.realtime.command_router import SEARCH_OPERATIONS
-from core.types import JsonObject, JsonValue, require_json_object
-from core.utils.tokens import get_token_service
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from core.types import JsonObject, require_json_object
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    RestMirror,
+    empty_payload,
+    event_payload,
+    expect_json,
+    query_params,
+    str_field,
+)
 
 _API = "/search/api/v1"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -78,15 +85,8 @@ SetupFn = Callable[["LiveCtx"], Awaitable[JsonObject]]
 
 
 @dataclass(frozen=True)
-class RestMirror:
-    method: str
-    url: str
-    strategy: PayloadStrategy
-
-
-@dataclass(frozen=True)
 class OpCase:
-    rest: RestMirror
+    rest: RestMirror[PayloadStrategy]
     setup: SetupFn
     same_resource: bool
     compare: CompareMode
@@ -104,47 +104,7 @@ class LiveCtx:
     suffix: str
 
 
-def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        normalized: dict[str, JsonValue | None] = {}
-        for key, item in value.items():
-            if key in _VOLATILE_KEYS:
-                continue
-            normalized_item = _normalize(item)
-            if key == "error" and isinstance(normalized_item, str):
-                normalized_item = _REQUEST_SCOPE_IN_ERROR.sub("", normalized_item)
-            normalized[key] = normalized_item
-        return normalized
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _TRANSPORT_MARKER.sub("", value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
+_normalize = CommandResult(_VOLATILE_KEYS, _TRANSPORT_MARKER, error_scope=_REQUEST_SCOPE_IN_ERROR).normalize
 
 
 def _slug(ctx: LiveCtx, kind: str) -> str:
@@ -163,8 +123,8 @@ async def _create_index(ctx: LiveCtx, kind: str) -> str:
             "rag_collection_id": search_index_id,
         },
     )
-    body = await _expect_json(response, ok=(201,), label="create_index")
-    return _str_field(body, "search_index_id")
+    body = expect_json(response, ok=(201,), label="create_index")
+    return str_field(body, "search_index_id")
 
 
 async def _create_profile(ctx: LiveCtx, kind: str) -> str:
@@ -180,8 +140,8 @@ async def _create_profile(ctx: LiveCtx, kind: str) -> str:
             "browser_fallback_enabled": False,
         },
     )
-    body = await _expect_json(response, ok=(201,), label="create_profile")
-    return _str_field(require_json_object(body["profile"], "profile"), "crawl_profile_id")
+    body = expect_json(response, ok=(201,), label="create_profile")
+    return str_field(require_json_object(body["profile"], "profile"), "crawl_profile_id")
 
 
 async def _create_domain(ctx: LiveCtx, crawl_profile_id: str, kind: str) -> JsonObject:
@@ -190,7 +150,7 @@ async def _create_domain(ctx: LiveCtx, crawl_profile_id: str, kind: str) -> Json
         headers=ctx.headers,
         json={"domain": f"{kind}-{ctx.unique_id}-{ctx.suffix}.example.com".lower(), "category": "manual"},
     )
-    return await _expect_json(response, ok=(201,), label="create_domain")
+    return expect_json(response, ok=(201,), label="create_domain")
 
 
 async def _add_url(ctx: LiveCtx, crawl_profile_id: str, crawl_domain_id: str, kind: str) -> str:
@@ -200,18 +160,18 @@ async def _add_url(ctx: LiveCtx, crawl_profile_id: str, crawl_domain_id: str, ki
         params={"crawl_profile_id": crawl_profile_id},
         json={"urls": [f"https://{kind}-{ctx.unique_id}-{ctx.suffix}.example.com/page".lower()]},
     )
-    _ = await _expect_json(response, ok=(202,), label="add_url")
+    _ = expect_json(response, ok=(202,), label="add_url")
     listing = await ctx.client.get(
         f"{_API}/crawl/urls",
         headers=ctx.headers,
         params={"crawl_profile_id": crawl_profile_id, "limit": 10, "offset": 0},
     )
-    body = await _expect_json(listing, ok=(200,), label="list_urls")
+    body = expect_json(listing, ok=(200,), label="list_urls")
     items = body.get("items")
     if not isinstance(items, list) or not items:
         raise AssertionError("crawl url list is empty after add")
     first = require_json_object(items[0], "crawl_url")
-    return _str_field(first, "crawl_url_id")
+    return str_field(first, "crawl_url_id")
 
 
 async def _indexed_search_pool(ctx: LiveCtx, kind: str) -> tuple[str, str, str]:
@@ -228,7 +188,7 @@ async def _indexed_search_pool(ctx: LiveCtx, kind: str) -> tuple[str, str, str]:
             "metadata": {"source_url": f"https://live.test/{ctx.unique_id}/{kind}", "collection_id": search_index_id},
         },
     )
-    _ = await _expect_json(ingest, ok=(200,), label="rag_ingest")
+    _ = expect_json(ingest, ok=(200,), label="rag_ingest")
     deadline = asyncio.get_running_loop().time() + 40.0
     while asyncio.get_running_loop().time() < deadline:
         response = await ctx.client.post(
@@ -236,7 +196,7 @@ async def _indexed_search_pool(ctx: LiveCtx, kind: str) -> tuple[str, str, str]:
             headers=ctx.headers,
             json={"query": text, "limit": 5, "providers": ["index"], "index_ids": [search_index_id]},
         )
-        body = await _expect_json(response, ok=(200,), label="index_search")
+        body = expect_json(response, ok=(200,), label="index_search")
         cache_key = body.get("serp_cache_key")
         if body.get("results") and isinstance(cache_key, str) and cache_key:
             return text, cache_key, search_index_id
@@ -246,7 +206,7 @@ async def _indexed_search_pool(ctx: LiveCtx, kind: str) -> tuple[str, str, str]:
 
 async def _setup_profiles_list(ctx: LiveCtx) -> JsonObject:
     _ = await _create_profile(ctx, "plist")
-    return {"limit": 200, "offset": 0}
+    return {"search_index_id": _slug(ctx, "plist"), "limit": 200, "offset": 0}
 
 
 async def _setup_profiles_create(ctx: LiveCtx) -> JsonObject:
@@ -284,12 +244,12 @@ async def _setup_jobs_get(ctx: LiveCtx) -> JsonObject:
     crawl_profile_id = await _create_profile(ctx, "jget")
     domain = await _create_domain(ctx, crawl_profile_id, "jget")
     run = await ctx.client.post(
-        f"{_API}/crawl/domains/{_str_field(domain, 'crawl_domain_id')}/run",
+        f"{_API}/crawl/domains/{str_field(domain, 'crawl_domain_id')}/run",
         headers=ctx.headers,
         params={"crawl_profile_id": crawl_profile_id},
     )
-    body = await _expect_json(run, ok=(202,), label="run_domain")
-    return {"crawl_job_id": _str_field(body, "crawl_job_id")}
+    body = expect_json(run, ok=(202,), label="run_domain")
+    return {"crawl_job_id": str_field(body, "crawl_job_id")}
 
 
 async def _setup_domains_list(ctx: LiveCtx) -> JsonObject:
@@ -310,7 +270,7 @@ async def _setup_domains_create(ctx: LiveCtx) -> JsonObject:
 async def _domain_ref(ctx: LiveCtx, kind: str) -> JsonObject:
     crawl_profile_id = await _create_profile(ctx, kind)
     domain = await _create_domain(ctx, crawl_profile_id, kind)
-    return {"crawl_profile_id": crawl_profile_id, "crawl_domain_id": _str_field(domain, "crawl_domain_id")}
+    return {"crawl_profile_id": crawl_profile_id, "crawl_domain_id": str_field(domain, "crawl_domain_id")}
 
 
 async def _setup_domains_update(ctx: LiveCtx) -> JsonObject:
@@ -333,14 +293,14 @@ async def _setup_domains_urls_add(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_urls_list(ctx: LiveCtx) -> JsonObject:
     ref = await _domain_ref(ctx, "ulist")
-    _ = await _add_url(ctx, _str_field(ref, "crawl_profile_id"), _str_field(ref, "crawl_domain_id"), "ulist")
-    return {"crawl_profile_id": _str_field(ref, "crawl_profile_id"), "limit": 50, "offset": 0}
+    _ = await _add_url(ctx, str_field(ref, "crawl_profile_id"), str_field(ref, "crawl_domain_id"), "ulist")
+    return {"crawl_profile_id": str_field(ref, "crawl_profile_id"), "limit": 50, "offset": 0}
 
 
 async def _url_ref(ctx: LiveCtx, kind: str) -> JsonObject:
     ref = await _domain_ref(ctx, kind)
-    crawl_url_id = await _add_url(ctx, _str_field(ref, "crawl_profile_id"), _str_field(ref, "crawl_domain_id"), kind)
-    return {"crawl_profile_id": _str_field(ref, "crawl_profile_id"), "crawl_url_id": crawl_url_id}
+    crawl_url_id = await _add_url(ctx, str_field(ref, "crawl_profile_id"), str_field(ref, "crawl_domain_id"), kind)
+    return {"crawl_profile_id": str_field(ref, "crawl_profile_id"), "crawl_url_id": crawl_url_id}
 
 
 async def _setup_urls_get(ctx: LiveCtx) -> JsonObject:
@@ -356,8 +316,7 @@ async def _setup_seed_import(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_indexes_list(ctx: LiveCtx) -> JsonObject:
-    _ = await _create_index(ctx, "ilist")
-    return {"limit": 200, "offset": 0}
+    return {"search_index_id": await _create_index(ctx, "ilist"), "limit": 200, "offset": 0}
 
 
 async def _setup_indexes_get(ctx: LiveCtx) -> JsonObject:
@@ -407,11 +366,6 @@ async def _setup_query_serp_click(ctx: LiveCtx) -> JsonObject:
         "provider": "index",
         "search_index_id": "runet",
     }
-
-
-async def _setup_empty(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
 
 
 async def _setup_providers_update(ctx: LiveCtx) -> JsonObject:
@@ -548,11 +502,11 @@ _CASES: dict[str, OpCase] = {
         RestMirror("POST", f"{_API}/search/serp/click", "body_minus_path"), _setup_query_serp_click, True, "exact"
     ),
     "search/query/providers_snapshot_requested": OpCase(
-        RestMirror("GET", f"{_API}/providers", "none"), _setup_empty, True, "exact",
+        RestMirror("GET", f"{_API}/providers", "none"), empty_payload, True, "exact",
         eventual=True,
     ),
     "search/providers/list_requested": OpCase(
-        RestMirror("GET", f"{_API}/providers/company", "none"), _setup_empty, True, "exact"
+        RestMirror("GET", f"{_API}/providers/company", "none"), empty_payload, True, "exact"
     ),
     "search/providers/update_requested": OpCase(
         RestMirror("PUT", f"{_API}/providers/company/{{provider_id}}", "body_minus_path"),
@@ -575,75 +529,30 @@ _CASES: dict[str, OpCase] = {
 }
 
 
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 20.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            if event.get("type") not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    return terminal_ws
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
     headers: dict[str, str],
-    rest: RestMirror,
+    rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
 ) -> JsonObject:
-    path_params = {key: _str_field(payload, key) for key in _PATH_PLACEHOLDER.findall(rest.url)}
+    path_params = {key: str_field(payload, key) for key in _PATH_PLACEHOLDER.findall(rest.url)}
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query = None
     if rest.strategy == "body_minus_path":
-        body = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        body: JsonObject = {k: v for k, v in payload.items() if k not in path_params and v is not None}
         json_body = body if body else None
     elif rest.strategy == "body_profile_query":
-        body = {
+        body: JsonObject = {
             k: v for k, v in payload.items() if k not in path_params and k != "crawl_profile_id" and v is not None
         }
         json_body = body if body else None
-        query = {"crawl_profile_id": _str_field(payload, "crawl_profile_id")}
+        query = {"crawl_profile_id": str_field(payload, "crawl_profile_id")}
     elif rest.strategy == "query":
-        query = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        query = query_params(payload, path_params)
     response = await client.request(rest.method, url, headers=headers, json=json_body, params=query)
-    return await _expect_json(response, ok=(200, 201, 202, 204), label=f"REST {rest.method} {url}")
+    return expect_json(response, ok=(200, 201, 202, 204), label=f"REST {rest.method} {url}")
 
 
 def test_every_search_operation_has_live_case() -> None:
@@ -663,9 +572,7 @@ async def test_search_op_ws_rest_identical(
     realtime_service: None,
     search_client_http: AsyncClient,
     rag_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
+    command_session: CommandSession,
     unique_id: str,
     search_worker_prerequisites: None,
 ) -> None:
@@ -674,21 +581,19 @@ async def test_search_op_ws_rest_identical(
     ws_ctx = LiveCtx(
         client=search_client_http,
         rag_client=rag_client_http,
-        headers=auth_headers_system,
+        headers=command_session.principal.headers,
         unique_id=unique_id,
         suffix="ws",
     )
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await command_session.send(
         canonical_type=canonical_type,
         payload=ws_payload,
     )
     assert str(ws_event["type"]).endswith("_succeeded"), (
         f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
     )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
     else:
@@ -696,17 +601,19 @@ async def test_search_op_ws_rest_identical(
             LiveCtx(
                 client=search_client_http,
                 rag_client=rag_client_http,
-                headers=auth_headers_system,
+                headers=command_session.principal.headers,
                 unique_id=unique_id,
                 suffix="rest",
             )
         )
     rest_result = await _rest_command(
         client=search_client_http,
-        headers=auth_headers_system,
+        headers=command_session.principal.headers,
         rest=case.rest,
         payload=rest_payload,
     )
+    if canonical_type in ("search/crawl_profiles/list_requested", "search/indexes/list_requested"):
+        assert ws_result["total"] == rest_result["total"] == 1
     if case.eventual:
         def _equal(a: JsonObject, b: JsonObject) -> bool:
             return a == b if case.compare == "exact" else _normalize(a) == _normalize(b)
@@ -715,17 +622,15 @@ async def test_search_op_ws_rest_identical(
         while not _equal(ws_result, rest_result) and attempts < 5:
             attempts += 1
             await asyncio.sleep(0.25)
-            ws_event = await _ws_command(
-                auth_token=auth_token_system,
-                realtime_session_client=realtime_session_client,
+            ws_event = await command_session.send(
                 canonical_type=canonical_type,
                 payload=ws_payload,
             )
             assert str(ws_event["type"]).endswith("_succeeded")
-            ws_result = _event_payload(ws_event)
+            ws_result = event_payload(ws_event)
             rest_result = await _rest_command(
                 client=search_client_http,
-                headers=auth_headers_system,
+                headers=command_session.principal.headers,
                 rest=case.rest,
                 payload=rest_payload,
             )
@@ -742,16 +647,13 @@ async def test_search_op_ws_rest_identical(
 async def test_search_index_missing_failed_terminal(
     search_service: None,
     realtime_service: None,
-    realtime_session_client: AsyncClient,
-    auth_token_system: str,
+    system_commands: CommandSession,
     unique_id: str,
 ) -> None:
     _ = search_service, realtime_service
-    event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    event = await system_commands.send(
         canonical_type="search/indexes/get_requested",
         payload={"search_index_id": f"missing_{unique_id}".lower().replace("-", "_")},
     )
     assert event["type"] == "search/indexes/get_failed"
-    assert _event_payload(event)["error_code"] == "not_found"
+    assert event_payload(event)["error_code"] == "not_found"

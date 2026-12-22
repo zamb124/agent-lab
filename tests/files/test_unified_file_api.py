@@ -193,24 +193,24 @@ async def _assert_peer_chunked_upload(client, headers: dict[str, str], service: 
 
 @pytest.mark.asyncio
 async def test_peer_upload_downloadable_on_other_service(
-    crm_client,
+    networkle_client,
     sync_client,
     auth_headers_system,
 ) -> None:
     require_s3_configured()
     content = b"cross-service download bytes"
     upload = await chunked_upload_file(
-        crm_client,
+        networkle_client,
         auth_headers_system,
         content=content,
         original_name="cross.txt",
         content_type="text/plain",
         spec_json=platform_auxiliary_upload_spec_json(is_public=False),
-        files_api_prefix=_peer_files_api_prefix("crm"),
+        files_api_prefix=_peer_files_api_prefix("networkle"),
     )
     assert upload.status_code == 200, upload.text
     file_id = upload.json()["file_id"]
-    assert upload.json()["url"].startswith("/crm/api/v1/files/download/")
+    assert upload.json()["url"].startswith("/networkle/api/v1/files/download/")
 
     download = await sync_client.get(
         f"/sync/api/v1/files/download/{file_id}",
@@ -236,18 +236,18 @@ async def test_sync_chunked_files_upload(sync_client, auth_headers_system) -> No
 
 
 @pytest.mark.asyncio
-async def test_crm_rejects_single_shot_files_upload(crm_client, auth_headers_system) -> None:
-    response = await crm_client.post(
-        _peer_files_upload_path("crm"),
+async def test_networkle_rejects_single_shot_files_upload(networkle_client, auth_headers_system) -> None:
+    response = await networkle_client.post(
+        _peer_files_upload_path("networkle"),
         headers=auth_headers_system,
         files={"file": ("x.txt", io.BytesIO(b"x"), "text/plain")},
     )
-    _assert_single_shot_files_upload_rejected(response, "crm")
+    _assert_single_shot_files_upload_rejected(response, "networkle")
 
 
 @pytest.mark.asyncio
-async def test_crm_chunked_files_upload(crm_client, auth_headers_system) -> None:
-    await _assert_peer_chunked_upload(crm_client, auth_headers_system, "crm")
+async def test_networkle_chunked_files_upload(networkle_client, auth_headers_system) -> None:
+    await _assert_peer_chunked_upload(networkle_client, auth_headers_system, "networkle")
 
 
 @pytest.mark.asyncio

@@ -19,7 +19,8 @@ from apps.flows.src.runtime.nodes import RemoteFlowNode, create_node
 from apps.flows.src.state.execution_state import ExecutionState
 from core.a2a.pending_call import PlatformA2APendingCall
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 def _remote_outcome(content: str, *, prefix: str) -> JsonObject:

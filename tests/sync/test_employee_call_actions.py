@@ -16,7 +16,8 @@ from core.clients.speech_override import SpeechOverride
 from core.identity.employee_turn import TURN_TTL, EmployeeSpeech, EmployeeTurnRef
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
-from tests.flows.agent_skills_harness import captured_tool_names, text_response, tool_call
+from tests.flows.agent_skills_harness import text_response, tool_call
+from tests.flows.fixtures.tools import captured_tool_names
 from tests.sync.employee_helpers import (
     CREATE,
     DONE,
@@ -47,7 +48,7 @@ pytestmark = [
     pytest.mark.usefixtures(
         "sync_service",
         "sync_worker",
-        "sync_db_clean",
+        "sync_database",
         "flows_service",
         "worktracker_di",
         "worktracker_http_service",
@@ -634,7 +635,7 @@ async def test_voice_profiles_follow_flow_versions_in_one_meeting(
             company_id, first, sync_user_id, local, branch_tts=FlowSpeechTtsBlock(voice="ryan")
         )
         await set_employee_tts(company_id, second, sync_user_id, cloud)
-        merged = SpeechOverride(**{**local.model_dump(), "voice": "ryan"})
+        merged = SpeechOverride.model_validate({**local.model_dump(), "voice": "ryan"})
         await check(first, a, live.admission, merged)
         await check(second, b, other, SpeechOverride(**cloud.model_dump()))
         await set_employee_tts(

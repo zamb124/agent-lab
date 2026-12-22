@@ -22,13 +22,19 @@ mobile:
 	@echo "  make mobile-build PRODUCT=agents PLATFORM=ios VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-internal PRODUCT=agents PLATFORM=android VERSION=1.0.1 BUILD=3"
 	@echo "  make mobile-rustore-apk PRODUCT=agents VERSION=1.1.2 BUILD=<номер> UPLOAD_TO_PLAY=1"
-	@echo "PRODUCT=$$(node -p 'Object.keys(require("./mobile/config/products.json")).join("|")')   PLATFORM=ios|android   Номера в примерах замени на актуальные."
+	@echo "PRODUCT=$$(node -p 'Object.keys(require("./mobile/config/products.json")).join("|")')   PLATFORM=ios|android|aurora   Номера в примерах замени на актуальные."
+	@echo "Аврора: mobile-build с AURORA_TEST=1 для эмулятора, без флага для подписанных RPM."
 	@echo "Обе сборки готовят витрину и снимки. Только mobile-internal отправляет бинарник тестировщикам."
 	@echo "RuStore: с UPLOAD_TO_PLAY=1 загрузить AAB только для подписи. Без флага скачать APK по BUILD."
 
-mobile-test:
-	@python3 -m unittest discover -s mobile/scripts -p test_play_apk.py
-	@node --test mobile/scripts/prepare.test.ts mobile/scripts/discovery.test.ts mobile/scripts/aso.test.ts
+.PHONY: _mobile-test-python _mobile-test-node
+mobile-test: _mobile-test-python _mobile-test-node
+
+_mobile-test-python:
+	@python3 -m unittest discover -s mobile/scripts -p 'test_*.py'
+
+_mobile-test-node:
+	@node --test mobile/scripts/*.test.ts
 
 mobile-ios-resume mobile-android-resume mobile-ios-files mobile-android-files mobile-ios-company mobile-android-company:
 	@LINNEX_SIM_COMPANY=$(if $(filter %-company,$@),1,0) LINNEX_SIM_FILES=$(if $(filter %-files %-company,$@),1,0) bash mobile/scripts/native-resume.sh $(word 2,$(subst -, ,$@))

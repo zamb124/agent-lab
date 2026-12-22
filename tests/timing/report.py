@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from typing import TypedDict
 
+from pydantic import TypeAdapter
+
 from core.types import JsonObject, JsonValue, parse_json_object
+from tests.timing.contention import ResourceWait
 from tests.timing.measure import FixtureTotals
-from tests.timing.pg_snapshot import LockRow, LockSnapshot, waiting_rows
+from tests.timing.pg_snapshot import LockRow, LockSnapshot, parse_lock_row, waiting_rows
 
 _TOP_N = 15
 
@@ -50,6 +53,7 @@ class MergedTiming(TypedDict):
     fixtures: list[FixtureTotalsRow]
     tests: list[TestRow]
     episodes: list[EpisodeRow]
+    waits: list[ResourceWait]
 
 
 def fixture_totals_row(totals: FixtureTotals) -> FixtureTotalsRow:
@@ -113,6 +117,7 @@ def parse_merged(raw: JsonObject) -> MergedTiming:
         fixtures=parse_fixture_rows(raw.get("fixtures")),
         tests=_parse_test_rows(raw.get("tests")),
         episodes=_parse_episode_rows(raw.get("episodes")),
+        waits=TypeAdapter(list[ResourceWait]).validate_python(raw.get("waits", []), strict=True),
     )
 
 
@@ -131,6 +136,15 @@ def render_text(merged: MergedTiming) -> str:
         f"directory={merged['directory']}",
         f"workers_reported={','.join(merged['workers']) or '-'}",
     ]
+    waits = sorted(merged["waits"], key=lambda row: row["seconds"], reverse=True)
+    if waits:
+        total = sum(row["seconds"] for row in waits)
+        lines.append(f"resource waits={len(waits)} worker_seconds={total:.2f}")
+        for wait in waits[:_TOP_N]:
+            lines.append(
+                f"  {wait['resource']} {wait['seconds']:.2f}s acquired={wait['acquired']} "
+                f"waiting={wait['waiting']} held_by={wait['held_by']}"
+            )
     for scope in ("session", "package", "module", "class", "function"):
         scoped = [row for row in merged["fixtures"] if row["scope"] == scope]
         if not scoped:
@@ -196,7 +210,7 @@ def _format_episode(episode: EpisodeRow) -> str:
     preview = "; ".join(
         (
             f"{row['database']} pid={row['pid']} wait={row['wait_event_type'] or '-'}"
-            + f" granted={row['granted']} {row['query_preview'] or ''}"
+            + f" blocked_by={row['blocking_pids']} granted={row['granted']} {row['query_preview'] or ''}"
         )
         for row in waiters[:5]
     )
@@ -282,21 +296,7 @@ def _parse_snapshot(raw: JsonValue) -> LockSnapshot:
 def _parse_lock_row(raw: JsonValue) -> LockRow:
     if not isinstance(raw, dict):
         raise RuntimeError("lock row must be an object")
-    granted = raw.get("granted")
-    if granted is not None and not isinstance(granted, bool):
-        raise RuntimeError("lock granted must be bool or null")
-    return LockRow(
-        database=_require_text(raw.get("database"), "database"),
-        pid=_require_int(raw.get("pid"), "pid"),
-        state=_optional_text(raw.get("state"), "state"),
-        wait_event_type=_optional_text(raw.get("wait_event_type"), "wait_event_type"),
-        wait_event=_optional_text(raw.get("wait_event"), "wait_event"),
-        xact_seconds=_optional_float(raw.get("xact_seconds"), "xact_seconds"),
-        query_preview=_optional_text(raw.get("query_preview"), "query_preview"),
-        locktype=_optional_text(raw.get("locktype"), "locktype"),
-        mode=_optional_text(raw.get("mode"), "mode"),
-        granted=granted,
-    )
+    return parse_lock_row(_require_text(raw.get("database"), "database"), raw)
 
 
 def _require_text(value: JsonValue | None, field: str) -> str:
@@ -332,9 +332,3 @@ def _optional_float(value: JsonValue | None, field: str) -> float | None:
     if value is None:
         return None
     return _require_float(value, field)
-
-
-def _optional_text(value: JsonValue | None, field: str) -> str | None:
-    if value is None:
-        return None
-    return _require_text(value, field)

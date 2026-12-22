@@ -56,8 +56,8 @@ function cellValue(row: unknown, key: string): unknown {
     return row[key];
 }
 
-function fileRecord(file: unknown): FlowUiRecord {
-    if (!isPlainRecord(file)) throw new Error('flow-ui: file_card expects FileRef with original_name');
+export function fileRecord(file: unknown): FlowUiRecord {
+    if (!isPlainRecord(file) || typeof file.original_name !== 'string') throw new Error('flow-ui: expected FileRef with original_name');
     return file;
 }
 
@@ -75,10 +75,8 @@ function fileById(ctx: FlowUiRenderContext, fileId: unknown): FlowUiRecord | nul
     return null;
 }
 
-export function fileCard(ctx: FlowUiRenderContext, file: FlowUiRecord | null | undefined) {
-    if (!file || typeof file !== 'object' || typeof file.original_name !== 'string') {
-        throw new Error('flow-ui: file_card expects FileRef with original_name');
-    }
+export function fileCard(ctx: FlowUiRenderContext, candidate: unknown) {
+    const file = fileRecord(candidate);
     return html`<a class="fu-file" href=${typeof file.url === 'string' ? file.url : '#'} data-file-id=${typeof file.file_id === 'string' ? file.file_id : nothing}
         @click=${(event: Event) => { if (!event.currentTarget) return; event.preventDefault(); openSessionFile(event.currentTarget, file); }}>
         ${flowUIGlyph('file-text', 18, ctx.platformUiOrigin)}
@@ -192,7 +190,7 @@ export const DATA_BLOCKS: Readonly<Record<string, FlowUiBlockRenderer>> = Object
         if (block.file !== null) {
             const file = valueAtPath(ctx.state, block.file);
             if (file === undefined || file === null) return nothing;
-            return fileCard(ctx, fileRecord(file));
+            return fileCard(ctx, file);
         }
         const fileId = text(ctx, block.file_id);
         if (fileId === null || fileId === '') return nothing;

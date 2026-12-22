@@ -1,6 +1,6 @@
 # Variable Scopes Editor
 
-`platform-variable-scopes-editor` импортируется из `@platform/lib/components/variables/platform-variable-scopes-editor.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-scopes-editor.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-variable-scopes-editor` импортируется из `@platform/lib/components/variables/platform-variable-scopes-editor.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-scopes-editor.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-scopes-editor/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-scopes-editor/playwright.spec.py -v
 ```

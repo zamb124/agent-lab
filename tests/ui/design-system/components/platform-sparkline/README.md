@@ -54,6 +54,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-sparkline/contract.spec.ts
+npm run test:core-browser -- --files tests/ui/design-system/components/platform-sparkline/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-sparkline/playwright.spec.py -v
 ```

@@ -12,7 +12,7 @@ from apps.sync.models.channel_member import SyncChannelMember
 
 @pytest.mark.asyncio
 async def test_channel_crud(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -61,7 +61,7 @@ async def test_channel_crud(
 
 @pytest.mark.asyncio
 async def test_channel_members(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -106,7 +106,7 @@ async def test_channel_members(
 
 @pytest.mark.asyncio
 async def test_peer_last_read_at_returns_other_member_time(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -122,7 +122,7 @@ async def test_peer_last_read_at_returns_other_member_time(
 
 @pytest.mark.asyncio
 async def test_list_for_user_filters_by_membership(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -196,7 +196,7 @@ async def test_list_for_user_filters_by_membership(
 
 @pytest.mark.asyncio
 async def test_list_by_name_filters_company_and_orders_by_name(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -247,7 +247,7 @@ async def test_list_by_name_filters_company_and_orders_by_name(
 
 @pytest.mark.asyncio
 async def test_list_for_both_members_returns_shared_channels(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -306,7 +306,7 @@ async def test_list_for_both_members_returns_shared_channels(
 
 @pytest.mark.asyncio
 async def test_find_in_company_returns_channel_or_none(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -334,7 +334,7 @@ async def test_find_in_company_returns_channel_or_none(
 
 @pytest.mark.asyncio
 async def test_update_name_persists_channel_name(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

@@ -6,7 +6,7 @@
 55P03 + retry OK America/New_York 3
 AwareDatetime numeric input 2023-11-14T22:13:20+00:00
 platform_agents 37 tables 76 columns OK
-platform_crm 14 tables 26 columns OK
+platform_networkle 14 tables 26 columns OK
 platform_geo 0 tables 0 columns OK
 platform_office 3 tables 4 columns OK
 platform_rag 2 tables 5 columns OK

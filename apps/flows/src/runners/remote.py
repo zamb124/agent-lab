@@ -12,7 +12,6 @@ from contextvars import ContextVar
 from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Never
-from weakref import WeakValueDictionary
 
 from apps.flows.config import get_settings as get_flows_settings
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
@@ -66,6 +65,7 @@ from core.errors import CodeExecutionRuntimeError, FrozenStateFieldError
 from core.logging import get_log_context, get_logger
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject, JsonValue
+from core.utils.keyed_locks import KeyedLocks
 
 _GATEWAY_MANIFEST_TTL_SECONDS = 60.0
 
@@ -214,7 +214,7 @@ class RemoteSandboxRunner:
         self._client: SandboxClient = sandbox_client
         self._gateway_manifest: _CachedManifest | None = None
         self._publications: OrderedDict[bytes, str] = OrderedDict()
-        self._publishing: WeakValueDictionary[bytes, asyncio.Lock] = WeakValueDictionary()
+        self._publishing: KeyedLocks[bytes] = KeyedLocks()
         self._gateway_manifest_lock: asyncio.Lock = asyncio.Lock()
 
     async def _load_gateway_manifest(self, timeout: float) -> CapabilityManifest:
@@ -295,7 +295,7 @@ class RemoteSandboxRunner:
         key = hashlib.sha256(json.dumps([
             request.context.company_id, request.debug, request.language, request.code, request.entrypoint, manifest.version, methods,
         ], ensure_ascii=False).encode()).digest()
-        async with self._publishing.setdefault(key, asyncio.Lock()):
+        async with self._publishing[key]:
             program_id = self._publications.get(key)
             if program_id is not None:
                 self._publications.move_to_end(key)

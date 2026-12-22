@@ -14,27 +14,14 @@ E2E: Browser Control HTTP API по реальному CDP (Lightpanda).
 from __future__ import annotations
 
 import asyncio
-import importlib
-import os
 import uuid
 from pathlib import Path
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 
+from tests.browser._runtime import build_browser_app
 from tests.browser.e2e_step_metrics import e2e_lightpanda_cdp_url, e2e_lightpanda_enabled
-
-
-def _build_browser_app(*, cdp_url: str) -> object:
-    os.environ["BROWSER__CDP_URL"] = cdp_url
-
-    from apps.browser.config import reset_browser_settings
-
-    reset_browser_settings()
-
-    import apps.browser.main as browser_main
-
-    return importlib.reload(browser_main).app
 
 
 @pytest.mark.e2e
@@ -49,7 +36,7 @@ async def test_control_http_api_full_flow() -> None:
         pytest.skip("Укажите BROWSER__E2E_LIGHTPANDA_CDP_URL (предпочтительно) или BROWSER__CDP_URL")
 
     uid = uuid.uuid4().hex
-    app = _build_browser_app(cdp_url=cdp)
+    app = build_browser_app(cdp_url=cdp)
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(
@@ -164,7 +151,7 @@ async def test_control_http_api_validation_page_mode_mismatch() -> None:
         pytest.skip("Укажите BROWSER__E2E_LIGHTPANDA_CDP_URL (предпочтительно) или BROWSER__CDP_URL")
 
     uid = uuid.uuid4().hex
-    app = _build_browser_app(cdp_url=cdp)
+    app = build_browser_app(cdp_url=cdp)
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(

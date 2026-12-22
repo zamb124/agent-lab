@@ -165,7 +165,8 @@ def _platform_user_roles(user: User) -> list[str]:
     active_roles = user.companies.get(active_company_id)
     if active_roles is None or len(active_roles) == 0:
         raise WsCommandError("forbidden", "User roles not found", error_code="forbidden")
-    return list(active_roles)
+    # Roles in the page owner’s workspace do not grant roles in system.
+    return ["guest"]
 
 
 @router.post("/session", response_model=PublicSearchSessionResponse)

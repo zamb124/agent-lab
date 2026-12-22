@@ -6,97 +6,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from apps.flows.src.durable_execution import (
-    UserInputAppliedPayload,
-    WorkflowEventType,
-)
 from apps.flows.src.durable_execution.models import (
     WorkflowEvent,
-    WorkflowInstance,
     WorkflowSnapshot,
 )
-from apps.flows.src.state import ExecutionState
 from core.context import require_active_company
-
-
-def create_test_state(
-    session_id: str,
-    user_id: str,
-    *,
-    first_message: str | None = None,
-    message_count: int = 0,
-    branch_id: str = "default",
-) -> ExecutionState:
-    import uuid
-
-    task_id = str(uuid.uuid4())
-    context_id = session_id.split(":", 1)[1]
-    state = ExecutionState(
-        task_id=task_id,
-        context_id=context_id,
-        user_id=user_id,
-        session_id=session_id,
-        branch_id=branch_id,
-    )
-
-    from a2a.types import Message, Part
-    from a2a.types.a2a_pb2 import (
-        ROLE_AGENT,
-        ROLE_USER,
-    )
-
-    messages = []
-    if first_message:
-        messages.append(
-            Message(
-                message_id="msg1",
-                role=ROLE_USER,
-                parts=[Part(text=first_message)],
-                task_id=task_id,
-            )
-        )
-
-    for i in range(max(0, message_count - (1 if first_message else 0))):
-        role = ROLE_AGENT if i % 2 == 0 else ROLE_USER
-        messages.append(
-            Message(
-                message_id=f"msg{i + 2}",
-                role=role,
-                parts=[Part(text=f"Message {i + 2}")],
-                task_id=task_id,
-            )
-        )
-
-    state.messages = messages
-    return state
-
-
-async def save_test_state(state: ExecutionState, di) -> None:
-    _ = await di.workflow_runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.user_input_applied,
-        payload=UserInputAppliedPayload(
-            task_id=state.task_id,
-            context_id=state.context_id,
-            is_resume=False,
-        ),
-        snapshot=True,
-    )
-
-
-async def set_instance_time(session_id: str, updated_at: datetime, di) -> None:
-    _ = di
-    company_id = require_active_company().company_id
-    _ = await WorkflowInstance.objects.filter(
-        company_id=company_id,
-        session_id=session_id,
-    ).update(
-        returning=False,
-        using="flows",
-        created_at=updated_at,
-        updated_at=updated_at,
-    )
+from tests.flows.fixtures.durable import save_test_state, session_state, set_instance_time
 
 
 class TestSessionsAPI:
@@ -108,7 +23,7 @@ class TestSessionsAPI:
         session_id = f"{flow_id}:context_{unique_id}"
 
         await save_test_state(
-            create_test_state(
+            session_state(
                 session_id,
                 user_id,
                 first_message="Test message",
@@ -130,8 +45,8 @@ class TestSessionsAPI:
         session1_id = f"flow1_{unique_id}:context1_{unique_id}"
         session2_id = f"flow2_{unique_id}:context2_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, target_user), di=di)
-        await save_test_state(create_test_state(session2_id, f"other_user_{unique_id}"), di=di)
+        await save_test_state(session_state(session1_id, target_user), di=di)
+        await save_test_state(session_state(session2_id, f"other_user_{unique_id}"), di=di)
 
         response = await client.get(f"/flows/api/v1/sessions/?user_id={target_user}")
 
@@ -149,8 +64,8 @@ class TestSessionsAPI:
         session1_id = f"{target_flow}:context1_{unique_id}"
         session2_id = f"{other_flow}:context2_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, f"user1_{unique_id}"), di=di)
-        await save_test_state(create_test_state(session2_id, f"user2_{unique_id}"), di=di)
+        await save_test_state(session_state(session1_id, f"user1_{unique_id}"), di=di)
+        await save_test_state(session_state(session2_id, f"user2_{unique_id}"), di=di)
 
         response = await client.get(f"/flows/api/v1/sessions/?flow_id={target_flow}")
 
@@ -169,10 +84,10 @@ class TestSessionsAPI:
         branch_b = f"branch-b-{unique_id}"
 
         await save_test_state(
-            create_test_state(session1_id, f"user1_{unique_id}", branch_id=branch_a),
+            session_state(session1_id, f"user1_{unique_id}", branch_id=branch_a),
         di=di)
         await save_test_state(
-            create_test_state(session2_id, f"user2_{unique_id}", branch_id=branch_b),
+            session_state(session2_id, f"user2_{unique_id}", branch_id=branch_b),
         di=di)
 
         response = await client.get("/flows/api/v1/sessions/", params={"branch_id": branch_a})
@@ -194,13 +109,13 @@ class TestSessionsAPI:
         session_in_range_id = f"flow2_{unique_id}:context_in_range_{unique_id}"
         session_new_id = f"flow3_{unique_id}:context_new_{unique_id}"
 
-        await save_test_state(create_test_state(session_old_id, base_user), di=di)
-        await save_test_state(create_test_state(session_in_range_id, base_user), di=di)
-        await save_test_state(create_test_state(session_new_id, base_user), di=di)
+        await save_test_state(session_state(session_old_id, base_user), di=di)
+        await save_test_state(session_state(session_in_range_id, base_user), di=di)
+        await save_test_state(session_state(session_new_id, base_user), di=di)
 
-        await set_instance_time(session_old_id, now - timedelta(days=3), di=di)
-        await set_instance_time(session_in_range_id, date_from + timedelta(hours=12), di=di)
-        await set_instance_time(session_new_id, now, di=di)
+        await set_instance_time(session_old_id, now - timedelta(days=3))
+        await set_instance_time(session_in_range_id, date_from + timedelta(hours=12))
+        await set_instance_time(session_new_id, now)
 
         response = await client.get(
             "/flows/api/v1/sessions/",
@@ -224,8 +139,8 @@ class TestSessionsAPI:
         session1_id = f"{target_flow}:context1_{unique_id}"
         session2_id = f"other_flow_{unique_id}:context2_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, target_user), di=di)
-        await save_test_state(create_test_state(session2_id, target_user), di=di)
+        await save_test_state(session_state(session1_id, target_user), di=di)
+        await save_test_state(session_state(session2_id, target_user), di=di)
 
         response = await client.get(
             "/flows/api/v1/sessions/",
@@ -245,7 +160,7 @@ class TestSessionsAPI:
 
         for i in range(5):
             await save_test_state(
-                create_test_state(f"{flow_id}:context_{i}_{unique_id}", base_user),
+                session_state(f"{flow_id}:context_{i}_{unique_id}", base_user),
             di=di)
 
         response1 = await client.get(
@@ -278,10 +193,10 @@ class TestSessionsAPI:
         good_id = f"{flow_id}:good_{unique_id}"
         bad_id = f"{flow_id}:bad_{unique_id}"
         await save_test_state(
-            create_test_state(good_id, user_id, first_message="ok", message_count=2),
+            session_state(good_id, user_id, first_message="ok", message_count=2),
         di=di)
         await save_test_state(
-            create_test_state(bad_id, user_id, first_message="bad", message_count=2),
+            session_state(bad_id, user_id, first_message="bad", message_count=2),
         di=di)
 
         company_id = require_active_company().company_id
@@ -328,7 +243,7 @@ class TestSessionsAPI:
         session_id = f"{flow_id}:context_{unique_id}"
 
         await save_test_state(
-            create_test_state(
+            session_state(
                 session_id,
                 user_id,
                 first_message="Hello world",
@@ -371,7 +286,7 @@ class TestSessionsAPI:
         flow_id = f"flow_{unique_id}"
         user_id = f"user_{unique_id}"
         session_id = f"{flow_id}:context_{unique_id}"
-        await save_test_state(create_test_state(session_id, user_id), di=di)
+        await save_test_state(session_state(session_id, user_id), di=di)
 
         removed = await client.delete(f"/flows/api/v1/sessions/{session_id}")
         assert removed.status_code == 200

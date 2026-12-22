@@ -25,7 +25,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
     app,
     rag_app,
     di: FlowsDi,
-    crm_di,
+    networkle_di,
     unique_id: str,
     mock_llm_capture,
     mock_llm_with_queue,
@@ -122,7 +122,7 @@ async def test_context_layer_merges_branch_resources_and_recalls_memory(
         resource_id=shared_ctx_id,
         config=context_config(rag_tokens=900),
     )
-    _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+    _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
         f"mem-{flow_id}", None, "agent_memory"
     )
     await FlowConfig.create_version(flow_config)

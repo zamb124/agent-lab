@@ -69,7 +69,7 @@ async def test_transcribe_video_endpoint_marks_done_via_worker(
     sync_service,
     sync_worker,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -170,7 +170,7 @@ async def test_transcribe_call_aggregate_includes_guest_line(
     sync_service,
     sync_worker,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     sync_di,

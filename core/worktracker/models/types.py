@@ -57,7 +57,7 @@ class WorkItemKind(StrEnum):
     GENERIC = "generic"
     OPERATOR_HANDOFF = "operator_handoff"
     AGENT_JOB = "agent_job"
-    CRM_ACTIVITY = "crm_activity"
+    NETWORKLE_ACTIVITY = "networkle_activity"
 
 
 class WorkItemPriority(StrEnum):
@@ -124,7 +124,7 @@ WorkItemAssignment = Annotated[
 
 
 class WorkItemLinkKind(StrEnum):
-    CRM_ENTITY = "crm_entity"
+    NETWORKLE_ENTITY = "networkle_entity"
     FLOW_SESSION = "flow_session"
     SYNC_MESSAGE = "sync_message"
     RAG_DOCUMENT = "rag_document"
@@ -141,8 +141,8 @@ class WorkItemLinkRelation(StrEnum):
     PARENT = "parent"
 
 
-class CrmEntityLink(WorktrackerModel):
-    link_kind: Literal[WorkItemLinkKind.CRM_ENTITY] = WorkItemLinkKind.CRM_ENTITY
+class NetworkleEntityLink(WorktrackerModel):
+    link_kind: Literal[WorkItemLinkKind.NETWORKLE_ENTITY] = WorkItemLinkKind.NETWORKLE_ENTITY
     entity_id: str = Field(..., min_length=1)
 
 
@@ -193,7 +193,7 @@ class WorkItemToWorkItemLink(WorktrackerModel):
 
 
 WorkItemLink = Annotated[
-    CrmEntityLink
+    NetworkleEntityLink
     | FlowSessionLink
     | SyncMessageLink
     | RagDocumentLink

@@ -8,8 +8,9 @@ import json
 
 import pytest
 
+from tests.files.chunked_upload_helpers import platform_auxiliary_upload_spec_json
 from tests.fixtures.s3 import require_s3_configured
-from tests.sync.api._helpers import platform_auxiliary_file_spec_json, upload_platform_file
+from tests.sync.api._helpers import upload_platform_file
 
 
 @pytest.mark.asyncio
@@ -84,7 +85,7 @@ async def test_files_service_place_missing_file_raises(app, frontend_di):
 
 
 def test_platform_auxiliary_spec_json_valid():
-    parsed = json.loads(platform_auxiliary_file_spec_json(is_public=False))
+    parsed = json.loads(platform_auxiliary_upload_spec_json(is_public=False))
     assert parsed["source_kind"] == "platform_auxiliary"
     assert parsed["retention"]["kind"] == "platform_default"
     assert parsed["post_create"]["is_public"] is False

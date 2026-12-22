@@ -8,7 +8,7 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_platform_button,
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
     sync_sidebar_channel_nav,
 )
 from tests.ui.harness import AppUI
@@ -22,7 +22,7 @@ async def test_user_edits_channel_name_header_footer_and_opens_members_add(
     ui_page_system: Page,
     unique_id: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="edit")
+    await sync_e2e_open(sync_ui, ui_page_system)
 
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,

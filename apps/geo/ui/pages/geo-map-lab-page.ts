@@ -180,6 +180,7 @@ export class GeoMapLabPage extends PlatformPage {
                                 zoom: 14,
                                 interactive: true,
                                 cooperativeGestures: true,
+                                scheme: 'auto',
                                 layers: { fetch: false },
                                 markers: [{ key: 'pin', lngLat: CENTER, title: 'HQ' }],
                             }}

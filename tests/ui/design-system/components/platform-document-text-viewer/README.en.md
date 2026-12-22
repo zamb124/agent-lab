@@ -1,6 +1,6 @@
 # Document Text Viewer
 
-`platform-document-text-viewer` is imported from `@platform/lib/components/platform-document-text-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-document-text-viewer.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-document-text-viewer` is imported from `@platform/lib/components/platform-document-text-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-document-text-viewer.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-text-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-text-viewer/playwright.spec.py -v
 ```

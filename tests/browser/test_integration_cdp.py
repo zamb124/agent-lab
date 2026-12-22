@@ -12,31 +12,16 @@ from apps.browser.models.types import (
     BrowserAcquireRequest,
     BrowserFetchRequest,
     BrowserRuntimeSettingsView,
-    ContextSignature,
 )
 from core.clients.browser.control_types import BrowserCapabilityError
-from tests.browser._runtime import build_test_facade
+from tests.browser._runtime import build_test_facade, crawl_signature
 from tests.browser.cdp_local import ensure_cdp_url
 
 pytestmark = pytest.mark.timeout(60)
 
 
-def _sig() -> ContextSignature:
-    return ContextSignature(
-        proxy_policy="",
-        shared_storage_key=None,
-        anti_bot_tier="white",
-        stealth_init_version="v1",
-        locale="en-US",
-        timezone_id="UTC",
-        user_agent=None,
-        page_mode="crawl",
-        permissions_fingerprint="p",
-    )
-
-
 def _acquire_req(*, session_id: str, restore_key: str | None) -> BrowserAcquireRequest:
-    sid = _sig()
+    sid = crawl_signature()
     return BrowserAcquireRequest(
         run_id=f"run-{session_id}",
         task_id=f"task-{session_id}",

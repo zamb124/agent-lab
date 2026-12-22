@@ -50,7 +50,7 @@ describe('flows registry item icon helpers', () => {
         expect(tagGroupIconName('knowledge')).toBe('book-open');
         expect(tagGroupIconName('unknown_tag_xyz')).toBe('layers');
         expect(registryItemPrimaryTagIcon({ tool_id: 'x', tags: ['web'] })).toBe('globe');
-        expect(registryItemPrimaryTagIcon({ tool_id: 'x', tags: ['crm', 'worktracker'] })).toBe('users');
+        expect(registryItemPrimaryTagIcon({ tool_id: 'x', tags: ['networkle', 'worktracker'] })).toBe('users');
         expect(registryItemPrimaryTagIcon({ tool_id: 'x', tags: [] })).toBe('tool');
     });
 

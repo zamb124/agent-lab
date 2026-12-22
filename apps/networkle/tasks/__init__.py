@@ -1,0 +1,1 @@
+"""TaskIQ задачи NetWorkle Worker."""

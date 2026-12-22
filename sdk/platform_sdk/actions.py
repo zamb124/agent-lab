@@ -218,6 +218,109 @@ class MailSearchMessagesArgs(TypedDict):
     cursor: NotRequired[str | None]
 
 
+class EmptyPayload(TypedDict):
+    pass
+
+
+class MemoryAllowance(TypedDict):
+    search_limit: int
+    searches_used: int
+    write_limit: int
+    writes_used: int
+    write_unit_bytes: int
+    storage_limit_bytes: int
+    storage_used_bytes: int
+    renews_at: str
+
+
+class MemoryBankPolicy(TypedDict):
+    namespace: str
+    read_only: bool
+
+
+class MemoryPublication(TypedDict):
+    publication_id: str
+    revision: int
+    publisher_id: str
+    title: str
+    description: str
+
+
+class MemoryCatalog(TypedDict):
+    allowance: NotRequired[MemoryAllowance | None]
+    banks: list[MemoryBankPolicy]
+    publications: list[MemoryPublication]
+    can_manage: bool
+    can_publish: bool
+
+
+class PublicationRecallRequest(TypedDict):
+    publication_id: str
+    revision: NotRequired[int | None]
+    as_of: NotRequired[str | None]
+    query: str
+    max_tokens: NotRequired[int]
+    budget: NotRequired[str]
+
+
+class FileSelection(TypedDict):
+    file_id: str
+    checksum: NotRequired[str | None]
+    ocr_id: NotRequired[str | None]
+    path: NotRequired[list[str]]
+    page_start: NotRequired[int]
+    page_end: NotRequired[int]
+
+
+class MemoryFileEvidence(TypedDict):
+    ref: FileSelection
+    start: int
+    end: int
+    note_id: str
+    replaces: NotRequired[str | None]
+
+
+class MemoryRecallItem(TypedDict):
+    entity_id: str
+    namespace: str
+    entity_type: str
+    entity_subtype: NotRequired[str | None]
+    name: str
+    content: str
+    occurred_start: NotRequired[str | None]
+    occurred_end: NotRequired[str | None]
+    score: float
+    match_types: NotRequired[list[str]]
+    evidence_entity_ids: NotRequired[list[str]]
+    file_evidence: NotRequired[list[MemoryFileEvidence]]
+    alternative_fact_ids: NotRequired[list[str]]
+    source_note_id: NotRequired[str | None]
+    source_excerpt: NotRequired[str | None]
+    source_url: NotRequired[str | None]
+
+
+class MemoryRecallResponse(TypedDict):
+    namespace: str
+    namespaces: list[str]
+    recall_mission: NotRequired[str | None]
+    revision: NotRequired[int | None]
+    items: NotRequired[list[MemoryRecallItem]]
+
+
+class NetworkleMemoryRecallArgs(TypedDict):
+    namespace: str
+    query: str
+    read_scope: NotRequired[Literal['bank', 'company', 'bank_and_personal']]
+    budget: NotRequired[Literal['narrow', 'standard', 'wide']]
+    max_tokens: NotRequired[int]
+    include_source: NotRequired[bool]
+
+
+class MemoryProposal(TypedDict):
+    namespace: str
+    content: str
+
+
 class SyncListChannelsArgs(TypedDict):
     namespace: NotRequired[str | None]
     limit: NotRequired[int]
@@ -488,6 +591,28 @@ class _Mail:
 
 
 @final
+class _Networkle:
+    def __init__(self, session: AgentSession) -> None:
+        self._session = session
+
+    async def memory_catalog(self, **kwargs: Unpack[EmptyPayload]) -> MemoryCatalog:
+        value = await self._session.call("networkle_memory_catalog", require_object(kwargs, "networkle.memory_catalog"))
+        return TypeAdapter(MemoryCatalog).validate_python(value, strict=True)
+
+    async def memory_read(self, **kwargs: Unpack[PublicationRecallRequest]) -> MemoryRecallResponse:
+        value = await self._session.call("networkle_memory_read", require_object(kwargs, "networkle.memory_read"))
+        return TypeAdapter(MemoryRecallResponse).validate_python(value, strict=True)
+
+    async def memory_recall(self, **kwargs: Unpack[NetworkleMemoryRecallArgs]) -> MemoryRecallResponse:
+        value = await self._session.call("networkle_memory_recall", require_object(kwargs, "networkle.memory_recall"))
+        return TypeAdapter(MemoryRecallResponse).validate_python(value, strict=True)
+
+    async def memory_retain(self, **kwargs: Unpack[MemoryProposal]) -> ActionReceipt:
+        value = await self._session.call("networkle_memory_retain", require_object(kwargs, "networkle.memory_retain"))
+        return TypeAdapter(ActionReceipt).validate_python(value, strict=True)
+
+
+@final
 class _Sync:
     def __init__(self, session: AgentSession) -> None:
         self._session = session
@@ -551,5 +676,6 @@ class AgentClient:
         self.calendar = _Calendar(session)
         self.flows = _Flows(session)
         self.mail = _Mail(session)
+        self.networkle = _Networkle(session)
         self.sync = _Sync(session)
         self.wiki = _Wiki(session)

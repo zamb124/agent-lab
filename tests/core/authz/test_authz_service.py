@@ -32,10 +32,10 @@ from core.authz.types import AuthzObjectType
 
 @pytest.mark.asyncio
 async def test_format_and_parse_object_ids() -> None:
-    raw = format_object_id(AuthzObjectType.CRM_ENTITY, "e1")
-    assert raw == "crm_entity:e1"
+    raw = format_object_id(AuthzObjectType.NETWORKLE_ENTITY, "e1")
+    assert raw == "networkle_entity:e1"
     object_type, key = parse_object_id(raw)
-    assert object_type is AuthzObjectType.CRM_ENTITY
+    assert object_type is AuthzObjectType.NETWORKLE_ENTITY
     assert key == "e1"
     assert format_user_id("u1") == "user:u1"
     assert format_namespace_key("acme", "default") == "acme/default"
@@ -71,8 +71,8 @@ async def test_authz_subject_fga_user_shapes() -> None:
     assert AuthzSubject.public().fga_user == "user:*"
     assert AuthzSubject.company_member("acme").fga_user == "company:acme#member"
     assert AuthzSubject.group_member("admin").fga_user == "group:admin#member"
-    ns = AuthzObject.crm_namespace("acme", "default")
-    assert AuthzSubject.object_ref(ns).fga_user == "crm_namespace:acme/default"
+    ns = AuthzObject.networkle_namespace("acme", "default")
+    assert AuthzSubject.object_ref(ns).fga_user == "networkle_namespace:acme/default"
 
 
 @pytest.mark.asyncio
@@ -185,20 +185,20 @@ async def test_batch_check_and_list_objects(
 
 
 @pytest.mark.asyncio
-async def test_crm_entity_inheritance_via_namespace_and_company(
+async def test_networkle_entity_inheritance_via_namespace_and_company(
     authz_service: AuthzService,
     unique_id: str,
 ) -> None:
-    """Model: company member → crm_namespace editor → crm_entity can_edit via TTU."""
-    from apps.crm.authz import (
-        crm_entity_namespace_link,
-        crm_entity_owner_tuple,
-        crm_namespace_company_editor_tuple,
-        crm_namespace_company_link,
-        crm_namespace_company_viewer_tuple,
+    """Model: company member → networkle_namespace editor → networkle_entity can_edit via TTU."""
+    from apps.networkle.authz import (
+        networkle_entity_namespace_link,
+        networkle_entity_owner_tuple,
+        networkle_namespace_company_editor_tuple,
+        networkle_namespace_company_link,
+        networkle_namespace_company_viewer_tuple,
     )
 
-    company_id = f"co-crm-{unique_id}"
+    company_id = f"co-networkle-{unique_id}"
     namespace = f"ns-{unique_id}"
     entity_id = f"ent-{unique_id}"
     owner_id = f"owner-{unique_id}"
@@ -209,15 +209,15 @@ async def test_crm_entity_inheritance_via_namespace_and_company(
     )
     await authz_service.write(
         [
-            crm_namespace_company_link(company_id, namespace),
-            crm_namespace_company_viewer_tuple(company_id, namespace),
-            crm_namespace_company_editor_tuple(company_id, namespace),
-            crm_entity_owner_tuple(entity_id, owner_id),
-            crm_entity_namespace_link(entity_id, company_id, namespace),
+            networkle_namespace_company_link(company_id, namespace),
+            networkle_namespace_company_viewer_tuple(company_id, namespace),
+            networkle_namespace_company_editor_tuple(company_id, namespace),
+            networkle_entity_owner_tuple(entity_id, owner_id),
+            networkle_entity_namespace_link(entity_id, company_id, namespace),
         ]
     )
 
-    entity = AuthzObject.crm_entity(entity_id)
+    entity = AuthzObject.networkle_entity(entity_id)
     assert (
         await authz_service.check(
             AuthzSubject.user(owner_id), AuthzRelation.CAN_ADMIN, entity
@@ -245,12 +245,12 @@ async def test_public_viewer_on_entity_not_editor(
     authz_service: AuthzService,
     unique_id: str,
 ) -> None:
-    from apps.crm.authz import crm_grant_tuple
+    from apps.networkle.authz import networkle_grant_tuple
 
     entity_id = f"pub-{unique_id}"
     await authz_service.write(
         [
-            crm_grant_tuple(
+            networkle_grant_tuple(
                 resource_type="entity",
                 resource_id=entity_id,
                 resource_company_id=f"co-{unique_id}",
@@ -261,7 +261,7 @@ async def test_public_viewer_on_entity_not_editor(
             )
         ]
     )
-    entity = AuthzObject.crm_entity(entity_id)
+    entity = AuthzObject.networkle_entity(entity_id)
     assert (
         await authz_service.check(
             AuthzSubject.public(), AuthzRelation.CAN_VIEW, entity
@@ -306,6 +306,6 @@ async def test_disabled_authz_raises_unavailable(unique_id: str) -> None:
         await service.check(
             AuthzSubject.user(f"u-{unique_id}"),
             AuthzRelation.CAN_VIEW,
-            AuthzObject.crm_entity(f"e-{unique_id}"),
+            AuthzObject.networkle_entity(f"e-{unique_id}"),
         )
     await service.close()

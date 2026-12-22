@@ -21,21 +21,13 @@ from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
 from core.ui_document.document import FlowUIBlock, FlowUIBlockModel, FlowUIDocument
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUINavigate, FlowUIRender
+from tests.flows.fixtures.state import workflow_state
 
 BLOCK_ADAPTER: TypeAdapter[FlowUIBlockModel] = TypeAdapter(FlowUIBlock)
 
 
 def _block(payload: JsonObject) -> FlowUIBlockModel:
     return BLOCK_ADAPTER.validate_python(payload)
-
-
-def _state(unique_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id="u1",
-        session_id=f"flow-ui-runtime:{unique_id}",
-    )
 
 
 def _document() -> FlowUIDocument:
@@ -83,7 +75,7 @@ class TestTargets:
 
 class TestRender:
     def test_slot_render_replaces_previous_blocks_and_queues_event(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         first = FlowUIRender(slot_id="top", blocks=[_block({"type": "divider", "block_id": "a"})])
         second = FlowUIRender(
             slot_id="top",
@@ -101,13 +93,13 @@ class TestRender:
         assert [block.block_id for block in state.ui_slots["top"]] == ["h", "s"]
 
     def test_separate_slots_are_independent(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         apply_ui_render(state, FlowUIRender(slot_id="top", blocks=[_block({"type": "divider", "block_id": "a"})]))
         apply_ui_render(state, FlowUIRender(slot_id="side", blocks=[_block({"type": "divider", "block_id": "a"})]))
         assert set(state.ui_slots) == {"top", "side"}
 
     def test_conversation_render_is_not_stored_in_state(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         render = render_conversation(state, [_block({"type": "text", "block_id": "card", "markdown": "x"})])
         assert render.slot_id == CONVERSATION_SLOT_ID
         assert state.ui_slots == {}
@@ -121,7 +113,7 @@ class TestRender:
         assert len(state.pending_ui_events()) == 2
 
     def test_slot_render_requires_unique_block_ids(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         with pytest.raises(ValueError, match="slot 'top': duplicate block_id 'same'"):
             apply_ui_render(
                 state,
@@ -137,7 +129,7 @@ class TestRender:
 
     @pytest.mark.parametrize("target", ["slot", "conversation"])
     def test_render_targets_cannot_be_rendered_even_when_nested(self, unique_id: str, target: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         nested = _block(
             {
                 "type": "tabs",
@@ -158,7 +150,7 @@ class TestRender:
 
 class TestNavigateAndQueue:
     def test_navigate_is_queued_in_order_with_renders(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         navigate = FlowUINavigate(page_id="details")
         render = FlowUIRender(slot_id="side", blocks=[_block({"type": "divider", "block_id": "d"})])
         apply_ui_navigate(state, navigate)
@@ -169,7 +161,7 @@ class TestNavigateAndQueue:
         assert isinstance(drained[2], FlowUINavigate) and drained[2].page_id == "main"
 
     def test_queue_survives_deep_copy_but_not_serialization(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         apply_ui_render(state, FlowUIRender(slot_id="top", blocks=[_block({"type": "divider", "block_id": "d"})]))
         copied = state.model_copy(deep=True)
         assert copied.pending_ui_events() == state.pending_ui_events()
@@ -183,7 +175,7 @@ class TestNavigateAndQueue:
         assert "_pending_ui_events" not in state.model_dump()
 
     def test_pending_events_are_a_copy(self, unique_id: str) -> None:
-        state = _state(unique_id)
+        state = workflow_state(flow_id="flow-ui-runtime", unique_id=unique_id, user_id="u1")
         apply_ui_navigate(state, FlowUINavigate(page_id="main"))
         pending = state.pending_ui_events()
         pending.clear()

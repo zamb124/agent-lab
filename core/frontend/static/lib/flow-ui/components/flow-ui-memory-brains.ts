@@ -44,7 +44,7 @@ export class FlowUiMemoryBrains extends LitElement {
     declare banks: MemoryBankInfo[];
     declare events: MemoryActivityEvent[];
     declare locale: string;
-    /** Ссылка в NetWorkle на граф банка — только там, где у пользователя есть CRM (internal). */
+    /** Ссылка в NetWorkle на граф банка — только там, где у пользователя есть NETWORKLE (internal). */
     declare networkleHref: ((namespace: string) => string) | null;
     declare _open: boolean;
     declare _selected: number;

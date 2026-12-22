@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime
+from itertools import batched
 from typing import ClassVar, Self, override
 
 from oxyde import Field as DbField
@@ -122,6 +124,27 @@ class AIModelRecord(PlatformModel):
         """Строки одного provider с этой capability. Порядок списка провайдера не меняется. Предела нет."""
         rows = await cls.list_unordered_by_provider(provider)
         return [row for row in rows if capability in row.capabilities]
+
+    @classmethod
+    async def sync_catalog(cls, records: list[Self]) -> int:
+        """Keep provider order on duplicate IDs and retain independently collected analysis."""
+        stored = await cls.get_many(list(dict.fromkeys(row.ai_model_id for row in records)))
+        incoming: dict[str, Self] = {}
+        for row in records:
+            key = row.ai_model_id
+            previous = incoming.get(key) or stored.get(key)
+            if previous is not None and previous.artificial_analysis is not None and row.artificial_analysis is None:
+                row = row.model_copy(update={"artificial_analysis": previous.artificial_analysis})
+            incoming[key] = row
+
+        # Providers already sync concurrently. Bound writes per provider and keep
+        # PlatformModel.set's insert race handling for overlapping syncs.
+        changes = (row for key, row in incoming.items() if row != stored.get(key))
+        for batch in batched(changes, 4):
+            async with asyncio.TaskGroup() as group:
+                for row in batch:
+                    _ = group.create_task(cls.set(row))
+        return len(incoming)
 
     @classmethod
     async def by_provider_and_model_id(cls, provider: str, model_id: str) -> Self | None:

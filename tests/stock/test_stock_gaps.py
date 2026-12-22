@@ -38,17 +38,13 @@ from core.errors.boundary import (
 from core.lanes import LaneCommit
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
-
-from .test_stock_domain import StockEnv, _layers, _make_env, _receipt, _stock_quant
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di,
-        company_id=f"co-{unique_id}",
-        unique=unique_id,
-        valuation=ValuationMethod.AVERAGE,
-    )
+from tests.stock.builders import (
+    StockEnv,
+    receipt,
+    stock_env,
+    stock_quant,
+    value_layers,
+)
 
 
 async def _draft_receipt(env: StockEnv, qty: Decimal) -> tuple[str, str]:
@@ -101,8 +97,8 @@ class TestValuationAdjustments:
         ``quantity=0``, ``value=+20``, running balance qty_after=10 /
         value_after=60. Физика не тронута — quant остаётся 10 шт.
         """
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
 
         layer = await env.di.valuation_service.revalue(
             company_id=env.company_id,
@@ -122,13 +118,13 @@ class TestValuationAdjustments:
         # Ручная запись не создаёт расходуемого остатка слоя.
         assert layer.remaining_quantity == Decimal("0")
         assert layer.remaining_value == Decimal("0")
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None and quant.quantity == Decimal("10")
 
     async def test_revalue_by_new_price_computes_delta(self, stock_di, unique_id: str) -> None:
         """``unit_price=7`` при остатке 10 шт и стоимости 40 ₽ → дельта +30."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
 
         layer = await env.di.valuation_service.revalue(
             company_id=env.company_id,
@@ -145,9 +141,9 @@ class TestValuationAdjustments:
 
     async def test_revalue_idempotent_replay(self, stock_di, unique_id: str) -> None:
         """Повтор команды с тем же ключом — та же запись, журнал не растёт."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        before = await _layers(env)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        before = await value_layers(env)
         key = uuid.uuid7().hex
 
         first = await env.di.valuation_service.revalue(
@@ -168,13 +164,13 @@ class TestValuationAdjustments:
         )
 
         assert second.layer_id == first.layer_id
-        after = await _layers(env)
+        after = await value_layers(env)
         assert len(after) == len(before) + 1
 
     async def test_revalue_commit_carries_event(self, stock_di, unique_id: str) -> None:
         """Коммит переоценки несёт ``stock/valuation/changed`` и publish-метку."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("4"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
+        _ = await receipt(env, Decimal("4"), Decimal("5"))
         key = uuid.uuid7().hex
         _ = await env.di.valuation_service.revalue(
             company_id=env.company_id,
@@ -192,9 +188,9 @@ class TestValuationAdjustments:
 
     async def test_correction_partial_storno(self, stock_di, unique_id: str) -> None:
         """Сторно 2 шт из прихода 10 шт: запись со ссылкой на оригинал."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        origin = (await _layers(env))[0]
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        origin = (await value_layers(env))[0]
 
         layer = await env.di.valuation_service.correction(
             company_id=env.company_id,
@@ -220,10 +216,10 @@ class TestValuationAdjustments:
         self, stock_di, unique_id: str
     ) -> None:
         """Слой чужой компании — not_found (изоляция tenant'ов)."""
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
-        _ = await _receipt(env_b, Decimal("3"), Decimal("5"))
-        foreign_layer = (await _layers(env_b))[0]
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
+        _ = await receipt(env_b, Decimal("3"), Decimal("5"))
+        foreign_layer = (await value_layers(env_b))[0]
 
         with pytest.raises(PlatformNotFoundError) as exc:
             await env_a.di.valuation_service.correction(
@@ -237,8 +233,8 @@ class TestValuationAdjustments:
         assert exc.value.error_code == "layer_not_found"
 
     async def test_revalue_foreign_product_not_found(self, stock_di, unique_id: str) -> None:
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
         with pytest.raises(PlatformNotFoundError):
             await env_a.di.valuation_service.revalue(
                 company_id=env_a.company_id,
@@ -255,7 +251,7 @@ class TestApplyDecision:
 
     async def test_apply_writes_applied_decision(self, stock_di, unique_id: str) -> None:
         """Выбор кандидата пишет аудируемый StockDecision (status=applied)."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_a = await _bin(env, f"A{unique_id}")
         _, move_id = await _draft_receipt(env, Decimal("5"))
 
@@ -275,8 +271,8 @@ class TestApplyDecision:
         self, stock_di, unique_id: str
     ) -> None:
         """Ячейка чужого склада не входит во вселенную кандидатов."""
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
         foreign_bin = await _bin(env_b, f"B{unique_id}")
         _, move_id = await _draft_receipt(env_a, Decimal("5"))
 
@@ -290,7 +286,7 @@ class TestApplyDecision:
         assert exc.value.error_code == "putaway_choice_invalid"
 
     async def test_apply_move_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         with pytest.raises(PlatformNotFoundError) as exc:
             await env.di.placement_service.apply_decision(
                 company_id=env.company_id,
@@ -302,7 +298,7 @@ class TestApplyDecision:
 
     async def test_apply_orphan_move_rejected(self, stock_di, unique_id: str) -> None:
         """Move без накладной не может получить решение размещения."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         orphan = await StockMove.create(
             StockMove(
                 move_id=generate_id("mv"),
@@ -328,7 +324,7 @@ class TestApplyDecision:
 
     async def test_removal_strategy_unresolved_for_orphan(self, stock_di, unique_id: str) -> None:
         """Move без склада: цепочка product→storage_type→warehouse обрывается."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         orphan = await StockMove.create(
             StockMove(
                 move_id=generate_id("mv"),
@@ -374,7 +370,7 @@ class TestResourceSessions:
         )
 
     async def test_login_logout_cycle(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         res = await self._resource(env, f"C{unique_id}")
         user = f"op-{unique_id}"
 
@@ -399,7 +395,7 @@ class TestResourceSessions:
 
     async def test_login_by_barcode(self, stock_di, unique_id: str) -> None:
         """Метка ресурса: скан штрихкода находит машину и вешает сессию."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         res = await self._resource(env, f"D{unique_id}", barcode=f"RESBC-{unique_id}")
         logged = await env.di.topology_service.resource_login(
             company_id=env.company_id,
@@ -412,7 +408,7 @@ class TestResourceSessions:
 
     async def test_user_bound_second_resource(self, stock_di, unique_id: str) -> None:
         """Оператор на одной машине: второй ресурс — конфликт."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         res_a = await self._resource(env, f"E{unique_id}")
         res_b = await self._resource(env, f"F{unique_id}")
         user = f"op-{unique_id}"
@@ -435,7 +431,7 @@ class TestResourceSessions:
 
     async def test_relogin_same_user_same_resource(self, stock_di, unique_id: str) -> None:
         """Повторный вход того же оператора на ту же машину — no-op."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         res = await self._resource(env, f"G{unique_id}")
         user = f"op-{unique_id}"
         for _ in range(2):
@@ -449,7 +445,7 @@ class TestResourceSessions:
             assert logged.current_user_id == user
 
     async def test_logout_frees_for_other_user(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         res = await self._resource(env, f"H{unique_id}")
         _ = await env.di.topology_service.resource_login(
             company_id=env.company_id,
@@ -473,7 +469,7 @@ class TestResourceSessions:
         assert logged.current_user_id == f"op-b-{unique_id}"
 
     async def test_logout_without_session_is_noop(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         out = await env.di.topology_service.resource_logout(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -483,8 +479,8 @@ class TestResourceSessions:
 
     async def test_logout_other_warehouse_is_noop(self, stock_di, unique_id: str) -> None:
         """Logout в чужом складе не снимает сессию в своём."""
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
         res = await self._resource(env_a, f"I{unique_id}")
         user = f"op-{unique_id}"
         _ = await env_a.di.topology_service.resource_login(
@@ -504,7 +500,7 @@ class TestResourceSessions:
         assert fresh is not None and fresh.current_user_id == user
 
     async def test_login_requires_id_or_barcode(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         with pytest.raises(PlatformConflictError) as exc:
             await env.di.topology_service.resource_login(
                 company_id=env.company_id,
@@ -516,7 +512,7 @@ class TestResourceSessions:
         assert exc.value.error_code == "resource_login_input_invalid"
 
     async def test_login_unknown_barcode_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         with pytest.raises(PlatformNotFoundError) as exc:
             await env.di.topology_service.resource_login(
                 company_id=env.company_id,
@@ -528,8 +524,8 @@ class TestResourceSessions:
         assert exc.value.error_code == "resource_not_found"
 
     async def test_login_foreign_company_resource(self, stock_di, unique_id: str) -> None:
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
         foreign = await self._resource(env_b, f"J{unique_id}")
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env_a.di.topology_service.resource_login(
@@ -546,7 +542,7 @@ class TestBarcodeIndex:
     """Жизненный цикл штрихкода: register → replace → release."""
 
     async def test_replace_rebinds_code(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         replaced_code, replacement_code = f"OLD-{unique_id}", f"NEW-{unique_id}"
         _ = await env.di.barcode_service.register(
             company_id=env.company_id,
@@ -566,7 +562,7 @@ class TestBarcodeIndex:
         assert resolved.entity_id == env.product.product_id
 
     async def test_release_entity_unbinds(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         code = f"REL-{unique_id}"
         _ = await env.di.barcode_service.register(
             company_id=env.company_id,
@@ -580,8 +576,8 @@ class TestBarcodeIndex:
         assert exc.value.error_code == "barcode_not_found"
 
     async def test_foreign_company_barcode_invisible(self, stock_di, unique_id: str) -> None:
-        env_a = await _env(stock_di, f"{unique_id}a")
-        env_b = await _env(stock_di, f"{unique_id}b")
+        env_a = await stock_env(stock_di, f"{unique_id}a", ValuationMethod.AVERAGE)
+        env_b = await stock_env(stock_di, f"{unique_id}b", ValuationMethod.AVERAGE)
         _ = await env_a.di.barcode_service.register(
             company_id=env_a.company_id,
             barcode=f"X-{unique_id}",
@@ -594,7 +590,7 @@ class TestBarcodeIndex:
             )
 
     async def test_register_same_code_same_entity_noop(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         for _ in range(2):
             _ = await env.di.barcode_service.register(
                 company_id=env.company_id,
@@ -613,7 +609,7 @@ class TestPutawayRuleCrud:
 
     async def test_rule_prefers_bound_location(self, stock_di, unique_id: str) -> None:
         """Правило `product → BIN-B` ставит BIN-B первой (reason=rule_match)."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_a = await _bin(env, f"K{unique_id}")
         bin_b = await _bin(env, f"L{unique_id}")
         _ = await StockPutawayRule.create(
@@ -637,7 +633,7 @@ class TestPutawayRuleCrud:
         assert bin_a in {s.location_id for s in suggestions}
 
     async def test_update_rule_moves_target(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_a = await _bin(env, f"M{unique_id}")
         bin_b = await _bin(env, f"N{unique_id}")
         rule = await StockPutawayRule.create(
@@ -662,7 +658,7 @@ class TestPutawayRuleCrud:
         assert suggestions[0].location_id == bin_a
 
     async def test_set_active_off_drops_rule(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_b = await _bin(env, f"O{unique_id}")
         rule = await StockPutawayRule.create(
             company_id=env.company_id,
@@ -684,7 +680,7 @@ class TestPutawayRuleCrud:
         assert by_reason.get(bin_b) != "rule_match"
 
     async def test_delete_rule(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_b = await _bin(env, f"P{unique_id}")
         rule = await StockPutawayRule.create(
             company_id=env.company_id,
@@ -705,7 +701,7 @@ class TestPutawaySuggestForProduct:
     """Ad-hoc подсказка «куда поставить» по товару без документа."""
 
     async def test_rule_match_ranks_first(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_target = await _bin(env, f"SG{unique_id}")
         _ = await StockPutawayRule.create(
             company_id=env.company_id,
@@ -726,7 +722,7 @@ class TestPutawaySuggestForProduct:
 
     async def test_candidates_from_topology(self, stock_di, unique_id: str) -> None:
         """Без правил — топология склада выдаёт доступные ячейки."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_a = await _bin(env, f"TA{unique_id}")
         suggestions = await env.di.placement_service.suggest_for_product(
             company_id=env.company_id,
@@ -738,7 +734,7 @@ class TestPutawaySuggestForProduct:
 
     async def test_blocked_bin_not_suggested(self, stock_di, unique_id: str) -> None:
         """Закрытая для приёмки ячейка не попадает в подсказку."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         bin_blocked = await _bin(env, f"BL{unique_id}")
         await StockLocation.objects.filter(
             company_id=env.company_id, location_id=bin_blocked
@@ -751,7 +747,7 @@ class TestPutawaySuggestForProduct:
         assert all(s.location_id != bin_blocked for s in suggestions if s.allowed)
 
     async def test_unknown_product_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.placement_service.suggest_for_product(
                 company_id=env.company_id,
@@ -761,7 +757,7 @@ class TestPutawaySuggestForProduct:
         assert exc.value.error_code == "product_not_found"
 
     async def test_unknown_warehouse_not_found(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.AVERAGE)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.placement_service.suggest_for_product(
                 company_id=env.company_id,

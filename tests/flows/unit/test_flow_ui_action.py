@@ -14,7 +14,6 @@ from apps.flows.src.flow_ui.action import (
     validate_flow_ui_action,
 )
 from apps.flows.src.flow_ui.projection import assert_fields_outside_redacted
-from apps.flows.src.state import ExecutionState
 from core.a2a.codec import value_from_json
 from core.files.file_ref import FileRef
 from core.types import JsonObject
@@ -25,6 +24,7 @@ from core.ui_document.document import (
     FlowUITextInput,
 )
 from core.ui_document.protocol import FLOW_UI_ACTION_MEDIA_TYPE, FlowUIActionMessage
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
 
@@ -40,12 +40,6 @@ FILE_PAYLOAD = {
 def _action_part(payload: dict[str, object]) -> Part:
     return Part(
         data=value_from_json(cast(JsonObject, payload)), media_type=FLOW_UI_ACTION_MEDIA_TYPE
-    )
-
-
-def _state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task-1", context_id="ctx-1", user_id="user-1", session_id="flow-1:ctx-1"
     )
 
 
@@ -126,7 +120,7 @@ def _action(**fields: object) -> FlowUIActionMessage:
 
 
 def test_ui_action_writes_fields_event_and_markdown_content() -> None:
-    state = _state()
+    state = workflow_state()
     files = apply_flow_ui_action(
         state,
         _action(
@@ -155,7 +149,7 @@ def test_ui_action_writes_fields_event_and_markdown_content() -> None:
 
 
 def test_optional_number_can_be_cleared_but_cannot_be_a_boolean() -> None:
-    state = _state()
+    state = workflow_state()
     for value in (12, None):
         _ = apply_flow_ui_action(state, _action(email="a@b.c", **{"lead.headcount": value}), _interface())
         assert state.get("lead") == {"headcount": value}
@@ -191,7 +185,7 @@ def test_unknown_field_and_wrong_types_are_rejected() -> None:
 
 
 def test_fields_of_other_pages_and_rendered_slots_are_writable() -> None:
-    state = _state()
+    state = workflow_state()
     state.ui_slots = {
         "summary": [
             FlowUIMarkdownText(block_id="hint", markdown="hi"),
@@ -222,7 +216,7 @@ def test_fields_of_other_pages_and_rendered_slots_are_writable() -> None:
 
 
 def test_dynamic_submit_validates_required_fields_of_slot_and_its_page() -> None:
-    state = _state()
+    state = workflow_state()
     interface = _interface()
     submit = FlowUIButton.model_validate(
         {"block_id": "confirm", "label": "Confirm", "action": {"name": "confirm"}},
@@ -238,7 +232,7 @@ def test_dynamic_submit_validates_required_fields_of_slot_and_its_page() -> None
 
 
 def test_action_without_fields_only_records_event() -> None:
-    state = _state()
+    state = workflow_state()
     message = FlowUIActionMessage.model_validate(
         {"action": "send", "source": "conversation", "payload": {"text": "hello"}}
     )

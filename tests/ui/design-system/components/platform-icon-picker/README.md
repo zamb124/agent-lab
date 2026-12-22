@@ -1,6 +1,6 @@
 # Icon Picker
 
-`platform-icon-picker` импортируется из `@platform/lib/components/platform-icon-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-icon-picker.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-icon-picker` импортируется из `@platform/lib/components/platform-icon-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-icon-picker.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-icon-picker.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-icon-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-icon-picker.spec.ts
 uv run pytest tests/ui/design-system/components/platform-icon-picker/playwright.spec.py -v
 ```

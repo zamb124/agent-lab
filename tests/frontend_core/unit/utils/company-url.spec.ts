@@ -20,7 +20,7 @@ const LINNEX_BRAND = {
     logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
     apexOrigin: 'https://linnex.io/',
     supportedDomains: ['linnex.io', 'linnex.io'],
-    modelsProductName: 'Linnex Models',
+    modelsProductName: 'Linnex Local Models',
     voiceProductName: 'Linnex Voice',
     llmsDisplayLabel: 'Linnex LLMs',
     flowsProductLabel: 'Linnex Flows',

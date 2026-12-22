@@ -1,6 +1,6 @@
 # Schema Parameter Card
 
-`platform-schema-parameter-card` импортируется из `@platform/lib/components/schema/platform-schema-parameter-card.js`. Источник контракта: `core/frontend/static/lib/components/schema/platform-schema-parameter-card.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-schema-parameter-card` импортируется из `@platform/lib/components/schema/platform-schema-parameter-card.js`. Источник контракта: `core/frontend/static/lib/components/schema/platform-schema-parameter-card.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-parameter-editing.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-schema-parameter-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-parameter-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-schema-parameter-card/playwright.spec.py -v
 ```

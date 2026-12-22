@@ -26,6 +26,7 @@ async def traced_operation(
     billing_resource_name: str | None = None,
     billing_quantity: int | None = None,
     billing_pending_settlement: bool = False,
+    billing_on_success_only: bool = False,
     billing_cost_origin: str | None = None,
     billing_custom_provider_id: str | None = None,
     resource_type: str | None = None,
@@ -37,6 +38,7 @@ async def traced_operation(
     operation_name: стабильная строка вида service.area.action.
     billing_usage_type: значение UsageType (строка), например embedding_request.
     billing_pending_settlement: если True — span попадёт в фоновое списание (idle job), иначе только observability.
+    billing_on_success_only: передать в расчёт только после успешного выхода из операции.
     billing_cost_origin: ``"platform"`` или ``"company"``; при ``"company"`` settlement создаст
         UsageRecord с ``cost=0`` (баланс не трогается, см. core/billing/service.py).
     billing_custom_provider_id: id custom OpenAI-compatible провайдера компании (опц., для аналитики).
@@ -55,7 +57,7 @@ async def traced_operation(
         merged[attr.ATTR_BILLING_RESOURCE_NAME] = billing_resource_name
     if billing_quantity is not None:
         merged[attr.ATTR_BILLING_QUANTITY] = billing_quantity
-    if billing_pending_settlement:
+    if billing_pending_settlement and not billing_on_success_only:
         merged[attr.ATTR_BILLING_PENDING_SETTLEMENT] = True
     if billing_cost_origin is not None:
         merged[attr.ATTR_BILLING_COST_ORIGIN] = billing_cost_origin
@@ -72,3 +74,5 @@ async def traced_operation(
         extra_attributes=merged if merged else None,
     ) as span:
         yield span
+        if billing_pending_settlement and billing_on_success_only:
+            span.set_attribute(attr.ATTR_BILLING_PENDING_SETTLEMENT, True)

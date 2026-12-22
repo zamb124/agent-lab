@@ -7,37 +7,19 @@ from typing import cast
 import pytest
 from fastapi import FastAPI
 
-from apps.flows.di import FlowsDi
-from apps.flows.src.durable_execution import RunStartedPayload, WorkflowEventType
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.nodes import LlmNode
 from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, LLMContextPatch
 from core.config import get_settings
 from core.context import clear_context, set_context
-from core.di import require_di
 from core.llm_context import LLMContextProfile
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
-from tests.flows.agent_skills_harness import make_skill_state
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-
-
-def _flows_di(app: FastAPI) -> FlowsDi:
-    return require_di(app, FlowsDi)
-
-
-async def _persist_state(app: FastAPI, state) -> FlowsDi:
-    di = _flows_di(app)
-    _ = await di.workflow_runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.run_started,
-        payload=RunStartedPayload(),
-        snapshot=True,
-    )
-    return di
+from tests.flows.fixtures.durable import persist_runner_state
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.mark.asyncio
@@ -68,8 +50,8 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         llm_context=LLMContextPatch.model_validate(llm_context),
     )
-    state = make_skill_state(flow_id=flow_id, unique_id=unique_id)
-    di = await _persist_state(app, state)
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="run")
+    di = await persist_runner_state(app, state)
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -83,7 +65,7 @@ async def test_llm_node_source_registry_respects_mode_and_retrieval(
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -126,8 +108,8 @@ async def test_llm_node_memory_source_follows_agent_memory_resource(
             "mem": {"resource_type": "agent_memory", "config": {"namespace": f"mem-test-{unique_id}"}}
         },
     )
-    state = make_skill_state(flow_id=flow_id, unique_id=unique_id)
-    di = await _persist_state(app, state)
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="run")
+    di = await persist_runner_state(app, state)
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -141,7 +123,7 @@ async def test_llm_node_memory_source_follows_agent_memory_resource(
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -178,8 +160,8 @@ async def test_llm_node_applies_company_llm_context_patch(
         tools=[],
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
     )
-    state = make_skill_state(flow_id=flow_id, unique_id=unique_id)
-    di = await _persist_state(app, state)
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="run")
+    di = await persist_runner_state(app, state)
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -203,7 +185,7 @@ async def test_llm_node_applies_company_llm_context_patch(
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,

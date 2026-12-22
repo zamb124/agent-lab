@@ -7,7 +7,7 @@ per-company-настройку и deployment-default. Используется �
 * в flows transcribe_node / tts_node — собирается из node.config;
 * в eval-фасадах `transcribe_audio` / `synthesize_speech` —
   собирается из kwargs;
-* в sync MediaTranscriber и CRM batch — собирается из параметров батча.
+* в sync MediaTranscriber и NETWORKLE batch — собирается из параметров батча.
 
 Резолв в трёх слоях (Zero-Guess, см. ``core.clients.voice_resolver``):
 

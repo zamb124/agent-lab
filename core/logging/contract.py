@@ -23,7 +23,7 @@ DeploymentEnvironment = Literal["local", "test", "production"]
 class LogServiceFields(BaseModel):
     """Идентификация сервиса (всегда присутствует)."""
 
-    name: str = Field(description="Имя сервиса процесса (flows, crm, sync, *_worker, scheduler)")
+    name: str = Field(description="Имя сервиса процесса (flows, networkle, sync, *_worker, scheduler)")
     version: str | None = Field(
         default=None,
         description="Версия деплоя (settings.server.deployment_version), если задана",
@@ -72,7 +72,7 @@ class LogRecordPayload(BaseModel):
 
     timestamp: str = Field(description="ISO 8601 в UTC")
     level: LogLevel
-    logger: str = Field(description="dotted name, например apps.crm.services.entity_service")
+    logger: str = Field(description="dotted name, например apps.networkle.services.entity_service")
     message: str = Field(description="Человеческий текст без интерполяции значений")
 
     service: LogServiceFields

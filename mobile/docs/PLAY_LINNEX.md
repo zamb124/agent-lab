@@ -83,7 +83,7 @@
 ## Build → Release notes (Russian)
 
 ```
-Первая публичная сборка Linnex для Android: чаты Sync с голосом и видеозвонками, AI-агенты, CRM, база знаний.
+Первая публичная сборка Linnex для Android: чаты Sync с голосом и видеозвонками, AI-агенты, NetWorkle, база знаний.
 Поддержка push-уведомлений (FCM) и App Links на linnex.io.
 ```
 
@@ -96,7 +96,7 @@
 | Linnex | Название платформы (primary brand) |
 | AI Studio | Конструктор AI-агентов (flows) |
 | Sync | Чаты и видеозвонки |
-| NetWorkle | CRM / граф контактов |
+| NetWorkle | NetWorkle / граф контактов |
 | Knowledge Base | Документы и семантический поиск |
 
 При необходимости сокращайте под лимиты Google Play.

@@ -77,13 +77,16 @@ class VarResolver:
     ) -> str:
         """
         Резолвит все @var:path токены в строке.
-        Если любой токен неразрешим, бросает VariableResolutionError.
+        В строке каждый токен обязателен. Отсутствие значения, включая
+        JSON null, вызывает VariableResolutionError до преобразования в текст.
         """
         visited: set[str] = set() if _visited is None else set(_visited)
 
         def replace_var(match: re.Match[str]) -> str:
             ref_path = match.group(1)
             resolved = cls.resolve_ref(f"@var:{ref_path}", variables, visited)
+            if resolved is None:
+                raise VariableResolutionError(f"Variable '@var:{ref_path}' resolves to null")
             return str(resolved)
 
         resolved_text = value
@@ -159,6 +162,15 @@ class VarResolver:
                 continue
             raise VariableResolutionError(f"Variable '@var:{path}' not found")
         return value
+
+    @classmethod
+    def contains_reference(cls, value: JsonValue) -> bool:
+        """Есть ли ссылка в исходном значении, включая поля и элементы JSON."""
+        if isinstance(value, dict):
+            return any(cls.contains_reference(item) for item in value.values())
+        if isinstance(value, list):
+            return any(cls.contains_reference(item) for item in value)
+        return isinstance(value, str) and cls._VAR_TOKEN_PATTERN.search(value) is not None
 
     @classmethod
     def resolve_for_flow_variable(

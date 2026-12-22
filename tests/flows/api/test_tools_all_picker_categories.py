@@ -1,38 +1,17 @@
 """Picker category filters for GET /flows/api/v1/tools/all."""
 
+from typing import Any
+
 import pytest
 
 from apps.flows.src.models import Edge, FlowConfig, ToolReference
-from apps.flows.src.models.enums import CodeMode
-from core.context import require_active_company, require_context
-from core.integrations.mcp import mcp_parameters_schema_hash, mcp_tool_reference_id
-from core.types import JsonObject
+from core.context import require_active_company
+from core.integrations.mcp import mcp_tool_reference_id
+from tests.flows._flow_versions import save_accessible_flow
+from tests.flows.fixtures.tools import empty_parameters_schema, mcp_tool_reference
 
 _TOOLS_ALL_PAGE = 20
 _MCP_OVERFLOW = _TOOLS_ALL_PAGE + 5
-
-
-def _empty_parameters_schema() -> JsonObject:
-    return {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    }
-
-
-def _mcp_tool_reference(server_id: str, tool_name: str) -> ToolReference:
-    parameters_schema = _empty_parameters_schema()
-    return ToolReference(
-        tool_id=mcp_tool_reference_id(server_id, tool_name),
-        title=tool_name,
-        description=f"MCP tool {tool_name}",
-        code_mode=CodeMode.MCP_TOOL,
-        mcp_server_id=server_id,
-        mcp_tool_name=tool_name,
-        mcp_schema_hash=mcp_parameters_schema_hash(parameters_schema),
-        mcp_schema_version="1",
-        parameters_schema=parameters_schema,
-    )
 
 
 def _inline_tool_reference(tool_id: str) -> ToolReference:
@@ -41,7 +20,7 @@ def _inline_tool_reference(tool_id: str) -> ToolReference:
         title=tool_id,
         description=f"Inline tool {tool_id}",
         code="async def run(args, state):\n    return args",
-        parameters_schema=_empty_parameters_schema(),
+        parameters_schema=empty_parameters_schema(),
     )
 
 
@@ -65,21 +44,12 @@ async def _persist_tool(di, tool: ToolReference) -> None:
     )
 
 
-async def _persist_flow(di, config: FlowConfig) -> None:
-    await FlowConfig.create_version(config)
-    await di.flow_access_service.sync_flow_saved(
-        config,
-        company_id=require_active_company().company_id,
-        owner_user_id=require_context().user.user_id,
-    )
-
-
 async def _get_tools_all(
     client,
     *,
     picker_category: str,
     q: str,
-) -> dict:
+) -> dict[str, Any]:
     path = (
         f"/flows/api/v1/tools/all?limit={_TOOLS_ALL_PAGE}&offset=0"
         f"&picker_category={picker_category}&q={q}"
@@ -117,10 +87,10 @@ async def test_picker_category_flow_is_not_truncated_by_many_mcp_tools(
     code_tool_id = f"picker_code_{unique_id}"
     server_id = f"picker_mcp_{unique_id}"
 
-    await _persist_flow(di, _flow_config(flow_id))
+    await save_accessible_flow(di, _flow_config(flow_id))
     await _persist_tool(di, _inline_tool_reference(code_tool_id))
     for index in range(_MCP_OVERFLOW):
-        await _persist_tool(di, _mcp_tool_reference(server_id, f"bulk_tool_{index}"))
+        await _persist_tool(di, mcp_tool_reference(server_id, f"bulk_tool_{index}"))
 
     flow_body = await _get_tools_all(client, picker_category="flow", q=flow_id)
     flow_ids = {item["tool_id"] for item in flow_body["items"]}
@@ -137,7 +107,7 @@ async def test_picker_flow_item_contains_complete_flow_tool_schema(
     client, app, unique_id, di
 ):
     flow_id = f"picker_contract_{unique_id}"
-    await _persist_flow(di, _flow_config(flow_id))
+    await save_accessible_flow(di, _flow_config(flow_id))
 
     body = await _get_tools_all(client, picker_category="flow", q=flow_id)
     item = next(entry for entry in body["items"] if entry["tool_id"] == flow_id)
@@ -169,7 +139,7 @@ async def test_picker_category_code_total_ignores_mcp_batch(
 
     server_id = f"picker_mcp_bulk_{unique_id}"
     for index in range(_MCP_OVERFLOW):
-        await _persist_tool(di, _mcp_tool_reference(server_id, f"bulk_tool_{index}"))
+        await _persist_tool(di, mcp_tool_reference(server_id, f"bulk_tool_{index}"))
 
     exclude_ids = {
         row.tool_id
@@ -204,7 +174,7 @@ async def test_picker_category_filters_code_and_mcp(client, app, unique_id, di):
     mcp_tool_id = mcp_tool_reference_id(server_id, mcp_tool_name)
 
     await _persist_tool(di, _inline_tool_reference(code_tool_id))
-    await _persist_tool(di, _mcp_tool_reference(server_id, mcp_tool_name))
+    await _persist_tool(di, mcp_tool_reference(server_id, mcp_tool_name))
 
     code_body = await _get_tools_all(client, picker_category="code", q=code_tool_id)
     code_ids = {item["tool_id"] for item in code_body["items"]}

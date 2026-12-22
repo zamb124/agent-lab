@@ -1,2 +1,0 @@
-"""CRM example bundle (flow)."""
-

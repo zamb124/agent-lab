@@ -6,8 +6,6 @@ API platform-billing: доступ system, цены, отчёт usage.
 from __future__ import annotations
 
 import pytest
-import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
 
 from core.models.billing_models import TariffPlan
 from core.models.billing_resource_price import PLATFORM_PRICE_COMPANY_ID, BillingResourcePrice
@@ -17,17 +15,6 @@ from core.models.payment_models import PaymentProviderType
 from core.models.payment_transaction import PaymentTransaction
 from core.types import parse_json_object, require_json_array, require_json_object
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
-
-
-@pytest_asyncio.fixture
-async def frontend_client_system(frontend_app, auth_token_system):
-    async with AsyncClient(
-        transport=ASGITransport(app=frontend_app),
-        base_url="http://testserver",
-        cookies={"auth_token": auth_token_system},
-        follow_redirects=True,
-    ) as client:
-        yield client
 
 
 @pytest.mark.asyncio
@@ -232,6 +219,7 @@ async def test_platform_billing_company_prices_include_tariff_unit_price(
         assert data["effective"]["llm"]["gpt-test"] == pytest.approx(0.03)
         assert data["tariff_plan"] == "basic"
         assert data["tariff_multipliers"]["llm"]["*"] == pytest.approx(1.25)
+        assert data["managed_usd_multiplier"] == data["tariff_multipliers"]["billing"]["*"]
         assert data["unit_effective"]["llm"]["gpt-test"] == pytest.approx(0.03 * 1.25)
     finally:
         await BillingResourcePrice.replace_catalog(cid, {})

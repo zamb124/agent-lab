@@ -38,9 +38,9 @@ def test_agents_share_id_and_keep_separate_push_transports():
 
 @pytest.mark.parametrize("service,products,expected", [
     ("flows", None, {"web", "agents", "android", "legacy"}),
-    ("crm", None, {"web", "ios", "android", "legacy"}),
-    ("crm", ("agents",), {"agents"}),
-    ("crm", ("agents", "web"), {"agents", "web"}),
+    ("networkle", None, {"web", "ios", "android", "legacy"}),
+    ("networkle", ("agents",), {"agents"}),
+    ("networkle", ("agents", "web"), {"agents", "web"}),
     ("flows", ("*",), {"web", "ios", "agents", "android", "legacy"}),
     ("flows", (), set[str]()),
     ("flows", ("missing",), set[str]()),

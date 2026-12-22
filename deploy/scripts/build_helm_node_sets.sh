@@ -37,13 +37,13 @@ add_set() {
 }
 
 # ---------- apps ----------
-APPS=(flows frontend crm rag sync worktracker wiki sandbox scheduler-api office voice browser search secrets)
+APPS=(flows frontend networkle rag sync worktracker wiki sandbox scheduler-api office voice browser search secrets)
 for app in "${APPS[@]}"; do
   add_set "applications.${app}" "$APPS_NODE"
 done
 
 # ---------- workers ----------
-WORKERS=(flows-worker scheduler rag-worker sync-worker crm-worker crm-summary-worker idle-worker search-worker)
+WORKERS=(flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker)
 for w in "${WORKERS[@]}"; do
   add_set "workers.${w}" "$WORKERS_NODE"
 done
@@ -73,7 +73,7 @@ svc_to_helm_path() {
   case "$1" in
     flows)           echo "applications.flows" ;;
     frontend)        echo "applications.frontend" ;;
-    crm)             echo "applications.crm" ;;
+    networkle)             echo "applications.networkle" ;;
     rag)             echo "applications.rag" ;;
     sync)            echo "applications.sync" ;;
     scheduler-api)   echo "applications.scheduler-api" ;;
@@ -89,8 +89,8 @@ svc_to_helm_path() {
     scheduler)       echo "workers.scheduler" ;;
     rag-worker)      echo "workers.rag-worker" ;;
     sync-worker)     echo "workers.sync-worker" ;;
-    crm-worker)      echo "workers.crm-worker" ;;
-    crm-summary-worker) echo "workers.crm-summary-worker" ;;
+    networkle-worker)      echo "workers.networkle-worker" ;;
+    networkle-summary-worker) echo "workers.networkle-summary-worker" ;;
     idle-worker)     echo "workers.idle-worker" ;;
     search-worker)   echo "workers.search-worker" ;;
     postgres)        echo "postgres" ;;

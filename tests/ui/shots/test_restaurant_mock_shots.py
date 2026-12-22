@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page
+from playwright.async_api import Page
+
+from tests.fixtures.chromium import Browsers
 
 MOCKS_DIR = Path(__file__).resolve().parent / "mocks" / "restaurant"
 
@@ -28,17 +30,9 @@ LOCALES = ("ru", "en")
 
 
 @pytest_asyncio.fixture
-async def mock_scene_page(_browser_session: Browser) -> AsyncIterator[Page]:
-    """Контекст без auth/proxy — сцены открываются по file://."""
-    context = await _browser_session.new_context(
-        viewport={"width": 1440, "height": 900},
-        device_scale_factor=2,
-        reduced_motion="reduce",
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
+async def mock_scene_page(browsers: Browsers) -> AsyncIterator[Page]:
+    async with browsers.local_page("desktop", scale=2, motion=False) as instance:
+        yield instance
 
 
 @pytest.mark.asyncio

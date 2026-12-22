@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 import uuid
 from typing import Any
@@ -124,16 +125,20 @@ async def a2a_wait_task_by_id(
     *,
     flow_id: str,
     task_id: str,
+    history_length: int | None = None,
     poll_seconds: float = A2A_GET_TASK_POLL_SECONDS,
     poll_interval_seconds: float = A2A_GET_TASK_POLL_INTERVAL_SECONDS,
 ) -> dict[str, Any]:
+    params: dict[str, Any] = {"id": task_id}
+    if history_length is not None:
+        params["historyLength"] = history_length
     deadline = time.monotonic() + poll_seconds
     last = None
     while time.monotonic() < deadline:
         poll = await client.post(
             f"/flows/api/v1/{flow_id}",
             headers=headers,
-            json=a2a_rpc(GET_TASK, {"id": task_id}),
+            json=a2a_rpc(GET_TASK, params),
         )
         assert poll.status_code == 200, poll.text
         last = poll.json()
@@ -152,10 +157,13 @@ def a2a_send_message(
     text: str,
     *,
     context_id: str | None = None,
+    task_id: str | None = None,
     metadata: dict[str, Any] | None = None,
     rpc_id: str | int | None = None,
 ) -> dict[str, Any]:
-    params: dict[str, Any] = {"message": a2a_text_message(text, context_id=context_id)}
+    params: dict[str, Any] = {
+        "message": a2a_text_message(text, context_id=context_id, task_id=task_id)
+    }
     if metadata is not None:
         params["metadata"] = metadata
     return a2a_rpc(SEND_MESSAGE, params, rpc_id=rpc_id)
@@ -201,3 +209,29 @@ __all__ = [
     "a2a_wait_task_by_id",
     "a2a_wait_task_completed",
 ]
+
+
+def parse_sse(text: str) -> list[dict[str, Any]]:
+    """Read JSON-RPC data frames, rejecting malformed payloads."""
+    events: list[dict[str, Any]] = []
+    for line in text.splitlines():
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if payload == "[DONE]":
+            continue
+        frame = json.loads(payload)
+        assert isinstance(frame, dict), "SSE data frame must be an object"
+        events.append(frame)
+    return events
+
+
+def validate_jsonrpc_response(data: dict[str, Any]) -> None:
+    """Строгая валидация JSON-RPC 2.0 response."""
+    assert "jsonrpc" in data, "JSON-RPC response MUST have 'jsonrpc' field"
+    assert data["jsonrpc"] == "2.0", "jsonrpc MUST be '2.0'"
+    assert "id" in data, "JSON-RPC response MUST have 'id' field"
+    assert "result" in data or "error" in data, "JSON-RPC response MUST have 'result' or 'error'"
+    if "error" in data:
+        assert "code" in data["error"], "JSON-RPC error MUST have 'code'"
+        assert "message" in data["error"], "JSON-RPC error MUST have 'message'"

@@ -8,20 +8,12 @@ from __future__ import annotations
 import pytest
 
 from apps.sync.models.channels import ChannelCreate, ChannelType
-from apps.sync.models.messages import (
-    MessageContentModel,
-    MessageContentType,
-    MessageCreate,
-    TextPlainContent,
-)
 from apps.sync.models.threads import ThreadCreate
 from apps.sync.realtime.operations import (
-    MessagesSendPayload,
     ThreadsCreatePayload,
     ThreadsItemPayload,
     ThreadsListPayload,
     op_channels_create,
-    op_messages_send,
     op_threads_create,
     op_threads_item,
     op_threads_list,
@@ -29,6 +21,7 @@ from apps.sync.realtime.operations import (
 from core.models.identity_models import User
 from core.websocket import WsCommandError
 from tests.sync.integration._helpers import seed_test_namespace
+from tests.sync.integration.messages import send_text_message
 
 
 async def _create_namespace_and_channel(
@@ -50,31 +43,6 @@ async def _create_namespace_and_channel(
     return channel.channel_id
 
 
-async def _send_root_message(
-    op_user: User,
-    sync_di,
-    channel_id: str,
-    text: str,
-) -> str:
-    msg = await op_messages_send(
-        MessagesSendPayload(
-            channel_id=channel_id,
-            body=MessageCreate(
-                contents=[
-                    MessageContentModel(
-                        type=MessageContentType.TEXT_PLAIN,
-                        data=TextPlainContent(body=text, mentions=None),
-                        order=0,
-                    )
-                ]
-            ),
-        ),
-        user=op_user,
-        di=sync_di,
-    )
-    return msg.message_id
-
-
 @pytest.mark.asyncio
 async def test_op_threads_create_and_item(
     op_user: User,
@@ -83,7 +51,7 @@ async def test_op_threads_create_and_item(
     unique_id: str,
 ) -> None:
     channel_id = await _create_namespace_and_channel(op_user, sync_di, unique_id)
-    root_id = await _send_root_message(op_user, sync_di, channel_id, "root")
+    root_id = await send_text_message(op_user, sync_di, channel_id, "root")
 
     thread = await op_threads_create(
         ThreadsCreatePayload(body=ThreadCreate(root_message_id=root_id, title=f"T {unique_id}")),
@@ -110,8 +78,8 @@ async def test_op_threads_list_in_channel(
     unique_id: str,
 ) -> None:
     channel_id = await _create_namespace_and_channel(op_user, sync_di, unique_id)
-    root1 = await _send_root_message(op_user, sync_di, channel_id, "r1")
-    root2 = await _send_root_message(op_user, sync_di, channel_id, "r2")
+    root1 = await send_text_message(op_user, sync_di, channel_id, "r1")
+    root2 = await send_text_message(op_user, sync_di, channel_id, "r2")
     await op_threads_create(
         ThreadsCreatePayload(body=ThreadCreate(root_message_id=root1, title="t1")),
         user=op_user,

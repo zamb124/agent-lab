@@ -18,11 +18,11 @@ describe('bottomSheetsReducer', () => {
     it('OPEN_REQUESTED добавляет sheet в stack', () => {
         const next = bottomSheetsReducer(
             initialBottomSheetsState,
-            ev(CoreEvents.UI_BOTTOM_SHEET_OPEN_REQUESTED, { id: 's1', kind: 'crm.workspace_picker', props: { a: 1 } }),
+            ev(CoreEvents.UI_BOTTOM_SHEET_OPEN_REQUESTED, { id: 's1', kind: 'networkle.workspace_picker', props: { a: 1 } }),
         );
         expect(next.stack).toHaveLength(1);
         expect(next.stack[0]?.id).toBe('s1');
-        expect(next.stack[0]?.kind).toBe('crm.workspace_picker');
+        expect(next.stack[0]?.kind).toBe('networkle.workspace_picker');
         expect(next.stack[0]?.props).toEqual({ a: 1 });
     });
 

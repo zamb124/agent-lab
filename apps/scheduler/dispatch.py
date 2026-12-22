@@ -50,6 +50,11 @@ def require_scheduled_tasks_registered() -> None:
 
 class QueueAwareTaskiqScheduler(TaskiqScheduler):
     @override
+    async def startup(self) -> None:
+        await super().startup()
+        logger.info("task.scheduler_ready")
+
+    @override
     async def on_ready(self, source: ScheduleSource, task: ScheduledTask) -> None:
         """
         Kick через брокер очереди из TaskSpec (не stale Redis label).

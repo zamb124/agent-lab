@@ -1,6 +1,6 @@
 # Command Palette
 
-`platform-command-palette` is imported from `@platform/lib/components/platform-command-palette.js`. Contract sources: `core/frontend/static/lib/components/platform-command-palette.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-command-palette` is imported from `@platform/lib/components/platform-command-palette.js`. Contract sources: `core/frontend/static/lib/components/platform-command-palette.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-command-palette.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-command-palette/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-command-palette.spec.ts
 uv run pytest tests/ui/design-system/components/platform-command-palette/playwright.spec.py -v
 ```

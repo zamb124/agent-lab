@@ -30,7 +30,7 @@ from collections.abc import AsyncIterator
 
 from apps.shop.di import ShopDi
 from apps.shop.services.aggregate_service import AggregateService
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.di import recipe
 from core.events import PlatformEvent, PlatformEventGroupConsumer
 from core.tasks.worker_bootstrap import build_worker

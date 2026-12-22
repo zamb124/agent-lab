@@ -4,32 +4,20 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
 
-from httpx2 import AsyncClient
 from pydantic import TypeAdapter
 
-from core.capabilities import (
-    CAPABILITY_LANGUAGES,
-    CapabilityDocumentation,
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    CapabilityLanguage,
-    CapabilityManifest,
-    CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
-)
-from core.capabilities.models import SANDBOX_EXEC_PATH
+from apps.flows.tools.builtin_catalog import builtin_tools
+from core.capabilities import CapabilityLanguage, CapabilityManifest
+from core.capabilities.domain import CapabilityDomain
 from core.ui_document.protocol import CONVERSATION_SLOT_ID
-from tests.sandbox.publication import publish_function
 
 SDK_POLICY = TypeAdapter(dict[str, list[str]]).validate_json(
     (Path(__file__).resolve().parents[2] / "core/capabilities/sandbox_libraries.json").read_bytes()
 )
 
 STATIC_PLATFORM_CAPABILITIES = {
+    "calendar.list",
     "channel.send",
     "channel.send_with_buttons",
     "files.create",
@@ -98,29 +86,30 @@ def is_ephemeral_tool_capability_name(capability_name: str) -> bool:
     return False
 
 
-def sdk_stable_capability_names_from_manifest(manifest: Mapping[str, object]) -> set[str]:
-    capabilities = manifest.get("capabilities")
-    assert isinstance(capabilities, list)
-    names: set[str] = set()
-    for item in capabilities:
-        assert isinstance(item, dict)
-        raw_name = item.get("name")
-        assert isinstance(raw_name, str)
-        names.add(raw_name)
+def assert_domain_methods[Client](
+    manifest: CapabilityManifest, domain: CapabilityDomain[Client], client: type[Client],
+) -> None:
+    names = {item.name for item in manifest.capabilities}
+    assert {f"{domain.name}.{method}" for method in domain.names} <= names
+    public = {name for name in dir(client) if not name.startswith("_") and callable(getattr(client, name))}
+    assert domain.names <= public
+
+
+def documented_tool_names() -> set[str]:
+    return {f"tools.{tool.name}" for tool in builtin_tools().values() if tool.listed_in_platform_tool_docs}
+
+
+def required_sdk_names() -> set[str]:
     return {
-        name
-        for name in names
-        if name in STATIC_PLATFORM_CAPABILITIES | INTERRUPT_PLATFORM_CAPABILITIES
-        or name.startswith("wiki.")
-        or name.startswith("documents.")
-        or name.startswith("crm.")
-        or name.startswith("sync.")
-        or name.startswith("rag.")
-        or name.startswith("worktracker.")
-        or name.startswith("tables.")
-        or name.startswith("db.")
-        or (name.startswith("tools.") and not is_ephemeral_tool_capability_name(name))
-    }
+        "files.create",
+        "files.get_bytes",
+        "http.request",
+        "text.summarize",
+        "text.format_markdown",
+        "voice.transcribe_audio",
+        "voice.synthesize_speech",
+        "tools.calculator",
+    } | documented_tool_names()
 
 
 EXPECTED_FILE_BASE64 = "Y2FwYWJpbGl0eSBzbW9rZQ=="
@@ -145,30 +134,22 @@ def go_exported_name(raw: str) -> str:
     return name
 
 
-def sdk_pairs(
-    manifest: Mapping[str, object],
-    *,
-    capability_names: set[str] | None = None,
-) -> list[tuple[str, str]]:
-    capabilities = manifest.get("capabilities")
-    assert isinstance(capabilities, list)
+def sdk_pairs(manifest: CapabilityManifest, language: CapabilityLanguage) -> set[tuple[str, str]]:
     pairs: set[tuple[str, str]] = set()
-    for item in capabilities:
-        assert isinstance(item, dict)
-        raw_name = item["name"]
-        assert isinstance(raw_name, str)
-        if capability_names is not None and raw_name not in capability_names:
+    for item in manifest.capabilities:
+        name = item.name
+        if not (
+            name in STATIC_PLATFORM_CAPABILITIES | INTERRUPT_PLATFORM_CAPABILITIES
+            or name.startswith(("wiki.", "documents.", "networkle.", "sync.", "rag.", "worktracker.", "tables.", "db."))
+            or (name.startswith("tools.") and not is_ephemeral_tool_capability_name(name))
+        ):
             continue
-        default_namespace, default_method = raw_name.split(".", 1)
-        namespace = item.get("sdk_namespace")
-        method = item.get("sdk_method")
-        pairs.add(
-            (
-                namespace if isinstance(namespace, str) and namespace else default_namespace,
-                method if isinstance(method, str) and method else default_method,
-            )
-        )
-    return sorted(pairs)
+        namespace, method = name.split(".", 1)
+        method = item.sdk_method or method
+        if language in ("go", "csharp"):
+            method = go_exported_name(method)
+        pairs.add((item.sdk_namespace or namespace, method))
+    return pairs
 
 
 def sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
@@ -201,7 +182,7 @@ def sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
             "    checks := 0",
         ]
         for namespace, method in pairs:
-            lines.append(f"    _ = {namespace}.{go_exported_name(method)}")
+            lines.append(f"    _ = {namespace}.{method}")
             lines.append("    checks++")
         lines.append('    return map[string]any{"sdk_method_count": checks}, nil')
         lines.append("}")
@@ -220,7 +201,7 @@ def sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
         for index, (namespace, method) in enumerate(pairs):
             lines.append(
                 "    Func<Dictionary<string, object?>, Task<object?>> "
-                f"methodRef{index} = {namespace}.{go_exported_name(method)};"
+                f"methodRef{index} = {namespace}.{method};"
             )
             lines.append(f"    _ = methodRef{index};")
             lines.append("    checks++;")
@@ -243,6 +224,7 @@ async def run(args, state):
         results[name] = result
         return result
 
+    await call("calendar.list", state["meeting_window"])
     created = await call("files.create", {
         "content": "capability smoke",
         "original_name": state["file_name"],
@@ -351,6 +333,7 @@ async function run(args, state) {
     results[name] = result;
     return result;
   }
+  await call("calendar.list", state.meeting_window);
   const created = await call("files.create", {
     content: "capability smoke",
     original_name: state.file_name,
@@ -460,6 +443,9 @@ func Run(args map[string]any, state map[string]any) (any, error) {
         return result.(map[string]any), nil
     }
 
+    if _, err := call("calendar.list", state["meeting_window"].(map[string]any)); err != nil {
+        return nil, err
+    }
     created, err := callObj("files.create", map[string]any{
         "content": "capability smoke",
         "original_name": state["file_name"],
@@ -676,6 +662,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
         return (Dictionary<string, object?>) (await Call(name, kwargs))!;
     }
 
+    await Call("calendar.list", (Dictionary<string, object?>) state["meeting_window"]!);
     var created = await CallObj("files.create", new Dictionary<string, object?> {
         ["content"] = "capability smoke",
         ["original_name"] = state["file_name"],
@@ -860,7 +847,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     raise AssertionError(f"Unsupported language: {language}")
 
 
-def cross_language_tool_code(language: str, tool_ids: Mapping[str, str]) -> str:
+def cross_language_tool_code(language: str) -> str:
     if language == "python":
         return """
 async def run(args, state):
@@ -926,7 +913,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     raise AssertionError(f"Unsupported language: {language}")
 
 
-def tool_payloads(tool_ids: Mapping[str, str]) -> list[dict[str, Any]]:
+def tool_payloads(tool_ids: Mapping[str, str]) -> list[dict[str, object]]:
     schema = {
         "type": "object",
         "properties": {"value": {"type": "string"}},
@@ -1016,361 +1003,3 @@ def tool_payloads(tool_ids: Mapping[str, str]) -> list[dict[str, Any]]:
             "tags": ["capability-test"],
         },
     ]
-
-
-async def fetch_manifest(sandbox_services: Mapping[str, str]) -> dict[str, Any]:
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.get(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
-            headers={
-                "X-Request-Id": "capability-test-request",
-                "X-Trace-Id": "capability-test-trace",
-            },
-        )
-        response.raise_for_status()
-        return response.json()
-
-
-async def fetch_capability_documentation(
-    sandbox_services: Mapping[str, str],
-    language: CapabilityLanguage,
-) -> CapabilityDocumentation:
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.get(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/documentation",
-            params={"language": language},
-            headers={
-                "X-Request-Id": "capability-test-request",
-                "X-Trace-Id": "capability-test-trace",
-            },
-        )
-        response.raise_for_status()
-        return CapabilityDocumentation.model_validate(response.json())
-
-
-async def assert_language_documentation(language: str, sandbox_services: Mapping[str, str]) -> None:
-    manifest = await fetch_manifest(sandbox_services)
-    capability_names = {item["name"] for item in manifest["capabilities"]}
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.get(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/documentation",
-            params={"language": language},
-            headers={
-                "X-Request-Id": "capability-test-request",
-                "X-Trace-Id": "capability-test-trace",
-            },
-        )
-        response.raise_for_status()
-        payload = response.json()
-        markdown = payload["markdown"]
-
-    assert "Capability API" in markdown
-    assert f"Language: `{language}`" in markdown
-    assert "## Imports" in markdown
-    assert "### Parameters" in markdown
-    assert "### Returns" in markdown
-    assert "Input JSON Schema" in markdown
-    for capability_name in capability_names:
-        assert f"## `{capability_name}`" in markdown
-    capability_docs = {item["capability_name"]: item for item in payload["capabilities"]}
-    assert capability_docs.keys() >= capability_names
-    assert "flow_state" in {item["name"] for item in payload["namespaces"]}
-    files_create = capability_docs["files.create"]
-    assert {field["path"] for field in files_create["input_fields"]} >= {
-        "content",
-        "original_name",
-        "content_mode",
-    }
-    assert files_create["signature"]
-    assert files_create["insert_text"]
-
-    if language == "python":
-        assert "async def run(args, state):" in markdown
-        assert "await tools.calculator(" in markdown
-        assert files_create["label"] == "files.create"
-    elif language in {"javascript", "typescript"}:
-        assert "async function run(args, state)" in markdown
-        assert "export async function" not in markdown
-        assert "await tools.calculator(" in markdown
-        assert files_create["label"] == "files.create"
-    elif language == "go":
-        assert "func run(args map[string]any, state map[string]any) (any, error)" in markdown
-        assert "tools.Calculator(" in markdown
-        assert files_create["label"] == "files.Create"
-    elif language == "csharp":
-        assert (
-            "async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)"
-            in markdown
-        )
-        assert "await tools.Calculator(" in markdown
-        assert files_create["label"] == "files.Create"
-    else:
-        raise AssertionError(f"Unsupported language: {language}")
-
-
-async def assert_language_sdk_covers_manifest(
-    language: str,
-    sandbox_services: Mapping[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
-) -> None:
-    manifest = await fetch_manifest(sandbox_services)
-    stable_names = sdk_stable_capability_names_from_manifest(manifest)
-    pairs = sdk_pairs(manifest, capability_names=stable_names)
-    assert pairs
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": language,
-                "code": sdk_presence_code(language, pairs),
-            },
-            "state": {},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    assert body["output_state"]["sdk_method_count"] == len(pairs)
-
-
-async def assert_language_runs_static_platform_capabilities(
-    language: str,
-    sandbox_services: Mapping[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
-    unique_id: str,
-) -> None:
-    manifest = await fetch_manifest(sandbox_services)
-    static_names = {
-        item["name"]
-        for item in manifest["capabilities"]
-        if isinstance(item, dict)
-        and isinstance(item.get("name"), str)
-        and not item["name"].startswith("tools.")
-    }
-    core_static = STATIC_PLATFORM_CAPABILITIES | INTERRUPT_PLATFORM_CAPABILITIES
-    files_static = {name for name in static_names if name.startswith("files.")}
-    wiki_static = {name for name in static_names if name.startswith("wiki.")}
-    documents_static = {name for name in static_names if name.startswith("documents.")}
-    crm_static = {name for name in static_names if name.startswith("crm.")}
-    sync_static = {name for name in static_names if name.startswith("sync.")}
-    rag_static = {name for name in static_names if name.startswith("rag.")}
-    worktracker_static = {name for name in static_names if name.startswith("worktracker.")}
-    tables_static = {name for name in static_names if name.startswith("tables.")}
-    db_static = {name for name in static_names if name.startswith("db.")}
-    sandbox_static = {name for name in static_names if name.startswith("sandbox.")}
-    images_static = {name for name in static_names if name.startswith("images.")}
-    llm_static = {name for name in static_names if name.startswith("llm.")}
-    assert core_static <= static_names
-    assert static_names == (
-        core_static
-        | files_static
-        | wiki_static
-        | documents_static
-        | crm_static
-        | sync_static
-        | rag_static
-        | worktracker_static
-        | tables_static
-        | db_static
-        | sandbox_static
-        | images_static
-        | llm_static
-    )
-    assert files_static  # files.* SDK namespace registered for eval/code_node
-    assert wiki_static  # wiki.* SDK namespace registered for eval/code_node
-    assert documents_static  # documents.* SDK namespace registered for eval/code_node
-    assert crm_static  # crm.* SDK namespace registered for eval/code_node
-    assert sync_static  # sync.* SDK namespace registered for eval/code_node
-    assert rag_static  # rag.* SDK namespace registered for eval/code_node
-    assert worktracker_static  # worktracker.* SDK namespace registered for eval/code_node
-    assert tables_static  # tables.* SDK namespace registered for eval/code_node
-    assert db_static  # db.* SDK namespace registered for eval/code_node
-    assert images_static  # images.* SDK namespace registered for eval/code_node
-    assert llm_static  # llm.* SDK namespace registered for eval/code_node
-
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": language,
-                "code": static_capability_code(language),
-            },
-            "state": {
-                "manifest_url": f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
-                "echo_url": f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
-                "file_name": f"capability-{language}-{unique_id}.txt",
-                "speech_file_name": f"capability-{language}-{unique_id}.wav",
-                "nested": {"value": "initial"},
-                "files": [
-                    {
-                        "file_id": "state-file-id",
-                        "original_name": "state-file.txt",
-                        "content_type": "text/plain",
-                        "file_size": 0,
-                    }
-                ],
-                "user_id": f"user-{language}",
-                "user_groups": ["capability"],
-                "tool_results": {"seed_tool": {"ok": True}},
-                "messages": [],
-                "flow_ui": flow_ui_smoke_state(),
-            },
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    results = body["output_state"]["capability_results"]
-    assert set(results) == STATIC_PLATFORM_CAPABILITIES
-    assert isinstance(results["files.create"], str) and results["files.create"]
-    assert results["files.get_bytes"] == EXPECTED_FILE_BASE64
-    assert isinstance(results["files.get_metadata"], str) and results["files.get_metadata"]
-    assert "capability smoke" in results["files.read"]
-    assert results["files.replace"] == results["files.create"]
-    assert results["files.edit"] == 1
-    assert results["files.delete"] is True
-    assert results["http.request"] == 200
-    for method in ["get", "post", "put", "patch", "delete", "head"]:
-        assert isinstance(results[f"http.{method}"], int)
-    assert results["platform.request"] == "capabilities.v1"
-    for level in ["debug", "info", "warning", "error"]:
-        assert results[f"log.{level}"] is True
-    assert results["state.get_nested"] == "initial"
-    assert results["state.set_nested"] == "updated"
-    assert results["state.merge"] is True
-    assert results["state.get_files"] == 1
-    assert results["state.find_file"] == "state-file.txt"
-    assert results["state.get_user"] == f"user-{language}"
-    assert results["state.get_tool_result"] is True
-    assert results["state.get_messages"] == 0
-    assert results["state.add_user_message"] == "ROLE_USER"
-    assert results["state.add_agent_message"] == "ROLE_AGENT"
-    for capability_name in FLOW_UI_CAPABILITY_NAMES:
-        issued = results[capability_name]
-        assert issued["issued"] is True, capability_name
-        assert isinstance(issued["effect_id"], str) and issued["effect_id"], capability_name
-        assert isinstance(issued["capability_call_id"], str) and issued["capability_call_id"]
-    assert results["ui.render"]["kind"] == "render"
-    assert results["ui.navigate"]["kind"] == "navigate"
-    assert results["state.extract_json"] is True
-    assert results["channel.send"] is True
-    assert results["channel.send_with_buttons"] is True
-    assert results["trace.event"] is True
-    assert isinstance(results["text.summarize"], str) and results["text.summarize"].strip()
-    assert (
-        isinstance(results["text.format_markdown"], str) and results["text.format_markdown"].strip()
-    )
-    assert (
-        isinstance(results["voice.synthesize_speech"], str) and results["voice.synthesize_speech"]
-    )
-    assert (
-        isinstance(results["voice.transcribe_audio"], str)
-        and results["voice.transcribe_audio"].strip()
-    )
-
-
-async def assert_language_runs_interrupt_platform_capabilities(
-    language: str,
-    sandbox_services: Mapping[str, str],
-) -> None:
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="test_user",
-        flow_id="test_flow",
-        branch_id="main",
-        session_id="test_flow:test_context",
-        task_id="test_task",
-        context_id="test_context",
-        channel="a2a",
-        request_id=f"capability-interrupt-{language}",
-        exp=execution_token_exp(300),
-    )
-    wall_time_limit_seconds = 30
-    source = CodeValidationRequest(
-        kind="node",
-        language=cast(CapabilityLanguage, language),
-        code=interrupt_capability_code(language),
-        entrypoint=None,
-        wall_time_limit_seconds=wall_time_limit_seconds,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=wall_time_limit_seconds,
-            memory_limit_mb=256,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=CapabilityExecutionContext(
-            execution_token=issue_execution_token(claims),
-            company_id=claims.company_id,
-            user_id=claims.user_id,
-            flow_id=claims.flow_id,
-            branch_id=claims.branch_id,
-            session_id=claims.session_id,
-            task_id=claims.task_id,
-            context_id=claims.context_id,
-            channel=claims.channel,
-            request_id=claims.request_id,
-            trace_id=f"capability-interrupt-trace-{language}",
-        ),
-        capability_manifest=manifest,
-    )
-    request = await publish_function(source, args={}, state={})
-    async with AsyncClient(timeout=60.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-            json=request.model_dump(mode="json"),
-            headers={
-                "X-Request-Id": f"capability-interrupt-{language}",
-                "X-Trace-Id": f"capability-interrupt-trace-{language}",
-            },
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "interrupted", body
-    assert body["interrupt"]["kind"] == "user_message"
-    assert body["interrupt"]["body"]["question"] == "Need input"
-
-
-async def assert_language_calls_tools_written_in_every_language(
-    language: str,
-    flows_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
-    cross_language_tool_ids: Mapping[str, str],
-) -> None:
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": language,
-                "code": cross_language_tool_code(language, cross_language_tool_ids),
-            },
-            "state": {"tool_ids": dict(cross_language_tool_ids)},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    output_state = body["output_state"]
-    results = output_state["cross_language_results"]
-    assert set(results) == set(CAPABILITY_LANGUAGES)
-    for tool_language in CAPABILITY_LANGUAGES:
-        assert results[tool_language] == {
-            "tool_language": tool_language,
-            "value": tool_language,
-        }
-        assert output_state[f"tool_{tool_language}_seen"] == tool_language

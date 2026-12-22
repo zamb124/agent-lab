@@ -4,15 +4,14 @@
 MockLLM для тестов - stream-first архитектура с A2A событиями.
 """
 
-import uuid
 
 import pytest
-from a2a.types import Message, Part, TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
-from a2a.types.a2a_pb2 import ROLE_USER, Role
+from a2a.types import TaskArtifactUpdateEvent, TaskState, TaskStatusUpdateEvent
 
 from core.a2a import get_part_text, mapping_from_struct
 from core.clients.llm import MockLLM, setup_mock_responses
 from core.clients.llm.mock import split_mock_stream_text
+from tests.fixtures.messages import text_message
 
 
 def test_split_mock_stream_text_keeps_multiple_chunks_without_tiny_tokens() -> None:
@@ -20,15 +19,6 @@ def test_split_mock_stream_text_keeps_multiple_chunks_without_tiny_tokens() -> N
     assert len(chunks) > 1
     assert "".join(chunks) == "Hello world!"
     assert all(len(chunk) >= 2 for chunk in chunks)
-
-
-def _msg(text: str, role: Role = ROLE_USER) -> Message:
-    """Создаёт A2A Message для тестов."""
-    return Message(
-        message_id=str(uuid.uuid4()),
-        role=role,
-        parts=[Part(text=text)],
-    )
 
 
 def _status_message_metadata(event: TaskStatusUpdateEvent) -> dict[str, object]:
@@ -48,7 +38,7 @@ class TestMockLLMStreaming:
         mock.configure(default_response="Hello world!")
 
         events = []
-        async for event in mock.stream([_msg("Hi")]):
+        async for event in mock.stream([text_message("Hi")]):
             events.append(event)
 
         artifact_events = [e for e in events if isinstance(e, TaskArtifactUpdateEvent)]
@@ -73,7 +63,7 @@ class TestMockLLMStreaming:
         mock.configure(default_response="Test response")
 
         events = []
-        async for event in mock.stream([_msg("Hi")]):
+        async for event in mock.stream([text_message("Hi")]):
             events.append(event)
 
         status_events = [e for e in events if isinstance(e, TaskStatusUpdateEvent)]
@@ -96,14 +86,14 @@ class TestMockLLMStreaming:
 
         # Первый вызов
         content1 = ""
-        async for event in mock.stream([_msg("Q1")]):
+        async for event in mock.stream([text_message("Q1")]):
             if isinstance(event, TaskArtifactUpdateEvent):
                 content1 += get_part_text(event.artifact.parts[0])
         assert content1 == "First response"
 
         # Второй вызов
         content2 = ""
-        async for event in mock.stream([_msg("Q2")]):
+        async for event in mock.stream([text_message("Q2")]):
             if isinstance(event, TaskArtifactUpdateEvent):
                 content2 += get_part_text(event.artifact.parts[0])
         assert content2 == "Second response"
@@ -117,7 +107,7 @@ class TestMockLLMStreaming:
         )
 
         events = []
-        async for event in mock.stream([_msg("calc")]):
+        async for event in mock.stream([text_message("calc")]):
             events.append(event)
 
         # Tool call должен вернуть TaskStatusUpdateEvent с tool_calls в metadata
@@ -138,7 +128,7 @@ class TestMockLLMStreaming:
         )
 
         events = []
-        async for event in mock.stream([_msg("calc")]):
+        async for event in mock.stream([text_message("calc")]):
             events.append(event)
 
         status_events = [e for e in events if isinstance(e, TaskStatusUpdateEvent)]
@@ -168,7 +158,7 @@ class TestMockLLMStreaming:
         task_id = "test-task-123"
         context_id = "test-context-456"
 
-        async for event in mock.stream([_msg("Hi")], task_id=task_id, context_id=context_id):
+        async for event in mock.stream([text_message("Hi")], task_id=task_id, context_id=context_id):
             assert event.task_id == task_id
             assert event.context_id == context_id
 
@@ -182,7 +172,7 @@ class TestSetupMockResponses:
         mock = setup_mock_responses(default_response="Configured!")
 
         content = ""
-        async for event in mock.stream([_msg("test")]):
+        async for event in mock.stream([text_message("test")]):
             if isinstance(event, TaskArtifactUpdateEvent):
                 content += get_part_text(event.artifact.parts[0])
 
@@ -197,7 +187,7 @@ class TestSetupMockResponses:
             ])
 
         content = ""
-        async for event in mock.stream([_msg("test")]):
+        async for event in mock.stream([text_message("test")]):
             if isinstance(event, TaskArtifactUpdateEvent):
                 content += get_part_text(event.artifact.parts[0])
 
@@ -210,7 +200,7 @@ class TestSetupMockResponses:
             tool_responses={"calc": {"tool": "calculator", "args": {"expr": "2+2"}}})
 
         events = []
-        async for event in mock.stream([_msg("calc something")]):
+        async for event in mock.stream([text_message("calc something")]):
             events.append(event)
 
         status_events = [e for e in events if isinstance(e, TaskStatusUpdateEvent)]

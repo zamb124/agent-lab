@@ -8,7 +8,7 @@
 
 ## Step 1. Open a product page
 
-The Products section in the site header describes every platform product: agents, tasks, documents, CRM, shop and more — all without signing in.
+The Products section in the site header describes every platform product: agents, tasks, documents, NetWorkle, shop and more — all without signing in.
 
 ![Open a product page](public-pages--01-product-page.png)
 

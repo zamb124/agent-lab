@@ -13,7 +13,6 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind, OAuthInterrupt
 from core.ai.company_settings import decrypt_secret
 from core.authz.errors import AuthzDenied
@@ -38,6 +37,8 @@ from core.integrations.constants import (
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.models import Company, Context, User
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from tests.core.integrations.google_credentials import cleanup_google_credentials
+from tests.flows.fixtures.state import workflow_state
 
 _MINIMAL_SA_JSON = json.dumps(
     {
@@ -91,9 +92,7 @@ def _as_authz(stub: _StubAuthz) -> AuthzService:
     return stub  # type: ignore[return-value]
 
 
-@pytest.fixture(autouse=True)
-def credential_repository(app: object) -> None:
-    _ = app
+pytestmark = pytest.mark.usefixtures("app")
 
 
 @pytest.fixture()
@@ -136,28 +135,6 @@ def _member_context(company_id: str, user_id: str = "member-user") -> Context:
     )
 
 
-def _make_state(user_id: str = "test-user") -> ExecutionState:
-    return ExecutionState(
-        task_id="task-gw",
-        context_id="ctx-gw",
-        user_id=user_id,
-        session_id="flow-gw:ctx-gw",
-    )
-
-
-async def _cleanup_google(
-    company_id: str,
-    user_id: str,
-) -> None:
-    for service in ("workspace", "docs", "sheets"):
-        await IntegrationCredential.delete_by_user_provider_service(
-            company_id=company_id,
-            user_id=user_id,
-            provider=IntegrationProvider.GOOGLE,
-            service=service,
-        )
-
-
 class TestCompanyGoogleWorkspaceCredential:
     @pytest.mark.asyncio
     async def test_admin_upsert_and_delete(
@@ -166,7 +143,7 @@ class TestCompanyGoogleWorkspaceCredential:
         unique_id: str,
     ) -> None:
         company_id = f"co-gw-{unique_id}"
-        await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
         set_context(_admin_context(company_id))
         try:
             public = await company_cred_service.upsert_google_workspace_service_account(
@@ -207,7 +184,7 @@ class TestCompanyGoogleWorkspaceCredential:
             ) is None
         finally:
             clear_context()
-            await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+            await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
     @pytest.mark.asyncio
     async def test_member_cannot_upsert(
@@ -253,7 +230,7 @@ class TestCompanyGoogleWorkspaceCredential:
         self,
         unique_id: str,
     ) -> None:
-        await _cleanup_google(SYSTEM_COMPANY_ID, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(SYSTEM_COMPANY_ID, COMPANY_INTEGRATION_USER_ID)
         service = CompanyIntegrationCredentialService(
             google_workspace_config=GoogleWorkspaceConfig(
                 system=GoogleWorkspaceSystemConfig(
@@ -271,7 +248,7 @@ class TestCompanyGoogleWorkspaceCredential:
             assert material is not None
             assert material.subject == "sys@example.com"
         finally:
-            await _cleanup_google(SYSTEM_COMPANY_ID, COMPANY_INTEGRATION_USER_ID)
+            await cleanup_google_credentials(SYSTEM_COMPANY_ID, COMPANY_INTEGRATION_USER_ID)
 
     @pytest.mark.asyncio
     async def test_reconcile_disabled_noop(
@@ -317,8 +294,8 @@ class TestResolveGoogleWorkspaceAuthOrder:
 
         company_id = f"co-resolve-{unique_id}"
         user_id = f"user-resolve-{unique_id}"
-        await _cleanup_google(company_id, user_id)
-        await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(company_id, user_id)
+        await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
         settings = get_settings()
         monkeypatch.setattr(
@@ -340,14 +317,14 @@ class TestResolveGoogleWorkspaceAuthOrder:
         runtime = di
         set_context(_admin_context(company_id, user_id=user_id))
         try:
-            state = _make_state(user_id)
+            state = workflow_state(user_id=user_id)
             state.variables = {"google_access_token": "vars-token"}
             material = await _google_workspace_client(runtime).resolve_auth(state)
             assert material == GoogleAuthMaterial(access_token="vars-token")
         finally:
             clear_context()
-            await _cleanup_google(company_id, user_id)
-            await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+            await cleanup_google_credentials(company_id, user_id)
+            await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
     @pytest.mark.asyncio
     async def test_workspace_then_company_then_interrupt(
@@ -362,8 +339,8 @@ class TestResolveGoogleWorkspaceAuthOrder:
 
         company_id = f"co-order-{unique_id}"
         user_id = f"user-order-{unique_id}"
-        await _cleanup_google(company_id, user_id)
-        await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(company_id, user_id)
+        await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
         settings = get_settings()
         monkeypatch.setattr(
@@ -386,7 +363,7 @@ class TestResolveGoogleWorkspaceAuthOrder:
         set_context(_admin_context(company_id, user_id=user_id))
         now = datetime.now(timezone.utc)
         try:
-            state = _make_state(user_id)
+            state = workflow_state(user_id=user_id)
 
             with pytest.raises(FlowInterrupt) as exc_info:
                 _ = await _google_workspace_client(runtime).resolve_auth(state)
@@ -441,5 +418,5 @@ class TestResolveGoogleWorkspaceAuthOrder:
             assert user_material.access_token == "user-workspace-token"
         finally:
             clear_context()
-            await _cleanup_google(company_id, user_id)
-            await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+            await cleanup_google_credentials(company_id, user_id)
+            await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)

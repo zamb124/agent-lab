@@ -1,6 +1,6 @@
 # Button
 
-`platform-button` is imported from `@platform/lib/components/platform-button.js`. Contract sources: `core/frontend/static/lib/components/platform-button.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-button` is imported from `@platform/lib/components/platform-button.js`. Contract sources: `core/frontend/static/lib/components/platform-button.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-button.spec.ts`.
 
 ## Purpose
 
@@ -51,6 +51,6 @@ With a coarse pointer or no hover, standalone buttons and compact icon actions h
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-button/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-button.spec.ts
 uv run pytest tests/ui/design-system/components/platform-button/playwright.spec.py -v
 ```

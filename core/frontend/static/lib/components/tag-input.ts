@@ -170,7 +170,7 @@ export class TagInput extends PlatformElement {
         placeholder: { type: String },
         disabled: { type: Boolean, reflect: true },
         readonly: { type: Boolean },
-        /** Если true — только trim без toLowerCase (контракт platform-field-array `config.preserve_case`). По умолчанию lower-case как в CRM. */
+        /** Если true — только trim без toLowerCase (контракт platform-field-array `config.preserve_case`). По умолчанию lower-case как в NETWORKLE. */
         preserveCase: { type: Boolean, attribute: 'preserve-case' },
     };
 

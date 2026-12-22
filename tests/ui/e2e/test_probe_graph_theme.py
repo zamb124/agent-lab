@@ -1,8 +1,8 @@
 """Probe v2: таймлайн data-theme и состояние graph-canvas."""
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
-from tests.ui.e2e.crm_activity_tasks_helpers import (
-    crm_api_create_entity, crm_api_ensure_namespace,
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    networkle_api_create_entity, networkle_api_ensure_namespace,
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_activate_namespace_for_next_load
 from tests.ui.harness import AppUI
@@ -12,19 +12,19 @@ from tests.ui.harness import AppUI
 @pytest.mark.e2e
 @pytest.mark.timeout(120, func_only=True)
 async def test_probe_graph_theme(
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
     page = ui_page_system
     namespace = f"g_{unique_id}"
-    await crm_api_ensure_namespace(crm_ui.origin, auth_token_system, namespace=namespace)
-    await crm_api_create_entity(
-        crm_ui.origin, auth_token_system, entity_type="note",
+    await networkle_api_ensure_namespace(networkle_ui.origin, auth_token_system, namespace=namespace)
+    await networkle_api_create_entity(
+        networkle_ui.origin, auth_token_system, entity_type="note",
         name=f"Заметка {unique_id}", namespace=namespace,
     )
-    await crm_ui.open(page)
+    await networkle_ui.open(page)
     await page.set_viewport_size(ViewportSize(width=1440, height=900))
     await sync_e2e_activate_namespace_for_next_load(page, namespace)
 
@@ -42,8 +42,8 @@ async def test_probe_graph_theme(
             obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
         }"""
     )
-    await page.goto(f"{crm_ui.origin}/crm/graph", wait_until="domcontentloaded")
-    await expect(page.locator("crm-graph-page")).to_be_visible(timeout=60_000)
+    await page.goto(f"{networkle_ui.origin}/networkle/graph", wait_until="domcontentloaded")
+    await expect(page.locator("networkle-graph-page")).to_be_visible(timeout=60_000)
     await page.wait_for_timeout(15000)
     info = await page.evaluate(
         """() => {

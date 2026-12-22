@@ -17,10 +17,10 @@ from apps.search.realtime.operations import (
     CrawlProfileUpdatePayload,
     CrawlUrlRefPayload,
     CrawlUrlsListPayload,
+    IndexPagePayload,
     SearchIndexesListPayload,
     SearchIndexIdPayload,
     SearchIndexUpdatePayload,
-    SearchPagePayload,
     SearchProviderIdPayload,
     SearchProviderOrderPayload,
     SearchProviderUpdatePayload,
@@ -67,7 +67,7 @@ from core.search.models import (
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 SEARCH_OPERATIONS: dict[str, RegisteredOperation[SearchDi]] = {
-    "search/crawl_profiles/list_requested": Operation(payload_model=SearchPagePayload, fn=op_crawl_profiles_list),
+    "search/crawl_profiles/list_requested": Operation(payload_model=IndexPagePayload, fn=op_crawl_profiles_list),
     "search/crawl_profiles/create_requested": Operation(
         payload_model=CrawlProfileCreateRequest, fn=op_crawl_profiles_create
     ),

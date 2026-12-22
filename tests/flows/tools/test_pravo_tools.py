@@ -8,7 +8,7 @@ from apps.flows.tools.knowledge.pravo import pravo_document_rag_search
 from core.clients.pravo import PravoClient
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
-from tests.flows.durable_runtime_harness import workflow_state
+from tests.flows.fixtures.state import workflow_state
 
 H64 = "007c57b8a5c11e0eb8e77ae8e75586909c5a0e5fb9ab0d295b8acc3344ac4ccf"
 

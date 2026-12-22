@@ -93,7 +93,7 @@ async def init_oxyde_databases(
     worktracker_url = settings.database.worktracker_url
     wiki_url = settings.database.wiki_url
     search_url = settings.database.search_url
-    crm_url = settings.database.crm_url
+    networkle_url = settings.database.networkle_url
     sync_url = settings.database.sync_url
     stock_url = settings.database.stock_url
     shop_url = settings.database.shop_url
@@ -108,7 +108,7 @@ async def init_oxyde_databases(
         "worktracker": worktracker_url,
         "wiki": wiki_url,
         "search": search_url,
-        "crm": crm_url,
+        "networkle": networkle_url,
         "sync": sync_url,
         "stock": stock_url,
         "shop": shop_url,

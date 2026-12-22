@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from io import BytesIO
 
@@ -10,17 +9,15 @@ import pytest
 from docx import Document
 from playwright.async_api import Page, expect
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 from tests.office.helpers import upload_office_file_bytes
 from tests.ui.e2e.office_e2e_helpers import (
     office_api_create_catalog,
     office_api_enable_binding_public_link,
     office_e2e_goto_public_preview,
     office_e2e_namespace_headers,
-    office_e2e_set_locale_ru,
 )
 from tests.ui.e2e.sync_e2e_helpers import sync_e2e_seed_namespace
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_locale_ru
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -91,7 +88,7 @@ async def test_office_public_link_preview(
     token = await office_api_enable_binding_public_link(
         office_client_http, auth_headers_system, file_id, namespace=namespace
     )
-    await office_e2e_set_locale_ru(ui_page_anonymous)
+    await ui_set_locale_ru(ui_page_anonymous)
     await office_e2e_goto_public_preview(office_ui, ui_page_anonymous, token)
     preview = ui_page_anonymous.locator("office-public-preview-page")
     await expect(preview).to_be_visible(timeout=30000)

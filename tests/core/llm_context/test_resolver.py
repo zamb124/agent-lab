@@ -22,54 +22,12 @@ from core.llm_context.resolver import (
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
-
-
-def _config() -> LLMContextConfig:
-    small = LLMContextBudget(
-        max_input_tokens=1_000,
-        output_reserve_tokens=100,
-        reasoning_reserve_tokens=0,
-        safety_buffer_tokens=50,
-        active_window_tokens=100,
-        memory_tokens=100,
-        rag_tokens=100,
-        tool_result_tokens=50,
-    )
-    large = LLMContextBudget(
-        max_input_tokens=10_000,
-        output_reserve_tokens=500,
-        reasoning_reserve_tokens=500,
-        safety_buffer_tokens=100,
-        active_window_tokens=1_000,
-        memory_tokens=2_000,
-        rag_tokens=2_000,
-        tool_result_tokens=500,
-    )
-    return LLMContextConfig(
-        default_profile="compact",
-        budgets={"small": small, "large": large},
-        profiles={
-            "compact": LLMContextProfile(
-                mode="window",
-                budget=small,
-                retrieval=LLMContextRetrievalPolicy(mode="off", rerank=False),
-                compaction="auto",
-                cache="auto",
-            ),
-            "agent": LLMContextProfile(
-                mode="agent",
-                budget=large,
-                retrieval=LLMContextRetrievalPolicy(mode="hybrid", top_k=32, rerank=True),
-                compaction="auto",
-                cache="provider_hints",
-            ),
-        },
-    )
+from tests.core.llm_context.builders import context_config
 
 
 def test_resolver_applies_layers_in_platform_company_resource_node_call_order() -> None:
     policy = resolve_llm_context_policy(
-        config=_config(),
+        config=context_config(),
         company={"budget": "large", "retrieval": "semantic"},
         node={"profile": "agent"},
         call={"retrieval": {"top_k": 7, "rerank": False}, "cache": "off"},
@@ -94,10 +52,10 @@ def test_platform_default_context_profile_is_off() -> None:
 
 def test_resolver_rejects_unknown_profile_and_budget() -> None:
     with pytest.raises(ValueError, match="profile"):
-        resolve_llm_context_policy(config=_config(), node={"profile": "missing"})
+        resolve_llm_context_policy(config=context_config(), node={"profile": "missing"})
 
     with pytest.raises(ValueError, match="budget"):
-        resolve_llm_context_policy(config=_config(), node={"budget": "max"})
+        resolve_llm_context_policy(config=context_config(), node={"budget": "max"})
 
 
 def test_strict_patch_rejects_unknown_fields() -> None:

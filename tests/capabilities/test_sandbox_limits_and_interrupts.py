@@ -20,7 +20,6 @@ from core.capabilities import (
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, model_json_object, require_json_object
-from tests.capabilities.capability_language_helpers import fetch_manifest
 from tests.sandbox.publication import publish_function, validate_function
 
 pytestmark = pytest.mark.timeout(300)
@@ -203,8 +202,7 @@ _UNICODE_TEXT = "Привет, \u4e2d\u6587\u30c6\u30b9\u30c8 — эмодзи �
 
 
 @pytest.mark.asyncio
-async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: dict[str, str]) -> None:
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
+async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: dict[str, str], sdk_manifest: CapabilityManifest) -> None:
     python_code = (
         "async def run(args, state):\n"
         "    text = args['text']\n"
@@ -214,7 +212,7 @@ async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: di
     )
     created_body = await _execute(
         sandbox_services,
-        await _payload("python", python_code, manifest=manifest, args={"text": _UNICODE_TEXT}),
+        await _payload("python", python_code, manifest=sdk_manifest, args={"text": _UNICODE_TEXT}),
     )
     assert created_body.status == "completed", created_body.error
     created = require_json_object(created_body.result, "created")
@@ -230,7 +228,7 @@ async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: di
     )
     ts_body = await _execute(
         sandbox_services,
-        await _payload("typescript", ts_code, manifest=manifest, args={"file_id": file_id}),
+        await _payload("typescript", ts_code, manifest=sdk_manifest, args={"file_id": file_id}),
     )
     assert ts_body.status == "completed", ts_body.error
     ts_result = require_json_object(ts_body.result, "ts")
@@ -238,8 +236,7 @@ async def test_unicode_text_file_roundtrip_across_languages(sandbox_services: di
 
 
 @pytest.mark.asyncio
-async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict[str, str]) -> None:
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
+async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict[str, str], sdk_manifest: CapabilityManifest) -> None:
     binary = bytes(range(256)) * 4
     binary_b64 = base64.b64encode(binary).decode("ascii")
     python_code = (
@@ -249,7 +246,7 @@ async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict
     )
     created_body = await _execute(
         sandbox_services,
-        await _payload("python", python_code, manifest=manifest, args={"b64": binary_b64}),
+        await _payload("python", python_code, manifest=sdk_manifest, args={"b64": binary_b64}),
     )
     assert created_body.status == "completed", created_body.error
     file_id = require_json_object(created_body.result, "created")["file_id"]
@@ -271,7 +268,7 @@ async def test_binary_file_roundtrip_preserves_every_byte(sandbox_services: dict
     )
     go_body = await _execute(
         sandbox_services,
-        await _payload("go", go_code, manifest=manifest, args={"file_id": file_id}),
+        await _payload("go", go_code, manifest=sdk_manifest, args={"file_id": file_id}),
     )
     assert go_body.status == "completed", go_body.error
     go_result = require_json_object(go_body.result, "go")

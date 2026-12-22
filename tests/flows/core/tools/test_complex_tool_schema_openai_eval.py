@@ -21,15 +21,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.flows.src.models import NodeConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.models.tool_reference import ToolReference
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.json_schema_parameters import (
     pydantic_model_to_parameters_schema,
     sanitize_parameters_schema_for_llm,
 )
-from core.clients.crm_models import CrmSearchEntitiesArgs
-from core.config import get_settings
+from core.clients.networkle_models import NetworkleSearchEntitiesArgs
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 def _json_pointer_resolve(root: Dict[str, Any], pointer: str) -> Dict[str, Any]:
@@ -202,8 +201,8 @@ def test_openai_compatible_discriminated_union_schema() -> None:
     assert_openai_function_parameters_compatible(params)
 
 
-def test_crm_search_entities_schema_openai_compatible() -> None:
-    params = pydantic_model_to_parameters_schema(CrmSearchEntitiesArgs)
+def test_networkle_search_entities_schema_openai_compatible() -> None:
+    params = pydantic_model_to_parameters_schema(NetworkleSearchEntitiesArgs)
     assert_openai_function_parameters_compatible(params)
     lim = params["properties"]["limit"]
     assert lim.get("type") == "integer"
@@ -271,13 +270,7 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
         prompt="p",
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4", temperature=0.0),
     )
-    runner = LlmNodeRunner(
-        node_config=cfg,
-        tools=[complex_tool],
-        llm=None,
-        prompt="p",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-    image_gen=get_settings().image_gen)
+    runner = make_llm_runner(di=di, node_config=cfg, tools=[complex_tool], prompt="p")
     built = runner._build_tools_schema()
     assert len(built) == 1
     assert_openai_tools_list_entry(built[0])
@@ -299,7 +292,7 @@ async def test_code_tool_run_applies_json_defaults_and_executes(app, di) -> None
         description="exec",
         parameters_schema=schema,
     )
-    state = ExecutionState(task_id="t1", context_id="c1", user_id="u1", session_id="flow:c1")
+    state = workflow_state(flow_id="flow", task_id="t1", context_id="c1", user_id="u1")
     payload = {"title": "Заголовок", "tags": ["one", "two"], "coord": {"lat": 55.75, "lon": 37.62}}
     raw = await tool.run(payload, state)
     data = json.loads(raw)
@@ -322,7 +315,7 @@ async def test_code_tool_explicit_args_override_defaults(app, di) -> None:
         description="exec2",
         parameters_schema=schema,
     )
-    state = ExecutionState(task_id="t2", context_id="c2", user_id="u1", session_id="flow:c2")
+    state = workflow_state(flow_id="flow", task_id="t2", context_id="c2", user_id="u1")
     payload = {
         "title": "T",
         "tags": ["x"],

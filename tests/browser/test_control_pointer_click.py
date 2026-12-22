@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Iterator
 
 import pytest
 
@@ -14,16 +13,6 @@ from core.clients.browser.control_types import (
     ControlPointerTextBody,
 )
 from core.websocket import WsCommandError
-
-
-@pytest.fixture(scope="session", autouse=True)
-def setup_database_before_tests() -> Iterator[None]:
-    yield
-
-
-@pytest.fixture(scope="session", autouse=True)
-def ensure_default_test_user_authz() -> Iterator[None]:
-    yield
 
 
 class _StubAuthz:

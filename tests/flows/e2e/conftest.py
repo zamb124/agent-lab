@@ -8,9 +8,4 @@ sandbox. Без sandbox-контура тесты падают с ConnectError
 
 from __future__ import annotations
 
-import pytest
-
-
-@pytest.fixture(autouse=True)
-def _ensure_sandbox_contour_e2e(sandbox_services: dict[str, str]) -> None:
-    _ = sandbox_services
+from tests.flows.fixtures.sandbox import require_sandbox as require_sandbox

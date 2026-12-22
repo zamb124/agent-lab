@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from base64 import b64encode
 from pathlib import Path
 
 import pytest
@@ -14,23 +13,19 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.code_templates import starter_template_code
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
-    CapabilityExecutionContext,
     CapabilityLanguage,
     CodeExecutionRequest,
-    CodeValidationRequest,
-    CodeValidationResponse,
     issue_execution_token,
 )
-from core.capabilities.models import function_sandbox_policy
 from core.clients.sandbox_client import SandboxClient
 from core.context.context import require_active_company, require_context, reset_context, set_context
 from core.models.identity_models import User
-from core.sandbox.guest.models import GuestInvokeKind, GuestLanguage, GuestRebuildRequest
 from core.sandbox.guest.providers.toml import parse_sandbox_toml
 from core.tracing.models import Span
 from core.types import JsonObject, parse_json_object, require_json_object
 from scripts.testing.sandbox_kata import LocalReplica, read_project
 from tests.capabilities.capability_language_helpers import interrupt_capability_code
+from tests.fixtures.sandbox import sandbox_capability_url
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.sandbox.guest.http_helpers import (
     EXAMPLES_ROOT,
@@ -41,7 +36,7 @@ from tests.sandbox.guest.http_helpers import (
     generic_architecture,
     upload_code_agent_file,
 )
-from tests.sandbox.publication import signed_invocation
+from tests.sandbox.publication import SandboxActor, SandboxSdk, guest_project
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(420, func_only=True)]
 _EXAMPLES = Path("docs/research/sandbox")
@@ -103,72 +98,29 @@ async def test_node_and_edge_share_publication(
     assert require_json_object(failed["status"], "status")["state"] == "TASK_STATE_FAILED"
 
 
-def project(
-    files: dict[str, bytes], user_id: str, key: str, language: str = "python"
-) -> GuestRebuildRequest:
-    invoke = parse_sandbox_toml(files["sandbox.toml"]).invoke
-    assert invoke.kind and invoke.argv
-    return GuestRebuildRequest(
-        branch_id="main",
-        flow_id=key,
-        node_id=key,
-        company_id=require_active_company().company_id,
-        user_id=user_id,
-        catalog_id=key,
-        language=GuestLanguage(language),
-        invoke_kind=GuestInvokeKind(invoke.kind),
-        invoke_argv=invoke.argv,
-        invoke_listen_port=invoke.listen_port,
-        files={name: b64encode(raw).decode() for name, raw in files.items()},
-    )
-
-
-async def _publish_sdk(
-    client: SandboxClient,
-    language: CapabilityLanguage,
-    code: str,
-    context: CapabilityExecutionContext,
-    *,
-    entrypoint: str | None = None,
-) -> CodeValidationResponse:
-    request = CodeValidationRequest(
-        kind="node",
-        language=language,
-        code=code,
-        entrypoint=entrypoint,
-        context=context,
-        wall_time_limit_seconds=90,
-        sandbox=function_sandbox_policy(90),
-        capability_manifest=await client.manifest(),
-    )
-    result = await client.validate(request, timeout=245)
-    assert result.valid and result.program_id, result.error
-    return result
-
-
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("operation", ["http.get", "flow.ask_user"])
 async def test_sdk_program(
     operation: str,
     language: CapabilityLanguage,
-    sandbox_client: SandboxClient,
+    sdk: SandboxSdk,
     system_user_id: str,
     unique_id: str,
     sandbox_services: dict[str, str],
 ) -> None:
-    _, context = signed_invocation(system_user_id, unique_id, [operation])
+    actor = SandboxActor(system_user_id, unique_id, (operation,))
     code = (
         interrupt_capability_code(language)
         if operation == "flow.ask_user"
         else starter_template_code(language)
     )
-    publication = await _publish_sdk(sandbox_client, language, code, context)
-    url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
+    publication = await sdk.publish(language, code, actor)
+    url = sandbox_capability_url(sandbox_services, "manifest")
     state: JsonObject = {"request": unique_id}
     request = publication.invocation(
-        args={"url": url}, state=state, context=context, timeout_seconds=120
+        args={"url": url}, state=state, context=actor.context(), timeout_seconds=120
     )
-    reply = await sandbox_client.execute(request, timeout=125)
+    reply = await sdk.client.execute(request, timeout=125)
     assert reply.error is None
     spans = await Span.list_by_flow_id_desc(unique_id, limit=30)
     runs = [
@@ -190,7 +142,7 @@ async def test_sdk_program(
 
 @pytest.mark.parametrize("language", ["python", "javascript", "typescript", "csharp"])
 async def test_sdk_module_initializes_after_assignment(
-    language: CapabilityLanguage, sandbox_client: SandboxClient, system_user_id: str, unique_id: str
+    language: CapabilityLanguage, sdk: SandboxSdk, system_user_id: str, unique_id: str
 ) -> None:
     if language == "python":
         code = "first = variables['request']\ndef run(args, state):\n    return first\n"
@@ -213,35 +165,33 @@ public sealed partial class UserCode
 """
     else:
         code = "const first = variables.request;\nfunction run(args, state) { return first; }\n"
-    _, context = signed_invocation(system_user_id, unique_id, [])
-    publication = await _publish_sdk(
-        sandbox_client, language, code, context, entrypoint="Run" if language == "csharp" else None
+    actor = SandboxActor(system_user_id, unique_id)
+    publication = await sdk.publish(
+        language, code, actor, entrypoint="Run" if language == "csharp" else None
     )
     for token in (unique_id, unique_id + "-repeat"):
         call = publication.invocation(
-            args={}, state={"variables": {"request": token}}, context=context, timeout_seconds=120
+            args={}, state={"variables": {"request": token}}, context=actor.context(), timeout_seconds=120
         )
-        result = await sandbox_client.execute(call, timeout=125)
+        result = await sdk.client.execute(call, timeout=125)
         assert result.status == "completed" and result.result == token, result.error
 
 
 async def test_explicit_entrypoint_with_helpers(
-    sandbox_client: SandboxClient, system_user_id: str, unique_id: str
+    sdk: SandboxSdk, system_user_id: str, unique_id: str
 ) -> None:
-    _, context = signed_invocation(system_user_id, unique_id, [])
-    request = CodeValidationRequest(
-        kind="node", language="python", context=context,
+    actor = SandboxActor(system_user_id, unique_id)
+    request = sdk.source(
+        "python", actor=actor,
         code="def _require_string(value): return str(value)\nasync def run(args, state): return _require_string(args['key'])",
-        wall_time_limit_seconds=90, sandbox=function_sandbox_policy(90),
-        capability_manifest=await sandbox_client.manifest(),
     )
-    ambiguous = await sandbox_client.validate(request, timeout=245)
+    ambiguous = await sdk.client.validate(request, timeout=245)
     assert not ambiguous.valid and not ambiguous.program_id and ambiguous.error
     assert "entrypoint" in ambiguous.error.message
-    publication = await sandbox_client.validate(request.model_copy(update={"entrypoint": "run"}), timeout=245)
+    publication = await sdk.client.validate(request.model_copy(update={"entrypoint": "run"}), timeout=245)
     assert publication.valid and publication.program_id, publication.error
-    call = publication.invocation(args={"key": unique_id}, state={}, context=context, timeout_seconds=120)
-    result = await sandbox_client.execute(call, timeout=125)
+    call = publication.invocation(args={"key": unique_id}, state={}, context=actor.context(), timeout_seconds=120)
+    result = await sdk.client.execute(call, timeout=125)
     assert result.status == "completed" and result.result == unique_id, result.error
 
 
@@ -250,11 +200,11 @@ async def test_publication_and_isolation(
 ) -> None:
     files = read_project(_EXAMPLES / "programs" / "python")
     files["snapshot.txt"] = unique_id.encode()
-    data = project(files, system_user_id, unique_id)
+    data = guest_project(files, system_user_id, unique_id)
     published = await sandbox_client.rebuild(data)
     try:
         assert await sandbox_client.rebuild(data) == published
-        _, ctx = signed_invocation(system_user_id, unique_id, [])
+        ctx = SandboxActor(system_user_id, unique_id).context()
         boots: set[str] = set()
         for version, expected in [("2.5.1", True), ("3.0.0", False), ("2.5.1", True)]:
             response = await sandbox_client.execute(
@@ -331,9 +281,9 @@ async def test_code_agent_catalog(
     finally:
         reset_context(token)
     assert files["sandbox.toml"] == manifest
-    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
+    published = await sandbox_client.rebuild(guest_project(files, system_user_id, unique_id))
     try:
-        _, ctx = signed_invocation(system_user_id, unique_id, [])
+        ctx = SandboxActor(system_user_id, unique_id).context()
         text = f"Привет, {unique_id}"
         response = await sandbox_client.execute(
             CodeExecutionRequest(
@@ -388,11 +338,11 @@ async def test_kata_capabilities(
     files = read_project(_EXAMPLES / "programs" / "python")
     files["main.py"] = _TOOL_PROGRAM
     files["snapshot.txt"] = unique_id.encode()
-    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
+    published = await sandbox_client.rebuild(guest_project(files, system_user_id, unique_id))
     try:
-        claims, ctx = signed_invocation(
-            system_user_id, unique_id, ["state.set_nested", "state.get_nested", "ui.render"]
-        )
+        claims, ctx = SandboxActor(
+            system_user_id, unique_id, ("state.set_nested", "state.get_nested", "ui.render")
+        ).signed()
         call = CodeExecutionRequest(
             program_id=published.program_id,
             context=ctx,
@@ -444,10 +394,10 @@ class Handler(BaseHTTPRequestHandler):
 HTTPServer(("127.0.0.1", int(os.environ["GUEST_LISTEN_PORT"])), Handler).serve_forever()
 """,
     }
-    data = project(files, system_user_id, unique_id)
+    data = guest_project(files, system_user_id, unique_id)
     published = await sandbox_client.rebuild(data)
     try:
-        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
+        ctx = SandboxActor(system_user_id, unique_id, ("http.get",)).context()
         call = CodeExecutionRequest(
             program_id=published.program_id,
             context=ctx,
@@ -474,11 +424,11 @@ response = capability("http.get", url=data["args"]["url"], timeout_seconds=15)
 print(json.dumps({"status": response["status_code"], "label": os.environ["LABEL"]}))
 """,
     }
-    data = project(files, system_user_id, unique_id)
+    data = guest_project(files, system_user_id, unique_id)
     published = await sandbox_client.rebuild(data)
     try:
-        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
-        url = sandbox_services["sandbox"] + "/sandbox/api/v1/capabilities/manifest"
+        ctx = SandboxActor(system_user_id, unique_id, ("http.get",)).context()
+        url = sandbox_capability_url(sandbox_services, "manifest")
         call = CodeExecutionRequest(
             program_id=published.program_id,
             context=ctx,
@@ -515,11 +465,11 @@ Path("artifact.json").write_text(json.dumps({"builder": boot}))
 """,
         "snapshot.txt": unique_id.encode(),
     }
-    data = project(files, system_user_id, unique_id)
+    data = guest_project(files, system_user_id, unique_id)
     pubs = await asyncio.gather(*(sandbox_client.rebuild(data) for _ in range(3)))
     published = pubs[0]
     try:
-        _, ctx = signed_invocation(system_user_id, unique_id, ["http.get"])
+        ctx = SandboxActor(system_user_id, unique_id, ("http.get",)).context()
         assert all(item == published for item in pubs)
         call = CodeExecutionRequest(
             program_id=published.program_id, context=ctx, timeout_seconds=120
@@ -545,13 +495,13 @@ async def test_locked_wheel_in_clean_guests(sandbox_client: SandboxClient, syste
     root = EXAMPLES_ROOT / "locked_python"
     files = {name: (root / name).read_bytes() for name in ("main.py", "sandbox.toml")}
     files["snapshot.txt"] = unique_id.encode()
-    data = project(files, system_user_id, unique_id)
+    data = guest_project(files, system_user_id, unique_id)
     published = await sandbox_client.rebuild(data)
     try:
         assert await sandbox_client.rebuild(data) == published
         boots: set[str] = set()
         for index in range(2):
-            _, context = signed_invocation(system_user_id, unique_id, [])
+            context = SandboxActor(system_user_id, unique_id).context()
             reply = await sandbox_client.execute(
                 CodeExecutionRequest(
                     program_id=published.program_id, context=context,
@@ -582,10 +532,10 @@ async def test_generic_linux_program_calls_signed_tool(
     )
     assert await compiler.wait() == 0
     files = {"sandbox.toml": (root / "sandbox.toml").read_bytes(), "bin/report": binary.read_bytes()}
-    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id, "generic"))
+    published = await sandbox_client.rebuild(guest_project(files, system_user_id, unique_id, "generic"))
     try:
         for grant in ("tools.wiki_parse_markdown", "tools.finish"):
-            _, context = signed_invocation(system_user_id, unique_id, [grant], tool_call_id=unique_id)
+            context = SandboxActor(system_user_id, unique_id, (grant,), tool_call_id=unique_id).context()
             reply = await sandbox_client.execute(
                 CodeExecutionRequest(program_id=published.program_id, context=context, timeout_seconds=120),
                 timeout=125,
@@ -606,14 +556,14 @@ async def test_generic_lua_tool(sandbox_client: SandboxClient, system_user_id: s
     """Build a language outside the SDK list, with a native library and no external runtime."""
     files = example_lua_project()
     files["snapshot.txt"] = unique_id.encode()
-    data = project(files, system_user_id, unique_id, "generic")
+    data = guest_project(files, system_user_id, unique_id, "generic")
     published = await sandbox_client.rebuild(data)
     try:
         assert await sandbox_client.rebuild(data) == published
         for text, words in [("Lua", 1), ("Вызов из Lua", 3)]:
-            _, context = signed_invocation(
-                system_user_id, unique_id, ["tools.wiki_parse_markdown"], tool_call_id=unique_id,
-            )
+            context = SandboxActor(
+                system_user_id, unique_id, ("tools.wiki_parse_markdown",), tool_call_id=unique_id,
+            ).context()
             reply = await sandbox_client.execute(
                 CodeExecutionRequest(
                     program_id=published.program_id, context=context,
@@ -658,9 +608,9 @@ names = json.load(sys.stdin)["args"]["names"]
 print(json.dumps({name: hashlib.sha256(Path(name).read_bytes()).hexdigest() for name in names}))
 """,
     }
-    published = await sandbox_client.rebuild(project(files, system_user_id, unique_id))
+    published = await sandbox_client.rebuild(guest_project(files, system_user_id, unique_id))
     try:
-        _, context = signed_invocation(system_user_id, unique_id, [])
+        context = SandboxActor(system_user_id, unique_id).context()
         reply = await sandbox_client.execute(
             CodeExecutionRequest(
                 program_id=published.program_id, context=context,
@@ -748,14 +698,14 @@ async def test_locked_project(
     files["snapshot.txt"] = unique_id.encode()
     language = parse_sandbox_toml(files["sandbox.toml"]).language
     assert language
-    data = project(files, system_user_id, unique_id, language)
+    data = guest_project(files, system_user_id, unique_id, language)
     published = await sandbox_client.rebuild(data)
     try:
         assert await sandbox_client.rebuild(data) == published
         for args, expected in cases:
-            _, context = signed_invocation(
-                system_user_id, unique_id, grants, tool_call_id=unique_id if grants else None,
-            )
+            context = SandboxActor(
+                system_user_id, unique_id, tuple(grants), tool_call_id=unique_id if tuple(grants) else None,
+            ).context()
             reply = await sandbox_client.execute(
                 CodeExecutionRequest(program_id=published.program_id, context=context, args=args, timeout_seconds=120),
                 timeout=125,

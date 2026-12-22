@@ -3,7 +3,7 @@ name: documentator
 description: >
   Документатор Платформы для пользовательских UI-инструкций из Playwright
   tests/ui/e2e: @pytest.mark.scenario, ScenarioRecorder, docs/scenarios,
-  taxonomy и make test-ui-doc. Использовать при создании или изменении
+  taxonomy и make doc-screenshots. Использовать при создании или изменении
   сценарных E2E-тестов, README-инструкций и сценариев для обучающих видео.
   Каждый @pytest.mark.scenario трактовать как понятный первокурснику учебный
   маршрут длительностью 1–2 минуты с целью, решаемой проблемой, объяснёнными
@@ -202,6 +202,8 @@ Fallback из `label_en`/`label` существует только для сов
 
 ## База механизма
 
+Для сценария pytest пройди [приёмку нового теста](../backend-engineer/references/testing.md#новый-тест).
+
 Полный технический канон: [`testing.mdc`](../../rules/testing.mdc) § UI-тесты, [`tests/ui/README.md`](../../../tests/ui/README.md), [`doc-sources.md`](../../../doc-sources.md). Этот skill задаёт более строгий авторский стандарт поверх минимального технического gate.
 
 Путь данных:
@@ -224,8 +226,8 @@ Fallback из `label_en`/`label` существует только для сов
 | Команда | Назначение |
 |---|---|
 | `make test-up` | Поднять PostgreSQL, Redis, SeaweedFS и HTTP-сервисы |
-| `make test-ui` | Полный E2E UI; всегда с `UI_E2E_USE_LVH_ME=1` через `mk/test.mk` |
-| `make test-ui-doc` | E2E, генерация README/скриншотов, quality gate и сборка docs |
+| `make test ONLY=ui` | Полный UI через `scripts.testing.run` |
+| `make doc-screenshots` | E2E, генерация README/скриншотов, quality gate и сборка docs |
 | `make doc-screenshots` | Все сценарии документации Desktop, веб-приложений и UI Kit, проверка качества и сборка RU/EN |
 | `uv run pytest tests/ui/e2e/test_*.py -k ... -v --tb=short` | Точечно проверить изменённый сценарий |
 
@@ -253,8 +255,8 @@ Fallback из `label_en`/`label` существует только для сов
 
 | Режим | Host | Когда |
 |---|---|---|
-| `UI_E2E_USE_LVH_ME=1` | `system.lvh.me:900N` | `make test-ui`, subdomain-сервисы |
-| default | `system.localhost:900N` / `localhost:900N` | локальный pytest без env |
+| `secure_context=True` | `<компания>.localhost:900N` или `localhost:900N` | Геолокация и LiveKit RPC |
+| По умолчанию | `<компания>.lvh.me:900N` | Общие cookie между поддоменами |
 
 Cookies из [`browser_auth.py`](../../../tests/ui/browser_auth.py): `auth_token` на `localhost`, `system.localhost`, `company2.localhost` и `.lvh.me`.
 
@@ -270,7 +272,7 @@ Cookies из [`browser_auth.py`](../../../tests/ui/browser_auth.py): `auth_token
 |---|---:|---|---|
 | flows | 9001 | `flows_ui` | `secrets_service` при `@var:` и external API |
 | rag | 9002 | `rag_ui` | subdomain `system` |
-| crm | 9003 | `crm_ui` | subdomain `system` |
+| networkle | 9003 | `networkle_ui` | subdomain `system` |
 | frontend | 9004 | `frontend_ui` | settings и agent CTA |
 | sync | 9005 | `sync_ui` | `taskiq_worker` для transcribe |
 | office | 9008 | `office_ui` | `X-Platform-Namespace`; дерево в sidebar |
@@ -331,7 +333,7 @@ Cookies из [`browser_auth.py`](../../../tests/ui/browser_auth.py): `auth_token
 - [ ] После правок в `tests/ui` выполнен `make lint`.
 - [ ] Целевой E2E зелёный, скриншоты показывают нужные состояния.
 - [ ] Сгенерированные RU/EN README прочитаны целиком как самостоятельные инструкции.
-- [ ] `make test-ui-doc` или эквивалентный полный цикл документации завершён успешно.
+- [ ] `make doc-screenshots` или эквивалентный полный цикл документации завершён успешно.
 
 Любой незакрытый пункт означает, что инструкция ещё не готова.
 

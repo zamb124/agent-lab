@@ -1,6 +1,6 @@
 # Mail HTML Body
 
-`platform-mail-html-body` импортируется из `@platform/lib/components/platform-mail-html-body.js`. Источник контракта: `core/frontend/static/lib/components/platform-mail-html-body.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-mail-html-body` импортируется из `@platform/lib/components/platform-mail-html-body.js`. Источник контракта: `core/frontend/static/lib/components/platform-mail-html-body.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-mail-html-body.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mail-html-body/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-mail-html-body.spec.ts
 uv run pytest tests/ui/design-system/components/platform-mail-html-body/playwright.spec.py -v
 ```

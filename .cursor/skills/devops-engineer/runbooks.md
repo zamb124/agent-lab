@@ -93,9 +93,9 @@ make k8s-backup
 
 ```bash
 # СНАЧАЛА: остановить сервисы, чтобы не было активных коннектов
-kubectl -n platform scale deployment frontend flows crm rag sync office voice scheduler-api --replicas=0
+kubectl -n platform scale deployment frontend flows networkle rag sync office voice scheduler-api --replicas=0
 # Воркеры тоже:
-kubectl -n platform scale deployment flows-worker scheduler rag-worker sync-worker crm-worker idle-worker --replicas=0
+kubectl -n platform scale deployment flows-worker scheduler rag-worker sync-worker networkle-worker idle-worker --replicas=0
 
 # Restore (с подтверждением)
 make k8s-restore FILE=backups/dump-20260103T093000Z.sql.gz

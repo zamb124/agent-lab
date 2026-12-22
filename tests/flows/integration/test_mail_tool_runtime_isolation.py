@@ -12,14 +12,12 @@ gateway→flows и маскирование доменной ошибки на b
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 
 import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 
-from core.authz.models import AuthzObject
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
@@ -29,81 +27,15 @@ from core.capabilities.tokens import (
     execution_token_exp,
     issue_execution_token,
 )
-from core.config import get_settings
-from core.config.models import MailConfig, MailTlsConfig
-from core.mail.models import (
-    CompanyMailConnectionUpsertPayload,
-    MailboxBinding,
-    MailboxBindingCreatePayload,
-    MailboxBindingKind,
-    MailProvider,
-)
-from core.mail.service import MailService
-from core.models.identity_models import Company, User, UserStatus
+from core.mail.models import MailboxBinding
+from core.models.identity_models import User, UserStatus
 from core.types import JsonObject, require_json_object
-from tests.core.mail.conftest import seed_mail_company_member
-from tests.core.mail.greenmail import (
-    GREENMAIL_CA_FILE,
-    GREENMAIL_IMAP_HOST,
-    GREENMAIL_IMAP_PORT,
-    GREENMAIL_MAIL_DOMAIN,
-    GREENMAIL_SMTP_HOST,
-    GREENMAIL_SMTP_PORT,
-    greenmail_ensure_user,
-    smtp_deliver,
-)
+from tests.core.mail.accounts import bind_greenmail_user, greenmail_owner
+from tests.core.mail.greenmail import smtp_deliver
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
 GATEWAY_CALL_URL = TEST_DATABASE_ENV["SERVER__SANDBOX_SERVICE_URL"] + "/sandbox/api/v1/capabilities/call"
-
-
-def _mail_service(di) -> MailService:
-    return MailService(
-        authz=di.authz_service,
-        namespace_service=di.namespace_service,
-        mail_config=MailConfig(
-            tls=MailTlsConfig(
-                extra_ca_file=str(GREENMAIL_CA_FILE), check_hostname=False
-            )
-        ),
-        files_service=di.files_service,
-        calendar_sync=get_settings().calendar_sync,
-    )
-
-
-async def _seed_mailbox(
-    di, *, company_id: str, user_id: str, unique_id: str, local_part: str, password: str
-) -> MailboxBinding:
-    company, user = await seed_mail_company_member(
-        di, company_id=company_id, user_id=user_id, unique_id=unique_id
-    )
-    service = _mail_service(di)
-    _ = await service.upsert_connection(
-        CompanyMailConnectionUpsertPayload(
-            mail_domain=GREENMAIL_MAIL_DOMAIN,
-            provider=MailProvider.GENERIC_IMAP_SMTP,
-            imap_host=GREENMAIL_IMAP_HOST,
-            imap_port=GREENMAIL_IMAP_PORT,
-            smtp_host=GREENMAIL_SMTP_HOST,
-            smtp_port=GREENMAIL_SMTP_PORT,
-            use_ssl=False,
-        ),
-        company_id=company.company_id,
-    )
-    binding = await service.bind_mailbox(
-        MailboxBindingCreatePayload(
-            kind=MailboxBindingKind.USER,
-            user_id=user.user_id,
-            local_part=local_part,
-            password=password,
-            provision=False,
-            sync_enabled=True,
-        ),
-        company_id=company.company_id,
-    )
-    await greenmail_ensure_user(binding.email_address, password)
-    return binding
 
 
 def _execution_context(*, company_id: str, user_id: str) -> CapabilityExecutionContext:
@@ -170,26 +102,9 @@ async def tenant_pair(
     di, unique_id: str
 ) -> tuple[MailboxBinding, MailboxBinding, str, str]:
     """A: ящик 'sales' (жертва); B: ящик 'ops' (атакующий сотрудник)."""
-    binding_a = await _seed_mailbox(
-        di,
-        company_id=f"isoA_{unique_id}",
-        user_id=f"isoA_user_{unique_id}",
-        unique_id=unique_id,
-        local_part="sales",
-        password="pass-iso-a",
-    )
-    binding_b = await _seed_mailbox(
-        di,
-        company_id=f"isoB_{unique_id}",
-        user_id=f"isoB_user_{unique_id}",
-        unique_id=f"{unique_id}b",
-        local_part="ops",
-        password="pass-iso-b",
-    )
-    # Контекст после второго сида — компания B; юзер B — тот, кем подписан token.
-    company_b_id = f"isoB_{unique_id}"
-    user_b_id = f"isoB_user_{unique_id}"
-    return binding_a, binding_b, company_b_id, user_b_id
+    first = await greenmail_owner(di, unique_id, prefix="sales")
+    second = await greenmail_owner(di, f"{unique_id}b", prefix="ops")
+    return first.binding, second.binding, second.company.company_id, second.user.user_id
 
 
 @pytest.mark.asyncio
@@ -307,37 +222,9 @@ async def same_company_pair(
     di, unique_id: str
 ) -> tuple[MailboxBinding, MailboxBinding, str, str]:
     """Компания C: userA (admin, personal 'boss') + userM (member, свой 'worker')."""
-    company_id = f"isoC_{unique_id}"
-    user_a_id = f"isoC_userA_{unique_id}"
+    owner = await greenmail_owner(di, unique_id, prefix="boss")
+    company = owner.company
     user_m_id = f"isoC_userM_{unique_id}"
-    company, user_a = await seed_mail_company_member(
-        di, company_id=company_id, user_id=user_a_id, unique_id=unique_id
-    )
-    service = _mail_service(di)
-    _ = await service.upsert_connection(
-        CompanyMailConnectionUpsertPayload(
-            mail_domain=GREENMAIL_MAIL_DOMAIN,
-            provider=MailProvider.GENERIC_IMAP_SMTP,
-            imap_host=GREENMAIL_IMAP_HOST,
-            imap_port=GREENMAIL_IMAP_PORT,
-            smtp_host=GREENMAIL_SMTP_HOST,
-            smtp_port=GREENMAIL_SMTP_PORT,
-            use_ssl=False,
-        ),
-        company_id=company.company_id,
-    )
-    binding_a = await service.bind_mailbox(
-        MailboxBindingCreatePayload(
-            kind=MailboxBindingKind.USER,
-            user_id=user_a.user_id,
-            local_part="boss",
-            password="pass-iso-boss",
-            provision=False,
-            sync_enabled=True,
-        ),
-        company_id=company.company_id,
-    )
-    await greenmail_ensure_user(binding_a.email_address, "pass-iso-boss")
 
     # Обычный member той же компании (роль member, без admin/owner).
     user_m = User(
@@ -349,8 +236,6 @@ async def same_company_pair(
         active_company_id=company.company_id,
     )
     await User.set(user_m)
-    company.members[user_m.user_id] = ["member"]
-    _ = await Company.set(company)
     await set_test_company_member_roles(
         di.authz_service,
         company_id=company.company_id,
@@ -358,27 +243,10 @@ async def same_company_pair(
         roles=["member"],
     )
     # Свой ящик member'а — admin создаёт привязку для коллеги.
-    binding_m = await service.bind_mailbox(
-        MailboxBindingCreatePayload(
-            kind=MailboxBindingKind.USER,
-            user_id=user_m.user_id,
-            local_part="worker",
-            password="pass-iso-worker",
-            provision=False,
-            sync_enabled=True,
-        ),
-        company_id=company.company_id,
+    member = await bind_greenmail_user(
+        di, owner.service, company, user_m, local_part=f"worker{unique_id}",
     )
-    await greenmail_ensure_user(binding_m.email_address, "pass-iso-worker")
-    # member проходит tool-gate (can_view company) — ждём visibility в OpenFGA.
-    deadline = asyncio.get_running_loop().time() + 10.0
-    while not await di.authz_service.can_view(
-        AuthzObject.company(company.company_id), user_id=user_m.user_id
-    ):
-        if asyncio.get_running_loop().time() >= deadline:
-            raise TimeoutError("authz can_view visibility timeout")
-        await asyncio.sleep(0.05)
-    return binding_a, binding_m, company.company_id, user_m.user_id
+    return owner.binding, member.binding, company.company_id, user_m.user_id
 
 
 @pytest.mark.asyncio

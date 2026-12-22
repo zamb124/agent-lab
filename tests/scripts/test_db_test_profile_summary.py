@@ -71,7 +71,7 @@ def test_normalize_query_collapses_whitespace_and_truncates() -> None:
 def test_cluster_rollup_merges_same_query_across_databases() -> None:
     query = "SELECT entity_types.type_id FROM entity_types"
     snapshots = [
-        _snapshot("crm", "platform_crm", [_statement(query, calls=100, total_exec_time_ms=1000.0)]),
+        _snapshot("networkle", "platform_networkle", [_statement(query, calls=100, total_exec_time_ms=1000.0)]),
         _snapshot("flows", "platform_agents", [_statement(query, calls=50, total_exec_time_ms=500.0)]),
     ]
     rollup = _cluster_rollup_by_query(snapshots, limit=10)
@@ -79,14 +79,23 @@ def test_cluster_rollup_merges_same_query_across_databases() -> None:
     row = rollup[0]
     assert row["calls"] == 150
     assert row["total_exec_time_ms"] == 1500.0
-    assert sorted(row["services"]) == ["crm", "flows"]
+    assert sorted(row["services"]) == ["flows", "networkle"]
+
+
+def test_cluster_rollup_preserves_distinct_long_queries() -> None:
+    prefix = "SELECT " + "table_name.column_name, " * 12
+    queries = [prefix + suffix for suffix in ("a FROM table_name", "b FROM table_name")]
+    snapshot = _snapshot("flows", "platform_agents", [_statement(q) for q in queries])
+    rows = _cluster_rollup_by_query([snapshot], limit=10)
+    assert {row["query"] for row in rows} == set(queries)
+    assert len({row["query_key"] for row in rows}) == 2
 
 
 def test_build_summary_includes_new_metrics() -> None:
     snapshots = [
         _snapshot(
-            "crm",
-            "platform_crm",
+            "networkle",
+            "platform_networkle",
             [
                 _statement(
                     "SELECT slow FROM big_table",
@@ -115,12 +124,12 @@ def test_build_summary_includes_new_metrics() -> None:
 def test_build_delta_vs_previous_computes_query_and_kpi_deltas() -> None:
     query = "SELECT entity_types FROM entity_types"
     current = _build_summary(
-        [_snapshot("crm", "platform_crm", [_statement(query, calls=120, total_exec_time_ms=1200.0)])],
+        [_snapshot("networkle", "platform_networkle", [_statement(query, calls=120, total_exec_time_ms=1200.0)])],
         [],
     )
     current["run_id"] = "run_b"
     previous = _build_summary(
-        [_snapshot("crm", "platform_crm", [_statement(query, calls=100, total_exec_time_ms=1000.0)])],
+        [_snapshot("networkle", "platform_networkle", [_statement(query, calls=100, total_exec_time_ms=1000.0)])],
         [],
     )
     previous["run_id"] = "run_a"
@@ -144,7 +153,7 @@ def test_build_delta_without_previous_is_empty() -> None:
 def test_render_terminal_contains_kpi_and_rollup(monkeypatch: pytest.MonkeyPatch) -> None:
     query = "SELECT entity_types FROM entity_types"
     summary = _build_summary(
-        [_snapshot("crm", "platform_crm", [_statement(query, calls=10, total_exec_time_ms=100.0)])],
+        [_snapshot("networkle", "platform_networkle", [_statement(query, calls=10, total_exec_time_ms=100.0)])],
         [],
     )
     summary["run_id"] = "test_run"

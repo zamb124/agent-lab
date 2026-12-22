@@ -163,7 +163,7 @@ class GeoRoutingService:
         (привязка точно к вершине) → None.
         """
         norm = math.hypot(snap.tx, snap.ty)
-        if norm == 0.0:
+        if norm == 0.0 or snap.fraction in (0.0, 1.0):
             return None
         # Нормированный cross — расстояние точки от касательной в градусах
         # (~1e-8 ≈ миллиметр): порог отсеивает только вырожденные привязки.

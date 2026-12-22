@@ -2,6 +2,7 @@
  * Заголовок приглашения в звонок того же кегля, что page-header.
  */
 
+import { titleMetrics } from '../helpers/page-title.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, createAsyncOp, getPlatformBus } from '@platform/lib/events/index.js';
@@ -68,11 +69,6 @@ function titleEl(selector: string): HTMLElement | null {
     return title instanceof HTMLElement ? title : null;
 }
 
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
-}
-
 describe('call join title', function () {
     this.timeout(20_000);
 
@@ -83,7 +79,7 @@ describe('call join title', function () {
         seedSync();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
         await ensureTokensLoaded();
-        await setViewport({ width: 1400, height: 800 });
+        await setViewport({ width: 2000, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
@@ -95,7 +91,7 @@ describe('call join title', function () {
     it('приглашение в звонок стоит тем же заголовком, что и остров', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
-                <platform-island style="display:block;width:420px;height:220px;">
+                <platform-island style="display:block;flex:0 0 860px;height:220px;">
                     <page-header id="island" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
                 <sync-call-join-page id="join" .linkToken=${TOKEN} style="width:420px;"></sync-call-join-page>
@@ -115,8 +111,8 @@ describe('call join title', function () {
         const islandTitle = titleEl('#island');
         const joinTitle = titleEl('#join');
         if (islandTitle === null || joinTitle === null) throw new Error('titles required');
-        const island = metrics(islandTitle);
-        const join = metrics(joinTitle);
+        const island = titleMetrics(islandTitle);
+        const join = titleMetrics(joinTitle);
         expect(join.size).to.equal(island.size);
         expect(join.weight).to.equal(island.weight);
         expect(join.tracking).to.equal(island.tracking);

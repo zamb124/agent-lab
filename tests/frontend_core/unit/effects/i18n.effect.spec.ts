@@ -70,6 +70,30 @@ describe('createI18nEffect: LOCALE_REQUESTED', () => {
         expect(storage.localStorage.getItem('platform:core:locale')).toBe('en');
     });
 
+    it('догрузка переводов защищена от запоздавшего ответа при запуске', async () => {
+        fetchMock.respondJson('GET', '/api/i18n/ru', { title: 'Старый' });
+        const dispatched: DispatchedRecord[] = [];
+        const ctx = buildCtx(() => ({}), dispatched);
+        const effect = createI18nEffect();
+        const initial = effect(ev(CoreEvents.I18N_LOCALE_REQUESTED, { locale: 'ru' }), ctx);
+        await effect(ev(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { title: 'Новый' } }), ctx);
+        await initial;
+        expect(dispatched).toEqual([]);
+        expect(storage.localStorage.getItem('platform:core:locale')).toBeNull();
+        expect(dom.document.cookie).toBe('');
+    });
+
+    it('поздний отказ не отменяет следующий выбор языка', async () => {
+        fetchMock.respondStatus('GET', '/api/i18n/ru', 500);
+        fetchMock.respondJson('GET', '/api/i18n/en', { title: 'New' });
+        const dispatched: DispatchedRecord[] = [];
+        const ctx = buildCtx(() => ({}), dispatched);
+        const effect = createI18nEffect();
+        await Promise.all(['ru', 'en'].map(locale => effect(ev(CoreEvents.I18N_LOCALE_REQUESTED, { locale }), ctx)));
+        expect(dispatched.map(row => row.type)).toEqual([CoreEvents.I18N_LOCALE_LOADED, CoreEvents.I18N_LOCALE_CHANGED]);
+        expect(storage.localStorage.getItem('platform:core:locale')).toBe('en');
+    });
+
     it('ошибка → LOCALE_FAILED', async () => {
         fetchMock.respondStatus('GET', '/api/i18n/en', 500);
         const dispatched: DispatchedRecord[] = [];
@@ -82,7 +106,7 @@ describe('translate', () => {
     const bundle = {
         ru: {
             common: { hello: 'Привет' },
-            crm: { title: 'CRM' },
+            networkle: { title: 'NETWORKLE' },
             with_var: 'Привет, {{name}}',
             single_brace: 'Old {name}',
             section_3: {
@@ -110,11 +134,11 @@ describe('translate', () => {
     });
 
     it('явный namespace', () => {
-        expect(translate(stateWith(null), 'title', null, 'crm')).toBe('CRM');
+        expect(translate(stateWith(null), 'title', null, 'networkle')).toBe('NETWORKLE');
     });
 
     it('default namespace', () => {
-        expect(translate(stateWith('crm'), 'title')).toBe('CRM');
+        expect(translate(stateWith('networkle'), 'title')).toBe('NETWORKLE');
     });
 
     it('подстановка {{var}}', () => {

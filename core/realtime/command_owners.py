@@ -15,7 +15,7 @@ from __future__ import annotations
 
 _OWNER_BY_SCOPE: dict[str, str] = {
     "sync": "sync",
-    "crm": "crm",
+    "networkle": "networkle",
     "wiki": "wiki",
     "office": "office",
     "flows": "flows",

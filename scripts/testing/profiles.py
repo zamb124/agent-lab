@@ -1,0 +1,177 @@
+"""Explicit variants that cannot be inferred from a pytest filename."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from dataclasses import dataclass
+
+from scripts.testing.file_acceptance import ROOT
+
+
+@dataclass(frozen=True, slots=True)
+class DeviceCase:
+    platform: str
+    name: str
+    options: dict[str, str]
+
+    @property
+    def push(self) -> bool:
+        return self.options.get("PUSH") in ("apns", "fcm")
+
+    @property
+    def pytest_paths(self) -> tuple[str, ...]:
+        if self.name in ("delivery", "timer-replay"):
+            return ()
+        if self.name == "calendar":
+            return ("tests/ui/e2e/native_calendar.py",)
+        if self.name in ("resume", "files"):
+            return ("tests/ui/e2e/native_resume.py",)
+        company = "tests/ui/e2e/native_company.py"
+        return ("tests/ui/e2e/native_retry.py", company) if self.name == "retry" else (company,)
+
+    def environment(self, index: int) -> dict[str, str]:
+        # Each platform enumerates its own queue from zero.
+        slot = index * 2 + int(self.platform == "ios")
+        return {
+            "UI_E2E_WORKER": f"native{slot}",
+            "LINNEX_SIM_PORT": str(19484 + slot),
+            "LINNEX_ANDROID_PORT": str(5584 + 2 * slot),
+            "LINNEX_ANDROID_API": "36" if self.name == "timer-replay" else "35",
+            **{f"LINNEX_SIM_{key}": value for key, value in self.options.items()},
+        }
+
+
+def device_cases(platform: str) -> Iterator[DeviceCase]:
+    if platform not in ("android", "ios"):
+        raise ValueError(platform)
+    push = "apns" if platform == "ios" else "fcm"
+    company = {"FILES": "1", "COMPANY": "1"}
+    yield DeviceCase(platform, "resume", {})
+    yield DeviceCase(platform, "files", {"FILES": "1"})
+    yield DeviceCase(platform, "company", company)
+    yield DeviceCase(platform, "retry", {**company, "SLOW": "1"})
+    notification = {"PUSH": "simctl"} if platform == "ios" else {"PUSH": push, "COLD": "both"}
+    yield DeviceCase(platform, "notification", {**company, **notification})
+    yield DeviceCase(platform, "calendar", {**company, "CALENDAR": "1", "PUSH": push})
+    yield DeviceCase(platform, "delivery", {"DELIVERY": "1", "FILES": "1", "PUSH": push})
+    yield DeviceCase(
+        platform, "timer-replay", {"TIMER_REPLAY": "1", "DELIVERY": str(int(platform == "android"))}
+    )
+
+
+def stress_environment(profile: str, directory: str, token: str) -> dict[str, str]:
+    if profile not in ("smoke", "local", "hard"):
+        raise ValueError(profile)
+    return {
+        "PROFILE": profile,
+        "SERVICE": "flows",
+        "URL": "http://127.0.0.1:9001",
+        "STRESS_NON_INTERACTIVE": "1",
+        "STRESS_USE_MOCK": "true",
+        "RESULTS_DIR": directory,
+        "TOKEN": token,
+        "STRESS_TOKEN": token,
+        "RPS": "",
+        "STRESS_RPS": "",
+        "RATE": "",
+        "DURATION": "",
+        "DRY_RUN": "0",
+        "PRE_ALLOCATED_VUS": "",
+        "MAX_VUS": "",
+    }
+
+
+_SANDBOX = (
+    "tests/flows/api/test_platform_assistant_skills.py::test_platform_assistant_skill_load_docs_viz_and_depends_on",
+    "tests/flows/tools/test_capability_routed_tools.py::test_sandbox_codegen_tool_via_gateway",
+    "tests/sandbox",
+)
+_SLICES = {
+    "": ("tests",),
+    "ui": ("tests/ui",),
+    "kit": ("tests/ui/design-system/components",),
+    "router": ("tests/router",),
+    "sandbox": _SANDBOX,
+    "agent-access": (
+        "tests/sdk",
+        "tests/ui/e2e/test_desktop_download.py",
+        "tests/capabilities/test_action_engine.py",
+        "tests/capabilities/test_wiki_capabilities.py",
+        "tests/flows/services/test_tool_definition_builder.py",
+        "tests/flows/api/test_company_assistant.py",
+        "tests/capabilities/test_sandbox_exec_services.py::test_builtin_ids_match_the_executable_catalog",
+        "tests/capabilities/test_sandbox_exec_services.py::test_capability_manifest_and_docs_are_served_by_gateway",
+        "tests/capabilities/test_language_capabilities.py::test_sdk_contains_every_manifest_capability",
+        "tests/capabilities/test_codegen.py",
+        "tests/capabilities/test_worktracker_capabilities.py",
+        "tests/realtime/test_worktracker_commands.py",
+        "tests/flows/tools/test_capability_routed_tools.py::test_codegen_only_delegates_reviewed_wave_tools",
+        "tests/realtime/test_flows_commands.py::test_every_flows_operation_has_live_case",
+        "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/create_assistant_requested]",
+        "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/run_assistant_requested]",
+        "tests/realtime/test_flows_commands.py::test_flows_op_ws_rest_identical[flows/flows/revise_assistant_requested]",
+    ),
+    "voice": (
+        "tests/sync/test_employee_call_actions.py",
+        "tests/sync/test_employee_room.py",
+        "tests/sync/live_employee_voice.py",
+        "tests/sync/test_flow_employee_dispatch.py",
+        "tests/ui/e2e/live_sync_employee.py",
+        "tests/ui/e2e/test_sync_calls.py::test_employee_picker_two_tiles_and_removal",
+        "tests/core/llm_context/",
+        "tests/flows/core/resources/test_llm_context_runtime.py",
+    ),
+    "crawl": (
+        "tests/search/integration/test_crawl_enrichment_e2e.py",
+        "tests/search/integration/test_crawl_enrichment_skip_e2e.py",
+        "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_two_layer_parse_search_then_llm_strict",
+        "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_layer1_parse_and_index_search_strict",
+    ),
+    "kata": (
+        "tests/files/test_chunked_upload_api.py",
+        "tests/files/test_docs_placement_paths.py",
+        "tests/sandbox/test_kata_publication.py::test_registry_artifacts_in_guest",
+        "tests/sandbox/test_kata_publication.py::test_locked_project",
+        "tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool",
+        "tests/flows/e2e/test_code_agent_cheetah_e2e.py::test_code_agent_cheetah_flow_ui_chat",
+    ),
+    "web": (),
+    "static": (),
+    "rust": (),
+    "desktop-rust": (),
+}
+
+
+def intersects(paths: tuple[str, ...], target: str) -> bool:
+    """A directory selects descendants. A module also selects its parametrized cases."""
+
+    def contains(parent: str, child: str) -> bool:
+        return child == parent or child.startswith((parent + "/", parent + "::", parent + "["))
+
+    return any(contains(path, target) or contains(target, path) for path in paths)
+
+
+def selection(only: str) -> tuple[str, ...]:
+    if only in _SLICES:
+        return _SLICES[only]
+    selected: list[str] = []
+    # Preserve spaces in parametrized node IDs. Only another tests/ token starts a path.
+    for item in re.split(r"\s+(?=tests/)", only):
+        module, separator, case = item.partition("::")
+        path = ROOT / module
+        if (
+            not module.startswith("tests/")
+            or ".." in path.parts
+            or not path.resolve().is_relative_to(ROOT / "tests")
+            or not path.exists()
+            or (separator and (not case or not path.is_file()))
+        ):
+            raise ValueError(
+                f"Неизвестный набор {item!r}. Выберите {sorted(filter(bool, _SLICES))} или путь tests/..."
+            )
+        node = path.relative_to(ROOT).as_posix() + separator + case
+        if intersects(tuple(selected), node):
+            raise ValueError(f"Повторная выборка тестов {item!r}")
+        selected.append(node)
+    return tuple(selected)

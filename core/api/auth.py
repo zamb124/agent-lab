@@ -693,7 +693,7 @@ async def get_service_attrs(
     Получает service-specific атрибуты для текущего пользователя.
 
     Аргументы:
-        service: Имя сервиса (crm, agents, rag)
+        service: Имя сервиса (networkle, agents, rag)
     """
     token_data = _require_token_data(request)
 
@@ -716,7 +716,7 @@ async def update_service_attrs(
     Обновляет service-specific атрибуты для текущего пользователя (merge).
 
     Аргументы:
-        service: Имя сервиса (crm, agents, rag)
+        service: Имя сервиса (networkle, agents, rag)
         attrs: Атрибуты для обновления (merge с существующими)
     """
     token_data = _require_token_data(request)

@@ -13,9 +13,18 @@ Strict integration tests: все режимы MCP transport/runtime.
 
 from __future__ import annotations
 
-import pytest
+from typing import Literal
 
-from apps.flows.src.models.mcp import MCPServerConfig, MCPTransportType
+import pytest
+from httpx2 import AsyncClient
+
+from apps.flows.di import FlowsDi
+from apps.flows.src.models.mcp import (
+    MCPServerConfig,
+    MCPSyncResponse,
+    MCPTestResponse,
+    MCPTransportType,
+)
 from apps.flows.src.models.mcp_catalog import MCPCatalogEntry, MCPCatalogVerifyStatus
 from apps.flows.src.services.mcp_catalog_crawler import crawl_mcp_registry
 from apps.flows.src.services.mcp_catalog_ids import (
@@ -25,12 +34,14 @@ from apps.flows.src.services.mcp_catalog_ids import (
 from apps.flows.src.services.mcp_catalog_provisioner import provision_mcp_catalog_for_company
 from apps.flows.src.services.mcp_client import MCPClient, MCPClientError
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
-from core.integrations.mcp import MCP_PROTOCOL_VERSION, MCPToolDefinition
+from core.integrations.mcp import MCP_PROTOCOL_VERSION, MCPToolDefinition, mcp_tool_reference_id
+from core.types import JsonObject, parse_json_object
 from tests.fixtures.mcp_modes_stub import (
+    MCPStubFactory,
     MCPStubMode,
     default_stub_tools,
 )
-from tests.fixtures.mcp_registry_stub import build_registry_server_item
+from tests.fixtures.mcp_registry_stub import MCPRegistryStubState, build_registry_server_item
 from tests.flows.integration.mcp_catalog_helpers import (
     build_verified_catalog_entry,
     cleanup_catalog_and_server,
@@ -52,7 +63,7 @@ def _server_config(*, url: str, server_id: str, transport_type: MCPTransportType
 
 
 @pytest.mark.asyncio
-async def test_mcp_json_response_initialize_list_and_call(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_json_response_initialize_list_and_call(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """Базовый режим: application/json на initialize/tools/list/tools/call."""
     url, state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
     client = MCPClient(_server_config(url=url, server_id=f"json_{unique_id}"), timeout=10.0)
@@ -77,10 +88,13 @@ async def test_mcp_json_response_initialize_list_and_call(mcp_modes_stub, unique
 
 
 @pytest.mark.asyncio
-async def test_mcp_sse_response_initialize_list_and_call(mcp_modes_stub, unique_id: str) -> None:
+@pytest.mark.parametrize("extra_events", [False, True], ids=["single", "noise-and-done"])
+async def test_mcp_sse_response_initialize_list_and_call(
+    mcp_modes_stub: MCPStubFactory, unique_id: str, extra_events: bool,
+) -> None:
     """Streamable HTTP: сервер отвечает text/event-stream с data: JSON-RPC envelope."""
     url, _state = mcp_modes_stub(
-        MCPStubMode(response_format="sse", tools=default_stub_tools())
+        MCPStubMode(response_format="sse", tools=default_stub_tools(), sse_extra_events=extra_events)
     )
     client = MCPClient(_server_config(url=url, server_id=f"sse_{unique_id}"), timeout=10.0)
 
@@ -94,7 +108,7 @@ async def test_mcp_sse_response_initialize_list_and_call(mcp_modes_stub, unique_
 
 
 @pytest.mark.asyncio
-async def test_mcp_works_without_session_id_header(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_works_without_session_id_header(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """Некоторые MCP не выдают Mcp-Session-Id — клиент продолжает работу."""
     url, _state = mcp_modes_stub(
         MCPStubMode(issue_session_id=False, tools=default_stub_tools())
@@ -108,7 +122,7 @@ async def test_mcp_works_without_session_id_header(mcp_modes_stub, unique_id: st
 
 
 @pytest.mark.asyncio
-async def test_mcp_sse_sync_api_end_to_end(client, mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_sse_sync_api_end_to_end(client: AsyncClient, mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """API sync/test работает когда upstream отвечает SSE."""
     url, _state = mcp_modes_stub(
         MCPStubMode(response_format="sse", tools=default_stub_tools())
@@ -124,26 +138,26 @@ async def test_mcp_sse_sync_api_end_to_end(client, mcp_modes_stub, unique_id: st
         },
     )
     assert create_response.status_code == 200, create_response.text
-    assert create_response.json()["transport_type"] == "sse"
+    assert parse_json_object(create_response.content)["transport_type"] == "sse"
 
     sync_response = await client.post(f"/flows/api/v1/mcp/servers/{server_id}/sync")
     assert sync_response.status_code == 200, sync_response.text
-    sync_body = sync_response.json()
-    assert sync_body["success"] is True
-    assert sync_body["tools_count"] == 1
-    assert sync_body["tools"][0]["tool_name"] == "stub_resolve_library"
+    sync_body = MCPSyncResponse.model_validate_json(sync_response.content)
+    assert sync_body.success is True
+    assert sync_body.tools_count == 1
+    assert sync_body.tools[0].tool_name == "stub_resolve_library"
 
     test_response = await client.post(f"/flows/api/v1/mcp/servers/{server_id}/test")
     assert test_response.status_code == 200
-    assert test_response.json()["tools_count"] == 1
+    assert MCPTestResponse.model_validate_json(test_response.content).tools_count == 1
 
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{server_id}")
 
 
 @pytest.mark.asyncio
-async def test_mcp_multi_tool_discovery_and_sync(client, mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_multi_tool_discovery_and_sync(client: AsyncClient, mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """tools/list с несколькими tools → все попадают в tool_repository."""
-    tools_payload = [
+    tools_payload: list[JsonObject] = [
         {
             "name": "alpha_tool",
             "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}}},
@@ -166,7 +180,8 @@ async def test_mcp_multi_tool_discovery_and_sync(client, mcp_modes_stub, unique_
     )
     sync_response = await client.post(f"/flows/api/v1/mcp/servers/{server_id}/sync")
     assert sync_response.status_code == 200
-    names = sorted(tool["tool_name"] for tool in sync_response.json()["tools"])
+    sync_body = MCPSyncResponse.model_validate_json(sync_response.content)
+    names = sorted(tool.tool_name for tool in sync_body.tools)
     assert names == ["alpha_tool", "beta-tool"]
 
     mcp_tools = await list_server_tools(client, server_id)
@@ -176,7 +191,7 @@ async def test_mcp_multi_tool_discovery_and_sync(client, mcp_modes_stub, unique_
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_call_is_error_result(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_tool_call_is_error_result(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """tools/call может вернуть isError=true без JSON-RPC error."""
     url, _state = mcp_modes_stub(
         MCPStubMode(
@@ -194,7 +209,7 @@ async def test_mcp_tool_call_is_error_result(mcp_modes_stub, unique_id: str) -> 
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_call_structured_content(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_tool_call_structured_content(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """MCP 2025-11-25 structuredContent парсится в MCPCallResult."""
     url, _state = mcp_modes_stub(
         MCPStubMode(
@@ -213,7 +228,7 @@ async def test_mcp_tool_call_structured_content(mcp_modes_stub, unique_id: str) 
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_call_rpc_error_envelope(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_tool_call_rpc_error_envelope(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """JSON-RPC error envelope → MCPClientError."""
     url, _state = mcp_modes_stub(
         MCPStubMode(
@@ -227,7 +242,7 @@ async def test_mcp_tool_call_rpc_error_envelope(mcp_modes_stub, unique_id: str) 
 
 
 @pytest.mark.asyncio
-async def test_mcp_http_401_fails_closed(client, mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_http_401_fails_closed(client: AsyncClient, mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """HTTP 401 на MCP endpoint → ошибка sync (без silent fallback)."""
     url, _state = mcp_modes_stub(MCPStubMode(http_status=401, tools=default_stub_tools()))
     server_id = f"http401_{unique_id}"
@@ -247,40 +262,7 @@ async def test_mcp_http_401_fails_closed(client, mcp_modes_stub, unique_id: str)
 
 
 @pytest.mark.asyncio
-async def test_mcp_catalog_provision_includes_auth_required_entries(
-    client,
-    local_mcp_http_url: str,
-    unique_id: str,
-    di,
-) -> None:
-    """Catalog verify_status=auth_required всё ещё provisionable (needs credentials at runtime)."""
-    catalog_id = f"authreq_{unique_id}"
-    server_id = server_id_from_catalog_id(catalog_id)
-    entry = build_verified_catalog_entry(
-        catalog_id=catalog_id,
-        upstream_url=local_mcp_http_url,
-        verify_status=MCPCatalogVerifyStatus.AUTH_REQUIRED,
-    )
-    _ = await persist_catalog_entry(entry=entry)
-
-    with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(
-            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
-        )
-
-    assert stats.added == 1
-    get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
-    assert get_response.status_code == 200
-
-    await cleanup_catalog_and_server(
-        client=client,
-        catalog_id=catalog_id,
-        server_id=server_id,
-    )
-
-
-@pytest.mark.asyncio
-async def test_mcp_custom_headers_reach_upstream(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_custom_headers_reach_upstream(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """Custom headers из MCPServerConfig реально уходят в HTTP запрос."""
     url, state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
     config = MCPServerConfig(
@@ -298,7 +280,7 @@ async def test_mcp_custom_headers_reach_upstream(mcp_modes_stub, unique_id: str)
 
 
 @pytest.mark.asyncio
-async def test_mcp_empty_response_body_raises(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_empty_response_body_raises(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """Пустое тело HTTP-ответа на tools/list → MCPClientError."""
     url, _state = mcp_modes_stub(
         MCPStubMode(tools=default_stub_tools(), empty_jsonrpc_body=True)
@@ -309,11 +291,11 @@ async def test_mcp_empty_response_body_raises(mcp_modes_stub, unique_id: str) ->
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("di")
 async def test_mcp_catalog_crawl_maps_streamable_http_to_http_transport(
-    local_mcp_registry_stub,
-    mcp_modes_stub,
+    local_mcp_registry_stub: tuple[str, MCPRegistryStubState],
+    mcp_modes_stub: MCPStubFactory,
     unique_id: str,
-    di,
 ) -> None:
     """Registry remote type `streamable-http` → catalog.transport_type=http."""
     url, _state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
@@ -347,7 +329,7 @@ async def test_mcp_catalog_crawl_maps_streamable_http_to_http_transport(
 
 
 @pytest.mark.asyncio
-async def test_mcp_tool_not_found_rpc_error(mcp_modes_stub, unique_id: str) -> None:
+async def test_mcp_tool_not_found_rpc_error(mcp_modes_stub: MCPStubFactory, unique_id: str) -> None:
     """Вызов неизвестного tool → JSON-RPC error от upstream."""
     url, _state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
     client = MCPClient(_server_config(url=url, server_id=f"notfound_{unique_id}"), timeout=10.0)
@@ -356,20 +338,12 @@ async def test_mcp_tool_not_found_rpc_error(mcp_modes_stub, unique_id: str) -> N
 
 
 @pytest.mark.asyncio
-async def test_mcp_secret_var_resolved_in_headers(client, mcp_modes_stub, unique_id: str, app, di) -> None:
+async def test_mcp_secret_var_resolved_in_headers(client: AsyncClient, mcp_modes_stub: MCPStubFactory, unique_id: str, di: FlowsDi) -> None:
     """Secret @var: резолвится в реальное значение при sync (не маска ***)."""
-    from tests.fixtures.variables_helpers import upsert_static_variable_via_service
-
     url, state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
     server_id = f"secvar_{unique_id}"
     variable_key = f"mcp_secret_hdr_{unique_id}"
-    await upsert_static_variable_via_service(
-        di,
-        variable_key,
-        "super-secret-token",
-        secret=True,
-        scope="agent",
-    )
+    _ = await di.variables_service.set_var(variable_key, "fixture-value", is_secret=True, scope="agent")
 
     create_response = await client.post(
         "/flows/api/v1/mcp/servers",
@@ -389,57 +363,18 @@ async def test_mcp_secret_var_resolved_in_headers(client, mcp_modes_stub, unique
     initialize_requests = [
         item for item in state.recorded_requests if item.jsonrpc_method == "initialize"
     ]
-    assert initialize_requests[-1].headers.get("Authorization") == "Bearer super-secret-token"
+    assert initialize_requests
+    assert initialize_requests[-1].headers.get("Authorization") == "Bearer fixture-value"
 
     _ = await client.delete(f"/flows/api/v1/mcp/servers/{server_id}")
 
 
 @pytest.mark.asyncio
-async def test_mcp_var_in_headers_resolved_before_request(client, mcp_modes_stub, unique_id: str, app, di) -> None:
-    """@var: в headers резолвится через variables_service при sync."""
-    from tests.fixtures.variables_helpers import upsert_static_variable_via_service
-
-    url, state = mcp_modes_stub(MCPStubMode(tools=default_stub_tools()))
-    server_id = f"varhdr_{unique_id}"
-    variable_key = f"mcp_hdr_token_{unique_id}"
-    await upsert_static_variable_via_service(
-        di,
-        variable_key,
-        "resolved-secret",
-        secret=True,
-        scope="agent",
-    )
-
-    create_response = await client.post(
-        "/flows/api/v1/mcp/servers",
-        json={
-            "server_id": server_id,
-            "name": "Var headers",
-            "url": url,
-            "transport_type": "http",
-            "headers": {"Authorization": f"Bearer @var:{variable_key}"},
-        },
-    )
-    assert create_response.status_code == 200
-
-    sync_response = await client.post(f"/flows/api/v1/mcp/servers/{server_id}/sync")
-    assert sync_response.status_code == 200, sync_response.text
-
-    initialize_requests = [
-        item for item in state.recorded_requests if item.jsonrpc_method == "initialize"
-    ]
-    assert len(initialize_requests) >= 1
-    assert initialize_requests[-1].headers.get("Authorization") == "Bearer resolved-secret"
-
-    _ = await client.delete(f"/flows/api/v1/mcp/servers/{server_id}")
-
-
-@pytest.mark.asyncio
+@pytest.mark.usefixtures("di")
 async def test_mcp_catalog_crawl_maps_sse_remote_to_sse_transport(
-    local_mcp_registry_stub,
-    mcp_modes_stub,
+    local_mcp_registry_stub: tuple[str, MCPRegistryStubState],
+    mcp_modes_stub: MCPStubFactory,
     unique_id: str,
-    di,
 ) -> None:
     """Registry remote type `sse` → catalog.transport_type=sse."""
     url, _state = mcp_modes_stub(MCPStubMode(response_format="sse", tools=default_stub_tools()))
@@ -483,47 +418,54 @@ async def test_mcp_catalog_crawl_maps_sse_remote_to_sse_transport(
 
 
 @pytest.mark.asyncio
-async def test_mcp_catalog_provision_sse_transport_syncs_via_sse_upstream(
-    client,
-    mcp_modes_stub,
+@pytest.mark.parametrize(
+    ("transport", "status"),
+    [
+        pytest.param("http", MCPCatalogVerifyStatus.AUTH_REQUIRED, id="auth-required"),
+        pytest.param("sse", MCPCatalogVerifyStatus.VERIFIED, id="sse"),
+    ],
+)
+async def test_mcp_catalog_provisions_selected_server(
+    client: AsyncClient,
+    mcp_modes_stub: MCPStubFactory,
     unique_id: str,
-    di,
+    di: FlowsDi,
+    transport: Literal["http", "sse"],
+    status: MCPCatalogVerifyStatus,
 ) -> None:
-    """Catalog entry transport_type=sse + SSE upstream → provision + sync."""
-    url, _state = mcp_modes_stub(
-        MCPStubMode(response_format="sse", tools=default_stub_tools())
-    )
-    catalog_id = f"sse_cat_{unique_id}"
+    """Сверяем конкретную установку в компании, каталог общий для всего стенда."""
+    url, _state = mcp_modes_stub(MCPStubMode(response_format="sse" if transport == "sse" else "json"))
+    catalog_id = f"catalog_{unique_id}"
     server_id = server_id_from_catalog_id(catalog_id)
+    row_id = MCPServerConfig.server_row_id_for_active_company(server_id)
+    assert await MCPServerConfig.get(row_id) is None
     entry = build_verified_catalog_entry(
-        catalog_id=catalog_id,
-        upstream_url=url,
-        transport_type="sse",
+        catalog_id=catalog_id, upstream_url=url, verify_status=status, transport_type=transport,
     )
     _ = await persist_catalog_entry(entry=entry)
-
-    with mcp_catalog_settings(auto_provision="all_verified"):
-        stats = await provision_mcp_catalog_for_company(
-            variables_service=di.variables_service, flow_access_service=di.flow_access_service,
-        )
-    assert stats.added == 1
-
-    get_response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
-    assert get_response.status_code == 200
-    assert get_response.json()["transport_type"] == "sse"
-    assert len(get_response.json()["cached_tools"]) == 1
-
-    await cleanup_catalog_and_server(
-        client=client,
-        catalog_id=catalog_id,
-        server_id=server_id,
-    )
+    try:
+        with mcp_catalog_settings(auto_provision="all_verified"):
+            stats = await provision_mcp_catalog_for_company(
+                variables_service=di.variables_service, flow_access_service=di.flow_access_service,
+            )
+        assert stats.added >= 1
+        response = await client.get(f"/flows/api/v1/mcp/servers/{server_id}")
+        assert response.status_code == 200
+        server = MCPServerConfig.model_validate_json(response.content)
+        assert server.server_id == server_id
+        assert server.mcp_server_id == row_id
+        assert server.catalog_id == catalog_id
+        assert server.catalog_auto_provisioned
+        assert server.transport_type.value == transport
+        assert server.cached_tools == [mcp_tool_reference_id(server_id, "stub_resolve_library")]
+    finally:
+        await cleanup_catalog_and_server(client=client, catalog_id=catalog_id, server_id=server_id)
 
 
 @pytest.mark.asyncio
-async def test_mcp_wire_tool_meta_and_output_schema(mcp_modes_stub, unique_id: str, di) -> None:
+async def test_mcp_wire_tool_meta_and_output_schema(mcp_modes_stub: MCPStubFactory, unique_id: str, di: FlowsDi) -> None:
     """Wire tool с outputSchema/annotations/meta → MCPDiscoveredTool."""
-    wire_tool: dict[str, object] = {
+    wire_tool: JsonObject = {
         "name": "meta_tool",
         "title": "Meta Tool",
         "description": "Has meta",
@@ -548,20 +490,6 @@ async def test_mcp_wire_tool_meta_and_output_schema(mcp_modes_stub, unique_id: s
     assert discovered.meta == {"source": "stub"}
 
     _ = await MCPServerConfig.delete_by_id(MCPServerConfig.server_row_id_for_active_company(server.server_id))
-
-
-def test_mcp_jsonrpc_body_parse_multiline_sse_and_done() -> None:
-    """Парсер принимает SSE с несколькими data: строками и игнорирует [DONE]."""
-    text = (
-        "event: message\n"
-        'data: {"noise": true}\n\n'
-        'data: {"jsonrpc":"2.0","id":3,"result":{"tools":[]}}\n\n'
-        "data: [DONE]\n\n"
-    )
-    envelope = MCPClient._jsonrpc_envelope_from_body(text)
-    assert envelope is not None
-    assert envelope.get("id") == 3
-    assert envelope.get("result") == {"tools": []}
 
 
 def test_mcp_wire_tool_rejects_platform_aliases() -> None:

@@ -7,7 +7,7 @@ batch-клиенты под капотом.
 
 Создание клиентов:
 
-* для voice/flows/eval/sync/CRM batch — **только** через
+* для voice/flows/eval/sync/NETWORKLE batch — **только** через
   `core.clients.voice_resolver.get_stt_client(*, company_id, override)`.
   Прямой импорт классов из этого модуля в `apps/**` и в `core/**` вне
   `core/clients/**` запрещён CI (`scripts/gates/voice/resolver_usage.py`).

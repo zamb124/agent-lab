@@ -13,8 +13,8 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run flows"
   frontend:
     shell: "exec .venv/bin/python -m scripts.dev.run frontend"
-  crm:
-    shell: "exec .venv/bin/python -m scripts.dev.run crm"
+  networkle:
+    shell: "exec .venv/bin/python -m scripts.dev.run networkle"
   rag:
     shell: "exec .venv/bin/python -m scripts.dev.run rag"
   sync:
@@ -49,6 +49,9 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run provider_litserve"
   voice:
     shell: "exec .venv/bin/python -m scripts.dev.run voice"
+  router:
+    autostart: false
+    shell: "exec .venv/bin/python -m scripts.dev.run router"
   sandbox:
     shell: "exec .venv/bin/python -m scripts.dev.run sandbox"
   flows_worker:
@@ -65,10 +68,10 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run shop_worker"
   geo_worker:
     shell: "exec .venv/bin/python -m scripts.dev.run geo_worker"
-  crm_worker:
-    shell: "exec .venv/bin/python -m scripts.dev.run crm_worker"
-  crm_summary_worker:
-    shell: "exec .venv/bin/python -m scripts.dev.run crm_summary_worker"
+  networkle_worker:
+    shell: "exec .venv/bin/python -m scripts.dev.run networkle_worker"
+  networkle_summary_worker:
+    shell: "exec .venv/bin/python -m scripts.dev.run networkle_summary_worker"
   idle_worker:
     shell: "exec .venv/bin/python -m scripts.dev.run idle_worker"
   a2a_push_worker:

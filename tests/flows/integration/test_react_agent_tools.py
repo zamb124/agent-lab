@@ -18,7 +18,8 @@ import pytest
 from apps.flows.src.models import FlowConfig, NodeConfig, ToolReference
 from core.context import require_context
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
 EXPRESSION_PARAMETERS_SCHEMA: JsonObject = {

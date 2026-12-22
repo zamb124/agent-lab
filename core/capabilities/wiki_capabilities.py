@@ -346,7 +346,7 @@ WIKI.declare(
 WIKI.declare(
     "list_backlinks",
     "List wiki backlinks",
-    "Lists wiki pages that link to a platform entity (wiki_page/crm_entity/file/work_item/sync_message/url). Cross-namespace, ACL-filtered.",
+    "Lists wiki pages that link to a platform entity (wiki_page/networkle_entity/file/work_item/sync_message/url). Cross-namespace, ACL-filtered.",
     WikiBacklinksArgs,
     WikiClient.list_backlinks,
 )

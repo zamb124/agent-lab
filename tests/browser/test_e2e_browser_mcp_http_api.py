@@ -9,29 +9,15 @@ E2E: Browser MCP HTTP API (JSON-RPC 2.0) по реальному CDP (Lightpanda
 
 from __future__ import annotations
 
-import importlib
 import json
-import os
 import uuid
 from pathlib import Path
 
 import pytest
-from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
+from tests.browser._runtime import build_browser_app
 from tests.browser.e2e_step_metrics import e2e_lightpanda_cdp_url, e2e_lightpanda_enabled
-
-
-def _build_browser_app(*, cdp_url: str) -> FastAPI:
-    os.environ["BROWSER__CDP_URL"] = cdp_url
-
-    from apps.browser.config import reset_browser_settings
-
-    reset_browser_settings()
-
-    import apps.browser.main as browser_main
-
-    return importlib.reload(browser_main).app
 
 
 @pytest.mark.e2e
@@ -46,7 +32,7 @@ async def test_mcp_http_api_initialize_list_and_call() -> None:
         pytest.skip("Укажите BROWSER__E2E_LIGHTPANDA_CDP_URL (предпочтительно) или BROWSER__CDP_URL")
 
     uid = uuid.uuid4().hex
-    app = _build_browser_app(cdp_url=cdp)
+    app = build_browser_app(cdp_url=cdp)
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(
@@ -177,4 +163,3 @@ async def test_mcp_http_api_initialize_list_and_call() -> None:
             assert events_dir.exists(), f"events_dir отсутствует: {events_dir}"
             events = sorted(p for p in events_dir.iterdir() if p.suffix == ".json")
             assert len(events) >= 4, f"Ожидались event artifacts, найдено: {len(events)}"
-

@@ -2,6 +2,23 @@
 
 Процедура. Нормы (моки, изоляция, фикстуры, таймауты, стиль теста) — `testing.mdc`; lint до тестов — `main.mdc` § Lint gate. Здесь — как поднять стек, выбрать прогон и разобрать падение.
 
+## Новый тест
+
+1. Найди владельца в `testing.mdc` § Фикстуры, [каталоге фабрик](../../../../tests/fixtures/README.md) и ближайшем `conftest.py`. Передай только отличия. Общую подготовку вынеси к владельцу в модуль без тестов. Проверь `tests/scripts/test_fixture_ownership.py`. Для Lara бери `lara_owner`, для своего пакета — `install_bundle` в `async with principal.context()`. Для UI выбери минимальную подготовку по таблице фикстур.
+2. Для каждого случая укажи ожидаемый результат. Проверь изоляцию данных, условие окончания ожидания и очистку при сбое → `testing.mdc` § Параллельный прогон.
+3. Если на машине есть другие запуски, используй `make tests ONLY="путь_к_тесту путь_к_соседнему" WORKERS=2 WAIT_FOR_STACK=1`. Координатор удерживает стенд от подготовки до очистки. На выделенном готовом стенде запусти тест с соседними через `uv run pytest -n2 --dist=load --reruns 0` с путями к тестам. При изменении фикстур или фабрик добавь `tests/scripts/test_fixture_ownership.py` и `tests/scripts/test_shared_setup.py`. Для общей подготовки добавь `tests/scripts/test_scheduling.py`. Проверь на трёх воркерах, что после публикации оба читателя стартуют, пока первый тест ещё выполняется.
+4. Сверь список выбранных случаев с отчётом. В `resources.json` проверь статус общего ресурса, в `merged.json` найди ожидающего и владельца по `waiting` и `held_by`. При замедлении, сбое или повторном запуске ресурса сравни с `-n0 --reruns 0` на том же стенде. Найди причину по разделу «Живой тайминг», исправь её и повтори параллельную проверку.
+
+При добавлении примера Flows вызови `editor_examples.run` с литералом имени в `tests/flows/test_code_example_templates.py`. Проверь результат на всех языках и публикацию обеих сборок в `tests/sandbox/test_sdk_project.py`. В `resources.json` сверь один `sdk-manifest` на прогон и по одному `editor-templates` на каждый запрошенный язык. Проверяй методы SDK в `tests/capabilities/test_language_capabilities.py` вместе с `tests/core/capabilities/test_lsp_workspace.py`. Оба потребителя используют один `sdk-documentation` на язык.
+
+Для выдачи ссылки на диалог Flows бери `share_session`, для проверки отсутствующей сессии — `share_flow`. При новом косвенном вызове Sandbox проверь учёт слота по `testing.mdc` § Параллельный прогон.
+
+Для браузера выбери [фабрику страницы](../../../../tests/fixtures/README.md#выбор-фабрики). При зависании сравни `timing BLOCKED`, этап теста и владельца ресурса. Для `-n1` в `merged.json` должен быть только `gw0`. Сверь подслучаи отдельно от этапов родительского теста.
+
+Проверяй Geo вместе с `tests/shop/test_shop_delivery_zone.py::TestCourierEta` и `tests/ui/e2e/test_geo_map_widget_e2e.py::TestOverviewRealData`. Для чтения общего справочника в Shop и UI используй `geo_directory_ready`. После enqueue дождись результата своей задачи до очистки. Проверь единственную запись `geo` в `resources.json` и отсутствие пересечения публикаций с чтением карты в `pytest.log`.
+
+При проверке Flows вызывай `await lara_employee(branch, queue)`, `await lara_as_owner(branch, queue)`, `await embeds.session()` или `await stream_embeds.session()` по [каталогу](../../../../tests/fixtures/README.md#выбор-фабрики). В Search бери `search_di` и `ingest_runet_document`. Повторную подготовку общих данных и удаление чужих данных запрещай при ревью.
+
 ## Изменения входа FLOWS
 
 После `make test-up` проверь `uv run pytest tests/core/a2a tests/flows/a2a_conformance tests/flows/core/clients/test_streaming.py tests/flows/integration/test_channel_parity_matrix.py tests/flows/integration/test_scheduler_integration.py -q`. При изменении потоков проверь пропуск, дубль, потерю финальной публикации и переподписку на реальных Redis и PostgreSQL. Клиентские сценарии и пути запуска перечислены в `apps/flows/docs/triggers_runtime_matrix.md`. Для Desktop отдельно запусти `cargo test --locked -p linnex-core` в `desktop/`.
@@ -16,24 +33,14 @@
 |---|---|
 | Узкая правка домена | `make test-up` один раз, затем `uv run pytest tests/<домен>/ -q` |
 | DI, транспорт команд, контракт, runtime, тестовая инфраструктура | архитектурные тесты (§ Архитектурные тесты), затем `make test` |
-| Нужен coverage или менялись тестовые гейты | `make test-cov` |
+| Нужен coverage или менялись тестовые гейты | `make test` |
 | UI | § Слои UI-тестов |
-
-Целевой прогон домена:
-
-```bash
-make test-up                                   # один раз на сессию работы
-uv run pytest tests/<домен>/ -q                # домен
-uv run pytest tests/<домен>/ -q -n 5           # домен под xdist
-uv run pytest tests/<path>.py::test_name -q    # один тест
-uv run pytest tests/ -n 5 -m "not integration and not network"
-```
 
 ## Тестовый стек
 
 `make test-up` (`mk/test.mk`) — единственный путь поднять стек. Шаги по порядку:
 
-1. `scripts.testing.stack up --infra` захватывает общую с pytest блокировку до завершения запуска и проверяет узел Kata.
+1. `scripts.testing.stack up --infra` захватывает общую с pytest блокировку. Если выбран Sandbox, проверяет узел Kata и восстанавливает управляемый SDK до сброса стенда.
 2. Подготовка runtime, сборка UI и остановка предыдущего стека.
 3. Очистка процессов по каталогу Granian и TaskIQ и их дочерним PID. Для просмотра кандидатов используй `uv run python -m scripts.testing.stack cleanup --dry-run`.
 4. `uv run python -m scripts.testing.ensure_compose_images` — local-first pull-or-build exact images из `linnex.cr.cloud.ru`, файл `.env.test-compose-images`. GitHub CLI/GHCR не нужны; registry auth требуется только при cache miss/pull/push и берётся из docker config, `CLOUD_RU_KEY_ID`/`CLOUD_RU_KEY_SECRET` или macOS keychain `cloudru-linnex`. Отсутствующий exact tag не подменяется `latest`, а собирается локально.
@@ -45,7 +52,6 @@ uv run pytest tests/ -n 5 -m "not integration and not network"
 
 ```bash
 make test-down                                   # test_stack down + compose stop
-make test-reset                                  # только TRUNCATE + FLUSHDB, без контейнеров
 uv run python -m scripts.testing.stack status       # состояние процессов по манифесту
 tail -f /tmp/platform_test_stack/<name>.err      # логи процесса стека (<name>.log / <name>.err)
 ```
@@ -58,49 +64,40 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 
 ## Профили `make test`
 
-`make test` по шагам: `test-static` → `runtime-bootstrap` → `test-frontend-core` (канон → Vitest → WTR) → `test-up` → этап 1: `pytest tests/ -n $(WORKERS)` без `tests/ui` и маркеров `integration`, `network` под `scripts/testing/pytest_with_timeout.py` → этап 2: догон не сыгранных тестов `-n $(WORKERS)` (`scripts/testing/pytest_notrun.py` — покрывает обрыв сессии INTERNALERROR/краш воркера, которых `lastfailed` не видит) → повтор упавших `-n 1` (`scripts/testing/pytest_lastfailed.py`) → этап 3: `tests/ui/e2e` только при `RUN_UI_IN_TEST=1`.
+`make test` и `make tests` вызывают `scripts.testing.run`. Один контроллер держит блокировку стенда на время подготовки, тестов и завершения. Статические проверки, SDK, Cargo и веб-тесты выполняются параллельно со стендом. В общей коллекции pytest участвуют все маркеры, Playwright, SDK pilot и voice. Варианты с симуляторами и нагрузкой используют отдельные процессы и каталоги.
 
-| Переменная | Дефолт | Смысл |
-|---|---|---|
-| `WORKERS` | `10` | pytest-воркеры этапа 1; `auto` = 10; стек масштабируется от baseline 10 |
-| `DB_PROFILE` | `1` | `pg_stat_statements` reset после `test-up`, collect и отчёт после этапа 1: `reports/db_test_profile/latest/report.html`; пороги `DB_PROFILE_SLOW_MS`, `DB_PROFILE_SLOW_TOTAL_MS`, `DB_PROFILE_TOP_N`, `DB_PROFILE_TERMINAL_TOP_N`; `NO_COLOR=1` |
-| `PYTEST_WORKERS_PROFILE` | `1` | отчёт параллелизма после этапа 1 (`reports/pytest_workers_profile/latest/report.html`); issues `stack_undersized`, `phase1_failed`, `likely_parallelism_failure`, `xdist_bottleneck`, `worker_restart_risk` |
-| `TEST_COVERAGE` | `1` | Python `apps`+`core` этапов 1, 2, 4 и Vitest → `reports/coverage/latest/report.html`; печатается и при exit 1. ~30% CPU надбавка на процесс — при диагностике таймаутов/параллелизма гоняйте `TEST_COVERAGE=0` |
-| `PYTEST_COMMAND_TIMEOUT_SECONDS` | `5400` | wall-clock `scripts/testing/pytest_with_timeout.py` (убивает process group) |
-| `PYTEST_MAX_WORKER_RESTART` | `2` | `--max-worker-restart` xdist |
-| `RUN_UI_IN_TEST` | `0` | этап 3 UI E2E |
+`make test ONLY=ui` запускает веб-проверки, Desktop и Python UI. `make test ONLY=sandbox` проверяет матрицу инструментов и языков. Для одного пакета, файла или nodeid используй `make test ONLY=tests/flows/api/`. Срез не подтверждает прохождение всей платформы.
 
-Остальные цели `mk/test.mk`:
+Для Rust сервисов используй `make test ONLY=rust`, для Desktop — `make test ONLY=desktop-rust`. Проверь в `summary.json` три этапа каждой цели — список, запуск и сверку. Для Desktop нужны `codex`, `claude`, `copilot` и `opencode` в `PATH`.
 
-```bash
-make test WORKERS=15          # больше воркеров + масштабированный стек
-make test-until-fail          # как make test до этапа 1, но -x: стоп на первом FAILED/ERROR
-make test-unit                # xdist без tests/ui и маркеров integration, network; без профилей
-make test-all                 # все маркеры без tests/ui, повтор упавших, затем UI E2E
-make test-network             # только @pytest.mark.network (реальный интернет)
-make test-observability       # product-metric тесты observability
-make test-llm-context         # набор LLM context layer
-make test-profile             # asyncio slow callbacks + FileLock waits (/tmp/platform_test_runtime_profile_merged.json)
-make test-cov / make test-cov-all / make test-cov-report
-DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без профилей
-```
+`WORKERS=N` задаёт число воркеров. Значение по умолчанию определяется процессором и RAM. `PROFILE=1` добавляет профили PostgreSQL, xdist и runtime. Полный запуск собирает покрытие Python и Vitest. `PYTEST_COMMAND_TIMEOUT_SECONDS` ограничивает процесс pytest и его дочерние процессы. `WAIT_FOR_STACK=1` разрешает ожидание занятого стенда.
+
+В `reports/tests/<id>/` сравни `inventory.json` до сбора с `collected.json`, `results.json` и `junit.xml`. При изменении выбранных исходников повтори прогон на стабильном дереве. В `summary.json` отдели очередь `stack-wait` от работы стенда. В `resources.json` проверь `readiness` и ожидание `pytest-dispatch` после сбора. Время перекрывающихся этапов не суммируй. Для каждого nodeid обязательны успешные setup, call и teardown. Пропуск, повтор, ошибка и расхождение коллекций проваливают прогон. Дополнительные требования окружения перечислены в `docs/research/testing/README.md`.
 
 ## Ёмкость стека (baseline `WORKERS=10`)
 
-Источник чисел — `scripts/testing/stack.py`. `WORKERS > 10` масштабирует отмеченные сервисы до `ceil(baseline × WORKERS / 10)`; меньше 10 — baseline.
+Источник чисел — `scripts/testing/stack.py`. Масштабируемые пулы округляют вверх произведение базового размера и `WORKERS / 10`. Минимум два процесса для вложенных запросов.
 
 | Процесс | workers | Почему столько |
 |---|---|---|
-| `flows` granian | 14 | CRM note-analyze A2A на live `:9001` делит процесс с параллельными A2A e2e |
-| `crm` granian | 8 | 10 gw бьют `/crm/api`; 1 worker — HOL `GET /tasks` и knowledge-import |
-| `secrets` granian | 4 | A2A analyze делает `require_can_view(company)` на resolve |
+| `flows` granian | 10 | NetWorkle note-analyze A2A на live `:9001` делит процесс с параллельными A2A e2e |
+| `networkle` granian | 6 | 10 gw бьют `/networkle/api`; 1 worker — HOL `GET /tasks` и knowledge-import |
+| `secrets` granian | 3 | A2A analyze делает `require_can_view(company)` на resolve |
 | `sandbox serve` | 1 | число VM ограничивает контроллер узла, число сборок — `SANDBOX_EXEC__BUILD_CONCURRENCY` |
 | `search` granian, `search_worker`, `sync_worker` | 2 | — |
-| `crm_summary_worker` | 2 | daily/period summary идут очередью `crm_summary`, а не `crm` |
+| `networkle_summary_worker` | 2 | daily/period summary идут очередью `networkle_summary`, а не `networkle` |
 | `flows_worker` | 8 | OCC ledger — per `session_id`; один consumer сериализует A2A, note-analyze остаётся `running` до poll 90 с |
-| `crm_worker` | 16 | import `notes_only` не ждёт в HOL за analyze, который ждёт A2A на flows |
+| `networkle_worker` | 16 | import `notes_only` не ждёт в HOL за analyze, который ждёт A2A на flows |
 | `idle_worker` | 2 | не масштабируется |
 | `rag_worker`, `a2a_push_worker`, остальные granian | 1 | не масштабируются |
+
+Бери HTTP и TaskIQ через `live_stack` в сервисных фикстурах. В управляемом запуске готовность проверяет стек. Отдельный pytest после `make test-up` проверяет адрес или очередь при первом обращении.
+
+Для реальной очереди Flows в integration укажи `real_taskiq` и запроси `queued_flows`. Вызови `await queued_flows.tool(config, args)` или создай `session = queued_flows.session(flow_id)` и вызови `await session.send(text)`. Сохраняй сессию для ответа на запрос ввода. Для нового сценария создавай новую.
+
+Для скрытого запуска VM через Flows укажи `pytest.mark.sandbox_vm`. Фабрика `queued_flows` резервирует одно место автоматически. Для двух одновременных VM укажи `slots=2`. Для `cross_language_tools` это делает планировщик. В `resources.json` проверь одну запись `cross-language-tools` со статусом `ready`. Для сценария, занимающего весь пул, укажи `exclusive=True`. Готовность сервиса через `require_sandbox` сама по себе не резервирует VM. В UI учитывай транзитивные зависимости, включая `director_flow`. Указывай фактическую потребность графа в VM. Бюджет параллельных вызовов для вложенной виртуализации рассчитывает `local_guest_budget` по профилю Lima.
+
+Для Codegen используй `codegen_request` и `python_codegen_responses` из `tests/capabilities/requests_factory.py`. При проверке отказа исключи ложный успех на HTTP 500.
 
 При таймауте Sandbox раздели загрузку зависимостей, установку образа, очередь контроллера, назначение VM и исполнение. Сверь свободные слоты узла, занятые сборки и время ответов сервисов, вызываемых через capabilities.
 
@@ -110,8 +107,8 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 
 | Пакет | Лимит | `func_only` |
 |---|---|---|
-| `@pytest.mark.real_taskiq` | 180 с | `False`: setup `crm_client`/`rag_worker` под `-n10` и shared Postgres дольше 5 с |
-| `tests/crm/e2e/**` | 120 с | `False`; перекрывает более короткий маркер и `func_only=True`, явный ≥120 с с `func_only=False` не трогает |
+| `@pytest.mark.real_taskiq` | 180 с | `False`: setup `networkle_client`/`rag_worker` под `-n10` и shared Postgres дольше 5 с |
+| `tests/networkle/e2e/**` | 120 с | `False`; перекрывает более короткий маркер и `func_only=True`, явный ≥120 с с `func_only=False` не трогает |
 | sandbox: `tests/capabilities/**`, `tests/flows/integration/**`, `tests/flows/e2e/**`, `_SANDBOX_TEST_PREFIXES` | 180 с | `True` |
 | RAG global maintenance (`tests/core/rag/test_execute_reembed_tick_integration.py`, `delete_orphan_company_chunks` в `tests/rag/test_pgvector_provider.py`) | 120 с | `False` |
 | `tests/core/websocket/test_notification_e2e.py` | 120 с | `False` |
@@ -122,48 +119,38 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 | `tests/realtime/**` | 20 с | — |
 | `tests/ui/e2e/**` | 15 с, до 360 с по `scenario(timeout_seconds=N)` или маркеру | `True` |
 
-Почему CRM e2e — 120 с с `func_only=False`: setup `crm_client` и note-analyze через `crm_worker` под `-n10` не укладываются в 60 с; module `pytestmark = timeout(20)` давал FAILED на call и ERROR на setup. Это потолок зависания, а не бюджет тела: poll `_analyze_note` — 90 с (`tests/crm/e2e/test_05_ai_analysis.py`), бюджет A2A GetTask — `analysis_a2a_timeout_seconds` (90 с, `apps/crm/config.py`). Долгий note-analyze лечится причиной:
+Почему NetWorkle e2e — 120 с с `func_only=False`: setup `networkle_client` и note-analyze через `networkle_worker` под `-n10` не укладываются в 60 с; module `pytestmark = timeout(20)` давал FAILED на call и ERROR на setup. Это потолок зависания, а не бюджет тела: poll `_analyze_note` — 90 с (`tests/networkle/e2e/test_05_ai_analysis.py`), бюджет A2A GetTask — `analysis_a2a_timeout_seconds` (90 с, `apps/networkle/config.py`). Долгий note-analyze лечится причиной:
 
 - очередь `flows_worker` (ёмкость, § Ёмкость стека);
 - `remote_flow` в одиночном шаге графа читает Agent Card для выбора push. Проверять один SendMessage и отсутствие новой отправки при resume → `a2a.mdc`.
 - `GET /flows/` не делает Check всего каталога: окна `page_viewable_flow_ids` и BatchCheck OpenFGA порциями; полный Check каталога под `-n10` занимает store, note-analyze висит до poll;
-- `MockLLM` не режет stream на 2–5 символов: каждый чанк — durable emit, мелкие чанки держат CRM analyze `llm_node` около 80 с;
-- CRM lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
+- `MockLLM` не режет stream на 2–5 символов: каждый чанк — durable emit, мелкие чанки держат NetWorkle analyze `llm_node` около 80 с;
+- NetWorkle lifespan N granian: `session_advisory_lock` (`core/db/advisory_lock.py`, отдельное соединение) и UniqueViolation `company_mapping` как успех; `CompanyInitService.initialize_company` в pytest — insert-only (`reseed=False`);
 - knowledge-import e2e не применяет seed `sales`: минимальный шаблон + `note`/`meeting`/`task`.
 
-Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (один адрес на 9029); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node CRM — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
+Почему sandbox — 180 с с `func_only=True`: пакеты autouse-зависят от HTTP `sandbox_services` (один адрес на 9029); глобальные 5 с дают ложный timeout, а не сигнал зависания runner. Изоляция code-node NetWorkle — около 33 с; httpx2 `timeout` на `POST /flows/api/v1/code/execute` и `POST /flows/api/v1/code/lsp/session` — тоже 180 с (60 с на живом `:9001` под `-n10` даёт ReadTimeout в очереди granian).
 
 Прочие ожидания: HTTP-фикстуры `*_client_http` — timeout 60 с (очередь granian, не бюджет графа); A2A HTTP e2e длинного графа — `returnImmediately` + GetTask poll 60 с (`a2a_wait_task_completed`, `tests/flows/_a2a_v1.py`), blocking `SendMessage` держит flows granian и под `-n10` даёт `httpx2.ReadTimeout`; пока задача в `TASK_STATE_SUBMITTED`/`TASK_STATE_WORKING`, poll пропускает ответ с `result: null`; `wait_result` TaskIQ — `TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS` (90 с, `tests/fixtures/taskiq_timeouts.py`); tracing `_wait_spans` для graph-path ждёт `required_operation_substrings` до 30 с, а не первый span.
 
 ## Триаж падения
 
-1. Первый fail — `/tmp/pytest-first-fail.txt` (xdist `-x` печатает traceback только после drain); зависший воркер — `/tmp/pytest-hung-worker.txt` (hang-guard SIGKILL gw, чей heartbeat setup/call/teardown старше timeout + 15 с; setup/teardown — не меньше 60 с; `idle` не трогается); xdist поднимает убитый gw до `--max-worker-restart`. Журнал убийств прогона — `/tmp/platform_test_hang_guard_kills.jsonl`, lifecycle сессий — `/tmp/platform_test_hang_guard_events.jsonl` (старт/финиш gw с pid; heartbeat прошлых прогонов чистится на старте мастера и heartbeat до старта монитора не убивается — защита от pid-reuse).
+1. Первый fail — `reports/tests/<id>/pytest-first-fail.txt` (xdist `-x` печатает traceback только после drain); зависший воркер — `reports/tests/<id>/pytest-hung-worker.txt` (hang-guard SIGKILL gw, чей heartbeat setup/call/teardown старше timeout + 15 с; setup/teardown — не меньше 60 с; `idle` не трогается); xdist поднимает убитый gw до `--max-worker-restart`. Журнал убийств прогона — `/tmp/platform_test_hang_guard_kills.jsonl`, lifecycle сессий — `/tmp/platform_test_hang_guard_events.jsonl` (старт/финиш gw с pid; heartbeat прошлых прогонов чистится на старте мастера и heartbeat до старта монитора не убивается — защита от pid-reuse).
 2. Логи процессов стека — `/tmp/platform_test_stack/<name>.err`; readiness и ёмкость — `uv run python -m scripts.testing.stack status`, `/tmp/platform_test_stack.json`.
 3. Отчёты этапа 1 — `reports/pytest_workers_profile/latest/report.html` (`stack_undersized`, `likely_parallelism_failure`, `xdist_bottleneck`, `hang_guard_kills`, `worker_restarts`, `low_worker_utilization`, `phase1_truncated`; метрики `worker_utilization` = сумма времени junit / (workers × wall), wall из events.jsonl, `tests: executed/collected` — conftest пишет все собранные nodeids в `/tmp/platform_test_collected_nodeids.json`) и `reports/db_test_profile/latest/report.html` (медленные запросы).
-4. Повтор изолированно: `uv run pytest <nodeid> -q -n 0`. Зелёный изолированно и красный под `-n10` — shared state или ёмкость: уникальные id и scope, single-owner глобального ключа, сходимость batch-операции, ёмкость стека. Красный изолированно — контракт или инфраструктура теста.
+4. Если сбой воспроизводится только под xdist, проверь изоляцию данных, владельца общего ресурса и ёмкость стека. Если и отдельно, проверь контракт и готовность зависимостей.
 5. `ReadTimeout`, `TaskiqResultTimeoutError`, задача `running` до конца poll — очередь воркера, HOL granian, лишний запрос или Check OpenFGA (§ Таймауты пакетов), а не лимит.
-6. 403 на secrets, files, RAG или namespace — нет tuples OpenFGA у субъекта: членство через `set_test_company_member_roles`, namespace через `NamespaceService`, пользователь `ExecutionState.user_id` — JWT-пользователь `auth_headers_system` (синтетический `user-{context_id}` без tuples получает deny).
+6. При 403 в Secrets, Files, RAG или Namespace проверь членство, создание через `NamespaceService` и совпадение `user_id` в `workflow_state` с пользователем запроса.
 7. `RuntimeError: tool authz gate is not bound` в unit-тесте тула — фикстура `bind_flow_tool_authz_context` (`tests/flows/_tool_authz_context.py`); in-process interrupt e2e — `user_id="test-user"` + `sync_company_member_roles` и явный `llm.provider=mock`.
 8. `A2A Task identity belongs to another scope` — захардкоженный `task_id` без `unique_id` встретил leftover projection в общей БД.
-9. `assert 0 >= 1` / `queue exhausted` в CRM — фоновый side-effect снял FIFO теста: у side-effect свой scope `{parent}:{kind}`.
-10. После починки — `make test-until-fail` или целевой набор под `-n $(WORKERS)`.
+9. `assert 0 >= 1` / `queue exhausted` в NetWorkle — фоновый side-effect снял FIFO теста: у side-effect свой scope `{parent}:{kind}`.
+10. После починки — `make test` или целевой набор под `-n $(WORKERS)`.
 
 ## Живой тайминг
 
-Плагин `tests/timing/plugin.py` пишет скорость в терминал по ходу прогона, не после него. `--durations` печатает только итоговый список setup, call и teardown и фикстуры не называет.
-
-Строка теста: `timing gw3 setup=12.40s call=0.21s teardown=0.05s <nodeid> fixtures=service_processes:11.10s:setup:session unattributed=0.20s`. `fixtures=` есть, когда фикстура не меньше `PLATFORM_TEST_TIMING_FIXTURE_SECONDS` (0.25) или setup не меньше `PLATFORM_TEST_TIMING_SETUP_SECONDS` (1). `unattributed` — setup минус сумма exclusive: это время вне фикстур, его не приписывают соседней фикстуре. Session-фикстура попадает на первый тест воркера, её teardown — на последний; в строке есть `scope`.
-
-Пока setup, call или teardown ещё идёт: `timing LIVE gw3 setup 18s fixture=service_processes scope=session episode=setup_convoy <nodeid>`. Порог — `PLATFORM_TEST_TIMING_LIVE_SECONDS` (5), повтор не чаще 10 с. Heartbeat пишется только если этот отрезок уже длиннее 2 с.
-
-`episode`:
-
-- `self_slow` — один из setup, call, teardown долгий, соседи в `call` или не раздуты. Дорогая сама фикстура. Сравнить exclusive на `-n 0` и на `-n $(WORKERS)`: выросло только под xdist — конкуренция внутри фикстуры.
-- `scheduler_hold` — `--dist=load` (дефолт `-n` без `--dist`): есть `idle` gw, тесты ещё есть, один gw занят. Пачка лежит в его очереди. Контроль: тот же набор с `--dist=worksteal`. Exclusive тот же, а wall падает — планировщик, не лок. Дефолт `--dist` из-за этого не меняется.
-- `loadfile_tail` — то же при `--dist=loadfile` (UI E2E): хвост файла.
-- `setup_convoy` / `teardown_convoy` / `call_convoy` — два и больше gw в одной фазе дольше 5 с. На convoy снимается `pg_stat_activity` и `pg_locks` (не чаще раза в 15 с). `granted=false` — один сеанс держит остальных. `call_convoy` при коротких фикстурах — ёмкость стека, это `pytest_workers_profile`, не фикстура. Ошибка снимка роняет прогон в конце сессии.
-
-Каталог прогона: `/tmp/platform_test_timing_<pid>/` (`merged.json`, `<gw>.aggregate.json`, `<gw>.jsonl`). Повтор без прогона: `uv run python -m scripts.testing.timing_report` (самый новый каталог) или `--dir <каталог>`. Шапка сводки пишет `workers`, `dist`, `coverage`: прогон с `TEST_COVERAGE=1` примерно на 30% CPU тяжелее, числа с другим флагом не сравнивать.
+- В `timing LIVE` найди воркер, тест и участок. Для `setup` и `teardown` сравни `fixtures=` и `scope`. Стоимость сессии попадает на первый и последний тест воркера. Для `call` проверь запросы, очередь и ожидаемый эффект.
+- При `timing BLOCKED` сопоставь `waiting` и `held_by` в `merged.json` → `waits`. Для PostgreSQL проверь `blocked_by`. При `convoy` без подтверждённой блокировки сравни загрузку и длительности с одиночным запуском при одинаковом покрытии. При `scheduler_hold` проверь распределение случаев по воркерам.
+- В `reports/tests/<id>/resources.json` сверь владельца и число запусков каждого ресурса по ключу и профилю. Для ожидания стенда смотри PID владельца в stderr.
+- Отчёт без перезапуска — `uv run python -m scripts.testing.timing_report --dir <каталог>`. Ищи `platform_test_timing_<pid>` в `TEST_RUN_DIR` или `/tmp`.
 
 ## Рецепты
 
@@ -172,40 +159,30 @@ DB_PROFILE=0 PYTEST_WORKERS_PROFILE=0 TEST_COVERAGE=0 make test   # без пр�
 - **Эмбеддинги RAG без внешнего API**: `PgVectorProvider` (`core/rag/providers/pgvector_provider.py`) создаёт детерминированный embedding-клиент при `is_testing()` или `rag.embedding.mock` (ENV `RAG__EMBEDDING__MOCK`); процессы стека получают `TESTING=true` из `scripts/testing/stack.py`.
 - **Исполняемый `llm_node` с MockLLM** — эталон `tests/flows/core/tools/test_google_docs_emulator_llm.py`.
 - **Handoff** — матрица и порядок очереди MockLLM → `handoff.mdc`; Flow UI conformance → `flow_ui.mdc`; A2A conformance (`tests/flows/a2a_conformance/`) → `a2a.mdc`.
-- **Квота по client IP**: фикстура с `ASGITransport(app=..., client=(ip, port))` и IP из `unique_id` (`tests/frontend/api/test_public_search_session.py`).
+- Для квоты по IP используй `asgi_client(frontend_app, peer_id=unique_id)` как в `tests/frontend/api/conftest.py`.
 - **Office**: Document Server в Docker (`:18088`) обращается к office granian по `OFFICE__CALLBACK_PUBLIC_BASE_URL=http://host.docker.internal:9008`.
-- **CRM E2E** читает `DATABASE__CRM_URL` из `tests/fixtures/test_database_env.py` (`:54322`, база `platform_crm`); новая миграция — `uv run python -m scripts.db.migrate upgrade --service crm` или `make test-up`.
-- **Google Workspace live** (`-m network`: `tests/core/clients/test_google_sheets_client_live.py`, `tests/flows/core/tools/test_google_sheets_integration.py`, `tests/flows/core/tools/test_google_docs_integration.py`): OAuth-токен в `GOOGLE_ACCESS_TOKEN` или `google_workspace.live_test.access_token` (`conf.local.json`; scopes documents, spreadsheets, drive.file), либо service account + `GOOGLE_IMPERSONATE_EMAIL` с Domain-wide delegation (не `@gmail.com`). Запуск — `GOOGLE_ACCESS_TOKEN=... make test-network`.
-- **Корпус FileReader** (`tests/core/files/example-docs/`, manifest `tests/core/files/corpus/overrides.yaml` + `tests/core/files/corpus/manifest_generated.py`): `make sync-example-docs`, `uv run python -m scripts.generate.corpus_manifest`, проверка — `make check-corpus-manifest`; файлы больше 5 MB — Git LFS; сверка с GitHub tree — `make test-network`.
-- **Фикстуры LLM scoring** (`tests/core/ai/fixtures/scoring/`): обновление с реальными ключами — `uv run python -m scripts.generate.llm_scoring_fixtures`, drift — `--check`; live-smoke — `tests/core/ai/test_platform_model_scoring_live.py` (`make test-network`).
-- **Сетевые тесты** (`integration`, `network`, пример `tests/core/files/test_file_writer_network.py`): вне дефолтного прогона — `pytest -m "not integration and not network"`, отдельно — `make test-network`.
+- **NetWorkle E2E** читает `DATABASE__NETWORKLE_URL` из `tests/fixtures/test_database_env.py` (`:54322`, база `platform_networkle`); новая миграция — `uv run python -m scripts.db.migrate upgrade --service networkle` или `make test-up`.
+- **Google Workspace live** (`-m network`: `tests/core/clients/test_google_sheets_client_live.py`, `tests/flows/core/tools/test_google_sheets_integration.py`, `tests/flows/core/tools/test_google_docs_integration.py`): OAuth-токен в `GOOGLE_ACCESS_TOKEN` или `google_workspace.live_test.access_token` (`conf.local.json`; scopes documents, spreadsheets, drive.file), либо service account + `GOOGLE_IMPERSONATE_EMAIL` с Domain-wide delegation (не `@gmail.com`). Запуск — `GOOGLE_ACCESS_TOKEN=... uv run pytest -m network`.
+- **Корпус FileReader** (`tests/core/files/example-docs/`, manifest `tests/core/files/corpus/overrides.yaml` + `tests/core/files/corpus/manifest_generated.py`): `make sync-example-docs`, `uv run python -m scripts.generate.corpus_manifest`, проверка — `make check-corpus-manifest`; файлы больше 5 MB — Git LFS; сверка с GitHub tree — `uv run pytest -m network`.
+- **Фикстуры LLM scoring** (`tests/core/ai/fixtures/scoring/`): обновление с реальными ключами — `uv run python -m scripts.generate.llm_scoring_fixtures`, drift — `--check`; live-smoke — `tests/core/ai/test_platform_model_scoring_live.py` (`uv run pytest -m network`).
+- **Сетевые тесты** (`integration`, `network`, пример `tests/core/files/test_file_writer_network.py`): входят в полный прогон, отдельно — `uv run pytest -m network`.
 - **Browser runtime** (`tests/browser/`): интеграция — `@pytest.mark.integration` с `BROWSER__CDP_URL`; E2E против Lightpanda — `BROWSER__E2E_LIGHTPANDA=1` и `BROWSER__E2E_LIGHTPANDA_CDP_URL` (или `BROWSER__CDP_URL`).
-- **Property-based**: `uv run pytest -q tests/core/variables/test_template_scan_fuzz.py tests/core/code_contract/test_scanner_fuzz.py tests/flows/unit/test_flow_dataflow_inspector_fuzz.py`; frontend `*.fuzz.spec.ts` входит в `make test-frontend-core-unit`; воспроизводимая регрессия — `@seed(...)` Hypothesis.
+- **Property-based**: `uv run pytest -q tests/core/variables/test_template_scan_fuzz.py tests/core/code_contract/test_scanner_fuzz.py tests/flows/unit/test_flow_dataflow_inspector_fuzz.py`; frontend `*.fuzz.spec.ts` входит в `make test ONLY=web-unit`; воспроизводимая регрессия — `@seed(...)` Hypothesis.
 - **`PytestCollectionWarning`** на доменном классе `Test*` (`cannot collect test class ... because it has a __init__`): `__test__ = False`, в Pydantic — `__test__: ClassVar[bool] = False`.
 - **localhost на macOS**: granian стека слушает IPv4, `localhost` может резолвиться в `::1` — readiness и наборы URL используют `127.0.0.1`.
 
 ## Слои UI-тестов
 
 ```bash
-make test-frontend-core          # канон core/frontend (regex) → Vitest → WTR; входит в make test
-make test-frontend-core-canon    # scripts/gates/frontend/core_frontend_canon.py
-make test-frontend-core-unit     # Vitest tests/frontend_core/unit (с coverage при TEST_COVERAGE=1)
-make test-frontend-core-browser  # WTR: tests/frontend_core/browser + UI Kit contract + design-system flows
-make test-ui-components          # npm ci + тот же WTR-конфиг
-make test-ui-kit                 # UI Kit L1: только contract.spec.ts
-make test-ui-kit-playwright      # UI Kit L2: playwright.spec.py -m ui_component (нужен test-up)
-make test-ui-kit-doc             # L2 + генерация docs/scenarios/platform/ui-kit/**
-make ui                          # lint-ts + test-frontend-core
-make ui-doc                      # ui + test-ui-kit-doc
-make test-ui                     # test-up + tests/ui/e2e -n$(UI_E2E_WORKERS) --dist=loadfile
-make test-ui-chat                # chat-срез UI E2E
-make test-ui-doc                 # test-ui + make doc
-UI_E2E_WORKERS=1 make test-ui    # serial для отладки
-uv run playwright install chromium
+make test ONLY=web  # сборка, типы, гейты, Vitest и WTR
+make test ONLY=kit  # web и Playwright для компонентов
+make test ONLY=ui   # web и весь tests/ui
+make test ONLY=tests/ui/e2e/ WORKERS=1
+make doc-screenshots
 ```
 
-- После правок `apps/*/ui/index.html`, import map, базовых классов (`PlatformElement`, `PlatformModal`, `*App`) или массовой замены импортов — `make test-frontend-core-browser`; затронуты shell или маршруты SPA — `uv run pytest tests/ui/`. Быстрый статический контроль — `make check-ui-canon`.
-- Каждый прогон `tests/ui/e2e` пишет perf-отчёт (`tests/ui/perf/`): `artifacts/ui-perf/<worker>/<nodeid>.json` и `artifacts/ui-perf/SUMMARY.md` (медленные тесты, API paths, long tasks, 4xx/5xx); `make test-ui` и `make test-ui-chat` чистят каталог перед прогоном. Порогов нет — отчёт для поиска hotspots.
+- После правок `apps/*/ui/index.html`, import map, базовых классов (`PlatformElement`, `PlatformModal`, `*App`) или массовой замены импортов — `make test ONLY=web`; затронуты shell или маршруты SPA — `uv run pytest tests/ui/`. Быстрый статический контроль — `make check-ui-canon`.
+- Каждый прогон `tests/ui/e2e` пишет perf-отчёт (`tests/ui/perf/`): `reports/tests/<id>/ui-perf/<worker>/<nodeid>.json` и `reports/tests/<id>/ui-perf/SUMMARY.md` (медленные тесты, API paths, long tasks, 4xx/5xx). Порогов нет — отчёт для поиска hotspots.
 - Скриншоты шагов получают явный `focus` в `ScenarioRecorder.step`; движок рисует рамку цели и удаляет её после полного viewport-снимка (`tests/ui/scenario_doc.py`).
 - `README.en.md` сценария без E2E-прогона — `uv run python -m scripts.docs.regenerate_scenario_readme_en`; отключить генерацию документации — `UI_SCENARIO_DOCS=0`; авторский стандарт инструкции — скил `documentator`, UI Kit docs → `ui_components.mdc`. Гайд — `tests/ui/README.md`.
 - Сборка документации — `make doc`; опубликованный URL сценария — `/documentation/scenarios/<service>/<slug>/` (теги схлопываются, группировка — на hub-странице сервиса).
@@ -241,7 +218,7 @@ tests/
 ├── fixtures/              # общие фикстуры: services, workers, clients, auth, service_processes, platform_events, эмуляторы
 ├── core/                  # core/* по доменам (di, realtime, authz, files, rag, ai, ...)
 ├── flows/                 # unit, api, core, integration, e2e, a2a_conformance, channels, tools, evals
-├── crm/ sync/ rag/ office/ wiki/ worktracker/ stock/ search/ secrets/ scheduler/ voice/ browser/ sandbox/
+├── networkle/ sync/ rag/ office/ wiki/ worktracker/ stock/ search/ secrets/ scheduler/ voice/ browser/ sandbox/
 ├── realtime/              # live WS ≡ REST каждой команды
 ├── capabilities/          # sandbox-контур capability + exec
 ├── frontend/ files/ idle/ observability/ provider_litserve/ e2e/ unit/ utils/ scripts/
@@ -252,9 +229,9 @@ tests/
 
 ## Проверка Sandbox
 
-Подготовь [локальные окружения](../../../../docs/research/sandbox/local-kata.md) и сверь SHA-256. Выполни `make lint-sandbox test-sandbox-rust`. При изменении сборки или запуска проверь поставку по `devops-engineer`. Для загрузчика C# пересобери слой SDK через `scripts.dev.sandbox_sdk`. При изменении `Task` собери обе архитектуры через `make sandbox-build` и выпусти каталоги командой `sandbox release`.
+На [подготовленном узле Lima](../../../../docs/research/sandbox/local-kata.md) запусти `make test-up` один раз. Указанный вручную `LINNEX_KATA_KIT` только проверяется. Для поставки выполни `make lint-sandbox` и `make test ONLY=rust`. При изменении сборки или запуска проверь поставку по `devops-engineer`. При изменении `Task` собери обе архитектуры через `make sandbox-build` и выпусти каталоги командой `sandbox release`.
 
-После `make test-up` используй HTTP Sandbox и выделенный узел KVM.
+Проверь HTTP Sandbox и исполнение на выделенном узле KVM.
 
 ```sh
 uv run pytest -q --reruns 0 \

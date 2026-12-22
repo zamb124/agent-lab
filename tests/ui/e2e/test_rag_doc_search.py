@@ -10,18 +10,11 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, rag_nav, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 _DOC_TEXT = "Регламент доставки. Самовывоз со склада — будни 10:00–19:00. Курьерская доставка по городу — в день заказа при оформлении до 15:00. Хрупкий товар дополнительно обматываем пупырчатой плёнкой."
-
-
-async def _rag_nav(page: Page, index: int, *, page_selector: str) -> None:
-    item = page.locator("rag-sidebar .nav-item").nth(index)
-    await expect(item).to_be_visible(timeout=10000)
-    await item.click()
-    await expect(page.locator(page_selector)).to_be_visible(timeout=15000)
 
 
 async def _rag_create_namespace(page: Page, name: str) -> None:
@@ -180,7 +173,7 @@ async def test_rag_semantic_search(
     await expect(page.locator("rag-namespace-page .doc-status").first).to_have_attribute(
         "data-status", "completed", timeout=90000
     )
-    await _rag_nav(page, 1, page_selector="rag-search-page")
+    await rag_nav(page, 1, page_selector="rag-search-page")
     await ui_set_platform_field(
         page.locator("rag-search-page platform-field").first, namespace_name
     )

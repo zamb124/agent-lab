@@ -15,15 +15,12 @@ from tests.ui.e2e.office_e2e_helpers import (
     office_e2e_expect_editor_loaded,
     office_e2e_expect_explorer,
     office_e2e_explorer,
-    office_e2e_namespace_name,
     office_e2e_open,
     office_e2e_open_document_by_title,
     office_e2e_select_catalog,
-    office_e2e_set_locale_ru,
     office_e2e_upload_file_ui,
 )
-from tests.ui.e2e.sync_e2e_helpers import sync_e2e_expect_ws_open
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_namespace_name, ui_set_locale_ru, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -58,16 +55,16 @@ async def test_office_complete_service_guide(
     ui_page_system: Page,
     unique_id: str,
     tmp_path: Path,
-    crm_service,
+    networkle_service,
 ) -> None:
-    _ = crm_service
-    namespace = office_e2e_namespace_name(unique_id, suffix="guide")
+    _ = networkle_service
+    namespace = ui_namespace_name(unique_id, suffix="guide")
     catalog_title = f"Каталог {unique_id}"
     doc_title = f"Договор {unique_id}"
     upload_title = f"Скрин {unique_id}.png"
-    await office_e2e_set_locale_ru(ui_page_system)
+    await ui_set_locale_ru(ui_page_system)
     await office_e2e_open(office_ui, ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await scenario.step(
         "Открыт сервис Документы",
         ui_page_system,

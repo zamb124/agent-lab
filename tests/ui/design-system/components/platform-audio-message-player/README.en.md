@@ -1,6 +1,6 @@
 # Audio Message Player
 
-`platform-audio-message-player` is imported from `@platform/lib/components/platform-audio-message-player.js`. Contract sources: `core/frontend/static/lib/components/platform-audio-message-player.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-audio-message-player` is imported from `@platform/lib/components/platform-audio-message-player.js`. Contract sources: `core/frontend/static/lib/components/platform-audio-message-player.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-media-surfaces.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-audio-message-player/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-media-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-audio-message-player/playwright.spec.py -v
 ```

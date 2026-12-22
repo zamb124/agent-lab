@@ -141,6 +141,7 @@ class BaseEmitter(ABC):
         last_chunk: bool = False,
         *,
         artifact_name: str = RESPONSE_ARTIFACT_NAME,
+        source_message_id: str | None = None,
     ) -> None:
         """Публикует текстовый чанк (LLM: response; оператор: operator_reply)."""
         artifact = Artifact(
@@ -148,10 +149,10 @@ class BaseEmitter(ABC):
             name=artifact_name,
             parts=[_text_part(text)],
         )
-        _apply_struct_metadata(
-            artifact.metadata,
-            {"author": build_flow_message_author(self.state)},
-        )
+        metadata: JsonObject = {"author": build_flow_message_author(self.state)}
+        if source_message_id is not None:
+            metadata["source_message_id"] = source_message_id
+        _apply_struct_metadata(artifact.metadata, metadata)
 
         event = TaskArtifactUpdateEvent(
             task_id=self.state.task_id,

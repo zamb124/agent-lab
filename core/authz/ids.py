@@ -13,7 +13,7 @@ _FGA_OBJECT_ID_SEGMENT_SAFE = "-_.~@+*"
 _SLASH_COMPOUND_OBJECT_TYPES: frozenset[AuthzObjectType] = frozenset(
     {
         AuthzObjectType.PLATFORM_NAMESPACE,
-        AuthzObjectType.CRM_NAMESPACE,
+        AuthzObjectType.NETWORKLE_NAMESPACE,
         AuthzObjectType.FLOW,
         AuthzObjectType.FLOW_BRANCH,
         AuthzObjectType.TOOL,

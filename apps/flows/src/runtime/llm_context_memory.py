@@ -17,8 +17,8 @@ from apps.flows.src.models.resource import (
     PublishedMemoryConfig,
 )
 from apps.flows.src.state import ExecutionState
-from core.clients.crm_client import CrmClient
 from core.clients.llm.messages import messages_to_openai
+from core.clients.networkle_client import NetworkleClient
 from core.llm_context import LLMContextProfile
 from core.llm_context.models import LLMContextBlock
 from core.llm_context.sources import LLMContextSourceRequest
@@ -70,13 +70,13 @@ def _content_to_text(content: JsonValue) -> str:
     return ""
 
 
-class CRMContextMemorySource:
+class NetworkleContextMemorySource:
     """Источник блока kind=memory: recall NetWorkle по имени пространства из agent_memory resource."""
 
     def __init__(
         self,
         *,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         namespace: str,
         session_id: str,
         recall_budget: str = "standard",
@@ -92,7 +92,7 @@ class CRMContextMemorySource:
         clean = namespace.strip()
         if clean == "":
             raise ValueError("memory namespace is required")
-        self._crm_client: CrmClient = crm_client
+        self._networkle_client: NetworkleClient = networkle_client
         self._namespace: str = clean
         self._publication: PublishedMemoryConfig | None = publication
         self._state: ExecutionState | None = state
@@ -131,7 +131,7 @@ class CRMContextMemorySource:
             return []
         clean_query = query.strip()
         # Измерения исполнения не выражаются в wire: propagation envelope несёт
-        # initiator/session под HMAC end-to-end — CRM derive'ит scope-контекст сам.
+        # initiator/session под HMAC end-to-end — NETWORKLE derive'ит scope-контекст сам.
         # Wire их не несёт по построению — подделка скоупов невыразима (scopes.mdc).
         recall_request: JsonObject = {
             "query": clean_query[:16000],
@@ -149,7 +149,7 @@ class CRMContextMemorySource:
                 raise ValueError("Conflicting publication revision in this session")
             recall_request["publication_id"] = publication.publication_id
             recall_request["revision"] = pinned or publication.revision
-            response = await self._crm_client.read_memory_publication(recall_request)
+            response = await self._networkle_client.memory_read(recall_request)
             revision = response.get("revision")
             if type(revision) is not int or revision < 1:
                 raise ValueError("Invalid publication revision")
@@ -171,9 +171,9 @@ class CRMContextMemorySource:
                     now - timedelta(days=self._freshness_days)
                 )
                 recall_request["occurred_end"] = format_instant(now)
-            response = await self._crm_client.recall_memory(recall_request)
+            response = await self._networkle_client.memory_recall(recall_request)
         mission = response.get("recall_mission")
-        items = require_json_array(response.get("items"), "crm.recall_memory.items")
+        items = require_json_array(response.get("items"), "networkle.memory_recall.items")
         on_recall = self._on_recall
         if on_recall is not None and clean_query not in self._recall_emitted_queries:
             self._recall_emitted_queries.add(clean_query)
@@ -217,7 +217,7 @@ class CRMContextMemorySource:
         source_links: dict[str, str] = {}
         initial = len(lines)
         for raw in items:
-            item = require_json_object(raw, "crm.recall_memory.item")
+            item = require_json_object(raw, "networkle.memory_recall.item")
             memory_type = str(item.get("entity_type") or "")
             content = str(item.get("content") or "").strip()
             if content == "":
@@ -239,7 +239,7 @@ class CRMContextMemorySource:
                     if field == "file_evidence" and not self._include_sources:
                         continue
                     if item.get(field):
-                        values = require_json_array(item[field], f"crm.recall_memory.item.{field}")
+                        values = require_json_array(item[field], f"networkle.memory_recall.item.{field}")
                         parts.append(f"{field}: " + json.dumps(values, ensure_ascii=False, separators=(",", ":")))
             entry = "\n".join(parts)
             if counter.count_text("\n\n".join([*lines, entry])) <= self._max_tokens:
@@ -268,16 +268,16 @@ class CRMContextMemorySource:
 
 def resolve_memory_context_source_for_runtime(
     *,
-    crm_client: CrmClient,
+    networkle_client: NetworkleClient,
     settings: MemoryResourceConfig | None,
     state: ExecutionState | None,
     on_recall: MemoryRecallHook | None = None,
-) -> CRMContextMemorySource | None:
+) -> NetworkleContextMemorySource | None:
     """Memory source есть только когда resource после склейки дал настройки банка."""
     if state is None or settings is None:
         return None
-    return CRMContextMemorySource(
-        crm_client=crm_client,
+    return NetworkleContextMemorySource(
+        networkle_client=networkle_client,
         namespace=settings.address,
         publication=settings if isinstance(settings, PublishedMemoryConfig) else None,
         state=state,
@@ -370,14 +370,14 @@ class MemoryCapturePlacement(StrictBaseModel):
 
 async def write_runtime_memory_close(
     *,
-    crm_client: CrmClient,
+    networkle_client: NetworkleClient,
     placement: MemoryCapturePlacement,
     decision: RuntimeMemoryCloseDecision,
     session_id: str,
     node_id: str,
 ) -> RuntimeMemoryWriteResult:
     """Retain закрытого префикса в названное пространство. Сбой — исключение, не пустой результат."""
-    response = await crm_client.retain_memory(
+    response = await networkle_client.memory_retain(
         {
             "namespace": placement.namespace,
             "content": decision.content,
@@ -395,7 +395,7 @@ async def write_runtime_memory_close(
     )
     note_id = response.get("note_id")
     if not isinstance(note_id, str) or note_id == "":
-        raise RuntimeError("crm.retain_memory returned no note_id")
+        raise RuntimeError("networkle.memory_retain returned no note_id")
     return RuntimeMemoryWriteResult(
         note_id=note_id,
         cursor_key=decision.cursor_key,
@@ -538,7 +538,7 @@ def build_state_experience_decision(
 
 async def write_runtime_experience_fact(
     *,
-    crm_client: CrmClient,
+    networkle_client: NetworkleClient,
     placement: MemoryCapturePlacement,
     decision: RuntimeExperienceDecision,
     session_id: str,
@@ -549,7 +549,7 @@ async def write_runtime_experience_fact(
     Тот же путь записи, что у любой сущности NetWorkle; второго контура нет.
     Сбой — исключение, не тихий пропуск.
     """
-    entity = await crm_client.create_entity(
+    entity = await networkle_client.create_entity(
         entity_type="fact",
         name=decision.content.split("\n", 1)[0][:200],
         namespace=placement.namespace,
@@ -566,14 +566,14 @@ async def write_runtime_experience_fact(
     )
     entity_payload = entity.get("entity")
     if not isinstance(entity_payload, dict):
-        raise RuntimeError("crm.create_entity for experience returned no entity payload")
+        raise RuntimeError("networkle.create_entity for experience returned no entity payload")
     entity_id = entity_payload.get("entity_id")
     if not isinstance(entity_id, str) or entity_id == "":
-        raise RuntimeError("crm.create_entity for experience returned no entity_id")
+        raise RuntimeError("networkle.create_entity for experience returned no entity_id")
     for target_id in decision.touched_entity_ids:
         if target_id == entity_id:
             continue
-        _ = await crm_client.create_relationship(
+        _ = await networkle_client.create_relationship(
             source_entity_id=entity_id,
             target_entity_id=target_id,
             relationship_type="related_to",
@@ -618,7 +618,7 @@ def build_memory_capture_placement(
 
 
 __all__ = [
-    "CRMContextMemorySource",
+    "NetworkleContextMemorySource",
     "MemoryCapturePlacement",
     "build_memory_capture_placement",
     "flow_id_from_session_id",

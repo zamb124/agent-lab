@@ -19,7 +19,7 @@ from core.websocket.command_router import (
 
 def test_owner_service_for_known_scopes() -> None:
     assert owner_service_for_event_type("sync/messages/send_requested") == "sync"
-    assert owner_service_for_event_type("crm/entity/create_requested") == "crm"
+    assert owner_service_for_event_type("networkle/entity/create_requested") == "networkle"
     assert owner_service_for_event_type("wiki/pages/content_update_requested") == "wiki"
     assert owner_service_for_event_type("worktracker/work_items/create_requested") == "worktracker"
     assert owner_service_for_event_type("office/document/rename_requested") == "office"
@@ -31,7 +31,7 @@ def test_owner_service_for_known_scopes() -> None:
 
 def test_owner_service_unknown_scope_raises() -> None:
     with pytest.raises(ValueError, match="No command owner"):
-        owner_service_for_event_type("notify/crm/system_received")
+        owner_service_for_event_type("notify/networkle/system_received")
 
 
 def test_is_command_event_type() -> None:

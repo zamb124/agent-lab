@@ -7,14 +7,14 @@ from datetime import datetime
 from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import Index, atomic
+from oxyde import Index, atomic, execute_raw
 from pydantic import BaseModel, Field
 
 from core.models.billing_models import TariffPlan
 from core.models.identity_models.contracts import SYSTEM_COMPANY_ID
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
-from core.types import JsonObject
+from core.types import JsonObject, require_json_object
 from core.utils.time import utcnow
 
 
@@ -167,6 +167,27 @@ class Company(PlatformModel):
         return OffsetPage[Company](items=items, total=total, limit=limit, offset=offset)
 
     @classmethod
+    async def embedding_model_overrides(cls) -> dict[str, str]:
+        """Проекция для отбора stale-чанков. Не загружает ключи или остальные настройки."""
+        rows = await execute_raw(
+            """
+            SELECT company_id, metadata #>> '{ai_providers,embedding,model}' AS model
+            FROM companies
+            WHERE metadata #>> '{ai_providers,embedding,model}' IS NOT NULL
+            """,
+            [],
+            using="shared",
+        )
+        models: dict[str, str] = {}
+        for row in rows:
+            entry = require_json_object(row, "company embedding target")
+            cid, model = entry["company_id"], entry["model"]
+            if not isinstance(cid, str) or not isinstance(model, str):
+                raise ValueError("Invalid company embedding target")
+            models[cid] = model
+        return models
+
+    @classmethod
     async def directory_by_ids(cls, company_ids: Sequence[str]) -> dict[str, CompanyDirectoryEntry]:
         """Load only display and routing fields, without rosters or billing data."""
         if not company_ids:
@@ -174,6 +195,11 @@ class Company(PlatformModel):
         rows = await cls.objects.filter(company_id__in=list(company_ids)).values("company_id", "name", "subdomain").all()
         entries = (CompanyDirectoryEntry.model_validate(row) for row in rows)
         return {entry.company_id: entry for entry in entries}
+
+    @classmethod
+    async def create(cls, company: Self) -> Self:
+        """Insert only. A concurrent creator must never replace membership or owner."""
+        return await cls.objects.create(instance=company)
 
     @classmethod
     async def by_subdomain(cls, subdomain: str) -> Self | None:

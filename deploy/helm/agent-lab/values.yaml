@@ -210,17 +210,17 @@ applications:
       limits:
         cpu: "2"
         memory: 2Gi
-  crm:
+  networkle:
     nodeName: master
     enabled: true
     port: 8003
     replicas: 1
-    serviceName: crm
+    serviceName: networkle
     command:
       - granian
       - --interface
       - asgi
-      - apps.crm.main:app
+      - apps.networkle.main:app
       - --host
       - "0.0.0.0"
       - --port
@@ -237,9 +237,9 @@ applications:
       - --static-path-mount
       - core/frontend/static
       - --static-path-route
-      - /crm/ui/static
+      - /networkle/ui/static
       - --static-path-mount
-      - apps/crm/ui-dist
+      - apps/networkle/ui-dist
     resources:
       requests:
         cpu: 200m
@@ -792,7 +792,7 @@ workers:
       limits:
         cpu: "2"
         memory: 3Gi
-  crm-worker:
+  networkle-worker:
     nodeName: master
     enabled: true
     replicas: 1
@@ -800,7 +800,7 @@ workers:
       [
         "taskiq",
         "worker",
-        "apps.crm.worker:worker_app",
+        "apps.networkle.worker:worker_app",
         "--workers",
         "1",
       ]
@@ -811,7 +811,7 @@ workers:
       limits:
         cpu: "2"
         memory: 3Gi
-  crm-summary-worker:
+  networkle-summary-worker:
     nodeName: master
     enabled: true
     replicas: 1
@@ -819,7 +819,7 @@ workers:
       [
         "taskiq",
         "worker",
-        "apps.crm.worker_summary:worker_app",
+        "apps.networkle.worker_summary:worker_app",
         "--workers",
         "1",
       ]

@@ -26,7 +26,7 @@ class FileSourceDefaults:
 
 
 FILE_SOURCE_DEFAULTS: dict[FileSourceKind, FileSourceDefaults] = {
-    FileSourceKind.CRM_ENTITY: FileSourceDefaults(retention_kind=FileRetentionKind.CRM_ENTITY),
+    FileSourceKind.NETWORKLE_ENTITY: FileSourceDefaults(retention_kind=FileRetentionKind.NETWORKLE_ENTITY),
     FileSourceKind.FLOW_SESSION: FileSourceDefaults(retention_kind=FileRetentionKind.FLOW_SESSION),
     FileSourceKind.FLOW_ASSET: FileSourceDefaults(retention_kind=FileRetentionKind.FLOW_ASSET),
     FileSourceKind.WORK_ITEM: FileSourceDefaults(retention_kind=FileRetentionKind.WORK_ITEM),

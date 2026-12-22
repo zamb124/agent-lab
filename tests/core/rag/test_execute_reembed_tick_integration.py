@@ -11,6 +11,13 @@ from datetime import datetime, timezone
 import pytest
 from oxyde import execute_raw
 
+from core.ai.company_settings import (
+    METADATA_KEY,
+    CompanyAIProviders,
+    CompanyEmbeddingOverride,
+    encrypt_secret,
+)
+from core.context import get_context
 from core.models.identity_models import Company, User
 from core.rag.reembed_stale_documents import _run_reembed_round, execute_reembed_tick
 from core.types import require_json_object
@@ -388,3 +395,44 @@ async def test_orphan_cleanup_tick_requires_schedule_task_id(rag_worker_di) -> N
         await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="  ", di=rag_worker_di)
     with pytest.raises(ValueError, match="schedule_task_id"):
         await rag_cleanup_orphan_company_chunks_tick(schedule_task_id="", di=rag_worker_di)
+
+
+@pytest.mark.asyncio
+async def test_reembed_keeps_company_model_with_zero_balance_and_restores_context(
+    frontend_di, rag_provider_pgvector, unique_id,
+) -> None:
+    initial = get_context()
+    billing = make_test_billing_service(balance_enforcement_enabled=True)
+    target = rag_provider_pgvector.embedding_model_name()
+    companies = [f"private_{unique_id}", f"managed_{unique_id}"]
+    for cid in companies:
+        _ = await _seed_solvent_company(frontend_di, cid=cid, balance=0.0)
+        if cid == companies[0]:
+            company = await Company.get(cid)
+            assert company is not None
+            override = CompanyEmbeddingOverride(
+                provider="openrouter", model="private/batch", dimension=1024,
+                api_key_encrypted=encrypt_secret("fixture-only"),
+            )
+            company.metadata[METADATA_KEY] = CompanyAIProviders(embedding=override).to_metadata_dict()
+            _ = await Company.set(company)
+        await _insert_stale_chunk(
+            chunk_id=f"chunk_{cid}", namespace_id=f"ns_{cid}", company_id=cid, content="company document",
+        )
+    _ = await _run_reembed_round(
+        provider=rag_provider_pgvector, batch_size=10000, target_embedding_model=target,
+        schedule_task_id=f"test_{unique_id}", channel="test_worker", billing_service=billing,
+    )
+    assert get_context() is initial
+    private_id = f"chunk_{companies[0]}"
+    assert await _chunk_state(private_id) == ("private/batch", True, True)
+    assert await _chunk_state(f"chunk_{companies[1]}") == (None, False, True)
+    rows = await rag_provider_pgvector.fetch_stale_chunks_for_reembed(
+        limit=10000, target_embedding_model=target, company_models=await Company.embedding_model_overrides(),
+    )
+    assert private_id not in {row[0] for row in rows}
+    for cid, content in [(companies[1], "company document"), (companies[0], "obsolete text")]:
+        assert await rag_provider_pgvector.write_reembed_chunk_embeddings(
+            [(private_id, content, [0.0] * 1024)], target, company_id=cid,
+        ) == 0
+    assert await _chunk_state(private_id) == ("private/batch", True, True)

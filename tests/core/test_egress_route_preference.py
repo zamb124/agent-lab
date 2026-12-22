@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 
 import pytest
@@ -33,6 +34,8 @@ class _SetFails(RedisClient):
         ("https://Example.COM/path", "https://example.com:443"),
         ("http://Api.Service:8080/v1", "http://api.service:8080"),
         ("HTTP://h:444/x", "http://h:444"),
+        ("https://Vendor.Example./path?query=private", "https://vendor.example:443"),
+        ("https://[2001:db8::1]/v1", "https://[2001:db8::1]:443"),
     ],
 )
 def test_normalized_http_origin_ok(url: str, expected: str) -> None:
@@ -102,3 +105,38 @@ async def test_egress_prefer_proxy_roundtrip_real_redis() -> None:
         reset_egress_route_preference()
         await client.delete(key)
         await client.close()
+
+
+async def test_hung_preference_store_does_not_block_or_swallow_cancellation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    connected = asyncio.Event()
+
+    async def stalled(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        connected.set()
+        try:
+            _ = await reader.read()
+        finally:
+            writer.close()
+
+    async with await asyncio.start_server(stalled, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        redis = RedisClient(f"redis://127.0.0.1:{port}/0")
+        origin = "https://vendor.example:443"
+        preference = EgressRoutePreference(
+            redis, ProxyConfig(enabled=True, proxies=["http://127.0.0.1:9"], preference_timeout_seconds=0.25)
+        )
+        try:
+            async with asyncio.timeout(5):
+                task = asyncio.create_task(preference.prefer_proxy_get(origin))
+                await connected.wait()
+                _ = task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    _ = await task
+                assert not await preference.prefer_proxy_get(origin)
+                await preference.prefer_proxy_set(origin)
+                await preference.prefer_proxy_delete(origin)
+            assert "http.egress_preference_unavailable" in caplog.text
+        finally:
+            server.close_clients()
+            await redis.close()

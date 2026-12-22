@@ -390,25 +390,7 @@ class CatalogService:
         Вызывается из ``*/company/init`` сервисов — до первого
         ``create_product`` базовая ЕИ обязана существовать.
         """
-        for name, category, factor, is_reference in (
-            ("Units", "unit", Decimal("1"), True),
-            ("kg", "weight", Decimal("1"), True),
-            ("g", "weight", Decimal("0.001"), False),
-            ("m", "length", Decimal("1"), True),
-            ("l", "volume", Decimal("1"), True),
-        ):
-            if await CatalogUom.exists_by_name(company_id, name):
-                continue
-            _ = await CatalogUom.create(
-                CatalogUom(
-                    uom_id=generate_id("uom"),
-                    company_id=company_id,
-                    name=name,
-                    category=category,
-                    factor=factor,
-                    is_reference=is_reference,
-                )
-            )
+        await CatalogUom.ensure_defaults(company_id)
 
     async def list_packagings(
         self, *, company_id: str, product_id: str | None = None

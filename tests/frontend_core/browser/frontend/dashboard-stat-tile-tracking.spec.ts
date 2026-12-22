@@ -48,6 +48,8 @@ describe('dashboard stat tile tracking', function () {
                 return Promise.resolve({
                     plan: 'basic',
                     balance: 1200,
+                    available_balance: 950,
+                    router_held: 250,
                     current_month_spent: 800,
                 });
             }
@@ -105,7 +107,7 @@ describe('dashboard stat tile tracking', function () {
                 tile instanceof HTMLElement ? tile.shadowRoot?.textContent ?? '' : ''
             ));
             const joined = texts.join('\n');
-            return joined.includes('Plan') && joined.includes('Basic') && joined.includes('2 / 2');
+            return joined.includes('Plan') && joined.includes('Basic') && joined.includes('950') && joined.includes('2 / 2');
         }, 'dashboard strip ready', { timeout: 4000 });
 
         const track = document.querySelector('#track');

@@ -11,11 +11,11 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
-from urllib.parse import urlparse
 
 import jwt
 import pytest
 from httpx2 import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 
 from core.config import get_settings
 from core.models.identity_models import Company, User
@@ -30,25 +30,7 @@ from core.utils.invite_tokens import (
     get_invite_token_service,
 )
 from core.utils.tokens import get_token_service
-
-
-def _short_code_from_invite_url(invite_url: str) -> str:
-    parsed = urlparse(invite_url)
-    path = parsed.path or ""
-    if not path.startswith("/l/"):
-        raise ValueError(f"Ожидался путь /l/{{code}} в invite_url: {invite_url}")
-    segments = [s for s in path.split("/") if s]
-    if len(segments) < 2 or segments[0] != "l":
-        raise ValueError(f"Некорректный путь короткой ссылки: {path}")
-    return segments[1]
-
-
-async def _jwt_from_invite_url(frontend_di, invite_url: str) -> str:
-    code = _short_code_from_invite_url(invite_url)
-    raw = await frontend_di.short_link_service.get_invite_jwt_by_code(code)
-    if raw is None:
-        raise ValueError("JWT не найден по короткому коду")
-    return raw
+from tests.frontend.api.invites import invite_code, resolve_invite_jwt
 
 
 async def _insert_invite_short_link_row(jwt_str: str, expires_at: datetime) -> str:
@@ -69,59 +51,35 @@ async def _insert_invite_short_link_row(jwt_str: str, expires_at: datetime) -> s
     return code
 
 
+def _invite_redis() -> Redis:
+    settings = get_settings()
+    return Redis.from_url(
+        settings.database.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+    )
+
+
 async def _redis_get(key: str) -> str | None:
-    import redis.asyncio as aioredis
-
-    settings = get_settings()
-    client = aioredis.from_url(
-        settings.database.redis_url,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
-    try:
-        return await client.get(key)
-    finally:
-        await client.aclose()
+    async with _invite_redis() as client:
+        value = await client.get(key)
+        assert value is None or isinstance(value, str)
+        return value
 
 
-async def _redis_delete(key: str) -> None:
-    import redis.asyncio as aioredis
-
-    settings = get_settings()
-    client = aioredis.from_url(
-        settings.database.redis_url,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
-    try:
-        await client.delete(key)
-    finally:
-        await client.aclose()
+def _invite_secret() -> str:
+    secret = get_settings().auth.jwt_secret_key
+    if not secret:
+        raise RuntimeError("auth.jwt_secret_key не задан")
+    return secret
 
 
-async def _redis_set(key: str, value: str, ex: int) -> None:
-    import redis.asyncio as aioredis
-
-    settings = get_settings()
-    client = aioredis.from_url(
-        settings.database.redis_url,
-        decode_responses=True,
-        socket_connect_timeout=5,
-        socket_timeout=5,
-    )
-    try:
-        await client.set(key, value, ex=ex)
-    finally:
-        await client.aclose()
+def _decode_invite(token: str) -> dict[str, Any]:
+    return jwt.decode(token, _invite_secret(), algorithms=["HS256"], audience=INVITE_TOKEN_AUDIENCE)
 
 
 def _build_expired_invite_jwt(company_id: str, role: str, jti: str, invited_by: str) -> str:
-    settings = get_settings()
-    secret = settings.auth.jwt_secret_key
-    if not secret:
-        raise RuntimeError("auth.jwt_secret_key не задан")
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
         "typ": INVITE_TOKEN_TYPE,
@@ -133,7 +91,7 @@ def _build_expired_invite_jwt(company_id: str, role: str, jti: str, invited_by: 
         "iat": int((now - timedelta(days=2)).timestamp()),
         "exp": int((now - timedelta(hours=1)).timestamp()),
     }
-    return jwt.encode(payload, secret, algorithm="HS256")
+    return jwt.encode(payload, _invite_secret(), algorithm="HS256")
 
 
 def _build_wrong_signature_invite_jwt(company_id: str) -> str:
@@ -220,14 +178,9 @@ class TestInvitesGenerateAPI:
         assert data["expires_in_seconds"] > 0
         invite_url = data["invite_url"]
         assert "/l/" in invite_url
-        jwt_str = await _jwt_from_invite_url(frontend_di, invite_url)
+        jwt_str = await resolve_invite_jwt(frontend_di, invite_url)
         assert len(jwt_str) > 20
-        decoded = jwt.decode(
-            jwt_str,
-            get_settings().auth.jwt_secret_key,
-            algorithms=["HS256"],
-            audience=INVITE_TOKEN_AUDIENCE,
-        )
+        decoded = _decode_invite(jwt_str)
         assert decoded.get("invited_by") == owner_data.user_id
 
     async def test_generate_unauthorized(self, frontend_client: AsyncClient):
@@ -300,14 +253,9 @@ class TestInvitesAcceptAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
-        invite_jwt = await _jwt_from_invite_url(frontend_di, invite_url)
-        invite_payload = jwt.decode(
-            invite_jwt,
-            get_settings().auth.jwt_secret_key,
-            algorithms=["HS256"],
-            audience=INVITE_TOKEN_AUDIENCE,
-        )
+        short_code = invite_code(invite_url)
+        invite_jwt = await resolve_invite_jwt(frontend_di, invite_url)
+        invite_payload = _decode_invite(invite_jwt)
         jti = invite_payload["jti"]
 
         _, invitee_headers = await _create_invitee_no_company(frontend_di)
@@ -362,7 +310,7 @@ class TestInvitesAcceptAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
+        short_code = invite_code(invite_url)
 
         _, h1 = await _create_invitee_no_company(frontend_di)
         _, h2 = await _create_invitee_no_company(frontend_di)
@@ -403,18 +351,14 @@ class TestInvitesAcceptAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
-        invite_jwt = await _jwt_from_invite_url(frontend_di, invite_url)
-        invite_payload = jwt.decode(
-            invite_jwt,
-            get_settings().auth.jwt_secret_key,
-            algorithms=["HS256"],
-            audience=INVITE_TOKEN_AUDIENCE,
-        )
+        short_code = invite_code(invite_url)
+        invite_jwt = await resolve_invite_jwt(frontend_di, invite_url)
+        invite_payload = _decode_invite(invite_jwt)
         jti = invite_payload["jti"]
         key = f"{INVITE_REDIS_KEY_PREFIX}{jti}"
 
-        await _redis_delete(key)
+        async with _invite_redis() as client:
+            await client.delete(key)
 
         accept = await frontend_client.post(
             "/frontend/api/invites/accept",
@@ -484,23 +428,9 @@ class TestInvitesAcceptAPI:
         frontend_di,
     ):
         missing_id = f"missing_co_{uuid.uuid4().hex[:16]}"
-        jti = f"jti_miss_{uuid.uuid4().hex[:12]}"
-        settings = get_settings()
-        now = datetime.now(timezone.utc)
-        token_service = get_token_service()
-        owner_data = token_service.validate_token(auth_token)
+        owner_data = get_token_service().validate_token(auth_token)
         assert owner_data is not None
-        payload: dict[str, Any] = {
-            "typ": INVITE_TOKEN_TYPE,
-            "aud": INVITE_TOKEN_AUDIENCE,
-            "company_id": missing_id,
-            "role": "developer",
-            "invited_by": owner_data.user_id,
-            "jti": jti,
-            "iat": int(now.timestamp()),
-            "exp": int((now + timedelta(hours=1)).timestamp()),
-        }
-        invite_jwt = jwt.encode(payload, settings.auth.jwt_secret_key, algorithm="HS256")
+        invite_jwt, _ = get_invite_token_service().create(missing_id, "developer", invited_by=owner_data.user_id)
         row_expires = datetime.now(timezone.utc) + timedelta(hours=24)
         short_code = await _insert_invite_short_link_row(invite_jwt, row_expires)
 
@@ -548,7 +478,7 @@ class TestInvitesAcceptAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
+        short_code = invite_code(invite_url)
 
         foreign_loaded = await Company.get(foreign_id)
         assert foreign_loaded is not None
@@ -601,7 +531,7 @@ class TestInvitesPreviewAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
+        short_code = invite_code(invite_url)
 
         preview = await frontend_client.post(
             "/frontend/api/invites/preview",
@@ -654,20 +584,7 @@ class TestInvitesPreviewAPI:
         assert owner_data is not None
         cid = owner_data.company_id
         fake_inviter = f"no_such_user_{uuid.uuid4().hex[:12]}"
-        jti = f"jti_prev_{uuid.uuid4().hex[:12]}"
-        settings = get_settings()
-        now = datetime.now(timezone.utc)
-        payload: dict[str, Any] = {
-            "typ": INVITE_TOKEN_TYPE,
-            "aud": INVITE_TOKEN_AUDIENCE,
-            "company_id": cid,
-            "role": "developer",
-            "invited_by": fake_inviter,
-            "jti": jti,
-            "iat": int(now.timestamp()),
-            "exp": int((now + timedelta(hours=1)).timestamp()),
-        }
-        raw = jwt.encode(payload, settings.auth.jwt_secret_key, algorithm="HS256")
+        raw, _ = get_invite_token_service().create(cid, "developer", invited_by=fake_inviter)
         row_expires = datetime.now(timezone.utc) + timedelta(hours=24)
         short_code = await _insert_invite_short_link_row(raw, row_expires)
 
@@ -690,14 +607,15 @@ class TestInvitesPreviewAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        short_code = _short_code_from_invite_url(invite_url)
-        jwt_str = await _jwt_from_invite_url(frontend_di, invite_url)
+        short_code = invite_code(invite_url)
+        jwt_str = await resolve_invite_jwt(frontend_di, invite_url)
         invite_data = get_invite_token_service().validate(jwt_str)
-        await _redis_set(
-            f"{INVITE_REDIS_KEY_PREFIX}{invite_data.jti}",
-            "1",
-            ex=86400,
-        )
+        async with _invite_redis() as client:
+            await client.set(
+                f"{INVITE_REDIS_KEY_PREFIX}{invite_data.jti}",
+                "1",
+                ex=86400,
+            )
 
         response = await frontend_client.post(
             "/frontend/api/invites/preview",
@@ -718,7 +636,7 @@ class TestShortLinkResolveInviteAPI:
         )
         assert gen.status_code == 200
         invite_url = gen.json()["invite_url"]
-        code = _short_code_from_invite_url(invite_url)
+        code = invite_code(invite_url)
         transport = ASGITransport(app=frontend_app)
         async with AsyncClient(transport=transport, base_url="http://testserver", follow_redirects=False) as raw:
             r = await raw.get(f"/l/{code}")
@@ -734,7 +652,7 @@ class TestShortLinkResolveInviteAPI:
         link_token = uuid.uuid4().hex
         expires_at = datetime.now(timezone.utc) + timedelta(hours=2)
         url = await svc.mint_sync_channel_invite(link_token, expires_at, f"test_co_{uuid.uuid4().hex[:8]}")
-        code = _short_code_from_invite_url(url)
+        code = invite_code(url)
         try:
             transport = ASGITransport(app=frontend_app)
             async with AsyncClient(transport=transport, base_url="http://testserver", follow_redirects=False) as raw:
@@ -758,7 +676,7 @@ class TestInviteTokenServiceUnit:
     """Прямая проверка сервиса токенов (тот же код, что и в API)."""
 
     async def test_create_validate_roundtrip(self):
-        from core.utils.invite_tokens import get_invite_token_service
+        from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
 
         svc = get_invite_token_service()
         cid = f"co_{uuid.uuid4().hex[:8]}"
@@ -769,6 +687,8 @@ class TestInviteTokenServiceUnit:
         assert data.role == "admin"
         assert data.invited_by == inviter
         assert data.jti == jti
+        assert data.exp.utcoffset() == data.iat.utcoffset() == timedelta(0)
+        assert data.exp - data.iat == timedelta(seconds=INVITE_EXPIRES_SECONDS)
         assert await svc.jti_already_used(jti) is False
         assert await svc.burn(jti, ttl_seconds=60) is True
         assert await svc.jti_already_used(jti) is True

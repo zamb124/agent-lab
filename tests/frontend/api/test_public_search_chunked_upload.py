@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
-
 import pytest
-import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
+from httpx2 import AsyncClient
 
 from core.utils.tokens import TokenType, get_token_service
 from tests.files.chunked_upload_helpers import (
@@ -15,27 +12,11 @@ from tests.files.chunked_upload_helpers import (
 )
 
 
-def _unique_client_ip(unique_id: str) -> str:
-    digest = hashlib.sha256(unique_id.encode("utf-8")).digest()
-    return f"10.{digest[0]}.{digest[1]}.{digest[2]}"
-
-
 def _session_headers() -> dict[str, str]:
     return {
         "origin": "http://testserver",
         "referer": "http://testserver/search",
     }
-
-
-@pytest_asyncio.fixture
-async def public_search_client(frontend_app, unique_id):
-    transport = ASGITransport(app=frontend_app, client=(_unique_client_ip(unique_id), 12345))
-    async with AsyncClient(
-        transport=transport,
-        base_url="http://testserver",
-        follow_redirects=True,
-    ) as client:
-        yield client
 
 
 @pytest.mark.asyncio

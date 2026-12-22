@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import cast
 
 from core.capabilities.runtime_executables import platform_runtime_dir
+from scripts.dev.process_env import child_environment
 
 RUNTIME_ROOT = platform_runtime_dir()
 BIN_DIR = RUNTIME_ROOT / "bin"
@@ -84,14 +85,14 @@ def _symlink(source: Path, name: str) -> None:
 
 
 def _symlink_existing_command(name: str) -> None:
-    env = _runtime_path_env()
+    env = runtime_path_env()
     executable = shutil.which(name, path=env["PATH"])
     if executable is not None:
         _symlink(Path(executable), name)
 
 
-def _runtime_path_env() -> dict[str, str]:
-    env = dict(os.environ)
+def runtime_path_env() -> dict[str, str]:
+    env = child_environment()
     env["PATH"] = f"{BIN_DIR}:{env.get('PATH', '')}"
     cargo_home = RUNTIME_ROOT / "cargo"
     rustup_home = RUNTIME_ROOT / "rustup"
@@ -103,7 +104,7 @@ def _runtime_path_env() -> dict[str, str]:
 
 
 def _command_output(command: list[str], *, env: dict[str, str] | None = None) -> str | None:
-    search_env = env if env is not None else _runtime_path_env()
+    search_env = env if env is not None else runtime_path_env()
     executable = shutil.which(command[0], path=search_env["PATH"])
     if executable is None:
         return None
@@ -148,7 +149,7 @@ def _pnpm_ready() -> bool:
 
 
 def _mprocs_ready() -> bool:
-    return shutil.which("mprocs", path=_runtime_path_env()["PATH"]) is not None
+    return shutil.which("mprocs", path=runtime_path_env()["PATH"]) is not None
 
 
 def _rust_host_triple() -> str:
@@ -237,7 +238,7 @@ def _install_dotnet() -> None:
 
 
 def _install_pnpm() -> None:
-    env = _runtime_path_env()
+    env = runtime_path_env()
     npm = shutil.which("npm", path=env["PATH"])
     if npm is None:
         raise RuntimeError("npm is required before pnpm install")
@@ -256,7 +257,7 @@ def _install_rustup() -> None:
     rustup_home = RUNTIME_ROOT / "rustup"
     cargo_home.mkdir(parents=True, exist_ok=True)
     rustup_home.mkdir(parents=True, exist_ok=True)
-    env = _runtime_path_env()
+    env = runtime_path_env()
     env["CARGO_HOME"] = str(cargo_home)
     env["RUSTUP_HOME"] = str(rustup_home)
     env["PATH"] = f"{cargo_home / 'bin'}:{env['PATH']}"
@@ -292,7 +293,7 @@ def _ensure_rust() -> None:
         channel = cast(object, tomllib.load(file)["toolchain"]["channel"])
     if not isinstance(channel, str) or not re.fullmatch(r"\d+\.\d+\.\d+", channel):
         raise ValueError(f"Expected pinned Rust toolchain in {config}")
-    env = _runtime_path_env()
+    env = runtime_path_env()
     _run([str(tools / "rustup"), "default", channel], env=env)
     _ = subprocess.run([str(tools / "cargo"), "--version"], cwd=config.parent, env=env, check=True)
 
@@ -306,13 +307,12 @@ def _install_mprocs() -> None:
 
 
 def _print_versions() -> None:
-    env = _runtime_path_env()
+    env = runtime_path_env()
     for command in (
         ["node", "--version"],
         ["go", "version"],
         ["dotnet", "--list-sdks"],
         ["pnpm", "--version"],
-        ["cargo", "--version"],
     ):
         completed = subprocess.run(command, check=True, capture_output=True, text=True, env=env)
         print(completed.stdout.strip(), flush=True)

@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from shutil import copyfile
+from typing import Protocol, runtime_checkable
 from urllib.parse import urlparse, urlunparse
 
 import pytest
 import pytest_asyncio
+from asyncpg import Connection
 from oxyde import PoolSettings
 from oxyde.db.pool import AsyncDatabase
 from oxyde.migrations import rollback_migrations
@@ -333,7 +335,20 @@ class _Statements:
         self.sql.append(sql)
 
 
-async def _apply_sql(connection, direction) -> None:
+@runtime_checkable
+class _SqlMigration(Protocol):
+    def upgrade(self, statements: _Statements) -> None: ...
+    def downgrade(self, statements: _Statements) -> None: ...
+
+
+def _migration(path: str) -> _SqlMigration:
+    module = import_module(path)
+    if not isinstance(module, _SqlMigration):
+        raise TypeError(f"Both directions are required for {path}")
+    return module
+
+
+async def _apply_sql(connection: Connection, direction: Callable[[_Statements], None]) -> None:
     statements = _Statements()
     direction(statements)
     for sql in statements.sql:
@@ -346,7 +361,7 @@ async def test_project_branch_identity_and_rollback_guard(chain_database: ChainD
 
     from core.sandbox.guest.models import sandbox_guest_id
 
-    migration = import_module("migrations.shared.0024_project_branch")
+    migration = _migration("migrations.shared.0024_project_branch")
     connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
 
     try:
@@ -379,7 +394,7 @@ async def test_project_branch_identity_and_rollback_guard(chain_database: ChainD
 async def test_revision_catalog_check_and_rollback_guard(chain_database: ChainDatabase) -> None:
     from asyncpg.exceptions import CheckViolationError
 
-    migration = import_module("migrations.shared.0025_document_revision")
+    migration = _migration("migrations.shared.0025_document_revision")
     connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         _ = await connection.execute("""
@@ -389,7 +404,7 @@ async def test_revision_catalog_check_and_rollback_guard(chain_database: ChainDa
             );
             INSERT INTO files VALUES ('office_document', 'catalog');
         """)
-        await _apply_sql(connection, import_module("migrations.shared.0010_stock_entity_files_catalog").upgrade)
+        await _apply_sql(connection, _migration("migrations.shared.0010_stock_entity_files_catalog").upgrade)
         await _apply_sql(connection, migration.upgrade)
         _ = await connection.execute("INSERT INTO files VALUES ('document_revision', NULL), ('stock_entity', NULL)")
         with pytest.raises(CheckViolationError):
@@ -410,7 +425,7 @@ async def test_revision_catalog_check_and_rollback_guard(chain_database: ChainDa
 async def test_rag_status_migration_preserves_attempts_and_prevents_loss(chain_database: ChainDatabase) -> None:
     from asyncpg.exceptions import UniqueViolationError
 
-    migration = import_module("migrations.rag.0003_namespace_document_status")
+    migration = _migration("migrations.rag.0003_namespace_document_status")
     connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
     try:
         _ = await connection.execute("""
@@ -432,12 +447,68 @@ async def test_rag_status_migration_preserves_attempts_and_prevents_loss(chain_d
             await _apply_sql(connection, migration.downgrade)
         rows = await connection.fetch("SELECT * FROM document_processing_status ORDER BY task_id")
         assert [row["task_id"] for row in rows] == ["first", "second"]
-        assert len(rows[0]["document_processing_status_id"]) == 32
+        status_id = rows[0]["document_processing_status_id"]
+        assert isinstance(status_id, str) and len(status_id) == 32
         assert "s3_key" not in rows[0] and "s3_bucket" not in rows[0]
         _ = await connection.execute("DELETE FROM document_processing_status WHERE task_id='second'")
         await _apply_sql(connection, migration.downgrade)
         rows = await connection.fetch("SELECT * FROM document_processing_status")
         assert len(rows) == 1 and rows[0]["task_id"] == "first"
         assert "document_processing_status_id" not in rows[0]
+    finally:
+        await connection.close()
+
+
+@pytest.mark.no_test_doubles
+@pytest.mark.no_service_client_patch
+@pytest.mark.asyncio
+async def test_router_reservation_survives_network_migration(chain_database: ChainDatabase, tmp_path: Path) -> None:
+    """Build the shared schema from scratch, then upgrade a live reservation without inventing its route."""
+    source = Path("migrations/shared")
+    for number in range(1, 34):
+        (file,) = source.glob(f"{number:04d}_*.py")
+        _ = copyfile(file, tmp_path / file.name)
+    database = chain_database
+    await apply_service_migrations(database.service, database.url, str(tmp_path))
+    connection = await open_postgres_connection(database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute(
+            """
+            INSERT INTO router_operations (
+                operation_id, company_id, project_id, user_id, principal_id, connection_revision,
+                request_digest, scope_digest, endpoint, model_id, cost_origin, state,
+                reservation_id, held_rub, created_at, updated_at
+            ) VALUES (
+                'op1', 'co', 'pr', 'us', 'key', 'rev', 'digest', 'scope', 'chat/completions',
+                'model', 'platform', 'admitted', 'res', 0.000001, now(), now()
+            )
+            """
+        )
+        _ = await connection.execute(
+            """
+            INSERT INTO api_keys (
+                key_id, company_id, name, key_hash, key_prefix, scopes, created_by, revoked, created_at
+            ) VALUES ('original', 'co', 'original', 'test-hash', 'hum_prefix', '["agents:read"]', 'us', false, now())
+            """
+        )
+        for number in range(34, 38):
+            (file,) = source.glob(f"{number:04d}_*.py")
+            _ = copyfile(file, tmp_path / file.name)
+        for _attempt in range(2):
+            await apply_service_migrations(database.service, database.url, str(tmp_path))
+        keys = await connection.fetch("SELECT key_hash, revoked, router_policy FROM api_keys WHERE key_id='original'")
+        assert await connection.fetchval("SELECT count(*) FROM router_project_limits") == 0
+        assert await connection.fetchval(
+            "SELECT to_regclass('router_operations_company_id_project_id_created_at_idx') IS NOT NULL"
+        )
+        assert [(row["key_hash"], row["revoked"], row["router_policy"]) for row in keys] == [
+            ("test-hash", False, None)
+        ]
+        rows = await connection.fetch(
+            "SELECT reservation_id, held_rub::text AS held, network_path FROM router_operations"
+        )
+        assert [(row["reservation_id"], row["held"], row["network_path"]) for row in rows] == [
+            ("res", "0.000001", None)
+        ]
     finally:
         await connection.close()

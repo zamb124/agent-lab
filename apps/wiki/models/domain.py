@@ -41,7 +41,7 @@ class WikiLinkTargetKind(StrEnum):
     """Куда указывает исходящая ссылка страницы."""
 
     WIKI_PAGE = "wiki_page"
-    CRM_ENTITY = "crm_entity"
+    NETWORKLE_ENTITY = "networkle_entity"
     FILE = "file"
     WORK_ITEM = "work_item"
     SYNC_MESSAGE = "sync_message"

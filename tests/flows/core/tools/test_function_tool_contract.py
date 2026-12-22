@@ -7,13 +7,13 @@ from typing import ClassVar
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import tool_sdk_method_name
 from apps.flows.src.tools.decorator import FunctionTool
 from core.authz.group_sync import sync_user_groups
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from tests.flows.fixtures.state import workflow_state
 
 
 class _EchoArgs(BaseModel):
@@ -81,11 +81,8 @@ async def test_function_tool_inherits_permission_check(di, unique_id) -> None:
     try:
         denied = await contract_echo_tool.run(
             {"value": "hello"},
-            ExecutionState(
-                task_id="task-1",
-                context_id="ctx-1",
-                user_id=denied_user,
-                session_id="flow:ctx-1",
+            workflow_state(
+                flow_id="flow", task_id="task-1", context_id="ctx-1", user_id=denied_user
             ),
         )
         assert isinstance(denied, str)
@@ -93,11 +90,8 @@ async def test_function_tool_inherits_permission_check(di, unique_id) -> None:
 
         allowed = await contract_echo_tool.run(
             {"value": "hello"},
-            ExecutionState(
-                task_id="task-2",
-                context_id="ctx-2",
-                user_id=allowed_user,
-                session_id="flow:ctx-2",
+            workflow_state(
+                flow_id="flow", task_id="task-2", context_id="ctx-2", user_id=allowed_user
             ),
         )
         assert allowed == {"value": "hello"}

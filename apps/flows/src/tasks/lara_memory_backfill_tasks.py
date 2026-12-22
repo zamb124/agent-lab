@@ -7,7 +7,6 @@ Backfill памяти Lara для существующих компаний.
 кастомизированная память или сознательно удалённый ключ никогда не затираются.
 """
 
-from pathlib import Path
 
 from apps.flows.di import Di
 from apps.flows.src.models.flow_config import FlowConfig
@@ -59,10 +58,7 @@ async def lara_memory_backfill(
             return {"company_id": company_id, "status": "already_present"}
 
         # canonical-источник — сам bundle: backfill не дублирует форму ресурса
-        bundles_dir = Path(__file__).parent.parent.parent / 'bundles'
         loader = FlowsLoader(
-            bundles_dir=bundles_dir,
-            registry_path=Path(__file__).parent.parent.parent / 'registry.yaml',
             flow_access_service=di.flow_access_service,
             files_service=di.files_service,
             agent_memory_provisioner=di.agent_memory_provisioner,

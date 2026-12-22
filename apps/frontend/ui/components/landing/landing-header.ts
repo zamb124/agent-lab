@@ -1007,6 +1007,14 @@ export class LandingHeader extends PlatformElement {
                 this.t('header.product_agents_title'), this.t('header.product_agents_desc'), mobile,
             ),
             this._renderProductNavCard(
+                `${prefix}/products/ai-router`, '/static/core/assets/service_logos/ai_router_logo.svg',
+                this.t('header.product_ai_router_title'), this.t('header.product_ai_router_desc'), mobile,
+            ),
+            this._renderProductNavCard(
+                `${prefix}/products/memory`, '/static/core/assets/service_logos/memory_logo.svg',
+                this.t('header.product_memory_title'), this.t('header.product_memory_desc'), mobile,
+            ),
+            this._renderProductNavCard(
                 `${prefix}/products/worktracker`, '/static/core/assets/service_logos/worktracker_logo.svg',
                 this.t('header.product_worktracker_title'), this.t('header.product_worktracker_desc'), mobile,
             ),
@@ -1015,8 +1023,8 @@ export class LandingHeader extends PlatformElement {
                 this.t('header.product_stock_title'), this.t('header.product_stock_desc'), mobile,
             ),
             this._renderProductNavCard(
-                `${prefix}/products/crm`, '/static/core/assets/service_logos/crm_logo.svg',
-                this.t('header.product_crm_title'), this.t('header.product_crm_desc'), mobile,
+                `${prefix}/products/networkle`, '/static/core/assets/service_logos/networkle_logo.svg',
+                this.t('header.product_networkle_title'), this.t('header.product_networkle_desc'), mobile,
             ),
             this._renderProductNavCard(
                 `${prefix}/products/sync`, '/static/core/assets/service_logos/sync_logo.svg',

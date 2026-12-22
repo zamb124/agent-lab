@@ -6,8 +6,8 @@
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.misc.agent_session_tools import reason
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestReasonTool:
@@ -16,12 +16,7 @@ class TestReasonTool:
     @pytest.mark.asyncio
     async def test_reason_saves_to_state(self, unique_id, sandbox_client):
         """Рассуждения сохраняются в state.reasoning_history."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="system",
-            session_id=f"test-agent:test-context-{unique_id}"
-        )
+        state = workflow_state(unique_id=unique_id, user_id="system")
 
         result = await reason.with_dependencies([sandbox_client]).run(
             args={
@@ -47,12 +42,7 @@ class TestReasonTool:
     @pytest.mark.asyncio
     async def test_reason_sets_pending_flag(self, unique_id, sandbox_client):
         """reason устанавливает pending_reasoning."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="system",
-            session_id=f"test-agent:test-context-{unique_id}"
-        )
+        state = workflow_state(unique_id=unique_id, user_id="system")
 
         await reason.with_dependencies([sandbox_client]).run(
             args={
@@ -70,12 +60,7 @@ class TestReasonTool:
     @pytest.mark.asyncio
     async def test_multiple_reasoning_calls_accumulate(self, unique_id, sandbox_client):
         """Несколько вызовов накапливаются в истории."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="system",
-            session_id=f"test-agent:test-context-{unique_id}"
-        )
+        state = workflow_state(unique_id=unique_id, user_id="system")
 
         await reason.with_dependencies([sandbox_client]).run(
             args={

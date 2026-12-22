@@ -28,7 +28,6 @@ from apps.stock.models import (
     StockOperationCode,
     StockQuant,
     StockRemovalStrategy,
-    ValuationMethod,
 )
 from apps.stock.models.common import StockMoveSpec
 from apps.stock.models.move_line import StockMoveLine
@@ -36,47 +35,7 @@ from apps.stock.models.scan import ScanContext, ScanFlow, ScanLineDraft
 from core.errors.boundary import (
     PlatformConflictError,
 )
-
-from .test_stock_domain import StockEnv, _make_env, _receipt
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
-    )
-
-
-async def _reserved_move(env: StockEnv, qty: Decimal) -> StockMove:
-    op = env.op_types[StockOperationCode.OUTGOING]
-    transfer = await env.di.move_engine.create_transfer(
-        company_id=env.company_id,
-        warehouse_id=env.warehouse.warehouse_id,
-        operation_type_id=op.operation_type_id,
-        partner_entity_id=None,
-        owner_entity_id=None,
-        scheduled_at=None,
-        origin_document_type=None,
-        origin_document_id=None,
-        barcode=None,
-        moves=[
-            StockMoveSpec(
-                product_id=env.product.product_id,
-                product_qty=qty,
-                uom_id=env.uom_id,
-                unit_price=None,
-            )
-        ],
-    )
-    _ = await env.di.move_engine.confirm_transfer(
-        company_id=env.company_id, transfer_id=transfer.transfer_id
-    )
-    _ = await env.di.move_engine.assign_transfer(
-        company_id=env.company_id, transfer_id=transfer.transfer_id
-    )
-    moves = await StockMove.list_for_transfer_by_created_at_asc(
-        env.company_id, transfer.transfer_id
-    )
-    return moves[0]
+from tests.stock.builders import receipt, reserved_move, stock_env
 
 
 def _pick_ctx(move: StockMove, product_id: str, qty: Decimal) -> ScanContext:
@@ -99,9 +58,9 @@ class TestConcurrentScanCommits:
     ) -> None:
         """Два ТСД коммитят один move одновременно: полоса
         сериализует сплиты — проведено ровно 2+3=5, резерв погашен."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("5"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("2"))
+        move = await reserved_move(env, Decimal("5"))
         _ = await asyncio.gather(
             env.di.scan_service.commit(
                 company_id=env.company_id,
@@ -146,9 +105,9 @@ class TestConcurrentScanCommits:
     ) -> None:
         """Два скана суммарно больше физического остатка: один проходит,
         второй получает insufficient_stock — минуса нет."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("4"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("4"), Decimal("2"))
+        move = await reserved_move(env, Decimal("4"))
         results = await asyncio.gather(
             env.di.scan_service.commit(
                 company_id=env.company_id,
@@ -191,9 +150,9 @@ class TestConcurrentClaims:
     ) -> None:
         """Десять ТСД хватают одно задание: победитель ровно один,
         остальные — move_line_claimed, задание остаётся на победителе."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         line = (
             await StockMoveLine.list_open_for_move_by_created_at_asc(env.company_id, move.move_id)
         )[0]
@@ -225,8 +184,8 @@ class TestConcurrentInventory:
     ) -> None:
         """Два приказа apply на один черновик: первый проводит
         дельту, второй видит пустой черновик — одно движение, не два."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         quant = await StockQuant.by_key(
             company_id=env.company_id,
             product_id=env.product.product_id,
@@ -275,10 +234,10 @@ class TestConcurrentReceipts:
     ) -> None:
         """Восемь приёмок по 2 шт одновременно: остаток ровно 16,
         ни одна запись леджера не потеряна."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await asyncio.gather(
             *(
-                _receipt(env, Decimal("2"), Decimal("1"))
+                receipt(env, Decimal("2"), Decimal("1"))
                 for _ in range(8)
             )
         )
@@ -305,7 +264,7 @@ class TestCrossWarehouseLanes:
     ) -> None:
         """Операции разных складов идут в своих полосах: обе приёмки
         разных складов завершаются без взаимных отказов."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         other = await env.di.warehouse_service.create_warehouse(
             company_id=env.company_id,
             code=f"WB{unique_id[:8]}",
@@ -373,7 +332,7 @@ class TestUniqueRaces:
     ) -> None:
         """Две регистрации склада с одним кодом одновременно:
         одна побеждает, вторая — warehouse_code_conflict."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         results = await asyncio.gather(
             *(
                 env.di.warehouse_service.create_warehouse(

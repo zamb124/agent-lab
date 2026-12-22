@@ -18,7 +18,7 @@ from oxyde.exceptions import UniqueViolationError
 from oxyde.models.base import OxydeModelMeta
 from oxyde.queries.base import SupportsExecute
 from oxyde.queries.select import Query
-from pydantic import TypeAdapter
+from pydantic import PlainSerializer, TypeAdapter
 from pydantic.fields import FieldInfo
 
 from core.context.scope import current_active_company_id
@@ -31,9 +31,22 @@ _OPTIONAL_INSTANT = TypeAdapter(Instant | None)
 type InstantAdapter = TypeAdapter[datetime] | TypeAdapter[datetime | None]
 
 
+def numeric_text(value: Decimal) -> str:
+    """Oxyde binds exponent notation such as 1E-8 as TEXT instead of NUMERIC."""
+    if not value.is_finite():
+        raise ValueError("Non-finite numeric amount")
+    return format(value, "f")
+
+
 if TYPE_CHECKING:
+    numeric_field = Field
     instant_field = Field
 else:
+    def numeric_field(*, default: Decimal | None) -> FieldInfo:
+        field: FieldInfo = Field(db_type="NUMERIC", default=default)
+        field.metadata.append(PlainSerializer(numeric_text, return_type=str, when_used="unless-none"))
+        return field
+
     def instant_field(**options: JsonValue | Callable[[], datetime]) -> FieldInfo:
         """Oxyde теряет db_index и db_type у верхнего Annotated. Метаданные добавляем до регистрации."""
         field: FieldInfo = Field(db_type="TIMESTAMPTZ", validate_default=True, **options)
@@ -351,7 +364,7 @@ _ALLOWED_DATABASE_ALIASES: frozenset[str | None] = frozenset(
         "worktracker",
         "wiki",
         "search",
-        "crm",
+        "networkle",
         "sync",
         "stock",
         "shop",

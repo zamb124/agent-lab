@@ -72,8 +72,16 @@ PUBLIC_PAGES: tuple[PublicPage, ...] = (
         ("software_app", "breadcrumb"), route_key="product-agents",
     ),
     PublicPage(
-        "products/crm", "product", "0.90", "weekly", True,
-        ("software_app", "breadcrumb"), route_key="product-crm",
+        "products/ai-router", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-ai-router",
+    ),
+    PublicPage(
+        "products/memory", "product", "0.90", "weekly", True,
+        ("software_app", "faq", "breadcrumb"), route_key="product-memory",
+    ),
+    PublicPage(
+        "products/networkle", "product", "0.90", "weekly", True,
+        ("software_app", "breadcrumb"), route_key="product-networkle",
     ),
     PublicPage(
         "products/sync", "product", "0.90", "weekly", True,
@@ -151,7 +159,9 @@ class ProductKey(StrEnum):
 
     LINNEX_AGENT = "linnex-agent"
     AGENTS = "agents"
-    CRM = "crm"
+    AI_ROUTER = "ai-router"
+    MEMORY = "memory"
+    NETWORKLE = "networkle"
     SYNC = "sync"
     DOCUMENTS = "documents"
     GEO = "geo"

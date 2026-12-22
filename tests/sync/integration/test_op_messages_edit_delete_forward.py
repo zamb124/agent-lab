@@ -12,7 +12,6 @@ from apps.sync.models.message import SyncMessage
 from apps.sync.models.messages import (
     MessageContentModel,
     MessageContentType,
-    MessageCreate,
     MessageEdit,
     TextPlainContent,
 )
@@ -23,7 +22,6 @@ from apps.sync.realtime.operations import (
     MessagesForwardPayload,
     MessagesListPayload,
     MessagesListThreadPayload,
-    MessagesSendPayload,
     ThreadsCreatePayload,
     op_channels_create,
     op_messages_delete,
@@ -31,12 +29,12 @@ from apps.sync.realtime.operations import (
     op_messages_forward,
     op_messages_list,
     op_messages_list_thread,
-    op_messages_send,
     op_threads_create,
 )
 from core.models.identity_models import User
 from core.websocket import WsCommandError
 from tests.sync.integration._helpers import seed_test_namespace
+from tests.sync.integration.messages import send_text_message
 
 
 async def _setup_two_channels(op_user: User, sync_di, unique_id: str) -> tuple[str, str]:
@@ -62,26 +60,6 @@ async def _setup_two_channels(op_user: User, sync_di, unique_id: str) -> tuple[s
         di=sync_di,
     )
     return ch1.channel_id, ch2.channel_id
-
-
-async def _send_text(op_user: User, sync_di, channel_id: str, text: str) -> str:
-    msg = await op_messages_send(
-        MessagesSendPayload(
-            channel_id=channel_id,
-            body=MessageCreate(
-                contents=[
-                    MessageContentModel(
-                        type=MessageContentType.TEXT_PLAIN,
-                        data=TextPlainContent(body=text, mentions=None),
-                        order=0,
-                    )
-                ]
-            ),
-        ),
-        user=op_user,
-        di=sync_di,
-    )
-    return msg.message_id
 
 
 async def _insert_guest_text(
@@ -120,7 +98,7 @@ async def test_op_messages_edit_by_author(
     unique_id: str,
 ) -> None:
     ch_id, _ = await _setup_two_channels(op_user, sync_di, unique_id)
-    msg_id = await _send_text(op_user, sync_di, ch_id, "before")
+    msg_id = await send_text_message(op_user, sync_di, ch_id, "before")
     edited = await op_messages_edit(
         MessagesEditPayload(
             channel_id=ch_id,
@@ -149,7 +127,7 @@ async def test_op_messages_delete_by_owner(
     unique_id: str,
 ) -> None:
     ch_id, _ = await _setup_two_channels(op_user, sync_di, unique_id)
-    msg_id = await _send_text(op_user, sync_di, ch_id, "to_delete")
+    msg_id = await send_text_message(op_user, sync_di, ch_id, "to_delete")
     result = await op_messages_delete(
         MessagesDeletePayload(channel_id=ch_id, message_id=msg_id),
         user=op_user,
@@ -167,7 +145,7 @@ async def test_op_messages_forward_to_other_channel(
     unique_id: str,
 ) -> None:
     ch_from, ch_to = await _setup_two_channels(op_user, sync_di, unique_id)
-    msg_id = await _send_text(op_user, sync_di, ch_from, f"forwarded {unique_id}")
+    msg_id = await send_text_message(op_user, sync_di, ch_from, f"forwarded {unique_id}")
     fwd = await op_messages_forward(
         MessagesForwardPayload(
             from_channel_id=ch_from,
@@ -191,8 +169,8 @@ async def test_op_messages_list_returns_chronological(
     unique_id: str,
 ) -> None:
     ch_id, _ = await _setup_two_channels(op_user, sync_di, unique_id)
-    await _send_text(op_user, sync_di, ch_id, "m1")
-    await _send_text(op_user, sync_di, ch_id, "m2")
+    await send_text_message(op_user, sync_di, ch_id, "m1")
+    await send_text_message(op_user, sync_di, ch_id, "m2")
     result = await op_messages_list(
         MessagesListPayload(channel_id=ch_id, limit=10),
         user=op_user,
@@ -239,7 +217,7 @@ async def test_op_messages_list_thread_guest_sender_uses_name_from_id(
 ) -> None:
     company_id = op_user.active_company_id
     ch_id, _ = await _setup_two_channels(op_user, sync_di, unique_id)
-    root_id = await _send_text(op_user, sync_di, ch_id, "root")
+    root_id = await send_text_message(op_user, sync_di, ch_id, "root")
     thread = await op_threads_create(
         ThreadsCreatePayload(body=ThreadCreate(root_message_id=root_id)),
         user=op_user,

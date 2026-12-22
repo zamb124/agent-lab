@@ -72,8 +72,8 @@ def _parent_authz_object(record: FileRecord) -> AuthzObject | None:
     ):
         return AuthzObject.sync_channel(channel_id)
     entity_id = _ref_str(ref, "entity_id")
-    if kind is FileSourceKind.CRM_ENTITY and entity_id is not None:
-        return AuthzObject.crm_entity(entity_id)
+    if kind is FileSourceKind.NETWORKLE_ENTITY and entity_id is not None:
+        return AuthzObject.networkle_entity(entity_id)
     wiki_page_id = _ref_str(ref, "wiki_page_id")
     if kind is FileSourceKind.WIKI_PAGE and wiki_page_id is not None:
         return AuthzObject.wiki_page(wiki_page_id)

@@ -56,7 +56,7 @@ async def _seed_branch_interface(*, flow_id: str, branch_id: str, di) -> None:
         flow_id=flow_id, interface=_interface_showing("base_note"), code=_NOTES_CODE, di=di
     )
     config.branches = {
-        branch_id: BranchConfig(name="CRM", interface=_interface_showing("branch_note"))
+        branch_id: BranchConfig(name="NETWORKLE", interface=_interface_showing("branch_note"))
     }
     await FlowConfig.create_version(config)
     ctx = require_context()
@@ -81,7 +81,7 @@ async def test_turn_projects_state_by_the_requested_branch_interface(
     unique_id: str, di,
 ) -> None:
     flow_id = f"branch_ui_{unique_id}"
-    branch_id = f"crm_{unique_id}"
+    branch_id = f"networkle_{unique_id}"
     await _seed_branch_interface(flow_id=flow_id, branch_id=branch_id, di=di)
 
     branch_context = f"ctx-branch-{unique_id}"
@@ -113,7 +113,7 @@ async def test_turn_without_branch_metadata_uses_base(
     unique_id: str, di,
 ) -> None:
     flow_id = f"branch_ui_default_{unique_id}"
-    await _seed_branch_interface(flow_id=flow_id, branch_id=f"crm_{unique_id}", di=di)
+    await _seed_branch_interface(flow_id=flow_id, branch_id=f"networkle_{unique_id}", di=di)
     context_id = f"ctx-nobranch-{unique_id}"
     task = await a2a_send(
         client,
@@ -131,7 +131,7 @@ async def test_second_branch_cannot_take_over_a_live_session(
 ) -> None:
     """Сессия владеет своей веткой: другая ветка на том же context отклоняется."""
     flow_id = f"branch_ui_takeover_{unique_id}"
-    branch_id = f"crm_{unique_id}"
+    branch_id = f"networkle_{unique_id}"
     other_branch_id = f"support_{unique_id}"
     await _seed_branch_interface(flow_id=flow_id, branch_id=branch_id, di=di)
     context_id = f"ctx-conflict-{unique_id}"
@@ -159,7 +159,7 @@ async def test_session_deep_link_without_branch_keeps_running_its_branch(
 ) -> None:
     """URL сессии может не нести ветку: ``default`` не сбрасывает сессию."""
     flow_id = f"branch_ui_deeplink_{unique_id}"
-    branch_id = f"crm_{unique_id}"
+    branch_id = f"networkle_{unique_id}"
     await _seed_branch_interface(flow_id=flow_id, branch_id=branch_id, di=di)
     context_id = f"ctx-deeplink-{unique_id}"
     _ = await a2a_send(

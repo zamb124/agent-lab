@@ -18,18 +18,8 @@ from apps.flows.src.models import Edge
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode
 from apps.flows.src.state import ExecutionState
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
-
-
-def make_state(unique_id: str, *, flow_id: str, **kwargs) -> ExecutionState:
-    """Создаёт ExecutionState с минимальными обязательными полями."""
-    payload: dict[str, object] = {"messages": []}
-    payload.update(kwargs)
-    return workflow_state(
-        flow_id=flow_id,
-        unique_id=unique_id,
-        **payload,
-    )
+from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
@@ -48,7 +38,7 @@ class TestOutputMapping:
         """CodeNode возвращает dict - поля пишутся в state."""
         code = '\nasync def run(args, state):\n    return {"response": "function_result", "status": "ok"}\n'
         node = code_node(di, node_id="my_function", config={"code": code})
-        state = make_state(unique_id, flow_id="node_contract_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
         result = await run_single_node(di, node, state)
         assert result.response == "function_result"
         assert result.status == "ok"
@@ -65,7 +55,7 @@ class TestOutputMapping:
                 "output_mapping": {"value": "custom_value", "name": "custom_name"},
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
         result = await run_single_node(di, node, state)
         assert result.custom_value == 42
         assert result.custom_name == "test"
@@ -81,7 +71,7 @@ class TestOutputMapping:
                 "input_mapping": {"x": 10},
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
         result = await run_single_node(di, node, state)
         assert result.doubled == 20
 
@@ -97,7 +87,7 @@ class TestOutputMapping:
                 "output_mapping": {"value": "tripled_value"},
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
         result = await run_single_node(di, node, state)
         assert result.tripled_value == 30
 
@@ -114,7 +104,7 @@ class TestSaveToMessages:
             node_id="no_messages",
             config={"code": code, "save_to_messages": False},
         )
-        state = make_state(unique_id, flow_id="node_contract_messages", messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 0
 
@@ -127,7 +117,7 @@ class TestSaveToMessages:
             node_id="with_messages",
             config={"code": code, "save_to_messages": True},
         )
-        state = make_state(unique_id, flow_id="node_contract_messages", messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 1
         message = result.messages[0]
@@ -145,7 +135,7 @@ class TestSaveToMessages:
                 "save_to_messages": False,
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_messages", messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 0
 
@@ -161,7 +151,7 @@ class TestSaveToMessages:
                 "save_to_messages": True,
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_messages", messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 1
 
@@ -182,7 +172,9 @@ class TestMessageField:
                 "message_field": "answer",
             },
         )
-        state = make_state(unique_id, flow_id="node_contract_message_field", messages=[])
+        state = workflow_state(
+            unique_id=unique_id, flow_id="node_contract_message_field", messages=[]
+        )
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 1
         message = result.messages[0]
@@ -199,7 +191,9 @@ class TestMessageField:
             node_id="field_func",
             config={"code": code, "save_to_messages": True, "message_field": "result"},
         )
-        state = make_state(unique_id, flow_id="node_contract_message_field", messages=[])
+        state = workflow_state(
+            unique_id=unique_id, flow_id="node_contract_message_field", messages=[]
+        )
         result = await run_single_node(di, node, state)
         assert len(result.messages) == 1
         message = result.messages[0]
@@ -219,8 +213,8 @@ class TestStateDiff:
             node_id="diff_test",
             config={"code": code, "save_to_messages": True},
         )
-        state = make_state(
-            unique_id,
+        state = workflow_state(
+            unique_id=unique_id,
             flow_id="node_contract_state_diff",
             messages=[],
             existing_field="should_not_appear",
@@ -241,8 +235,8 @@ class TestStateDiff:
             node_id="change_test",
             config={"code": code, "save_to_messages": True},
         )
-        state = make_state(
-            unique_id,
+        state = workflow_state(
+            unique_id=unique_id,
             flow_id="node_contract_state_diff",
             messages=[],
             mutable_field="original_value",
@@ -287,7 +281,7 @@ class TestAllNodeTypesDataFlow:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id)
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.calculated_value == 100
         assert result.factor == 5
@@ -320,7 +314,7 @@ class TestAllNodeTypesDataFlow:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id)
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.generated_item == {"id": 12345, "name": "Test Item"}
         assert result.formatted == "Item #12345: Test Item"
@@ -367,7 +361,7 @@ class TestAllNodeTypesDataFlow:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id, initial=5)
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id, initial=5)
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.after_add == 15
         assert result.after_double == 30
@@ -397,7 +391,7 @@ class TestAllNodeTypesDataFlow:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id)
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id)
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.step1_done is True
         assert result.step2_done is True
@@ -437,7 +431,7 @@ class TestAllNodeTypesDataFlow:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id, messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.user_data == {"name": "Alice", "score": 100}
         assert result.final_score == 150
@@ -581,7 +575,7 @@ class TestComplexPipeline:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(unique_id, flow_id=flow_id, messages=[])
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id, messages=[])
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.extracted["total"] == 2
         assert len(result.transformed_items) == 2
@@ -673,8 +667,8 @@ class TestComplexPipeline:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state1 = make_state(
-            f"{unique_id}-urgent",
+        state1 = workflow_state(
+            unique_id=f"{unique_id}-urgent",
             flow_id=flow_id,
             content="URGENT: Fix critical bug",
             messages=[],
@@ -684,8 +678,8 @@ class TestComplexPipeline:
         assert result1.request_type == "urgent"
         assert result1.process_result["priority"] == "HIGH"
         assert "urgent_team" in result1.response
-        state2 = make_state(
-            f"{unique_id}-normal",
+        state2 = workflow_state(
+            unique_id=f"{unique_id}-normal",
             flow_id=flow_id,
             content="Please help with configuration",
             messages=[],

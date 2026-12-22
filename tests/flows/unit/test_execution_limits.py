@@ -4,17 +4,12 @@ import pytest
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.flow_deadline import apply_flow_wall_clock_deadline
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_apply_flow_wall_clock_deadline() -> None:
-    s = ExecutionState(
-        task_id="t1",
-        context_id="ctx1",
-        user_id="u1",
-        session_id="flow_a:ctx1",
-    )
+    s = workflow_state(flow_id="flow_a", task_id="t1", context_id="ctx1", user_id="u1")
     apply_flow_wall_clock_deadline(s, 120)
     assert s.flow_timeout_effective_seconds == 120
     assert s.flow_deadline_monotonic is not None

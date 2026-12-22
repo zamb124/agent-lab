@@ -42,7 +42,7 @@ alwaysApply: false
 |---|---|
 | Код ноды, inline tool и условие ребра | `RemoteSandboxRunner` → `SandboxClient` → `Engine` |
 | Файлы, распознавание, рендеринг, таблицы, документы | Доменный обработчик Office через разрешённую операцию Sandbox |
-| Доменная операция сервиса | Процесс владельца: из trusted-кода — typed клиент `core/clients/<svc>_client.py`, из sandbox — capability-прокси того же клиента (`wiki.*`, `crm.*` и т.д.) |
+| Доменная операция сервиса | Процесс владельца: из trusted-кода — typed клиент `core/clients/<svc>_client.py`, из sandbox — capability-прокси того же клиента (`wiki.*`, `networkle.*` и т.д.) |
 | Платформенный инструмент | Допуск всех встроенных инструментов выполняет Sandbox. Исполнитель и контракт → `tools.mdc` |
 | Ingest байтов из источника при импорте/сохранении flow (`FlowsLoader._materialize_node_files`) | Процесс `flows` (HTTP/ws-вход, не воркер графа): `FileReader.resolve_source` — единственный примитив резолва байтов из Path/URL/file_id без parse/LLM-pipeline; это не чтение документа, а материализация ассета перед upload в FilesService |
 

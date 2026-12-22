@@ -49,6 +49,7 @@ from core.types import JsonObject, JsonValue
 from core.utils.time import utcnow
 from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.json_fields import object_rows
 
 _ASSETS = (
     Path(__file__).resolve().parents[2] / "apps" / "shop" / "seed" / "assets"
@@ -217,14 +218,6 @@ def _templates(stats: JsonObject) -> dict[str, JsonValue]:
     return templates
 
 
-def _obj_list(snapshot: JsonObject, key: str) -> list[JsonObject]:
-    raw = snapshot[key]
-    assert isinstance(raw, list)
-    items = [x for x in raw if isinstance(x, dict)]
-    assert len(items) == len(raw)
-    return items
-
-
 def _str_list(value: JsonValue) -> list[str]:
     assert isinstance(value, list)
     items = [x for x in value if isinstance(x, str)]
@@ -382,12 +375,12 @@ class TestDemoSeedService:
                         assert option.photo_file_id is not None, opt_key
 
             snapshot = await shop_di.storefront_service.build_snapshot(shop)
-            snap_products = _obj_list(snapshot, "products")
+            snap_products = object_rows(snapshot, "products")
             snap_product_ids = {
                 str(p["id"]) for p in snap_products
             }
             assert snap_product_ids == {p.product_id for p in products}
-            snap_shelves = _obj_list(snapshot, "shelves")
+            snap_shelves = object_rows(snapshot, "shelves")
             for shelf in snap_shelves:
                 for pid in _str_list(shelf["product_ids"]):
                     assert pid in snap_product_ids, f"{tpl.key}: stale shelf ref"
@@ -408,9 +401,9 @@ class TestDemoSeedService:
                     )
             snap_shelf_ids = {str(s["id"]) for s in snap_shelves}
             snap_cat_ids = {
-                str(c["id"]) for c in _obj_list(snapshot, "categories")
+                str(c["id"]) for c in object_rows(snapshot, "categories")
             }
-            snap_banners = _obj_list(snapshot, "banners")
+            snap_banners = object_rows(snapshot, "banners")
             assert snap_banners, f"{tpl.key}: banners missing"
             for banner in snap_banners:
                 assert banner["image_file_id"]

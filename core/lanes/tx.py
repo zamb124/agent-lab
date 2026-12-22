@@ -12,11 +12,8 @@
 
 from __future__ import annotations
 
-import asyncio
-import threading
 import time
 import uuid
-import weakref
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
@@ -32,6 +29,7 @@ from core.lanes.models.lane_commit import LaneCommit
 from core.lanes.models.lane_cursor import LaneCursor
 from core.logging import get_logger
 from core.types import JsonArray, parse_json_object
+from core.utils.keyed_locks import KeyedLocks
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
@@ -84,24 +82,7 @@ class _Replay(Exception):
         self.commit: LaneCommit = commit
 
 
-_gates_guard = threading.Lock()
-_gates: weakref.WeakKeyDictionary[
-    asyncio.AbstractEventLoop, weakref.WeakValueDictionary[str, asyncio.Lock]
-] = weakref.WeakKeyDictionary()
-
-
-def _gate(lane_id: str) -> asyncio.Lock:
-    loop = asyncio.get_running_loop()
-    with _gates_guard:
-        per_loop: weakref.WeakValueDictionary[str, asyncio.Lock] | None = _gates.get(loop)
-        if per_loop is None:
-            per_loop = weakref.WeakValueDictionary[str, asyncio.Lock]()
-            _gates[loop] = per_loop
-        gate: asyncio.Lock | None = per_loop.get(lane_id)
-        if gate is None:
-            gate = asyncio.Lock()
-            per_loop[lane_id] = gate
-        return gate
+_gates = KeyedLocks[str]()
 
 
 def lane_id_for(kind: str, company_id: str, key: str) -> str:
@@ -155,7 +136,7 @@ async def run_in_lanes[R: BaseModel](
         return _replayed(stored, command_type, result_type)
     async with AsyncExitStack() as gates:
         for lane_id in ordered:
-            _ = await gates.enter_async_context(_gate(lane_id))
+            _ = await gates.enter_async_context(_gates[lane_id])
         try:
             return await _commit(
                 ordered,

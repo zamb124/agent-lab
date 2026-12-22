@@ -7,26 +7,15 @@ from pydantic import BaseModel, ConfigDict, Field
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.nodes import BaseNode
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import BaseTool
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.flows.agent_skill_tools import read_agent_skill_reference
 from core.clients.llm import LLMToolCall
-from core.config import get_settings
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-
-
-def _minimal_state(unique_id: str) -> ExecutionState:
-    flow_id = f"flow_{unique_id}"
-    context_id = f"ctx_{unique_id}"
-    return ExecutionState(
-        task_id=f"task_{unique_id}",
-        context_id=context_id,
-        user_id="u1",
-        session_id=f"{flow_id}:{context_id}",
-    )
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 class _FailingTool(BaseTool):
@@ -74,14 +63,8 @@ async def test_llm_runner_absorbs_tool_error_when_enabled(app, unique_id: str, d
         exception_as_response=True,
         exception_allow_types=[],
     )
-    runner = LlmNodeRunner(
-        node_config=cfg,
-        tools=[_FailingTool()],
-        llm=None,
-        prompt="p",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-    image_gen=get_settings().image_gen)
-    state = _minimal_state(unique_id)
+    runner = make_llm_runner(di=di, node_config=cfg, tools=[_FailingTool()], prompt="p")
+    state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id="u1")
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -113,14 +96,8 @@ async def test_llm_runner_raises_when_policy_off(app, unique_id: str, di) -> Non
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         exception_as_response=False,
     )
-    runner = LlmNodeRunner(
-        node_config=cfg,
-        tools=[_FailingTool()],
-        llm=None,
-        prompt="p",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-    image_gen=get_settings().image_gen)
-    state = _minimal_state(unique_id)
+    runner = make_llm_runner(di=di, node_config=cfg, tools=[_FailingTool()], prompt="p")
+    state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id="u1")
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -149,14 +126,8 @@ async def test_llm_runner_absorbs_arg_validation_error_when_policy_off(
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         exception_as_response=False,
     )
-    runner = LlmNodeRunner(
-        node_config=cfg,
-        tools=[_strict_args_tool],
-        llm=None,
-        prompt="p",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-    image_gen=get_settings().image_gen)
-    state = _minimal_state(unique_id)
+    runner = make_llm_runner(di=di, node_config=cfg, tools=[_strict_args_tool], prompt="p")
+    state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id="u1")
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -189,7 +160,7 @@ async def test_base_node_absorbs_run_impl_error_when_enabled(app, unique_id: str
         {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": []},
         execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
-    state = _minimal_state(unique_id)
+    state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id="u1")
     await node.execute(state)
     assert len(state.execution_exceptions) == 1
     assert state.execution_exceptions[0].source == "node_run"
@@ -206,6 +177,6 @@ async def test_base_node_raises_when_whitelist_mismatch(app, unique_id: str, di)
         {"node_type": "test_failing", "exception_as_response": True, "exception_allow_types": ["RuntimeError"]},
         execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
-    state = _minimal_state(unique_id)
+    state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id="u1")
     with pytest.raises(ValueError, match="node failed"):
         await node.execute(state)

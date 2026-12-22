@@ -18,15 +18,13 @@ import pytest_asyncio
 from playwright.async_api import Page, ViewportSize, expect
 
 from core.types import JsonValue, require_json_object
-from tests.ui.e2e.test_shop_customer_auth_e2e import (
-    _auth,
-    _enter_phone,
-    _page_url,
-    _phone,
-)
-from tests.ui.e2e.test_shop_storefront_desktop import (
+from tests.ui.e2e.storefront import (
     Storefront,
-    _create_storefront,
+    create_storefront,
+    customer_phone,
+    place_order,
+    storefront_shot,
+    storefront_url,
 )
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 
@@ -43,7 +41,7 @@ async def loyalty_storefront(
     unique_id: str,
 ) -> Storefront:
     """Витрина с лояльностью: каждый заказ — награда 100 ₽."""
-    sf = await _create_storefront(
+    sf = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"e2ly{unique_id[:8]}",
@@ -62,16 +60,6 @@ async def loyalty_storefront(
     )
     assert resp.status_code == 200, resp.text
     return sf
-
-
-async def _shot(page: Page, name: str, slug: str) -> None:
-    _ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    _ = await page.add_style_tag(
-        content="*{animation:none!important;transition:none!important}"
-        + "body{position:relative!important}"
-        + ".acctnav,.cart,.sheet,.toast,.bdrop{position:absolute!important}"
-    )
-    _ = await page.screenshot(path=str(_ARTIFACTS / f"{slug}-{name}.png"), full_page=True)
 
 
 async def _order_id(
@@ -103,29 +91,6 @@ async def _set_status(
     assert resp.status_code == 200, f"{status}: {resp.status_code} {resp.text}"
 
 
-async def _place_order(page: Page, sf: Storefront, phone: str) -> str:
-    """Заказ через UI: позиция → корзина → адрес → auth → трекинг."""
-    _ = await page.goto(_page_url(sf.slug), wait_until="load")
-    await expect(page.locator(".item").first).to_be_visible()
-    await page.locator(f".item[data-pid='{sf.plain_product_id}'] .add").click()
-    await expect(page.locator("#cart.show")).to_be_visible()
-    await page.locator("#cart").click()
-    await expect(page.locator("#sheet.show")).to_be_visible()
-    await page.locator("#ca").fill("Тверская, 1")
-    await page.locator("#payBtn").click()
-    await expect(_auth(page).locator(".sheet")).to_be_visible()
-    await _enter_phone(page, phone)
-    methods = _auth(page).locator("button.method")
-    await expect(methods.first).to_be_visible()
-    await methods.filter(has_text="Эмулятор").click()
-    code_el = page.locator(".done .code")
-    await expect(code_el).to_be_visible(timeout=15_000)
-    code = (await code_el.text_content()) or ""
-    await page.keyboard.press("Escape")
-    await expect(page.locator("#sheet.show")).to_have_count(0)
-    return code.lstrip("#").strip()
-
-
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(150)
@@ -140,22 +105,22 @@ async def test_loyalty_reward_full_cycle(
     sf = loyalty_storefront
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
     await page.set_viewport_size(_PHONE)
-    phone = _phone(unique_id)
+    phone = customer_phone(unique_id)
 
     # Первый заказ через UI и доводка до done — награда начислена.
-    code = await _place_order(page, sf, phone)
+    code = await place_order(page, sf, phone)
     assert code
     order_id = await _order_id(shop_client_http, headers, sf.shop_id, code)
     for status in ("accepted", "preparing", "done"):
         await _set_status(shop_client_http, headers, sf.shop_id, order_id, status)
 
     # Вкладка «Заказы»: карточка лояльности с доступной наградой.
-    _ = await page.goto(_page_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
+    _ = await page.goto(storefront_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
     card = page.locator(".loycard")
     await expect(card).to_be_visible(timeout=15_000)
     await expect(card.locator(".loybadge")).to_have_text("Награда доступна")
     await expect(card.locator(".loytxt")).to_contain_text("скидка 100")
-    await _shot(page, "phone-loyalty-card", sf.slug)
+    await storefront_shot(page, "phone-loyalty-card", sf.slug, directory=_ARTIFACTS)
 
     # Второй заказ: тумблер награды в шите чекаута.
     await page.locator(".acctnav [data-tab='catalog']").click()
@@ -168,7 +133,7 @@ async def test_loyalty_reward_full_cycle(
     await loy.click()
     await expect(loy.locator(".lswt")).to_have_class("lswt on")
     await expect(page.locator(".loysave")).to_contain_text("Награда лояльности")
-    await _shot(page, "phone-loyalty-toggle", sf.slug)
+    await storefront_shot(page, "phone-loyalty-toggle", sf.slug, directory=_ARTIFACTS)
 
     # Подтверждение: сессия уже есть — заказ уходит сразу со скидкой.
     await page.locator("#ca").fill("Тверская, 1")
@@ -182,21 +147,21 @@ async def test_loyalty_reward_full_cycle(
 
     # Деталь заказа: строка «Награда лояльности» в тоталах.
     _ = await page.goto(
-        _page_url(sf.slug) + f"?tab=orders&order={code2}&fresh=2", wait_until="load"
+        storefront_url(sf.slug) + f"?tab=orders&order={code2}&fresh=2", wait_until="load"
     )
     trow = page.locator(".trow", has_text="Награда лояльности")
     await expect(trow).to_be_visible(timeout=15_000)
     await expect(trow).to_contain_text("100")
-    await _shot(page, "phone-loyalty-detail", sf.slug)
+    await storefront_shot(page, "phone-loyalty-detail", sf.slug, directory=_ARTIFACTS)
 
     # Отмена заказа — награда возвращается на счёт.
     order_id2 = await _order_id(shop_client_http, headers, sf.shop_id, code2)
     await _set_status(shop_client_http, headers, sf.shop_id, order_id2, "cancelled")
-    _ = await page.goto(_page_url(sf.slug) + "?tab=orders&fresh=3", wait_until="load")
+    _ = await page.goto(storefront_url(sf.slug) + "?tab=orders&fresh=3", wait_until="load")
     await expect(page.locator(".loycard .loybadge")).to_have_text(
         "Награда доступна", timeout=15_000
     )
-    await _shot(page, "phone-loyalty-refunded", sf.slug)
+    await storefront_shot(page, "phone-loyalty-refunded", sf.slug, directory=_ARTIFACTS)
 
 
 @pytest.mark.asyncio
@@ -211,7 +176,7 @@ async def test_loyalty_feature_disabled_hides_ui(
 ) -> None:
     """features.loyalty=false: ни карточки, ни строки в шите — без следа."""
     _ = shop_worker
-    sf = await _create_storefront(
+    sf = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"e2ld{unique_id[:8]}",
@@ -224,17 +189,17 @@ async def test_loyalty_feature_disabled_hides_ui(
         },
     )
     await page.set_viewport_size(_PHONE)
-    _ = await page.goto(_page_url(sf.slug), wait_until="load")
+    _ = await page.goto(storefront_url(sf.slug), wait_until="load")
     await expect(page.locator(".item").first).to_be_visible()
     await page.locator(f".item[data-pid='{sf.plain_product_id}'] .add").click()
     await page.locator("#cart").click()
     await expect(page.locator("#sheet.show")).to_be_visible()
     await expect(page.locator("#loyRow")).to_have_count(0)
     await page.keyboard.press("Escape")
-    _ = await page.goto(_page_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
+    _ = await page.goto(storefront_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
     await page.locator(".acctnav [data-tab='orders']").click()
     await expect(page.locator(".loycard")).to_have_count(0)
-    await _shot(page, "phone-loyalty-off", sf.slug)
+    await storefront_shot(page, "phone-loyalty-off", sf.slug, directory=_ARTIFACTS)
 
 
 @pytest.mark.scenario(
@@ -272,15 +237,15 @@ async def test_loyalty_points_scenario(
     sf = loyalty_storefront
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
     await page.set_viewport_size(_PHONE)
-    phone = _phone(unique_id)
+    phone = customer_phone(unique_id)
 
-    code = await _place_order(page, sf, phone)
+    code = await place_order(page, sf, phone)
     assert code
     order_id = await _order_id(shop_client_http, headers, sf.shop_id, code)
     for status in ("accepted", "preparing", "done"):
         await _set_status(shop_client_http, headers, sf.shop_id, order_id, status)
 
-    _ = await page.goto(_page_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
+    _ = await page.goto(storefront_url(sf.slug) + "?tab=orders&fresh=1", wait_until="load")
     card = page.locator(".loycard")
     await expect(card).to_be_visible(timeout=15_000)
     await expect(card.locator(".loybadge")).to_have_text("Награда доступна")
@@ -355,7 +320,7 @@ async def test_loyalty_points_scenario(
     await expect(page.locator("#sheet.show")).to_have_count(0)
 
     _ = await page.goto(
-        _page_url(sf.slug) + f"?tab=orders&order={code2}&fresh=2", wait_until="load"
+        storefront_url(sf.slug) + f"?tab=orders&order={code2}&fresh=2", wait_until="load"
     )
     trow = page.locator(".trow", has_text="Награда лояльности")
     await expect(trow).to_be_visible(timeout=15_000)

@@ -75,6 +75,9 @@ from apps.frontend.realtime.company_operations import (
     op_company_settings_get,
     op_company_settings_update,
     op_invites_generate,
+    op_router_project_limits_list,
+    op_router_project_limits_update,
+    op_router_project_models_list,
     op_team_member_remove,
     op_team_member_roles_update,
 )
@@ -170,6 +173,7 @@ from apps.frontend.realtime.platform_tracing_operations import (
     op_platform_tracing_trace_tree,
 )
 from core.authz.explorer import AuthzExplorerRevokeRequest
+from core.billing.router import RouterProjectLimits
 from core.identity.badge_operations import (
     BADGES_BIND_OPERATION,
     BADGES_LIST_OPERATION,
@@ -220,6 +224,15 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/badges/bind_requested": BADGES_BIND_OPERATION,
     "frontend/badges/unbind_requested": BADGES_UNBIND_OPERATION,
     "frontend/invites/generate_requested": Operation(payload_model=InviteGeneratePayload, fn=op_invites_generate),
+    "frontend/router_project_models/list_requested": Operation(
+        payload_model=OffsetPayload, fn=op_router_project_models_list,
+    ),
+    "frontend/router_project_limits/list_requested": Operation(
+        payload_model=OffsetPayload, fn=op_router_project_limits_list,
+    ),
+    "frontend/router_project_limits/update_requested": Operation(
+        payload_model=RouterProjectLimits, fn=op_router_project_limits_update,
+    ),
     "frontend/api_keys/list_requested": Operation(payload_model=OffsetPayload, fn=op_api_keys_list),
     "frontend/desktop_auth/approve_requested": Operation(
         payload_model=DesktopAuthApprovePayload, fn=op_desktop_auth_approve

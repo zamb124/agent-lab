@@ -122,8 +122,8 @@ describe('UI icons', () => {
         expect(missing).toEqual([]);
     });
 
-    it('у каждого icon в системных шаблонах и типах CRM есть SVG в ассетах', () => {
-        const templatesPy = fs.readFileSync(path.join(rootDir, 'apps/crm/system_templates.py'), 'utf8');
+    it('у каждого icon в системных шаблонах и типах NETWORKLE есть SVG в ассетах', () => {
+        const templatesPy = fs.readFileSync(path.join(rootDir, 'apps/networkle/system_templates.py'), 'utf8');
         const names = new Set([...templatesPy.matchAll(/"icon":\s*"([^"]+)"/g)].map((m) => m[1] ?? '').filter(Boolean));
         expect(names.size).toBeGreaterThan(20);
 
@@ -131,7 +131,7 @@ describe('UI icons', () => {
         for (const name of names) {
             const asset = resolveIconAssetPath('ui', name);
             if (!fs.existsSync(asset)) {
-                missing.push(`ui:${name} (apps/crm/system_templates.py)`);
+                missing.push(`ui:${name} (apps/networkle/system_templates.py)`);
             }
         }
         expect(missing).toEqual([]);

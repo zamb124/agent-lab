@@ -75,12 +75,12 @@ export class FrontendNamespacesPage extends PlatformPage {
                 letter-spacing: 0.04em;
                 color: var(--text-tertiary);
             }
-            .crm-link {
+            .networkle-link {
                 color: var(--accent);
                 text-decoration: none;
                 font-size: var(--text-sm);
             }
-            .crm-link:hover {
+            .networkle-link:hover {
                 text-decoration: underline;
             }
             platform-empty-state { margin-top: var(--space-8); }
@@ -161,9 +161,9 @@ export class FrontendNamespacesPage extends PlatformPage {
                             ${item.is_default ? html`<span>${t('namespaces_page.default')}</span>` : nothing}
                             ${item.kind === 'company_workspace' ? html`
                                 <a
-                                    class="crm-link"
-                                    href=${`/crm/namespaces/${encodeURIComponent(item.name)}`}
-                                >${t('namespaces_page.open_crm')}</a>
+                                    class="networkle-link"
+                                    href=${`/networkle/namespaces/${encodeURIComponent(item.name)}`}
+                                >${t('namespaces_page.open_networkle')}</a>
                             ` : nothing}
                         </div>
                     </div>

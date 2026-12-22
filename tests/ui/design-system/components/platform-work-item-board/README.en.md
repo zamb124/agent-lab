@@ -1,6 +1,6 @@
 # Work Item Board
 
-`platform-work-item-board` is imported from `@platform/lib/components/platform-work-item-board.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-board.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-work-item-board` is imported from `@platform/lib/components/platform-work-item-board.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-board.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-board/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-work-item-board/playwright.spec.py -v
 ```

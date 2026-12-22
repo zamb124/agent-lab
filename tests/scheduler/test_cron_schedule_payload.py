@@ -2,7 +2,7 @@
 
 import pytest
 
-from apps.crm.tasks.task_names import CRM_REFRESH_MEMORY_BANKS
+from apps.networkle.tasks.task_names import NETWORKLE_REFRESH_MEMORY_BANKS
 from apps.scheduler.di import SchedulerDi
 from apps.scheduler.main import SYSTEM_SCHEDULER_COMPANY_ID, ensure_cron_schedule
 from core.scheduler.models import PlatformScheduleFilter, ScheduledTaskStatus
@@ -14,13 +14,13 @@ async def test_memory_bank_cron_repairs_payload_without_duplicate_start(
 ) -> None:
     service = scheduler_di.scheduler_service
     owner = SYSTEM_SCHEDULER_COMPANY_ID
-    name = CRM_REFRESH_MEMORY_BANKS.name
+    name = NETWORKLE_REFRESH_MEMORY_BANKS.name
     filters = PlatformScheduleFilter(task_name=name, status=ScheduledTaskStatus.PENDING)
     assert not await service.list(owner, filters)
 
     async def ensure(cron: str) -> None:
         await ensure_cron_schedule(
-            target_service="crm",
+            target_service="networkle",
             scheduler_service=service,
             config_enabled=True,
             task_name=name,
@@ -33,8 +33,8 @@ async def test_memory_bank_cron_repairs_payload_without_duplicate_start(
     (created,) = await service.list(owner, filters)
     task_id = created.schedule_task_id
     try:
-        assert created.queue_name == "crm"
-        assert created.target_service == "crm"
+        assert created.queue_name == "networkle"
+        assert created.target_service == "networkle"
         await ensure("0 1 * * *")
         (unchanged,) = await service.list(owner, filters)
         assert unchanged.schedule_id == created.schedule_id

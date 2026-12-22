@@ -8,7 +8,8 @@ import pytest
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import BranchConfig, Edge, FlowConfig, MergeMode
 from apps.flows.src.runtime.flow import Flow
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestBranchConfig:

@@ -164,12 +164,12 @@ from core.capabilities.models import (
     CodeExecutionRequest,
 )
 from core.clients.a2a_client import A2AClient, A2AClientError
-from core.clients.crm_client import CrmClient
 from core.clients.llm.mock_control import (
     MOCK_MISS,
     MockMiss,
     resolve_entity_node_mock_result,
 )
+from core.clients.networkle_client import NetworkleClient
 from core.clients.rag_client import RagClient
 from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
@@ -949,7 +949,7 @@ class LlmNode(BaseNode):
         execution: FlowExecutionContext,
         redis_client: RedisClient,
         flow_factory: FlowFactoryProtocol,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         rag_client: RagClient,
         namespace_service: NamespaceService,
         authz_service: AuthzService,
@@ -969,7 +969,7 @@ class LlmNode(BaseNode):
         )
         self.flow_factory: FlowFactoryProtocol = flow_factory
         self.resource_maps: tuple[ResourceMapInput, ResourceMapInput | None] | None = None
-        self.crm_client: CrmClient = crm_client
+        self.networkle_client: NetworkleClient = networkle_client
         self._memory_capture_placement: MemoryCapturePlacement | None = None
         self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
@@ -1137,7 +1137,7 @@ class LlmNode(BaseNode):
             prompt=prompt,
             llm_node=self,
             workflow_runtime=self.workflow_runtime,
-            crm_client=self.crm_client,
+            networkle_client=self.networkle_client,
             text_transform_service=self.text_transform_service,
             llm_runtime=self.llm_runtime,
             llm_models_service=self.llm_models_service,
@@ -1264,11 +1264,11 @@ class LlmNode(BaseNode):
         if not await self._resolve_memory_reflect_enabled(state):
             return tools
         known = {tool.name for tool in tools}
-        if "crm_memory_reflect" in known:
+        if "networkle_memory_reflect" in known:
             return tools
-        registered = self.tool_registry.get("crm_memory_reflect")
+        registered = self.tool_registry.get("networkle_memory_reflect")
         if registered is None:
-            raise RuntimeError("Builtin tool 'crm_memory_reflect' is not registered")
+            raise RuntimeError("Builtin tool 'networkle_memory_reflect' is not registered")
         return [*tools, registered]
 
     async def set_tools(self, tools: list[BaseTool]) -> None:
@@ -1331,7 +1331,7 @@ class LlmNode(BaseNode):
             bank for bank in memory_banks or []
             if isinstance(bank, AgentMemoryResourceConfig) and bank.capture_enabled
         ), None)
-        if capture_bank is not None and await self.crm_client.memory_bank_read_only(capture_bank.namespace):
+        if capture_bank is not None and await self.networkle_client.memory_bank_read_only(capture_bank.namespace):
             capture_bank = None
         # Триумвират скоупов: capture_scope банка определяет маршрут retain — банк агента,
         # personal namespace собеседника или банк со штампом сессии. Existence personal
@@ -1378,7 +1378,7 @@ class LlmNode(BaseNode):
 
         for recall_bank in memory_banks or []:
             memory_source = resolve_memory_context_source_for_runtime(
-                crm_client=self.crm_client,
+                networkle_client=self.networkle_client,
                 settings=recall_bank,
                 state=state,
                 on_recall=_emit_memory_recall,
@@ -3635,7 +3635,7 @@ class NodeConstructor:
         execution_context: FlowExecutionContext,
         redis_client: RedisClient,
         emitter_factory: EmitterFactory,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         rag_client: RagClient,
         namespace_service: NamespaceService,
         authz_service: AuthzService,
@@ -3657,7 +3657,7 @@ class NodeConstructor:
         self.execution_context: FlowExecutionContext = execution_context
         self.redis_client: RedisClient = redis_client
         self.emitter_factory: EmitterFactory = emitter_factory
-        self.crm_client: CrmClient = crm_client
+        self.networkle_client: NetworkleClient = networkle_client
         self.rag_client: RagClient = rag_client
         self.namespace_service: NamespaceService = namespace_service
         self.authz_service: AuthzService = authz_service
@@ -3695,7 +3695,7 @@ class NodeConstructor:
                 execution=execution,
                 redis_client=redis_client,
                 flow_factory=flow_factory,
-                crm_client=self.crm_client,
+                networkle_client=self.networkle_client,
                 rag_client=self.rag_client,
                 namespace_service=self.namespace_service,
                 authz_service=self.authz_service,

@@ -155,5 +155,9 @@ export function applyEditorLayoutToState<T extends Record<string, unknown>>(stat
     return {
         ...state,
         editorLayout: EDITOR_LAYOUT_CANVAS,
+        // Studio keeps the sole node open inline. A floating inspector on
+        // the canvas would cover the button that switches back to Studio.
+        openNodePanelIds: [],
+        panelOpen: false,
     };
 }

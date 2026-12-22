@@ -87,9 +87,9 @@ fi
 #    (`<dashboard-stat-tile icon="..."/>`, `<sidebar-nav-item icon="..."/>`),
 #    а не IconService-геттер (его в платформе нет). Для иконок в компонентах
 #    используется `<platform-icon name="...">` в рендере.
-if rg -q 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' apps -g '*.{js,ts}'; then
+if rg -q 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' apps -g '*.{js,ts}'; then
     fail "this.services / this.auth / this.theme / ... удалены — используйте dispatch/select"
-    rg 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' apps -g '*.{js,ts}' >&2 || true
+    rg 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' apps -g '*.{js,ts}' >&2 || true
 fi
 
 # 7. fetch / axios в компонентах — только в effects/.
@@ -153,14 +153,14 @@ fi
 #     (`<sidebar-nav-item icon="...">`, `<platform-panel icon="...">`), а не
 #     IconService (его нет).
 CORE_LIB_GLOBS=( core/frontend/static/lib -g '*.{js,ts}' --glob '!core/frontend/static/lib/flow-ui/**' )
-if rg -q 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' "${CORE_LIB_GLOBS[@]}"; then
+if rg -q 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' "${CORE_LIB_GLOBS[@]}"; then
     fail "this.services/this.calendarApi/... в core/lib — используйте dispatch(<SLICE_EVENTS>) и select"
-    rg -n 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' "${CORE_LIB_GLOBS[@]}" >&2 || true
+    rg -n 'this\.(services|auth|notify|theme|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' "${CORE_LIB_GLOBS[@]}" >&2 || true
 fi
 # Flow UI: запрет старых геттеров, но `this.theme` — допустимое Lit property.
-if rg -q 'this\.(services|auth|notify|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' core/frontend/static/lib/flow-ui -g '*.{js,ts}'; then
+if rg -q 'this\.(services|auth|notify|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' core/frontend/static/lib/flow-ui -g '*.{js,ts}'; then
     fail "запрещённые геттеры в flow-ui — используйте dispatch/select"
-    rg -n 'this\.(services|auth|notify|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|crmApi|ragApi)\b' core/frontend/static/lib/flow-ui -g '*.{js,ts}' >&2 || true
+    rg -n 'this\.(services|auth|notify|companies|calendarApi|filesApi|fileTypes|team|a2a|syncWs|syncApi|networkleApi|ragApi)\b' core/frontend/static/lib/flow-ui -g '*.{js,ts}' >&2 || true
 fi
 
 # 12. Имена событий: this.dispatch('<scope>/<entity>/<verb>') — snake_case, >= 3 сегмента.
@@ -175,7 +175,7 @@ fi
 #     Canon: единственная точка входа — helpers PlatformElement (useResource/useOp/useForm/useCursorList/useFacets/useSlice,
 #     openModal/closeModal/toast/copyToClipboard/navigate). I18nNs не нужен — namespace резолвится через
 #     static i18nNamespace или PlatformApp.defaultI18nNamespace.
-FACTORY_CANON_SERVICES=( frontend crm rag sync office flows provider_litserve voice wiki worktracker )
+FACTORY_CANON_SERVICES=( frontend networkle rag sync office flows provider_litserve voice wiki worktracker )
 for svc in "${FACTORY_CANON_SERVICES[@]}"; do
     # rg падает с error если ни одной из переданных директорий нет; игнорируем
     # отсутствующие (например, у provider_litserve нет модалок).

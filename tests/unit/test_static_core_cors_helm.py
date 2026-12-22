@@ -31,3 +31,13 @@ def test_static_core_cors_middleware_allows_public_module_fetches():
     assert "- \"*\"" in template
     assert "accessControlAllowOriginList:" in template
     assert "accessControlMaxAge: 86400" in template
+
+
+def test_public_ingress_strips_router_service_identity():
+    middleware, *routes = _INGRESS_TEMPLATE.read_text(encoding="utf-8").split("kind: Ingress\n")
+    assert "name: public-headers" in middleware
+    assert 'X-Linnex-Service: ""' in middleware.split("customRequestHeaders:", 1)[1]
+    assert 'printf "%s-public-headers@kubernetescrd" .Values.namespace' in middleware
+    assert routes
+    for ingress in routes:
+        assert 'router.middlewares: "{{ $edge }},' in ingress

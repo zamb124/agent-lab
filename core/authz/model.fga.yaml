@@ -10,22 +10,22 @@ tuples:
     object: company:acme
   - user: company:acme
     relation: company
-    object: crm_namespace:acme/default
+    object: networkle_namespace:acme/default
   - user: user:anne
     relation: owner
-    object: crm_entity:e1
+    object: networkle_entity:e1
   - user: company:acme#member
     relation: viewer
-    object: crm_namespace:acme/default
+    object: networkle_namespace:acme/default
   - user: company:acme#member
     relation: editor
-    object: crm_namespace:acme/default
-  - user: crm_namespace:acme/default
+    object: networkle_namespace:acme/default
+  - user: networkle_namespace:acme/default
     relation: namespace
-    object: crm_entity:e1
+    object: networkle_entity:e1
   - user: user:*
     relation: viewer
-    object: crm_entity:public1
+    object: networkle_entity:public1
   - user: user:anne
     relation: owner
     object: wiki_page:root
@@ -191,6 +191,21 @@ tuples:
   - user: flow:acme/flow1
     relation: flow
     object: flow_branch:acme/flow1/main
+  - user: flow:acme/flow1
+    relation: flow
+    object: flow_branch:acme/flow1/review
+  - user: user:eve
+    relation: editor
+    object: flow_branch:acme/flow1/review
+  - user: company:beta
+    relation: company
+    object: flow:beta/flow1
+  - user: group:beta/developers#member
+    relation: viewer
+    object: flow:beta/flow1
+  - user: flow:beta/flow1
+    relation: flow
+    object: flow_branch:beta/flow1/review
   - user: company:acme
     relation: company
     object: tool:acme/tool1
@@ -247,18 +262,18 @@ tests:
           can_admin: false
           can_view: true
 
-  - name: crm-entity-namespace-and-public
+  - name: networkle-entity-namespace-and-public
     check:
       - user: user:bob
-        object: crm_entity:e1
+        object: networkle_entity:e1
         assertions:
           can_view: true
       - user: user:stranger
-        object: crm_entity:public1
+        object: networkle_entity:public1
         assertions:
           can_view: true
       - user: user:stranger
-        object: crm_entity:e1
+        object: networkle_entity:e1
         assertions:
           can_view: false
 
@@ -398,6 +413,48 @@ tests:
         object: tool:acme/tool1
         assertions:
           can_view: false
+
+  - name: branch-editor-and-inherited-viewer-by-company
+    check:
+      - user: user:eve
+        object: flow_branch:acme/flow1/review
+        assertions:
+          can_view: true
+          can_edit: true
+      - user: user:eve
+        object: flow_branch:acme/flow1/main
+        assertions:
+          can_edit: false
+      - user: user:eve
+        object: flow_branch:beta/flow1/review
+        assertions:
+          can_view: false
+          can_edit: false
+      - user: user:eve-beta
+        object: flow_branch:beta/flow1/review
+        assertions:
+          can_view: true
+          can_edit: false
+      - user: user:eve-beta
+        object: flow_branch:acme/flow1/review
+        assertions:
+          can_view: false
+          can_edit: false
+    list_objects:
+      - user: user:eve
+        type: flow_branch
+        assertions:
+          can_view:
+            - flow_branch:acme/flow1/main
+            - flow_branch:acme/flow1/review
+          can_edit:
+            - flow_branch:acme/flow1/review
+      - user: user:eve-beta
+        type: flow_branch
+        assertions:
+          can_view:
+            - flow_branch:beta/flow1/review
+          can_edit: []
 
   - name: flow-ui-share-public-viewer
     check:

@@ -144,6 +144,15 @@ def check_kata_profile(profile: bytes) -> list[str]:
 def _node_profile(root: Path) -> list[str]:
     profile = root / "deploy/sandbox/configuration-clh-runtime-rs.toml"
     errors = check_kata_profile(profile.read_bytes())
+    try:
+        slots = tomllib.loads((profile.parent / "capacity.toml").read_text())["slots"]
+        vcpus = tomllib.loads(profile.read_text())["hypervisor"]["clh"]["default_vcpus"]
+        unit = (profile.parent / "linnex-worker.service").read_text()
+        quotas = re.findall(r"^CPUQuota=(\d+)%$", unit, re.MULTILINE)
+        if len(quotas) != 1 or int(quotas[0]) < 100 * slots * vcpus:
+            errors.append("Sandbox worker CPU quota must cover all simultaneous guest vCPUs")
+    except (KeyError, TypeError, ValueError) as exc:
+        errors.append(f"invalid Sandbox capacity: {exc}")
     checksums = (root / "docs/research/sandbox/kata-arm64.sha256").read_text().splitlines()
     for path, destination in (
         (profile, "/etc/kata-containers/runtime-rs/configuration.toml"),

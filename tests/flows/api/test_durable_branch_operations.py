@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
 from collections.abc import Callable
 from typing import cast
 
@@ -11,9 +10,7 @@ from httpx2 import AsyncClient, Response
 
 from apps.flows.src.durable_execution import (
     NodeFailedPayload,
-    SuperstepCommittedPayload,
     SuperstepStartedPayload,
-    UserInputAppliedPayload,
     WorkflowEventType,
 )
 from apps.flows.src.durable_execution.models import ExecutionBranchReason, WorkflowBranchResult
@@ -23,20 +20,10 @@ from core.models.context_models import Context
 from core.models.identity_models import User
 from core.types import JsonObject, require_json_object
 from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.flows.fixtures.durable import manual_superstep_payload, user_input_payload
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.asyncio
-
-
-def _user_input_payload(state: ExecutionState) -> UserInputAppliedPayload:
-    return UserInputAppliedPayload(
-        task_id=state.task_id,
-        context_id=state.context_id,
-        is_resume=False,
-    )
-
-
-def _manual_superstep_payload(step: str) -> SuperstepCommittedPayload:
-    return SuperstepCommittedPayload(completed_nodes=[step], next_nodes=[])
 
 
 def _branch_response_payload(response: Response, label: str) -> JsonObject:
@@ -57,14 +44,11 @@ def _assert_branch_result(body: JsonObject, *, expected_reason: ExecutionBranchR
 
 
 async def _seed_three_step_session(unique_id: str, di) -> str:
-    session_id = f"durable_api_{unique_id}:{uuid.uuid4().hex}"
-    state = ExecutionState(
-        task_id=f"task-{uuid.uuid4().hex}",
-        context_id=session_id.split(":", 1)[1],
-        user_id="durable-api-user",
-        session_id=session_id,
-        content="one",
+
+    state = workflow_state(
+        flow_id=f"durable_api_{unique_id}", user_id="durable-api-user", content="one"
     )
+    session_id = state.session_id
     state.variables = {"step": 1}
     runtime = di.workflow_runtime
 
@@ -72,7 +56,7 @@ async def _seed_three_step_session(unique_id: str, di) -> str:
         session_id,
         state,
         event_type=WorkflowEventType.user_input_applied,
-        payload=_user_input_payload(state),
+        payload=user_input_payload(state),
         snapshot=True,
     )
     state.content = "two"
@@ -81,7 +65,7 @@ async def _seed_three_step_session(unique_id: str, di) -> str:
         session_id,
         state,
         event_type=WorkflowEventType.superstep_committed,
-        payload=_manual_superstep_payload("step-2"),
+        payload=manual_superstep_payload("step-2"),
     )
     state.content = "three"
     state.variables = {"step": 3}
@@ -89,20 +73,17 @@ async def _seed_three_step_session(unique_id: str, di) -> str:
         session_id,
         state,
         event_type=WorkflowEventType.superstep_committed,
-        payload=_manual_superstep_payload("step-3"),
+        payload=manual_superstep_payload("step-3"),
     )
     return session_id
 
 
 async def _seed_failed_session(unique_id: str, di) -> tuple[str, int]:
-    session_id = f"durable_retry_{unique_id}:{uuid.uuid4().hex}"
-    state = ExecutionState(
-        task_id=f"task-{uuid.uuid4().hex}",
-        context_id=session_id.split(":", 1)[1],
-        user_id="durable-api-user",
-        session_id=session_id,
-        content="start",
+
+    state = workflow_state(
+        flow_id=f"durable_retry_{unique_id}", user_id="durable-api-user", content="start"
     )
+    session_id = state.session_id
     state.current_nodes = ["fragile_node"]
     runtime = di.workflow_runtime
 

@@ -15,12 +15,12 @@ import pytest_asyncio
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.e2e.test_shop_feed_e2e import _shot
-from tests.ui.e2e.test_shop_storefront_desktop import (
+from tests.ui.e2e.storefront import (
     _SHOP_API,
-    _SHOP_PUBLIC,
     Storefront,
-    _create_storefront,
+    _wait_snapshot_loyalty,
+    create_storefront,
+    storefront_shot,
 )
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
@@ -37,33 +37,13 @@ async def builder_storefront(
     unique_id: str,
 ) -> Storefront:
     """Минимальная витрина для конструктора: каталог есть, функции дефолтные."""
-    return await _create_storefront(
+    return await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"bld{unique_id[:8]}",
         categories=("Меню",),
         products_per_category=1,
     )
-
-
-async def _wait_snapshot_loyalty(
-    client: httpx2.AsyncClient, slug: str, goal: int
-) -> None:
-    """Снапшот догоняет фичу и программу: ребилд — через shop_worker."""
-    import asyncio
-
-    deadline = asyncio.get_running_loop().time() + 30
-    while True:
-        resp = await client.get(f"{_SHOP_PUBLIC}/storefront/{slug}")
-        if resp.status_code == 200:
-            body = resp.json()
-            feat = body.get("features") or {}
-            loy = body.get("loyalty") or {}
-            if feat.get("loyalty") is True and loy.get("orders_goal") == goal:
-                return
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError(f"снапшот {slug} без loyalty: {resp.status_code} {body!r}")
-        await asyncio.sleep(0.5)
 
 
 @pytest.mark.asyncio
@@ -97,7 +77,7 @@ async def test_builder_features_and_loyalty_program(
     await goal_field.locator("input").fill("2")
     await goal_field.locator("input").press("Tab")
     await ui_page_system.locator(".lseg button", has_text="%").click()
-    await _shot(ui_page_system, "builder-loyalty", builder_storefront.slug)
+    await storefront_shot(ui_page_system, "builder-loyalty", builder_storefront.slug)
 
     save = ui_page_system.locator("platform-button[variant=primary]")
     await save.click()
@@ -121,7 +101,7 @@ async def test_builder_features_and_loyalty_program(
     await expect(ui_page_system.locator(".loyprog")).to_be_visible(timeout=45_000)
     goal_input = ui_page_system.locator(".loyprog platform-field").nth(0).locator("input")
     await expect(goal_input).to_have_value("2", timeout=15_000)
-    await _shot(ui_page_system, "builder-loyalty-reload", builder_storefront.slug)
+    await storefront_shot(ui_page_system, "builder-loyalty-reload", builder_storefront.slug)
 
 
 @pytest.mark.asyncio

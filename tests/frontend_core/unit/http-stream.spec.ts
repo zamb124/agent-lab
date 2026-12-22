@@ -113,7 +113,7 @@ describe('httpRequest: платформенная ошибка и форматы
                     error_params: { name: 'x' },
                     request_id: 'r1',
                     trace_id: 't1',
-                    service: 'crm',
+                    service: 'networkle',
                     observability: { logs_explore_url: 'https://logs/x' },
                 }),
                 { status: 403 },
@@ -122,7 +122,7 @@ describe('httpRequest: платформенная ошибка и форматы
         const error = await rejectedHttpError(httpRequest({ url: '/x' }));
         expect(error.request_id).toBe('r1');
         expect(error.trace_id).toBe('t1');
-        expect(error.service).toBe('crm');
+        expect(error.service).toBe('networkle');
         expect(error.observability).toEqual({ logs_explore_url: 'https://logs/x' });
         expect(error.error_code).toBe('platform:errors.forbidden');
         expect(error.error_params).toEqual({ name: 'x' });

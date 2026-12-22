@@ -21,12 +21,12 @@ America/Los_Angeles   Tests  121 passed | 1 skipped (122)
 Europe/Berlin   Tests  121 passed | 1 skipped (122)
 Asia/Kathmandu   Tests  121 passed | 1 skipped (122)
 
-node_modules/.bin/web-test-runner --config web-test-runner.config.ts --files 'tests/frontend_core/browser/{flow-ui/calendar-inputs,flow-ui/number-input,components/instant,stock/tsd-utc-storage,frontend/utc-records,wiki/utc-order,crm/calendar-day}.spec.ts'
+node_modules/.bin/web-test-runner --config web-test-runner.config.ts --files 'tests/frontend_core/browser/{flow-ui/calendar-inputs,flow-ui/number-input,components/instant,stock/tsd-utc-storage,frontend/utc-records,wiki/utc-order,networkle/calendar-day}.spec.ts'
 Chromium · 7/7 test files · 26 passed, 0 failed
 Finished running tests in 8.7s, all tests passed! 🎉
 
-.venv/bin/python -m scripts.build.wire_types --check --service crm --service search --service stock --service wiki
-INFO: wire: crm → core/frontend/static/lib/events/wire/crm.gen.ts (204 схем, 98 команд, 301 событий)
+.venv/bin/python -m scripts.build.wire_types --check --service networkle --service search --service stock --service wiki
+INFO: wire: networkle → core/frontend/static/lib/events/wire/networkle.gen.ts (204 схем, 98 команд, 301 событий)
 INFO: wire: search → core/frontend/static/lib/events/wire/search.gen.ts (65 схем, 32 команд, 96 событий)
 INFO: wire: stock → core/frontend/static/lib/events/wire/stock.gen.ts (206 схем, 97 команд, 303 событий)
 INFO: wire: wiki → core/frontend/static/lib/events/wire/wiki.gen.ts (71 схем, 32 команд, 105 событий)

@@ -60,7 +60,7 @@ alwaysApply: false
 
 1. Stdio/local MCP; свой JSON-RPC proxy-сервис; crawl GitHub мимо Registry API.
 2. Доступ к `Storage` для MCP мимо моделей; глобальные MCP-серверы без `company_id`.
-3. Внешний интернет в тестах — фикстура `local_mcp_http_url` (`tests/fixtures/mcp_http_stub.py`).
+3. Внешний интернет в тестах — фикстура `local_mcp_http_url` (`tests/fixtures/mcp_modes_stub.py`).
 
 ## Гейты
 

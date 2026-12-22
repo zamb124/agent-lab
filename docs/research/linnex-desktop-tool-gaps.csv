@@ -1,7 +1,7 @@
 ﻿Инструмент вне allowed-tools Lara на момент аудита,Каталог,Исходный путь или условие,"Точное слово в других flow.json (включая код и описания, не доказательство вызова)",Файл и строка декоратора,Сценарии из исходной инвентаризации,После расширения каталога 13.12.2026 (статическая проверка)
-crm_memory_recall,crm,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/crm/crm_memory_tools.py:91,PL07,Вне allowed-tools
-crm_memory_reflect,crm,"Нужен банк с reflect_enabled, в исходной Lara флаг включён",—,apps/flows/tools/crm/crm_memory_tools.py:125,PL07,Вне allowed-tools
-crm_memory_retain,crm,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/crm/crm_memory_tools.py:60,PL07,Вне allowed-tools
+networkle_memory_recall,networkle,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/networkle/networkle_memory_tools.py:91,PL07,Вне allowed-tools
+networkle_memory_reflect,networkle,"Нужен банк с reflect_enabled, в исходной Lara флаг включён",—,apps/flows/tools/networkle/networkle_memory_tools.py:125,PL07,Вне allowed-tools
+networkle_memory_retain,networkle,Проверять чтение и запись через механизм памяти отдельно от прямого вызова,—,apps/flows/tools/networkle/networkle_memory_tools.py:60,PL07,Вне allowed-tools
 db_execute,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:65,PL11,company-data
 db_query,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:41,PL11,company-data
 db_schema,datasources,Прямой путь из конфигурации Lara не найден,—,apps/flows/tools/datasources/datasource_tools.py:22,PL11,company-data

@@ -16,6 +16,7 @@ import tiktoken
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 import core.tracing.attributes as trace_attributes
+from core.ai.models.contracts import AICostOrigin
 from core.billing.service import BALANCE_BLOCK_OPERATION_EMBEDDING, BillingService
 from core.context import get_context
 from core.http import ProxyStrategy, get_httpx_client
@@ -29,7 +30,7 @@ from core.platform_brand.resolver import (
     resolve_public_base_url,
 )
 from core.tracing.operation_span import traced_operation
-from core.types import JsonObject, OtelAttributeValue
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
@@ -58,15 +59,28 @@ def _embedding_openrouter_attribution_headers() -> dict[str, str]:
 
 
 class EmbeddingResponseItem(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", allow_inf_nan=False)
 
+    index: int = Field(ge=0, strict=True)
     embedding: list[float] = Field(min_length=1)
 
 
 class EmbeddingResponsePayload(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
-    data: list[EmbeddingResponseItem]
+    data: list[EmbeddingResponseItem] = Field(min_length=1)
+
+    def ordered_vectors(self, expected_count: int) -> list[list[float]]:
+        """Привязка к исходным текстам определяется индексом, а не порядком ответа."""
+        if len(self.data) != expected_count:
+            raise ValueError("Embedding response count does not match input count")
+        items = sorted(self.data, key=lambda item: item.index)
+        if any(item.index != position for position, item in enumerate(items)):
+            raise ValueError("Embedding response indices do not match input positions")
+        dimension = len(items[0].embedding)
+        if any(len(item.embedding) != dimension for item in items):
+            raise ValueError("Embedding response contains inconsistent dimensions")
+        return [item.embedding for item in items]
 
 
 class AIEmbeddingClient:
@@ -74,7 +88,6 @@ class AIEmbeddingClient:
     Canonical OpenAI-compatible embeddings transport.
     """
 
-    OPENROUTER_URL: ClassVar[str] = "https://openrouter.ai/api/v1/embeddings"
     BATCH_SIZE: ClassVar[int] = 50  # Максимум текстов в одном запросе
 
     def __init__(
@@ -82,8 +95,9 @@ class AIEmbeddingClient:
         api_key: str,
         *,
         billing_service: BillingService,
-        model: str = "openai/text-embedding-3-small",
-        base_url: str | None = None,
+        cost_origin: AICostOrigin,
+        model: str,
+        base_url: str,
         timeout: int = 15,
         dimension: int | None = None,
         mrl_output_dimension: int | None = None,
@@ -96,6 +110,7 @@ class AIEmbeddingClient:
 
         self.api_key: str = api_key
         self.billing_service: BillingService = billing_service
+        self.cost_origin: AICostOrigin = cost_origin
         self.model_name: str = model.strip()
         self.timeout: int = timeout
         self.dimension: int | None = dimension
@@ -113,14 +128,13 @@ class AIEmbeddingClient:
         self._extra_headers: dict[str, str] = dict(extra_headers) if extra_headers else {}
         self._response_dimension: int | None = None
 
-        if base_url:
-            self.api_url: str = base_url.rstrip("/")
-            if not self.api_url.endswith("/embeddings"):
-                self.api_url = f"{self.api_url}/embeddings"
-        else:
-            self.api_url = self.OPENROUTER_URL
+        if not base_url.strip():
+            raise ValueError("Embedding endpoint is required")
+        self.api_url: str = base_url.strip().rstrip("/")
+        if not self.api_url.endswith("/embeddings"):
+            self.api_url = f"{self.api_url}/embeddings"
 
-        logger.info("embedding.service_initialized", model=self.model_name, url=self.api_url)
+        logger.info("embedding.service_initialized", model=self.model_name)
 
     def _embedding_lengths_ok(self, model: str, actual_dim: int) -> bool:
         """
@@ -186,32 +200,25 @@ class AIEmbeddingClient:
             raise ValueError(f"Embedding request failed for model {self.model_name!r}: {exc}") from exc
 
         if response.status_code != 200:
-            error_text = response.text[:200]
             raise ValueError(
-                f"Embedding model {self.model_name!r} returned status {response.status_code}: {error_text}"
+                f"Embedding model {self.model_name!r} returned status {response.status_code}"
             )
 
         try:
             payload = EmbeddingResponsePayload.model_validate_json(response.text)
-        except ValidationError as exc:
+        except ValidationError:
             raise ValueError(
-                f"Embedding model {self.model_name!r} returned invalid response: {response.text[:200]}"
-            ) from exc
+                f"Embedding model {self.model_name!r} returned invalid response"
+            ) from None
 
-        embeddings = [item.embedding for item in payload.data]
-
-        if embeddings and not self._embedding_lengths_ok(self.model_name, len(embeddings[0])):
-            raise ValueError(
-                f"Embedding model {self.model_name!r} returned vector dimension {len(embeddings[0])}"
-            )
-        if embeddings:
-            self._response_dimension = len(embeddings[0])
-
+        embeddings = payload.ordered_vectors(len(texts))
+        dimension = len(embeddings[0])
+        if not self._embedding_lengths_ok(self.model_name, dimension):
+            raise ValueError(f"Embedding model {self.model_name!r} returned vector dimension {dimension}")
+        if self._response_dimension is not None and dimension != self._response_dimension:
+            raise ValueError("Embedding dimension changed between batches")
+        self._response_dimension = dimension
         return embeddings
-
-    async def _generate_embeddings_batch(self, texts: list[str]) -> list[list[float]]:
-        """Генерирует embeddings для одного батча текстов."""
-        return await self._request_embeddings(texts)
 
     async def generate_embedding(self, text: str) -> list[float]:
         """
@@ -240,14 +247,6 @@ class AIEmbeddingClient:
         if not texts:
             return []
 
-        token_count = self.count_tokens(texts)
-        resource_hint = self.model_name
-
-        trace_extra: dict[str, OtelAttributeValue] = {
-            trace_attributes.ATTR_EMBED_TEXT_COUNT: len(texts),
-            trace_attributes.ATTR_EMBED_BATCH_SIZE: self.BATCH_SIZE,
-            trace_attributes.ATTR_LLM_INPUT_TOKENS: token_count,
-        }
         actx = get_context()
         if actx is None or actx.active_company is None:
             raise ValueError('Context with active_company is required for generate_embeddings')
@@ -255,64 +254,50 @@ class AIEmbeddingClient:
         if not user_id:
             raise ValueError('Context with user is required for generate_embeddings (billing and notifications)')
 
-        await self.billing_service.require_balance_for_billable_operation(
-            actx.active_company.company_id,
-            user_id,
-            operation_code=BALANCE_BLOCK_OPERATION_EMBEDDING,
-            notification_service="rag",
-        )
-        trace_extra[trace_attributes.ATTR_TENANT_COMPANY_ID] = actx.active_company.company_id
-        trace_extra[trace_attributes.ATTR_USER_ID] = user_id
-
-        async with traced_operation(
-            "rag.embed.batch",
-            event_type="rag.embeddings",
-            operation_category="embedding",
-            billing_usage_type=UsageType.EMBEDDING_REQUEST.value,
-            billing_resource_name=f"embedding:{resource_hint}",
-            billing_quantity=token_count,
-            billing_pending_settlement=True,
-            extra_attributes=trace_extra,
-        ) as span:
-            logger.info(
-                "embedding.batch_started",
-                text_count=len(texts),
-                token_count=token_count,
+        company_id = actx.active_company.company_id
+        resource_hint = "byok" if self.cost_origin == "company" else self.model_name
+        all_embeddings: list[list[float]] = []
+        for offset in range(0, len(texts), self.BATCH_SIZE):
+            batch = texts[offset : offset + self.BATCH_SIZE]
+            token_count = self.count_tokens(batch)
+            await self.billing_service.require_balance_for_billable_operation(
+                company_id,
+                user_id,
+                operation_code=BALANCE_BLOCK_OPERATION_EMBEDDING,
+                notification_service="rag",
+                cost_origin=self.cost_origin,
             )
-
-            all_embeddings: list[list[float]] = []
-            total_batches = (len(texts) + self.BATCH_SIZE - 1) // self.BATCH_SIZE
-
-            for i in range(0, len(texts), self.BATCH_SIZE):
-                batch = texts[i : i + self.BATCH_SIZE]
-                batch_num = i // self.BATCH_SIZE + 1
-                logger.debug(
-                    "embedding.batch_chunk_started",
-                    batch_num=batch_num,
-                    total_batches=total_batches,
-                    text_count=len(batch),
-                )
-
-                batch_embeddings = await self._generate_embeddings_batch(batch)
-                all_embeddings.extend(batch_embeddings)
-
-            span.set_attribute(trace_attributes.ATTR_EMBED_MODEL, self.model_name)
-            span.set_attribute(
-                trace_attributes.ATTR_BILLING_RESOURCE_NAME,
-                f"embedding:{self.model_name}",
-            )
-
-            logger.info(
+            async with traced_operation(
+                "rag.embed.batch",
+                event_type="rag.embeddings",
+                operation_category="embedding",
+                billing_usage_type=UsageType.EMBEDDING_REQUEST.value,
+                billing_resource_name=f"embedding:{resource_hint}",
+                billing_quantity=token_count,
+                billing_pending_settlement=True,
+                billing_on_success_only=True,
+                billing_cost_origin=self.cost_origin,
+                extra_attributes={
+                    trace_attributes.ATTR_EMBED_MODEL: self.model_name,
+                    trace_attributes.ATTR_EMBED_TEXT_COUNT: len(batch),
+                    trace_attributes.ATTR_EMBED_BATCH_SIZE: self.BATCH_SIZE,
+                    trace_attributes.ATTR_LLM_INPUT_TOKENS: token_count,
+                    trace_attributes.ATTR_TENANT_COMPANY_ID: company_id,
+                    trace_attributes.ATTR_USER_ID: user_id,
+                },
+            ):
+                embeddings = await self._request_embeddings(batch)
+                if self.mrl_output_dimension is not None:
+                    embeddings = self._truncate_vectors(embeddings)
+                all_embeddings.extend(embeddings)
+            logger.debug(
                 "embedding.batch_finished",
-                embedding_count=len(all_embeddings),
+                batch_num=offset // self.BATCH_SIZE + 1,
+                embedding_count=len(embeddings),
                 model=self.model_name,
                 token_count=token_count,
             )
-
-            if self.mrl_output_dimension is not None and all_embeddings:
-                all_embeddings = self._truncate_vectors(all_embeddings)
-
-            return all_embeddings
+        return all_embeddings
 
     def _truncate_vectors(
         self,

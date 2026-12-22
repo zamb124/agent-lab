@@ -8,6 +8,7 @@ import pytest
 
 from apps.browser.models.types import ContextSignature
 from apps.browser.services.context_factory import ContextFactory
+from tests.browser._runtime import crawl_signature
 
 
 class _FailingClosePage:
@@ -58,20 +59,6 @@ class _FakeBrowser:
         return ctx
 
 
-def _sig() -> ContextSignature:
-    return ContextSignature(
-        proxy_policy="",
-        shared_storage_key=None,
-        anti_bot_tier="white",
-        stealth_init_version="v1",
-        locale="en-US",
-        timezone_id="UTC",
-        user_agent=None,
-        page_mode="crawl",
-        permissions_fingerprint="p",
-    )
-
-
 @pytest.mark.asyncio
 async def test_close_page_raises_when_page_close_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _noop_stealth(_ctx: object, _signature: ContextSignature) -> None:
@@ -83,7 +70,7 @@ async def test_close_page_raises_when_page_close_fails(monkeypatch: pytest.Monke
     )
     factory = ContextFactory()
     browser = _FakeBrowser()
-    sig = _sig()
+    sig = crawl_signature()
     with pytest.raises(RuntimeError, match="close failed"):
         ctx = await factory.create_context(browser, "chromium", sig, None)  # pyright: ignore[reportArgumentType]
         page = await factory.create_page(ctx)

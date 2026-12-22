@@ -1,6 +1,6 @@
 # Top Bar
 
-`platform-top-bar` is imported from `@platform/lib/components/layout/platform-top-bar.js`. Contract sources: `core/frontend/static/lib/components/layout/platform-top-bar.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-top-bar` is imported from `@platform/lib/components/layout/platform-top-bar.js`. Contract sources: `core/frontend/static/lib/components/layout/platform-top-bar.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-service-shell.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-top-bar/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-service-shell.spec.ts
 uv run pytest tests/ui/design-system/components/platform-top-bar/playwright.spec.py -v
 ```

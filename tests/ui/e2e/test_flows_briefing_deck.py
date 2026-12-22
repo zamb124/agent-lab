@@ -34,7 +34,7 @@ pytestmark = [
 ]
 
 TITLE = "Результаты продаж по регионам за первый квартал с учётом возвратов и корректировок, тыс. рублей"
-DATA = TITLE + "\nЦентр;320;CRM за март, строка 5\nУрал;180,50;CRM за март, строка 6"
+DATA = TITLE + "\nЦентр;320;NetWorkle за март, строка 5\nУрал;180,50;NetWorkle за март, строка 6"
 
 
 async def read_deck(page: Page, flows: AppUI, file_id: str, *, bars: bool) -> bytes:
@@ -45,7 +45,7 @@ async def read_deck(page: Page, flows: AppUI, file_id: str, *, bars: bool) -> by
     assert len(slides) == 3
     text = [[shape.text for shape in slide.shapes if isinstance(shape, Shape)] for slide in slides]
     assert TITLE in text[0] and "500,50" in text[0]
-    assert "CRM за март, строка 5" in text[2] and "CRM за март, строка 6" in text[2]
+    assert "NetWorkle за март, строка 5" in text[2] and "NetWorkle за март, строка 6" in text[2]
     chart, = [s.chart for s in slides[1].shapes if isinstance(s, GraphicFrame) and s.has_chart]
     assert chart.chart_type == (XL_CHART_TYPE.COLUMN_CLUSTERED if bars else XL_CHART_TYPE.PIE)
     with ZipFile(BytesIO(raw)) as archive:

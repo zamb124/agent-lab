@@ -2,7 +2,7 @@
  * Страница billing — подписка, usage и история транзакций.
  *
  * Источники (apps/frontend/api/billing.py):
- *   - subscription: BillingSubscription (plan, balance, monthly_budget, current_month_spent, billing_period_start)
+ *   - subscription: BillingSubscription (plan, balance, available_balance, router_held, monthly_budget, current_month_spent, billing_period_start)
  *   - usage:        BillingUsage (total_cost, total_calls, by_resource, by_user)
  *   - history:      list of TransactionResponse (created_at, amount, status, payment_provider, metadata)
  *
@@ -12,7 +12,7 @@
  */
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { renderSandboxTime, sandboxTimeStyles } from '@platform/lib/components/sandbox-time.js';
-import { renderProgress } from '@platform/lib/components/progress.js';
+import { renderMeter } from '@platform/lib/components/progress.js';
 import { statusTagStyles } from '../../styles/frontend-shared.styles.js';
 import { html, css, nothing } from 'lit';
 import { billingReadOnly } from '../../app/billing-access.js';
@@ -110,8 +110,8 @@ export class FrontendBillingPage extends PlatformPage {
                 gap: var(--page-card-gap);
                 margin-block: var(--space-3);
             }
-            @media (min-width: 320px) and (max-width: 599px) {
-                .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            @media (max-width: 599px) {
+                .grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr)); }
             }
             .stat-meta { font-size: var(--text-xs); color: var(--text-tertiary); }
 
@@ -163,7 +163,6 @@ export class FrontendBillingPage extends PlatformPage {
         });
         this._routerSearch = this.select((s) => s.router.search);
         this._i18nReady = this.select((s) => isI18nBundleReady(s.i18n));
-        this._loaded = false;
     }
     private _subscription: OpController;
     private _usage: OpController;
@@ -172,12 +171,11 @@ export class FrontendBillingPage extends PlatformPage {
     private _locale: SelectController<string>;
     private _routerSearch: SelectController<string>;
     private _i18nReady: SelectController<boolean>;
-    private _loaded: boolean;
 
 
     private _amountLabel(value: unknown): string {
         if (value == null) return '—';
-        return `${this._formatCurrency(value)} ${this.t('frontend_console.currency_rub')}`;
+        return `${this._formatCurrency(value)}\u00a0${this.t('frontend_console.currency_rub')}`;
     }
 
     _formatCurrency(value: unknown) {
@@ -191,14 +189,15 @@ export class FrontendBillingPage extends PlatformPage {
         return formatPlatformNumber(n, this._locale.value, { maximumFractionDigits: Math.abs(n) < 0.01 ? 5 : 2 });
     }
 
+    override connectedCallback(): void {
+        super.connectedCallback();
+        this._subscription.run();
+        this._usage.run();
+        this._history.run();
+    }
+
     override updated() {
         this._notifyPaymentReturn();
-        if (!this._loaded) {
-            this._loaded = true;
-            this._subscription.run();
-            this._usage.run();
-            this._history.run();
-        }
     }
 
     _notifyPaymentReturn() {
@@ -243,7 +242,8 @@ export class FrontendBillingPage extends PlatformPage {
     _renderSubscription(subscription: unknown) {
         const record = isPlainRecord(subscription) ? subscription : null;
         const plan = record === null ? undefined : record.plan;
-        const balance = record === null ? undefined : record.balance;
+        const held = moneyField(record?.router_held);
+        const reserved = positiveAmount(held);
         const budget = moneyField(record === null ? undefined : record.monthly_budget);
         const spent = moneyField(record === null ? undefined : record.current_month_spent);
         const periodStart = record === null ? undefined : record.billing_period_start;
@@ -252,13 +252,18 @@ export class FrontendBillingPage extends PlatformPage {
         return html`
             <div class="grid">
                 <platform-metric-card .label=${this.t('current_plan.title')} .displayValue=${planName}></platform-metric-card>
-                <platform-metric-card .label=${this.t('current_plan.balance')}
-                    .displayValue=${this._amountLabel(balance)}></platform-metric-card>
+                <platform-metric-card .label=${this.t(reserved ? 'current_plan.available' : 'current_plan.balance')}
+                    .displayValue=${this._amountLabel(reserved ? record?.available_balance : record?.balance)}>
+                    ${reserved ? html`
+                        <div class="stat-meta">${this.t('current_plan.balance')} · ${this._amountLabel(record?.balance)}</div>
+                        <div class="stat-meta">${this.t('current_plan.router_held')} · ${this._amountLabel(held)}</div>
+                    ` : nothing}
+                </platform-metric-card>
                 <platform-metric-card .label=${this.t('budget_usage.spent_this_month')}
                     .displayValue=${this._amountLabel(spent)}>
                     ${pct !== null
                         ? html`
-                            ${renderProgress(this.t('budget_usage.spent_this_month'), pct, pct >= 100 ? 'error' : undefined)}
+                            ${renderMeter(this.t('budget_usage.spent_this_month'), pct, pct >= 100 ? 'error' : undefined)}
                             <div class="stat-meta">
                                 ${pct}% ${this.t('budget_usage.used')} · ${this.t('current_plan.monthly_limit')}: ${this._formatCurrency(budget)}
                             </div>
@@ -445,7 +450,7 @@ export class FrontendBillingPage extends PlatformPage {
         return html`
             <page-header
                 title=${this.t('frontend_console.page_title')}
-                subtitle=${this.t('frontend_console.balance_available')}
+                subtitle=${this.t('frontend_console.summary')}
             >
                 ${billingReadOnly ? nothing : html`<button slot="actions" class="btn btn-primary" @click=${this._topup}>
                     ${this.t('frontend_console.top_up')}

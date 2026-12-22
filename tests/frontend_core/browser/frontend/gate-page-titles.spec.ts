@@ -2,6 +2,8 @@
  * Заголовки выбора компании и приглашения того же кегля, что page-header.
  */
 
+import { titleMetrics, titleOf } from '../helpers/page-title.js';
+import { mockApiFetch } from '../helpers/fake-fetch.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -33,23 +35,9 @@ function seedFrontend() {
     );
 }
 
-function titleOf(selector: string): HTMLElement {
-    const host = document.querySelector(selector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
-        throw new Error(`${selector} required`);
-    }
-    const title = host.shadowRoot.querySelector('.title');
-    if (!(title instanceof HTMLElement)) throw new Error(`${selector} title required`);
-    return title;
-}
-
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
-}
-
 describe('gate page titles', function () {
     this.timeout(20_000);
+    let restoreFetch: (() => void) | undefined;
 
     beforeEach(async () => {
         resetPlatformState();
@@ -58,19 +46,21 @@ describe('gate page titles', function () {
         seedFrontend();
         getPlatformBus().dispatch(CoreEvents.AUTH_ASSUMED_ANONYMOUS, {}, { source: 'system' });
         await ensureTokensLoaded();
-        await setViewport({ width: 1600, height: 900 });
+        await setViewport({ width: 2000, height: 900 });
+        restoreFetch = mockApiFetch(async () => Response.json({ items: [] }), '/api/companies/me');
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
 
     afterEach(() => {
+        restoreFetch?.();
         fixtureCleanup();
     });
 
     it('выбор компании и приглашение стоят тем же заголовком, что и остров', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
-                <platform-island style="display:block;width:420px;height:220px;">
+                <platform-island style="display:block;flex:0 0 860px;height:220px;">
                     <page-header id="island" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
                 <select-company-page id="companies" style="min-height:0;height:auto;width:440px;padding:var(--island-page-inset);background:transparent;"></select-company-page>
@@ -87,9 +77,9 @@ describe('gate page titles', function () {
         );
         seedFrontend();
 
-        const island = metrics(titleOf('#island'));
-        const companies = metrics(titleOf('#companies'));
-        const join = metrics(titleOf('#join'));
+        const island = titleMetrics(titleOf('#island'));
+        const companies = titleMetrics(titleOf('#companies'));
+        const join = titleMetrics(titleOf('#join'));
         expect(companies.size).to.equal(island.size);
         expect(join.size).to.equal(island.size);
         expect(companies.weight).to.equal(island.weight);

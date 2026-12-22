@@ -7,8 +7,8 @@ from httpx2 import ASGITransport, AsyncClient
 
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
+    platform_auxiliary_upload_spec_json,
 )
-from tests.sync.api._helpers import platform_auxiliary_file_spec_json
 from tests.sync.integration.conftest import _temporary_settings
 
 
@@ -16,7 +16,7 @@ from tests.sync.integration.conftest import _temporary_settings
 async def test_upload_empty_file_400(
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     with pytest.raises(ValueError, match="empty content"):
         await chunked_upload_file(
@@ -25,7 +25,7 @@ async def test_upload_empty_file_400(
             content=b"",
             original_name="empty.txt",
             content_type="text/plain",
-            spec_json=platform_auxiliary_file_spec_json(),
+            spec_json=platform_auxiliary_upload_spec_json(),
         )
 
 
@@ -33,7 +33,7 @@ async def test_upload_empty_file_400(
 async def test_get_file_metadata_404(
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await frontend_client.get(
         "/frontend/api/v1/files/ffffffffffffffffffffffffffffffff",
@@ -45,7 +45,7 @@ async def test_get_file_metadata_404(
 @pytest.mark.asyncio
 async def test_upload_returns_503_when_s3_disabled(
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     frontend_app,
 ) -> None:
     async with _temporary_settings({"s3.enabled": False}):

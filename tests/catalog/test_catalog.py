@@ -15,6 +15,7 @@
   «подключить или создать».
 """
 
+import asyncio
 from decimal import Decimal
 
 import pytest
@@ -318,6 +319,28 @@ class TestBarcodes:
 class TestUom:
     """Глобальные ЕИ компании: пользовательские создаются/удаляются,
     reference и базовая ЕИ товара — под защитой."""
+
+    async def test_concurrent_first_use_keeps_one_set_of_units(self, stock_di, unique_id: str) -> None:
+        companies = await asyncio.gather(*(_env(stock_di, unique_id) for _ in range(8)))
+        company_id = companies[0]
+        rows = await CatalogUom.list_global_by_category_and_name_asc(company_id)
+        assert len(rows) == 5
+        assert {row.name: row.factor for row in rows} == {
+            "Units": 1, "kg": 1, "g": Decimal("0.001"), "m": 1, "l": 1,
+        }
+        await stock_di.catalog_service.ensure_company_uoms(company_id=company_id)
+        assert rows == await CatalogUom.list_global_by_category_and_name_asc(company_id)
+
+    async def test_global_unit_lookup_excludes_same_named_packaging(self, stock_di, unique_id: str) -> None:
+        company_id = await _env(stock_di, unique_id)
+        units = await _uom(stock_di, company_id)
+        catalog = stock_di.catalog_service
+        product = await catalog.create_product(company_id=company_id, name=unique_id, uom_id=units)
+        _ = await catalog.create_packaging(
+            company_id=company_id, product_id=product.product_id, name="Units", quantity=Decimal("2"),
+        )
+        await catalog.ensure_company_uoms(company_id=company_id)
+        assert await _uom(stock_di, company_id) == units
 
     async def test_create_and_delete_custom_uom(
         self, stock_di, unique_id: str

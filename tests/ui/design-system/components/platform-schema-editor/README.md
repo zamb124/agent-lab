@@ -1,6 +1,6 @@
 # Schema Editor
 
-`platform-schema-editor` импортируется из `@platform/lib/components/schema/platform-schema-editor.js`. Источник контракта: `core/frontend/static/lib/components/schema/platform-schema-editor.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-schema-editor` импортируется из `@platform/lib/components/schema/platform-schema-editor.js`. Источник контракта: `core/frontend/static/lib/components/schema/platform-schema-editor.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-schema-editor.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-schema-editor/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-schema-editor.spec.ts
 uv run pytest tests/ui/design-system/components/platform-schema-editor/playwright.spec.py -v
 ```

@@ -83,15 +83,6 @@ export interface CalendarEventLink {
 }
 
 /**
- * CrmEntityLink
- */
-export interface CrmEntityLink {
-    "link_kind"?: "crm_entity" | undefined;
-    "entity_id": string;
-    [key: string]: unknown;
-}
-
-/**
  * Typed capabilities attached to a FileRef.
  */
 export interface FileCapabilities {
@@ -154,6 +145,15 @@ export interface FlowSessionLink {
 }
 
 export type JsonValue = unknown;
+
+/**
+ * NetworkleEntityLink
+ */
+export interface NetworkleEntityLink {
+    "link_kind"?: "networkle_entity" | undefined;
+    "entity_id": string;
+    [key: string]: unknown;
+}
 
 export type NoneType = null;
 
@@ -329,7 +329,7 @@ export interface WorkItem {
     "interaction"?: WorkItemInteractionSpec | null | undefined;
     "hooks"?: WorkItemHook[] | undefined;
     "resolution"?: WorkItemResolution | null | undefined;
-    "links"?: (CrmEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
     "variables"?: Record<string, VariableEntry> | undefined;
     "attachments"?: FileRef[] | undefined;
     "interaction_policy"?: WorkItemInteractionPolicy | null | undefined;
@@ -405,6 +405,7 @@ export interface WorkItemCommentsList {
  * WorkItemCompletePayload
  */
 export interface WorkItemCompletePayload {
+    "resolution_id"?: string | null | undefined;
     "resolution_text"?: string | undefined;
     "resolution_files"?: FileRef[] | undefined;
     "terminal_state"?: WorkItemState | undefined;
@@ -439,7 +440,7 @@ export interface WorkItemCreateRequest {
     "labels"?: string[] | undefined;
     "assignment"?: UnassignedAssignment | UsersAssignment | QueueAssignment | null | undefined;
     "blocking"?: boolean | undefined;
-    "links"?: (CrmEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | undefined;
     "variables"?: Record<string, VariableEntry> | undefined;
     "attachments"?: FileRef[] | undefined;
     [key: string]: unknown;
@@ -511,7 +512,7 @@ export interface WorkItemInteractionSpec {
 /**
  * Происхождение/поведение задачи.
  */
-export type WorkItemKind = "generic" | "operator_handoff" | "agent_job" | "crm_activity";
+export type WorkItemKind = "generic" | "operator_handoff" | "agent_job" | "networkle_activity";
 
 /**
  * WorkItemLinkRelation
@@ -569,6 +570,7 @@ export type WorkItemPriority = "low" | "normal" | "high" | "urgent";
  * WorkItemResolution
  */
 export interface WorkItemResolution {
+    "resolution_id"?: string | null | undefined;
     "text"?: string | undefined;
     "files"?: FileRef[] | undefined;
     "resolved_by"?: UserActor | SystemActor | null | undefined;
@@ -599,7 +601,7 @@ export interface WorkItemUpdatePayload {
     "priority"?: WorkItemPriority | null | undefined;
     "due_date"?: string | null | undefined;
     "labels"?: string[] | null | undefined;
-    "links"?: (CrmEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | null | undefined;
+    "links"?: (NetworkleEntityLink | FlowSessionLink | SyncMessageLink | RagDocumentLink | FileLink | CalendarEventLink | StockTransferLink | StockLocationLink | WorkItemToWorkItemLink)[] | null | undefined;
     "variables"?: Record<string, VariableEntry> | null | undefined;
     "attachments"?: FileRef[] | null | undefined;
     "work_item_id": string;

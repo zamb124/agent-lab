@@ -1,6 +1,6 @@
 """Тесты FileWriter: классификация, markdown, таблицы, вставка картинок по URL.
 
-Артефакты: см. tests/core/files/file_writer_output/ (каталог очищается в начале сессии).
+Артефакты: file_writer_output/<worker>/ внутри отчёта запуска.
 """
 
 from __future__ import annotations

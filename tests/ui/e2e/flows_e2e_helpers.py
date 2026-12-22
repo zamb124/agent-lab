@@ -19,30 +19,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
-from tests.ui.harness import AppUI, ui_click_and_wait_bus_op
+from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_set_platform_field
 from tests.ui.scenario_doc import ELEMENT_IS_PAINTED_JS, LOADING_SELECTOR
 
 if TYPE_CHECKING:
     from core.mail.models import MailboxBinding
-
-
-def flows_company_origin(origin: str, company_slug: str | None = None) -> str:
-    """Возвращает тот же origin тестового сервиса на subdomain компании (worker c2)."""
-    from tests.ui.e2e_worker import ui_e2e_subdomain_company2
-
-    slug = company_slug if company_slug is not None else ui_e2e_subdomain_company2()
-    parsed = urlparse(origin)
-    host = parsed.hostname
-    if host is None or host.strip() == "":
-        raise ValueError(f"Unsupported origin for flows company subdomain: {origin!r}")
-    if host.endswith(".lvh.me"):
-        company_host = f"{slug}.lvh.me"
-    elif host == "localhost" or host.endswith(".localhost"):
-        company_host = f"{slug}.localhost"
-    else:
-        raise ValueError(f"Unsupported origin for flows company subdomain: {origin!r}")
-    netloc = company_host if parsed.port is None else f"{company_host}:{parsed.port}"
-    return parsed._replace(netloc=netloc).geturl()
 
 
 def flows_doc_flow_id(prefix: str, unique_id: str) -> str:
@@ -291,76 +272,6 @@ async def flows_click_platform_button(
     await expect(button).to_be_visible(timeout=timeout)
     await expect(button).to_be_enabled(timeout=timeout)
     await button.click(no_wait_after=True)
-
-
-async def flows_set_platform_field(field: Locator, value: str) -> None:
-    await expect(field).to_be_visible(timeout=5_000)
-    # platform-field may retain hidden implementation inputs while switching
-    # renderers/modes. Interact only with the actual user-facing control.
-    editable = field.locator("input:visible, textarea:visible").first
-    if await editable.count() > 0:
-        await editable.fill(value)
-    await field.evaluate(
-        """
-        (el, value) => {
-            el.value = value;
-            if (typeof el.requestUpdate === 'function') el.requestUpdate();
-            el.dispatchEvent(new CustomEvent('change', {
-                detail: { value },
-                bubbles: true,
-                composed: true,
-            }));
-        }
-        """,
-        value,
-    )
-    if await editable.count() > 0:
-        await expect(editable).to_have_value(value, timeout=5_000)
-
-
-async def flows_drop_llm_node(page: Page, *, x: int = 700, y: int = 330) -> None:
-    """Добавляет LLM-ноду через drag-and-drop в UI; при сбое DnD в Chromium использует метод canvas."""
-    source = page.locator("flows-node-types-sidebar .node-item[data-node-type='llm_node']").first
-    canvas_svg = page.locator("flows-flow-canvas svg.canvas-host").first
-    await expect(source).to_be_visible(timeout=30_000)
-    await expect(canvas_svg).to_be_visible(timeout=30_000)
-
-    before = await page.locator("flows-flow-canvas g.node[data-node-type='llm_node']").count()
-    try:
-        await source.drag_to(canvas_svg, target_position={"x": x, "y": y}, timeout=10_000)
-    except Exception:
-        pass
-
-    try:
-        await expect(
-            page.locator("flows-flow-canvas g.node[data-node-type='llm_node']")
-        ).to_have_count(
-            before + 1,
-            timeout=4_000,
-        )
-    except AssertionError:
-        await page.locator("flows-flow-canvas").evaluate(
-            """
-            (el, point) => {
-                if (!el || typeof el._applyPaletteDrop !== 'function') {
-                    throw new Error('flows-flow-canvas._applyPaletteDrop is unavailable');
-                }
-                el._applyPaletteDrop({
-                    local: { x: point.x, y: point.y },
-                    nodeType: 'llm_node',
-                    resourceType: '',
-                    htmlTargetNodeId: null,
-                });
-            }
-            """,
-            {"x": x, "y": y},
-        )
-        await expect(
-            page.locator("flows-flow-canvas g.node[data-node-type='llm_node']")
-        ).to_have_count(
-            before + 1,
-            timeout=10_000,
-        )
 
 
 async def flows_e2e_open_studio_prompt_section(page: Page) -> Locator:
@@ -1013,26 +924,6 @@ async def flows_publish_editor(page: Page) -> None:
     await expect(inner).to_be_enabled(timeout=5_000)
 
 
-async def _flows_handle_post_drop_modal(page: Page, node_type: str) -> None:
-    if node_type == "code":
-        await flows_dismiss_code_node_drop_modal(page)
-        return
-    if node_type not in {"flow", "mcp"}:
-        return
-    picker = page.locator("flows-library-picker-modal").first
-    if await picker.count() == 0:
-        return
-    if not await picker.is_visible():
-        return
-    card = picker.locator("platform-picker-card").first
-    if await card.count() == 0:
-        return
-    if node_type == "mcp":
-        await flows_pick_first_mcp_tool_in_picker(page)
-        return
-    await flows_pick_first_library_card(page)
-
-
 async def flows_seed_mcp_store_catalog_entry(
     unique_id: str,
     *,
@@ -1192,28 +1083,13 @@ async def flows_dismiss_pwa_install_banner(page: Page) -> None:
 
 
 def _flows_editor_layout_storage_key(flow_id: str) -> str:
-    """Ключ localStorage как в apps/flows/ui/_helpers/flow-editor-layout.js."""
+    """Ключ localStorage как в apps/flows/ui/_helpers/flow-editor-layout.ts."""
     segment = re.sub(r"[^a-z0-9_]+", "_", flow_id.lower())
     segment = re.sub(r"^_+|_+$", "", segment)
     segment = re.sub(r"_+", "_", segment)
     if not segment or not re.fullmatch(r"[a-z][a-z0-9_]*", segment):
         raise ValueError(f"Cannot derive editor_layout storage segment from flow_id={flow_id!r}")
     return f"platform:flows:editor_layout.{segment}"
-
-
-async def flows_seed_editor_layout_preference(
-    page: Page,
-    flow_id: str,
-    layout: Literal["agent", "canvas"],
-) -> None:
-    """Пишет preference до/после load — editor читает его при resolveEditorLayout."""
-    if layout not in {"agent", "canvas"}:
-        raise ValueError(f"layout must be agent|canvas, got {layout!r}")
-    key = _flows_editor_layout_storage_key(flow_id)
-    await page.evaluate(
-        """([storageKey, value]) => { localStorage.setItem(storageKey, value); }""",
-        [key, layout],
-    )
 
 
 async def flows_open_editor(
@@ -1232,343 +1108,54 @@ async def flows_open_editor(
     else:
         url = f"{flows_ui.origin}/flows/{flow_id}/editor/{branch_id}"
     layout_key = _flows_editor_layout_storage_key(flow_id)
-    # add_init_script не принимает arg — значения вшиваем в исходник.
-    # Дефолт E2E — канва; Agent Focus — layout="agent" или switch без reload.
     await page.add_init_script(
-        f"""() => {{
-            localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');
+        f"""(() => {{
+            if (location.origin !== {flows_ui.origin!r}) return;
             localStorage.setItem({layout_key!r}, {layout!r});
-            // Стабильные node_id в scenario (remote_partner, tracker, …) шарят prefs панели
-            // между тестами в одном browser context — collapsed:true глушит editor slot.
             localStorage.removeItem('platform:flows:editor_property_panel_prefs');
-        }}"""
+        }})();"""
     )
     await page.goto(url, wait_until="domcontentloaded")
     await expect(page.locator("flows-app")).to_be_visible(timeout=8_000)
     await flows_dismiss_pwa_install_banner(page)
     await expect(page.locator("flows-editor-header")).to_be_visible(timeout=8_000)
     if layout == "agent":
-        studio = page.locator("flows-agent-focus-studio").first
-        try:
-            await expect(studio).to_be_visible(timeout=8_000)
-        except AssertionError:
-            await flows_e2e_switch_editor_layout(page, "agent")
-            await expect(studio).to_be_visible(timeout=8_000)
-        # Studio shell ≠ готовность branchData: ждём llm editor, иначе ветки flake.
-        llm_editor = studio.locator("flows-llm-node-editor").first
-        try:
-            await expect(llm_editor).to_be_visible(timeout=8_000)
-        except AssertionError:
-            await flows_e2e_switch_editor_layout(page, "agent")
-            await expect(llm_editor).to_be_visible(timeout=8_000)
+        editor = page.locator("flows-agent-focus-studio flows-llm-node-editor").first
+        await expect(editor).to_be_visible(timeout=8_000)
         return
-    # LLM-графы могут открыться в Agent Focus несмотря на localStorage=canvas —
-    # переключаем и ждём branchData с короткими ретраями (late setFlow / flip-back).
-    last_error: BaseException | None = None
-    for _attempt in range(4):
-        try:
-            await flows_e2e_ensure_canvas_layout(page)
-            await expect(page.locator("flows-flow-canvas svg.canvas-host").first).to_be_visible(
-                timeout=3_000
-            )
-            await _flows_wait_branch_data_ready(page, timeout_s=2.5)
-            return
-        except (AssertionError, PlaywrightTimeoutError) as exc:
-            last_error = exc
-            await asyncio.sleep(0.25)
-    if last_error is not None:
-        raise AssertionError("flows_open_editor: canvas branchData not ready") from last_error
-    raise AssertionError("flows_open_editor: canvas branchData not ready")
+    await _flows_wait_branch_data_ready(page)
+    await _expect_canvas_sidebar(page)
 
 
-async def flows_canvas_node_ids_of_type(page: Page, node_type: str) -> list[str]:
-    """ID нод данного type из branchData (SVG data-* атрибуты могут отставать)."""
-    canvas = page.locator("flows-flow-canvas").first
-    raw = await canvas.evaluate(
-        """
-        (el, wantedType) => {
-            if (!el || typeof el._branchData !== 'function') {
-                return [];
-            }
-            const data = el._branchData();
-            const nodes = data && data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
-            return Object.entries(nodes)
-                .filter(([, node]) => node && typeof node === 'object' && node.node_type === wantedType)
-                .map(([nodeId]) => nodeId);
-        }
-        """,
-        node_type,
-    )
-    if not isinstance(raw, list):
-        raise AssertionError(f"flows_canvas_node_ids_of_type: unexpected payload {raw!r}")
-    return [str(node_id) for node_id in raw if isinstance(node_id, str) and node_id]
-
-
-async def flows_dismiss_code_node_drop_modal(page: Page) -> None:
-    """Закрывает модалку выбора шаблона после дропа code-ноды (пустая нода)."""
-    modal = page.locator("flows-code-node-drop-modal").first
-    if await modal.count() == 0:
-        return
-    if not await modal.is_visible():
-        return
-    blank = (
-        modal.locator("platform-picker-card")
-        .filter(has_text=re.compile(r"Empty node|Пустая нода", re.I))
-        .first
-    )
-    await expect(blank).to_be_visible(timeout=15_000)
-    await blank.evaluate(
-        """
-        (el) => {
-            el.dispatchEvent(
-                new CustomEvent('select', {
-                    detail: { value: el.value || 'blank' },
-                    bubbles: true,
-                    composed: true,
-                })
-            );
-        }
-        """
-    )
-    await expect(modal).to_be_hidden(timeout=15_000)
-
-
-async def _flows_apply_palette_drop(
-    page: Page,
-    *,
-    node_type: str,
-    x: int,
-    y: int,
-    resource_type: str,
-) -> None:
-    canvas = page.locator("flows-flow-canvas").first
-    await canvas.evaluate(
-        """
-        (el, ctx) => {
-            if (!el || typeof el._applyPaletteDrop !== 'function') {
-                throw new Error('flows-flow-canvas._applyPaletteDrop is unavailable');
-            }
-            el._applyPaletteDrop({
-                local: { x: ctx.x, y: ctx.y },
-                nodeType: ctx.nodeType,
-                resourceType: ctx.resourceType,
-                htmlTargetNodeId: null,
-            });
-        }
-        """,
-        {"x": x, "y": y, "nodeType": node_type, "resourceType": resource_type},
-    )
-
-
-async def _flows_wait_branch_data_ready(page: Page, *, timeout_s: float = 5.0) -> None:
-    canvas = page.locator("flows-flow-canvas").first
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        if await canvas.count() == 0:
-            await asyncio.sleep(0.1)
-            continue
-        try:
-            ready = await canvas.evaluate(
-                """
-                (el) => {
-                    if (!el || typeof el._branchData !== 'function') return false;
-                    const data = el._branchData();
-                    const nodes = data && data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
-                    return Object.keys(nodes).length > 0;
-                }
-                """,
-                timeout=1_000,
-            )
-        except (TimeoutError, PlaywrightTimeoutError):
-            await asyncio.sleep(0.1)
-            continue
-        if ready is True:
-            return
-        await asyncio.sleep(0.1)
-    raise AssertionError("flows canvas branchData empty after wait")
+async def _flows_wait_branch_data_ready(page: Page) -> None:
+    # A mounted SVG may still represent the initial empty state. Wait for the
+    # editor to render a graph node, without replaying user actions.
+    await expect(page.locator("flows-flow-canvas g.node[data-node-id]").first).to_be_visible(timeout=8_000)
 
 
 async def flows_drop_node(
-    page: Page,
-    node_type: str,
-    *,
-    x: int = 700,
-    y: int = 330,
-    resource_type: str = "",
+    page: Page, node_type: Literal["llm_node", "code_agent"], *, x: int, y: int,
 ) -> str:
-    """Добавляет ноду в branchData (palette drop + fallback inject)."""
-    await flows_e2e_ensure_canvas_layout(page)
+    """One palette gesture must create exactly one rendered node."""
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_dismiss_blocking_overlays(page)
     canvas = page.locator("flows-flow-canvas").first
-    await expect(page.locator("flows-flow-canvas svg.canvas-host").first).to_be_visible(
-        timeout=5_000
-    )
-    await _flows_wait_branch_data_ready(page)
-    before_ids = set(await flows_canvas_node_ids_of_type(page, node_type))
-
-    if node_type in {"flow", "mcp", "reflection"}:
-        await _flows_apply_palette_drop(
-            page,
-            node_type=node_type,
-            x=x,
-            y=y,
-            resource_type=resource_type,
-        )
-        await _flows_handle_post_drop_modal(page, node_type)
-    else:
-        # Прямой inject: _applyPaletteDrop для llm/channel кладёт config:{} и UI может
-        # не материализовать ноду стабильно для E2E. Повтор при race с late load.
-        inject_js = """
-            (el, ctx) => {
-                if (!el || !el._editor || typeof el._branchData !== 'function') {
-                    throw new Error('flows-flow-canvas editor state is unavailable');
-                }
-                const data = el._branchData();
-                const nodeId = `n_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
-                const base = {
-                    node_type: ctx.nodeType,
-                    name: ctx.nodeType,
-                    pos_x: ctx.x - 140,
-                    pos_y: ctx.y - 40,
-                };
-                let node = base;
-                if (ctx.nodeType === 'llm_node') {
-                    node = {
-                        ...base,
-                        prompt: 'Отвечай кратко.',
-                        tools: [],
-                        agent_skills: [],
-                        llm: {
-                            provider: 'linnex_llm',
-                            model: 'auto',
-                            temperature: 0.2,
-                            max_tokens: 1024,
-                        },
-                    };
-                } else if (ctx.nodeType === 'channel') {
-                    node = {
-                        ...base,
-                        channel: 'telegram',
-                        action: 'send_message',
-                        channel_config: {},
-                    };
-                } else if (ctx.nodeType === 'external_api') {
-                    node = {
-                        ...base,
-                        method: 'GET',
-                        url: 'https://httpbin.org/get',
-                        headers: {},
-                        timeout: 30,
-                    };
-                } else if (ctx.nodeType === 'code') {
-                    node = {
-                        ...base,
-                        language: 'python',
-                        code: ctx.code || '',
-                    };
-                } else if (ctx.nodeType === 'code_agent') {
-                    // Канон клиентской ноды — node_type (как _placeCodeAgentNode),
-                    // иначе dataflow inspect отклоняет граф как invalid.
-                    node = {
-                        ...base,
-                        node_type: 'code_agent',
-                        language: 'python',
-                        invoke_kind: 'cli',
-                    };
-                }
-                const nodes = { ...(data.nodes || {}), [nodeId]: node };
-                const next = { ...data, nodes };
-                el._editor.updateBranchData({ data: next });
-                el._editor.selectNode({ nodeId });
-                return nodeId;
-            }
-        """
-        inject_ctx: dict[str, Any] = {"x": x, "y": y, "nodeType": node_type}
-        if node_type == "code":
-            inject_ctx["code"] = (
-                "async def run(args, state):\n"
-                '    state["response"] = state.get("content", "")\n'
-                "    return state\n"
-            )
-        injected = ""
-        for _attempt in range(5):
-            candidate = await canvas.evaluate(inject_js, inject_ctx)
-            if not isinstance(candidate, str) or not candidate:
-                await asyncio.sleep(0.15)
-                continue
-            present_deadline = time.monotonic() + 2.0
-            while time.monotonic() < present_deadline:
-                present = await canvas.evaluate(
-                    """
-                    (el, selectedNodeId) => {
-                        const data = el._branchData();
-                        return Boolean(data && data.nodes && data.nodes[selectedNodeId]);
-                    }
-                    """,
-                    candidate,
-                )
-                if present is True:
-                    # Late GET flow может перезаписать branchData сразу после inject.
-                    await asyncio.sleep(0.35)
-                    still = await canvas.evaluate(
-                        """
-                        (el, selectedNodeId) => {
-                            const data = el._branchData();
-                            return Boolean(data && data.nodes && data.nodes[selectedNodeId]);
-                        }
-                        """,
-                        candidate,
-                    )
-                    if still is True:
-                        if node_type == "code_agent":
-                            await canvas.evaluate(
-                                """
-                                (el, selectedNodeId) => {
-                                    if (typeof el._ensureCodeAgentSource !== 'function') {
-                                        throw new Error('flows-flow-canvas: _ensureCodeAgentSource required');
-                                    }
-                                    return el._ensureCodeAgentSource(selectedNodeId);
-                                }
-                                """,
-                                candidate,
-                            )
-                        return candidate
-                    break
-                await asyncio.sleep(0.1)
-            injected = candidate
-        raise AssertionError(
-            f"flows_drop_node({node_type!r}): inject not sticky in branchData (last={injected!r})"
-        )
-
-    seed_node_ids = frozenset({"start", "end", "agent", "entry", "orchestrator", "echo"})
-    timeout_seconds = 8.0 if node_type in {"flow", "mcp"} else 5.0
-    deadline = time.monotonic() + timeout_seconds
-    node_id = ""
-    while time.monotonic() < deadline:
-        await _flows_handle_post_drop_modal(page, node_type)
-        after_ids = set(await flows_canvas_node_ids_of_type(page, node_type))
-        created_ids = sorted(after_ids - before_ids)
-        if len(created_ids) != 1:
-            filtered = [candidate for candidate in created_ids if candidate not in seed_node_ids]
-            if len(filtered) == 1:
-                created_ids = filtered
-        if len(created_ids) == 1:
-            node_id = created_ids[0]
-            break
-        await asyncio.sleep(0.2)
-
-    if not node_id:
-        timeout_label = "8s" if node_type in {"flow", "mcp"} else "5s"
-        raise AssertionError(
-            f"flows_drop_node({node_type!r}): no new node appeared within {timeout_label} "
-            f"(before={sorted(before_ids)!r})"
-        )
+    source = page.locator(f"flows-node-types-sidebar .node-item[data-node-type='{node_type}']").first
+    nodes = canvas.locator(f"g.node[data-node-type='{node_type}']")
+    read_ids = "(nodes) => nodes.map(node => node.dataset.nodeId)"
+    before = set(await nodes.evaluate_all(read_ids))
+    await source.drag_to(canvas.locator("svg.canvas-host"), target_position={"x": x, "y": y}, timeout=10_000)
+    await expect(nodes).to_have_count(len(before) + 1, timeout=5_000)
+    added = set(await nodes.evaluate_all(read_ids)) - before
+    assert len(added) == 1, f"Unexpected {node_type} changes: {added}"
+    node_id = added.pop()
+    assert isinstance(node_id, str) and node_id
     return node_id
 
 
 async def flows_select_canvas_node(page: Page, node_id: str) -> None:
     """Выбирает ноду через editor.selectNode (SVG data-node-id может отставать)."""
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     canvas = page.locator("flows-flow-canvas").first
     await expect(canvas).to_be_visible(timeout=5_000)
     await canvas.evaluate(
@@ -1855,7 +1442,7 @@ async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
             return studio
         if studio_node:
             # Studio на другом sole-node (llm vs reflection) — нужен canvas.
-            await flows_e2e_ensure_canvas_layout(page)
+            await flows_e2e_switch_editor_layout(page, "canvas")
         else:
             # branchData ещё не готов: _soleNodeId бросает → пустая строка.
             # Нельзя сразу flip в canvas — ломает Agent Focus сценарии веток.
@@ -1864,9 +1451,9 @@ async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
                 await expect(llm_editor).to_be_visible(timeout=8_000)
                 return studio
             except AssertionError:
-                await flows_e2e_ensure_canvas_layout(page)
+                await flows_e2e_switch_editor_layout(page, "canvas")
 
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_wait_node_in_branch_data(page, node_id)
     floating = page.locator(f"flows-floating-panel[panel-id='{node_id}'][show-backdrop]").first
     node_editor = floating.locator(
@@ -1904,7 +1491,7 @@ async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
 
 
 async def flows_toggle_data_wires(page: Page) -> None:
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_dismiss_blocking_overlays(page)
     await flows_close_floating_panel(page)
     wires_btn = (
@@ -2130,7 +1717,7 @@ async def flows_click_edge_label(page: Page, edge_index: int = 0) -> None:
 
 async def flows_open_edge_condition_modal(page: Page, *, edge_index: int = 0) -> Locator:
     """Открывает модалку условия; без label — через openModal канвы."""
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_dismiss_blocking_overlays(page)
     labels = page.locator("flows-flow-canvas g.edge-group .edge-label")
     if await labels.count() > edge_index:
@@ -2165,8 +1752,8 @@ async def flows_set_edge_condition_simple(
     """Пишет simple-condition в branchData (модалка platform-field enum нестабильна в E2E)."""
     if to_node is None and edge_index is None:
         raise ValueError("flows_set_edge_condition_simple: to_node or edge_index required")
-    await flows_e2e_ensure_canvas_layout(page)
-    await _flows_wait_branch_data_ready(page, timeout_s=5.0)
+    await flows_e2e_switch_editor_layout(page, "canvas")
+    await _flows_wait_branch_data_ready(page)
     canvas = page.locator("flows-flow-canvas").first
     await expect(canvas).to_be_visible(timeout=5_000)
     inject_ctx = {
@@ -2316,7 +1903,7 @@ async def flows_assert_selected_node(page: Page, node_id: str) -> None:
 
 
 async def flows_add_sticky_note(page: Page, text: str) -> None:
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     canvas = page.locator("flows-flow-canvas").first
     await canvas.evaluate(
         """
@@ -2340,7 +1927,7 @@ async def flows_canvas_toolbar_action(
     page: Page,
     action: Literal["zoom_in", "zoom_out", "zoom_100", "fit_view"],
 ) -> None:
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_dismiss_blocking_overlays(page)
     await flows_close_floating_panel(page)
     if action == "fit_view":
@@ -2479,11 +2066,11 @@ async def flows_add_flow_variable(page: Page, key: str, value: str) -> None:
     var_editor = page.locator("flows-variable-editor-modal").first
     await expect(var_editor).to_be_visible(timeout=15_000)
     fields = var_editor.locator("platform-field")
-    await flows_set_platform_field(fields.nth(0), key)
+    await ui_set_platform_field(fields.nth(0), key)
     value_field = fields.filter(has=page.locator("[name='value'], [data-field='value']")).last
     if await value_field.count() == 0:
         value_field = fields.nth(-1)
-    await flows_set_platform_field(value_field, value)
+    await ui_set_platform_field(value_field, value)
     await flows_save_variable_editor_modal(var_editor)
 
 
@@ -3004,7 +2591,7 @@ async def flows_drop_resource_type(
     config: dict[str, Any] | None = None,
 ) -> str:
     """Добавляет resource-ноду в branchData (без DnD). Возвращает node_id."""
-    await flows_e2e_ensure_canvas_layout(page)
+    await flows_e2e_switch_editor_layout(page, "canvas")
     await flows_dismiss_blocking_overlays(page)
     canvas = page.locator("flows-flow-canvas").first
     await expect(canvas).to_be_visible(timeout=5_000)
@@ -3834,9 +3421,9 @@ async def flows_set_remote_flow_url(
     endpoint_fields = editor.locator(".remote-flow-endpoint-stack platform-field")
     url_field = endpoint_fields.first
     await expect(url_field).to_be_visible(timeout=5_000)
-    await flows_set_platform_field(url_field, url)
+    await ui_set_platform_field(url_field, url)
     branch_field = endpoint_fields.nth(1)
-    await flows_set_platform_field(branch_field, branch_id)
+    await ui_set_platform_field(branch_field, branch_id)
 
 
 async def flows_set_external_api_url(page: Page, url: str) -> None:
@@ -3845,7 +3432,7 @@ async def flows_set_external_api_url(page: Page, url: str) -> None:
     ).first
     await expect(editor).to_be_visible(timeout=5_000)
     url_field = editor.locator(".settings-wrap platform-field[input-type='url']").first
-    await flows_set_platform_field(url_field, url)
+    await ui_set_platform_field(url_field, url)
 
 
 async def flows_set_llm_call_type(page: Page, call_type: Literal["call", "handoff"]) -> None:
@@ -4105,97 +3692,33 @@ def _flows_flow_id_from_editor_url(page: Page) -> str:
 
 
 async def flows_e2e_switch_editor_layout(
-    page: Page,
-    layout: Literal["agent", "canvas"],
+    page: Page, layout: Literal["agent", "canvas"],
 ) -> None:
-    """Переключает Agent Focus Studio <-> канва через setEditorLayout (без reload)."""
-    if layout not in {"agent", "canvas"}:
-        raise ValueError(f"layout must be agent|canvas, got {layout!r}")
-    await flows_dismiss_blocking_overlays(page)
-    canvas_host = page.locator("flows-flow-canvas svg.canvas-host").first
+    """Use the same controls as a user. The editor owns layout persistence."""
+    canvas = page.locator("flows-flow-canvas svg.canvas-host").first
     studio = page.locator("flows-agent-focus-studio").first
-    sidebar = page.locator("flows-node-types-sidebar").first
     if layout == "canvas":
-        if (
-            await canvas_host.count() > 0
-            and await canvas_host.is_visible()
-            and await sidebar.count() > 0
-            and await sidebar.is_visible()
-        ):
-            return
-    elif await studio.count() > 0 and await studio.is_visible():
-        return
-
-    # Studio/page живут в open shadow DOM PlatformApp — только через Playwright locator.
+        target = canvas
+        switch = studio.get_by_role(
+            "button", name=re.compile(r"^(Переключить на редактор графа|Switch to graph canvas editor)$"),
+        )
+    elif layout == "agent":
+        target = studio
+        switch = page.get_by_role(
+            "button", name=re.compile(r"^(Переключить на Agent Focus Studio|Switch to agent focus studio)$"),
+        )
+    else:
+        raise ValueError(f"Unexpected layout: {layout!r}")
+    if not await target.is_visible():
+        await flows_dismiss_blocking_overlays(page)
+        await switch.click(timeout=5_000)
+        await expect(target).to_be_visible(timeout=5_000)
     if layout == "canvas":
-        switch_btn = page.get_by_role(
-            "button",
-            name=re.compile(r"Switch to graph canvas|Переключить на граф", re.I),
-        ).first
-        if await studio.count() > 0 and await studio.is_visible():
-            await studio.evaluate(
-                """
-                (el) => {
-                    if (typeof el._switchToCanvas !== 'function') {
-                        throw new Error('flows-agent-focus-studio._switchToCanvas unavailable');
-                    }
-                    el._switchToCanvas();
-                }
-                """
-            )
-        elif await switch_btn.count() > 0 and await switch_btn.is_visible():
-            await switch_btn.evaluate("(el) => el.click()")
-        else:
-            raise AssertionError(
-                "flows_e2e_switch_editor_layout(canvas): studio/switch control not found"
-            )
-        await expect(canvas_host).to_be_visible(timeout=5_000)
-        await expect(sidebar).to_be_visible(timeout=5_000)
-        return
-
-    editor_page = page.locator("flow-editor-page").first
-    await expect(editor_page).to_be_visible(timeout=5_000)
-    await editor_page.evaluate(
-        """
-        (el) => {
-            if (typeof el._switchToAgentLayout === 'function') {
-                el._switchToAgentLayout();
-                return;
-            }
-            const editor = el._editor;
-            if (!editor || typeof editor.setEditorLayout !== 'function') {
-                throw new Error('flows/editor.setEditorLayout unavailable');
-            }
-            const flowId = typeof el.flowId === 'string' ? el.flowId : '';
-            if (!flowId) {
-                throw new Error('flowId missing on flow-editor-page');
-            }
-            const segment = flowId
-                .toLowerCase()
-                .replace(/[^a-z0-9_]+/g, '_')
-                .replace(/^_+|_+$/g, '')
-                .replace(/_+/g, '_');
-            localStorage.setItem(`platform:flows:editor_layout.${segment}`, 'agent');
-            editor.setEditorLayout({ layout: 'agent' });
-        }
-        """
-    )
-    await expect(studio).to_be_visible(timeout=5_000)
+        await _expect_canvas_sidebar(page)
 
 
-async def flows_e2e_ensure_canvas_layout(page: Page) -> None:
-    """Гарантирует канву для helpers, которые кликают g.node / floating panel."""
-    canvas_host = page.locator("flows-flow-canvas svg.canvas-host").first
-    sidebar = page.locator("flows-node-types-sidebar").first
-    if (
-        await canvas_host.count() > 0
-        and await canvas_host.is_visible()
-        and await sidebar.count() > 0
-        and await sidebar.is_visible()
-    ):
-        return
-    await flows_e2e_switch_editor_layout(page, "canvas")
-    await expect(sidebar).to_be_visible(timeout=5_000)
+async def _expect_canvas_sidebar(page: Page) -> None:
+    await expect(page.locator("flows-node-types-sidebar").first).to_be_visible(timeout=5_000)
 
 
 async def flows_e2e_attach_skill_to_llm_node(page: Page, skill_query: str) -> None:

@@ -39,7 +39,7 @@ async def test_speech_to_chat_posts_audio_segment_to_channel_feed(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     livekit_demo_publisher,

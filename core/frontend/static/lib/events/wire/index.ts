@@ -4,7 +4,7 @@
  * Wire-модели сервиса `platform`: Pydantic-схемы OpenAPI → TS.
  */
 
-import type { CrmCommandMap, CrmEventMap } from './crm.gen.js';
+import type { NetworkleCommandMap, NetworkleEventMap } from './networkle.gen.js';
 import type { FlowsCommandMap, FlowsEventMap } from './flows.gen.js';
 import type { FrontendCommandMap, FrontendEventMap } from './frontend.gen.js';
 import type { GeoCommandMap, GeoEventMap } from './geo.gen.js';
@@ -20,7 +20,7 @@ import type { WikiCommandMap, WikiEventMap } from './wiki.gen.js';
 import type { WorktrackerCommandMap, WorktrackerEventMap } from './worktracker.gen.js';
 
 export interface PlatformCommandMap extends
-    CrmCommandMap,
+    NetworkleCommandMap,
     FlowsCommandMap,
     FrontendCommandMap,
     GeoCommandMap,
@@ -36,7 +36,7 @@ export interface PlatformCommandMap extends
     WorktrackerCommandMap {}
 
 export interface PlatformEventMap extends
-    CrmEventMap,
+    NetworkleEventMap,
     FlowsEventMap,
     FrontendEventMap,
     GeoEventMap,

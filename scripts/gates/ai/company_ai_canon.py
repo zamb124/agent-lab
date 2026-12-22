@@ -30,7 +30,7 @@ from pathlib import Path
 from scripts.gates.kit import REPO_ROOT
 
 _FORBIDDEN_METADATA_KEYS: tuple[str, ...] = (
-    "crm_summarize_provider",
+    "networkle_summarize_provider",
     "ai_providers",
 )
 
@@ -82,7 +82,7 @@ _RAW_FALLBACK_UI_RE = re.compile(
     r"fallback_models_label[^\n]+JSON array)"
 )
 _PSEUDO_NONE_PROVIDER_UI_RE = re.compile(r"\b(_NONE_PROVIDER|_isNoneProvider)\b")
-_FORBIDDEN_LINNEX_MODELS_UI_LEAK_RE = re.compile(
+_FORBIDDEN_LINNEX_LOCAL_MODELS_UI_LEAK_RE = re.compile(
     r"LitServe|Silero \(litserve\)|provider_litserve\.infra|"
     r"provider_litserve/(models|model_retry)|frontend/dashboard_litserve_models_count|"
     r"\b(LitserveModelsPage|LitserveApp|LitserveSidebar|dashboardLitserveModelsCountOp)\b|"
@@ -137,7 +137,7 @@ PROVIDER_WHITELIST_PATHS = (
     "apps/voice/api/company_voice_providers.py",
     "apps/voice/api/voice_providers_catalog_helpers.py",
     "apps/frontend/models/",
-    "apps/crm/tasks/note_markdown_tasks.py",
+    "apps/networkle/tasks/note_markdown_tasks.py",
     "apps/provider_litserve/",
     "migrations/",
     "scripts/",
@@ -214,7 +214,7 @@ def _company_ai_ui_files() -> tuple[Path, ...]:
     )
 
 
-def _linnex_models_ui_surface_files() -> list[Path]:
+def _linnex_local_models_ui_surface_files() -> list[Path]:
     roots = (
         REPO_ROOT / "apps/frontend/ui",
         REPO_ROOT / "apps/provider_litserve/ui",
@@ -457,7 +457,7 @@ def main() -> int:
                 "use typed enabled/provider/model contracts"
             )
 
-    for path in _linnex_models_ui_surface_files():
+    for path in _linnex_local_models_ui_surface_files():
         if not path.exists():
             continue
         rel = path.relative_to(REPO_ROOT).as_posix()
@@ -465,11 +465,11 @@ def main() -> int:
             text = path.read_text(encoding="utf-8")
         except (UnicodeDecodeError, OSError):
             continue
-        match = _FORBIDDEN_LINNEX_MODELS_UI_LEAK_RE.search(text)
+        match = _FORBIDDEN_LINNEX_LOCAL_MODELS_UI_LEAK_RE.search(text)
         if match:
             failures.append(
-                f"{rel}: forbidden Linnex Models UI label leak {match.group(0)!r}; "
-                "use Linnex/Linnex Models public naming"
+                f"{rel}: forbidden Linnex Local Models UI label leak {match.group(0)!r}; "
+                "use Linnex/Linnex Local Models public naming"
             )
 
     if failures:

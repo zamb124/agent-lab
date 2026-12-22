@@ -324,7 +324,7 @@ describe('Touch controls', () => {
                 const stage = await fixture<TestEl>(html`
                     <section style="box-sizing:border-box;padding:12px;background:var(--bg-primary);color:var(--text-primary);font-family:var(--font-sans)">
                         <platform-services-launcher navigate-mode="event-only"
-                            .includeServiceIds=${['frontend', 'crm', 'sync', 'wiki', 'worktracker', 'flows', 'stock']}
+                            .includeServiceIds=${['frontend', 'networkle', 'sync', 'wiki', 'worktracker', 'flows', 'stock']}
                             .disabledById=${{ stock: true }}
                             @service-launch=${(e: CustomEvent) => picked.push(e.detail.serviceId)}>
                         </platform-services-launcher>
@@ -345,8 +345,8 @@ describe('Touch controls', () => {
                     expect(icon.height).to.be.closeTo(icon.width, 0.5);
                 }
                 await tap(qs(services, '[data-service-id="stock"]'));
-                await tap(qs(services, '[data-service-id="crm"]'));
-                expect(picked).to.deep.equal(['crm']);
+                await tap(qs(services, '[data-service-id="networkle"]'));
+                expect(picked).to.deep.equal(['networkle']);
                 expect(qs(rail, 'button[aria-current="page"]').getAttribute('aria-label')).to.be.ok;
                 await waitUntil(() => !tiles.some(tile => tile.matches(':active')));
                 await executeServerCommand('review-screenshot', {

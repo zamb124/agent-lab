@@ -8,8 +8,7 @@ from collections.abc import Awaitable, Callable
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.fixtures import auth
-from tests.fixtures.test_database_env import TEST_CRM_PORT
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
 from tests.ui.e2e.ui_gallery import (
     APEX,
     CO,
@@ -22,7 +21,6 @@ from tests.ui.e2e.ui_gallery import (
 )
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
-system_admin_page_token = auth.auth_token_system
 
 PUBLIC = {
     **PRODUCT_PAGES,
@@ -45,8 +43,9 @@ ADMIN = {
     "platform-billing": "frontend-billing-admin-page",
 }
 SERVICE = {
-    "crm/namespace_imports": (TEST_CRM_PORT, "crm-namespace-tasks-page"),
-    "crm/namespaces/default": (TEST_CRM_PORT, "crm-namespace-detail-page"),
+    "networkle/memory": (TEST_NETWORKLE_PORT, "networkle-memory-page"),
+    "networkle/namespace_imports": (TEST_NETWORKLE_PORT, "networkle-namespace-tasks-page"),
+    "networkle/namespaces/default": (TEST_NETWORKLE_PORT, "networkle-namespace-detail-page"),
     "stock/settings/container-types": (9026, "stock-container-types-page"),
     "sync/join/invalid-token-e2e": (9005, "sync-call-join-page"),
 }

@@ -20,7 +20,7 @@ describe('assertEventType', () => {
         for (const t of [
             'ui/toast/show',
             'auth/session/login_requested',
-            'crm/note/created',
+            'networkle/note/created',
             'sync/messages/send_requested',
             'frontend/api_keys/list_loaded',
         ]) {

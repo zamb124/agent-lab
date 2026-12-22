@@ -13,55 +13,24 @@ from apps.flows.src.runners.capability_context import (
     capability_execution_context,
     inherit_execution_context,
 )
-from apps.flows.src.state import ExecutionState
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
     verify_execution_context,
 )
 from core.clients.service_client import ServiceClientError
 from core.context.capability import capability_context
 from core.models.identity_models import User
-
-
-def _signed_context(
-    *,
-    user_id: str,
-    allowed_capabilities: list[str],
-) -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id=user_id,
-        flow_id="capability_error_flow",
-        branch_id="main",
-        session_id="capability_error_flow:ctx",
-        task_id="capability-error-task",
-        context_id="ctx",
-        channel="a2a",
-        allowed_capabilities=allowed_capabilities,
-        exp=execution_token_exp(300),
-    )
-    return CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-    )
+from core.types import JsonObject
+from tests.capabilities.requests_factory import signed_context
+from tests.flows.fixtures.state import capability_state
 
 
 def _request(
     context: CapabilityExecutionContext,
     *,
     name: str,
-    kwargs: dict[str, str],
+    kwargs: JsonObject,
 ) -> CapabilityCallRequest:
     return CapabilityCallRequest(
         context=context,
@@ -81,7 +50,7 @@ async def test_call_capability_propagates_invalid_tool_arguments(
     sandbox_client,
     system_user_id: str,
 ) -> None:
-    context = _signed_context(user_id=system_user_id, allowed_capabilities=["tools.ask_user"])
+    context = signed_context(user_id=system_user_id, allowed_capabilities=["tools.ask_user"])
     with pytest.raises(ServiceClientError) as raised:
         await sandbox_client.call(
             _request(context, name="tools.ask_user", kwargs={}),
@@ -97,7 +66,7 @@ async def test_call_capability_keeps_peer_500_as_exception(
     sandbox_client,
     system_user_id: str,
 ) -> None:
-    context = _signed_context(
+    context = signed_context(
         user_id=system_user_id,
         allowed_capabilities=["tools.hitl_operator_task"],
     )
@@ -124,7 +93,7 @@ async def test_nested_tool_enforces_signed_identity_and_target(
 ) -> None:
     user = await User.get(system_user_id)
     assert user is not None
-    context = _signed_context(user_id=system_user_id, allowed_capabilities=["tools.calculator"])
+    context = signed_context(user_id=system_user_id, allowed_capabilities=["tools.calculator"])
     request = _request(context, name="tools.calculator", kwargs={"expression": "2+2"})
     if field != "tool_id":
         request.state[field] = f"foreign:{unique_id}"
@@ -138,18 +107,15 @@ async def test_nested_tool_enforces_signed_identity_and_target(
 
 
 def test_unsigned_namespace_is_rejected() -> None:
-    parent = _signed_context(user_id="test_user", allowed_capabilities=["files.read"])
+    parent = signed_context(user_id="test_user", allowed_capabilities=["files.read"])
     with pytest.raises(ValueError, match="namespace"):
         verify_execution_context(parent.model_copy(update={"namespace": "foreign"}))
 
 
 @pytest.mark.asyncio
 async def test_nested_execution_preserves_token_and_restores_scope(system_user_id: str) -> None:
-    parent = _signed_context(user_id=system_user_id, allowed_capabilities=["tools.example", "files.read"])
-    state = ExecutionState(
-        task_id=parent.task_id, context_id=parent.context_id, user_id=system_user_id,
-        branch_id=parent.branch_id, session_id=parent.session_id,
-    )
+    parent = signed_context(user_id=system_user_id, allowed_capabilities=["tools.example", "files.read"])
+    state = capability_state(parent)
     async with capability_context(parent):
         with inherit_execution_context(parent):
             assert capability_execution_context(state) is parent

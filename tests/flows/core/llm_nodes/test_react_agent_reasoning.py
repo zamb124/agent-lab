@@ -17,9 +17,11 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.tools.misc.agent_session_tools import reason
 from apps.flows.tools.misc.math_tools import calculator
-from core.config import get_settings
+from core.context import require_context
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 async def run_agent_to_completion(
@@ -70,39 +72,36 @@ class TestReasonToolInTools:
 
     def test_reason_tool_available_when_added(self, agent_config_with_reason, di):
         """Reason tool доступен если добавлен в tools."""
-        runner = LlmNodeRunner(
+        runner = make_llm_runner(
+            di=di,
             node_config=agent_config_with_reason,
             tools=[reason, calculator],
-            llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        )
 
         tool_names = [t.name for t in runner.tools]
         assert "reason" in tool_names
 
     def test_reason_tool_not_present_when_not_added(self, agent_config_without_reason, di):
         """Reason tool отсутствует если не добавлен в tools."""
-        runner = LlmNodeRunner(
+        runner = make_llm_runner(
+            di=di,
             node_config=agent_config_without_reason,
             tools=[calculator],
-            llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        )
 
         tool_names = [t.name for t in runner.tools]
         assert "reason" not in tool_names
 
     def test_reason_tool_has_correct_type(self, agent_config_with_reason, di):
         """Reason tool имеет тип REASON."""
-        runner = LlmNodeRunner(
+        runner = make_llm_runner(
+            di=di,
             node_config=agent_config_with_reason,
             tools=[reason, calculator],
-            llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        )
 
         reason_tool = next(t for t in runner.tools if t.name == "reason")
         assert reason_tool.react_role == ReactToolRole.REASON
@@ -125,13 +124,12 @@ class TestReasonToolExecution:
     @pytest.fixture
     def runner(self, flow_config, di) -> LlmNodeRunner:
         """LlmNodeRunner с reason tool."""
-        return LlmNodeRunner(
+        return make_llm_runner(
+            di=di,
             node_config=flow_config,
             tools=[reason, calculator],
-            llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        )
 
     @pytest.mark.asyncio
     async def test_reasoning_saved_to_history(self, runner, mock_llm_with_queue, unique_id, di):
@@ -155,13 +153,7 @@ class TestReasonToolExecution:
             {"type": "text", "content": "Результат: 4"},
         ])
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
+        state = workflow_state(unique_id=unique_id, user_id=require_context().user.user_id)
         input_data = {"content": "Сколько будет 2+2?"}
 
         events, state = await run_agent_to_completion(runner, input_data, state, di=di)
@@ -192,13 +184,12 @@ class TestAgentWithoutReasonWorks:
     @pytest.fixture
     def runner(self, flow_config, di) -> LlmNodeRunner:
         """Обычный runner."""
-        return LlmNodeRunner(
+        return make_llm_runner(
+            di=di,
             node_config=flow_config,
             tools=[calculator],
-            llm=None,
             prompt="You are a helpful assistant.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        )
 
     @pytest.mark.asyncio
     async def test_normal_agent_works(self, runner, mock_llm_with_queue, unique_id, di):
@@ -212,13 +203,7 @@ class TestAgentWithoutReasonWorks:
             {"type": "text", "content": "Результат: 10"},
         ])
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            messages=[]
-        )
+        state = workflow_state(unique_id=unique_id, user_id=require_context().user.user_id)
         input_data = {"content": "Сколько 5+5?"}
 
         events, state = await run_agent_to_completion(runner, input_data, state, di=di)

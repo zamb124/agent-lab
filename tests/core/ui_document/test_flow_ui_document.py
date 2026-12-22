@@ -96,8 +96,8 @@ MINIMAL_BLOCKS: dict[str, JsonObject] = {
     "skill_activity": {
         "type": "skill_activity",
         "block_id": "b",
-        "agent_skill_id": "crm-entities",
-        "title": "CRM",
+        "agent_skill_id": "networkle-entities",
+        "title": "NETWORKLE",
     },
     "action_preview": {"type": "action_preview", "block_id": "b", "title": "Create"},
     "action_result": {"type": "action_result", "block_id": "b", "title": "Created"},

@@ -43,7 +43,7 @@ function isFileRef(value: unknown): value is FileRefRecord {
     return isPlainRecord(value) && typeof value.file_id === 'string';
 }
 
-function _crmEntityId(item: LoadedWorkItem | null | undefined): string {
+function _networkleEntityId(item: LoadedWorkItem | null | undefined): string {
     if (!item || !Array.isArray(item.links)) {
         return '';
     }
@@ -51,7 +51,7 @@ function _crmEntityId(item: LoadedWorkItem | null | undefined): string {
         if (!isPlainRecord(link)) {
             continue;
         }
-        if (link && link.link_kind === 'crm_entity' && typeof link.entity_id === 'string') {
+        if (link && link.link_kind === 'networkle_entity' && typeof link.entity_id === 'string') {
             return link.entity_id;
         }
     }
@@ -435,7 +435,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
             throw new Error('platform-work-item-detail: no item');
         }
         if (this.bus) {
-            navigateToWorkItemPage(item.work_item_id, this.bus, { from: 'crm' });
+            navigateToWorkItemPage(item.work_item_id, this.bus, { from: 'networkle' });
             return;
         }
         openWorkItemDetail(item.work_item_id, this.bus);
@@ -443,11 +443,11 @@ export class PlatformWorkItemDetail extends PlatformElement {
 
     _openGraph(): void {
         const item = this._resolved();
-        const entityId = item ? _crmEntityId(item) : '';
+        const entityId = item ? _networkleEntityId(item) : '';
         if (!entityId) {
-            throw new Error('platform-work-item-detail: no crm_entity link');
+            throw new Error('platform-work-item-detail: no networkle_entity link');
         }
-        this.emit('open-crm-entity', { entity_id: entityId });
+        this.emit('open-networkle-entity', { entity_id: entityId });
     }
 
     _teamOptions(): { value: string; label: string }[] {
@@ -591,7 +591,7 @@ export class PlatformWorkItemDetail extends PlatformElement {
                 ? html`<div class="loading"><platform-spinner></platform-spinner></div>`
                 : html`<div class="empty" role="status">${this.t('work_item_preview.not_found')}</div>`;
         }
-        const entityId = _crmEntityId(item);
+        const entityId = _networkleEntityId(item);
         const showClose = this.layout === 'panel';
 
         return html`

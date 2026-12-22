@@ -1,6 +1,6 @@
 # File Viewer Modal
 
-`platform-file-viewer-modal` is imported from `@platform/lib/components/platform-file-viewer-modal.js`. Contract sources: `core/frontend/static/lib/components/platform-file-viewer-modal.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-file-viewer-modal` is imported from `@platform/lib/components/platform-file-viewer-modal.js`. Contract sources: `core/frontend/static/lib/components/platform-file-viewer-modal.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts`.
 
 ## Purpose
 
@@ -8,7 +8,7 @@ Opens a file over the current page. Minimize the viewer to continue working in t
 
 ## When to use
 
-Call `this.openFile(file)` for attachments in a conversation, note or CRM card. The platform resolves the configuration and opens the viewer through the modal stack.
+Call `this.openFile(file)` for attachments in a conversation, note or NetWorkle card. The platform resolves the configuration and opens the viewer through the modal stack.
 
 ## When not to use
 
@@ -35,7 +35,7 @@ At widths up to 640 pixels the header with a mode switch uses two or more rows. 
 ## Short example
 
 ```js
-this.openFile(file, { source: 'crm' });
+this.openFile(file, { source: 'networkle' });
 ```
 
 ## Visual demonstration
@@ -45,6 +45,6 @@ this.openFile(file, { source: 'crm' });
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-file-viewer-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-file-viewer-modal/playwright.spec.py -v
 ```

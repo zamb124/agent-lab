@@ -9,11 +9,10 @@ from apps.sync.models.git import GitResourceRef
 
 @pytest.mark.asyncio
 async def test_git_ref_create_get(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     gid = f"{unique_id}_gitlab:repo:acme:42"
     entity = GitResourceRef(
         git_ref_id=gid,
@@ -41,11 +40,10 @@ async def test_git_ref_create_get(
 
 @pytest.mark.asyncio
 async def test_git_ref_company_isolation(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     g1 = f"{unique_id}_gitlab:repo:x:1"
     g2 = f"{unique_id}_gitlab:repo:y:2"
     other_co = f"{unique_id}_other_co"

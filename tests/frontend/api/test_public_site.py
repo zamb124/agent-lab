@@ -5,11 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from httpx2 import AsyncClient
+from fastapi import FastAPI
+from httpx2 import ASGITransport, AsyncClient, Request
 
 from apps.frontend.config import get_frontend_settings
 from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS
-from core.types import parse_json_object
+from core.api.companies import CompanyMembershipResponse
+from core.identity.mcp_clients import EDITORS, RESOURCE_PATH
+from core.types import parse_json_object, require_json_array
 
 
 @pytest.mark.asyncio
@@ -126,6 +129,8 @@ async def test_sitemap_marketing_contains_image_namespace_and_preview_urls(front
         "/consent/cookies",
         "/products/geo",
         "/products/wiki",
+        "/products/ai-router",
+        "/products/memory",
         "/products/shop",
         "/solutions/restaurant",
         "/solutions/coffee-shop",
@@ -205,10 +210,18 @@ async def test_spa_private_route_served_with_noindex_header(frontend_client: Asy
 async def test_native_launch_keeps_web_release(frontend_client: AsyncClient, path: str, auth_token: str) -> None:
     if path == "/dashboard":
         frontend_client.cookies.set("auth_token", auth_token)
+        # The apex sends users to the company picker. Test the actual dashboard on its tenant host.
+        memberships = await frontend_client.get("/frontend/api/companies/me")
+        assert memberships.status_code == 200
+        items = require_json_array(parse_json_object(memberships.content)["items"], "companies")
+        companies = [CompanyMembershipResponse.model_validate(item) for item in items]
+        active = next(item for item in companies if item.is_active)
+        path = f"http://{active.subdomain}.linnex.io/dashboard"
     headers = {"Accept": "text/html", "User-Agent": "Linnex/1 LinnexProduct/agents"}
     native = await frontend_client.get(path, headers=headers)
     browser = await frontend_client.get(path, headers={"Accept": "text/html"})
     assert native.status_code == browser.status_code == 200
+    assert not native.history and not browser.history
     assert "user-agent" in native.headers["vary"].lower()
     assert "user-agent" in browser.headers["vary"].lower()
     entry = 'src="/static/frontend/index.js'
@@ -263,3 +276,24 @@ async def test_public_page_redirect_normalizes_locale_slash_and_query(frontend_c
         response = await frontend_client.get(path + "?utm_term=a%20b", follow_redirects=False)
         assert response.status_code == 301
         assert response.headers["location"] == target + "?utm_term=a%20b"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", list(EDITORS))
+async def test_install_registered_mcp_editor(frontend_app: FastAPI, name: str) -> None:
+    # Inspect the response before HTTP redirect resolution. VS Code uses an opaque URI.
+    request = Request("GET", "https://linnex.io/frontend/api/public/mcp/install", params={"editor": name})
+    async with ASGITransport(app=frontend_app) as transport:
+        response = await transport.handle_async_request(request)
+        await response.aclose()
+    assert response.status_code == 303
+    assert response.headers["location"] == EDITORS[name].link("https://linnex.io" + RESOURCE_PATH)
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.asyncio
+async def test_mcp_editor_must_be_registered(frontend_client: AsyncClient) -> None:
+    response = await frontend_client.get(
+        "/frontend/api/public/mcp/install", params={"editor": "unknown"}, follow_redirects=False,
+    )
+    assert 400 <= response.status_code < 500
+    assert "location" not in response.headers

@@ -1,11 +1,6 @@
 """FastAPI entrypoint для scheduler control-plane."""
 
 
-from apps.crm.tasks.task_names import (
-    CRM_RECONCILE_DAILY_SUMMARY,
-    CRM_REEMBED_STALE_DOCUMENTS,
-    CRM_REFRESH_MEMORY_BANKS,
-)
 from apps.flows.src.tasks.task_names import (
     TASK_CLIENT_TOOLS_DEADLINE_TICK,
     TASK_MCP_CATALOG_CRAWL,
@@ -34,6 +29,11 @@ from apps.idle.tasks.task_names import (
     TASK_REALTIME_PRESENCE_TICK,
     TASK_REDIS_INVENTORY_TICK,
     TASK_SPAN_BILLING_SETTLEMENT_TICK,
+)
+from apps.networkle.tasks.task_names import (
+    NETWORKLE_RECONCILE_DAILY_SUMMARY,
+    NETWORKLE_REEMBED_STALE_DOCUMENTS,
+    NETWORKLE_REFRESH_MEMORY_BANKS,
 )
 from apps.rag.tasks.task_names import (
     RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK,
@@ -78,7 +78,7 @@ from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
-CRM_RECONCILE_DAILY_SUMMARY_CRON = "0 * * * *"
+NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON = "0 * * * *"
 TOOL_TAG_GROUPS_DESCRIBE_CRON = "0 3 * * *"
 SYSTEM_SCHEDULER_COMPANY_ID = "system"
 LLM_MODELS_SYNC_PAYLOAD_MARKER = "llm_models_background_sync"
@@ -674,29 +674,29 @@ async def ensure_platform_schedules(
     )
     if not is_testing():
         await ensure_cron_schedule(
-            target_service="crm",
+            target_service="networkle",
             scheduler_service=scheduler_service,
             config_enabled=True,
-            task_name=CRM_REFRESH_MEMORY_BANKS.name,
+            task_name=NETWORKLE_REFRESH_MEMORY_BANKS.name,
             cron=settings.memory_bank_refresh_cron,
-            log_label="CRM memory banks",
+            log_label="NETWORKLE memory banks",
             run_now_on_start=True,
         )
     await ensure_cron_schedule(
-        target_service="crm",
+        target_service="networkle",
         scheduler_service=scheduler_service,
         config_enabled=cfg.reembed_enabled,
-        task_name=CRM_REEMBED_STALE_DOCUMENTS.name,
+        task_name=NETWORKLE_REEMBED_STALE_DOCUMENTS.name,
         cron=cfg.reembed_cron,
-        log_label="CRM reembed stale",
+        log_label="NETWORKLE reembed stale",
     )
     await ensure_cron_schedule(
-        target_service="crm",
+        target_service="networkle",
         scheduler_service=scheduler_service,
         config_enabled=True,
-        task_name=CRM_RECONCILE_DAILY_SUMMARY.name,
-        cron=CRM_RECONCILE_DAILY_SUMMARY_CRON,
-        log_label="CRM daily summary reconcile",
+        task_name=NETWORKLE_RECONCILE_DAILY_SUMMARY.name,
+        cron=NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON,
+        log_label="NETWORKLE daily summary reconcile",
     )
     await ensure_cron_schedule(
         scheduler_service=scheduler_service,

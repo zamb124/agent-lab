@@ -4,7 +4,6 @@
 Messages - это A2A типы.
 """
 
-import time
 
 import pytest
 import pytest_asyncio
@@ -17,28 +16,12 @@ from apps.flows.src.models import (
     ToolReference,
 )
 from apps.flows.src.models.flow_config import SimpleEdgeCondition
-from apps.flows.src.state import ExecutionState
+from apps.flows.src.tools.json_schema_parameters import pydantic_model_to_parameters_schema
+from apps.flows.src.tools.sandbox_tool import SandboxTool
 from core.a2a import mapping_from_struct
 from core.context import require_context
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
-
-
-def make_flow_state(
-    *,
-    flow_id: str,
-    content: str,
-    branch_id: str = "default",
-    unique_id: str | None = None,
-    **extra: object,
-) -> ExecutionState:
-    return workflow_state(
-        flow_id=flow_id,
-        unique_id=unique_id or str(time.time_ns()),
-        branch_id=branch_id,
-        content=content,
-        user_id=require_context().user.user_id,
-        **extra,
-    )
+from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 def msg_role(message: Message) -> str:
@@ -520,11 +503,12 @@ class TestExampleGraphAgent:
         """Formatter функция работает."""
         from apps.flows.bundles.example_graph.nodes import format_response
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_graph",
             content="",
             route="order",
             response="Ваш заказ готов",
+            user_id=require_context().user.user_id,
         )
         result = format_response(state.model_dump())
 
@@ -562,16 +546,17 @@ class TestExampleFlowsIntegration:
 
     @pytest.mark.asyncio
     async def test_tools_in_repository(self, app, di):
-        """Базовые tools загружены в БД с code."""
-
-        calculator = await ToolReference.get(ToolReference.row_id_for_active_company("calculator"))
-        ask_user = await ToolReference.get(ToolReference.row_id_for_active_company("ask_user"))
-
-        assert calculator is not None, "calculator tool не найден в БД"
-        assert calculator.code is not None, "calculator должен иметь inline code"
-
-        assert ask_user is not None, "ask_user tool не найден в БД"
-        assert ask_user.code is not None, "ask_user должен иметь inline code"
+        """Both catalog contracts must resolve to their registered Sandbox implementations."""
+        for name in ("calculator", "ask_user"):
+            stored = await ToolReference.get(ToolReference.row_id_for_active_company(name))
+            assert stored is not None, name
+            assert stored.code is None, f"{name} must not shadow the built-in with inline code"
+            tool = await di.tool_registry.materialize(stored)
+            assert isinstance(tool, SandboxTool)
+            assert tool is di.tool_registry.get(name)
+            assert tool.name == stored.tool_id == name
+            assert tool.parameters_model is not None
+            assert stored.parameters_schema == pydantic_model_to_parameters_schema(tool.parameters_model)
 
     @pytest.mark.asyncio
     async def test_branch_id_preserved_in_state(self, app, di):
@@ -593,7 +578,11 @@ class TestExampleReactE2E:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="Привет")
+        state = workflow_state(
+            flow_id="example_react",
+            content="Привет",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
@@ -611,10 +600,11 @@ class TestExampleReactE2E:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             unique_id=f"calc-{unique_id}",
             content="Сколько будет 25 умножить на 4?",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -633,7 +623,11 @@ class TestExampleReactE2E:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="Хочу познакомиться")
+        state = workflow_state(
+            flow_id="example_react",
+            content="Хочу познакомиться",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Interrupt возвращается в state
@@ -662,7 +656,11 @@ class TestExampleReactE2E:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="Нужна информация о локации")
+        state = workflow_state(
+            flow_id="example_react",
+            content="Нужна информация о локации",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Interrupt возвращается в state
@@ -679,10 +677,11 @@ class TestExampleReactE2E:
         # Проверяем переменные
         assert flow.variables.get("max_response_length") == "200"
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             branch_id="concise",
             content="Что-нибудь",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -699,10 +698,11 @@ class TestExampleReactE2E:
 
         assert flow.variables.get("max_response_length") == "2000"
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             branch_id="detailed",
             content="Расскажи подробно",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -726,10 +726,11 @@ class TestExampleReactE2E:
         # Entry изменен на direct_subflow
         assert flow.entry == "direct_subflow"
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             branch_id="direct_mode",
             content="Начать",
+            user_id=require_context().user.user_id,
         )
 
         # Субагент сразу задает вопрос через interrupt (сохраняется в state)
@@ -745,10 +746,11 @@ class TestExampleReactE2E:
 
         flow = await di.flow_factory.get_flow("example_react", branch_id="no_subflow", tool_registry=di.tool_registry)
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             branch_id="no_subflow",
             content="Вопрос",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -767,7 +769,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="Где мой заказ?")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="Где мой заказ?",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Classifier определил route = order
@@ -785,7 +791,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="Хочу подать жалобу на сервис")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="Хочу подать жалобу на сервис",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "complaint"
@@ -799,7 +809,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="Какой у вас график работы?")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="Какой у вас график работы?",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.get("route") == "general"
@@ -821,7 +835,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="Проверить статус заказа")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="Проверить статус заказа",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None
@@ -834,10 +852,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", branch_id="fast_track", tool_registry=di.tool_registry)
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_graph",
             branch_id="fast_track",
             content="Срочный вопрос про заказ",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -854,10 +873,11 @@ class TestExampleGraphE2E:
         flow = await di.flow_factory.get_flow("example_graph", branch_id="orders_only", tool_registry=di.tool_registry)
 
         # Жалоба идет в general (так как complaint route убран)
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_graph",
             branch_id="orders_only",
             content="Хочу подать жалобу",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -871,7 +891,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="Статус order")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="Статус order",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Variables переданы в state
@@ -893,7 +917,11 @@ class TestExampleGraphE2E:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_graph", content="У меня серьезная жалоба")
+        state = workflow_state(
+            flow_id="example_graph",
+            content="У меня серьезная жалоба",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.interrupt is not None
@@ -914,7 +942,11 @@ class TestExampleGraphE2E:
         flow.variables["company_name"] = "MetadataCompany"
         flow.variables["max_response_length"] = "300"
 
-        state = make_flow_state(flow_id="example_react", content="Тест")
+        state = workflow_state(
+            flow_id="example_react",
+            content="Тест",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert result.variables["company_name"] == "MetadataCompany"
@@ -937,7 +969,11 @@ class TestExampleGraphE2E:
             },
         }
 
-        state = make_flow_state(flow_id="example_react", content="Тест")
+        state = workflow_state(
+            flow_id="example_react",
+            content="Тест",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert isinstance(result.variables["user_config"], dict)
@@ -955,7 +991,11 @@ class TestExampleFlowsEdgeCases:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="")
+        state = workflow_state(
+            flow_id="example_react",
+            content="",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         assert "response" in result
@@ -980,10 +1020,11 @@ class TestExampleFlowsEdgeCases:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_react",
             unique_id=f"multi-tool-{unique_id}",
             content="Посчитай 10+5, потом умножь на 2",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -997,10 +1038,11 @@ class TestExampleFlowsEdgeCases:
 
         flow = await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
 
-        state = make_flow_state(
+        state = workflow_state(
             flow_id="example_graph",
             content="Мой заказ",
             custom_field="preserved_value",
+            user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -1049,7 +1091,11 @@ class TestSubagentInterruptResume:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="где купить цветы")
+        state = workflow_state(
+            flow_id="example_react",
+            content="где купить цветы",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Agent возвращает state с interrupt
@@ -1094,7 +1140,11 @@ class TestSubagentInterruptResume:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         # === ПЕРВЫЙ ЗАПРОС ===
-        state = make_flow_state(flow_id="example_react", content="где купить цветы")
+        state = workflow_state(
+            flow_id="example_react",
+            content="где купить цветы",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверяем состояние после interrupt
@@ -1146,7 +1196,11 @@ class TestSubagentInterruptResume:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         # === ПЕРВЫЙ ЗАПРОС ===
-        state = make_flow_state(flow_id="example_react", content="где купить цветы")
+        state = workflow_state(
+            flow_id="example_react",
+            content="где купить цветы",
+            user_id=require_context().user.user_id,
+        )
         result1 = await run_flow(di=di, flow=flow, state=state)
         assert result1.interrupt is not None
         assert "город" in result1.interrupt.question.lower()
@@ -1207,7 +1261,11 @@ class TestSubagentInterruptResume:
 
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
-        state = make_flow_state(flow_id="example_react", content="где купить цветы")
+        state = workflow_state(
+            flow_id="example_react",
+            content="где купить цветы",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Resume
@@ -1264,7 +1322,11 @@ class TestSubagentInterruptResume:
         flow = await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)
 
         # === ПЕРВЫЙ ЗАПРОС ===
-        state = make_flow_state(flow_id="example_react", content="найти цветочный магазин")
+        state = workflow_state(
+            flow_id="example_react",
+            content="найти цветочный магазин",
+            user_id=require_context().user.user_id,
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # ПРОВЕРКА 1: interrupt_path сохранён

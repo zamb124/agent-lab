@@ -19,6 +19,7 @@ SELECT
     a.datname AS database,
     row_number() OVER (PARTITION BY a.datname ORDER BY l.granted, a.pid) AS position_in_db,
     a.pid,
+    pg_blocking_pids(a.pid) AS blocking_pids,
     a.state,
     a.wait_event_type,
     a.wait_event,
@@ -28,17 +29,10 @@ SELECT
     l.mode,
     l.granted
 FROM pg_stat_activity AS a
-LEFT JOIN pg_locks AS l ON l.pid = a.pid
+LEFT JOIN pg_locks AS l ON l.pid = a.pid AND NOT l.granted
 WHERE a.datname = ANY($1::text[])
   AND a.pid <> pg_backend_pid()
-  AND (
-    a.wait_event_type IS NOT NULL
-    OR l.granted = false
-    OR (
-      a.xact_start IS NOT NULL
-      AND EXTRACT(EPOCH FROM (clock_timestamp() - a.xact_start)) > 1
-    )
-  )
+  AND (a.wait_event_type = 'Lock' OR l.granted = false)
 ) AS activity
 WHERE position_in_db <= $2
 """
@@ -50,6 +44,7 @@ _TEST_POSTGRES_HOSTS = frozenset({"localhost", "127.0.0.1"})
 class LockRow(TypedDict):
     database: str
     pid: int
+    blocking_pids: list[int]
     state: str | None
     wait_event_type: str | None
     wait_event: str | None
@@ -84,7 +79,11 @@ def parse_lock_row(database: str, record: Mapping[str, object]) -> LockRow:
     granted = record["granted"]
     if granted is not None and not isinstance(granted, bool):
         raise RuntimeError(f"pg_locks.granted must be bool or null, got {granted!r}")
+    blockers = record.get("blocking_pids", [])
+    if not isinstance(blockers, list):
+        raise RuntimeError("pg_blocking_pids must return a list")
     return LockRow(
+        blocking_pids=[_require_pid(pid) for pid in blockers],
         database=database,
         pid=_require_pid(record["pid"]),
         state=_optional_text(record["state"]),
@@ -108,12 +107,16 @@ def waiting_rows(rows: list[LockRow]) -> list[LockRow]:
 
 async def _read_locks(*, taken_wall: float) -> LockSnapshot:
     base_dsn = require_test_base_dsn()
-    names = [db for db in load_migration_manifest().postgres.databases if db != "openfga"]
-    connection = await open_postgres_connection(base_dsn, command_timeout=10)
-    try:
-        records = await connection.fetch(_LOCK_SQL, names, _ROW_LIMIT + 1)
-    finally:
-        await connection.close()
+    names = list(load_migration_manifest().postgres.databases)
+    # command_timeout excludes connection establishment. Keep the entire
+    # snapshot shorter than the monitor join deadline, even on a stalled TCP dial.
+    async with asyncio.timeout(10):
+        connection = await open_postgres_connection(base_dsn, command_timeout=10)
+        try:
+            records = await connection.fetch(_LOCK_SQL, names, _ROW_LIMIT + 1)
+        finally:
+            async with asyncio.timeout(2):
+                await connection.close()
     rows: list[LockRow] = []
     truncated = False
     for record in records:

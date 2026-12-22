@@ -18,7 +18,7 @@ from apps.flows.src.resources.merge import (
     merge_flow_skill_node_resource_maps,
 )
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
-from core.clients.crm_client import CrmClient
+from core.clients.networkle_client import NetworkleClient
 from core.errors.boundary import PlatformConflictError
 from core.types import JsonObject, JsonValue, require_json_object
 
@@ -38,8 +38,8 @@ def _resource_map(value: JsonObject) -> dict[str, ResourceReferenceInput]:
 class AgentMemoryNamespaceProvisioner:
     """Создает namespace из шаблона agent_memory при сохранении resource."""
 
-    def __init__(self, crm_client: CrmClient) -> None:
-        self._crm_client: CrmClient = crm_client
+    def __init__(self, networkle_client: NetworkleClient) -> None:
+        self._networkle_client: NetworkleClient = networkle_client
 
     async def ensure_resource_definition(self, resource: ResourceDefinition) -> None:
         if resource.resource_type != ResourceType.AGENT_MEMORY:
@@ -93,11 +93,11 @@ class AgentMemoryNamespaceProvisioner:
 
     async def _ensure_config(self, memory_config: AgentMemoryResourceConfig) -> None:
         namespace = memory_config.namespace
-        response = await self._crm_client.ensure_namespace(
+        response = await self._networkle_client.ensure_namespace(
             name=namespace,
             template_id="agent_memory",
         )
-        settings = response.get("crm_settings")
+        settings = response.get("networkle_settings")
         if not isinstance(settings, dict) or settings.get("agent_memory_bank") is not True:
             raise PlatformConflictError(
                 f"Namespace {namespace} is not an agent memory bank",

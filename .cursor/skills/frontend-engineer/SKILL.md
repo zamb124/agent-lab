@@ -7,6 +7,10 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+Для Router пройди каталог и добавление своего подключения по каждой модальности. Проверь бесплатный BYOK из поисковой выдачи до первой операции с нулевым балансом. Покажи различие ключа и собственного адреса, права на источник знаний и для USD исходную сумму, курс, коэффициент плана и итог, для остальных единиц ставку и расход. Денежные данные запрашивай у Billing → `billing.mdc` § Канон.
+
+Для Router сверь публичную страницу с доступностью API и консолью. Проверь личное и общее подключение, выбор источника знаний, отсутствие данных кеша и подтверждённую экономию. Пройди путь от выбора режима до детализации расхода в обеих темах, на широком и узком экране, с клавиатурой и длинными переводами. Сравни с соседними экранами, проверь повтор после ошибки без потери ввода → `frontend.mdc` § Дизайн.
+
 При работе со временем → `database.mdc` § Время и часовые пояса. Проверь ввод в зоне события, повтор часа, смену суток и обратное чтение в другой зоне браузера. Используй `core/frontend/static/lib/utils/instant.ts` и проверь `tests/frontend_core/unit/utils/instant.spec.ts` с разными TZ. Для моментов используй `platform-field type="datetime"` либо `resolveMinute` с `renderTimeChoice`. Даты показывай через `format-platform-date.ts` с `this.platformLocale`. Группируй по дню в той же зоне, что и подпись. Сохранение и перенос встречи используют `calendarInterval`. Проверь конфликт версий правил зоны и обе границы дня по `calendar_days.json`. При пропуске часа только явный выбор пользователя меняет значение. Проверь, что в исходящем payload UTC с Z, зона расписания передаётся отдельно. На чтении проверь `requireUtcInstant`, отказ при пропуске обязательного момента, повтор и устаревшее событие с разницей в 1 мкс. Не заменяй серверную отметку через `utcNow()`. Запусти `bash scripts/gates/frontend/instants.sh` и `tests/frontend_core/browser/frontend/utc-records.spec.ts`. Проверь сортировку `sortByInstant` для целой и дробной секунды, повторную загрузку без продления TTL и отказ отправки после истечения срока. В динамических полях проверь исходное значение, очистку и отправку без редактирования.
 
 Код инструмента вставляй только после явного выбора в библиотеке. Используй шаблон `sdk::tool_source` для языка ноды. В подсказках сверяй методы и сигнатуры с `CapabilityDocumentation` → [eval.mdc](../../rules/eval.mdc). Проверь сохранность ссылки при открытии ноды и единственность строки по `tool_id` в `library-picker-code-template.spec.ts` и `node-editors.spec.ts`.
@@ -69,7 +73,8 @@ description: "Frontend инженер Платформы: TypeScript strict + Li
 
 | Задача | Что открыть |
 |---|---|
-| любая правка UI | `frontend.mdc`, правило домена сервиса (`crm.mdc`, `sync.mdc`, `flows.mdc`, `flow_ui.mdc`, `office.mdc`, `wiki.mdc`, `worktracker.mdc`, `stock.mdc`, `voice.mdc`, `mail.mdc`) |
+| тесты UI | → `testing.mdc` § UI-тесты. Для pytest пройди [приёмку нового теста](../backend-engineer/references/testing.md#новый-тест) |
+| любая правка UI | `frontend.mdc`, правило домена сервиса (`networkle.mdc`, `sync.mdc`, `flows.mdc`, `flow_ui.mdc`, `office.mdc`, `wiki.mdc`, `worktracker.mdc`, `stock.mdc`, `voice.mdc`, `mail.mdc`) |
 | состояние, команда, push | `ui_factories.mdc`, `events.mdc`, `architecture.mdc` § REST-зеркало и § WS request-reply |
 | модалка, sheet, навигация, core-компонент | `ui_components.mdc` + UIKDS-карточка `tests/ui/design-system/components/<tag>/` |
 | поле формы | `ui_fields.mdc` |
@@ -157,16 +162,16 @@ LOOP:
 
 ## Гейты перед «готово»
 
-Основной прогон — `make ui` (сборка, `lint-ts`, Vitest, WTR и UIKDS L1). Для отдельных проверок — `make ui-typecheck`, `make ui-build`, `make lint-ts`, `make test-frontend-core`. Команды Make используют `scripts.dev.ui_dependencies` для установки зависимостей между прогонами. Компилятор запускается через `npm run typecheck:ui`.
+Основной прогон — `make ui` (сборка, `lint-ts`, Vitest, WTR и UIKDS L1). Для отдельных проверок — `make ui-typecheck`, `make ui-build`, `make lint-ts`. Команды Make используют `scripts.dev.ui_dependencies` для установки зависимостей между прогонами. Компилятор запускается через `npm run typecheck:ui`.
 
 - Затронут Python, скрипты гейтов или правила — `make lint`; все шаги без остановки — `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/ui_gates`.
-- Core UI Kit или модалка — `make test-ui-components`; UIKDS-сценарии и доки — `make ui-doc` (нужен `make test-up`).
+- Core UI Kit или модалка — `make test ONLY=web`; UIKDS-сценарии и доки — `make ui-doc`.
 - i18n — `make check-i18n`, `make check-i18n-keys`, `uv run python -m scripts.tools.report_ui_i18n_gaps --app <svc>`.
 
 ## Визуальная проверка
 
 1. Свежий бандл: `make app` собирает UI до старта и держит процесс `ui_watch` (esbuild watch); `make app APP_KILL=1` — занятые порты.
-2. URL: frontend `http://localhost:8002/`, flows `:8001/flows`, CRM `:8003/crm`, RAG `:8004/rag`, Sync `:8005/sync`, Documents `:8008/documents`, worktracker `:8021/worktracker`, wiki `:8023/wiki`, stock `:8026/stock`.
+2. URL: frontend `http://localhost:8002/`, flows `:8001/flows`, NetWorkle `:8003/networkle`, RAG `:8004/rag`, Sync `:8005/sync`, Documents `:8008/documents`, worktracker `:8021/worktracker`, wiki `:8023/wiki`, stock `:8026/stock`.
 3. Desktop `1440x1024`; shell, страница или модалка — ещё mobile `390x844` или `430x932`: нет overlap, горизонтального скролла, обрезанного текста; ритм — `references/design-standard.md`.
 4. Публичная страница — ещё tablet `768x1024`, ru и en, пятисекундная проверка смысла, бесплатного входа и primary CTA; клик CTA доводится до фактической формы. Законы console-only исключаются по `references/ui-bar.md`.
 5. Экран — приёмка `references/ui-bar.md`: каждый закон с доказательством, бюджеты по разделу «Замер».

@@ -1,0 +1,82 @@
+# API моделей и границы совместимости
+## 22.12.2026 · Граница повторной отправки
+
+[OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) рекомендует постоянную подсказку для общего префикса и не гарантирует попадания. [OpenRouter](https://openrouter.ai/docs/guides/best-practices/prompt-caching) учитывает идентификатор сессии и при его отсутствии может использовать `prompt_cache_key` для выбора поставщика. [Обработка подсказок](../../../apps/router/src/providers/openai_compatible/cache.rs) относится к текстовым методам совместимого профиля. При ротации подключения меняется область подсказки. Сырой ключ диалога в управляющий API не передаётся. Изоляция подсказок не гарантирует изоляцию внутреннего кеша поставщика. Это отдельное требование к условиям подключения.
+
+[OpenAI](https://developers.openai.com/api/docs/guides/error-codes/) разделяет ошибки подключения и HTTP-ответы. [Gemini](https://ai.google.dev/gemini-api/docs/troubleshooting) может вернуть 503 при недоступности сервиса. [Claude](https://platform.claude.com/docs/en/api/errors) описывает перегрузку 529 и ошибку потока после HTTP 200. Наличие HTTP-статуса, события SSE или обрыва чтения не доказывает, что модель не получала запрос. Router не меняет прокси автоматически при таких исходах, в том числе при 429. Смена возможна до отправки тела по [внутреннему протоколу](../../../apps/router/README.md#управляющий-api). Параметры смены клиенту недоступны.
+
+## 22.12.2026 · Вызовы функций в чате
+
+[OpenAI](https://developers.openai.com/api/docs/guides/function-calling/) собирает фрагменты вызова по `index`. В [адаптере Flows](../../../apps/flows/src/llm_proxy/completion.py) вызовы выходят в конце генерации. Два вызова одной функции с разными ID сохраняют порядок. В SSE у них индексы 0 и 1. В JSON остаются `id`, `type` и `function`. Исходная строка аргументов при наличии передаётся без разбора и повторной сериализации. Если текста нет, корректный вызов инструмента завершает выбор с `tool_calls`. Повреждённый вызов и пустой ответ имеют разные коды. После ошибки в SSE нет успешного завершения. [Проверки HTTP](../../../tests/flows/llm_proxy/e2e/test_llm_proxy_e2e.py). Этот маршрут пока использует внутренний клиент и требует миграции на Router.
+
+## 22.12.2026 · Проверка состава ввода
+
+У [OpenAI Responses](https://developers.openai.com/api/docs/guides/prompt-caching) чтение и запись входят в `input_tokens`. Если поставщик прислал `input_tokens_details.cache_write_tokens_details`, обязательны оба значения `ttl_30m_tokens` и `ttl_12h_tokens`, включая явный ноль. Их сумма равна общему числу записанных токенов. При продлении хранения записанные токены нельзя одновременно объявлять прочитанными. Тарифы на запись задаёт Billing. Для [Claude](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) обычный ввод складывается с чтением и записью при нормализации. У [Gemini](https://ai.google.dev/api/generate-content) кешированная часть уже входит в `promptTokenCount`. Сверяем первичные числа до пересчёта цены.
+
+## 22.12.2026 · Сопоставление квитанций
+
+| Источник | Что считать | Чего не добавлять к цене |
+|---|---|---|
+| [OpenRouter Usage Accounting](https://openrouter.ai/docs/cookbook/administration/usage-accounting) | Чтение и запись из `prompt_tokens_details`, итоговый `cost` по разрешённому тарифу в USD | Повторную плату за кеш или вторую скидку |
+| [OpenAI Prompt Caching](https://developers.openai.com/api/docs/guides/prompt-caching) | Попадание подтверждает `cached_tokens` внутри ввода. Совпадающий префикс сам по себе не подтверждает экономию | Кешированные токены сверх общего ввода |
+| [Anthropic Prompt Caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching) | Вход без кеша, чтение и создание складываются один раз. При наличии разбивки сверить сумму записей на 5 минут и час | Сумму записей по TTL поверх уже учтённой записи |
+| [Gemini UsageMetadata](https://ai.google.dev/api/generate-content) | `promptTokenCount` включает `cachedContentTokenCount`. Отдельно разбирать `thoughtsTokenCount` и результаты кандидатов | Повторную оплату reasoning после нормализации вывода |
+
+Нормализованная квитанция проходит проверку [Rust](../../../apps/router/src/usage.rs) и [Billing](../../../core/billing/router.py). Наличие счётчиков не доказывает стоимость. Требуется доверенный контракт тарификации конкретного подключения. Для текстового маршрута без цены в USD реализован отдельный рублёвый тариф по токенам. Дополнительные ресурсы и комбинированные цены требуют отдельных правил.
+
+Сверка 21.12.2026. Клиентом для GPT служит OpenAI API. Подписка ChatGPT не является способом доступа к API. Для Claude Opus проверяется Messages API Anthropic. Для Gemini различаются родной формат, слой совместимости с OpenAI и маршруты через агрегаторов.
+
+Транспортные проверки ниже идут через собранный Rust-процесс, HTTP-эмуляторы и настоящий SDK или HTTP-клиент. Они проверяют согласованные примеры на границах. Для отметки о работе конкретной модели нужны также запуски у поставщика с зафиксированными идентификаторами версий, разрешённым регионом, режимом оплаты и последующей сверкой расхода.
+
+## Семейства API
+
+| Контракт и первоисточник | Что важно сохранить | Что проверять при подключении |
+|---|---|---|
+| [OpenAI Chat](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/) | delta, индекс варианта, индекс вызова и его ID имеют разный смысл. Отдельный финальный usage может иметь пустой choices | Чередование двух вызовов, разрезанный JSON в аргументах, пустой текст при отказе, финиш и DONE. Сейчас один вариант. Дополнительный вариант отклонять до отправки |
+| [OpenAI Responses](https://developers.openai.com/api/docs/guides/streaming-responses), [события](https://developers.openai.com/api/reference/resources/responses/streaming-events), [reasoning](https://developers.openai.com/api/docs/guides/reasoning) | Массив output, типизированные события, идентификаторы ответа, блоков и call_id. Summary, зашифрованное продолжение и видимый текст возвращаются отдельно | Для режима без состояния проверить store=false, response.created, нумерацию, завершение completed, incomplete, failed. Запрос сохранённого состояния требует привязки к компании и подключению. Отдельно проверить background, отмену, повторное подключение и встроенные инструменты перед открытием этих функций |
+| [OpenRouter reasoning](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens), [поток](https://openrouter.ai/docs/api/reference/streaming) | reasoning и массив reasoning_details с записью типа, индекса, формата и непрозрачными данными. Для Responses блоки идут внутри output | Возвращать блоки предыдущего хода по порядку. Проверить комментарий keep-alive, ошибку до и после начала SSE, чтение кеша и уже включённую стоимость. Не менять плательщика при ошибке |
+| [Claude Messages](https://platform.claude.com/docs/en/build-with-claude/streaming), [мышление](https://platform.claude.com/docs/en/build-with-claude/extended-thinking) | Именованные события, ping, индексы блоков, thinking_delta, signature_delta, redacted_thinking, input_json_delta. Поле usage в message_delta накопительное | Блоки от начала до закрытия, передача подписанного блока с результатом инструмента, скрытый блок без текста, message_stop, перегрузка в середине. Режимы thinking и бюджет определяет модель |
+| [Gemini](https://ai.google.dev/gemini-api/docs/thinking), [подписи](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures), [Interactions](https://ai.google.dev/gemini-api/docs/thought-signatures) | Подпись привязана к части ответа. В режиме с серверным состоянием продолжением может управлять поставщик. Поддержка зависит от модели и версии API | Для совместимого чата проверить сохранение extra_content на нужном tool call. Отдельно для родного API проверить parts, functionCall, functionResponse, несколько кандидатов, фильтры безопасности и повторное редактирование изображений. Эти проверки нельзя заменять тестом Chat |
+
+## Что проверяет исполняемый контракт
+
+- [Выбор адаптера](../../../tests/router/test_adapters.py) и матрица Rust проверяют 11 методов, шесть вариантов профиля с учётом пропуска и опечатки, три вида ключа. Для Managed OpenRouter при отсутствии цены даже с полными токенами требуется сверка. При BYOK цена поставщика не определяет плату за проксирование.
+- [Chat и Responses](../../../tests/router/test_reasoning.py) проверяют части вызовов инструментов, opaque-блоки, отказ, неполный ответ и целостность событий. Сохранение состояния на стороне поставщика закрыто до привязки удалённых идентификаторов к компании и подключению.
+- [Messages](../../../tests/router/test_messages.py) проверяет [версии Anthropic](https://platform.claude.com/docs/en/api/migration-2026-10-21), подписи и скрытые блоки при продолжении, накопительные счётчики, чтение кеша и создание с TTL 5 минут или 1 час. Разбивка по срокам входит в общий объём записи.
+- [Gemini](../../../tests/router/test_gemini.py) проверяет перенос подписи в той же части, SSE без маркера Chat, смену ID, обрыв и блокировку. В [учёте токенов](https://docs.cloud.google.com/gemini/platform/models/capabilities/list-token) отдельно учитываются мысли. В тесте 40 входных, включая 32 из кеша, плюс 6 ответа и 9 мыслей составляют 55. Расход запросов инструментов при отсутствии отдельного расчёта требует сверки.
+
+Проверки используют синтетические ответы. Для нативных протоколов пока проверен HTTP-клиент. Версии SDK поставщиков, удалённое состояние, итоговые счета, границы тарифа и реальный трафик проверяются отдельно.
+
+- [Rerank OpenRouter](https://openrouter.ai/docs/api/api-reference/rerank/create-rerank) принимает `documents` и возвращает оценки с индексами. В контуре Linnex один ответ обязан содержать по одной оценке на каждый элемент `passages`. Один алгоритм восстановления позиций используется для векторов и ранжирования. [Тесты RAG](../../../tests/router/test_adapters.py) воспроизводят сортировку по убыванию, повторы индексов, выход за диапазон, пропуск, неверный тип оценки и отсутствие цены. Поле `search_units` не суммируется с токенами.
+
+## Отказы и передача файлов
+
+[Проверки HTTP](../../../tests/router/test_errors.py) охватывают ошибки до допуска и после исходящей отправки. Публичный ID используется и при отсутствии корректного тела. Детали исходного ответа не возвращаются. Протоколы и точные формы ошибок проверяются отдельно.
+
+- [OpenAI](https://developers.openai.com/api/docs/guides/error-codes) различает лимит скорости, расходный лимит и остаток средств даже при едином статусе 429. Для классификации Router читает не более 16 КиБ ответа в течение 500 мс, проверяет известные значения error.code. При отсутствии известного кода действует общий ответ о лимите.
+- [Claude](https://platform.claude.com/docs/en/api/errors) документирует в том числе перегрузку 529. Снаружи Router сообщает 503 и необходимость проверить исход. [Gemini](https://ai.google.dev/gemini-api/docs/troubleshooting) использует числовой код и статус. Проверки покрывают JSON до начала выдачи. Полное соответствие всем SDK и событиям ошибок в потоке требует отдельной проверки.
+- [OpenRouter](https://openrouter.ai/docs/api/reference/errors-and-debugging) допускает ошибку после начала потока. HTTP-успех сам по себе не подтверждает проведение денег.
+- Для [транскрипции](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create) проверять режим verbose_json и повторяющееся поле timestamp_granularities[] со значениями word и segment. Дубликат одного значения недопустим. Для [изображений](https://developers.openai.com/api/reference/resources/images/methods/edit) прозрачность несовместима с JPEG. В multipart у Linnex допустимы один файл image или до 16 полей image[]. [Порядок файлов](https://developers.openai.com/api/docs/guides/image-generation) важен для применения маски к первому изображению. Изолированно проверены граница 16/17, смешанные поля, дубли маски, передача массива через официальный SDK. Редактирование по URL, ID и продолжение сохранённой операции в этот контракт не входят.
+- Предел входного тела Linnex 8 МиБ, включая поля формы. У [поставщика ASR](https://developers.openai.com/api/docs/guides/speech-to-text) могут быть иные пределы. Проверяются расширение, MIME и начальная сигнатура. Полное декодирование, размеры изображения, соответствие маски и поддержка конкретным вариантом модели этим не подтверждаются.
+
+## Остальные подключения платформы и ориентиры
+
+| Поставщик | Проверяемое отличие и незакрытая граница |
+|---|---|
+| [DeepSeek](https://api-docs.deepseek.com/guides/thinking_mode) и [Z.AI](https://docs.z.ai/guides/capabilities/thinking) | Поле reasoning_content в обычном и потоковом ответе. Для DeepSeek проверить перенос предыдущих данных при включённых tools и отдельный запрос без tools |
+| [Groq](https://console.groq.com/docs/reasoning) и [Cerebras](https://inference-docs.cerebras.ai/capabilities/reasoning) | Выбор представления зависит от модели. Для parsed сохранить отдельное reasoning. Для скрытого режима проверить отсутствие текста рассуждений, для совмещённого не разрезать ответ по эвристике |
+| [Mistral](https://docs.mistral.ai/capabilities/reasoning) | Проверять последовательность типизированных фрагментов thinking и text. До преобразования проверять совместимость конкретного SDK с массивом content |
+| [Hugging Face](https://huggingface.co/docs/inference-providers/guides/reasoning-controls) и [NVIDIA NIM](https://docs.nvidia.com/nim/large-language-models/advanced-use-cases/tool-calling-and-mcp) | В первом случае проверить поддержку reasoning_effort конкретным маршрутом. Во втором сверить настройки развёртывания и парсер инструментов с моделью |
+| [SambaNova](https://docs.sambanova.ai/docs/en/features/responses) и [DeepInfra](https://docs.deepinfra.com/chat/streaming) | Проверять Responses и Chat независимо. Для SSE снять финальный usage и завершение, для обработки инструментов проверить второй ход |
+| [GitHub Models](https://docs.github.com/en/github-models) | Проверить ограничения доступа, версии API и каталог, затем квоты и обработку 429. Текущая ссылка ведёт в обзор. Совместимость методов требует отдельного подтверждения |
+| [Yandex AI Studio](https://yandex.cloud/ru/docs/ai-studio/concepts/generation/chain-of-thought) | Различать reasoning_effort в Chat и reasoning в Responses. Проверить URI модели, папку и тип авторизации |
+| [Caila](https://docs.caila.io/hub/api/openai-api/) и [BotHub](https://bothub.chat/blog/open-webui--api-bothub-----) | Оба предлагают совместимый вход. Для каждого снять собственные имена моделей, параметры, форматы ключа и потоковые события. Сходства базового URL недостаточно |
+| [GigaChat](https://developers.sber.ru/docs/ru/gigachat/api/grpc/grpc-methods) | Дополнительный ориентир. Проверить возврат functions_state_id с историей, обновление доступа и различия REST и gRPC. Новый адаптер не заявлен как действующий |
+| [LitServe](../../../apps/provider_litserve/) | Локальный поставщик за тем же допуском. Проверить собственные размеры векторов, rerank, ASR и TTS в реальном исполнении. Синтетические медиа проверяют только транспорт |
+
+## Единицы расчёта и приватность
+
+- [OpenAI](https://developers.openai.com/api/docs/guides/prompt-caching) и совместимый формат с вложенными счётчиками. Кешированные токены входят в ввод. Токены reasoning входят в вывод. В расчёт не добавлять их повторно. Проверить ноль, отсутствие, превышение, дробные значения, незавершённый ответ и итоговую цену после скидки.
+- [Anthropic](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). Полный ввод складывается из input_tokens, cache_read_input_tokens и cache_creation_input_tokens. При нормализации сохранить отдельно создание и чтение. Срок кеша влияет на цену, поэтому при отсутствии разбивки нельзя обещать точную экономию.
+- Снимок решения об оплате, владельце и версии модели нужен до первой отправки. Для операций с внешним состоянием сопоставлять владельца, проект, подключение, версию модели и ID состояния. До такого сопоставления отключать ссылки на состояние. Масштабировать реплики независимо от журнала операций, который должен переживать падение процесса.
+- Тела запросов, результаты инструментов, тексты рассуждений и подписи не нужны для расчёта. В тестах проверять JSON допуска и завершения, открытые метрики, ошибки и трассировку. Метрики без содержимого не доказывают очистку логов всех потребителей.

@@ -10,7 +10,6 @@ from a2a.types import TaskState
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import (
     HandoffMode,
     InterruptData,
@@ -20,6 +19,7 @@ from apps.flows.src.state.interrupt import (
 from core.a2a import mapping_from_struct, task_from_json_dict
 from core.types import JsonObject
 from core.worktracker.models import UserActor
+from tests.flows.fixtures.state import workflow_state
 
 
 def assert_operator_task(task: JsonObject, *, excluded_text: str | None = None) -> None:
@@ -178,12 +178,11 @@ async def park_hitl_session(
     context_id = f"ctx-{unique_id}"
     task_id = f"task-{unique_id}"
     session_id = f"{resolved_flow_id}:{context_id}"
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id=resolved_flow_id,
         task_id=task_id,
         context_id=context_id,
         user_id=owner_user_id,
-        session_id=session_id,
-        branch_id="default",
         content="wait",
     )
     _ = await di.workflow_runtime.record_state_event(session_id, state, snapshot=True)

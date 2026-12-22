@@ -21,27 +21,17 @@ from core.worktracker.models import (
     Board,
     BoardColumn,
     UserActor,
-    WorkItemState,
     WorkQueue,
 )
 from core.worktracker.service import WorkItemService
 from tests.fixtures.platform_events import (
     PlatformEventsReceive,
 )
-from tests.fixtures.platform_events import (
-    platform_events_listener as open_platform_events_stream,
-)
+from tests.worktracker.helpers.builders import build_board_payload, build_queue_payload
 
 API_PREFIX = "/worktracker/api/v1"
 
 UiEventsReceive = PlatformEventsReceive
-
-
-def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption(
-        "--worktracker-http-load", action="store_true",
-        help="Запустить полный профиль личного списка с 100 000 задач на тестовом стенде.",
-    )
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -76,35 +66,16 @@ async def worktracker_queue(
 ) -> WorkQueue:
     return await worktracker_service.create_queue(
         company_id="system",
-        name=f"Queue {unique_id}",
-        slug=f"q-{unique_id}",
+        **build_queue_payload(unique_id),
         creator=UserActor(user_id=system_user_id),
     )
 
 
 @pytest_asyncio.fixture
 async def worktracker_board(worktracker_service: WorkItemService, unique_id: str) -> Board:
+    payload = build_board_payload(unique_id)
     return await worktracker_service.create_board(
         company_id="system",
-        name=f"Board {unique_id}",
-        columns=[
-            BoardColumn(
-                board_column_id="todo",
-                label="To do",
-                state=WorkItemState.OPEN,
-                position=0,
-            ),
-            BoardColumn(
-                board_column_id="done",
-                label="Done",
-                state=WorkItemState.DONE,
-                position=1,
-            ),
-        ],
+        name=payload["name"],
+        columns=[BoardColumn.model_validate(column) for column in payload["columns"]],
     )
-
-
-@pytest_asyncio.fixture()
-async def platform_events_listener() -> AsyncIterator[UiEventsReceive]:
-    async with open_platform_events_stream() as receive:
-        yield receive

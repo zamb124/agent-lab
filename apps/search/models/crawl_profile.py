@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import ClassVar, Self
 
@@ -64,12 +65,22 @@ class CrawlProfile(PlatformModel):
         profile = await cls.by_crawl_profile_id(crawl_profile_id)
         if profile is None:
             raise PlatformNotFoundError(f"crawl profile not found: {crawl_profile_id}")
-        search_index = await SearchIndexDefinition.objects.filter(
-            search_index_id=profile.search_index_id,
-        ).get_or_none()
-        if search_index is None:
-            raise PlatformNotFoundError(f"search index not found: {profile.search_index_id}")
-        return CrawlProfileWithIndex(profile=profile, search_index=search_index)
+        return (await cls._with_indexes([profile]))[0]
+
+    @staticmethod
+    async def _with_indexes(profiles: Sequence[CrawlProfile]) -> list[CrawlProfileWithIndex]:
+        if not profiles:
+            return []
+        ids = sorted({profile.search_index_id for profile in profiles})
+        rows = await SearchIndexDefinition.objects.filter(search_index_id__in=ids).all()
+        indexes = {row.search_index_id: row for row in rows}
+        result: list[CrawlProfileWithIndex] = []
+        for profile in profiles:
+            index = indexes.get(profile.search_index_id)
+            if index is None:
+                raise PlatformNotFoundError(f"search index not found: {profile.search_index_id}")
+            result.append(CrawlProfileWithIndex(profile=profile, search_index=index))
+        return result
 
     @classmethod
     async def create(cls, body: CrawlProfileCreateRequest) -> CrawlProfileWithIndex:
@@ -140,14 +151,12 @@ class CrawlProfile(PlatformModel):
 
     @classmethod
     async def with_index_page_by_crawl_profile_id_asc(
-        cls, *, limit: int, offset: int
+        cls, *, limit: int, offset: int, search_index_id: str | None = None
     ) -> OffsetPage[CrawlProfileWithIndex]:
-        """Страница всех профилей с индексом, ORDER BY crawl_profile_id ASC. total — COUNT всех профилей."""
-        total = await cls.objects.count()
-        rows = await (
-            cls.objects.order_by("crawl_profile_id").limit(limit).offset(offset).all()
-        )
-        items = [await cls.require_with_index(row.crawl_profile_id) for row in rows]
+        query = cls.objects if search_index_id is None else cls.objects.filter(search_index_id=search_index_id)
+        total = await query.count()
+        rows = await query.order_by("crawl_profile_id").limit(limit).offset(offset).all()
+        items = await cls._with_indexes(rows)
         return OffsetPage[CrawlProfileWithIndex](items=items, total=total, limit=limit, offset=offset)
 
     @classmethod

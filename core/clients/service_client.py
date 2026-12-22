@@ -158,7 +158,7 @@ class ServiceClient:
         Выполняет HTTP запрос к сервису.
 
         Аргументы:
-            service: Имя сервиса (flows, crm, frontend)
+            service: Имя сервиса (flows, networkle, frontend)
             method: HTTP метод (GET, POST, PUT, DELETE)
             path: Путь запроса (без базового URL)
             timeout: Таймаут запроса

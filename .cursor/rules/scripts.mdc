@@ -15,7 +15,7 @@ alwaysApply: false
 2. Имя модуля — предмет, без префикса `check_`, `test_`, `generate_`. Гейт лежит в `scripts/gates/<область>/`.
 3. Python запускается `uv run python -m scripts.<пакет>.<модуль>`. Оболочка — `bash scripts/...`. Сборка UI — `node scripts/build/...`.
 4. Гейт падает на нарушении. Корень репозитория и отчёт — `scripts/gates/kit.py` (`REPO_ROOT`, `report`). Команда и сьют — строка `scripts/gates/registry.py`. `python -m scripts.gates --suite <name>` прогоняет все гейты сьюта и печатает сводку.
-5. Сьюты `lint` и `lint_ts` входят в `make lint`. Сьют `static` входит в `make test-static`. Сьют `network` и гейт без сьюта запускаются отдельной целью Makefile.
+5. Сьюты `lint` и `lint_ts` входят в `make lint`. Сьют `static` входит в `make test ONLY=static`. Сьют `network` и гейт без сьюта запускаются отдельной целью Makefile.
 6. Новый гейт в том же изменении получает строку в `registry.py` и пункт в разделе «Гейты» правила-владельца.
 
 ## Запреты

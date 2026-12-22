@@ -8,7 +8,8 @@ import sys
 from pathlib import Path
 
 from core.files.types import FILE_TYPE_REGISTRY, FileCategory, extensions_for
-from scripts.generate.corpus_manifest import GENERATED_PATH, generate
+from scripts.generate.corpus_manifest import GENERATED_PATH, corpus_reader_paths, generate
+from scripts.testing.corpus import example_tree
 from tests.core.files.corpus.decoders import check_decoder
 from tests.core.files.corpus.manifest import (
     CORPUS,
@@ -37,9 +38,8 @@ async def check(*, offline: bool, read: bool, report: Path | None) -> list[str]:
         return errors
 
     # The generator checks the live GitHub tree by default. Offline uses its pinned copy.
-    if generate(sorted(READER_REMOTE_PATHS) if offline else None) != GENERATED_PATH.read_text(
-        encoding="utf-8"
-    ):
+    paths = sorted(READER_REMOTE_PATHS) if offline else corpus_reader_paths(example_tree())
+    if generate(paths) != GENERATED_PATH.read_text(encoding="utf-8"):
         errors.append("manifest_generated.py is stale. Run make sync-example-docs and regenerate.")
     if read or report is not None:
         examples = local_examples()

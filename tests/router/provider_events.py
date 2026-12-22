@@ -1,0 +1,221 @@
+"""Synthetic upstream wire formats, served over real HTTP in Router tests."""
+
+import json
+
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+
+from core.types import JsonObject
+
+DETAILS: JsonObject = {
+    "reasoning_details": [
+        {"type": "reasoning.summary", "summary": "summary", "index": 0},
+        {"type": "reasoning.encrypted", "data": "opaque-1", "index": 1},
+    ]
+}
+CHAT_USAGE: JsonObject = {
+    "prompt_tokens": 40,
+    "completion_tokens": 15,
+    "total_tokens": 55,
+    "prompt_tokens_details": {"cached_tokens": 32},
+    "completion_tokens_details": {"reasoning_tokens": 9},
+}
+
+
+def _sse(events: list[JsonObject], *, named: bool, done: bool = False) -> StreamingResponse:
+    frames = [b": keep-alive\r\n\r\n"]
+    for item in events:
+        name = f"event: {item['type']}\r\n" if named else ""
+        raw = json.dumps(item, ensure_ascii=False)
+        frames.append(f"{name}data: {raw}\r\n\r\n".encode())
+    if done:
+        frames.append(b"data: [DONE]\n\n")
+    return StreamingResponse(iter(frames), media_type="text/event-stream")
+
+
+def response_events(body: JsonObject) -> Response:
+    assert body["model"] == "upstream" and body["store"] is False
+    assert body["max_output_tokens"] == 100 and "stream_options" not in body
+    case = body["input"]
+    details: JsonObject = {"cached_tokens": 32}
+    if case == "cache-ttl":
+        details.update({
+            "cache_write_tokens": 5,
+            "cache_write_tokens_details": {"ttl_30m_tokens": 3, "ttl_12h_tokens": 2},
+        })
+    status = "incomplete" if case == "limit" else "completed"
+    response: JsonObject = {
+        "id": "resp_1", "object": "response", "model": "upstream",
+        "created_at": 123, "status": status, "error": None,
+        "output": [
+            {"id": "rs_0", "type": "reasoning", "encrypted_content": "opaque-1",
+             "summary": [{"type": "summary_text", "text": "summary"}]},
+            {"id": "msg_1", "type": "message", "role": "assistant", "status": status,
+             "content": [{"type": "output_text", "text": "ответ", "annotations": []}]},
+        ],
+        "usage": {"input_tokens": 40, "output_tokens": 15, "total_tokens": 55,
+                  "input_tokens_details": details, "output_tokens_details": {"reasoning_tokens": 9}},
+    }
+    if status == "incomplete":
+        response["incomplete_details"] = {"reason": "max_output_tokens"}
+    if not body.get("stream"):
+        return JSONResponse(response)
+    events: list[JsonObject] = [
+        {"type": "response.created", "sequence_number": 0,
+         "response": {**response, "status": "in_progress", "output": [], "usage": None}},
+        {"type": "response.reasoning_summary_text.delta", "sequence_number": 1,
+         "item_id": "rs_0", "output_index": 0, "summary_index": 0, "delta": "summary"},
+        {"type": "response.output_text.delta", "sequence_number": 2,
+         "item_id": "msg_1", "output_index": 1, "content_index": 0, "delta": "ответ"},
+        {"type": f"response.{status}", "sequence_number": 3, "response": response},
+    ]
+    if case == "gap":
+        del events[1]
+    elif case == "duplicate":
+        events.insert(2, events[1])
+    elif case == "changed-id":
+        response["id"] = "resp_2"
+    elif case == "cut":
+        _ = events.pop()
+    elif case == "failed":
+        events[-1] = {"type": "response.failed", "sequence_number": 3,
+                      "response": {**response, "status": "failed", "error": {"message": "private"}}}
+    return _sse(events, named=True)
+
+
+def chat_events(body: JsonObject) -> Response:
+    case = body["fixture_case"]
+    details: JsonObject = {}
+    if case == "openrouter":
+        details = DETAILS
+    elif case == "deepseek":
+        details = {"reasoning_content": "fixture"}
+    elif case == "parsed":
+        details = {"reasoning": "fixture"}
+    elif case == "refusal":
+        details = {"refusal": "not available"}
+    elif case == "tools":
+        signature: JsonObject = {"extra_content": {"google": {"thought_signature": "opaque-2"}}}
+        deltas: list[JsonObject] = [
+            {"tool_calls": [{"index": 0, "id": "c0", "type": "function", **signature,
+                             "function": {"name": "lookup", "arguments": "{"}},
+                            {"index": 1, "id": "c1", "type": "function",
+                             "function": {"name": "lookup", "arguments": "{"}}]},
+            {"tool_calls": [{"index": 1, "function": {"arguments": '"x":2}'}},
+                            {"index": 0, "function": {"arguments": '"x":1}'}}]},
+        ]
+        frames: list[JsonObject] = [
+            {"id": "r", "choices": [{"index": 0, "delta": delta, "finish_reason": None}]} for delta in deltas
+        ]
+        frames.extend([{"id": "r", "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}]},
+                       {"id": "r", "choices": [], "usage": CHAT_USAGE}])
+        return _sse(frames, named=False, done=True)
+    elif case == "followup":
+        messages = body["messages"]
+        assert isinstance(messages, list) and isinstance(messages[1], dict)
+        calls = messages[1]["tool_calls"]
+        assert isinstance(calls, list) and isinstance(calls[0], dict)
+        assert calls[0]["extra_content"] == {"google": {"thought_signature": "opaque-2"}}
+        assert messages[1]["reasoning_details"] == DETAILS["reasoning_details"]
+    message: JsonObject = {"role": "assistant", "content": None if case == "refusal" else "answer", **details}
+    if body.get("stream"):
+        frames = [
+            {"id": "r", "choices": [{"index": 0, "delta": message, "finish_reason": None}]},
+            {"id": "r", "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+            {"id": "r", "choices": [], "usage": CHAT_USAGE},
+        ]
+        if case == "duplicate-usage":
+            frames.append(frames[-1])
+        elif case == "late-delta":
+            frames.append(frames[0])
+        return _sse(frames, named=False, done=True)
+    return JSONResponse({"id": "r", "model": "upstream", "created": 123, "object": "chat.completion",
+                         "choices": [{"index": 0, "message": message, "finish_reason": "stop"}], "usage": CHAT_USAGE})
+
+
+def claude_events(body: JsonObject) -> Response:
+    assert body["model"] == "upstream"
+    assert body["max_tokens"] == 200 and "stream_options" not in body
+    usage: JsonObject = {
+        "input_tokens": 5, "cache_read_input_tokens": 31, "cache_creation_input_tokens": 4,
+        "cache_creation": {"ephemeral_5m_input_tokens": 3, "ephemeral_1h_input_tokens": 1},
+        "output_tokens": 15,
+    }
+    thinking: JsonObject = {"type": "thinking", "thinking": "fixture", "signature": "opaque-sig"}
+    hidden: JsonObject = {"type": "redacted_thinking", "data": "opaque-data"}
+    message: JsonObject = {
+        "id": "msg_0", "type": "message", "model": "upstream", "role": "assistant",
+        "content": [thinking, hidden, {"type": "text", "text": "ok"}],
+        "usage": usage, "stop_reason": "end_turn", "stop_sequence": None,
+    }
+    case = body.get("system")
+    if case == "followup":
+        history = body["messages"]
+        assert isinstance(history, list) and isinstance(history[1], dict)
+        assert history[1]["content"] == message["content"]
+    if not body.get("stream"):
+        return JSONResponse(message)
+    events: list[JsonObject] = [
+        {"type": "message_start", "message": {**message, "usage": {**usage, "output_tokens": 1},
+                                               "stop_reason": None, "content": []}},
+        {"type": "ping"},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "thinking", "thinking": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "thinking_delta", "thinking": "fixture"}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "signature_delta", "signature": "opaque-sig"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "content_block_start", "index": 1, "content_block": hidden},
+        {"type": "content_block_stop", "index": 1},
+        {"type": "content_block_start", "index": 2, "content_block": {"type": "tool_use", "id": "t1", "name": "lookup", "input": {}}},
+        {"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": '{"q":'}},
+        {"type": "content_block_delta", "index": 2, "delta": {"type": "input_json_delta", "partial_json": '1}'}},
+        {"type": "content_block_stop", "index": 2},
+        {"type": "message_delta", "delta": {"stop_reason": None}, "usage": {"output_tokens": 9}},
+        {"type": "message_delta", "delta": {"stop_reason": "tool_use"}, "usage": {"output_tokens": 15}},
+        {"type": "message_stop"},
+    ]
+    if case == "unfinished":
+        del events[11]
+    elif case == "mismatch":
+        events[4]["index"] = 1
+    elif case == "rollback":
+        events[-2]["usage"] = {"output_tokens": 8}
+    elif case == "error":
+        events[4] = {"type": "error", "error": {"type": "overloaded_error", "message": "private"}}
+    return _sse(events, named=True)
+
+
+def gemini_events(body: JsonObject, *, stream: bool) -> Response:
+    assert "model" not in body and "stream" not in body
+    assert body["generationConfig"] == {"maxOutputTokens": 100}
+    case = body.get("fixture_case")
+    parts: list[JsonObject] = [
+        {"thought": True, "text": "summary"},
+        {"functionCall": {"name": "read", "args": {}}, "thoughtSignature": "opaque-sig"},
+    ]
+    if case == "followup":
+        contents = body["contents"]
+        assert isinstance(contents, list) and contents[1] == {"role": "model", "parts": parts}
+    usage: JsonObject = {
+        "promptTokenCount": 40, "cachedContentTokenCount": 32, "candidatesTokenCount": 6,
+        "thoughtsTokenCount": 9, "totalTokenCount": 55,
+    }
+    if case == "tools":
+        usage["toolUsePromptTokenCount"] = 3
+    if case == "bad-total":
+        usage["totalTokenCount"] = 46
+    shot: JsonObject = {"responseId": "g1", "modelVersion": "upstream"}
+    candidate: JsonObject = {"index": 0, "content": {"role": "model", "parts": parts}}
+    final: JsonObject = {
+        **shot, "candidates": [{**candidate, "finishReason": "STOP"}], "usageMetadata": usage,
+    }
+    if case == "safety":
+        final = {**shot, "promptFeedback": {"blockReason": "SAFETY"}}
+    if not stream:
+        return JSONResponse(final)
+    first: JsonObject = {**shot, "candidates": [candidate]}
+    if case == "mismatch":
+        final["responseId"] = "g2"
+    if case == "error":
+        final = {"error": {"message": "private upstream error"}}
+    elif case != "safety":
+        final["candidates"] = [{"index": 0, "finishReason": "STOP"}]
+    return _sse([first] if case == "partial" else [first, final], named=False)

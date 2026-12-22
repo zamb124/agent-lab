@@ -673,6 +673,7 @@ async def op_ai_providers_snapshot(
     linnex_llms_models = await di.platform_free_models_cache.read_linnex_llms_model_options()
     return {
         "capabilities": _public_capabilities(aip),
+        "custom_capabilities": list(CompanyCustomOpenAICompatibleProvider.supported_capabilities),
         "custom_providers": [_custom_provider_to_public(p) for p in aip.custom_providers],
         "catalog": _provider_catalog(
             aip,
@@ -772,17 +773,20 @@ async def op_ai_providers_custom_create(
     if any(p.id == payload.id for p in aip.custom_providers):
         raise_invalid(ValueError(f"custom provider {payload.id!r} already exists"))
     try:
+        if not payload.api_key.strip():
+            raise ValueError("Provider key is required")
         built_provider = CompanyCustomOpenAICompatibleProvider(
             id=payload.id,
             label=payload.label,
             base_url=payload.base_url,
-            api_key_encrypted=encrypt_secret(payload.api_key),
+            api_key_encrypted=encrypt_secret(payload.api_key.strip()),
             extra_request_headers=payload.extra_request_headers,
             extra_request_body=payload.extra_request_body,
             rerank_path=payload.rerank_path,
             capabilities=payload.capabilities,
             model_by_capability=payload.model_by_capability,
         )
+        built_provider.validate_connection()
         updated_aip = _validated_ai_providers(
             aip.model_copy(update={"custom_providers": [*aip.custom_providers, built_provider]})
         )
@@ -805,7 +809,9 @@ async def op_ai_providers_custom_update(
     try:
         api_key_encrypted = existing.api_key_encrypted
         if payload.api_key is not None and payload.api_key.strip():
-            api_key_encrypted = encrypt_secret(payload.api_key)
+            api_key_encrypted = encrypt_secret(payload.api_key.strip())
+        elif payload.base_url is not None and payload.base_url.strip() != existing.base_url:
+            raise ValueError("Changing provider address requires a new API key")
         built_provider = CompanyCustomOpenAICompatibleProvider(
             id=existing.id,
             label=payload.label if payload.label is not None else existing.label,
@@ -827,6 +833,7 @@ async def op_ai_providers_custom_update(
                 else existing.model_by_capability
             ),
         )
+        built_provider.validate_connection()
         updated_providers = [built_provider if p.id == payload.provider_id else p for p in aip.custom_providers]
         updated_aip = _validated_ai_providers(aip.model_copy(update={"custom_providers": updated_providers}))
     except (ValueError, ValidationError) as exc:

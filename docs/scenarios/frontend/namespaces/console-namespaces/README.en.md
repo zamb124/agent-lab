@@ -26,7 +26,7 @@ Click the All filter to show company workspaces and personal catalogs again. Do 
 
 ## Step 4. Open the create workspace form
 
-Click Create workspace. A dialog opens with name and description fields — without choosing a CRM template.
+Click Create workspace. A dialog opens with name and description fields — without choosing a NetWorkle template.
 
 ![Open the create workspace form](console-namespaces--04-namespaces-create-form.png)
 

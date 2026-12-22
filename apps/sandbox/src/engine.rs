@@ -30,6 +30,7 @@ pub struct Settings {
     pub limit: u64,
     pub build_seconds: u16,
     pub concurrency: usize,
+    pub speculative_warmup: bool,
     pub database: String,
     pub tracing: String,
     pub enforce_balance: bool,
@@ -72,6 +73,24 @@ async fn get(client: &Client, company: &str, program: &str) -> Result<Option<Pro
     );
     Ok(Some(record))
 }
+
+async fn installed_program(
+    client: &Client,
+    worker: &Worker,
+    company: &str,
+    id: &str,
+) -> Result<Option<Program>> {
+    let Some(record) = get(client, company, id).await? else {
+        return Ok(None);
+    };
+    if worker.install_if_available(&record.manifest_digest).await? {
+        return Ok(Some(record));
+    }
+    // Publication has the source. Rebuild under the existing advisory lock.
+    // The stored record remains authoritative and is compared after deployment.
+    Ok(None)
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Invocation {
@@ -297,8 +316,10 @@ impl Engine {
         files: impl FnOnce() -> Result<Files> + Send + 'static,
     ) -> Result<Program> {
         let record = self.build(actor, lang, function, files).await?;
-        let worker = self.worker(&record.company_id, self.settings.build_seconds)?;
-        self.warmups.request(worker, &record.manifest_digest)?;
+        if self.settings.speculative_warmup {
+            let worker = self.worker(&record.company_id, self.settings.build_seconds)?;
+            self.warmups.request(worker, &record.manifest_digest)?;
+        }
         Ok(record)
     }
     pub async fn build(
@@ -343,8 +364,7 @@ impl Engine {
         let company = &plan.record.company_id;
         let id = &plan.record.program_id;
         let reader = self.database().await?;
-        if let Some(record) = get(&reader, company, id).await? {
-            worker.install(&record.manifest_digest).await?;
+        if let Some(record) = installed_program(&reader, worker, company, id).await? {
             return Ok(record);
         }
         // The session owns exactly one publication lock. It closes on cancellation.
@@ -355,8 +375,7 @@ impl Engine {
                 &[&format!("sandbox.program:{id}")],
             )
             .await?;
-        if let Some(record) = get(&owner, company, id).await? {
-            worker.install(&record.manifest_digest).await?;
+        if let Some(record) = installed_program(&owner, worker, company, id).await? {
             return Ok(record);
         }
         let record = plan.deploy(worker, meter).await?;
@@ -375,6 +394,28 @@ impl Engine {
         );
         Ok(record)
     }
+    async fn program(&self, company: &str, id: &str) -> Result<Program> {
+        let client = self.database().await?;
+        get(&client, company, id)
+            .await?
+            .context("sandbox program not found")
+    }
+
+    /// Prepare one clean guest for an existing publication, without executing it.
+    pub async fn warm(&self, company: &str, id: &str) -> Result<()> {
+        let seconds = self.settings.build_seconds;
+        timeout(Duration::from_secs(seconds.into()), async {
+            let record = self.program(company, id).await?;
+            let worker = self.worker(company, seconds)?;
+            while !worker.try_warm(&record.manifest_digest).await? {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            Ok(())
+        })
+        .await
+        .context("standby guest preparation timed out")?
+    }
+
     pub(crate) async fn execute(
         &self,
         req: &Execution,
@@ -387,10 +428,7 @@ impl Engine {
             .context("missing company")?;
         let worker = self.worker(company, req.timeout_seconds)?;
         timeout(Duration::from_secs(req.timeout_seconds.into()), async {
-            let client = self.database().await?;
-            let record = get(&client, company, &req.program_id)
-                .await?
-                .context("sandbox program not found")?;
+            let record = self.program(company, &req.program_id).await?;
             let input = req.input(record.is_function)?;
             let attempt = worker.reserve(&record.manifest_digest, false).await?;
             let hot = attempt.hot;
@@ -408,11 +446,13 @@ impl Engine {
             let body = meter
                 .assign("run", async {
                     // Reserve the next clean guest while this attempt is running.
-                    let refill = Worker {
-                        seconds: self.settings.build_seconds,
-                        ..worker
-                    };
-                    self.warmups.request(refill, &record.manifest_digest)?;
+                    if self.settings.speculative_warmup {
+                        let refill = Worker {
+                            seconds: self.settings.build_seconds,
+                            ..worker
+                        };
+                        self.warmups.request(refill, &record.manifest_digest)?;
+                    }
                     attempt
                         .execute(
                             &input,

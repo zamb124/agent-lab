@@ -8,7 +8,6 @@ import pytest
 
 from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.runtime.agent_skill_runtime import (
-    AgentSkillRuntimeHost,
     agent_skill_runtime_host_scope,
 )
 from apps.flows.src.services.platform_assistant_skills import (
@@ -21,10 +20,10 @@ from core.types import require_json_array
 from tests.flows.agent_skills_harness import (
     call_skill_tool,
     company_scope,
+    lara_skill_session,
     load_skill,
-    make_skill_state,
 )
-from tests.sandbox.tool_cases import FunctionRequest, observe
+from tests.sandbox.evidence import FunctionRequest, observe
 
 
 @pytest.mark.asyncio
@@ -52,7 +51,7 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
     expected_seed_ids = PLATFORM_ASSISTANT_SEED_SKILL_IDS
     assert "google-sheets" in expected_seed_ids
     assert expected_seed_ids.index("google-sheets") > expected_seed_ids.index("web-research")
-    assert expected_seed_ids.index("google-sheets") < expected_seed_ids.index("crm-notes")
+    assert expected_seed_ids.index("google-sheets") < expected_seed_ids.index("networkle-notes")
     seed_count = len(expected_seed_ids)
     company_id = f"company_{unique_id}"
     async with company_scope(company_id, unique_id, di=di):
@@ -96,43 +95,43 @@ async def test_seed_platform_assistant_skills_idempotent(di, unique_id: str) -> 
             "documents_catalog_rag_rebuild",
         }
         networkle = await AgentSkill.require_by_agent_skill_id("networkle")
-        assert "crm-entities" in networkle.depends_on
-        assert "crm-notes" in networkle.depends_on
-        assert "crm-graph" in networkle.depends_on
-        assert "crm-ops" in networkle.depends_on
+        assert "networkle-entities" in networkle.depends_on
+        assert "networkle-notes" in networkle.depends_on
+        assert "networkle-graph" in networkle.depends_on
+        assert "networkle-ops" in networkle.depends_on
         assert "work-items" in networkle.depends_on
         assert "document-workspace" in networkle.depends_on
         assert "team-directory" in networkle.depends_on
-        crm_entities = await AgentSkill.require_by_agent_skill_id("crm-entities")
-        entity_tools = {ref.tool_id for ref in crm_entities.tool_refs}
-        assert "crm_update_entity" in entity_tools
-        assert "crm_delete_entity" in entity_tools
-        assert "crm_merge_entities" in entity_tools
-        assert "crm_period_summary" in entity_tools
-        assert "crm_create_activity_task" in entity_tools
-        crm_notes = await AgentSkill.require_by_agent_skill_id("crm-notes")
-        note_tools = {ref.tool_id for ref in crm_notes.tool_refs}
-        assert "crm_list_notes" in note_tools
-        assert "crm_apply_analysis_draft" in note_tools
-        assert "crm_discard_analysis_draft" in note_tools
-        crm_graph = await AgentSkill.require_by_agent_skill_id("crm-graph")
-        graph_tools = {ref.tool_id for ref in crm_graph.tool_refs}
+        networkle_entities = await AgentSkill.require_by_agent_skill_id("networkle-entities")
+        entity_tools = {ref.tool_id for ref in networkle_entities.tool_refs}
+        assert "networkle_update_entity" in entity_tools
+        assert "networkle_delete_entity" in entity_tools
+        assert "networkle_merge_entities" in entity_tools
+        assert "networkle_period_summary" in entity_tools
+        assert "networkle_create_activity_task" in entity_tools
+        networkle_notes = await AgentSkill.require_by_agent_skill_id("networkle-notes")
+        note_tools = {ref.tool_id for ref in networkle_notes.tool_refs}
+        assert "networkle_list_notes" in note_tools
+        assert "networkle_apply_analysis_draft" in note_tools
+        assert "networkle_discard_analysis_draft" in note_tools
+        networkle_graph = await AgentSkill.require_by_agent_skill_id("networkle-graph")
+        graph_tools = {ref.tool_id for ref in networkle_graph.tool_refs}
         assert graph_tools == {
-            "crm_list_relationships",
-            "crm_delete_relationship",
-            "crm_list_relationship_types",
-            "crm_entity_related",
-            "crm_shortest_path",
+            "networkle_list_relationships",
+            "networkle_delete_relationship",
+            "networkle_list_relationship_types",
+            "networkle_entity_related",
+            "networkle_shortest_path",
         }
-        crm_ops = await AgentSkill.require_by_agent_skill_id("crm-ops")
-        ops_tools = {ref.tool_id for ref in crm_ops.tool_refs}
+        networkle_ops = await AgentSkill.require_by_agent_skill_id("networkle-ops")
+        ops_tools = {ref.tool_id for ref in networkle_ops.tool_refs}
         assert ops_tools == {
-            "crm_list_suggests",
-            "crm_resolve_suggest",
-            "crm_dismiss_suggest",
-            "crm_knowledge_import_status",
-            "crm_memory_import",
-            "crm_memory_recall",
+            "networkle_list_suggests",
+            "networkle_resolve_suggest",
+            "networkle_dismiss_suggest",
+            "networkle_knowledge_import_status",
+            "networkle_memory_import",
+            "networkle_memory_recall",
             "read_file",
         }
         addon = await AgentSkill.require_by_agent_skill_id("docx-templates")
@@ -195,27 +194,13 @@ async def test_platform_assistant_skill_load_docs_viz_and_depends_on(
     di,
     unique_id: str,
 ) -> None:
-    company_id = f"company_{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        await seed_platform_assistant_skills(
-            di.files_service,
-            company_id,
-        )
-        host = AgentSkillRuntimeHost(
-            attached_ids=frozenset(LARA_PLATFORM_SKILL_ROOTS),
-            index_entries=tuple(
-                await AgentSkill.resolve_index(
-                    list(LARA_PLATFORM_SKILL_ROOTS)
-                )
-            ),
-        )
+    async with lara_skill_session(di, unique_id) as (state, host):
         host.ensure_index_block()
         assert any(b.stable_key == "agent_skills.index" for b in host.context_blocks)
         assert not any(
             b.stable_key == "agent_skills.body.document-workspace" for b in host.context_blocks
         )
 
-        state = make_skill_state(flow_id="lara", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             workspace_result = await load_skill(di, state, "platform-workspace")
             assert workspace_result["success"] is True

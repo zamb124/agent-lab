@@ -20,6 +20,7 @@ from apps.frontend.models import (
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
 )
+from core.billing.router import RouterDailyBudget, RouterProjectBudget, RouterProjectLimits
 from core.context import require_active_company
 from core.errors.boundary import PlatformNotFoundError
 from core.identity.company_membership import (
@@ -30,6 +31,8 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User
+from core.models.router_key import ROUTER_SCOPE, RouterProjectCatalog
+from core.models.router_project_limit import RouterProjectLimit
 from core.pagination import OffsetPage
 from core.request_scope import require_company, require_company_admin
 from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
@@ -40,8 +43,10 @@ logger = get_logger(__name__)
 
 COMPANY_ROLES: frozenset[str] = frozenset({"owner", "admin", "developer", "viewer"})
 API_KEY_SCOPES: frozenset[str] = frozenset(
-    {"agents:read", "agents:write", "crm:read", "crm:write", "rag:read", "rag:write", "billing:read"}
+    {"agents:read", "agents:write", "networkle:read", "networkle:write", "rag:read", "rag:write", "billing:read", ROUTER_SCOPE}
 )
+
+
 class OffsetPayload(StrictBaseModel):
     limit: int = Field(default=200, ge=1, le=1000)
     offset: int = Field(default=0, ge=0)
@@ -200,18 +205,68 @@ async def op_invites_generate(
     return InviteGenerated(invite_url=invite_url, role=payload.role, expires_in_seconds=INVITE_EXPIRES_SECONDS)
 
 
+async def _attach_router_budgets(company_id: str, items: list[ApiKeyListItem], di: Di) -> None:
+    limits = {
+        item.key_id: item.router_policy.daily_limit_rub
+        for item in items if item.router_policy is not None and item.router_policy.billing_mode == "managed"
+    }
+    if limits:
+        budgets = await di.billing_service.router_key_budgets(company_id, limits, at=utcnow())
+        for item in items:
+            item.router_budget = budgets.get(item.key_id)
+
+
+async def op_router_project_models_list(
+    payload: OffsetPayload, *, user: User, di: Di,
+) -> OffsetPage[RouterProjectCatalog]:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    access = di.router_http.access
+    items: list[RouterProjectCatalog] = []
+    total = 0
+    if access is not None:
+        company = await Company.get(scope.company_id)
+        if company is None:
+            raise PlatformNotFoundError("Company not found", error_code="not_found")
+        items, total = access.project_catalogs(company, scope.user_id, offset=payload.offset, limit=payload.limit)
+    return OffsetPage[RouterProjectCatalog](items=items, total=total, limit=payload.limit, offset=payload.offset)
+
+
+async def op_router_project_limits_list(
+    payload: OffsetPayload, *, user: User, di: Di,
+) -> OffsetPage[RouterProjectBudget]:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    at = utcnow()
+    projects, total = await RouterProjectLimit.page_by_project_id_asc(
+        scope.company_id, payload.limit, payload.offset, *RouterDailyBudget.window(at),
+    )
+    budgets = await di.billing_service.router_project_budgets(scope.company_id, projects, at=at)
+    return OffsetPage[RouterProjectBudget](
+        items=[budgets[project] for project in projects], total=total, limit=payload.limit, offset=payload.offset,
+    )
+
+
+async def op_router_project_limits_update(
+    payload: RouterProjectLimits, *, user: User, di: Di,
+) -> RouterProjectBudget:
+    scope = await require_company_admin(di.authz_service)
+    return await di.billing_service.update_router_project_limits(scope.company_id, user.user_id, payload)
+
+
 async def op_api_keys_list(
     payload: OffsetPayload, *, user: User, di: Di
 ) -> OffsetPage[ApiKeyListItem]:
     _ = user
-    _ = di
     scope = require_company()
-    records = await ApiKeyRecord.list_active_by_created_at_desc(
-        scope.company_id, limit=payload.limit, offset=payload.offset
+    admin = await di.authz_service.check_company_admin(company_id=scope.company_id, user_id=scope.user_id)
+    records, total = await ApiKeyRecord.page_active_by_created_at_desc(
+        scope.company_id, limit=payload.limit, offset=payload.offset, include_router=admin,
     )
+    items = [ApiKeyListItem.model_validate(row, from_attributes=True) for row in records]
+    await _attach_router_budgets(scope.company_id, items, di)
     return OffsetPage[ApiKeyListItem](
-        items=[ApiKeyListItem.model_validate(row, from_attributes=True) for row in records],
-        total=len(records), limit=payload.limit, offset=payload.offset
+        items=items, total=total, limit=payload.limit, offset=payload.offset
     )
 
 
@@ -225,9 +280,13 @@ async def op_api_keys_create(
             raise_invalid(
                 ValueError(f"invalid scope: {key_scope}. allowed: {', '.join(sorted(API_KEY_SCOPES))}")
             )
-    record, secret = await ApiKeyRecord.issue(
-        company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
-    )
+    try:
+        record, secret = await ApiKeyRecord.issue(
+            company_id=scope.company_id, name=payload.name, scopes=payload.scopes, created_by=user.user_id,
+            router_policy=payload.router_policy,
+        )
+    except ValueError as exc:
+        raise_invalid(exc)
     logger.info("api_keys.created", key_id=record.key_id, company_id=scope.company_id)
     return ApiKeyCreated.from_record(record, secret)
 
@@ -240,7 +299,9 @@ async def op_api_keys_rename(
     updated = await ApiKeyRecord.update_name_by_key_id(payload.key_id, scope.company_id, payload.name)
     if not updated:
         raise PlatformNotFoundError("Key not found", error_code='not_found')
-    return ApiKeyRenamed.model_validate(updated, from_attributes=True)
+    result = ApiKeyRenamed.model_validate(updated, from_attributes=True)
+    await _attach_router_budgets(scope.company_id, [result], di)
+    return result
 
 
 async def op_api_keys_revoke(

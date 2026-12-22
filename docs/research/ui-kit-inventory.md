@@ -9,7 +9,7 @@
 
 | Сервис | Файлы TS | platform-field | Оболочка | Поиск | Нативный ввод | platform-button | button | Пустое состояние |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| [crm](../../apps/crm/ui) | 101 | 78 | 2 | 6 | 13 | 13 | 256 | 77 |
+| [networkle](../../apps/networkle/ui) | 101 | 78 | 2 | 6 | 13 | 13 | 256 | 77 |
 | [flows](../../apps/flows/ui) | 203 | 265 | 1 | 15 | 2 | 328 | 0 | 93 |
 | [frontend](../../apps/frontend/ui) | 131 | 151 | 1 | 0 | 6 | 31 | 173 | 80 |
 | [geo](../../apps/geo/ui) | 12 | 11 | 0 | 0 | 0 | 12 | 16 | 0 |
@@ -51,22 +51,22 @@
 
 | № | Сервис | Исходный файл | Сейчас | Chromium |
 |---:|---|---|---|---|
-| 1 | crm | crm-reflect-ask.ts | [composer · 340](../../apps/crm/ui/components/crm-reflect-ask.ts#L340) | Сценарий |
-| 2 | crm | entity-card.ts | [inline-edit · 2017](../../apps/crm/ui/components/entity-card.ts#L2017) | Сценарий |
-| 3 | crm | entity-card.ts | [renderFileInput · 2620](../../apps/crm/ui/components/entity-card.ts#L2620) | Сценарий |
-| 4 | crm | graph-search-pill.ts | [range · 250](../../apps/crm/ui/components/graph-search-pill.ts#L250) | Сценарий |
-| 5 | crm | graph-timeline.ts | [range · 236](../../apps/crm/ui/components/graph-timeline.ts#L236) | Сценарий |
-| 6 | crm | graph-timeline.ts | [range · 246](../../apps/crm/ui/components/graph-timeline.ts#L246) | Сценарий |
-| 7 | crm | note-card-view.ts | [composer · 3724](../../apps/crm/ui/components/note-card-view.ts#L3724) | Сценарий |
-| 8 | crm | note-card-view.ts | [renderFileInput · 3738](../../apps/crm/ui/components/note-card-view.ts#L3738) | Сценарий |
-| 9 | crm | note-card-view.ts | [inline-edit · 3753](../../apps/crm/ui/components/note-card-view.ts#L3753) | Сценарий |
-| 10 | crm | access-request-modal.ts | [checkbox · 335](../../apps/crm/ui/modals/access-request-modal.ts#L335) | Шаблон |
-| 11 | crm | access-request-modal.ts | [range · 355](../../apps/crm/ui/modals/access-request-modal.ts#L355) | Шаблон |
-| 12 | crm | ai-analysis-modal.ts | [inline-edit · 2176](../../apps/crm/ui/modals/ai-analysis-modal.ts#L2176) | Сценарий |
-| 13 | crm | ai-analysis-modal.ts | [checkbox · 2209](../../apps/crm/ui/modals/ai-analysis-modal.ts#L2209) | Сценарий |
-| 14 | crm | ai-analysis-modal.ts | [inline-edit · 2219](../../apps/crm/ui/modals/ai-analysis-modal.ts#L2219) | Сценарий |
-| 15 | crm | knowledge-import-modal.ts | [renderFileInput · 646](../../apps/crm/ui/modals/knowledge-import-modal.ts#L646) | Сценарий |
-| 16 | crm | entities-page.ts | [inline-edit · 2080](../../apps/crm/ui/pages/entities-page.ts#L2080) | Сценарий |
+| 1 | networkle | networkle-reflect-ask.ts | [composer · 340](../../apps/networkle/ui/components/networkle-reflect-ask.ts#L340) | Сценарий |
+| 2 | networkle | entity-card.ts | [inline-edit · 2017](../../apps/networkle/ui/components/entity-card.ts#L2017) | Сценарий |
+| 3 | networkle | entity-card.ts | [renderFileInput · 2620](../../apps/networkle/ui/components/entity-card.ts#L2620) | Сценарий |
+| 4 | networkle | graph-search-pill.ts | [range · 250](../../apps/networkle/ui/components/graph-search-pill.ts#L250) | Сценарий |
+| 5 | networkle | graph-timeline.ts | [range · 236](../../apps/networkle/ui/components/graph-timeline.ts#L236) | Сценарий |
+| 6 | networkle | graph-timeline.ts | [range · 246](../../apps/networkle/ui/components/graph-timeline.ts#L246) | Сценарий |
+| 7 | networkle | note-card-view.ts | [composer · 3724](../../apps/networkle/ui/components/note-card-view.ts#L3724) | Сценарий |
+| 8 | networkle | note-card-view.ts | [renderFileInput · 3738](../../apps/networkle/ui/components/note-card-view.ts#L3738) | Сценарий |
+| 9 | networkle | note-card-view.ts | [inline-edit · 3753](../../apps/networkle/ui/components/note-card-view.ts#L3753) | Сценарий |
+| 10 | networkle | access-request-modal.ts | [checkbox · 335](../../apps/networkle/ui/modals/access-request-modal.ts#L335) | Шаблон |
+| 11 | networkle | access-request-modal.ts | [range · 355](../../apps/networkle/ui/modals/access-request-modal.ts#L355) | Шаблон |
+| 12 | networkle | ai-analysis-modal.ts | [inline-edit · 2176](../../apps/networkle/ui/modals/ai-analysis-modal.ts#L2176) | Сценарий |
+| 13 | networkle | ai-analysis-modal.ts | [checkbox · 2209](../../apps/networkle/ui/modals/ai-analysis-modal.ts#L2209) | Сценарий |
+| 14 | networkle | ai-analysis-modal.ts | [inline-edit · 2219](../../apps/networkle/ui/modals/ai-analysis-modal.ts#L2219) | Сценарий |
+| 15 | networkle | knowledge-import-modal.ts | [renderFileInput · 646](../../apps/networkle/ui/modals/knowledge-import-modal.ts#L646) | Сценарий |
+| 16 | networkle | entities-page.ts | [inline-edit · 2080](../../apps/networkle/ui/pages/entities-page.ts#L2080) | Сценарий |
 | 17 | flows | flows-agent-skill-editor.ts | [renderFileInput · 798](../../apps/flows/ui/components/agent-skills/flows-agent-skill-editor.ts#L798) | Шаблон |
 | 18 | flows | flows-interface-editor.ts | [inline-edit · 677](../../apps/flows/ui/components/interface-editor/flows-interface-editor.ts#L677) | Шаблон |
 | 19 | flows | flows-interface-pages-tabs.ts | [inline-edit · 138](../../apps/flows/ui/components/interface-editor/flows-interface-pages-tabs.ts#L138) | Шаблон |
@@ -138,7 +138,7 @@
 | [Каталог Flows](../../docs/scenarios/flows/getting-started/flows-home-tour/flows-home-tour--01-flows-home-opened.png) | Иконки разных цветов, повтор пары действий на каждой плитке | Открытие, редактирование и поиск с клавиатуры без визуального шума |
 | [Создание агента](../../docs/scenarios/flows/getting-started/create-first-agent/create-first-agent--03-create-wizard-fields.png) | Широкая форма с однострочным именем и описанием | Читаемая подпись и видимая ошибка при узкой ширине |
 | [Редактор узла](../../docs/scenarios/flows/agent-memory/agent-memory-transition/agent-memory-transition--01-editor-opened.png) | Большой диалог перекрывает граф, много равновесных плашек | Короткая настройка в инспекторе, большой редактор по запросу |
-| [Связь CRM](../../docs/scenarios/crm/entities/entity-detail-and-links/entity-detail-and-links--02-entity-link-form.png) | Два скруглённых выбора рядом с прямоугольным поиском | Одинаковая база, фокус, выбор мышью и Enter |
+| [Связь NetWorkle](../../docs/scenarios/networkle/entities/entity-detail-and-links/entity-detail-and-links--02-entity-link-form.png) | Два скруглённых выбора рядом с прямоугольным поиском | Одинаковая база, фокус, выбор мышью и Enter |
 | [Компания](../../docs/scenarios/frontend/general/company-settings/company-settings--01-settings-company-tab.png) | Слева реквизиты, справа форма, внизу большой JSON | Техническая секция сворачивается, сохранение на виду |
 | [Geo](../../docs/scenarios/geo/getting-started/geo-overview-tour/geo-overview-tour--01-geo-map-home.png) | Карта с плавающим поиском, легендой и инструментами | Контраст над картой, отсутствие пересечений |
 | [Office](../../docs/scenarios/office/access/catalog-access-and-members/catalog-access-and-members--01-private-catalog-members-modal.png) | Одновременно пустой список участников и кандидаты для добавления | Разные подписи для текущих участников и результатов поиска |

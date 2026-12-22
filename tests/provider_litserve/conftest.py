@@ -1,32 +1,8 @@
-"""Парсеры и чистые юнит-проверки provider_litserve без docker-compose-test (Postgres/Redis).
-
-Корневой ``tests/conftest.py`` поднимает БД и Redis Pub/Sub session-wide; здесь те же
-имена фикстур переопределены для деревьев только под ``tests/provider_litserve/``.
-
-``shared_silero_vad_engine`` — session-scoped реальный LocalVADEngine для
-integration+slow тестов Silero (модель ~2 MB, один раз на сессию).
-"""
+"""Реальный VAD-движок для integration-тестов."""
 
 from __future__ import annotations
 
-import uuid
-
 import pytest
-
-
-@pytest.fixture(scope="session", autouse=True)
-def setup_database_before_tests():
-    yield
-
-
-@pytest.fixture(scope="session", autouse=True)
-def ensure_default_test_user_authz():
-    yield
-
-
-@pytest.fixture
-def unique_id() -> str:
-    return uuid.uuid4().hex[:12]
 
 
 @pytest.fixture(scope="session")

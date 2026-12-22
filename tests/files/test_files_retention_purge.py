@@ -16,22 +16,11 @@ import pytest
 from core.config import get_settings
 from core.config.models import FilesConfig, FilesRetentionConfig
 from core.files.backfill import FileRetentionBackfillService, _retention_for_backfill
-from core.files.create_spec import FileCreateSpec
 from core.files.models import FileRecord, FileStatus
 from core.files.purge import FilePurgeService
 from core.files.retention import FileRetentionKind, FileRetentionSpec, resolve_retention_ttl_seconds
+from tests.files.chunked_upload_helpers import platform_auxiliary_spec
 from tests.fixtures.s3 import require_s3_configured
-
-
-def _platform_auxiliary_spec(*, is_public: bool = False) -> FileCreateSpec:
-    return FileCreateSpec.model_validate(
-        {
-            "source_kind": "platform_auxiliary",
-            "source_ref": {},
-            "retention": {"kind": "platform_default"},
-            "post_create": {"is_public": is_public},
-        }
-    )
 
 
 def test_retention_services_reject_non_positive_batch() -> None:
@@ -81,7 +70,7 @@ async def test_backfill_sets_retention_fields(app, unique_id: str, frontend_di):
     _ = app
     require_s3_configured()
     record = await frontend_di.files_service.create(
-        _platform_auxiliary_spec(),
+        platform_auxiliary_spec(),
         f"backfill-{unique_id}".encode("utf-8"),
         original_name=f"backfill-{unique_id}.txt",
         content_type="text/plain",
@@ -106,7 +95,7 @@ async def test_purge_deletes_expired_file(app, unique_id: str, frontend_di):
     _ = app
     require_s3_configured()
     record = await frontend_di.files_service.create(
-        _platform_auxiliary_spec(),
+        platform_auxiliary_spec(),
         f"purge-{unique_id}".encode("utf-8"),
         original_name=f"purge-{unique_id}.txt",
         content_type="text/plain",
@@ -140,7 +129,7 @@ async def test_purge_skips_permanent_files(app, unique_id: str, frontend_di):
     _ = app
     require_s3_configured()
     record = await frontend_di.files_service.create(
-        _platform_auxiliary_spec(),
+        platform_auxiliary_spec(),
         f"permanent-{unique_id}".encode("utf-8"),
         original_name=f"permanent-{unique_id}.txt",
         content_type="text/plain",
@@ -164,7 +153,7 @@ async def test_purge_skips_permanent_files(app, unique_id: str, frontend_di):
 @pytest.mark.asyncio
 async def test_backfill_cannot_guess_session_lifetime_or_overwrite_a_promotion(frontend_di, unique_id: str) -> None:
     record = await frontend_di.files_service.create(
-        _platform_auxiliary_spec(), b"original", original_name=f"{unique_id}.txt", content_type="text/plain",
+        platform_auxiliary_spec(), b"original", original_name=f"{unique_id}.txt", content_type="text/plain",
     )
     session = record.model_copy(update={
         "source_kind": "flow_session", "metadata": {"source_kind": "flow_session"},

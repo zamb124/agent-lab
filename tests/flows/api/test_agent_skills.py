@@ -24,7 +24,7 @@ from tests.flows.agent_skills_harness import (
     call_skill_tool,
     company_scope,
     load_skill,
-    make_skill_state,
+    skill_execution,
 )
 
 
@@ -207,7 +207,7 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
 ) -> None:
     root_id = f"skill-root-{unique_id}"
     dep_id = f"skill-dep-{unique_id}"
-    async with company_scope(f"company_{unique_id}", unique_id, di=di):
+    async with skill_execution(di, unique_id) as state:
         await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=dep_id,
@@ -243,7 +243,6 @@ async def test_load_agent_skill_tool_injects_body_and_tools(
         host.ensure_index_block()
         assert any(b.stable_key == "agent_skills.index" for b in host.context_blocks)
 
-        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             result = await load_skill(di, state, root_id)
 
@@ -297,7 +296,7 @@ async def test_depends_on_arbitrary_depth_and_cycles(di, unique_id: str) -> None
     b_id = f"skill-b-{unique_id}"
     c_id = f"skill-c-{unique_id}"
     d_id = f"skill-d-{unique_id}"
-    async with company_scope(f"company_{unique_id}", unique_id, di=di):
+    async with skill_execution(di, unique_id) as state:
         await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=d_id,
@@ -346,7 +345,6 @@ async def test_depends_on_arbitrary_depth_and_cycles(di, unique_id: str) -> None
             attached_ids=frozenset({a_id}),
             index_entries=tuple(await AgentSkill.resolve_index([a_id])),
         )
-        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             a_result = await load_skill(di, state, a_id)
             b_result = await load_skill(di, state, b_id)
@@ -385,7 +383,7 @@ async def test_read_agent_skill_reference_returns_utf8(
 ) -> None:
     skill_id = f"skill-ref-{unique_id}"
     content = f"reference body {unique_id}"
-    async with company_scope(f"company_{unique_id}", unique_id, di=di):
+    async with skill_execution(di, unique_id) as state:
         record = await di.files_service.create(
             FileCreateSpec.model_validate(
                 {
@@ -420,7 +418,6 @@ async def test_read_agent_skill_reference_returns_utf8(
             attached_ids=frozenset({skill_id}),
             index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
-        state = make_skill_state(flow_id=f"flow_{unique_id}", unique_id=unique_id)
         with agent_skill_runtime_host_scope(host):
             await load_skill(di, state, skill_id)
             result = await call_skill_tool(

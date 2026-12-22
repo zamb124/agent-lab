@@ -106,6 +106,12 @@ ATTR_LLM_PROVIDER_REPORTED_COST = "platform.llm.provider_reported_cost"
 # OpenRouter BYOK: поле usage.cost_details.upstream_inference_cost
 ATTR_LLM_PROVIDER_UPSTREAM_INFERENCE_COST = "platform.llm.provider_upstream_inference_cost"
 ATTR_LLM_INPUT_TOKENS = "platform.llm.input_tokens"
+ATTR_LLM_CACHE_READ_TOKENS = "platform.llm.cache_read_tokens"
+ATTR_LLM_CACHE_WRITE_TOKENS = "platform.llm.cache_write_tokens"
+ATTR_LLM_CACHE_WRITE_5M_TOKENS = "platform.llm.cache_write_5m_tokens"
+ATTR_LLM_CACHE_WRITE_1H_TOKENS = "platform.llm.cache_write_1h_tokens"
+ATTR_LLM_CACHE_WRITE_30M_TOKENS = "platform.llm.cache_write_30m_tokens"
+ATTR_LLM_CACHE_WRITE_12H_TOKENS = "platform.llm.cache_write_12h_tokens"
 ATTR_LLM_OUTPUT_TOKENS = "platform.llm.output_tokens"
 ATTR_LLM_TOTAL_TOKENS = "platform.llm.total_tokens"
 ATTR_LLM_DURATION_MS = "platform.llm.duration_ms"
@@ -189,8 +195,14 @@ ATTR_STATE_SNAPSHOT = "platform.state.snapshot"
 ATTR_BILLING_USAGE_TYPE = "platform.billing.usage_type"
 ATTR_BILLING_RESOURCE_NAME = "platform.billing.resource_name"
 ATTR_BILLING_QUANTITY = "platform.billing.quantity"
-# Целые рубли для settlement, если провайдер отдал USD (OpenRouter): round(usd * курс ЦБ).
+# Десятичная строка итоговой суммы и параметры, зафиксированные до отправки.
 ATTR_BILLING_SETTLEMENT_QUANTITY_RUB = "platform.billing.settlement_quantity_rub"
+ATTR_BILLING_TARIFF_PLAN = "platform.billing.tariff_plan"
+ATTR_BILLING_TARIFF_MULTIPLIER = "platform.billing.tariff_multiplier"
+ATTR_BILLING_RATE_ID = "platform.billing.rate_id"
+ATTR_BILLING_RATE_DATE = "platform.billing.rate_date"
+ATTR_BILLING_RUB_PER_USD = "platform.billing.rub_per_usd"
+ATTR_BILLING_RECONCILIATION_REASON = "platform.billing.reconciliation_reason"
 ATTR_BILLING_PENDING_SETTLEMENT = "platform.billing.pending_settlement"
 # "platform" (стандартное списание) или "company" (BYOK / custom провайдер — биллинга нет)
 ATTR_BILLING_COST_ORIGIN = "platform.billing.cost_origin"
@@ -231,9 +243,9 @@ ATTR_LIVEKIT_EGRESS_ID = "platform.livekit.egress_id"
 ATTR_CALL_ID = "platform.call.id"
 ATTR_CHANNEL_ID = "platform.sync.channel_id"
 
-# CRM
-ATTR_CRM_QUERY_MODE = "platform.crm.query_mode"
-ATTR_CRM_ENTITY_TYPE = "platform.crm.entity_type"
+# NETWORKLE
+ATTR_NETWORKLE_QUERY_MODE = "platform.networkle.query_mode"
+ATTR_NETWORKLE_ENTITY_TYPE = "platform.networkle.entity_type"
 
 # Prompt
 ATTR_PROMPT_NODE_ID = "platform.prompt.node_id"

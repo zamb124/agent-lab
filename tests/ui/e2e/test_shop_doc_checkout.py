@@ -10,15 +10,12 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_delivery_e2e import (
+from tests.ui.e2e.storefront import (
+    _PHONE,
+    Storefront,
     _emulator_auth,
+    storefront_url,
 )
-from tests.ui.e2e.test_shop_delivery_e2e import (
-    zoned_storefront,  # noqa: F401 — фикстура pytest регистрируется по имени биндинга
-)
-from tests.ui.e2e.test_shop_feed_e2e import _PHONE
-from tests.ui.e2e.test_shop_storefront_desktop import Storefront
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -55,7 +52,7 @@ async def test_storefront_checkout(
     await page.set_viewport_size(_PHONE)
 
     _ = await page.goto(
-        f"{_page_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -181,7 +178,7 @@ async def test_storefront_checkout(
     )
 
     _ = await page.goto(
-        f"{_page_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
     )
     orders_tab = page.locator('.acctnav [data-tab="orders"]')
     await expect(orders_tab).to_have_class("has-active", timeout=15_000)
@@ -238,7 +235,7 @@ async def test_storefront_mobile(
 ) -> None:
     await page.set_viewport_size(_PHONE)
     _ = await page.goto(
-        f"{_page_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(zoned_storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await scenario.step(

@@ -7,27 +7,43 @@ REST — Granian :9001, префикс `/flows/api/v1`.
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
-from typing import Literal
+from dataclasses import dataclass, replace
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.flows.realtime.command_router import FLOWS_OPERATIONS
 from apps.flows.src.services.browser_preview import create_browser_preview_token
-from core.capabilities import CapabilityExecutionContext
-from core.capabilities.tokens import (
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
+from core.types import JsonObject, require_json_object
+from tests.fixtures.flow_graphs import echo_graph
+from tests.fixtures.instances import Instances
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    ExpectMode,
+    OpCase,
+    OperationFactory,
+    PayloadStrategy,
+    RestMirror,
+    empty_payload,
+    error_code,
+    event_payload,
+    expect_json,
+    query_params,
+    response_json,
+    row_by_marker,
+    str_field,
 )
-from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
-from core.utils.tokens import get_token_service
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from tests.sandbox.guest.http_helpers import (
+    create_code_agent_flow,
+    ensure_code_agent_catalog,
+    example_main_py_bytes,
+    upload_code_agent_file,
+)
+from tests.sandbox.publication import SandboxActor
 
 _API = "/flows/api/v1"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -98,29 +114,14 @@ _VOLATILE_KEYS = frozenset(
     }
 )
 
-CompareMode = Literal["normalized", "marker_row", "error_code", "succeeded_only", "failed_only"]
-PayloadStrategy = Literal["body", "body_minus_path", "query", "none"]
-ExpectMode = Literal["succeeded", "failed"]
-SetupFn = Callable[["LiveCtx"], Awaitable[JsonObject]]
 
+@pytest.fixture(scope="module")
+def evaluation_reads() -> Instances[LiveCtx, str]:
+    """One real run per actor and worker for non-mutating queries only."""
+    async def start(ctx: LiveCtx) -> str:
+        return str_field(await _start_evaluation(ctx), "run_id")
 
-@dataclass(frozen=True)
-class RestMirror:
-    method: str
-    url: str
-    strategy: PayloadStrategy
-    query_keys: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class OpCase:
-    rest: RestMirror
-    setup: SetupFn
-    same_resource: bool
-    compare: CompareMode
-    expect: ExpectMode = "succeeded"
-    marker_field: str = "name"
-    list_key: str = "items"
+    return Instances(start, identity=lambda ctx: ctx.system_user_id)
 
 
 @dataclass
@@ -129,89 +130,36 @@ class LiveCtx:
     headers: dict[str, str]
     unique_id: str
     suffix: str
+    system_user_id: str
     system_user2_id: str
+    evaluation_reads: Instances[LiveCtx, str]
     marker: str | None = None
-
-
-def _json(response: Response, label: str) -> JsonObject:
-    return parse_json_object(response.text, label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
 
 
 def _token(ctx: LiveCtx) -> str:
     return f"{ctx.suffix}-{ctx.unique_id}"
 
 
-def _strip_transport_marker(text: str) -> str:
-    return _TRANSPORT_MARKER.sub("", text)
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _strip_transport_marker(text=value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
-
-
-def _echo_graph(*, name: str, flow_id: str) -> JsonObject:
-    return {
-        "flow_id": flow_id,
-        "name": name,
-        "entry": "echo",
-        "nodes": {
-            "echo": {
-                "node_type": "code",
-                "code": (
-                    "async def run(args, state):\n"
-                    "    state['answer'] = '42'\n"
-                    "    return state\n"
-                ),
-            }
-        },
-        "edges": [{"from_node": "echo", "to_node": None}],
-    }
+_normalize = CommandResult(_VOLATILE_KEYS, _TRANSPORT_MARKER).normalize
 
 
 async def _create_flow(ctx: LiveCtx, *, extra_nodes: JsonObject | None = None) -> JsonObject:
     flow_id = f"live-flow-{_token(ctx)}"
     name = f"Live flow {_token(ctx)}"
-    body = _echo_graph(name=name, flow_id=flow_id)
+    body = echo_graph(name=name, flow_id=flow_id)
     if extra_nodes is not None:
         nodes = require_json_object(body["nodes"], "nodes")
         nodes.update(extra_nodes)
         body["nodes"] = nodes
     response = await ctx.client.post(f"{_API}/flows/", headers=ctx.headers, json=body)
-    created = await _expect_json(response, ok=(200, 201), label="flow_create")
+    created = expect_json(response, ok=(200, 201), label="flow_create")
     ctx.marker = name
     return created
 
 
 async def _get_flow(ctx: LiveCtx, flow_id: str) -> JsonObject:
     response = await ctx.client.get(f"{_API}/flows/{flow_id}", headers=ctx.headers)
-    return await _expect_json(response, ok=(200,), label="flow_item")
+    return expect_json(response, ok=(200,), label="flow_item")
 
 
 async def _create_suite(ctx: LiveCtx, flow_id: str) -> JsonObject:
@@ -221,7 +169,7 @@ async def _create_suite(ctx: LiveCtx, flow_id: str) -> JsonObject:
         headers=ctx.headers,
         json={"flow_id": flow_id, "name": name, "description": name, "tags": ["live"]},
     )
-    body = await _expect_json(response, ok=(200, 201), label="suite_create")
+    body = expect_json(response, ok=(200, 201), label="suite_create")
     ctx.marker = name
     return body
 
@@ -261,7 +209,7 @@ async def _create_case(ctx: LiveCtx, suite_id: str) -> JsonObject:
             "sort_order": 0,
         },
     )
-    body = await _expect_json(response, ok=(200, 201), label="case_create")
+    body = expect_json(response, ok=(200, 201), label="case_create")
     ctx.marker = name
     return body
 
@@ -280,13 +228,9 @@ async def _create_rubric(ctx: LiveCtx, flow_id: str) -> JsonObject:
             "tags": ["live"],
         },
     )
-    body = await _expect_json(response, ok=(200, 201), label="rubric_create")
+    body = expect_json(response, ok=(200, 201), label="rubric_create")
     ctx.marker = name
     return require_json_object(body.get("rubric"), "rubric")
-
-
-async def _empty(_ctx: LiveCtx) -> JsonObject:
-    return {}
 
 
 async def _limit(_ctx: LiveCtx) -> JsonObject:
@@ -310,19 +254,19 @@ async def _create_chat_project(ctx: LiveCtx) -> JsonObject:
     response = await ctx.client.post(
         f"{_API}/sessions/projects", headers=ctx.headers, json=await _setup_create_project(ctx)
     )
-    return await _expect_json(response, ok=(200,), label="create_project")
+    return expect_json(response, ok=(200,), label="create_project")
 
 
 async def _setup_project_chat(ctx: LiveCtx) -> JsonObject:
     project = await _create_chat_project(ctx)
-    return {**await _setup_flow_id(ctx), "project_id": _str_field(project, "project_id")}
+    return {**await _setup_flow_id(ctx), "project_id": str_field(project, "project_id")}
 
 
 async def _setup_change_project(ctx: LiveCtx) -> JsonObject:
     project = await _create_chat_project(ctx)
     return {
         "change": {
-            "action": "rename", "project_id": _str_field(project, "project_id"),
+            "action": "rename", "project_id": str_field(project, "project_id"),
             "revision": project["revision"], "name": f"Renamed {_token(ctx)}",
         }
     }
@@ -344,10 +288,10 @@ async def _setup_assistant_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_assistant_version(ctx: LiveCtx) -> JsonObject:
     role = await _setup_assistant_create(ctx)
     response = await ctx.client.post(f"{_API}/flows/assistants", headers=ctx.headers, json=role)
-    created = await _expect_json(response, ok=(200,), label="create_assistant")
+    created = expect_json(response, ok=(200,), label="create_assistant")
     return {
-        "flow_id": _str_field(created, "flow_id"),
-        "version": _str_field(created, "version"),
+        "flow_id": str_field(created, "flow_id"),
+        "version": str_field(created, "version"),
     }
 
 
@@ -367,17 +311,17 @@ async def _setup_flow_create(ctx: LiveCtx) -> JsonObject:
     flow_id = f"live-flow-{_token(ctx)}"
     name = f"Live flow {_token(ctx)}"
     ctx.marker = name
-    return _echo_graph(name=name, flow_id=flow_id)
+    return echo_graph(name=name, flow_id=flow_id)
 
 
 async def _setup_flow_id(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id")}
+    return {"flow_id": str_field(created, "flow_id")}
 
 
 async def _setup_flow_update(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
-    flow_id = _str_field(created, "flow_id")
+    flow_id = str_field(created, "flow_id")
     current = await _get_flow(ctx, flow_id)
     name = f"Live flow upd {_token(ctx)}"
     ctx.marker = name
@@ -385,13 +329,13 @@ async def _setup_flow_update(ctx: LiveCtx) -> JsonObject:
         "flow_id": flow_id,
         "name": name,
         "description": current.get("description"),
-        "entry": _str_field(current, "entry"),
+        "entry": str_field(current, "entry"),
         "nodes": current.get("nodes"),
         "edges": current.get("edges"),
         "variables": {},
         "tags": current.get("tags") if isinstance(current.get("tags"), list) else [],
         "branches": current.get("branches") if isinstance(current.get("branches"), dict) else {},
-        "base_version": _str_field(current, "version"),
+        "base_version": str_field(current, "version"),
     }
 
 
@@ -405,14 +349,9 @@ async def _setup_flow_validate(ctx: LiveCtx) -> JsonObject:
     }
 
 
-async def _setup_reload_bundle(ctx: LiveCtx) -> JsonObject:
-    created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id")}
-
-
 async def _setup_version(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
-    flow_id = _str_field(created, "flow_id")
+    flow_id = str_field(created, "flow_id")
     update = await _setup_flow_update(ctx) if False else None
     _ = update
     current = await _get_flow(ctx, flow_id)
@@ -422,18 +361,18 @@ async def _setup_version(ctx: LiveCtx) -> JsonObject:
         json={
             "flow_id": flow_id,
             "name": f"Live flow ver {_token(ctx)}",
-            "entry": _str_field(current, "entry"),
+            "entry": str_field(current, "entry"),
             "nodes": current.get("nodes"),
             "edges": current.get("edges"),
             "variables": {},
             "tags": [],
             "branches": {},
-            "base_version": _str_field(current, "version"),
+            "base_version": str_field(current, "version"),
         },
     )
-    _ = await _expect_json(put, ok=(200,), label="flow_version_seed")
+    _ = expect_json(put, ok=(200,), label="flow_version_seed")
     listed = await ctx.client.get(f"{_API}/flows/{flow_id}/versions", headers=ctx.headers)
-    page = await _expect_json(listed, ok=(200,), label="versions_list")
+    page = expect_json(listed, ok=(200,), label="versions_list")
     items = page.get("items")
     if not isinstance(items, list) or not items:
         raise AssertionError("flow versions required")
@@ -449,7 +388,7 @@ async def _setup_branch_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live branch {_token(ctx)}"
     ctx.marker = name
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "branch_id": branch_id,
         "name": name,
         "description": name,
@@ -459,11 +398,11 @@ async def _setup_branch_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_branch_update(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_branch_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/{_str_field(payload, 'flow_id')}/branches",
+        f"{_API}/{str_field(payload, 'flow_id')}/branches",
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    _ = await _expect_json(created, ok=(200, 201), label="branch_create")
+    _ = expect_json(created, ok=(200, 201), label="branch_create")
     name = f"Live branch upd {_token(ctx)}"
     ctx.marker = name
     return {**payload, "name": name, "description": name}
@@ -472,18 +411,18 @@ async def _setup_branch_update(ctx: LiveCtx) -> JsonObject:
 async def _setup_branch_remove(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_branch_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/{_str_field(payload, 'flow_id')}/branches",
+        f"{_API}/{str_field(payload, 'flow_id')}/branches",
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    _ = await _expect_json(created, ok=(200, 201), label="branch_create")
-    return {"flow_id": _str_field(payload, "flow_id"), "branch_id": _str_field(payload, "branch_id")}
+    _ = expect_json(created, ok=(200, 201), label="branch_create")
+    return {"flow_id": str_field(payload, "flow_id"), "branch_id": str_field(payload, "branch_id")}
 
 
-async def _setup_preview_share(ctx: LiveCtx) -> JsonObject:
+async def _setup_default_branch(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "branch_id": "default",
     }
 
@@ -498,19 +437,19 @@ async def _setup_bulk_delete(ctx: LiveCtx) -> JsonObject:
             }
         },
     )
-    return {"flow_id": _str_field(created, "flow_id"), "node_ids": ["extra"]}
+    return {"flow_id": str_field(created, "flow_id"), "node_ids": ["extra"]}
 
 
 async def _setup_metadata(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id"), "sticky_notes": []}
+    return {"flow_id": str_field(created, "flow_id"), "sticky_notes": []}
 
 
 async def _setup_dataflow(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
-    current = await _get_flow(ctx, _str_field(created, "flow_id"))
+    current = await _get_flow(ctx, str_field(created, "flow_id"))
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "branch_id": "default",
         "entry": current.get("entry"),
         "nodes": current.get("nodes"),
@@ -521,8 +460,8 @@ async def _setup_dataflow(ctx: LiveCtx) -> JsonObject:
 async def _setup_tool_id(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_tool_create(ctx)
     created = await ctx.client.post(f"{_API}/tools/", headers=ctx.headers, json=payload)
-    _ = await _expect_json(created, ok=(200, 201), label="tool_create")
-    return {"tool_id": _str_field(payload, "tool_id")}
+    _ = expect_json(created, ok=(200, 201), label="tool_create")
+    return {"tool_id": str_field(payload, "tool_id")}
 
 
 async def _setup_tool_create(ctx: LiveCtx) -> JsonObject:
@@ -540,13 +479,6 @@ async def _setup_tool_create(ctx: LiveCtx) -> JsonObject:
     }
 
 
-async def _setup_tool_remove(ctx: LiveCtx) -> JsonObject:
-    payload = await _setup_tool_create(ctx)
-    created = await ctx.client.post(f"{_API}/tools/", headers=ctx.headers, json=payload)
-    _ = await _expect_json(created, ok=(200, 201), label="tool_create")
-    return {"tool_id": _str_field(payload, "tool_id")}
-
-
 async def _setup_tool_preview(ctx: LiveCtx) -> JsonObject:
     return await _setup_tool_id(ctx)
 
@@ -557,7 +489,7 @@ async def _setup_trigger_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live trigger {_token(ctx)}"
     ctx.marker = name
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "trigger_id": trigger_id,
         "name": name,
         "type": "webhook",
@@ -570,12 +502,12 @@ async def _setup_trigger_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_trigger_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_trigger_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/flows/{_str_field(payload, 'flow_id')}/triggers",
+        f"{_API}/flows/{str_field(payload, 'flow_id')}/triggers",
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "flow_id"},
     )
-    _ = await _expect_json(created, ok=(200, 201), label="trigger_create")
-    return {"flow_id": _str_field(payload, "flow_id"), "trigger_id": _str_field(payload, "trigger_id")}
+    _ = expect_json(created, ok=(200, 201), label="trigger_create")
+    return {"flow_id": str_field(payload, "flow_id"), "trigger_id": str_field(payload, "trigger_id")}
 
 
 async def _setup_trigger_update(ctx: LiveCtx) -> JsonObject:
@@ -588,7 +520,7 @@ async def _setup_trigger_update(ctx: LiveCtx) -> JsonObject:
 async def _setup_trigger_verify(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "type": "webhook",
         "config": {},
     }
@@ -607,18 +539,8 @@ async def _setup_code_templates(_ctx: LiveCtx) -> JsonObject:
     return {"language": "python"}
 
 
-async def _setup_code_editor(ctx: LiveCtx) -> JsonObject:
-    created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id"), "branch_id": "default"}
-
-
 async def _setup_code_source(_ctx: LiveCtx) -> JsonObject:
     return {"function_path": "apps.flows.src.runtime.missing_fn"}
-
-
-async def _setup_code_functions(ctx: LiveCtx) -> JsonObject:
-    created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id")}
 
 
 async def _setup_code_tool_source(_ctx: LiveCtx) -> JsonObject:
@@ -691,7 +613,7 @@ async def _setup_flow_ui_templates(_ctx: LiveCtx) -> JsonObject:
 async def _setup_share_list(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     return {
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "context_id": f"live-ctx-{_token(ctx)}",
     }
 
@@ -715,7 +637,7 @@ async def _setup_data_table(ctx: LiveCtx) -> JsonObject:
     return {
         "original_name": f"live-table-{_token(ctx)}.sqlite",
         "scope": "flow_asset",
-        "flow_id": _str_field(created, "flow_id"),
+        "flow_id": str_field(created, "flow_id"),
         "tables": [
             {
                 "name": "leads",
@@ -750,15 +672,15 @@ async def _setup_resource_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_resource_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_resource_create(ctx)
     created = await ctx.client.post(f"{_API}/resources/", headers=ctx.headers, json=payload)
-    body = await _expect_json(created, ok=(200, 201), label="resource_create")
-    return {"resource_id": _str_field(body, "resource_id")}
+    body = expect_json(created, ok=(200, 201), label="resource_create")
+    return {"resource_id": str_field(body, "resource_id")}
 
 
 async def _setup_resource_update(ctx: LiveCtx) -> JsonObject:
     item = await _setup_resource_item(ctx)
     name = f"Live resource upd {_token(ctx)}"
     ctx.marker = name
-    return {"resource_id": _str_field(item, "resource_id"), "name": name, "description": name, "config": {}}
+    return {"resource_id": str_field(item, "resource_id"), "name": name, "description": name, "config": {}}
 
 
 async def _setup_client_tools_heartbeat(ctx: LiveCtx) -> JsonObject:
@@ -838,8 +760,8 @@ async def _setup_skill_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_skill_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_skill_create(ctx)
     created = await ctx.client.post(f"{_API}/agent-skills", headers=ctx.headers, json=payload)
-    body = await _expect_json(created, ok=(200, 201), label="skill_create")
-    return {"agent_skill_id": _str_field(body, "agent_skill_id")}
+    body = expect_json(created, ok=(200, 201), label="skill_create")
+    return {"agent_skill_id": str_field(body, "agent_skill_id")}
 
 
 async def _setup_skill_update(ctx: LiveCtx) -> JsonObject:
@@ -847,7 +769,7 @@ async def _setup_skill_update(ctx: LiveCtx) -> JsonObject:
     name = f"live-skill-upd-{_token(ctx)}"
     ctx.marker = name
     return {
-        "agent_skill_id": _str_field(item, "agent_skill_id"),
+        "agent_skill_id": str_field(item, "agent_skill_id"),
         "name": name,
         "description": "Updated live skill",
         "body_markdown": "# Updated\nDo the thing.",
@@ -868,6 +790,22 @@ async def _setup_skill_import(ctx: LiveCtx) -> JsonObject:
             "Do the imported thing.\n"
         ),
     }
+
+
+def _list_with_item(create: Callable[[LiveCtx], Awaitable[JsonObject]]) -> Callable[[LiveCtx], Awaitable[JsonObject]]:
+    async def setup(ctx: LiveCtx) -> JsonObject:
+        _ = await create(ctx)
+        return await _limit(ctx)
+
+    return setup
+
+
+async def _setup_server_list(ctx: LiveCtx) -> JsonObject:
+    created = await ctx.client.post(
+        f"{_API}/mcp/servers", headers=ctx.headers, json=await _setup_mcp_create(ctx)
+    )
+    _ = expect_json(created, ok=(200, 201), label="server_create")
+    return await _setup_mcp_list(ctx)
 
 
 async def _setup_mcp_list(_ctx: LiveCtx) -> JsonObject:
@@ -908,7 +846,13 @@ async def _setup_mcp_update(_ctx: LiveCtx) -> JsonObject:
     return {"server_id": "missing-live-mcp", "name": "missing"}
 
 
-async def _setup_node_list(_ctx: LiveCtx) -> JsonObject:
+async def _setup_node_list(ctx: LiveCtx) -> JsonObject:
+    node = await _setup_node_create(ctx)
+    ctx.marker = str_field(node, "node_id")
+    created = expect_json(
+        await ctx.client.post(f"{_API}/nodes/", headers=ctx.headers, json=node), ok=(200,), label="seed node",
+    )
+    assert created["node_id"] == ctx.marker
     return {"limit": 50, "offset": 0}
 
 
@@ -925,22 +869,17 @@ async def _setup_node_item(_ctx: LiveCtx) -> JsonObject:
     return {"node_id": "missing-live-node"}
 
 
-async def _setup_eval_flow_id(ctx: LiveCtx) -> JsonObject:
-    created = await _create_flow(ctx)
-    return {"flow_id": _str_field(created, "flow_id")}
-
-
 async def _setup_suite_create(ctx: LiveCtx) -> JsonObject:
     created = await _create_flow(ctx)
     name = f"Live suite {_token(ctx)}"
     ctx.marker = name
-    return {"flow_id": _str_field(created, "flow_id"), "name": name, "description": name, "tags": ["live"]}
+    return {"flow_id": str_field(created, "flow_id"), "name": name, "description": name, "tags": ["live"]}
 
 
 async def _setup_suite_item(ctx: LiveCtx) -> JsonObject:
     flow = await _create_flow(ctx)
-    suite = await _create_suite(ctx, _str_field(flow, "flow_id"))
-    return {"suite_id": _str_field(suite, "suite_id")}
+    suite = await _create_suite(ctx, str_field(flow, "flow_id"))
+    return {"suite_id": str_field(suite, "suite_id")}
 
 
 async def _setup_suite_update(ctx: LiveCtx) -> JsonObject:
@@ -955,7 +894,7 @@ async def _setup_case_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live case {_token(ctx)}"
     ctx.marker = name
     return {
-        "suite_id": _str_field(item, "suite_id"),
+        "suite_id": str_field(item, "suite_id"),
         "name": name,
         "description": name,
         "branch_ids": "*",
@@ -970,10 +909,10 @@ async def _setup_case_create(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_case_item(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
-    case = await _create_case(ctx, _str_field(suite, "suite_id"))
+    case = await _create_case(ctx, str_field(suite, "suite_id"))
     return {
-        "suite_id": _str_field(suite, "suite_id"),
-        "case_id": _str_field(case, "case_id"),
+        "suite_id": str_field(suite, "suite_id"),
+        "case_id": str_field(case, "case_id"),
     }
 
 
@@ -998,7 +937,7 @@ async def _setup_case_update(ctx: LiveCtx) -> JsonObject:
 async def _setup_case_import(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "format": "jsonl",
         "content": (
             '{"name":"imported","branch_ids":"*","turns":'
@@ -1010,7 +949,7 @@ async def _setup_case_import(ctx: LiveCtx) -> JsonObject:
 async def _setup_case_from_dialog(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "name": f"Live dialog {_token(ctx)}",
         "description": "dialog",
         "branch_ids": "*",
@@ -1024,7 +963,7 @@ async def _setup_case_from_dialog(ctx: LiveCtx) -> JsonObject:
 async def _setup_case_from_case_run(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "name": f"Live from run {_token(ctx)}",
         "description": "from run",
         "case_run_id": "missing-live-case-run",
@@ -1037,7 +976,7 @@ async def _setup_case_from_case_run(ctx: LiveCtx) -> JsonObject:
 async def _setup_case_from_trace(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "name": f"Live from trace {_token(ctx)}",
         "description": "from trace",
         "trace_id": "missing-live-trace",
@@ -1051,26 +990,38 @@ async def _setup_case_from_trace(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_run_create(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
-    case = await _create_case(ctx, _str_field(suite, "suite_id"))
+    case = await _create_case(ctx, str_field(suite, "suite_id"))
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "branch_id": "default",
-        "scope": {"type": "cases", "case_ids": [_str_field(case, "case_id")]},
+        "scope": {"type": "cases", "case_ids": [str_field(case, "case_id")]},
         "trials": 1,
         "max_concurrency": 1,
     }
 
 
-async def _setup_run_id(ctx: LiveCtx) -> JsonObject:
+async def _start_evaluation(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_run_create(ctx)
     created = await ctx.client.post(f"{_API}/evaluation/runs", headers=ctx.headers, json=payload)
-    body = await _expect_json(created, ok=(200, 201), label="run_create")
+    body = expect_json(created, ok=(200, 201), label="run_create")
     run = require_json_object(body.get("run"), "run")
-    return {"run_id": _str_field(run, "run_id")}
+    return {
+        "suite_id": str_field(payload, "suite_id"),
+        "branch_id": "default",
+        "run_id": str_field(run, "run_id"),
+    }
+
+
+async def _setup_run_id(ctx: LiveCtx) -> JsonObject:
+    return {"run_id": str_field(await _start_evaluation(ctx), "run_id")}
+
+
+async def _read_run(ctx: LiveCtx) -> JsonObject:
+    return {"run_id": await ctx.evaluation_reads.get(ctx)}
 
 
 async def _setup_run_events_page(ctx: LiveCtx) -> JsonObject:
-    run = await _setup_run_id(ctx)
+    run = await _read_run(ctx)
     return {**run, "after_sequence": 0, "limit": 50}
 
 
@@ -1080,7 +1031,7 @@ async def _setup_jobs(_ctx: LiveCtx) -> JsonObject:
 
 async def _setup_matrix(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
-    return {"suite_id": _str_field(suite, "suite_id"), "branch_id": "default", "limit": 20}
+    return {"suite_id": str_field(suite, "suite_id"), "branch_id": "default", "limit": 20}
 
 
 async def _setup_compare_runs(_ctx: LiveCtx) -> JsonObject:
@@ -1094,7 +1045,7 @@ async def _setup_case_run_trace(_ctx: LiveCtx) -> JsonObject:
 async def _setup_annotation_create(ctx: LiveCtx) -> JsonObject:
     run = await _setup_run_id(ctx)
     return {
-        "run_id": _str_field(run, "run_id"),
+        "run_id": str_field(run, "run_id"),
         "annotation_type": "comment",
         "comment": f"Live note {_token(ctx)}",
         "payload": {},
@@ -1104,13 +1055,13 @@ async def _setup_annotation_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_annotation_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_annotation_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/evaluation/runs/{_str_field(payload, 'run_id')}/annotations",
+        f"{_API}/evaluation/runs/{str_field(payload, 'run_id')}/annotations",
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "run_id"},
     )
-    body = await _expect_json(created, ok=(200, 201), label="annotation_create")
+    body = expect_json(created, ok=(200, 201), label="annotation_create")
     return {
-        "annotation_id": _str_field(body, "annotation_id"),
+        "annotation_id": str_field(body, "annotation_id"),
         "annotation_type": "comment",
         "comment": f"Live note upd {_token(ctx)}",
         "payload": {},
@@ -1119,28 +1070,12 @@ async def _setup_annotation_item(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_annotation_id(ctx: LiveCtx) -> JsonObject:
     item = await _setup_annotation_item(ctx)
-    return {"annotation_id": _str_field(item, "annotation_id")}
-
-
-async def _setup_baseline_set(ctx: LiveCtx) -> JsonObject:
-    created = await _setup_run_create(ctx)
-    posted = await ctx.client.post(f"{_API}/evaluation/runs", headers=ctx.headers, json=created)
-    body = await _expect_json(posted, ok=(200, 201), label="run_create")
-    run = require_json_object(body.get("run"), "run")
-    return {
-        "suite_id": _str_field(created, "suite_id"),
-        "branch_id": "default",
-        "run_id": _str_field(run, "run_id"),
-    }
+    return {"annotation_id": str_field(item, "annotation_id")}
 
 
 async def _setup_baseline_item(ctx: LiveCtx) -> JsonObject:
     suite = await _setup_suite_item(ctx)
-    return {"suite_id": _str_field(suite, "suite_id"), "branch_id": "default"}
-
-
-async def _setup_baseline_compare(ctx: LiveCtx) -> JsonObject:
-    return await _setup_baseline_set(ctx)
+    return {"suite_id": str_field(suite, "suite_id"), "branch_id": "default"}
 
 
 async def _setup_gate_create(ctx: LiveCtx) -> JsonObject:
@@ -1148,7 +1083,7 @@ async def _setup_gate_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live gate {_token(ctx)}"
     ctx.marker = name
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "branch_id": "default",
         "name": name,
         "min_pass_rate": 1.0,
@@ -1161,12 +1096,12 @@ async def _setup_gate_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_gate_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_gate_create(ctx)
     created = await ctx.client.post(
-        f"{_API}/evaluation/suites/{_str_field(payload, 'suite_id')}/gate-policies",
+        f"{_API}/evaluation/suites/{str_field(payload, 'suite_id')}/gate-policies",
         headers=ctx.headers,
         json={k: v for k, v in payload.items() if k != "suite_id"},
     )
-    body = await _expect_json(created, ok=(200, 201), label="gate_create")
-    return {"gate_policy_id": _str_field(body, "gate_policy_id")}
+    body = expect_json(created, ok=(200, 201), label="gate_create")
+    return {"gate_policy_id": str_field(body, "gate_policy_id")}
 
 
 async def _setup_gate_update(ctx: LiveCtx) -> JsonObject:
@@ -1200,7 +1135,7 @@ async def _setup_monitor_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live monitor {_token(ctx)}"
     ctx.marker = name
     return {
-        "suite_id": _str_field(suite, "suite_id"),
+        "suite_id": str_field(suite, "suite_id"),
         "branch_id": "default",
         "name": name,
         "description": name,
@@ -1212,8 +1147,8 @@ async def _setup_monitor_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_monitor_item(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_monitor_create(ctx)
     created = await ctx.client.post(f"{_API}/evaluation/monitors", headers=ctx.headers, json=payload)
-    body = await _expect_json(created, ok=(200, 201), label="monitor_create")
-    return {"monitor_id": _str_field(body, "monitor_id")}
+    body = expect_json(created, ok=(200, 201), label="monitor_create")
+    return {"monitor_id": str_field(body, "monitor_id")}
 
 
 async def _setup_monitor_update(ctx: LiveCtx) -> JsonObject:
@@ -1255,8 +1190,8 @@ async def _setup_monitor_cycles_active(ctx: LiveCtx) -> JsonObject:
         headers=ctx.headers,
         json=payload,
     )
-    body = await _expect_json(created, ok=(200, 201), label="monitor_create")
-    ctx.marker = _str_field(body, "monitor_id")
+    body = expect_json(created, ok=(200, 201), label="monitor_create")
+    ctx.marker = str_field(body, "monitor_id")
     return {
         "limit_per_monitor": 10,
         "enqueue_gate_runs": False,
@@ -1294,7 +1229,7 @@ async def _setup_rubric_create(ctx: LiveCtx) -> JsonObject:
     name = f"Live rubric {_token(ctx)}"
     ctx.marker = name
     return {
-        "flow_id": _str_field(flow, "flow_id"),
+        "flow_id": str_field(flow, "flow_id"),
         "name": name,
         "prompt": "Score strictly.",
         "pass_threshold": 7.0,
@@ -1305,8 +1240,8 @@ async def _setup_rubric_create(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_rubric_item(ctx: LiveCtx) -> JsonObject:
     flow = await _create_flow(ctx)
-    rubric = await _create_rubric(ctx, _str_field(flow, "flow_id"))
-    return {"rubric_id": _str_field(rubric, "rubric_id")}
+    rubric = await _create_rubric(ctx, str_field(flow, "flow_id"))
+    return {"rubric_id": str_field(rubric, "rubric_id")}
 
 
 async def _setup_rubric_update(ctx: LiveCtx) -> JsonObject:
@@ -1322,12 +1257,12 @@ async def _setup_rubric_version(ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_code_agent(ctx: LiveCtx) -> JsonObject:
-    created = await _create_flow(ctx)
-    return {
-        "flow_id": _str_field(created, "flow_id"),
-        "node_id": "echo",
-        "branch_id": "default",
-    }
+    flow_id = f"live-agent-{_token(ctx)}"
+    node_id = "agent"
+    await create_code_agent_flow(
+        ctx.client, ctx.headers, flow_id=flow_id, node_id=node_id, invoke_argv=["python3", "main.py"]
+    )
+    return {"flow_id": flow_id, "node_id": node_id, "branch_id": "default"}
 
 
 async def _setup_code_agent_git(ctx: LiveCtx) -> JsonObject:
@@ -1350,6 +1285,12 @@ async def _setup_code_agent_copy(_ctx: LiveCtx) -> JsonObject:
 
 async def _setup_code_agent_rebuild(ctx: LiveCtx) -> JsonObject:
     ref = await _setup_code_agent(ctx)
+    flow_id, node_id = str_field(ref, "flow_id"), str_field(ref, "node_id")
+    _ = await ensure_code_agent_catalog(ctx.client, ctx.headers, flow_id=flow_id, node_id=node_id)
+    _ = await upload_code_agent_file(
+        ctx.client, ctx.headers, flow_id=flow_id, node_id=node_id,
+        original_name="main.py", content=example_main_py_bytes(),
+    )
     return {
         **ref,
         "language": "python",
@@ -1434,29 +1375,13 @@ async def _setup_workspace_put(_ctx: LiveCtx) -> JsonObject:
 
 
 async def _setup_tool_runtime_call(ctx: LiveCtx) -> JsonObject:
-    """Подписанный capability context: tool runtime поднимает контекст из него, не из сессии."""
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id=ctx.system_user2_id,
-        flow_id=f"live-tool-runtime-{ctx.unique_id}",
-        branch_id="main",
-        session_id=f"live-tool-runtime-{ctx.unique_id}:ctx",
-        task_id=f"task-{ctx.unique_id}",
-        context_id=f"ctx-{ctx.unique_id}",
-        channel="test",
-        exp=execution_token_exp(120),
-    )
-    context = CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-    )
+    return _calculator_call(ctx.system_user_id, ctx.unique_id)
+
+
+def _calculator_call(user_id: str, unique_id: str) -> JsonObject:
+    claims, context = SandboxActor(
+        user_id, f"live-tool-runtime-{unique_id}", ("tools.calculator",), company_id="system"
+    ).signed()
     return {
         "context": require_json_object(context.model_dump(mode="json"), "execution context"),
         "tool_id": "calculator",
@@ -1464,7 +1389,7 @@ async def _setup_tool_runtime_call(ctx: LiveCtx) -> JsonObject:
         "state": {
             "task_id": claims.task_id,
             "context_id": claims.context_id,
-            "user_id": ctx.system_user2_id,
+            "user_id": claims.user_id,
             "session_id": claims.session_id,
             "flow_id": claims.flow_id,
         },
@@ -1517,43 +1442,9 @@ async def _setup_browser_preview_takeover(ctx: LiveCtx) -> JsonObject:
     return {"session_id": session_id, "token": token, "owner": "human"}
 
 
-def _op(
-    method: str,
-    url: str,
-    strategy: PayloadStrategy,
-    setup: SetupFn,
-    *,
-    same: bool,
-    expect: ExpectMode = "succeeded",
-    compare: CompareMode | None = None,
-    query_keys: tuple[str, ...] = (),
-    marker_field: str = "name",
-    list_key: str = "items",
-) -> OpCase:
-    resolved: CompareMode
-    if compare is not None:
-        resolved = compare
-    elif expect == "failed":
-        resolved = "error_code"
-    else:
-        resolved = "normalized"
-    return OpCase(
-        rest=RestMirror(
-            method=method,
-            url=url,
-            strategy=strategy,
-            query_keys=query_keys,
-        ),
-        setup=setup,
-        same_resource=same,
-        compare=resolved,
-        expect=expect,
-        marker_field=marker_field,
-        list_key=list_key,
-    )
+_op = OperationFactory[LiveCtx]("name", failed_compare="error_code")
 
-
-_CASES: dict[str, OpCase] = {
+_CASES: dict[str, OpCase[LiveCtx]] = {
     "flows/flows/list_requested": _op(
         "GET", f"{_API}/flows/", "query", _setup_flows_list, same=True, compare="marker_row",
     ),
@@ -1576,7 +1467,7 @@ _CASES: dict[str, OpCase] = {
         "DELETE", f"{_API}/flows/{{flow_id}}", "none", _setup_flow_id, same=False,
     ),
     "flows/flows/store_bundles_requested": _op(
-        "GET", f"{_API}/flows/store/bundles", "none", _empty, same=True,
+        "GET", f"{_API}/flows/store/bundles", "none", empty_payload, same=True,
     ),
     "flows/flows/validate_requested": _op(
         "POST", f"{_API}/flows/validate", "body", _setup_flow_validate, same=True,
@@ -1585,7 +1476,7 @@ _CASES: dict[str, OpCase] = {
         "POST",
         f"{_API}/flows/{{flow_id}}/reload-from-bundle",
         "none",
-        _setup_reload_bundle,
+        _setup_flow_id,
         same=True,
         expect="failed",
     ),
@@ -1619,14 +1510,14 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/flows/{{flow_id}}/voice-session-query",
         "query",
-        _setup_preview_share,
+        _setup_default_branch,
         same=True,
     ),
     "flows/flows/preview_share_requested": _op(
         "POST",
         f"{_API}/flows/{{flow_id}}/preview-share",
         "body_minus_path",
-        _setup_preview_share,
+        _setup_default_branch,
         same=True,
     ),
     "flows/flows/nodes_bulk_delete_requested": _op(
@@ -1647,18 +1538,18 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/flows/dataflow/inspect", "body", _setup_dataflow, same=True,
     ),
     "flows/metadata/node_types_requested": _op(
-        "GET", f"{_API}/metadata/node-types", "none", _empty, same=True,
+        "GET", f"{_API}/metadata/node-types", "none", empty_payload, same=True,
     ),
     "flows/metadata/resource_types_requested": _op(
-        "GET", f"{_API}/metadata/resource-types", "none", _empty, same=True,
+        "GET", f"{_API}/metadata/resource-types", "none", empty_payload, same=True,
     ),
     "flows/metadata/exception_absorb_allow_names_requested": _op(
-        "GET", f"{_API}/metadata/exception-absorb-allow-names", "none", _empty, same=True,
+        "GET", f"{_API}/metadata/exception-absorb-allow-names", "none", empty_payload, same=True,
     ),
     "flows/metadata/execution_limits_requested": _op(
-        "GET", f"{_API}/metadata/execution-limits", "none", _empty, same=True,
+        "GET", f"{_API}/metadata/execution-limits", "none", empty_payload, same=True,
     ),
-    "flows/tools/list_requested": _op("GET", f"{_API}/tools/", "query", _limit, same=True),
+    "flows/tools/list_requested": _op("GET", f"{_API}/tools/", "query", _list_with_item(_setup_tool_id), same=True),
     "flows/tools/item_requested": _op(
         "GET", f"{_API}/tools/{{tool_id}}", "none", _setup_tool_id, same=True,
     ),
@@ -1666,7 +1557,7 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/tools/", "body", _setup_tool_create, same=False,
     ),
     "flows/tools/remove_requested": _op(
-        "DELETE", f"{_API}/tools/{{tool_id}}", "none", _setup_tool_remove, same=False,
+        "DELETE", f"{_API}/tools/{{tool_id}}", "none", _setup_tool_id, same=False,
     ),
     "flows/tools/list_all_requested": _op("GET", f"{_API}/tools/all", "query", _limit_tools_all, same=True),
     "flows/tools/tag_groups_requested": _op(
@@ -1731,25 +1622,25 @@ _CASES: dict[str, OpCase] = {
         same=True,
     ),
     "flows/platform_events/catalog_requested": _op(
-        "GET", f"{_API}/platform-events/catalog", "none", _empty, same=True,
+        "GET", f"{_API}/platform-events/catalog", "none", empty_payload, same=True,
     ),
     "flows/code/documentation_requested": _op(
         "GET", f"{_API}/code/documentation", "query", _setup_code_docs, same=True,
     ),
     "flows/code/allowance_requested": _op(
-        "GET", f"{_API}/code/allowance", "query", _empty, same=True,
+        "GET", f"{_API}/code/allowance", "query", empty_payload, same=True,
     ),
     "flows/code/templates_requested": _op(
         "GET", f"{_API}/code/templates", "query", _setup_code_templates, same=True,
     ),
     "flows/code/editor_state_requested": _op(
-        "GET", f"{_API}/code/editor-state", "query", _setup_code_editor, same=True,
+        "GET", f"{_API}/code/editor-state", "query", _setup_default_branch, same=True,
     ),
     "flows/code/source_requested": _op(
         "GET", f"{_API}/code/source", "query", _setup_code_source, same=True,
     ),
     "flows/code/flow_functions_requested": _op(
-        "GET", f"{_API}/code/flow-functions", "query", _setup_code_functions, same=True, expect="failed",
+        "GET", f"{_API}/code/flow-functions", "query", _setup_flow_id, same=True, expect="failed",
     ),
     "flows/code/tool_source_requested": _op(
         "GET", f"{_API}/code/tool-source", "query", _setup_code_tool_source, same=True, expect="failed",
@@ -1834,7 +1725,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "flows/datasources/connectors_list_requested": _op(
-        "GET", f"{_API}/datasources/connectors", "none", _empty, same=True,
+        "GET", f"{_API}/datasources/connectors", "none", empty_payload, same=True,
     ),
     "flows/datasources/connectors_upsert_requested": _op(
         "PUT",
@@ -1844,8 +1735,8 @@ _CASES: dict[str, OpCase] = {
         same=True,
         expect="failed",
     ),
-    "flows/flow_ui/schema_requested": _op("GET", f"{_API}/flow-ui/schema", "none", _empty, same=True),
-    "flows/schema/item_requested": _op("GET", f"{_API}/schema", "none", _empty, same=True),
+    "flows/flow_ui/schema_requested": _op("GET", f"{_API}/flow-ui/schema", "none", empty_payload, same=True),
+    "flows/schema/item_requested": _op("GET", f"{_API}/schema", "none", empty_payload, same=True),
     "flows/flow_ui/templates_requested": _op(
         "GET", f"{_API}/flow-ui/templates", "query", _setup_flow_ui_templates, same=True,
     ),
@@ -1879,12 +1770,12 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/prompts/render", "body", _setup_prompt, same=True,
     ),
     "flows/registry/providers_list_requested": _op(
-        "GET", f"{_API}/registry/providers/values", "query", _empty, same=True,
+        "GET", f"{_API}/registry/providers/values", "query", empty_payload, same=True,
     ),
     "flows/registry/models_list_requested": _op(
-        "GET", f"{_API}/registry/models/values", "query", _empty, same=True,
+        "GET", f"{_API}/registry/models/values", "query", empty_payload, same=True,
     ),
-    "flows/resources/list_requested": _op("GET", f"{_API}/resources/", "query", _limit, same=True),
+    "flows/resources/list_requested": _op("GET", f"{_API}/resources/", "query", _list_with_item(_setup_resource_item), same=True),
     "flows/resources/item_requested": _op(
         "GET", f"{_API}/resources/{{resource_id}}", "none", _setup_resource_item, same=True,
     ),
@@ -1904,7 +1795,7 @@ _CASES: dict[str, OpCase] = {
     # Pending-волны системного пользователя паркуют параллельные тесты между WS и REST
     # вызовом — сравнивается только успех.
     "flows/client_tools/pending_requested": _op(
-        "GET", f"{_API}/client-tools/pending", "none", _empty, same=True, compare="succeeded_only",
+        "GET", f"{_API}/client-tools/pending", "none", empty_payload, same=True, compare="succeeded_only",
     ),
     "flows/client_tools/heartbeat_requested": _op(
         "POST", f"{_API}/client-tools/heartbeat", "body", _setup_client_tools_heartbeat, same=True,
@@ -2010,7 +1901,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "flows/agent_skills/list_requested": _op(
-        "GET", f"{_API}/agent-skills", "query", _limit, same=True,
+        "GET", f"{_API}/agent-skills", "query", _list_with_item(_setup_skill_item), same=True,
     ),
     "flows/agent_skills/item_requested": _op(
         "GET", f"{_API}/agent-skills/{{agent_skill_id}}", "none", _setup_skill_item, same=True,
@@ -2032,12 +1923,12 @@ _CASES: dict[str, OpCase] = {
         "POST", f"{_API}/agent-skills/import", "body", _setup_skill_import, same=False,
     ),
     "flows/agent_skills/ensure_seed_requested": _op(
-        "POST", f"{_API}/agent-skills/ensure-seed", "none", _empty, same=True,
+        "POST", f"{_API}/agent-skills/ensure-seed", "none", empty_payload, same=True,
     ),
     # REST-маршрут анонимный (peer capability-gateway без сессии): без company tools,
     # WS идёт с контекстом компании — сравнивается только успех.
     "flows/tool_runtime/manifest_requested": _op(
-        "GET", f"{_API}/tool-runtime/manifest", "none", _empty, same=True, compare="succeeded_only",
+        "GET", f"{_API}/tool-runtime/manifest", "none", empty_payload, same=True, compare="succeeded_only",
     ),
     "flows/tool_runtime/call_requested": _op(
         "POST", f"{_API}/tool-runtime/call", "body", _setup_tool_runtime_call, same=True,
@@ -2103,7 +1994,7 @@ _CASES: dict[str, OpCase] = {
         query_keys=("token",),
     ),
     "flows/mcp_servers/list_requested": _op(
-        "GET", f"{_API}/mcp/servers", "query", _setup_mcp_list, same=True,
+        "GET", f"{_API}/mcp/servers", "query", _setup_server_list, same=True,
     ),
     "flows/mcp_servers/item_requested": _op(
         "GET",
@@ -2218,10 +2109,10 @@ _CASES: dict[str, OpCase] = {
         "DELETE", f"{_API}/nodes/{{node_id}}", "none", _setup_node_item, same=True, expect="failed",
     ),
     "flows/evaluation/evaluator_catalog_requested": _op(
-        "GET", f"{_API}/evaluation/evaluator-catalog", "none", _empty, same=True,
+        "GET", f"{_API}/evaluation/evaluator-catalog", "none", empty_payload, same=True,
     ),
     "flows/evaluation/suites_list_requested": _op(
-        "GET", f"{_API}/evaluation/suites", "query", _setup_eval_flow_id, same=True,
+        "GET", f"{_API}/evaluation/suites", "query", _setup_flow_id, same=True,
     ),
     "flows/evaluation/suite_create_requested": _op(
         "POST", f"{_API}/evaluation/suites", "body", _setup_suite_create, same=False,
@@ -2322,7 +2213,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/runs/{{run_id}}",
         "none",
-        _setup_run_id,
+        _read_run,
         same=True,
         compare="succeeded_only",
     ),
@@ -2338,7 +2229,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/runs/{{run_id}}/cases",
         "none",
-        _setup_run_id,
+        _read_run,
         same=True,
         compare="succeeded_only",
     ),
@@ -2346,7 +2237,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/runs/{{run_id}}/events",
         "none",
-        _setup_run_id,
+        _read_run,
         same=True,
         compare="succeeded_only",
     ),
@@ -2392,7 +2283,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/runs/{{run_id}}/annotations",
         "none",
-        _setup_run_id,
+        _read_run,
         same=True,
     ),
     "flows/evaluation/annotation_create_requested": _op(
@@ -2427,7 +2318,7 @@ _CASES: dict[str, OpCase] = {
         "PUT",
         f"{_API}/evaluation/suites/{{suite_id}}/baselines/{{branch_id}}",
         "body_minus_path",
-        _setup_baseline_set,
+        _start_evaluation,
         same=True,
         expect="failed",
     ),
@@ -2443,7 +2334,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/suites/{{suite_id}}/baseline-compare",
         "query",
-        _setup_baseline_compare,
+        _start_evaluation,
         same=True,
         expect="failed",
     ),
@@ -2494,7 +2385,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/evaluation/runs/{{run_id}}/gate-result",
         "none",
-        _setup_run_id,
+        _read_run,
         same=True,
         expect="failed",
     ),
@@ -2585,7 +2476,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "flows/evaluation/rubrics_list_requested": _op(
-        "GET", f"{_API}/evaluation/rubrics", "query", _setup_eval_flow_id, same=True,
+        "GET", f"{_API}/evaluation/rubrics", "query", _setup_flow_id, same=True,
     ),
     "flows/evaluation/rubric_create_requested": _op(
         "POST", f"{_API}/evaluation/rubrics", "body", _setup_rubric_create, same=False,
@@ -2756,7 +2647,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "flows/voice_providers/catalog_requested": _op(
-        "GET", f"{_API}/voice-providers/catalog", "none", _empty, same=True,
+        "GET", f"{_API}/voice-providers/catalog", "none", empty_payload, same=True,
     ),
     "flows/hitl/conversation_get_requested": _op(
         "GET",
@@ -2799,7 +2690,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "flows/integrations/credentials_list_requested": _op(
-        "GET", f"{_API}/integrations/credentials", "none", _empty, same=True,
+        "GET", f"{_API}/integrations/credentials", "none", empty_payload, same=True,
     ),
     "flows/integrations/credentials_remove_requested": _op(
         "DELETE",
@@ -2813,7 +2704,7 @@ _CASES: dict[str, OpCase] = {
         "GET",
         f"{_API}/integrations/credentials/google/workspace/company",
         "none",
-        _empty,
+        empty_payload,
         same=True,
     ),
     "flows/integrations/workspace_company_put_requested": _op(
@@ -2828,90 +2719,18 @@ _CASES: dict[str, OpCase] = {
         "DELETE",
         f"{_API}/integrations/credentials/google/workspace/company",
         "none",
-        _empty,
+        empty_payload,
         same=True,
         expect="failed",
     ),
 }
 
 
-def _error_code(payload: JsonObject) -> str:
-    code = payload.get("error_code")
-    if isinstance(code, str) and code:
-        return code
-    raise AssertionError(f"error_code required, got {payload!r}")
-
-
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 25.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    assert token_data is not None
-    event_id = str(uuid.uuid4())
-    succeeded = canonical_type.removesuffix("_requested") + "_succeeded"
-    failed = canonical_type.removesuffix("_requested") + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            event_type = event.get("type")
-            if event_type not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
-    assert stored.status_code == 200, stored.text
-    assert stored.json()["type"] == canonical_type
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = _json(terminal_http, "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    assert require_json_object(terminal["meta"], "meta")["causation_id"] == event_id
-    return terminal_ws
-
-
-def _query_params(
-    payload: JsonObject, path_params: dict[str, str], *, only: set[str] | None = None,
-) -> dict[str, str | int | float | bool | list[str]]:
-    query: dict[str, str | int | float | bool | list[str]] = {}
-    for key, value in payload.items():
-        if key in path_params or value is None or (only is not None and key not in only):
-            continue
-        if isinstance(value, (str, int, float, bool)):
-            query[key] = value
-        elif isinstance(value, list) and all(isinstance(item, str) for item in value):
-            query[key] = [item for item in value if isinstance(item, str)]
-        else:
-            raise AssertionError(f"unsupported query parameter: {key}")
-    return query
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
     headers: dict[str, str],
-    rest: RestMirror,
+    rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
     expect: ExpectMode,
 ) -> JsonObject:
@@ -2922,7 +2741,7 @@ async def _rest_command(
         if isinstance(raw, int) and key == "sequence":
             path_params[key] = str(raw)
             continue
-        path_params[key] = _str_field(payload, key)
+        path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
     query = None
@@ -2937,9 +2756,9 @@ async def _rest_command(
         }
         json_body = body
         if query_keys:
-            query = _query_params(payload, path_params, only=query_keys)
+            query = query_params(payload, path_params, only=query_keys)
     elif rest.strategy == "query":
-        query = _query_params(payload, path_params)
+        query = query_params(payload, path_params)
     elif rest.strategy == "none":
         pass
     else:
@@ -2955,46 +2774,16 @@ async def _rest_command(
         params=query,
     )
     if expect == "failed":
-        return await _expect_json(
+        return expect_json(
             response,
             ok=(400, 403, 404, 409, 422, 500, 502, 503),
             label=f"REST {rest.method} {url}",
         )
-    return await _expect_json(
+    return expect_json(
         response,
         ok=(200, 201, 202, 204),
         label=f"REST {rest.method} {url}",
     )
-
-
-def _marker_value(row: JsonObject, field: str) -> JsonValue | None:
-    current: JsonValue | None = row
-    for part in field.split("."):
-        if not isinstance(current, dict):
-            return None
-        current = current.get(part)
-    return current
-
-
-def _row_by_marker(
-    payload: JsonObject,
-    field: str,
-    marker: str,
-    *,
-    list_key: str,
-) -> JsonObject:
-    items = payload.get(list_key)
-    if not isinstance(items, list):
-        raise AssertionError(f"list payload must have {list_key}[]")
-    matched: list[JsonObject] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        if _marker_value(require_json_object(item, "list.row"), field) == marker:
-            matched.append(require_json_object(item, "list.row"))
-    if len(matched) != 1:
-        raise AssertionError(f"expected one row {field}={marker!r}, got {len(matched)}")
-    return matched[0]
 
 
 def test_every_flows_operation_has_live_case() -> None:
@@ -3013,27 +2802,27 @@ async def test_flows_op_ws_rest_identical(
     realtime_service: None,
     frontend_service: None,
     flows_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
+    command_session: CommandSession,
+    evaluation_reads: Instances[LiveCtx, str],
     system_user2_id: str,
     unique_id: str,
 ) -> None:
     _ = flows_service, realtime_service, frontend_service
-    headers = {**auth_headers_system}
+    headers = {**command_session.principal.headers}
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
         client=flows_client_http,
         headers=headers,
         unique_id=unique_id,
         suffix="ws",
+        system_user_id=command_session.principal.user_id,
         system_user2_id=system_user2_id,
+        evaluation_reads=evaluation_reads,
     )
     ws_payload = await case.setup(ws_ctx)
     ws_marker = ws_ctx.marker
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await command_session.send(
+        timeout_sec=25.0,
         canonical_type=canonical_type,
         payload=ws_payload,
     )
@@ -3045,7 +2834,7 @@ async def test_flows_op_ws_rest_identical(
         assert str(ws_event["type"]).endswith("_failed"), (
             f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
         )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = dict(ws_payload)
         rest_marker = ws_ctx.marker
@@ -3053,13 +2842,7 @@ async def test_flows_op_ws_rest_identical(
         if "base_version" in rest_payload and isinstance(refreshed_version, str) and refreshed_version:
             rest_payload["base_version"] = refreshed_version
     else:
-        rest_ctx = LiveCtx(
-            client=flows_client_http,
-            headers=headers,
-            unique_id=unique_id,
-            suffix="rest",
-            system_user2_id=system_user2_id,
-        )
+        rest_ctx = replace(ws_ctx, suffix="rest", marker=None)
         rest_payload = await case.setup(rest_ctx)
         rest_marker = rest_ctx.marker
     rest_result = await _rest_command(
@@ -3069,15 +2852,23 @@ async def test_flows_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "flows/nodes_catalog/list_requested":
+        assert ws_marker is not None
+        for result in (ws_result, rest_result):
+            assert result["total"] == 1
+            assert row_by_marker(result, "node_id", ws_marker)["company_id"] == command_session.principal.company_id
+    if canonical_type == "flows/evaluation/run_jobs_enqueue_pending_requested":
+        # A fresh tenant must never claim a neighbouring worker's pending run.
+        assert ws_result == rest_result == {"enqueued_run_ids": [], "failed_run_ids": []}
     if canonical_type == "flows/flows/revise_assistant_requested":
         for request, result in ((ws_payload, ws_result), (rest_payload, rest_result)):
             assert result["previous_instructions"] == "Prepare project reports"
             assert result["version"] != request["version"]
-            saved = await _get_flow(ws_ctx, _str_field(request, "flow_id"))
+            saved = await _get_flow(ws_ctx, str_field(request, "flow_id"))
             assert saved["version"] == result["version"]
             assert saved["description"] == request["instructions"]
     if canonical_type == "flows/flows/create_assistant_requested":
-        assert _str_field(ws_result, "flow_id") != _str_field(rest_result, "flow_id")
+        assert str_field(ws_result, "flow_id") != str_field(rest_result, "flow_id")
         assert ws_result["name"] == ws_marker and rest_result["name"] == rest_marker
         for key in ("entry", "nodes", "edges", "branches", "interface", "description", "hidden"):
             assert _normalize(ws_result[key]) == _normalize(rest_result[key]), key
@@ -3088,22 +2879,22 @@ async def test_flows_op_ws_rest_identical(
         assert banks[0] != banks[1] and "lara-memory" not in banks
         return
     if canonical_type in ("flows/sessions/create_project_requested", "flows/sessions/change_project_requested"):
-        assert _str_field(ws_result, "project_id") != _str_field(rest_result, "project_id")
+        assert str_field(ws_result, "project_id") != str_field(rest_result, "project_id")
         ws_result = {k: v for k, v in ws_result.items() if k != "project_id"}
         rest_result = {k: v for k, v in rest_result.items() if k != "project_id"}
     if canonical_type == "flows/sessions/start_project_chat_requested":
-        assert _str_field(ws_result, "context_id") != _str_field(rest_result, "context_id")
+        assert str_field(ws_result, "context_id") != str_field(rest_result, "context_id")
     if case.compare == "marker_row":
         if ws_marker is None or rest_marker is None:
             raise AssertionError("marker_row compare requires marker")
         assert _normalize(
-            _row_by_marker(ws_result, case.marker_field, ws_marker, list_key=case.list_key)
+            row_by_marker(ws_result, case.marker_field, ws_marker, list_key=case.list_key)
         ) == _normalize(
-            _row_by_marker(rest_result, case.marker_field, rest_marker, list_key=case.list_key)
+            row_by_marker(rest_result, case.marker_field, rest_marker, list_key=case.list_key)
         ), f"WS != REST row для {canonical_type}"
         return
     if case.compare == "error_code":
-        assert _error_code(ws_result) == _error_code(rest_result), (
+        assert error_code(ws_result) == error_code(rest_result), (
             f"WS != REST error_code для {canonical_type}\nWS: {ws_result}\nREST: {rest_result}"
         )
         return
@@ -3114,3 +2905,18 @@ async def test_flows_op_ws_rest_identical(
     assert _normalize(ws_result) == _normalize(rest_result), (
         f"WS != REST для {canonical_type}\nWS: {ws_result}\nREST: {rest_result}"
     )
+
+@pytest.mark.asyncio
+async def test_tool_runtime_rejects_different_actor(
+    flows_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
+    system_user2_id: str,
+    unique_id: str,
+) -> None:
+    response = await flows_client_http.post(
+        f"{_API}/tool-runtime/call",
+        headers=auth_headers_system,
+        json=_calculator_call(system_user2_id, unique_id),
+    )
+    assert response.status_code == 403, response.text
+    assert response_json(response, "actor mismatch")["error_code"] == "forbidden"

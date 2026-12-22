@@ -26,7 +26,11 @@ from pydantic import BaseModel
 from core.a2a.codec import mapping_from_struct, part_has_text, struct_from_mapping
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
-from core.ai.provider_error import AI_PROVIDER_IO_ERRORS, RATE_LIMIT_HTTP_STATUS
+from core.ai.provider_error import (
+    AI_PROVIDER_IO_ERRORS,
+    RATE_LIMIT_HTTP_STATUS,
+    model_request_refused,
+)
 from core.billing.service import BillingService
 from core.clients.llm.billing import (
     LLMCallMeter,
@@ -181,10 +185,10 @@ class LLMClient:
             default_headers=dict(self.default_headers),
             source=self.llm_source,
         )
-        self._static_candidates: list[LLMCallConfig] = (
-            list(candidates) if candidates is not None else [base_candidate]
+        self.static_candidates: tuple[LLMCallConfig, ...] = (
+            tuple(candidates) if candidates is not None else (base_candidate,)
         )
-        self._candidate_resolver: Callable[[], Awaitable[list[LLMCallConfig]]] | None = (
+        self.candidate_resolver: Callable[[], Awaitable[list[LLMCallConfig]]] | None = (
             candidate_resolver
         )
         self.first_token_timeout: float = first_token_timeout or 20.0
@@ -316,9 +320,9 @@ class LLMClient:
                 )
             ]
         else:
-            candidates = list(self._static_candidates)
-        if model_override is None and self._candidate_resolver is not None:
-            resolved_candidates = await self._candidate_resolver()
+            candidates = list(self.static_candidates)
+        if model_override is None and self.candidate_resolver is not None:
+            resolved_candidates = await self.candidate_resolver()
             if resolved_candidates:
                 candidates = [
                     self._candidate_with_client_defaults(candidate)
@@ -327,7 +331,6 @@ class LLMClient:
 
         has_files = _messages_have_non_text_parts(openai_messages)
         has_tools = bool(tools)
-        has_response_format = bool(response_format)
         requires_image_output = _request_requires_image_output(extra_body)
         cooldown_left = await self._cooldowns.ttl_map(candidates)
         filtered_candidates: list[LLMCallConfig] = []
@@ -350,7 +353,7 @@ class LLMClient:
                 candidate,
                 has_files=has_files,
                 has_tools=has_tools,
-                has_response_format=has_response_format,
+                response_format=response_format,
                 requires_image_output=requires_image_output,
             ):
                 logger.info(
@@ -359,7 +362,7 @@ class LLMClient:
                     model=candidate.model,
                     has_files=has_files,
                     has_tools=has_tools,
-                    has_response_format=has_response_format,
+                    has_response_format=bool(response_format),
                     requires_image_output=requires_image_output,
                 )
                 continue
@@ -400,7 +403,9 @@ class LLMClient:
                 "LLM default free-pool: no available free models in Redis; paid "
                 + "fallback is disabled because the company balance is not positive"
             )
-        return candidates[:1]
+        raise RuntimeError(
+            "LLM: no eligible model. Check the requested features, model cooldowns and billing permissions."
+        )
 
     async def _cooldown_candidate(
         self,
@@ -460,7 +465,7 @@ class LLMClient:
     ) -> AsyncGenerator[StreamEvent, None]:
         """Stream-first LLM-вызов с универсальным fallback по кандидатам.
 
-        Fallback допустим только до первого события, отданного вызывающему коду.
+        Смена кандидата разрешена только при подтверждённом отказе до выдачи.
         После любого chunk/status ответ принадлежит конкретной модели,
         и сбои пробрасываются как обычно.
 
@@ -563,6 +568,7 @@ class LLMClient:
     ) -> AsyncGenerator[StreamEvent, None]:
         last_error: BaseException | None = None
         for candidate_index, candidate in enumerate(candidates):
+            await meter.prepare_candidate(candidate, self.billing, self.billing_service)
             attempt = self._client_for_candidate(candidate)
             merged_extra_body = self._merge_optional_dicts(
                 candidate.extra_request_body,
@@ -621,7 +627,10 @@ class LLMClient:
                         try:
                             event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
                         except httpx2.HTTPStatusError as exc:
-                            if len(candidates) != 1 or candidate.source != "explicit" or exc.response.status_code != RATE_LIMIT_HTTP_STATUS:
+                            if (
+                                len(candidates) != 1 or candidate.source != "explicit"
+                                or exc.response.status_code != RATE_LIMIT_HTTP_STATUS or not model_request_refused(exc)
+                            ):
                                 raise
                             delay = retry_after_ttl_seconds(exc.response)
                             if delay is None or delay > min(60, self.timeout - self.first_token_timeout):
@@ -668,27 +677,17 @@ class LLMClient:
                 await self._cooldown_candidate(candidate, exc)
                 with suppress(Exception):
                     await agen.aclose()
-                if type(exc) is TimeoutError:
-                    logger.warning(
-                        "llm.candidate_first_token_timeout",
-                        provider=candidate.provider,
-                        model=candidate.model,
-                        source=candidate.source,
-                        timeout_seconds=self.first_token_timeout,
-                        attempt=candidate_index + 1,
-                        remaining=len(candidates) - candidate_index - 1,
-                    )
-                else:
-                    logger.warning(
-                        "llm.candidate_failed_before_first_event",
-                        provider=candidate.provider,
-                        model=candidate.model,
-                        source=candidate.source,
-                        attempt=candidate_index + 1,
-                        remaining=len(candidates) - candidate_index - 1,
-                        error=str(exc),
-                        error_type=type(exc).__name__,
-                    )
+                if not model_request_refused(exc):
+                    raise
+                logger.warning(
+                    "llm.candidate_refused",
+                    provider=candidate.provider,
+                    model=candidate.model,
+                    source=candidate.source,
+                    attempt=candidate_index + 1,
+                    remaining=len(candidates) - candidate_index - 1,
+                    error_type=type(exc).__name__,
+                )
                 continue
 
         if last_error is not None:
@@ -782,6 +781,7 @@ class LLMClient:
             )
             last_error: BaseException | None = None
             for candidate_index, candidate in enumerate(candidates):
+                await meter.prepare_candidate(candidate, self.billing, self.billing_service)
                 attempt = self._client_for_candidate(candidate)
                 merged_extra_body = self._merge_optional_dicts(
                     candidate.extra_request_body,
@@ -812,6 +812,8 @@ class LLMClient:
                 except AI_PROVIDER_IO_ERRORS as exc:
                     last_error = exc
                     await self._cooldown_candidate(candidate, exc)
+                    if not model_request_refused(exc):
+                        raise
                     logger.warning(
                         "llm.invoke_candidate_failed",
                         provider=candidate.provider,
@@ -819,7 +821,6 @@ class LLMClient:
                         source=candidate.source,
                         attempt=candidate_index + 1,
                         remaining=len(candidates) - candidate_index - 1,
-                        error=str(exc),
                         error_type=type(exc).__name__,
                     )
                     continue

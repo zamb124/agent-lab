@@ -1,6 +1,6 @@
 # Shell Page
 
-`platform-shell-page` импортируется из `@platform/lib/components/platform-shell-page.js`. Источник контракта: `core/frontend/static/lib/components/platform-shell-page.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-shell-page` импортируется из `@platform/lib/components/platform-shell-page.js`. Источник контракта: `core/frontend/static/lib/components/platform-shell-page.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-shell-page.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-shell-page/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-shell-page.spec.ts
 uv run pytest tests/ui/design-system/components/platform-shell-page/playwright.spec.py -v
 ```

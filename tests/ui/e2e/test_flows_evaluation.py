@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -42,8 +41,6 @@ from tests.ui.e2e.flows_evaluation_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(

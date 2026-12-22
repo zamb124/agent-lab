@@ -26,18 +26,13 @@ from apps.flows.src.runtime.nodes import (
     LlmNode,
     RemoteFlowNode,
 )
-from apps.flows.src.state import ExecutionState
 from core.config import get_settings
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 def _next_action_is(value: str) -> dict[str, object]:
     return {"type": "simple", "variable": "next_action", "operator": "==", "value": value}
-
-
-def make_state(*, flow_id: str, unique_id: str, **kwargs) -> ExecutionState:
-    """Создаёт ExecutionState с минимальными обязательными полями."""
-    return workflow_state(flow_id=flow_id, unique_id=unique_id, **kwargs)
 
 
 class TestSGRWithStructuredOutput:
@@ -108,7 +103,7 @@ Return JSON with next_action and reason.""",
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -194,7 +189,9 @@ async def run(args, state):
         )
 
         # Запускаем flow
-        state = make_state(flow_id="sgr_test", unique_id="full-flow", content="Start the workflow")
+        state = workflow_state(
+            flow_id="sgr_test", unique_id="full-flow", content="Start the workflow"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверяем что все шаги выполнились
@@ -252,7 +249,7 @@ async def run(args, state):
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -330,7 +327,7 @@ async def run(args, state):
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
-        state = make_state(
+        state = workflow_state(
             flow_id="sgr_remote_test",
             unique_id=f"remote-flow-{unique_id}",
             content="Start remote flow",
@@ -393,7 +390,7 @@ async def run(args, state):
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -462,7 +459,7 @@ async def run(args, state):
         )
 
         # Начальный state с counter и history
-        state = make_state(flow_id="sgr_loop", unique_id="loop", counter=0, history=[])
+        state = workflow_state(flow_id="sgr_loop", unique_id="loop", counter=0, history=[])
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверяем что цикл выполнился 3 раза
@@ -514,7 +511,7 @@ async def run(args, state):
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -600,8 +597,10 @@ async def run(args, state):
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
-        state = make_state(
-            flow_id="sgr_branch", unique_id="branch", content="URGENT: Fix critical bug"
+        state = workflow_state(
+            flow_id="sgr_branch",
+            unique_id="branch",
+            content="URGENT: Fix critical bug",
         )
         result = await run_flow(di=di, flow=flow, state=state)
 
@@ -659,7 +658,7 @@ async def run(args, state):
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -768,7 +767,7 @@ async def run(args, state):
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
-        state = make_state(
+        state = workflow_state(
             flow_id="sgr_all_types",
             unique_id=f"all-types-{unique_id}",
             content="Execute all steps",
@@ -850,7 +849,7 @@ async def run(args, state):
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -934,7 +933,9 @@ async def run(args, state):
             emitter_factory=di.node_constructor.emitter_factory,
         )
 
-        state = make_state(flow_id="sgr_recovery", unique_id="recovery", content="Start risky flow")
+        state = workflow_state(
+            flow_id="sgr_recovery", unique_id="recovery", content="Start risky flow"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
 
         # Проверки

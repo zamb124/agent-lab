@@ -16,6 +16,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
+
 @pytest.mark.scenario(
     service="flows",
     tag="agent-memory",
@@ -91,7 +92,7 @@ async def test_flows_memory_working_bank(
     await flows_open_editor(page, flows_ui, flow_id, layout="agent")
     await tab.click()
     await studio.locator("[data-memory-catalog]").click()
-    catalog = studio.locator("flows-memory-catalog")
+    catalog = studio.locator("networkle-memory-catalog")
     await catalog.get_by_role("button", name="Компания", exact=True).click()
     await catalog.locator("input").first.fill(address)
     result = catalog.locator(f'article[data-address="{address}"]')

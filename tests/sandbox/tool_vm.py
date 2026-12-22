@@ -2,21 +2,25 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
-from typing import Literal
+from pathlib import Path
+from typing import Literal, NamedTuple, final
 from uuid import uuid4
 
 from core.capabilities import (
     CapabilityLanguage,
     CodeExecutionResponse,
-    CodeValidationRequest,
     CodeValidationResponse,
 )
-from core.capabilities.models import function_sandbox_policy
-from core.clients.sandbox_client import SandboxClient
+from core.context.context import require_active_company
 from core.tracing.models import Span
 from core.types import JsonObject
-from tests.sandbox.publication import signed_invocation
+from tests.fixtures.shared_setup import SharedSetup
+from tests.sandbox.evidence import FunctionRequest, guest_phase
+from tests.sandbox.publication import SandboxActor, SandboxSdk
 
 _NODE = """async function run(args, state) {
   return await tools.call(args.tool, args.input);
@@ -68,11 +72,43 @@ async def assert_vm_execution(
     assert run.end_time is not None and run.end_time - run.start_time == timedelta(microseconds=duration)
 
 
+class ProgramKey(NamedTuple):
+    company_id: str
+    language: CapabilityLanguage
+    source: str
+
+
+@final
+class Publications:
+    """Share compiled program IDs across all workers and controllers of one run."""
+
+    def __init__(self, directory: Path) -> None:
+        self.directory = directory
+        self._programs: dict[ProgramKey, str] = {}
+
+    async def resolve(
+        self, key: ProgramKey, publish: Callable[[], Awaitable[CodeValidationResponse]],
+    ) -> CodeValidationResponse:
+        async def validate() -> str:
+            response = await publish()
+            assert response.valid and response.program_id, response.error
+            return response.program_id
+
+        if key not in self._programs:
+            directory = self.directory / hashlib.sha256(json.dumps(key).encode()).hexdigest()
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self._programs[key] = await SharedSetup(directory).program_id("sandbox-program", validate)
+        return CodeValidationResponse(valid=True, program_id=self._programs[key])
+
+
+@final
 class ToolVm:
     """Share immutable program IDs within a suite. No actor, grant, or state is cached."""
 
-    def __init__(self) -> None:
-        self._programs: dict[tuple[str, CapabilityLanguage, str], CodeValidationResponse] = {}
+    def __init__(self, publications: Publications, request: FunctionRequest, sdk: SandboxSdk) -> None:
+        self._publications = publications
+        self._request = request
+        self.sdk = sdk
         self.observed: set[tuple[str, str, str]] = set()
 
     def confirm_rejection(
@@ -84,7 +120,6 @@ class ToolVm:
 
     async def invoke(
         self,
-        client: SandboxClient,
         language: CapabilityLanguage,
         user: str,
         tool: str,
@@ -96,7 +131,6 @@ class ToolVm:
         namespace: str | None = None,
     ) -> CodeExecutionResponse:
         return await self.run(
-            client,
             language,
             user,
             tool,
@@ -110,7 +144,6 @@ class ToolVm:
 
     async def run(
         self,
-        client: SandboxClient,
         language: CapabilityLanguage,
         user: str,
         tool: str,
@@ -123,30 +156,21 @@ class ToolVm:
         namespace: str | None = None,
     ) -> CodeExecutionResponse:
         key = execution_id or uuid4().hex
-        grant = [f"tools.{tool}"]
-        _, context = signed_invocation(
-            user, key, grant, tool_call_id=key, session_key=session_key, namespace=namespace,
+        actor = SandboxActor(
+            user, key, (f"tools.{tool}",), tool_call_id=key, session_key=session_key, namespace=namespace,
         )
-        identity = (context.company_id, language, source)
-        if identity not in self._programs:
-            request = CodeValidationRequest(
-                kind="node",
-                language=language,
-                code=source,
-                context=context,
-                capability_manifest=await client.manifest(),
-                wall_time_limit_seconds=120,
-                sandbox=function_sandbox_policy(120),
-            )
-            publication = await client.validate(request, timeout=260)
-            assert publication.valid and publication.program_id, publication.error
-            self._programs[identity] = publication
-            _, context = signed_invocation(
-                user, key, grant, tool_call_id=key, session_key=session_key, namespace=namespace,
-            )
+
+        async def publish() -> CodeValidationResponse:
+            with guest_phase(self._request, "validate"):
+                return await self.sdk.publish(language, source, actor, seconds=120, timeout=260)
+
+        identity = ProgramKey(require_active_company().company_id, language, source)
+        with guest_phase(self._request, "resolve"):
+            program = await self._publications.resolve(identity, publish)
+        context = actor.context()
         trace_id = uuid4().hex
         context.trace_id = trace_id
-        invocation = self._programs[identity].invocation(
+        invocation = program.invocation(
             context=context,
             args=arguments,
             timeout_seconds=120,
@@ -160,8 +184,10 @@ class ToolVm:
                 "branch_id": context.branch_id,
             },
         )
-        reply = await client.execute(invocation, timeout=130)
-        await assert_vm_execution(trace_id, context.flow_id, key, reply)
+        with guest_phase(self._request, f"execute.{tool}"):
+            reply = await self.sdk.client.execute(invocation, timeout=130)
+        with guest_phase(self._request, "trace"):
+            await assert_vm_execution(trace_id, context.flow_id, key, reply)
         outcome = reply.interrupt.kind if reply.interrupt else reply.status
         self.observed.add((language, tool, outcome))
         return reply

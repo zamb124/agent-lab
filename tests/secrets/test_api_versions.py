@@ -1,36 +1,26 @@
-"""Version history API for company variables."""
-
-from __future__ import annotations
+"""История версий переменной компании через Secrets API."""
 
 import pytest
+from httpx2 import AsyncClient
 
-from core.secrets.models import VariableWriteRequest
-from core.variables.models import VariableValueKind, VariableValuePayload, VariableValueSpec
-from tests.secrets.conftest import API_PREFIX
+from core.pagination import OffsetPage
+from core.variables.models import PlatformVariable
+from tests.fixtures.variables_helpers import (
+    SECRETS_API_PREFIX,
+    upsert_static_variable_via_secrets_http,
+)
 
 
 @pytest.mark.asyncio
-async def test_list_variable_versions(secrets_client, unique_id: str) -> None:
-    variable_key = f"test_versions_{unique_id}"
-    first = VariableWriteRequest(
-        variable_key=variable_key,
-        payload=VariableValuePayload(
-            base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value="v1")
-        ),
-    )
-    second = VariableWriteRequest(
-        variable_key=variable_key,
-        payload=VariableValuePayload(
-            base=VariableValueSpec(value_kind=VariableValueKind.STATIC, value="v2")
-        ),
-    )
-    await secrets_client.post(f"{API_PREFIX}/variables", json=first.model_dump(mode="json"))
-    await secrets_client.post(f"{API_PREFIX}/variables", json=second.model_dump(mode="json"))
+async def test_list_variable_versions(secrets_client: AsyncClient, unique_id: str) -> None:
+    """Номера из ответов записи совпадают с историей в обратном порядке."""
+    key = f"test_versions_{unique_id}"
+    for version in (1, 2):
+        saved = await upsert_static_variable_via_secrets_http(secrets_client, key, f"v{version}")
+        assert saved["version"] == version
 
-    versions_resp = await secrets_client.get(f"{API_PREFIX}/variables/{variable_key}/versions")
-    assert versions_resp.status_code == 200
-    page = versions_resp.json()
-    assert page["total"] == 2
-    assert len(page["items"]) == 2
-    assert page["items"][0]["version"] == 2
-    assert page["items"][1]["version"] == 1
+    response = await secrets_client.get(f"{SECRETS_API_PREFIX}/variables/{key}/versions")
+    assert response.status_code == 200
+    page = OffsetPage[PlatformVariable].model_validate_json(response.content)
+    assert page.total == 2
+    assert [(item.version, item.payload.base.value) for item in page.items] == [(2, "v2"), (1, "v1")]

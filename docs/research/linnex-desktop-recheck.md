@@ -87,9 +87,9 @@
 |---|---:|---|
 | `ask_user` | 1 | Напрямую в конфигурации узла |
 | `load_agent_skill` и `read_agent_skill_reference` | 2 | [Добавляются при наличии навыков](../../apps/flows/src/runtime/nodes.py#L1233) |
-| `crm_memory_reflect` | 1 | Зависит от банка с `reflect_enabled`. В конфигурации Lara флаг включён |
+| `networkle_memory_reflect` | 1 | Зависит от банка с `reflect_enabled`. В конфигурации Lara флаг включён |
 | `tables_*` | 7 | Требуется ресурс таблицы. В исходном разделе `resources` Lara указана только память |
-| `crm_memory_recall` и `crm_memory_retain` | 2 | Автоматическое чтение и запись памяти проверять отдельно от возможности явного вызова |
+| `networkle_memory_recall` и `networkle_memory_retain` | 2 | Автоматическое чтение и запись памяти проверять отдельно от возможности явного вызова |
 | `finish` | 1 | [Автоматическое подключение](../../apps/flows/src/runtime/runners/base_runner.py#L80) в явном режиме ReAct. В основном узле Lara такой режим не задан |
 | Прямой путь в изученной конфигурации не найден | **64** | В том числе 19 почтовых, 15 складских, 7 Google Docs, 3 для внешних БД, 2 для изображений. Имена и места определения приведены в [CSV](linnex-desktop-tool-gaps.csv) |
 

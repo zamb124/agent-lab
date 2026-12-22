@@ -37,7 +37,7 @@ def test_every_builtin_tool_model_fields_fit_function_signature() -> None:
             violations.append(
                 f"{key}: поля {extra} parameters_model не принимаются функцией "
                 f"— каждый вызов упадёт TypeError; server-side измерения не принадлежат "
-                f"LLM-схеме (scoped slim-модель, прецедент crm_memory_tools)"
+                f"LLM-схеме (scoped slim-модель, прецедент networkle_memory_tools)"
             )
     assert checked > 50, f"проверено подозрительно мало tools: {checked} — спеки не резолвятся?"
     assert not violations, "\n".join(violations)
@@ -49,10 +49,10 @@ def test_memory_tools_server_dimensions_absent_from_llm_schema() -> None:
     Серверные измерения исполнения берутся из ExecutionState (scopes.mdc): их присутствие
     в parameters_model одновременно крашит binding и врёт LLM о контролируемости.
     """
-    from apps.flows.tools.crm.crm_memory_tools import crm_memory_reflect
-    from core.clients.crm_models import CrmMemoryRecallArgs, CrmMemoryReflectArgs
+    from apps.flows.tools.networkle.networkle_memory_tools import networkle_memory_reflect
+    from core.clients.networkle_models import NetworkleMemoryRecallArgs, NetworkleMemoryReflectArgs
 
-    for tool, model in ((builtin_tools()["crm_memory_recall"], CrmMemoryRecallArgs), (crm_memory_reflect, CrmMemoryReflectArgs)):
+    for tool, model in ((builtin_tools()["networkle_memory_recall"], NetworkleMemoryRecallArgs), (networkle_memory_reflect, NetworkleMemoryReflectArgs)):
         assert tool.parameters_model is model
         assert "subject_user_id" not in model.model_fields
         assert "session_id" not in model.model_fields

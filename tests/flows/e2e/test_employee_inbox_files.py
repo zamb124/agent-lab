@@ -10,29 +10,9 @@ from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from core.files.file_ref import FileRef
 from core.identity.flow_employee import flow_employee_user_id
 from core.worktracker.models import SystemActor
+from tests.fixtures.flow_employee_test_helpers import provision_inbox_employee
 
 pytestmark = pytest.mark.asyncio
-
-_NODES = {"main": {"node_type": "llm_node", "prompt": "hi"}}
-
-
-async def _provision_employee_flow(client: AsyncClient, flow_id: str, curator_id: str) -> None:
-    resp = await client.post(
-        "/flows/api/v1/flows/",
-        json={
-            "flow_id": flow_id,
-            "name": "Inbox Employee",
-            "entry": "main",
-            "nodes": _NODES,
-            "edges": [],
-            "employee": {
-                "enabled": True,
-                "roles": ["member"],
-                "curator_user_ids": [curator_id],
-            },
-        },
-    )
-    assert resp.status_code == 200, resp.text
 
 
 async def test_work_item_assigned_puts_attachments_on_session(
@@ -45,7 +25,7 @@ async def test_work_item_assigned_puts_attachments_on_session(
     """Фото и прочий файл задачи оба попадают в state.files."""
     _ = app
     flow_id = f"inbox_files_{unique_id}"
-    await _provision_employee_flow(client, flow_id, system_user_id)
+    await provision_inbox_employee(client, flow_id, system_user_id)
     emp_id = flow_employee_user_id(flow_id)
     file_id = f"menu_{unique_id}"
     note_id = f"note_{unique_id}"

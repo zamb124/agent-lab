@@ -17,49 +17,18 @@ draggable-маркер, рисование зоны TerraDraw, панель ад
 
 from __future__ import annotations
 
-import asyncio
 import re
-import time
 from typing import cast
 
 import pytest
 from playwright.async_api import Page, expect
 
-from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
-from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
-from core.tasks import enqueue
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.harness import AppUI, ui_wait_ws_open
 
+pytestmark = pytest.mark.usefixtures("geo_directory_ready")
+
 _GEO_UI = AppUI(SERVICE_UI_REGISTRY["geo"])
-
-
-@pytest.fixture(scope="module", autouse=True)
-async def _geo_directory_imported(geo_worker: None) -> None:
-    """Карта без данных — не тест: если справочник пуст, реальный тик через
-    живого geo_worker импортирует micro.osm (тот же путь, что у bootstrap).
-
-    Bootstrap-enqueue при старте стека может прийти раньше создания
-    consumer-group брокера — тогда сообщение сидит в стриме недоставленным;
-    здесь тик уходит гарантированно после старта воркера.
-    """
-    _ = geo_worker
-    state = await GeoImportState.get_state()
-    if state is not None and state.current_generation > 0:
-        return
-    _ = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
-    deadline = time.monotonic() + 120.0
-    while time.monotonic() < deadline:
-        state = await GeoImportState.get_state()
-        if state is None:
-            await asyncio.sleep(0.5)
-            continue
-        if state.status == GeoImportStatus.FAILED:
-            pytest.fail(f"geo импорт упал: {state.last_error}", pytrace=False)
-        if state.current_generation > 0 and state.status == GeoImportStatus.IDLE:
-            return
-        await asyncio.sleep(0.5)
-    pytest.fail("geo импорт не опубликовал поколение за 120s", pytrace=False)
 
 
 # micro.osm: Тверская 1 — центральная точка фикстуры.
@@ -107,6 +76,92 @@ async def _zoom(page: Page) -> float:
     return cast(float, await _map_eval(page, "(el) => el.getMap().getZoom()"))
 
 
+async def _wait_map(
+    page: Page, condition: str, *values: object, nth: int = 0, timeout: float = 20_000,
+) -> object:
+    """Resolve the condition on this map inside Chromium, including in background tabs."""
+    element = await page.locator("platform-map").nth(nth).element_handle()
+    result = await page.wait_for_function(condition, arg=[element, *values], polling=50, timeout=timeout)
+    try:
+        return cast(object, await result.json_value())
+    finally:
+        await result.dispose()
+
+
+async def _wait_source_features(
+    page: Page, source: str, minimum: int, *, timeout_s: float = 20.0
+) -> int:
+    count = await _wait_map(
+        page,
+        """([el, source, minimum]) => {
+            const data = el.getMap().getSource(source)?.serialize().data;
+            const count = data?.features?.length;
+            return count >= minimum && count;
+        }""",
+        source, minimum, timeout=timeout_s * 1000,
+    )
+    return cast(int, count)
+
+
+async def _rendered_point(
+    page: Page, layer: str, *, key: str | None = None, nth: int = 0, timeout: int = 20_000,
+) -> tuple[float, float]:
+    """Экранные координаты видимой точки заданного слоя."""
+    point = await _wait_map(
+        page,
+        """([el, layer, key]) => {
+            const map = el.getMap();
+            if (map.isMoving() || !map.getLayer(layer)) return false;
+            const rect = map.getCanvas().getBoundingClientRect();
+            for (const feature of map.queryRenderedFeatures({ layers: [layer] })) {
+                if (feature.geometry.type !== 'Point' || (key && feature.properties.key !== key)) continue;
+                const {x, y} = map.project(feature.geometry.coordinates);
+                if (x > 0 && x < rect.width && y > 0 && y < rect.height) return [rect.x + x, rect.y + y];
+            }
+            return false;
+        }""",
+        layer, key, nth=nth, timeout=timeout,
+    )
+    x, y = cast(list[float], point)
+    return x, y
+
+
+async def _changed_zoom(page: Page, previous: float) -> float:
+    _ = await _wait_map(
+        page,
+        """([el, previous]) => {
+            const map = el.getMap();
+            return !map.isMoving() && map.getZoom() !== previous;
+        }""",
+        previous, timeout=5_000,
+    )
+    return await _zoom(page)
+
+
+async def _background(
+    page: Page, *, nth: int = 0, changed_from: str | None = None, expected: str | None = None,
+) -> str:
+    """setStyle temporarily removes the previous style while MapLibre loads the next one."""
+    color = await _wait_map(
+        page,
+        """([el, previous, expected]) => {
+            const map = el.getMap();
+            const layer = map?.getStyle()?.layers.find(l => l.type === 'background');
+            if (!layer) return false;
+            const color = map.getPaintProperty(layer.id, 'background-color');
+            return color && color !== previous && (!expected || color === expected) && color;
+        }""",
+        changed_from, expected, nth=nth, timeout=5_000,
+    )
+    return cast(str, color)
+
+
+async def _toggle_scheme(page: Page) -> None:
+    background = await _background(page)
+    await page.locator("button[data-action='scheme']").click()
+    _ = await _background(page, changed_from=background)
+
+
 class TestOverviewRealData:
     """Обзорная карта: живые слои из micro.osm."""
 
@@ -127,13 +182,10 @@ class TestOverviewRealData:
         await _open_overview(ui_page_system)
         z0 = await _zoom(ui_page_system)
         await ui_page_system.locator(".pm-zoom button").first.click()
-        # zoomIn/zoomOut — 300мс easeTo-анимация; ждём стабилизации камеры.
-        await ui_page_system.wait_for_timeout(500)
-        z1 = await _zoom(ui_page_system)
+        z1 = await _changed_zoom(ui_page_system, z0)
         assert z1 > z0, f"zoomIn: {z0} -> {z1}"
         await ui_page_system.locator(".pm-zoom button").nth(1).click()
-        await ui_page_system.wait_for_timeout(500)
-        z2 = await _zoom(ui_page_system)
+        z2 = await _changed_zoom(ui_page_system, z1)
         assert z2 < z1, f"zoomOut: {z1} -> {z2}"
 
     async def test_layer_toggle_updates_visibility(self, ui_page_system: Page) -> None:
@@ -157,42 +209,7 @@ class TestOverviewRealData:
         await expect(ui_page_system.locator(".pm-layers button").first).to_be_visible(
             timeout=20_000
         )
-        # moveend→debounce→geo/layer_features→setData: ждём непустой source.
-        # Поллинг снаружи браузера — headless rAF может не тикать.
-        deadline = time.monotonic() + 20.0
-        count = 0
-        while time.monotonic() < deadline:
-            count = cast(
-                int,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const s = el.getMap().getSource('pm-src-addresses');
-                        return s ? s.serialize().data.features.length : 0;
-                    }""",
-                ),
-            )
-            if count > 0:
-                break
-            await asyncio.sleep(0.5)
-        assert count > 0, "фичи слоя addresses не приехали за 20s"
-        # Клик по реально отрендеренной фиче, а не по предполагаемой координате.
-        x, y = cast(
-            tuple[float, float],
-            await ui_page_system.locator("platform-map").evaluate(
-                """(el) => {
-                const m = el.getMap();
-                const layers = m.getStyle().layers.filter((l) => l.id.startsWith('pm-lyr-')).map((l) => l.id);
-                const hits = m.queryRenderedFeatures(undefined, { layers });
-                const c = hits[0].geometry.coordinates;
-                const ll = Array.isArray(c[0]) ? c[0] : c;
-                const p = m.project(ll);
-                const r = m.getCanvas().getBoundingClientRect();
-                return [r.x + p.x, r.y + p.y];
-            }"""
-            ),
-        )
-        await ui_page_system.mouse.click(x, y)
+        await ui_page_system.mouse.click(*await _rendered_point(ui_page_system, "pm-lyr-addresses-point"))
         popup = ui_page_system.locator(".maplibregl-popup.pm-card-popup")
         await expect(popup).to_be_visible(timeout=10_000)
         card = popup.locator(".pm-card").first
@@ -244,9 +261,8 @@ class TestOverviewRealData:
             ui_page_system,
             "(el) => { el.getMap().jumpTo({ center: [37.6173, 55.7501], zoom: 16 }); return true; }",
         )
-        await ui_page_system.wait_for_timeout(800)
-        x, y = await _project(ui_page_system, *_TVERSKAYA_1)
-        await ui_page_system.mouse.click(x, y, button="right")
+        # jumpTo поместил адрес в центр. Playwright дождётся стабильного canvas.
+        await ui_page_system.locator("canvas.maplibregl-canvas").click(button="right")
         menu = ui_page_system.locator(".pm-menu")
         await expect(menu).to_be_visible(timeout=10_000)
         await menu.locator("button[data-action='whats-here']").click(timeout=10_000)
@@ -290,19 +306,9 @@ class TestOverviewRealData:
         status = ui_page_system.locator(".pm-status")
         await expect(status).to_be_visible(timeout=20_000)
         canvas = ui_page_system.locator("canvas.maplibregl-canvas")
-        box = await canvas.bounding_box()
-        assert box is not None
         coords = ui_page_system.locator(".pm-status-coords")
         pattern = re.compile(r"\d+\.\d+,\s*-?\d+\.\d+")
-        # Поверх карты могут всплывать системные баннеры (Lara/install) —
-        # повторяем move, пока mousemove не попадёт на canvas.
-        for _ in range(20):
-            await ui_page_system.mouse.move(
-                box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-            )
-            if pattern.search(await coords.inner_text()):
-                return
-            await asyncio.sleep(0.4)
+        await canvas.hover()
         await expect(coords).to_have_text(pattern, timeout=10_000)
 
     async def test_scale_and_fit_controls(self, ui_page_system: Page) -> None:
@@ -310,8 +316,14 @@ class TestOverviewRealData:
         await expect(ui_page_system.locator(".maplibregl-ctrl-scale")).to_be_visible(timeout=20_000)
         fit = ui_page_system.locator("button[data-action='fit']")
         await expect(fit).to_be_visible()
+        _ = await _map_eval(
+            ui_page_system,
+            "(el) => el.getMap().jumpTo({ center: [37.6173, 55.7503], zoom: 17 }).getZoom()",
+        )
+        assert await _wait_source_features(ui_page_system, "pm-src-addresses", 1) >= 1
+        before = await _zoom(ui_page_system)
         await fit.click()
-        await ui_page_system.wait_for_timeout(800)
+        assert await _changed_zoom(ui_page_system, before) != before
 
 
 class TestMapLabFullConfig:
@@ -368,36 +380,9 @@ class TestMapLabFullConfig:
 
     async def test_cluster_click_expands(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
-        # Кластеры на зуме 12: 24 poi + depot вокруг центра.
-        await ui_page_system.wait_for_timeout(1_200)
-        clusters = cast(
-            int,
-            await _map_eval(
-                ui_page_system,
-                """(el) => {
-                    const map = el.getMap();
-                    return map.queryRenderedFeatures({ layers: ['pm-cluster-circle'] }).length;
-                }""",
-            ),
-        )
-        assert clusters > 0, "кластерные точки на карте"
         z0 = await _zoom(ui_page_system)
-        # Клик по реально отрендеренному кластеру, а не по предполагаемой точке.
-        x, y = cast(
-            tuple[float, float],
-            await ui_page_system.locator("platform-map").first.evaluate(
-                """(el) => {
-                const m = el.getMap();
-                const hits = m.queryRenderedFeatures(undefined, { layers: ['pm-cluster-circle'] });
-                const p = m.project(hits[0].geometry.coordinates);
-                const r = m.getCanvas().getBoundingClientRect();
-                return [r.x + p.x, r.y + p.y];
-            }"""
-            ),
-        )
-        await ui_page_system.mouse.click(x, y)
-        await ui_page_system.wait_for_timeout(1_000)
-        z1 = await _zoom(ui_page_system)
+        await ui_page_system.mouse.click(*await _rendered_point(ui_page_system, "pm-cluster-circle"))
+        z1 = await _changed_zoom(ui_page_system, z0)
         assert z1 > z0, f"cluster expand zoom: {z0} -> {z1}"
 
     async def test_addresses_panel_lists_zone(self, ui_page_system: Page) -> None:
@@ -417,7 +402,7 @@ class TestMapLabFullConfig:
         # Сворачивание → рельса без поиска/списка, контейнер узкий.
         await panel.locator("[data-action='panel-collapse']").click()
         await expect(panel.locator(".rail")).to_be_visible()
-        await ui_page_system.wait_for_timeout(200)
+        await expect(wrapper).to_have_class(re.compile(r"\bcollapsed\b"))
         rail_width = await wrapper.evaluate("el => el.getBoundingClientRect().width")
         assert rail_width < 100, f"collapsed panel width: {rail_width}"
         await expect(panel.locator(".list")).to_have_count(0)
@@ -432,29 +417,6 @@ class TestMapLabFullConfig:
 # должны приземляться на рёбра, иначе pgRouting не найдёт путь.
 _ROAD_A = (37.6170, 55.7500)
 _ROAD_B = (37.6190, 55.7510)
-
-
-async def _wait_source_features(
-    page: Page, source: str, minimum: int, *, timeout_s: float = 20.0
-) -> int:
-    """Число фич geojson-source с поллингом — headless rAF ненадёжен."""
-    deadline = time.monotonic() + timeout_s
-    count = 0
-    while time.monotonic() < deadline:
-        count = cast(
-            int,
-            await _map_eval(
-                page,
-                f"""(el) => {{
-                    const s = el.getMap().getSource('{source}');
-                    return s ? s.serialize().data.features.length : -1;
-                }}""",
-            ),
-        )
-        if count >= minimum:
-            return count
-        await asyncio.sleep(0.4)
-    return count
 
 
 class TestRouteIsoScheme:
@@ -487,18 +449,11 @@ class TestRouteIsoScheme:
         )
         await chip.locator("button[data-mode='foot']").click()
         # Пешеход медленнее авто: ждём пересчёт и иное ETA.
-        deadline = time.monotonic() + 20.0
-        foot_s = car_s
-        while time.monotonic() < deadline:
-            foot = cast(
-                dict[str, float] | None,
-                await _map_eval(ui_page_system, "(el) => el._routeInfo"),
-            )
-            if foot is not None and abs(foot["durationS"] - car_s) > 0.01:
-                foot_s = foot["durationS"]
-                break
-            await asyncio.sleep(0.4)
-        assert foot_s != car_s, f"ETA не изменилось при смене режима: {car_s}"
+        _ = await _wait_map(
+            ui_page_system,
+            "([el, car]) => !el._routeBusy && Math.abs(el._routeInfo?.durationS - car) > 0.01",
+            car_s,
+        )
         await expect(chip.locator("button[data-mode='foot']")).to_have_class(re.compile(r"active"))
 
     async def test_route_build_mode_two_clicks_and_clear(self, ui_page_system: Page) -> None:
@@ -507,12 +462,11 @@ class TestRouteIsoScheme:
         await ui_page_system.locator("button[data-action='route']").click()
         # Режим построения: конфиг-маршрут скрыт, чип показывает подсказку.
         await expect(ui_page_system.locator(".pm-route-hint")).to_be_visible(timeout=10_000)
-        for pt in (_ROAD_A, _ROAD_B):
+        for count, pt in enumerate((_ROAD_A, _ROAD_B), start=1):
             x, y = await _project(ui_page_system, *pt)
             await ui_page_system.mouse.click(x, y)
-            await asyncio.sleep(0.3)
+            assert await _wait_source_features(ui_page_system, "pm-route-pts", count) == count
         assert await _wait_source_features(ui_page_system, "pm-route", 1) >= 1
-        assert await _wait_source_features(ui_page_system, "pm-route-pts", 2) == 2
         built = cast(
             dict[str, float],
             await _map_eval(ui_page_system, "(el) => el._routeInfo"),
@@ -562,80 +516,21 @@ class TestRouteIsoScheme:
 
     async def test_scheme_toggle_dark_light(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
-        bg = cast(
-            str,
-            await _map_eval(
-                ui_page_system,
-                """(el) => {
-                    const m = el.getMap();
-                    const layer = m.getStyle().layers.find((l) => l.type === 'background');
-                    return m.getPaintProperty(layer.id, 'background-color');
-                }""",
-            ),
-        )
-        await ui_page_system.locator("button[data-action='scheme']").click()
-        deadline = time.monotonic() + 15.0
-        dark = bg
-        while time.monotonic() < deadline:
-            dark = cast(
-                str,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const m = el.getMap();
-                        const layer = m.getStyle().layers.find((l) => l.type === 'background');
-                        return layer ? m.getPaintProperty(layer.id, 'background-color') : '';
-                    }""",
-                ),
-            )
-            if dark and dark != bg:
-                break
-            await asyncio.sleep(0.4)
-        assert dark != bg, f"фон не сменился: {bg}"
-        # Обратно в light — кнопка и фон возвращаются.
-        await ui_page_system.locator("button[data-action='scheme']").click()
-        deadline = time.monotonic() + 15.0
-        cur = ""
-        while time.monotonic() < deadline:
-            cur = cast(
-                str,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const m = el.getMap();
-                        const layer = m.getStyle().layers.find((l) => l.type === 'background');
-                        return layer ? m.getPaintProperty(layer.id, 'background-color') : '';
-                    }""",
-                ),
-            )
-            if cur == bg:
-                break
-            await asyncio.sleep(0.4)
-        assert cur == bg, f"фон не вернулся к light: {cur}"
+        toggle = ui_page_system.locator("button[data-action='scheme']")
+        light = await _background(ui_page_system)
+        await toggle.click()
+        assert await _background(ui_page_system, changed_from=light) != light
+        await toggle.click()
+        assert await _background(ui_page_system, expected=light) == light
 
     async def test_compass_resets_north(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
         _ = await _map_eval(ui_page_system, "(el) => { el.getMap().setBearing(55); return true; }")
         arrow = ui_page_system.locator(".pm-compass-arrow")
-        # Lit батчит requestUpdate — ждём поворота стрелки опросом.
-        deadline = time.monotonic() + 10.0
-        transform = ""
-        while time.monotonic() < deadline:
-            transform = cast(str, await arrow.evaluate("(el) => el.style.transform"))
-            if "rotate(-55" in transform:
-                break
-            await asyncio.sleep(0.3)
-        assert "rotate(-55" in transform, f"стрелка не повернулась: {transform}"
+        await expect(arrow).to_have_attribute("style", re.compile(r"rotate\(-55"), timeout=10_000)
         await ui_page_system.locator("button[data-action='compass']").click()
-        deadline = time.monotonic() + 10.0
-        bearing = 55.0
-        while time.monotonic() < deadline:
-            bearing = cast(
-                float, await _map_eval(ui_page_system, "(el) => el.getMap().getBearing()")
-            )
-            if abs(bearing) < 1.0:
-                break
-            await asyncio.sleep(0.3)
+        await expect(arrow).to_have_attribute("style", re.compile(r"rotate\(0deg\)"), timeout=10_000)
+        bearing = cast(float, await _map_eval(ui_page_system, "(el) => el.getMap().getBearing()"))
         assert abs(bearing) < 1.0, f"bearing не сбросился: {bearing}"
 
     async def test_area_ruler_polygon(self, ui_page_system: Page) -> None:
@@ -644,7 +539,6 @@ class TestRouteIsoScheme:
         for pt in (_ROAD_A, (37.6200, 55.7500), (37.6190, 55.7520)):
             x, y = await _project(ui_page_system, *pt)
             await ui_page_system.mouse.click(x, y)
-            await asyncio.sleep(0.3)
         kinds = cast(
             list[str],
             await _map_eval(
@@ -663,36 +557,13 @@ class TestRouteIsoScheme:
 
     async def test_draw_survives_scheme_switch(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
-        # TerraDraw грузится асинхронно после style.load — ждём init.
-        snap0 = -1
-        deadline = time.monotonic() + 20.0
-        while time.monotonic() < deadline:
-            snap0 = cast(
-                int,
-                await _map_eval(
-                    ui_page_system,
-                    "(el) => (el.getDraw() ? el.getDraw().draw.getSnapshot().length : -1)",
-                ),
-            )
-            if snap0 >= 0:
-                break
-            await asyncio.sleep(0.4)
-        assert snap0 >= 1  # demo-зона в сторе TerraDraw
-        await ui_page_system.locator("button[data-action='scheme']").click()
-        deadline = time.monotonic() + 15.0
-        snap = 0
-        while time.monotonic() < deadline:
-            snap = cast(
-                int,
-                await _map_eval(
-                    ui_page_system,
-                    "(el) => (el.getDraw() ? el.getDraw().draw.getSnapshot().length : -1)",
-                ),
-            )
-            if snap >= snap0:
-                break
-            await asyncio.sleep(0.4)
-        assert snap >= snap0, f"TerraDraw потерял фичи после смены стиля: {snap0} -> {snap}"
+        snapshot = """([el]) => {
+            const zones = el.getDraw()?.draw.getSnapshot().filter(f => f.geometry.type === 'Polygon');
+            return zones?.length && zones.map(f => f.geometry);
+        }"""
+        initial = await _wait_map(ui_page_system, snapshot, timeout=5_000)
+        await _toggle_scheme(ui_page_system)
+        assert await _wait_map(ui_page_system, snapshot, timeout=5_000) == initial
         mode = cast(str, await _map_eval(ui_page_system, "(el) => el.getDraw().draw.getMode()"))
         assert mode in ("select", "static", "polygon")
 
@@ -756,33 +627,11 @@ class TestEmbedRouteActions:
 
     async def test_marker_title_shows_hover_hint(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)
-        await ui_page_system.wait_for_timeout(1_000)
-        # Маркер превью-карты (title 'HQ'): layers.fetch:false — канонические
-        # фичи не перекроют title (на главной карте хинт показывает слой улицы).
-        preview = ui_page_system.locator("platform-map").nth(1)
-        # Bounding box — canvas внутри самого preview (не глобальный nth:
-        # миникарта main-карты добавила третий canvas в документ).
-        pbox = await preview.locator(".map-canvas canvas.maplibregl-canvas").bounding_box()
-        assert pbox is not None
-        pt = cast(
-            dict[str, float],
-            await preview.evaluate(
-                "(el, ll) => { const p = el.getMap().project(ll); return {x: p.x, y: p.y}; }",
-                [37.6178, 55.7503],
-            ),
-        )
-        x, y = pbox["x"] + float(pt["x"]), pbox["y"] + float(pt["y"])
-        hint = preview.locator(".pm-hint")
-        # Маркер-кружок попадает в render-pyramid асинхронно — водим мышь до хита.
-        for _ in range(25):
-            await ui_page_system.mouse.move(x, y)
-            await asyncio.sleep(0.15)
-            if await hint.count() > 0 and "HQ" in await hint.inner_text():
-                return
-            await ui_page_system.mouse.move(x + 2, y + 2)
-            await asyncio.sleep(0.15)
+        point = await _rendered_point(ui_page_system, "pm-markers-circle", key="pin", nth=1)
+        await ui_page_system.mouse.move(*point)
+        hint = ui_page_system.locator("platform-map").nth(1).locator(".pm-hint")
         await expect(hint).to_be_visible(timeout=10_000)
-        assert "HQ" in await hint.inner_text()
+        await expect(hint).to_contain_text("HQ")
 
     async def test_preview_cooperative_gestures_screen(self, ui_page_system: Page) -> None:
         """Embed-превью: колесо без Ctrl не зумит, показывает подсказку."""
@@ -811,39 +660,11 @@ class TestEmbedRouteActions:
         """Превью со scheme:'auto' следует prefers-color-scheme ОС."""
         await _open_lab(ui_page_system)
 
-        async def preview_bg() -> str:
-            return cast(
-                str,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const m = el.getMap();
-                        const layer = m.getStyle().layers.find((l) => l.type === 'background');
-                        return layer ? m.getPaintProperty(layer.id, 'background-color') : '';
-                    }""",
-                    nth=1,
-                ),
-            )
-
-        light_bg = await preview_bg()
+        light = await _background(ui_page_system, nth=1)
         await ui_page_system.emulate_media(color_scheme="dark")
-        deadline = time.monotonic() + 20.0
-        dark_bg = light_bg
-        while time.monotonic() < deadline:
-            dark_bg = await preview_bg()
-            if dark_bg and dark_bg != light_bg:
-                break
-            await asyncio.sleep(0.5)
-        assert dark_bg != light_bg, f"auto-схема не ушла в dark: {dark_bg}"
+        assert await _background(ui_page_system, nth=1, changed_from=light) != light
         await ui_page_system.emulate_media(color_scheme="light")
-        deadline = time.monotonic() + 20.0
-        back = dark_bg
-        while time.monotonic() < deadline:
-            back = await preview_bg()
-            if back == light_bg:
-                break
-            await asyncio.sleep(0.5)
-        assert back == light_bg, f"auto-схема не вернулась в light: {back}"
+        assert await _background(ui_page_system, nth=1, expected=light) == light
 
     async def test_long_press_opens_context_menu(self, ui_page_system: Page) -> None:
         """Долгий тап ≥600мс — контекстное меню (тач-устройства)."""
@@ -876,14 +697,7 @@ class TestEmbedRouteActions:
             ui_page_system,
             "(el) => { el.getMap().jumpTo({ center: [37.62, 55.755], zoom: 15 }); return true; }",
         )
-        deadline = time.monotonic() + 15.0
-        url = ""
-        while time.monotonic() < deadline:
-            url = ui_page_system.url
-            if "#map=" in url:
-                break
-            await asyncio.sleep(0.4)
-        assert "#map=" in url, f"камера не синхронизировалась с URL: {url}"
+        await expect(ui_page_system).to_have_url(re.compile("#map="), timeout=15_000)
 
     async def test_minimap_inset_shows_viewport(self, ui_page_system: Page) -> None:
         """controls.miniMap: inset в углу с прямоугольником видимой области."""
@@ -891,60 +705,18 @@ class TestEmbedRouteActions:
         # Inset — вторая MapLibre: ей нужен свой style.load, опрашиваем DOM.
         mini = ui_page_system.locator(".pm-minimap")
         await expect(mini.locator("canvas.maplibregl-canvas")).to_be_visible(timeout=20_000)
-        # Source живёт на inset-карте (el._mini), не на основной — свой опрос.
-        deadline = time.monotonic() + 20.0
-        box_feats = 0
-        while time.monotonic() < deadline:
-            box_feats = cast(
-                int,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const s = el._mini ? el._mini.getSource('pm-minimap-box') : null;
-                        return s ? s.serialize().data.features.length : -1;
-                    }""",
-                ),
-            )
-            if box_feats == 1:
-                break
-            await asyncio.sleep(0.4)
-        assert box_feats == 1, f"viewport-rect в inset: {box_feats}"
-        # Двигаем основную карту — rect следует за viewport.
-        init_ring = cast(
-            list[float],
-            await _map_eval(
-                ui_page_system,
-                """(el) => {
-                    const d = el._mini.getSource('pm-minimap-box').serialize().data;
-                    return d.features[0].geometry.coordinates[0][0];
-                }""",
-            ),
-        )
+        west = """([el, previous]) => {
+            const features = el._mini?.getSource('pm-minimap-box')?.serialize().data.features;
+            if (features?.length !== 1) return false;
+            const x = features[0].geometry.coordinates[0][0][0];
+            return (previous == null || Math.abs(x - previous) > 1e-4) && [x];
+        }"""
+        initial = cast(list[float], await _wait_map(ui_page_system, west))
         _ = await _map_eval(
             ui_page_system,
             "(el) => { el.getMap().jumpTo({ center: [37.623, 55.754], zoom: 15 }); return true; }",
         )
-        deadline = time.monotonic() + 15.0
-        moved = False
-        ring = init_ring
-        while time.monotonic() < deadline:
-            ring = cast(
-                list[float],
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const d = el._mini.getSource('pm-minimap-box').serialize().data;
-                        return d.features[0].geometry.coordinates[0][0];
-                    }""",
-                ),
-            )
-            # Западный край bbox для center=37.623 zoom=15 ≈ 37.6157 —
-            # проверяем именно смещение rect относительно стартового.
-            if abs(ring[0] - init_ring[0]) > 1e-4:
-                moved = True
-                break
-            await asyncio.sleep(0.3)
-        assert moved, f"inset-rect не следует за камерой: {init_ring} -> {ring}"
+        _ = await _wait_map(ui_page_system, west, initial[0], timeout=15_000)
 
     async def test_locate_watch_blue_dot(self, ui_page_system: Page) -> None:
         """locateWatch: синяя точка + круг точности по реальной геолокации."""
@@ -954,6 +726,8 @@ class TestEmbedRouteActions:
         await _open_lab(ui_page_system)
         feats = await _wait_source_features(ui_page_system, "pm-user", 2)
         assert feats == 2, "точка + круг точности в pm-user"
+        await _toggle_scheme(ui_page_system)
+        assert await _wait_source_features(ui_page_system, "pm-user", 2) == 2
         dot = cast(
             list[float],
             await _map_eval(
@@ -974,31 +748,8 @@ class TestEmbedRouteActions:
             ui_page_system,
             "(el) => { el.getMap().jumpTo({ center: [37.6173, 55.7501], zoom: 18 }); return true; }",
         )
-        # Клик по реально отрендеренному маркеру, а не вслепую по координате.
-        deadline = time.monotonic() + 15.0
+        await ui_page_system.mouse.click(*await _rendered_point(ui_page_system, "pm-markers-circle", key="courier", timeout=15_000))
         balloon = ui_page_system.locator(".pm-balloon")
-        while time.monotonic() < deadline:
-            pt = cast(
-                list[float] | None,
-                await _map_eval(
-                    ui_page_system,
-                    """(el) => {
-                        const m = el.getMap();
-                        const hits = m.queryRenderedFeatures({ layers: ['pm-markers-circle'] })
-                            .filter((f) => f.properties.key === 'courier');
-                        if (!hits.length) return null;
-                        const p = m.project(hits[0].geometry.coordinates);
-                        return [p.x, p.y];
-                    }""",
-                ),
-            )
-            if pt is not None:
-                box = await ui_page_system.locator("canvas.maplibregl-canvas").first.bounding_box()
-                assert box is not None
-                await ui_page_system.mouse.click(box["x"] + pt[0], box["y"] + pt[1])
-                if await balloon.count() > 0:
-                    break
-            await asyncio.sleep(0.4)
         await expect(balloon).to_be_visible(timeout=10_000)
         assert "Courier" in await balloon.inner_text()
 
@@ -1010,29 +761,10 @@ class TestTiltShareLegs:
         await _open_lab(ui_page_system)
         btn = ui_page_system.locator("button[data-action='tilt']")
         await expect(btn).to_be_visible(timeout=10_000)
-        _ = await _map_eval(
-            ui_page_system,
-            "(el) => { el.shadowRoot.querySelector(\"button[data-action='tilt']\").click(); return true; }",
-        )
-        deadline = time.monotonic() + 10.0
-        pitch = 0.0
-        while time.monotonic() < deadline:
-            pitch = cast(float, await _map_eval(ui_page_system, "(el) => el.getMap().getPitch()"))
-            if pitch > 50:
-                break
-            await asyncio.sleep(0.3)
-        assert pitch > 50, f"pitch после tilt = {pitch}"
-        _ = await _map_eval(
-            ui_page_system,
-            "(el) => { el.shadowRoot.querySelector(\"button[data-action='tilt']\").click(); return true; }",
-        )
-        deadline = time.monotonic() + 10.0
-        while time.monotonic() < deadline:
-            pitch = cast(float, await _map_eval(ui_page_system, "(el) => el.getMap().getPitch()"))
-            if pitch < 5:
-                break
-            await asyncio.sleep(0.3)
-        assert pitch < 5, f"pitch после сброса = {pitch}"
+        await btn.click()
+        _ = await _wait_map(ui_page_system, "([el]) => el.getMap().getPitch() > 50", timeout=10_000)
+        await btn.click()
+        _ = await _wait_map(ui_page_system, "([el]) => el.getMap().getPitch() < 5", timeout=10_000)
 
     async def test_share_button_copies_deeplink_and_toasts(self, ui_page_system: Page) -> None:
         await _open_lab(ui_page_system)

@@ -24,7 +24,7 @@
 |---|---|
 | AI Studio | Just AI и JAICP, Aimylogic, Yandex AI Studio, GigaChat Enterprise, Nodul, Directual; боты — Salebot, BotHelp, LEADTEX, PuzzleBot; связки — Albato, ApiX-Drive, Staqflow, n8n |
 | Knowledge Base | Jay KnowledgeHub, Yandex File Search, AutoFAQ Xplain, Cloud.ru Managed RAG, TEAMLY |
-| NetWorkle | записные книжки и базы заметок, не CRM: подборки «бесплатная CRM» и рейтинги Битрикс24 / amoCRM — не цель |
+| NetWorkle | записные книжки и базы заметок, не NetWorkle: подборки «бесплатная NetWorkle» и рейтинги Битрикс24 / amoCRM — не цель |
 | Sync | Пачка, eXpress, VK WorkSpace, Яндекс 360, Compass, МТС Линк Чаты |
 | Документы | Р7-Офис, МойОфис, Яндекс 360 |
 | Worktracker | Kaiten, YouGile, Weeek, Яндекс Трекер, Pyrus |
@@ -56,10 +56,10 @@
 - **«конструктор чат-ботов с ИИ»:** pawetta (https://pawetta.com/blog/konstruktory-botov/, 30.10.2026); vc.ru (https://vc.ru/services/3257112-sravnenie-konstruktorov-chat-botov-s-ii); ai-journal.ru (https://ai-journal.ru/konstruktor-ii-chat-botov/); Flow Masters (https://flow-masters.ru/blog/konstruktory-chat-botov-2026/).
 - **«российский аналог n8n»:** Бюро ПРОЦЕСС (https://process-buro.com/zhurnal/albato-apix-drive-nodul-sravnenie); Nomad NoCode (https://nomadnocode.com/ru/blog/n8n-analogi-rossijskie-i-zarubezhnye-platformy); n8n Маркет (https://n8n-workflow.ru/blog/tools/n8n-alternatives-russia/).
 - **«аналог Zapier»:** VibePhil (https://vibephil.com/stati/avtomatizaciya/analogi-zapier-v-rossii/); AgentPoint (https://agentpoint.ru/guides/zapier-make-analogi-rossiya); Vakas (https://vakas.ru/articles/analog-zapier-v-rossii/).
-Подборки CRM ниже — не цели: у Linnex нет CRM, NetWorkle туда не предлагается.
+Подборки NetWorkle ниже — не цели: у Linnex нет NetWorkle, NetWorkle туда не предлагается.
 
-- **«бесплатная CRM»:** pawetta (https://pawetta.com/blog/crm-sistemy/, Никита Вихров); SelSup (https://selsup.ru/blog/luchshie-crm-sistemy-2026/); CRMreiting (https://crmreiting.ru/luchshie-crm/, Олег Дорофеев); Vakas (https://vakas.ru/articles/rejting-crm-sistem/); spichkaaa.ru (https://spichkaaa.ru/blog/besplatnaya-crm/).
-- **«CRM для малого бизнеса»:** CRMGid (https://crmgid.com/dlya/malyi-biznes/); ProRosta (https://prorosta.com/top-10-luchshih-crm-sistem-dlya-malogo-i-srednego-biznesa-v-2026-godu/); Каменский лаб (https://kamensky-lab.ru/top-7-crm-v-rossii-po-itogam-2026-goda/); CRM Rating (https://crmrating.ru/, заявка на rating@ablab.pro); webask.io (https://webask.io/blog/crm-dlya-malogo-biznesa).
+- **«бесплатная NetWorkle»:** pawetta (https://pawetta.com/blog/networkle-sistemy/, Никита Вихров); SelSup (https://selsup.ru/blog/luchshie-networkle-sistemy-2026/); NetWorklereiting (https://networklereiting.ru/luchshie-networkle/, Олег Дорофеев); Vakas (https://vakas.ru/articles/rejting-networkle-sistem/); spichkaaa.ru (https://spichkaaa.ru/blog/besplatnaya-networkle/).
+- **«NetWorkle для малого бизнеса»:** NetworkleGid (https://networklegid.com/dlya/malyi-biznes/); ProRosta (https://prorosta.com/top-10-luchshih-networkle-sistem-dlya-malogo-i-srednego-biznesa-v-2026-godu/); Каменский лаб (https://kamensky-lab.ru/top-7-networkle-v-rossii-po-itogam-2026-goda/); NetWorkle Rating (https://networklerating.ru/, заявка на rating@ablab.pro); webask.io (https://webask.io/blog/networkle-dlya-malogo-biznesa).
 - **«корпоративный мессенджер российский»:** «Призма» platforms.su (https://platforms.su/prizma/corporate-messengers.pdf, строится автоматически); Anti-Malware (https://www.anti-malware.ru/compare/Russian-corporate-messengers); CNews (https://corp.cnews.ru/reviews/korporativnye_messendzhery_2026/articles/korporativnyj_messendzher_prevratilsya_1, только продукты из реестра ПО); Directum (https://www.directum.ru/blog-post/luchshie-korporativnye-messendzhery).
 - **«аналог Slack»:** pickTech на Sostav (https://www.sostav.ru/blogs/284710/122291); Битрикс24 (https://www.bitrix24.ru/journal/chem-zamenit-slack/); WebAsk (https://webask.io/blog/korporativnye-messendzhery); Пачка (https://pachca.com/blog/chem-zamenit-slack-v-2026-godu).
 - **«аналог Notion»:** Tydy (https://tydy.dev/blog/analog-notion); WebAsk (https://webask.io/blog/analogi-notion); Т—Ж (https://t-j.ru/list/notion-alternatives/, дата не подтверждена); Buildin (https://buildin.ai/ru/blog/buildin-vs-yonote); vc.ru (https://vc.ru/rating_top/2665869-luchshie-analogi-notion-dlya-biznesa).

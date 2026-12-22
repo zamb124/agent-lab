@@ -6,7 +6,7 @@
 
 from apps.scheduler.config import get_scheduler_settings
 from apps.scheduler.dispatch import create_scheduler, require_scheduled_tasks_registered
-from apps.worker_manifest import wire_all
+from apps.worker_manifest.runtime import wire_all
 from core.logging.setup import setup_logging
 
 settings = get_scheduler_settings()

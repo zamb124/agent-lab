@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 platform=${1:?ios or android}
-export UI_E2E_USE_LVH_ME=1 LINNEX_SIM_DIR
+export LINNEX_SIM_DIR
 LINNEX_SIM_DIR=$(mktemp -d "${TMPDIR:-/tmp}/linnex-resume.XXXXXX")
 dir=$LINNEX_SIM_DIR
 device=
@@ -70,7 +70,7 @@ elif [[ $platform == android ]]; then
         echo "Set LINNEX_EMULATOR_SDK to the SDK with emulator and system-images;android-$api;$tag;arm64-v8a" >&2
         exit 1
     fi
-    device=emulator-5584
+    device=emulator-${LINNEX_ANDROID_PORT:-5584}
     if adb devices | grep -q "^$device"; then echo "$device is busy" >&2; exit 1; fi
     mkdir -p "$ANDROID_AVD_HOME/LinnexQA.avd"
     printf 'path=%s/LinnexQA.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$api" > "$ANDROID_AVD_HOME/LinnexQA.ini"
@@ -163,7 +163,7 @@ if [[ $platform == android ]]; then
             sleep 2
         done
     fi
-    if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse tcp:19483 tcp:19483; fi
+    if [[ ${LINNEX_SIM_DELIVERY:-0} != 1 ]]; then adb -s "$device" reverse "tcp:${LINNEX_SIM_PORT:-19483}" "tcp:${LINNEX_SIM_PORT:-19483}"; fi
     for product in "${products[@]}"; do adb -s "$device" install "$dir/$product.apk"; done
     if [[ ${LINNEX_SIM_TIMER_REPLAY:-0} == 1 ]]; then
         for product in "${products[@]}"; do
@@ -223,4 +223,10 @@ elif [[ ${LINNEX_SIM_COMPANY:-0} == 1 ]]; then
         suites=(tests/ui/e2e/native_retry.py "${suites[@]}")
     fi
 fi
-uv run pytest --wait-for-stack -n0 --reruns 0 -q "${suites[@]}"
+args=(--wait-for-stack -n0 --reruns 0 -q)
+if [[ -n ${LINNEX_PYTEST_PYTHON:-} ]]; then
+    args+=(-p scripts.testing.evidence --evidence-dir "${TEST_RUN_DIR:?}" --junitxml "$TEST_RUN_DIR/junit.xml" -o "cache_dir=$TEST_RUN_DIR/cache")
+    "$LINNEX_PYTEST_PYTHON" -m pytest "${args[@]}" "${suites[@]}"
+else
+    uv run pytest "${args[@]}" "${suites[@]}"
+fi

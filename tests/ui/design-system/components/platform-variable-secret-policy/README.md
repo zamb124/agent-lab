@@ -1,6 +1,6 @@
 # Variable Secret Policy
 
-`platform-variable-secret-policy` импортируется из `@platform/lib/components/variables/platform-variable-secret-policy.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-secret-policy.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-variable-secret-policy` импортируется из `@platform/lib/components/variables/platform-variable-secret-policy.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-secret-policy.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-secret-policy/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-secret-policy/playwright.spec.py -v
 ```

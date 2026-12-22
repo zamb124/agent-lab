@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -24,13 +21,10 @@ from apps.flows.src.models.trigger_config import (
     TriggerFlowIdPayload,
     TriggerResponse,
 )
-from core.context import reset_context, set_context
 from core.events import PlatformEventCatalogResponse
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.websocket import EmptyPayload
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 
@@ -44,22 +38,6 @@ def _flow_create_body(flow_id: str, name: str) -> dict[str, object]:
         "nodes": {"main": {"node_type": "llm_node", "prompt": "Test", "tools": []}},
         "edges": [{"from_node": "main", "to_node": None}],
     }
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_triggers_list_rest_and_op_share_payload(
@@ -82,7 +60,7 @@ async def test_triggers_list_rest_and_op_share_payload(
     )
     assert http_resp.status_code == 200, http_resp.text
     _ = ListResponse[TriggerResponse].model_validate(http_resp.json())
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_triggers_list(
             FlowsFlowIdPayload(flow_id=flow_id),
             user=user,
@@ -143,7 +121,7 @@ async def test_triggers_create_update_get_remove_rest_and_op_share_payload(
         headers=auth_headers_system,
     )
     assert http_get.status_code == 200, http_get.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_item = await op_flows_triggers_item(
             TriggerFlowIdPayload(flow_id=flow_id, trigger_id="wh_cmd"),
             user=user,
@@ -165,7 +143,7 @@ async def test_triggers_create_update_get_remove_rest_and_op_share_payload(
             "trigger_id": "wh_cmd_op",
         }
     )
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         created_op = await op_flows_triggers_create(
             op_create_body, user=user, di=di
         )
@@ -190,7 +168,7 @@ async def test_platform_events_catalog_rest_and_op_share_payload(
     )
     assert http_resp.status_code == 200, http_resp.text
     _ = PlatformEventCatalogResponse.model_validate(http_resp.json())
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         catalog = await op_flows_platform_events_catalog(
             EmptyPayload(),
             user=user,

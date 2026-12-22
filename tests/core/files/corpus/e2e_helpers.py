@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
-from apps.flows.src.state import ExecutionState
 from core.capabilities import (
     CapabilityCallRequest,
     CapabilityCallResponse,
@@ -106,16 +105,6 @@ def bind_persisted_user(user_id: str) -> None:
                 "metadata": {**context.metadata, "user_id": user_id},
             }
         )
-    )
-
-
-def execution_state_for_files(*, files: list[FileRef], user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id="files_read_e2e_task",
-        context_id="ctx",
-        user_id=user_id,
-        session_id="files_read_e2e_flow:ctx",
-        files=files,
     )
 
 

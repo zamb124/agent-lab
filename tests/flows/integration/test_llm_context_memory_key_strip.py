@@ -10,74 +10,30 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.resource import ResourceDefinition, ResourceType
-from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
 from apps.flows.src.tasks.llm_context_memory_key_strip_tasks import llm_context_memory_key_strip
-from core.context import clear_context, set_context
-from core.identity.company_membership import set_company_member_roles
+from core.context import require_context
 from core.llm_context.models import LLMContextPatch
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
+from core.models.identity_models import Company
+from core.types import JsonObject, require_json_object
+from tests.fixtures.auth import Principal
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
 
-def _ctx(company_id: str, tag: str, user_id: str = "system") -> Context:
-    return Context(
-        user=User(user_id=user_id, name=f"User {user_id}", groups=["admin"]),
-        active_company=Company(company_id=company_id, name=company_id, subdomain=""),
-        session_id=f"strip_{tag}",
-        channel="test",
-        metadata={},
-    )
-
-
-async def _seed_company_with_rogue_keys(di, crm_di, company_id: str, unique_id: str) -> dict:
-    """Компания с копией lara + memory-ключи, инъектированные во все поверхности."""
-    owner_id = f"owner_{unique_id}"
-    company = Company(
-        company_id=company_id,
-        name=f"Company {company_id}",
-        subdomain=f"strip-{unique_id}",
-        owner_user_id=owner_id,
-        members={},
-        metadata={
-            "ai_providers": {
-                "llm_context": {
-                    "memory": "session",
-                    "profile": "standard",
-                    "retrieval": {"mode": "hybrid"},
-                }
-            }
-        },
-    )
-    _ = await Company.set(company)
-    owner = User(user_id=owner_id, name=f"User {owner_id}")
-    _ = await User.set(owner)
-    _ = await set_company_member_roles(
-        authz=di.authz_service, company=company, user=owner, roles=["owner"]
-    )
-
-    set_context(_ctx(company_id, f"seed_{unique_id}", user_id=owner_id))
-    try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        _ = await load_tools_to_db(
-            flow_access_service=di.flow_access_service,
-            company_id=company_id,
-        )
-        loader = FlowsLoader(
-            bundles_dir=Path("apps/flows/bundles"),
-            registry_path=Path("apps/flows/registry.yaml"),
-            flow_access_service=di.flow_access_service,
-            files_service=di.files_service,
-            agent_memory_provisioner=di.agent_memory_provisioner,
-        )
-        _ = await loader._load_flow_bundle("lara")
+@pytest.fixture
+async def rogue_keys(lara_owner: Principal, unique_id: str) -> dict[str, str]:
+    company_id = lara_owner.company_id
+    async with lara_owner.context():
+        company = await Company.get(company_id)
+        assert company is not None
+        company.metadata["ai_providers"] = {
+            "llm_context": {"memory": "session", "profile": "standard", "retrieval": {"mode": "hybrid"}},
+        }
+        _ = await company.save(update_fields=["metadata"])
 
         # инъекция rogue-ключей в копию lara: nodes + branches.
         # create_version валидирует GraphNodeConfig строго и ключ отвергнет —
@@ -118,78 +74,60 @@ async def _seed_company_with_rogue_keys(di, crm_di, company_id: str, unique_id: 
             "branch_node_id": branch_node_ids[0],
             "resource_id": definition.resource_id,
         }
-    finally:
-        clear_context()
 
 
-async def test_strip_removes_memory_key_from_all_surfaces(di, crm_di) -> None:
-    unique_id = "a1"
-    company_id = f"strip-co-{unique_id}"
-    ids = await _seed_company_with_rogue_keys(di, crm_di, company_id, unique_id)
-
-    result = await llm_context_memory_key_strip(di=di)
-
-    assert result["companies"] >= 1
-    assert result["resource_definitions"] >= 1
-    assert result["flow_configs"] >= 1
-
-    # company metadata — memory вырезан, остальное цело
+async def _company_patch(company_id: str) -> JsonObject:
     fresh = await Company.get(company_id)
-    llm_context = fresh.metadata["ai_providers"]["llm_context"]
-    assert "memory" not in llm_context
-    assert llm_context["profile"] == "standard"
-    assert llm_context["retrieval"] == {"mode": "hybrid"}
-    LLMContextPatch.model_validate(llm_context)
+    assert fresh is not None
+    providers = require_json_object(fresh.metadata["ai_providers"])
+    return require_json_object(providers["llm_context"])
 
-    set_context(_ctx(company_id, f"verify_{unique_id}"))
-    try:
-        # flow — memory вырезан из nodes и branches, остальные поля целы
+
+async def test_strip_removes_memory_key_from_all_surfaces(
+    di, lara_owner: Principal, rogue_keys: dict[str, str],
+) -> None:
+    company_id = lara_owner.company_id
+    result = await llm_context_memory_key_strip(di=di, company_id=company_id)
+    assert result == {"status": "completed", "companies": 1, "resource_definitions": 1, "flow_configs": 1}
+
+    patch = await _company_patch(company_id)
+    assert patch == {"profile": "standard", "retrieval": {"mode": "hybrid"}}
+    _ = LLMContextPatch.model_validate(patch)
+
+    async with lara_owner.context():
         flow = await FlowConfig.current_for_flow("lara")
-        node_ctx = flow.nodes[ids["node_id"]]["llm_context"]
-        assert "memory" not in node_ctx
-        assert node_ctx["profile"] == "compact"
-        branch_ctx = flow.branches[ids["branch_id"]].nodes[ids["branch_node_id"]]["llm_context"]
-        assert "memory" not in branch_ctx
-        assert branch_ctx["budget"] == "medium"
-        LLMContextPatch.model_validate(node_ctx)
-    finally:
-        clear_context()
+        assert flow is not None and flow.nodes
+        node = require_json_object(flow.nodes[rogue_keys["node_id"]]["llm_context"])
+        assert node == {"profile": "compact"}
+        _ = LLMContextPatch.model_validate(node)
+        branch = flow.branches[rogue_keys["branch_id"]]
+        assert branch.nodes
+        assert branch.nodes[rogue_keys["branch_node_id"]]["llm_context"] == {"budget": "medium"}
 
-    # resource definition — memory вырезан, остальное цело
-    defs = await ResourceDefinition.objects.all()
-    target = [d for d in defs if d.resource_id == ids["resource_id"]]
-    assert len(target) == 1
-    assert "memory" not in target[0].config
-    assert target[0].config["compaction"] == "auto"
-    LLMContextPatch.model_validate(target[0].config)
+        definition = await ResourceDefinition.get(
+            ResourceDefinition.resource_row_id_for_active_company(rogue_keys["resource_id"])
+        )
+        assert definition is not None
+        assert definition.config == {"profile": "standard", "compaction": "auto"}
+        _ = LLMContextPatch.model_validate(definition.config)
 
 
-async def test_strip_idempotent_noop_on_repeat(di, crm_di) -> None:
-    unique_id = "b2"
-    company_id = f"strip-co-{unique_id}"
-    await _seed_company_with_rogue_keys(di, crm_di, company_id, unique_id)
+@pytest.mark.usefixtures("rogue_keys")
+async def test_strip_idempotent_noop_on_repeat(di, lara_owner: Principal) -> None:
+    async with lara_owner.context() as before:
+        first = await llm_context_memory_key_strip(di=di, company_id=lara_owner.company_id)
+        assert first["companies"] == 1 and require_context() is before
+        flow = await FlowConfig.current_for_flow("lara")
+        assert flow is not None
+        second = await llm_context_memory_key_strip(di=di, company_id=lara_owner.company_id)
+        assert second == {"status": "completed", "companies": 0, "resource_definitions": 0, "flow_configs": 0}
+        current = await FlowConfig.current_for_flow("lara")
+        assert current is not None and current.version == flow.version
+        assert "memory" not in await _company_patch(lara_owner.company_id)
 
-    first = await llm_context_memory_key_strip(di=di)
-    assert first["companies"] >= 1
 
-    set_context(_ctx(company_id, f"ver_{unique_id}"))
-    try:
-        flow_after_first = await FlowConfig.current_for_flow("lara")
-        version_after_first = flow_after_first.version
-    finally:
-        clear_context()
-
-    second = await llm_context_memory_key_strip(di=di)
-
-    set_context(_ctx(company_id, f"ver2_{unique_id}"))
-    try:
-        flow_after_second = await FlowConfig.current_for_flow("lara")
-        # no-op: версия не плодится повторным прогоном (dedup по content_signature)
-        assert flow_after_second.version == version_after_first
-    finally:
-        clear_context()
-
-    fresh = await Company.get(company_id)
-    assert "memory" not in fresh.metadata["ai_providers"]["llm_context"]
-    # вторая компания уже чиста — companies-счётчик не растёт от неё
-    assert second["companies"] <= first["companies"]
+@pytest.mark.usefixtures("rogue_keys")
+async def test_strip_does_not_change_another_company(di, lara_owner: Principal, unique_id: str) -> None:
+    result = await llm_context_memory_key_strip(di=di, company_id=f"empty-{unique_id}")
+    assert result == {"status": "completed", "companies": 0, "resource_definitions": 0, "flow_configs": 0}
+    assert (await _company_patch(lara_owner.company_id))["memory"] == "session"

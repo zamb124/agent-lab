@@ -14,14 +14,15 @@ import pytest_asyncio
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_delivery_e2e import (
+from tests.ui.e2e.storefront import (
+    _PHONE,
+    Storefront,
     _cart_to_sheet,
     _emulator_auth,
-    zoned_storefront,  # noqa: F401 — фикстура
+    create_storefront,
+    storefront_shot,
+    storefront_url,
 )
-from tests.ui.e2e.test_shop_feed_e2e import _PHONE, _shot
-from tests.ui.e2e.test_shop_storefront_desktop import Storefront, _create_storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
@@ -41,7 +42,7 @@ async def menu_only_storefront(
     unique_id: str,
 ) -> Storefront:
     """Витрина-меню: все три способа выдачи выключены — заказов нет."""
-    return await _create_storefront(
+    return await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"menu{unique_id[:8]}",
@@ -73,12 +74,12 @@ async def test_delivery_address_form_and_suggest(
     rows = sug.locator(".sugrow")
     await expect(rows.first).to_be_visible()
     assert await rows.count() > 0
-    await _shot(page, "phone-suggest", zoned_storefront.slug)
+    await storefront_shot(page, "phone-suggest", zoned_storefront.slug)
 
     await rows.first.click()
     await expect(page.locator("#zoneStat")).to_have_class("zstat ok", timeout=15_000)
     await expect(page.locator("#payBtn")).to_be_enabled()
-    await _shot(page, "phone-zone-ok", zoned_storefront.slug)
+    await storefront_shot(page, "phone-zone-ok", zoned_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -125,7 +126,7 @@ async def test_address_map_sheet_pick_point(
         "Определяем", timeout=20_000
     )
     await page.wait_for_timeout(3000)
-    await _shot(page, "phone-map-sheet", zoned_storefront.slug)
+    await storefront_shot(page, "phone-map-sheet", zoned_storefront.slug)
 
     confirm = sheet.locator("#amapBtn")
     await expect(confirm).to_be_enabled(timeout=15_000)
@@ -150,7 +151,7 @@ async def test_dtype_switch_resets_address_state(
 
     await page.locator(".seg button", has_text="Самовывоз").click()
     await expect(page.locator("#ca")).to_have_count(0)
-    await _shot(page, "phone-pickup", zoned_storefront.slug)
+    await storefront_shot(page, "phone-pickup", zoned_storefront.slug)
 
     await page.locator(".seg button", has_text="Доставка").click()
     await expect(page.locator("#ca")).to_be_visible()
@@ -177,20 +178,20 @@ async def test_details_reach_order(
     await page.locator("#dentrance").fill("3")
     await page.locator("#dfloor").fill("5")
     await page.locator("#dintercom").fill("123К")
-    await _shot(page, "phone-details", zoned_storefront.slug)
+    await storefront_shot(page, "phone-details", zoned_storefront.slug)
 
     await page.locator("#payBtn").click()
     await _emulator_auth(page, f"+7999{int(unique_id[:8], 16) % 10**7:07d}")
     await expect(page.locator(".done .code")).to_be_visible(timeout=20_000)
-    await _shot(page, "phone-done", zoned_storefront.slug)
+    await storefront_shot(page, "phone-done", zoned_storefront.slug)
 
     # Активный заказ сигналит пульсирующей точкой на табе «Заказы» —
     # висящего баннера над контентом больше нет.
-    _ = await page.goto(_page_url(zoned_storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(zoned_storefront.slug), wait_until="load")
     orders_tab = page.locator('.acctnav [data-tab="orders"]')
     await expect(orders_tab).to_have_class("has-active", timeout=15_000)
     await expect(page.locator(".abanner")).to_have_count(0)
-    await _shot(page, "phone-active-dot", zoned_storefront.slug)
+    await storefront_shot(page, "phone-active-dot", zoned_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -200,7 +201,7 @@ async def test_menu_only_hides_ordering_ui(
     page: Page, menu_only_storefront: Storefront, _viewport: None
 ) -> None:
     """Режим «витрина-меню»: без выдачи нет кнопок покупки, корзины и листа."""
-    _ = await page.goto(_page_url(menu_only_storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(menu_only_storefront.slug), wait_until="load")
     await expect(page.locator(".item").first).to_be_visible()
     await expect(page.locator(".add")).to_have_count(0)
     await expect(page.locator(".stepper")).to_have_count(0)
@@ -211,7 +212,7 @@ async def test_menu_only_hides_ordering_ui(
     await expect(csheet).to_have_class("sheet show")
     await expect(csheet.locator(".pprice")).to_be_visible()
     await expect(csheet.locator(".big")).to_have_count(0)
-    await _shot(page, "phone-menu-only", menu_only_storefront.slug)
+    await storefront_shot(page, "phone-menu-only", menu_only_storefront.slug)
 
 
 @pytest.mark.asyncio
@@ -239,4 +240,4 @@ async def test_admin_settings_delivery_section(
     # Скролл к карте и пауза на подгрузку тайлов перед скриншотом.
     await zone_map.scroll_into_view_if_needed()
     await ui_page_system.wait_for_timeout(2500)
-    await _shot(ui_page_system, "admin-delivery", zoned_storefront.slug)
+    await storefront_shot(ui_page_system, "admin-delivery", zoned_storefront.slug)

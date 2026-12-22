@@ -2,6 +2,7 @@ const FRONTEND_SCREEN_BY_ROUTE: Readonly<Record<string, string>> = Object.freeze
     dashboard: 'dashboard',
     platform_services: 'services',
     team: 'team',
+    'ai-router': 'ai_router',
     'api-keys': 'api_keys',
     'company-variables': 'company_variables',
     'company-voice-providers': 'company_voice_providers',

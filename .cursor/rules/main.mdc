@@ -11,9 +11,9 @@ alwaysApply: true
 
 SaaS автоматизации средних компаний. Подписка создаёт `Company` (`company_id`, свой subdomain) и открывает сервисы из § Сервисы и стек. Один аккаунт, одна компания, одна сессия.
 
-- Агентов строит сама компания во Flows: граф нод, код в isolated sandbox, skills, tools, MCP, datasources. Новая продуктовая потребность закрывается flow, skill или capability, а не новым сервисом.
+- Компании строят агентов во Flows (граф нод, isolated sandbox, skills, tools, MCP, datasources). Новые сценарии — flow, skill или capability без нового сервиса.
 - Lara (`flow_id=lara`) — ассистент всех SPA.
-- Всё, за что платит платформа (LLM, embeddings, STT/TTS, LiveKit, Sandbox), проходит billing span → settlement → `UsageRecord` → баланс компании; нет span — нет денег — баг → `billing.mdc`.
+- Расходы платформы (LLM, embeddings, STT/TTS, LiveKit, Sandbox) требуют billing span → settlement → `UsageRecord` → баланс компании по `billing.mdc`.
 - Мульти-бренд: одна кодовая база, несколько apex-доменов, бренд по `Host` → `configuration.mdc` § Бренды.
 - Linnex Agent — одно приложение для любой ОС: окно ассистента с выбором модели и встроенный IDE-агент ACP; `local_*` исполняет только клиент на машине пользователя → `desktop.mdc`.
 
@@ -26,10 +26,10 @@ AI-first. UI, агенты, Sandbox, Flows, MCP, CLI, SDK, справка и с�
 | Сущность | Владелец | Подключение | Правило |
 |---|---|---|---|
 | Файлы и документы | `core/files` + `apps/office` | `FilesService`, chunked Files API → `file_id` | `files.mdc`, `office.mdc` |
-| Задача любого рода (HITL, CRM, агенту) | `WorkItem`: `core/worktracker` + `apps/worktracker` | `WorkItemService`, фабрики `worktracker/*` | `worktracker.mdc` |
+| Задача любого рода (HITL, NetWorkle, агенту) | `WorkItem`: `core/worktracker` + `apps/worktracker` | `WorkItemService`, фабрики `worktracker/*` | `worktracker.mdc` |
 | Общение людей и агентов | `apps/sync` | `SyncClient`, builtins `sync_*` | `sync.mdc` |
 | Агенты, автоматизации, их интерфейсы | `apps/flows` | A2A 1.0, триггер `platform_event`, `<platform-flow-ui>` | `flows.mdc` |
-| Бизнес-сущности и граф связей | `apps/crm` | `CrmClient`, builtins `crm_*` | `crm.mdc` |
+| Бизнес-сущности и граф связей | `apps/networkle` | `NetworkleClient`, builtins `networkle_*` | `networkle.mdc` |
 | Страницы знаний | `apps/wiki` | `WikiClient`, builtins `wiki_*` | `wiki.mdc` |
 | Семантический индекс | `apps/rag`, `core/rag` | `RagClient`, индекс по `file_id` | `rag.mdc` |
 | Речь STT/TTS/VAD | `apps/voice`, `core/clients/voice_resolver.py` | `voice_resolver` | `voice.mdc` |
@@ -128,7 +128,7 @@ apps/<svc>/
 - Общее — из `create_service_app` (`core/app/factory.py`): middleware, платформенные роутеры, health, tracing/logging lifecycle, каталог событий, `static_mounts`, `/{segment}/services`. Свой lifespan, `on_startup`/`on_shutdown`, `@app.exception_handler`, `app.add_middleware` в `main.py` запрещены → `architecture.mdc` § App-level поведение. `[без гейта]`
 - Статика и SPA-fallback — только `mount_service_spa` (`core/app/spa.py`) после собственных маршрутов; core-статику (`/static/core/lib` — собранный `embed-dist`, затем `/static/core`) монтирует только `mount_core_frontend`.
 - Сервис без UI (`secrets`, `scheduler`, `realtime`, `browser`, `search`, `voice`, `sandbox`) — подмножество той же схемы без новых папок `[без гейта]`. `idle` — процесс без HTTP: `di.py`, `worker.py`, `worker_a2a_push.py`, `tasks/`. `apps/test_a2a_sample` — образ A2A-агента тестового стека. Домен с моделями в `core/` держит в `apps/<svc>/` только `api/`, `realtime/`, `ui/` и `worker.py` с `tasks/`.
-- `apps/` содержит только процессы из § Сервисы и стек и библиотечный домен без HTTP-процесса `apps/worker_manifest.py` (топология очередей TaskIQ). Гейт: `scripts/gates/repo/rules_drift.py`.
+- `apps/` содержит только процессы из § Сервисы и стек и библиотечный домен без HTTP-процесса `apps/worker_manifest/` (топология очередей TaskIQ). Гейт: `scripts/gates/repo/rules_drift.py`.
 ### Исключения
 
 - Исключение: flows держит код в `apps/flows/src/**` по whitelist пакетов → `flows.mdc` § Layout.
@@ -175,7 +175,7 @@ apps/<svc>/
 | Файл, документ Documents | `file_id` `FileRecord` `FileRef`; `catalog_id`, `document_type` | `files.mdc`, `office.mdc` |
 | RAG-документ, страница wiki | `document_id` `VectorDocument`; `wiki_page_id` `WikiPage` | `rag.mdc`, `wiki.mdc` |
 | Datasource, склад | `datasource_id`, `connector_id`; `StockMove`, `StockQuant` | `datasources.mdc`, `stock.mdc` |
-| CRM | `entity_id` `CRMEntity` `entity_type`; `relationship_id`; `template_key`/`template_id`; `task_id` `CRMTask`; `suggest_id` | `crm.mdc` |
+| NetWorkle | `entity_id` `NetworkleEntity` `entity_type`; `relationship_id`; `template_key`/`template_id`; `task_id` `NetworkleTask`; `suggest_id` | `networkle.mdc` |
 | Задача, очередь, доска | `work_item_id` `WorkItem`; `work_queue_id`; `board_id`, `board_column_id` | `worktracker.mdc` |
 | Sync | `channel_id`, `thread_id`, `message_id`, `call_id`, `recording_id`, `link_token`, `git_ref_id` | `sync.mdc` |
 | Витрина, заказ | `shop_id` `Shop`, `shop_table_id`, `shop_product_id`, `shop_order_id`, `shop_domain_id` | `shop.mdc` |
@@ -185,14 +185,14 @@ apps/<svc>/
 | Голос, credential, расписание | `provider`/`model`/`voice`/`kind`; `credential_id`; `schedule_task_id`, `schedule_id` | `voice.mdc`, `integrations.mdc`, `taskiq.mdc` |
 | Событие, запрос, трейс | `PlatformEvent` (`event_id`, `type`, `payload`, `meta`); `request_id`, `trace_id`, `span_id` | `events.mdc`, `logging.mdc`, `tracing.mdc` |
 | Деньги, API-ключ, заявка | `usage_id` `UsageRecord`, `transaction_id`; `key_id` `ApiKeyRecord`; `lead_request_id` | `billing.mdc`, `authorization.mdc`, `frontend.mdc` |
-| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `sandbox_client` `SandboxClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `crm_client` `CrmClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
+| Операция, DI, LLM | `op_<entity>_<verb>`, `<SVC>_OPERATIONS`, `<Process>Di`, `di`; `provider`, `model`, `messages`; `llm_runtime` `LLMRuntime`; `file_extract_cache` `FileExtractCache`; `egress_route_preference` `EgressRoutePreference`; `push_notification_store` `PushNotificationStore`; `session_lock` `SessionLockStore`; `browser_preview_sessions` `BrowserPreviewSessions`; `platform_events_redis` `PlatformEventsRedis`; `service_client` `ServiceClient`; `sandbox_client` `SandboxClient`; `documents_client` `DocumentsClient`; `datasource_client` `DatasourceClient`; `files_client` `FilesClient`; `rag_client` `RagClient`; `stock_client` `StockClient`; `wiki_client` `WikiClient`; `networkle_client` `NetworkleClient`; `sync_client` `SyncClient`; `geo_client` `GeoClient`; `voice_resolver` `VoiceResolver`; `brand_resolver` `BrandResolver`; `LlmDeployment`; `bind_ai_platform` `AiPlatformConfig`; `token_service` `TokenService`; `get_invite_token_service` `InviteTokenService`; `speech_to_chat_poll` `SpeechToChatPoll`; `bind_push_channels` `PushChannels`; `audio_transcription` `SyncAudioTranscription`; `image_gen` `ImageGenConfig` | `architecture.mdc`, `ai_models.mdc` |
 
 | Смысл | Использовать | Не использовать |
 |---|---|---|
 | Изоляция компании | `company_id` | `tenant_id`, `org_id`, `workspace_id` |
 | Host компании | `company_subdomain` | `tenant_subdomain`, `tenant_host`, `tenant_slug` |
 | Пространство | `namespace` | `space_id`, `workspace_id` (space/workspace — только UI-copy) |
-| Организация в CRM | `entity_type="organization"` | `company_id`, `Company` |
+| Организация в NetWorkle | `entity_type="organization"` | `company_id`, `Company` |
 | Id и тип сущности | `<entity>_id`; `<entity>_type` или `kind` | голые `id`, `type` в доменной модели |
 | Кастомные поля, метаданные | `attributes`; `metadata` | `attrs`, `data` |
 | Тело события, HTTP JSON | `payload`; `request_body`, `response_payload` | `data`, `result`, `raw`, голый `response` |
@@ -206,7 +206,7 @@ apps/<svc>/
 
 1. Свой файл — `make lint <path>` (`.py`: ruff + basedpyright; `.ts`/`.js`: `lint-ts`).
 2. Свой срез / перед завершением — `make lint` по затронутому контуру: ruff → `scripts.gates --suite lint` → basedpyright (`apps`/`core`, warning = fail) → `make lint-ts` (`tsc` + `scripts.gates --suite lint_ts`); красное вне своего diff — сообщить, не править.
-3. CI `make test` → `test-static` — тот же контур; warning = fail.
+3. CI `make test` включает `make test ONLY=static` — тот же контур; warning = fail.
 
 Каталог гейтов → `.cursor/skills/refactor-engineer/references/gates.md`. `[без гейта]`
 
@@ -218,7 +218,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 |---|---|---|
 | flows | 8001 | графы агентов, skills, tools, A2A, Flow UI, триггеры |
 | frontend | 8002 | консоль компании, auth, billing, лендинг |
-| crm | 8003 | NetWorkle |
+| networkle | 8003 | NetWorkle |
 | rag | 8004 | семантический индекс |
 | sync | 8005 | чат, звонки, Git |
 | scheduler | 8006 | расписания |
@@ -235,8 +235,9 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | shop | 8027 | витрина, меню, заказ |
 | geo | 8028 | адреса, зоны, маршруты |
 | sandbox | 8029 | выполнение и проверка кода, SDK, capabilities, редактор → `sandbox.mdc` |
+| router | 8030 | Linnex AI Router |
 
-Очереди и воркеры TaskIQ — `apps/worker_manifest.py` → `taskiq.mdc`. Команды разработки → `AGENTS.md`.
+Очереди и воркеры TaskIQ — `apps/worker_manifest/` → `taskiq.mdc`. Команды разработки → `AGENTS.md`.
 
 ## Навигация
 
@@ -287,7 +288,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `mobile.mdc` | Linnex и Linnex Agents для iOS и Android |
 | `desktop.mdc` | Linnex Agent; `local_*` только на клиенте |
 | `ai_models.mdc` | модели через `core.ai` |
-| `crm.mdc` | граф CRM; задача — `WorkItem` |
+| `networkle.mdc` | граф NetWorkle; задача — `WorkItem` |
 | `worktracker.mdc` | любая задача — `WorkItem` |
 | `sync.mdc` | чат, звонки, упоминания |
 | `mail.mdc` | почта и календарь |

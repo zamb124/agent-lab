@@ -425,6 +425,22 @@ class RedisClient:
                 return False
         return False
 
+    async def compare_and_set(self, key: str, expected: str | None, value: str, *, ttl: int) -> bool:
+        """Atomically publish only against the exact version read. None requires an absent key."""
+        if ttl <= 0:
+            raise ValueError("Redis TTL must be positive")
+        if expected is None:
+            return await self.set_nx(key, value, ttl)
+        script = """
+        if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+        redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+        return 1
+        """
+        try:
+            return await self.eval(script, 1, key, expected, value, ttl) == 1
+        except (RedisError, OSError, RuntimeError) as exc:
+            raise RedisOperationError("compare_and_set unavailable") from exc
+
     async def set_nx(self, key: str, value: str, ttl_seconds: int) -> bool:
         """
         `SET key value NX EX ttl`. True только если ключ раньше отсутствовал.

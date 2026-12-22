@@ -23,24 +23,7 @@ from core.billing.settlement_rules import (
 )
 from core.tracing.models import Span
 from core.types import JsonObject
-
-
-def _span(
-    *,
-    operation_name: str = "flows.node.run",
-    service_name: str = "flows",
-    event_type: str | None = None,
-    attributes: JsonObject | None = None,
-) -> Span:
-    return Span(
-        span_id="s1",
-        trace_id="t1",
-        operation_name=operation_name,
-        start_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        service_name=service_name,
-        event_type=event_type,
-        attributes=attributes if attributes is not None else {},
-    )
+from tests.core.billing.builders import settlement_span
 
 
 def test_parse_settlement_rules_json_minimal_document() -> None:
@@ -113,8 +96,8 @@ def test_rule_matches_operation_name_prefix() -> None:
         usage_type="tool_call",
         match=SettlementRuleMatch(operation_name_prefix="flows."),
     )
-    assert rule_matches_span(rule, _span(operation_name="flows.x")) is True
-    assert rule_matches_span(rule, _span(operation_name="crm.x")) is False
+    assert rule_matches_span(rule, settlement_span(operation_name="flows.x")) is True
+    assert rule_matches_span(rule, settlement_span(operation_name="networkle.x")) is False
 
 
 def test_rule_matches_operation_name_equals() -> None:
@@ -124,8 +107,8 @@ def test_rule_matches_operation_name_equals() -> None:
         usage_type="tool_call",
         match=SettlementRuleMatch(operation_name_equals="exact.op"),
     )
-    assert rule_matches_span(rule, _span(operation_name="exact.op")) is True
-    assert rule_matches_span(rule, _span(operation_name="exact.op.other")) is False
+    assert rule_matches_span(rule, settlement_span(operation_name="exact.op")) is True
+    assert rule_matches_span(rule, settlement_span(operation_name="exact.op.other")) is False
 
 
 def test_rule_matches_operation_name_regex() -> None:
@@ -135,8 +118,8 @@ def test_rule_matches_operation_name_regex() -> None:
         usage_type="tool_call",
         match=SettlementRuleMatch(operation_name_regex=r"^flows\.(llm|agent)\."),
     )
-    assert rule_matches_span(rule, _span(operation_name="flows.llm.invoke")) is True
-    assert rule_matches_span(rule, _span(operation_name="flows.tool.invoke")) is False
+    assert rule_matches_span(rule, settlement_span(operation_name="flows.llm.invoke")) is True
+    assert rule_matches_span(rule, settlement_span(operation_name="flows.tool.invoke")) is False
 
 
 def test_rule_matches_service_name_equals() -> None:
@@ -146,8 +129,8 @@ def test_rule_matches_service_name_equals() -> None:
         usage_type="llm_request",
         match=SettlementRuleMatch(service_name_equals="rag"),
     )
-    assert rule_matches_span(rule, _span(service_name="rag")) is True
-    assert rule_matches_span(rule, _span(service_name="flows")) is False
+    assert rule_matches_span(rule, settlement_span(service_name="rag")) is True
+    assert rule_matches_span(rule, settlement_span(service_name="flows")) is False
 
 
 def test_rule_matches_event_type_equals() -> None:
@@ -157,8 +140,8 @@ def test_rule_matches_event_type_equals() -> None:
         usage_type="llm_request",
         match=SettlementRuleMatch(event_type_equals="span.end"),
     )
-    assert rule_matches_span(rule, _span(event_type="span.end")) is True
-    assert rule_matches_span(rule, _span(event_type="other")) is False
+    assert rule_matches_span(rule, settlement_span(event_type="span.end")) is True
+    assert rule_matches_span(rule, settlement_span(event_type="other")) is False
 
 
 def test_rule_matches_prefix_and_attribute_and_equals_and() -> None:
@@ -174,15 +157,15 @@ def test_rule_matches_prefix_and_attribute_and_equals_and() -> None:
             attribute_equals={"k": 1},
         ),
     )
-    ok = _span(
+    ok = settlement_span(
         operation_name="api.v1.call",
         service_name="sync",
         event_type="e1",
         attributes={"k": 1},
     )
     assert rule_matches_span(rule, ok) is True
-    assert rule_matches_span(rule, _span(operation_name="api.other", attributes={"k": 1})) is False
-    assert rule_matches_span(rule, _span(operation_name="api.v1.call", attributes={"k": 2})) is False
+    assert rule_matches_span(rule, settlement_span(operation_name="api.other", attributes={"k": 1})) is False
+    assert rule_matches_span(rule, settlement_span(operation_name="api.v1.call", attributes={"k": 2})) is False
 
 
 def test_rule_matches_attribute_equals() -> None:
@@ -194,9 +177,9 @@ def test_rule_matches_attribute_equals() -> None:
             attribute_equals={"platform.billing.resource_name": "llm:gpt-4"},
         ),
     )
-    attrs = {"platform.billing.resource_name": "llm:gpt-4"}
-    assert rule_matches_span(rule, _span(attributes=attrs)) is True
-    assert rule_matches_span(rule, _span(attributes={})) is False
+    attrs: JsonObject = {"platform.billing.resource_name": "llm:gpt-4"}
+    assert rule_matches_span(rule, settlement_span(attributes=attrs)) is True
+    assert rule_matches_span(rule, settlement_span(attributes={})) is False
 
 
 def test_rule_matches_attribute_regex() -> None:
@@ -208,9 +191,9 @@ def test_rule_matches_attribute_regex() -> None:
             attribute_regex={"platform.llm.model": r"^(gpt|claude)-"},
         ),
     )
-    assert rule_matches_span(rule, _span(attributes={"platform.llm.model": "gpt-4o"})) is True
-    assert rule_matches_span(rule, _span(attributes={"platform.llm.model": "deepseek-chat"})) is False
-    assert rule_matches_span(rule, _span(attributes={})) is False
+    assert rule_matches_span(rule, settlement_span(attributes={"platform.llm.model": "gpt-4o"})) is True
+    assert rule_matches_span(rule, settlement_span(attributes={"platform.llm.model": "deepseek-chat"})) is False
+    assert rule_matches_span(rule, settlement_span(attributes={})) is False
 
 
 def test_settlement_match_invalid_regex_raises() -> None:
@@ -223,14 +206,14 @@ def test_rule_matches_attribute_keys_present() -> None:
         rule_id="r1",
         resource_name="llm:*",
         usage_type="llm_request",
-        match=SettlementRuleMatch(attribute_keys_present=["platform.billing.settlement_quantity_rub"]),
+        match=SettlementRuleMatch(attribute_keys_present=["platform.billing.quantity"]),
     )
-    assert rule_matches_span(rule, _span(attributes={})) is False
+    assert rule_matches_span(rule, settlement_span(attributes={})) is False
     assert rule_matches_span(
-        rule, _span(attributes={"platform.billing.settlement_quantity_rub": None})
+        rule, settlement_span(attributes={"platform.billing.quantity": None})
     ) is False
     assert rule_matches_span(
-        rule, _span(attributes={"platform.billing.settlement_quantity_rub": 43})
+        rule, settlement_span(attributes={"platform.billing.quantity": 43})
     ) is True
 
 
@@ -259,7 +242,7 @@ def test_billing_settlement_span_rejects_non_string_operation_name() -> None:
 
 def test_resolve_matched_rules_empty_rules() -> None:
     doc = SettlementRulesDocument(rules=[])
-    assert resolve_matched_rules_by_priority_asc(doc, _span()) == []
+    assert resolve_matched_rules_by_priority_asc(doc, settlement_span()) == []
 
 
 def test_resolve_matched_rules_no_match() -> None:
@@ -273,7 +256,7 @@ def test_resolve_matched_rules_no_match() -> None:
             )
         ],
     )
-    assert resolve_matched_rules_by_priority_asc(doc, _span(operation_name="yes.op")) == []
+    assert resolve_matched_rules_by_priority_asc(doc, settlement_span(operation_name="yes.op")) == []
 
 
 def test_resolve_disabled_rule_excluded() -> None:
@@ -294,7 +277,7 @@ def test_resolve_disabled_rule_excluded() -> None:
             ),
         ],
     )
-    out = resolve_matched_rules_by_priority_asc(doc, _span(operation_name="z.q"))
+    out = resolve_matched_rules_by_priority_asc(doc, settlement_span(operation_name="z.q"))
     assert len(out) == 1
     assert out[0].rule_id == "on"
 
@@ -319,7 +302,7 @@ def test_resolve_first_win() -> None:
             ),
         ],
     )
-    span = _span(operation_name="x.y")
+    span = settlement_span(operation_name="x.y")
     out = resolve_matched_rules_by_priority_asc(doc, span)
     assert len(out) == 1
     assert out[0].rule_id == "a"
@@ -347,7 +330,7 @@ def test_resolve_first_win_across_two_exclusive_groups_picks_best_priority() -> 
             ),
         ],
     )
-    out = resolve_matched_rules_by_priority_asc(doc, _span(operation_name="m.x"))
+    out = resolve_matched_rules_by_priority_asc(doc, settlement_span(operation_name="m.x"))
     assert len(out) == 1
     assert out[0].rule_id == "gb"
 
@@ -381,7 +364,7 @@ def test_resolve_exclusive_group_one_winner() -> None:
             ),
         ],
     )
-    span = _span(operation_name="z.q")
+    span = settlement_span(operation_name="z.q")
     out = resolve_matched_rules_by_priority_asc(doc, span)
     ids = {r.rule_id for r in out}
     assert ids == {"high", "solo"}
@@ -424,50 +407,50 @@ def test_resolve_two_exclusive_groups_both_winners_plus_standalone() -> None:
             ),
         ],
     )
-    out = resolve_matched_rules_by_priority_asc(doc, _span(operation_name="q.x"))
+    out = resolve_matched_rules_by_priority_asc(doc, settlement_span(operation_name="q.x"))
     ids = {r.rule_id for r in out}
     assert ids == {"a1", "b1", "standalone"}
 
 
 def test_quantity_const_and_attr() -> None:
-    span = _span(attributes={"platform.llm.input_tokens": 7})
+    span = settlement_span(attributes={"platform.llm.input_tokens": 7})
     assert quantity_from_span("const:3", span) == 3
     assert quantity_from_span("attr:platform.llm.input_tokens", span) == 7
 
 
 def test_quantity_const_zero_allowed() -> None:
-    assert quantity_from_span("const:0", _span()) == 0
+    assert quantity_from_span("const:0", settlement_span()) == 0
 
 
 def test_quantity_const_negative_raises() -> None:
     with pytest.raises(ValueError, match=">= 0"):
-        quantity_from_span("const:-1", _span())
+        quantity_from_span("const:-1", settlement_span())
 
 
 def test_quantity_attr_empty_key_raises() -> None:
     with pytest.raises(ValueError, match="empty attribute key"):
-        quantity_from_span("attr:", _span())
+        quantity_from_span("attr:", settlement_span())
 
 
 def test_quantity_attr_whitespace_only_key_raises() -> None:
     with pytest.raises(ValueError, match="empty attribute key"):
-        quantity_from_span("attr:   ", _span())
+        quantity_from_span("attr:   ", settlement_span())
 
 
 def test_quantity_from_invalid_format_raises() -> None:
     with pytest.raises(ValueError, match="unknown quantity_from format"):
-        quantity_from_span("bad", _span())
+        quantity_from_span("bad", settlement_span())
 
 
 def test_quantity_attr_missing_raises() -> None:
     with pytest.raises(ValueError, match="attribute 'platform.missing' is missing"):
-        quantity_from_span("attr:platform.missing", _span(attributes={}))
+        quantity_from_span("attr:platform.missing", settlement_span(attributes={}))
 
 
 def test_quantity_attr_not_int_raises() -> None:
     with pytest.raises(ValueError, match="invalid literal"):
-        quantity_from_span("attr:platform.x", _span(attributes={"platform.x": "nope"}))
+        quantity_from_span("attr:platform.x", settlement_span(attributes={"platform.x": "nope"}))
 
 
 def test_quantity_attr_zero_allowed() -> None:
-    assert quantity_from_span("attr:platform.x", _span(attributes={"platform.x": 0})) == 0
+    assert quantity_from_span("attr:platform.x", settlement_span(attributes={"platform.x": 0})) == 0

@@ -5,19 +5,15 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.src.durable_execution import apply_state_delta, build_state_delta
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.mutation_policy import user_code_state_mutation_guard
 from core.ai.requirements import LLMSelection
 from core.errors import FrozenStateFieldError
-
-
-def _state() -> ExecutionState:
-    return ExecutionState(task_id="task-1", context_id="ctx-1", user_id="user-1", session_id="flow:ctx-1")
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
     """Reducer восстанавливает выбор хода типизированным и снимает его ходом без ключей."""
-    before = _state()
+    before = workflow_state()
     turn = before.model_copy(deep=True)
     turn.llm_selection = LLMSelection(provider="custom:corp", model="corp-chat")
     turn.device_name = "ide-1"
@@ -43,7 +39,7 @@ def test_turn_fields_survive_ledger_delta_roundtrip() -> None:
 
 def test_turn_selection_assigned_as_json_is_typed() -> None:
     """Копия проекции присваивает JSON-форму: state хранит LLMSelection, а не dict."""
-    state = _state()
+    state = workflow_state()
     state["llm_selection"] = {"provider": "custom:corp", "model": "corp-chat"}
 
     assert state.llm_selection == LLMSelection(provider="custom:corp", model="corp-chat")
@@ -58,7 +54,7 @@ def test_turn_selection_assigned_as_json_is_typed() -> None:
     ],
 )
 def test_user_code_cannot_assign_turn_fields(field: str, value: LLMSelection | str) -> None:
-    state = _state()
+    state = workflow_state()
     with user_code_state_mutation_guard():
         with pytest.raises(FrozenStateFieldError):
             state[field] = value

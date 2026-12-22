@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-import time
 import uuid
 from typing import Any, cast
 
 import pytest
 
 from core.viz.models import VIZ_CONTENT_TYPE, parse_viz_document_bytes
+from tests.fixtures.office_files import download_flow_file
 from tests.flows._a2a_v1 import SEND_MESSAGE, a2a_rpc, a2a_wait_task_completed
 from tests.office.access_helpers import parse_viz_stream_url
 
@@ -143,26 +143,6 @@ def _json_object_from_tool_result(raw: object) -> dict[str, Any] | None:
     return None
 
 
-async def _download_file(flows_client_http, headers: dict[str, str], file_id: str) -> bytes:
-    deadline = time.monotonic() + 30.0
-    last_status = 0
-    last_body = ""
-    while time.monotonic() < deadline:
-        response = await flows_client_http.get(
-            f"/frontend/api/v1/files/download/{file_id}", headers=headers
-        )
-        if response.status_code == 200:
-            return response.content
-        last_status = response.status_code
-        last_body = response.text
-        if response.status_code != 404:
-            break
-        await asyncio.sleep(0.2)
-    raise AssertionError(
-        f"download {file_id!r} failed: status={last_status}, body={last_body}"
-    )
-
-
 @pytest.mark.asyncio
 async def test_agent_create_viz_office_roundtrip_and_export(
     flows_client_http,
@@ -283,7 +263,7 @@ async def test_agent_create_viz_office_roundtrip_and_export(
                 break
             await asyncio.sleep(0.1)
         assert svg_file_id is not None, "export_viz SVG sidecar missing from state.files"
-        svg_bytes = await _download_file(flows_client_http, headers, svg_file_id)
+        svg_bytes = await download_flow_file(flows_client_http, headers, svg_file_id)
         assert title in svg_bytes.decode("utf-8")
         assert b"<svg" in svg_bytes
     finally:

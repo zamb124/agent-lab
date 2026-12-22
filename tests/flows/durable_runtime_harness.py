@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import pytest
 from a2a.helpers.proto_helpers import get_message_text
 
 from apps.flows.di import FlowsDi
@@ -8,8 +9,10 @@ from apps.flows.src.durable_execution import (
     RunStartedPayload,
     WorkflowEventType,
 )
+from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.nodes import BaseNode
 from apps.flows.src.state import ExecutionState
+from apps.flows.src.state.interrupt import HandoffInterrupt
 from core.a2a.codec import mapping_from_struct
 
 
@@ -24,26 +27,38 @@ def tool_result_contents(state: ExecutionState) -> dict[str, str]:
     return out
 
 
-def workflow_state(
-    *,
-    flow_id: str,
-    unique_id: str,
-    branch_id: str = "default",
-    content: str | None = None,
-    **extra: object,
-) -> ExecutionState:
-    context_id = f"context-{unique_id}"
-    payload: dict[str, object] = {
-        "task_id": f"task-{unique_id}",
-        "context_id": context_id,
-        "user_id": f"user-{unique_id}",
-        "session_id": f"{flow_id}:{context_id}",
-        "branch_id": branch_id,
-    }
-    if content is not None:
-        payload["content"] = content
-    payload.update(extra)
-    return ExecutionState.model_validate(payload)
+async def start_child_handoff(
+    di: FlowsDi, parent: ExecutionState, child_flow_id: str, *, case_id: str
+) -> tuple[HandoffInterrupt, ExecutionState]:
+    """Передать заявку через зарегистрированный инструмент и создать состояние дочернего Flow."""
+    handoff = di.tool_registry.get("handoff_to_flow")
+    assert handoff is not None
+    with pytest.raises(FlowInterrupt) as raised:
+        _ = await handoff.run(
+            {
+                "target_flow_id": child_flow_id,
+                "target_branch_id": "default",
+                "variables": {"case_id": case_id},
+                "reason": "Нужна специализация",
+            },
+            parent,
+        )
+    body = raised.value.body
+    assert isinstance(body, HandoffInterrupt)
+    orchestrator = di.node_constructor.handoff_orchestrator_service
+    request = await orchestrator.validate_handoff_target(body)
+    context_id, session_id = orchestrator.build_child_session_ids(parent.context_id, child_flow_id)
+    child = await orchestrator.ensure_child_state(
+        parent_state=parent,
+        body=request,
+        child_session_id=session_id,
+        child_context_id=context_id,
+        child_depth=orchestrator.assert_handoff_depth_allowed(parent),
+    )
+    assert child.session_id == session_id
+    assert child.context_id == context_id
+    assert child.variables == {"case_id": case_id}
+    return request, child
 
 
 async def ensure_workflow_started(

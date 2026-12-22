@@ -283,3 +283,26 @@ async def test_sync_http_500_does_not_empty_catalog(
     finally:
         flows_set_settings(original_settings)
         await server.close()
+
+
+@pytest.mark.asyncio
+async def test_catalog_sync_keeps_analysis_and_uses_last_provider_record(di, unique_id: str) -> None:
+    from core.ai.models.contracts import ArtificialAnalysisIndices
+
+    analysis = ArtificialAnalysisIndices(intelligence_index=42, model_permaslug=unique_id)
+    original = AIModelRecord(provider="groq", model_id=unique_id, artificial_analysis=analysis)
+    updated = AIModelRecord(provider="groq", model_id=unique_id, context_length=8192)
+    other = AIModelRecord(provider="groq", model_id=f"other-{unique_id}")
+    try:
+        assert await AIModelRecord.sync_catalog([original, other]) == 2
+        assert await AIModelRecord.sync_catalog([original, updated]) == 1
+        assert await AIModelRecord.sync_catalog([updated]) == 1
+        stored = await AIModelRecord.get(original.ai_model_id)
+        assert stored is not None
+        assert stored.context_length == 8192
+        assert stored.artificial_analysis == analysis
+        assert updated.artificial_analysis is None
+        assert await AIModelRecord.get(other.ai_model_id) is not None
+    finally:
+        for row in (original, other):
+            _ = await AIModelRecord.delete_by_id(row.ai_model_id)

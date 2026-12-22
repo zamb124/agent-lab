@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from scripts.gates.backend.cross_service_imports import LIBRARY_DOMAINS
 from scripts.gates.kit import REPO_ROOT, report
 from scripts.gates.registry import GATES
 
@@ -89,7 +90,7 @@ STOP_WORDS = (
 STOP_RE = re.compile("|".join(STOP_WORDS), re.I)
 ALWAYS = frozenset({"main.mdc", "architecture.mdc"})
 LARGE = frozenset({
-    "flows.mdc", "flows_runtime.mdc", "crm.mdc", "sync.mdc", "files.mdc", "testing.mdc",
+    "flows.mdc", "flows_runtime.mdc", "networkle.mdc", "sync.mdc", "files.mdc", "testing.mdc",
     "ui_factories.mdc", "ui_components.mdc",
 })
 CROSS_CUTTING = frozenset({
@@ -465,7 +466,7 @@ def app_dirs(root: Path) -> set[str]:
 
 
 def apps_dir_errors(main_text: str, app_names: Iterable[str]) -> list[str]:
-    expected = set(service_table(main_text)) | APPS_WITHOUT_PORT
+    expected = set(service_table(main_text)) | APPS_WITHOUT_PORT | LIBRARY_DOMAINS
     actual = set(app_names)
     errors = [f"main.mdc: каталог `apps/{name}` не процесс из «Сервисы и стек»" for name in sorted(actual - expected)]
     errors += [f"main.mdc: процесс `{name}` без каталога `apps/{name}`" for name in sorted(expected - actual)]

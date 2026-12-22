@@ -54,7 +54,7 @@ _WRITE_CONFLICT_MARKER: Final = "transactional write failed due to conflict"
 _WRITE_RETRYABLE_STATUSES: Final = frozenset({409, 429, 500, 502, 503, 504})
 # OpenFGA default OPENFGA_MAX_CHECKS_PER_BATCH_CHECK is 50. Chunk=10 turns a
 # 500-id list page into 50 sequential RPCs (and a leftover catalog into hundreds);
-# that HOL saturates the shared store so CRM/A2A Checks stall. One RPC of 50 is
+# that HOL saturates the shared store so NETWORKLE/A2A Checks stall. One RPC of 50 is
 # the designed batch size.
 _BATCH_CHECK_CHUNK: Final = 50
 

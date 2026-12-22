@@ -22,7 +22,11 @@ export class ProductLinnexAgentPage extends ProductLandingPage {
     // Публичная точка раздачи — backend proxy; layout object storage и версия
     // релиза остаются внутренними. Имена ассетов задаёт releaseAssetNamePattern.
     static override downloadTargets: ProductLandingDownloadTarget[] = [
-        { os: 'macos', url: `${RELEASE_ASSETS}/linnex-agent-macos-universal.dmg` },
+        {
+            os: 'macos',
+            url: `${RELEASE_ASSETS}/linnex-agent-macos-universal.dmg`,
+            command: 'brew install --cask zamb124/linnex/linnex-desktop',
+        },
         { os: 'windows-x64', url: `${RELEASE_ASSETS}/linnex-agent-windows-x64-setup.exe` },
         { os: 'windows-arm64', url: `${RELEASE_ASSETS}/linnex-agent-windows-arm64-setup.exe` },
         { os: 'linux-x64', url: `${RELEASE_ASSETS}/linnex-agent-linux-amd64.AppImage` },

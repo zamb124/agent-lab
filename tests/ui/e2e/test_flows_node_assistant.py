@@ -17,7 +17,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_get_flow,
     flows_chat_send_message,
     flows_code_editor_content,
-    flows_e2e_ensure_canvas_layout,
     flows_open_editor,
     flows_open_node_editor,
     flows_seed_mock_llm,
@@ -72,7 +71,6 @@ async def test_lara_node_change_requires_review(
             _ = await flows_api_create_flow(flows_ui.origin, auth_token_system, graph)
             created.append(graph_id)
         await flows_open_editor(page, flows_ui, flow_id)
-        await flows_e2e_ensure_canvas_layout(page)
         panel = await flows_open_node_editor(page, node_id)
         before = await saved_node()
         await panel.locator(".panel-ai-btn").click()

@@ -4,25 +4,16 @@ from struct import unpack
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, Page, async_playwright
+from playwright.async_api import Page
 
+from tests.fixtures.chromium import Browsers
 from tests.ui.scenario_doc import ScenarioRecorder, hide_focus_overlay, show_focus_overlay
 
 
-@pytest_asyncio.fixture(scope="module")
-async def browser() -> AsyncIterator[Browser]:
-    async with async_playwright() as playwright:
-        instance = await playwright.chromium.launch(headless=True, channel="chromium")
-        yield instance
-        await instance.close()
-
-
 @pytest_asyncio.fixture
-async def page(browser: Browser) -> AsyncIterator[Page]:
-    context = await browser.new_context(viewport={"width": 390, "height": 844})
-    instance = await context.new_page()
-    yield instance
-    await context.close()
+async def page(browsers: Browsers) -> AsyncIterator[Page]:
+    async with browsers.local_page("mobile") as instance:
+        yield instance
 
 
 @pytest.mark.asyncio
@@ -102,25 +93,20 @@ async def test_focus_rejects_full_page_capture(page: Page, tmp_path: Path) -> No
 
 
 @pytest.mark.asyncio
-async def test_focus_scrolls_target_and_keeps_hidpi_viewport(browser: Browser) -> None:
-    context = await browser.new_context(
-        viewport={"width": 390, "height": 844},
-        device_scale_factor=2,
-    )
-    page = await context.new_page()
-    await page.set_content(
-        '<div style="height: 1200px"></div><button style="width: 100%">Сохранить</button>'
-    )
+async def test_focus_scrolls_target_and_keeps_hidpi_viewport(browsers: Browsers) -> None:
+    async with browsers.local_page("mobile", scale=2) as page:
+        await page.set_content(
+            '<div style="height: 1200px"></div><button style="width: 100%">Сохранить</button>'
+        )
 
-    button = page.get_by_role("button")
-    await show_focus_overlay(page, button, 2)
+        button = page.get_by_role("button")
+        await show_focus_overlay(page, button, 2)
 
-    button_box = await button.bounding_box()
-    assert button_box is not None
-    assert 0 <= button_box["y"] < 844
-    screenshot = await page.screenshot()
-    width, height = unpack(">II", screenshot[16:24])
-    assert (width, height) == (780, 1688)
+        button_box = await button.bounding_box()
+        assert button_box is not None
+        assert 0 <= button_box["y"] < 844
+        screenshot = await page.screenshot()
+        width, height = unpack(">II", screenshot[16:24])
+        assert (width, height) == (780, 1688)
 
-    await hide_focus_overlay(page)
-    await context.close()
+        await hide_focus_overlay(page)

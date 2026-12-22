@@ -29,10 +29,10 @@ def test_core_importing_apps_fails_and_docstring_does_not(tmp_path: Path) -> Non
 
 
 def test_peer_imports_only_models_task_names_and_library_domains() -> None:
-    assert peer_import_allowed("apps.crm.models.task")
+    assert peer_import_allowed("apps.networkle.models.task")
     assert peer_import_allowed("apps.flows.src.models.flow_config")
     assert peer_import_allowed("apps.shop.tasks.task_names")
     assert peer_import_allowed("apps.worker_manifest")
-    assert not peer_import_allowed("apps.crm.db")
+    assert not peer_import_allowed("apps.networkle.db")
     assert not peer_import_allowed("apps.flows.src.db.bundle_seed_lock")
-    assert not peer_import_allowed("apps.crm.services.entity_service")
+    assert not peer_import_allowed("apps.networkle.services.entity_service")

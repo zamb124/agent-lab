@@ -135,7 +135,7 @@ def test_apps_dirs_match_service_table() -> None:
     main_text = "## Сервисы и стек\n\n| Сервис | Порт | Роль |\n|---|---|---|\n| shop | 8027 | витрина |\n| geo | 8028 | гео |\n"
     errors = apps_dir_errors(
         main_text,
-        ["shop", "idle", "test_a2a_sample", "drafts"],
+        ["shop", "idle", "test_a2a_sample", "worker_manifest", "drafts"],
     )
     assert errors == [
         "main.mdc: каталог `apps/drafts` не процесс из «Сервисы и стек»",

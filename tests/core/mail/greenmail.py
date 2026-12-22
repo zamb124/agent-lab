@@ -14,22 +14,17 @@ from __future__ import annotations
 
 import asyncio
 import ssl
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from email.header import decode_header
 from email.message import EmailMessage
 from pathlib import Path
-from typing import cast
 
 import aioimaplib
 import aiosmtplib
 from httpx2 import AsyncClient
 
-
-async def imap_logout_quietly(client: aioimaplib.IMAP4_SSL) -> None:
-    """GreenMail не отвечает на LOGOUT — teardown best-effort (как в транспорте)."""
-    try:
-        _ = await asyncio.wait_for(client.logout(), timeout=3.0)
-    except Exception:
-        pass
+from core.mail.transport.imap_smtp import close_imap
 
 GREENMAIL_IMAP_HOST = "127.0.0.1"
 GREENMAIL_IMAP_PORT = 33993
@@ -50,46 +45,34 @@ def greenmail_ssl_context() -> ssl.SSLContext:
     return context
 
 
-async def greenmail_ensure_user(email: str, password: str) -> None:
-    """Создаёт пользователя GreenMail через HTTP API (идемпотентно).
-
-    Проверка readiness заодно гарантирует, что тест падает сразу и понятно,
-    если контейнер не поднят.
-    """
+async def greenmail_create_user(email: str, password: str) -> None:
+    """Стек уже проверил готовность MTA. Существующий адрес нарушает изоляцию."""
     async with AsyncClient(base_url=GREENMAIL_API_BASE, timeout=10.0) as http:
-        readiness = await http.get("/api/service/readiness")
-        _ = readiness.raise_for_status()
-        users = cast(
-            list[dict[str, object]], (await http.get("/api/user")).json()
+        created = await http.post(
+            "/api/user", json={"email": email, "login": email, "password": password},
         )
-        if not any(u.get("email") == email for u in users):
-            created = await http.post(
-                "/api/user",
-                json={"email": email, "login": email, "password": password},
-            )
-            _ = created.raise_for_status()
+        _ = created.raise_for_status()
 
 
-async def greenmail_purge_user_mailbox(email: str) -> None:
-    """Очищает все папки ящика (детерминизм между прогонами)."""
-    async with AsyncClient(base_url=GREENMAIL_API_BASE, timeout=10.0) as http:
-        response = await http.post("/api/mail/purge", params={"email": email})
-        # 404 (нет такого эндпоинта в старой версии) — не фатально: письма
-        # разных тестов различаются subject уникальными суффиксами.
-        _ = response
-
-
-async def imap_client(email: str, password: str) -> aioimaplib.IMAP4_SSL:
-    """Независимый IMAP-клиент для проверки состояния сервера снаружи кода."""
+@asynccontextmanager
+async def imap_folder(
+    email: str, password: str, folder: str,
+) -> AsyncIterator[aioimaplib.IMAP4_SSL]:
+    """Одна независимая сессия на проверку, включая ожидание и чтение."""
     client = aioimaplib.IMAP4_SSL(
         host=GREENMAIL_IMAP_HOST,
         port=GREENMAIL_IMAP_PORT,
         ssl_context=greenmail_ssl_context(),
     )
     await client.wait_hello_from_server()
-    response = await client.login(email, password)
-    assert response.result == "OK", f"IMAP login {email}: {response}"
-    return client
+    try:
+        response = await client.login(email, password)
+        assert response.result == "OK", f"IMAP login {email}: {response}"
+        selected = await client.select(folder)
+        assert selected.result == "OK", f"SELECT {folder}: {selected}"
+        yield client
+    finally:
+        await close_imap(client)
 
 
 def _decode_subject(raw_header: bytes) -> str:
@@ -120,6 +103,7 @@ async def _subject_by_uid(
         fetched = await client.uid(
             "fetch", uid.decode(), "(BODY.PEEK[HEADER.FIELDS (SUBJECT)])"
         )
+        assert fetched.result == "OK", fetched
         for line in fetched.lines:
             if isinstance(line, (bytes, bytearray)) and b"Subject:" in line:
                 subjects[uid] = _decode_subject(line.split(b"Subject:", 1)[1].strip())
@@ -127,59 +111,43 @@ async def _subject_by_uid(
     return subjects
 
 
-async def imap_uids_by_subject(
-    email: str,
-    password: str,
-    *,
-    folder: str,
-    subject: str,
+async def _matching_uids(
+    client: aioimaplib.IMAP4_SSL, subject: str | None, timeout: float | None,
 ) -> list[bytes]:
-    """UID'ы писем с данным SUBJECT (substring) в папке — доказательство по проводу.
+    """Без срока — один снимок. GreenMail не ищет encoded-word через SEARCH SUBJECT."""
+    async with asyncio.timeout(timeout):
+        while True:
+            found = await client.uid_search("ALL")
+            assert found.result == "OK", found
+            uids = _search_uids(found.lines)
+            if subject is not None:
+                subjects = await _subject_by_uid(client, uids)
+                uids = [uid for uid, value in subjects.items() if subject in value]
+            if uids or timeout is None:
+                return uids
 
-    SEARCH ALL + локальное сравнение: на GreenMail `SEARCH CHARSET UTF-8 SUBJECT`
-    не матчит encoded-word сабжекты, поэтому декодируем заголовки сами.
-    """
-    client = await imap_client(email, password)
-    try:
-        selected = await client.select(folder)
-        assert selected.result == "OK", f"SELECT {folder}: {selected}"
-        found = await client.search("ALL")
-        assert found.result == "OK"
-        uids = _search_uids(found.lines)
-        subjects = await _subject_by_uid(client, uids)
-        return [uid for uid, subj in subjects.items() if subject in subj]
-    finally:
-        await imap_logout_quietly(client)
+
+async def imap_uids(
+    email: str, password: str, *, folder: str, subject: str | None = None,
+    timeout: float | None = None,
+) -> list[bytes]:
+    async with imap_folder(email, password, folder) as client:
+        return await _matching_uids(client, subject, timeout)
 
 
 async def imap_fetch_raw(
-    email: str,
-    password: str,
-    *,
-    folder: str,
-    subject: str,
-) -> bytes | None:
-    """Сырое RFC822 письма по SUBJECT — проверка MIME-заголовков по проводу."""
-    client = await imap_client(email, password)
-    try:
-        selected = await client.select(folder)
-        assert selected.result == "OK", f"SELECT {folder}: {selected}"
-        found = await client.search("ALL")
-        assert found.result == "OK"
-        uids = _search_uids(found.lines)
-        subjects = await _subject_by_uid(client, uids)
-        matched = [uid for uid, subj in subjects.items() if subject in subj]
-        if not matched:
-            return None
-        fetched = await client.uid("fetch", matched[-1].decode(), "(RFC822)")
-        payload = [
-            bytes(line)
-            for line in fetched.lines
-            if isinstance(line, (bytes, bytearray))
-        ]
-        return b"\n".join(payload)
-    finally:
-        await imap_logout_quietly(client)
+    email: str, password: str, *, folder: str, subject: str | None = None,
+    timeout: float | None = None,
+) -> bytes:
+    """Ровно одно подходящее письмо, без служебных строк IMAP и изменения флагов."""
+    async with imap_folder(email, password, folder) as client:
+        uids = await _matching_uids(client, subject, timeout)
+        assert len(uids) == 1, f"{folder}: ожидалось одно письмо, получены UID {uids}"
+        fetched = await client.uid("fetch", uids[0].decode(), "(BODY.PEEK[])")
+        assert fetched.result == "OK", fetched
+        payload = fetched.lines[1]
+        assert isinstance(payload, (bytes, bytearray))
+        return bytes(payload)
 
 
 async def smtp_deliver(

@@ -6,7 +6,7 @@
 уведомления доставляет PushConsumer из общего потока.
 
 Тип события собирается как `notify/<service>/<kind>_received`, где
-service — имя бэкенд-сервиса источника (crm/sync/office/...), kind —
+service — имя бэкенд-сервиса источника (networkle/sync/office/...), kind —
 конкретный подтип (note_updated, message_received и т.п.). Имя
 соответствует контракту `<scope>/<entity>/<verb>`.
 """
@@ -37,9 +37,9 @@ class NotificationType(StrEnum):
     MENTION = "mention"
     SYSTEM = "system"
     SYNC_NEW_MESSAGE = "sync_new_message"
-    CRM_DAILY_SUMMARY_UPDATED = "crm_daily_summary_updated"
-    CRM_NOTE_UPDATED = "crm_note_updated"
-    CRM_TASK_UPDATED = "crm_task_updated"
+    NETWORKLE_DAILY_SUMMARY_UPDATED = "networkle_daily_summary_updated"
+    NETWORKLE_NOTE_UPDATED = "networkle_note_updated"
+    NETWORKLE_TASK_UPDATED = "networkle_task_updated"
     CALENDAR_NEW_EVENT = "calendar_new_event"
     CALENDAR_SYNC_MEETING_REMINDER = "calendar_sync_meeting_reminder"
     MAIL_NEW_MESSAGE = "mail_new_message"

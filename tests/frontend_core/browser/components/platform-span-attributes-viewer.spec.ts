@@ -20,14 +20,14 @@ describe('platform-span-attributes-viewer', () => {
             operation_name: 'llm.qwen',
             duration_ms: 25,
             attributes: {
-                'platform.flow_id': 'crm',
+                'platform.flow_id': 'networkle',
                 'platform.llm.model': 'qwen/qwen3.5',
                 'platform.llm.request': JSON.stringify({
                     messages: [{ role: 'user', parts: [{ text: 'Daily summary: chunk' }] }],
                     tools: [],
                 }),
                 'platform.llm.response': JSON.stringify({
-                    content: JSON.stringify({ summary: 'Краткая сводка', entities: ['CRM'] }),
+                    content: JSON.stringify({ summary: 'Краткая сводка', entities: ['NETWORKLE'] }),
                     tool_calls: [],
                 }),
             },
@@ -38,7 +38,7 @@ describe('platform-span-attributes-viewer', () => {
         `);
 
         const text = shadow(el).textContent;
-        expect(text).to.include('crm');
+        expect(text).to.include('networkle');
         expect(text).to.include('qwen/qwen3.5');
         expect(text).to.include('Daily summary: chunk');
         expect(text).to.include('Краткая сводка');
@@ -48,7 +48,7 @@ describe('platform-span-attributes-viewer', () => {
     it('показывает readable response для обрезанной JSON-оболочки', async () => {
         const rawResponse = [
             '{"content": "{\\n  \\"summary\\": \\"Краткая сводка\\",\\n',
-            '  \\"entities\\": [\\"CRM\\"]\\n',
+            '  \\"entities\\": [\\"NETWORKLE\\"]\\n',
             '}", "tool_calls": []',
         ].join('');
         const span = {

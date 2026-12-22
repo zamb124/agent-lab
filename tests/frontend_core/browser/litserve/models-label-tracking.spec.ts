@@ -9,8 +9,8 @@ import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
 import litserveEn from '../../../../core/i18n/translations/en/litserve.json' with { type: 'json' };
 import {
-    linnexModelsResource,
-    linnexModelRetryOp,
+    linnexLocalModelsResource,
+    linnexLocalModelRetryOp,
 } from '../../../../apps/provider_litserve/ui/events/resources/models.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
 import '../../../../apps/provider_litserve/ui/pages/litserve-models-page.js';
@@ -64,7 +64,7 @@ describe('litserve models label tracking', function () {
             }
             return Promise.reject(new Error(`unexpected fetch ${url}`));
         };
-        bootstrapTestBus({ factories: [linnexModelsResource, linnexModelRetryOp] });
+        bootstrapTestBus({ factories: [linnexLocalModelsResource, linnexLocalModelRetryOp] });
         seedLitserve();
         await ensureTokensLoaded();
         await setViewport({ width: 1280, height: 900 });
@@ -83,13 +83,13 @@ describe('litserve models label tracking', function () {
                 <span id="track" style="display:none;font-size:var(--text-xs);letter-spacing:var(--tracking-wide);"></span>
                 <span id="inset" style="display:none;padding:var(--island-page-inset);"></span>
                 <platform-island padding="none" style="display:block;width:1080px;">
-                    <linnex-models-page></linnex-models-page>
+                    <linnex-local-models-page></linnex-local-models-page>
                 </platform-island>
             </div>
         `);
         seedLitserve();
         await waitUntil(() => {
-            const page = document.querySelector('linnex-models-page');
+            const page = document.querySelector('linnex-local-models-page');
             if (!(page instanceof HTMLElement) || page.shadowRoot === null) return false;
             const header = page.shadowRoot.querySelector('page-header');
             const title = header instanceof HTMLElement ? header.shadowRoot?.textContent ?? '' : '';
@@ -100,7 +100,7 @@ describe('litserve models label tracking', function () {
 
         const track = document.querySelector('#track');
         const inset = document.querySelector('#inset');
-        const page = document.querySelector('linnex-models-page');
+        const page = document.querySelector('linnex-local-models-page');
         const label = page instanceof HTMLElement ? page.shadowRoot?.querySelector('.meta-label') : null;
         const body = page instanceof HTMLElement ? page.shadowRoot?.querySelector('.page-body') : null;
         if (!(track instanceof HTMLElement) || !(inset instanceof HTMLElement) || !(label instanceof HTMLElement) || !(body instanceof HTMLElement)) {

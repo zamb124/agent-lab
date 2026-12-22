@@ -37,7 +37,7 @@ const TEST_PLATFORM_BRAND = {
     logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
     apexOrigin: 'http://localhost:8002/',
     supportedDomains: ['linnex.io', 'linnex.io', 'localhost', 'lvh.me'],
-    modelsProductName: 'Linnex Models',
+    modelsProductName: 'Linnex Local Models',
     voiceProductName: 'Linnex Voice',
     llmsDisplayLabel: 'Linnex LLMs',
     flowsProductLabel: 'Linnex Flows',

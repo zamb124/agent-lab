@@ -1,0 +1,367 @@
+//! One error boundary, including extractor, routing and post-dispatch failures.
+//! Never echo provider bodies, request headers, filenames or internal endpoints.
+use super::Failure;
+use axum::{
+    Json,
+    extract::Request,
+    http::{StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+use uuid::Uuid;
+
+#[derive(Clone)]
+pub(super) struct RequestContext {
+    pub id: String,
+    format: Format,
+    ru: bool,
+}
+
+#[derive(Clone, Copy)]
+enum Format {
+    Compatible,
+    Messages,
+    Gemini,
+}
+
+impl RequestContext {
+    pub(super) fn interrupted(&self) -> axum::body::Bytes {
+        let Json(error) = Failure(StatusCode::BAD_GATEWAY, "outcome_unknown").body(self);
+        let prefix = if matches!(self.format, Format::Messages) {
+            "event: error\n"
+        } else {
+            ""
+        };
+        axum::body::Bytes::from(format!("{prefix}data: {error}\n\n"))
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let mut response = self.0.into_response();
+        response.extensions_mut().insert(self);
+        response
+    }
+}
+
+impl Failure {
+    pub(super) fn rejection(status: StatusCode) -> Self {
+        Self(
+            status,
+            match status {
+                StatusCode::PAYLOAD_TOO_LARGE => "payload_too_large",
+                StatusCode::UNSUPPORTED_MEDIA_TYPE => "unsupported_media_type",
+                StatusCode::NOT_FOUND => "endpoint_not_found",
+                StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+                _ => "invalid_request",
+            },
+        )
+    }
+
+    pub(super) async fn rejected(result: reqwest::Response) -> Self {
+        let status = result.status();
+        if status == StatusCode::TOO_MANY_REQUESTS {
+            // Error bodies are untrusted. Inspect only bounded, machine-readable codes.
+            let raw = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                crate::transport::read_bounded(result, 16 * 1024),
+            )
+            .await
+            .ok()
+            .flatten();
+            if let Some(body) =
+                raw.and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            {
+                match body["error"]["code"].as_str() {
+                    Some("credit_balance_exhausted" | "insufficient_quota") => {
+                        return Self(status, "provider_balance");
+                    }
+                    Some("organization_spend_limit_exceeded" | "project_spend_limit_exceeded") => {
+                        return Self(status, "provider_spend_limit");
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Self::provider(status)
+    }
+
+    pub(super) fn provider(status: StatusCode) -> Self {
+        let code = match status.as_u16() {
+            401 | 403 => "provider_access_denied",
+            402 => "provider_balance",
+            404 => "provider_model_not_found",
+            407 => return Self(StatusCode::SERVICE_UNAVAILABLE, "egress_unavailable"),
+            408 | 504 => return Self(StatusCode::BAD_GATEWAY, "upstream_timeout"),
+            413 => "payload_too_large",
+            415 => "unsupported_media_type",
+            429 => "provider_rate_limited",
+            503 | 529 => return Self(StatusCode::SERVICE_UNAVAILABLE, "provider_overloaded"),
+            400..=499 => "provider_rejected",
+            _ => return super::UNKNOWN,
+        };
+        Self(status, code)
+    }
+
+    fn message(self, ru: bool) -> &'static str {
+        let (en, local) = match self.1 {
+            "invalid_idempotency_key" => (
+                "Supply one Idempotency-Key of 1 to 255 visible ASCII characters without commas.",
+                "Передайте один Idempotency-Key из 1–255 печатных ASCII-символов без пробелов и запятых.",
+            ),
+            "operation_already_admitted" => (
+                "This request was already accepted. Check the original operation before sending another.",
+                "Этот запрос уже принят. Проверьте исходную операцию перед новой отправкой.",
+            ),
+            "operation_conflict" => (
+                "This key is bound to a different request or connection. Check the original operation.",
+                "Ключ повтора связан с другим запросом или подключением. Проверьте исходную операцию.",
+            ),
+            "invalid_api_key" => (
+                "Supply one valid Router key.",
+                "Передайте один действующий ключ Router.",
+            ),
+            "access_denied" => (
+                "Check access to this model and connection.",
+                "Проверьте права на модель и подключение.",
+            ),
+            "company_budget_exceeded" => (
+                "The monthly Managed budget is exhausted. Check company spending and open reservations.",
+                "Исчерпан месячный бюджет Managed. Проверьте расходы и резервы компании.",
+            ),
+            "project_daily_limit_exceeded" => (
+                "The project has insufficient Managed budget for this request. Check reservations or wait until 00:00 UTC.",
+                "Дневного бюджета проекта Managed не хватает на запрос. Проверьте резервы или дождитесь 00:00 UTC.",
+            ),
+            "project_byok_quota_exceeded" => (
+                "The project has reached its daily BYOK request limit. Review the project quota or wait until 00:00 UTC.",
+                "Исчерпан дневной лимит запросов BYOK для проекта. Проверьте квоту проекта или дождитесь 00:00 UTC.",
+            ),
+            "key_daily_limit_exceeded" => (
+                "This Managed key has reached its daily limit. Review reservations or wait until 00:00 UTC.",
+                "Достигнут дневной лимит ключа Managed. Проверьте резервы или дождитесь 00:00 UTC.",
+            ),
+            "insufficient_balance" => (
+                "Check your Managed balance and spending limit.",
+                "Проверьте баланс и лимит расходов Managed.",
+            ),
+            "model_not_found" => (
+                "Select an available model from /v1/models.",
+                "Выберите доступную модель из /v1/models.",
+            ),
+            "rate_limited" => (
+                "Router limit reached. Reduce request frequency.",
+                "Достигнут лимит Router. Снизьте частоту запросов.",
+            ),
+            "provider_rate_limited" => (
+                "The provider reached its rate limit. Check the connection quota.",
+                "Достигнут лимит поставщика. Проверьте квоту подключения.",
+            ),
+            "provider_spend_limit" => (
+                "Check the spending limit for the provider project or organization.",
+                "Проверьте лимит расходов проекта или организации у поставщика.",
+            ),
+            "provider_balance" => (
+                "The provider rejected payment. Check the connection balance.",
+                "Поставщик отклонил оплату. Проверьте баланс подключения.",
+            ),
+            "provider_access_denied" => (
+                "The provider denied access. Check the provider key and model permissions.",
+                "Поставщик отказал в доступе. Проверьте ключ поставщика и права на модель.",
+            ),
+            "provider_model_not_found" => (
+                "Check the model ID on the provider connection.",
+                "Проверьте идентификатор модели в подключении поставщика.",
+            ),
+            "provider_rejected" => (
+                "The provider rejected the request. Check the model parameters.",
+                "Поставщик отклонил запрос. Проверьте параметры модели.",
+            ),
+            "provider_overloaded" => (
+                "The provider is overloaded. Check the request outcome before retrying.",
+                "Поставщик перегружен. Проверьте результат запроса перед повтором.",
+            ),
+            "upstream_timeout" => (
+                "The provider timed out. Check the request outcome before retrying.",
+                "Время ожидания поставщика истекло. Проверьте результат запроса перед повтором.",
+            ),
+            "outcome_unknown" => (
+                "Stream interrupted. Check the request outcome before retrying.",
+                "Поток прерван. Проверьте результат запроса перед повтором.",
+            ),
+            "upstream_outcome_unknown" => (
+                "Outcome unknown. Keep the request ID and verify usage before retrying.",
+                "Результат неизвестен. Сохраните ID запроса и проверьте расход перед повтором.",
+            ),
+            "control_unavailable" => (
+                "Router could not verify the operation. Keep the request ID for support.",
+                "Router не смог подтвердить операцию. Сохраните ID запроса для поддержки.",
+            ),
+            "egress_unavailable" => (
+                "No approved network route is available. Check the connection.",
+                "Разрешённый сетевой маршрут недоступен. Проверьте подключение.",
+            ),
+            "invalid_audio" => (
+                "Attach a nonempty audio file in a supported format such as WAV, MP3 or FLAC.",
+                "Приложите непустой аудиофайл в поддерживаемом формате, например WAV, MP3 или FLAC.",
+            ),
+            "invalid_image" => (
+                "Attach a PNG, JPEG or WebP image. Use PNG for the mask.",
+                "Приложите изображение PNG, JPEG или WebP. Для маски используйте PNG.",
+            ),
+            "invalid_multipart" => (
+                "Check the required file and form fields. Remove duplicate or unsupported fields.",
+                "Проверьте обязательный файл и поля формы. Удалите повторы и неподдерживаемые поля.",
+            ),
+            "payload_too_large" => (
+                "Reduce the request size to fit Router and provider limits.",
+                "Уменьшите размер запроса до лимитов Router и поставщика.",
+            ),
+            "unsupported_media_type" => (
+                "Set the Content-Type required by this endpoint.",
+                "Укажите Content-Type, подходящий для этого метода.",
+            ),
+            "endpoint_not_found" => (
+                "Check the API version and endpoint path.",
+                "Проверьте версию API и путь метода.",
+            ),
+            "method_not_allowed" => (
+                "Check the HTTP method for this endpoint.",
+                "Проверьте HTTP-метод для этого адреса.",
+            ),
+            "missing_model" => (
+                "Specify a model from /v1/models.",
+                "Укажите модель из /v1/models.",
+            ),
+            _ => (
+                "Check required fields, formats and incompatible parameters.",
+                "Проверьте обязательные поля, форматы и совместимость параметров.",
+            ),
+        };
+        if ru { local } else { en }
+    }
+
+    fn body(self, context: &RequestContext) -> Json<serde_json::Value> {
+        let status = self.0;
+        let kind = match status.as_u16() {
+            401 => "authentication_error",
+            403 => "permission_error",
+            404 => "not_found_error",
+            413 => "request_too_large",
+            429 if matches!(self.1, "provider_spend_limit" | "provider_balance") => {
+                "insufficient_quota"
+            }
+            429 => "rate_limit_error",
+            400..=499 => "invalid_request_error",
+            _ => "api_error",
+        };
+        let message = self.message(context.ru);
+        let id = &context.id;
+        if matches!(context.format, Format::Gemini) {
+            let reason = match status.as_u16() {
+                401 => "UNAUTHENTICATED",
+                403 => "PERMISSION_DENIED",
+                404 => "NOT_FOUND",
+                402 | 413 | 429 => "RESOURCE_EXHAUSTED",
+                400..=499 => "INVALID_ARGUMENT",
+                503 => "UNAVAILABLE",
+                _ => "INTERNAL",
+            };
+            return Json(
+                json!({"error":{"code":status.as_u16(),"message":message,"status":reason,
+                "details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":self.1,
+                  "domain":"router","metadata":{"request_id":id}}]}}),
+            );
+        }
+        let mut body =
+            json!({"error":{"type":kind,"code":self.1,"message":message},"request_id":id});
+        if matches!(context.format, Format::Messages) {
+            body["type"] = json!("error");
+        }
+        Json(body)
+    }
+}
+
+fn prefers_russian(headers: &axum::http::HeaderMap) -> bool {
+    // Among supported languages keep the first at equal weight. An explicit
+    // preference (including q=0) takes precedence over the wildcard.
+    let mut weights = [None; 3];
+    for (index, range) in headers
+        .get_all(header::ACCEPT_LANGUAGE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|line| line.split(','))
+        .enumerate()
+    {
+        let (tag, weight) = match range.split_once(';') {
+            None => (range, 1.0),
+            Some((tag, parameter)) => {
+                let Some((key, number)) = parameter.split_once('=') else {
+                    continue;
+                };
+                let Ok(weight) = number.trim().parse::<f32>() else {
+                    continue;
+                };
+                if !key.trim().eq_ignore_ascii_case("q") || !(0.0..=1.0).contains(&weight) {
+                    continue;
+                }
+                (tag, weight)
+            }
+        };
+        let slot = match tag.trim().split('-').next() {
+            Some(language) if language.eq_ignore_ascii_case("en") => 0,
+            Some(language) if language.eq_ignore_ascii_case("ru") => 1,
+            Some("*") => 2,
+            _ => continue,
+        };
+        let score = (weight, std::cmp::Reverse(index));
+        if weights[slot].is_none_or(|prior| score > prior) {
+            weights[slot] = Some(score);
+        }
+    }
+    let [english, russian, wildcard] = weights;
+    let russian = russian.or(wildcard);
+    russian.is_some_and(|(weight, _)| weight > 0.0) && russian > english.or(wildcard)
+}
+
+pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
+    let id = Uuid::new_v4().to_string();
+    let ru = prefers_russian(request.headers());
+    let format = match request.uri().path() {
+        "/v1/messages" => Format::Messages,
+        path if path.starts_with("/v1beta/") => Format::Gemini,
+        _ => Format::Compatible,
+    };
+    let context = RequestContext { id, ru, format };
+    request.extensions_mut().insert(context.clone());
+    let mut response = next.run(request).await;
+    let status = response.status();
+    if status.is_client_error() || status.is_server_error() {
+        let failure = response
+            .extensions_mut()
+            .remove::<Failure>()
+            .unwrap_or_else(|| Failure::rejection(status));
+        let allow = response.headers_mut().remove(header::ALLOW);
+        response = (status, failure.body(&context)).into_response();
+        response.headers_mut().insert(
+            header::CONTENT_LANGUAGE,
+            header::HeaderValue::from_static(if ru { "ru" } else { "en" }),
+        );
+        if let Some(value) = allow {
+            response.headers_mut().insert(header::ALLOW, value);
+        }
+    }
+    let headers = response.headers_mut();
+    if let Ok(value) = context.id.parse() {
+        headers.insert("x-request-id", value);
+    }
+    if !headers.contains_key(header::CACHE_CONTROL) {
+        headers.insert(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("no-store"),
+        );
+    }
+    headers.insert("x-should-retry", header::HeaderValue::from_static("false"));
+    response
+}

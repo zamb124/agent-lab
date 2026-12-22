@@ -2,7 +2,7 @@
 """Experience-факт end-to-end: успешный ход llm_node пишет fact kind=experience в банк памяти.
 
 Реальный контур: MockLLM + настоящий LlmNodeRunner + durable memory_write активность +
-канонический CrmClient.create_entity в реальный CRM. Единственный мок — MockLLM.
+канонический NetworkleClient.create_entity в реальный NETWORKLE. Единственный мок — MockLLM.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from typing import cast
 import pytest
 from fastapi import FastAPI
 
-from apps.crm.models.crm_entity import CRMEntity
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.flows.src.durable_execution import (
     NodeScheduledPayload,
     SuperstepStartedPayload,
@@ -24,12 +24,10 @@ from apps.flows.src.runtime.nodes import LlmNode
 from core.config import get_settings
 from core.llm_context import LLMContextPatch
 from core.types import JsonObject
-from tests.flows.agent_skills_harness import company_scope, make_skill_state
+from tests.flows.agent_skills_harness import company_scope, consume_runner, memory_resource
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-from tests.flows.integration.test_agent_skills_runtime import (
-    _consume_runner,
-    _persist_runner_state,
-)
+from tests.flows.fixtures.durable import persist_runner_state
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
@@ -39,14 +37,14 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
     mock_llm_with_queue,
     unique_id: str,
     di,
-    crm_di,
+    networkle_di,
 ) -> None:
     company_id = "system"
     flow_id = f"exp_flow_{unique_id}"
     namespace = f"exp-mem-{unique_id}"
 
     async with company_scope(company_id, unique_id, di=di):
-        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
         )
         mock_llm_with_queue(["Готово, ответил на вопрос."])
@@ -61,15 +59,10 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
             llm_context=LLMContextPatch.model_validate(
                 {"profile": "standard", "retrieval": {"mode": "off", "rerank": False}}
             ),
-            resources={
-                "memory": {
-                    "resource_type": "agent_memory",
-                    "config": {"namespace": namespace},
-                }
-            },
+            resources={"memory": memory_resource(namespace)},
         )
-        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content="расскажи что-нибудь")
-        di = await _persist_runner_state(app, state)
+        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="расскажи что-нибудь")
+        di = await persist_runner_state(app, state)
         await ensure_workflow_started(
             di=di,
             state=state,
@@ -83,7 +76,7 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -124,10 +117,10 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
             superstep_sequence=superstep_event.sequence,
         )
 
-        await _consume_runner(runner, state, content="расскажи что-нибудь")
+        await consume_runner(runner, state, content="расскажи что-нибудь")
 
-    # experience-факт в банке памяти — реальный CRM, тот же граф, что видит человек
-    rows = await CRMEntity.objects.filter(namespace=namespace, entity_type="fact").all()
+    # experience-факт в банке памяти — реальный NETWORKLE, тот же граф, что видит человек
+    rows = await NetworkleEntity.objects.filter(namespace=namespace, entity_type="fact").all()
     items = [row.model_dump(mode="json") for row in rows]
     experience = [
         item

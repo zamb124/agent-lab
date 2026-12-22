@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
+from oxyde import execute_raw
 from oxyde.db.registry import get_connection
 
 from core.config import get_settings
@@ -32,3 +35,12 @@ async def test_nested_open_di_exit_keeps_pools_of_the_outer_owner() -> None:
     assert outer_default.name == "default"
     still_open = await get_connection("default")
     assert still_open.name == "default"
+
+
+@pytest.mark.asyncio
+async def test_parallel_consumers_share_one_named_pool() -> None:
+    first, second, rows = await asyncio.gather(
+        get_connection("geo"), get_connection("geo"), execute_raw("SELECT 1 AS ready", using="geo")
+    )
+    assert first is second
+    assert rows == [{"ready": 1}]

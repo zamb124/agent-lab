@@ -16,11 +16,11 @@ from apps.flows.src.models import Edge, FlowConfig
 from apps.flows.src.models.external_api import ExternalAPIConfig, HTTPMethod
 from apps.flows.src.runtime.nodes import ExternalAPINode, create_node
 from apps.flows.src.services.external_api_client import ExternalAPIClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.base import ExternalAPITool
 from core.errors import ExternalAPIError
 from tests.flows.durable_runtime_harness import run_flow, run_node
 from tests.flows.fixtures.external_api.main import external_api_app
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture
@@ -101,7 +101,7 @@ class TestExternalAPIClientWithConfig:
             body_template="{}",
         )
         client = ExternalAPIClient()
-        state = ExecutionState(task_id="t", context_id="c", user_id="u", session_id="s:s")
+        state = workflow_state(flow_id="s", task_id="t", context_id="c", user_id="u")
         result = await client.call(config, {"message": "test message"}, state=state)
         assert result["status"] == "completed"
         assert result["data"]["result"] == "test message"
@@ -112,7 +112,7 @@ class TestExternalAPIClientWithConfig:
             api_id="requires-auth", name="Auth", url=f"{external_api_server}/auth-required",
             method=HTTPMethod.POST, body_template="{}",
         )
-        state = ExecutionState(task_id="t", context_id="c", user_id="u", session_id="s:c")
+        state = workflow_state(flow_id="s", task_id="t", context_id="c", user_id="u")
         with pytest.raises(ExternalAPIError, match="HTTP 401"):
             await ExternalAPIClient().call(config, {"message": "hello"}, state=state)
 
@@ -122,8 +122,8 @@ class TestExternalAPIClientWithConfig:
         client = ExternalAPIClient()
         url = "@var:base_url/api/test"
         variables = {"base_url": "http://example.com"}
-        state = ExecutionState(
-            task_id="t", context_id="c", user_id="u", session_id="f:c", variables=variables
+        state = workflow_state(
+            flow_id="f", task_id="t", context_id="c", user_id="u", variables=variables
         )
         resolved = client._resolve_url(url, {}, variables, state)
         assert resolved == "http://example.com/api/test"
@@ -138,11 +138,11 @@ class TestExternalAPIClientWithConfig:
             url="http://test",
             headers={"Authorization": "@var:api_token"},
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="f",
             task_id="t",
             context_id="c",
             user_id="u",
-            session_id="f:c",
             variables={"api_token": "Bearer secret123"},
         )
         headers = client._build_headers(config, state.variables, state)
@@ -179,13 +179,7 @@ class TestExternalAPINode:
             },
             execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            message="Hello",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user", message="Hello")
         result = await run_node(di=di, node=node, state=state)
         assert result["api_status"] == "completed"
         assert result["api_response"]["result"] == "Hello"
@@ -203,12 +197,7 @@ class TestExternalAPINode:
             },
             execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await run_node(di=di, node=node, state=state)
         assert result.interrupt is not None
         assert result.interrupt.question == "Пожалуйста, предоставьте больше деталей"
@@ -227,11 +216,9 @@ class TestExternalAPINode:
             },
             execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"auth_token": "Bearer secret123"},
         )
         result = await run_node(di=di, node=node, state=state)
@@ -273,12 +260,7 @@ class TestExternalAPITool:
                 "required": ["message"],
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool._run_impl({"message": "test data"}, state)
         assert result["result"] == "test data"
 
@@ -315,12 +297,7 @@ class TestExternalAPITool:
             response_mapping={"result": "answer"},
             parameters_schema={"type": "object", "properties": {}, "required": []},
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool._run_impl({"a": 39, "b": 3}, state)
         assert result == {"answer": 42}
 
@@ -348,11 +325,11 @@ class TestFlowWithExternalAPI:
         await FlowConfig.create_version(flow_config)
         flow = await di.flow_factory.get_flow("external_api_flow", tool_registry=di.tool_registry)
         context_id = f"test-context-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="external_api_flow",
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
             user_id="test-user",
-            session_id=f"external_api_flow:{context_id}",
         )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result["api_status"] == "completed"

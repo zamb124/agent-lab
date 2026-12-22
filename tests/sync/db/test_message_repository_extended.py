@@ -19,11 +19,10 @@ from apps.sync.models.messages import (
 
 @pytest.mark.asyncio
 async def test_get_by_id_for_company(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     ch_g = f"{unique_id}_ch_g"
     m_gc = f"{unique_id}_m_gc"
     ch = SyncChannel(
@@ -62,11 +61,10 @@ async def test_get_by_id_for_company(
 
 @pytest.mark.asyncio
 async def test_replace_contents_soft_delete_reactions_max_sent(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     ch_r = f"{unique_id}_ch_r"
     m_r = f"{unique_id}_m_r"
     ch = SyncChannel(
@@ -134,11 +132,10 @@ async def test_replace_contents_soft_delete_reactions_max_sent(
 
 @pytest.mark.asyncio
 async def test_get_thread_root_chain(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     ch_trt = f"{unique_id}_ch_trt"
     root = f"{unique_id}_root"
     c1 = f"{unique_id}_c1"
@@ -207,11 +204,10 @@ async def test_get_thread_root_chain(
 
 @pytest.mark.asyncio
 async def test_list_by_channel_pagination(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     ch_pg = f"{unique_id}_ch_pg"
     ch = SyncChannel(
         channel_id=ch_pg,

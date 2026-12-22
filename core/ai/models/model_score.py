@@ -46,11 +46,6 @@ class LLMModelScore(PlatformModel):
         self.updated_at = utcnow()
 
     @classmethod
-    async def list_by_capability_provider_and_model_id_asc(cls) -> list[Self]:
-        """Все оценки, ORDER BY capability, provider, model_id ASC. Предела нет."""
-        return await cls.objects.order_by("capability", "provider", "model_id").all()
-
-    @classmethod
     async def list_unordered_for_capability(cls, capability: AICapability | str) -> list[Self]:
         """Оценки одной capability. Порядка и предела нет."""
         return await cls.objects.filter(capability=_score_capability(capability)).all()

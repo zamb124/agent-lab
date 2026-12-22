@@ -14,21 +14,12 @@ from apps.flows.src.runtime.flow_interface_context import (
     current_flow_interface,
     flow_interface_scope,
 )
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.mutation_policy import FrozenStateFieldError
 from apps.flows.tools.flows.flow_ui_tools import state_set, ui_navigate, ui_render
 from core.types import JsonObject, require_json_object
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUINavigate, FlowUIRender
-
-
-def _state(unique_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-ui-tools-{unique_id}",
-        context_id=f"ctx-ui-tools-{unique_id}",
-        user_id="system",
-        session_id=f"flow-ui-tools:{unique_id}",
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 def _interface() -> FlowUIDocument:
@@ -81,7 +72,7 @@ def test_interface_is_unavailable_outside_flow_execution() -> None:
 
 @pytest.mark.asyncio
 async def test_tools_require_interface_scope(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     with pytest.raises(RuntimeError, match="outside Flow execution"):
         _ = await ui_render.with_dependencies([sandbox_client]).run(
             {"slot_id": "summary", "blocks": [{"type": "divider", "block_id": "d"}]}, state
@@ -93,7 +84,7 @@ async def test_tools_require_interface_scope(unique_id: str, sandbox_client) -> 
 
 @pytest.mark.asyncio
 async def test_ui_render_into_slot_nested_slot_and_conversation(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     with flow_interface_scope(_interface()):
         summary = _payload(
             await ui_render.with_dependencies([sandbox_client]).run(
@@ -136,7 +127,7 @@ async def test_ui_render_into_slot_nested_slot_and_conversation(unique_id: str, 
 
 @pytest.mark.asyncio
 async def test_ui_render_rejects_unknown_slot_and_invalid_blocks(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     with flow_interface_scope(_interface()):
         with pytest.raises(ValueError, match=r"unknown slot_id 'chat'; available: \['conversation', 'summary', 'tab-slot'\]"):
             _ = await ui_render.with_dependencies([sandbox_client]).run({"slot_id": "chat", "blocks": [{"type": "divider", "block_id": "d"}]}, state)
@@ -166,7 +157,7 @@ async def test_ui_render_rejects_unknown_slot_and_invalid_blocks(unique_id: str,
 
 @pytest.mark.asyncio
 async def test_ui_navigate_known_and_unknown_page(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     with flow_interface_scope(_interface()):
         assert _payload(await ui_navigate.with_dependencies([sandbox_client]).run({"page_id": "details"}, state)) == {"page_id": "details"}
         with pytest.raises(ValueError, match=r"unknown page_id 'nope'; available: \['main', 'details'\]"):
@@ -178,7 +169,7 @@ async def test_ui_navigate_known_and_unknown_page(unique_id: str, sandbox_client
 
 @pytest.mark.asyncio
 async def test_state_set_writes_any_json_by_dotted_path(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     assert _payload(await state_set.with_dependencies([sandbox_client]).run({"path": "total", "value": 42}, state)) == {"path": "total", "value": 42}
     assert _payload(await state_set.with_dependencies([sandbox_client]).run({"path": " order.customer.email ", "value": "a@b.c"}, state)) == {
         "path": "order.customer.email",
@@ -194,7 +185,7 @@ async def test_state_set_writes_any_json_by_dotted_path(unique_id: str, sandbox_
 
 @pytest.mark.asyncio
 async def test_state_set_rejects_frozen_and_malformed_paths(unique_id: str, sandbox_client) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="flow-ui-tools", unique_id=unique_id, user_id="system")
     with pytest.raises(FrozenStateFieldError):
         _ = await state_set.with_dependencies([sandbox_client]).run({"path": "task_id", "value": "hijack"}, state)
     with pytest.raises(FrozenStateFieldError):

@@ -19,7 +19,7 @@ from apps.sync.constants import CHANNEL_TYPE_CALENDAR_MEETING
 async def test_calendar_call_link_create_list_meetings_scheduled_detail_and_duplicate(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     event_id = f"cal_evt_{unique_id}"
@@ -91,7 +91,7 @@ async def test_calendar_call_link_create_list_meetings_scheduled_detail_and_dupl
 async def test_calendar_call_link_patch_updates_window(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     event_id = f"cal_patch_{unique_id}"
@@ -133,7 +133,7 @@ async def test_calendar_call_link_patch_updates_window(
 async def test_calendar_call_link_delete_removes_join_and_channel(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     event_id = f"cal_del_{unique_id}"
@@ -175,7 +175,7 @@ async def test_calendar_call_link_patch_syncs_channel_members(
     sync_client,
     sync_auth_headers,
     sync_user2_id: str,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     event_id = f"cal_mem_{unique_id}"
@@ -246,7 +246,7 @@ async def test_calendar_call_link_patch_syncs_channel_members(
 async def test_calendar_channel_type_is_calendar_meeting(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     event_id = f"cal_ch_{unique_id}"

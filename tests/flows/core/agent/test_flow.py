@@ -26,6 +26,7 @@ from core.errors import FlowInfiniteLoopError
 from core.types import JsonObject, JsonValue, require_json_object
 from core.variables import VariableResolver
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 def simple_condition(variable: str, operator: str, value: JsonValue) -> JsonObject:
@@ -87,29 +88,16 @@ def patch_node(
     return _StatePatchNode(node_id, config=config, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
 
 
-def make_state(flow_id: str, unique_id: str, **extra: object) -> ExecutionState:
-    context_id = f"context-{unique_id}"
-    payload: dict[str, object] = {
-        "task_id": f"task-{unique_id}",
-        "context_id": context_id,
-        "user_id": f"user-{unique_id}",
-        "session_id": f"{flow_id}:{context_id}",
-    }
-    payload.update(extra)
-    return ExecutionState.model_validate(payload)
-
-
 async def run_test_flow(
     *,
     di: FlowsDi,
     flow: Flow,
     unique_id: str,
-    **state_extra: object,
 ) -> ExecutionState:
     return await run_flow(
         di=di,
         flow=flow,
-        state=make_state(flow.flow_id, unique_id, **state_extra),
+        state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
     )
 
 
@@ -129,7 +117,7 @@ class TestCodeNode:
     return {"result": "done"}"""
         }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-            _ = await node.execute(make_state("code_context", unique_id))
+            _ = await node.execute(workflow_state(flow_id="code_context", unique_id=unique_id))
 
     @pytest.mark.asyncio
     async def test_code_node_requires_durable_context_for_async_function(
@@ -144,7 +132,7 @@ class TestCodeNode:
     return {"async_result": "async_done"}"""
         }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-            _ = await node.execute(make_state("code_context", unique_id))
+            _ = await node.execute(workflow_state(flow_id="code_context", unique_id=unique_id))
 
     @pytest.mark.asyncio
     async def test_code_node_requires_durable_context_before_state_mutation(
@@ -158,7 +146,7 @@ class TestCodeNode:
     state.stage = "next"
     return {"stage": "next"}"""
         }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
-        state = make_state("code_context", unique_id, stage="init")
+        state = workflow_state(flow_id="code_context", unique_id=unique_id, stage="init")
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(state)
         assert state["stage"] == "init"
@@ -451,7 +439,7 @@ class TestFlowWithEdges:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = make_state(flow.flow_id, unique_id)
+        state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id)
         state.current_nodes = ["prep"]
         state.node_history["prep"] = {
             "node_type": "code",

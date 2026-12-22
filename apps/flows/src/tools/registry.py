@@ -130,7 +130,7 @@ class ToolRegistry:
                 data["node_id"] = raw_tool_id
         return NodeConfig.model_validate(data)
 
-    def _registered_builtin_tool(self, tool_id: str) -> BaseTool:
+    def require_builtin(self, tool_id: str) -> BaseTool:
         if not self._initialized:
             self.register_builtin_tools()
         builtin_tool = self.get(tool_id)
@@ -178,7 +178,7 @@ class ToolRegistry:
         has_inline_code = bool(ref.code and ref.code.strip())
 
         if not has_inline_code and tid in builtin_tool_ids():
-            tool = self._registered_builtin_tool(tid)
+            tool = self.require_builtin(tid)
             if not ref.params:
                 return tool
             if not isinstance(tool, FunctionTool):

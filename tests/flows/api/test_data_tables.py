@@ -8,7 +8,7 @@ from core.data_tables.import_tabular import parse_tabular_bytes
 from core.data_tables.models import DATA_TABLE_CONTENT_TYPE
 from core.utils.slug import slugify
 from tests.fixtures.s3 import require_s3_configured
-from tests.office.test_data_tables_api import _export_bytes
+from tests.office.helpers import export_bytes
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(120)]
 
@@ -137,7 +137,7 @@ async def test_flow_asset_data_table_create_office_roundtrip_and_export(
     assert values["flag"] is False
     assert values["meta"] == [1, 2]
 
-    _csv_response, csv_export = await _export_bytes(
+    _csv_response, csv_export = await export_bytes(
         office_client, auth_headers_system, file_id, "leads", source_format="csv"
     )
     assert csv_export.startswith(b"\xef\xbb\xbf")
@@ -147,7 +147,7 @@ async def test_flow_asset_data_table_create_office_roundtrip_and_export(
     assert csv_rows[0]["title"] == "Ada"
     assert csv_rows[0]["flag"] == "false"
 
-    _xlsx_response, xlsx_export = await _export_bytes(
+    _xlsx_response, xlsx_export = await export_bytes(
         office_client, auth_headers_system, file_id, "leads", source_format="xlsx"
     )
     assert xlsx_export.startswith(b"PK")

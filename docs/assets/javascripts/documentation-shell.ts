@@ -93,13 +93,13 @@ export {};
   const normalizeGeneratedLabels = () => {
     const isRu = (document.documentElement.lang || "").toLowerCase().startsWith("ru");
     const replacements = new Map<string, string>([
-      ["Crm", "NetWorkle"],
+      ["Networkle", "NetWorkle"],
       [
-        "Crm shell",
+        "Networkle shell",
         isRu ? "NetWorkle: оболочка записной книжки" : "NetWorkle: notebook shell",
       ],
       [
-        "Crm settings hub",
+        "Networkle settings hub",
         isRu ? "NetWorkle: хаб настроек" : "NetWorkle: settings hub",
       ],
     ]);

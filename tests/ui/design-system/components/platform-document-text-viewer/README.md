@@ -1,6 +1,6 @@
 # Document Text Viewer
 
-`platform-document-text-viewer` импортируется из `@platform/lib/components/platform-document-text-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-text-viewer.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-document-text-viewer` импортируется из `@platform/lib/components/platform-document-text-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-text-viewer.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-text-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-text-viewer/playwright.spec.py -v
 ```

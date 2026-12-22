@@ -57,7 +57,7 @@ AIProviderKind = Literal["virtual", "platform"]
 
 PROVIDER_LITSERVE = "provider_litserve"
 VOICE_PROVIDER_LITSERVE = "litserve"
-LINNEX_MODELS_DISPLAY_LABEL = "Linnex"
+LINNEX_LOCAL_MODELS_DISPLAY_LABEL = "Linnex"
 LINNEX_VOICE_DISPLAY_LABEL = "Linnex Voice"
 
 LLM_CAPABILITIES: tuple[AICapability, ...] = (
@@ -134,7 +134,7 @@ PLATFORM_PROVIDER_SPECS: tuple[PlatformProviderSpec, ...] = (
     ),
     PlatformProviderSpec(
         provider=PROVIDER_LITSERVE,
-        label=LINNEX_MODELS_DISPLAY_LABEL,
+        label=LINNEX_LOCAL_MODELS_DISPLAY_LABEL,
         kind="platform",
         capabilities=frozenset({AICapability.EMBEDDING, AICapability.RERANK}),
         byok_allowed=False,
@@ -219,7 +219,7 @@ __all__ = [
     "LINNEX_LLM_AUTO_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",
-    "LINNEX_MODELS_DISPLAY_LABEL",
+    "LINNEX_LOCAL_MODELS_DISPLAY_LABEL",
     "LINNEX_VOICE_DISPLAY_LABEL",
     "LLM_CAPABILITIES",
     "LLM_CAPABILITY_VALUES",

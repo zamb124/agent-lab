@@ -26,7 +26,6 @@ from core.capabilities import (
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject, require_json_object
-from tests.capabilities.capability_language_helpers import fetch_manifest
 from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
@@ -322,12 +321,11 @@ def _assert_positives(result: JsonObject, language: str) -> None:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language", ["python", "javascript", "typescript", "go", "csharp"])
 async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
+    sdk_manifest: CapabilityManifest,
     sandbox_services: dict[str, str],
     language: CapabilityLanguage,
 ) -> None:
     """Все SSRF-кейсы режутся gateway одинаково из любого языка; manifest gateway доступен."""
-    manifest_raw = await fetch_manifest(sandbox_services)
-    manifest = CapabilityManifest.model_validate(manifest_raw)
     gateway = sandbox_services["sandbox"]
     state: JsonObject = {
         "cases": {case_id: url for case_id, (url, _token) in SSRF_CASES.items()},
@@ -336,7 +334,7 @@ async def test_http_ssrf_matrix_blocks_private_and_allows_gateway_loopback(
     }
     body = await _post_execute(
         sandbox_services,
-        await _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=manifest),
+        await _execute_payload(language, _LANGUAGE_CODE[language](), state=state, manifest=sdk_manifest),
     )
     assert body.status == "completed", body.error.message if body.error is not None else body
     result = require_json_object(body.result, "result")

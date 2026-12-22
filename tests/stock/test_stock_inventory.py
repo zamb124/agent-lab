@@ -28,28 +28,20 @@ from apps.stock.models.enums import (
     StockMoveState,
     StockOperationCode,
     StockTracking,
-    ValuationMethod,
     ValueEntryKind,
 )
 from apps.stock.models.quant import StockQuant
 from core.errors.boundary import PlatformConflictError
-
-from .test_stock_domain import (
+from tests.stock.builders import (
     StockEnv,
-    _layers,
-    _make_env,
-    _receipt,
-    _stock_quant,
+    create_lot,
+    receipt,
+    receive_lot,
+    stock_env,
+    stock_quant,
+    tracked_product,
+    value_layers,
 )
-from .test_stock_tracking import _lot, _receipt_lot, _tracked_product
-
-
-async def _env(
-    stock_di, unique_id: str, valuation=ValuationMethod.FIFO
-) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, valuation
-    )
 
 
 async def _count(
@@ -68,9 +60,9 @@ class TestLoss:
     ) -> None:
         """Было 5, насчитали 3: −2 шт списываются в adjustment,
         журнал получает INVENTORY_LOSS по себестоимости."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
-        quant = await _stock_quant(env)
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
+        quant = await stock_quant(env)
         await _count(env, quant, Decimal("3"))
         move = await env.di.move_engine.inventory_apply(
             company_id=env.company_id, quant_id=quant.quant_id
@@ -85,7 +77,7 @@ class TestLoss:
         )
         assert fresh.quantity == Decimal("3")
         loss = next(
-            layer for layer in await _layers(env)
+            layer for layer in await value_layers(env)
             if layer.entry_kind == ValueEntryKind.INVENTORY_LOSS
         )
         assert loss.quantity == Decimal("-2")
@@ -100,9 +92,9 @@ class TestDraftLifecycle:
     ) -> None:
         """Черновик сгорает на apply — повторить проводку без
         нового подсчёта нельзя (иначе дельта спишется дважды)."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
-        quant = await _stock_quant(env)
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
+        quant = await stock_quant(env)
         await _count(env, quant, Decimal("3"))
         _ = await env.di.move_engine.inventory_apply(
             company_id=env.company_id, quant_id=quant.quant_id
@@ -118,9 +110,9 @@ class TestDraftLifecycle:
     ) -> None:
         """Пересчёт до утверждения заменяет черновик —
         проводится последняя цифра, а не сумма попыток."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
-        quant = await _stock_quant(env)
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
+        quant = await stock_quant(env)
         await _count(env, quant, Decimal("3"))
         await _count(env, quant, Decimal("7"))
         _ = await env.di.move_engine.inventory_apply(
@@ -135,7 +127,7 @@ class TestDraftLifecycle:
         )
         assert fresh.quantity == Decimal("7")
         gain = next(
-            layer for layer in await _layers(env)
+            layer for layer in await value_layers(env)
             if layer.entry_kind == ValueEntryKind.INVENTORY_GAIN
         )
         assert gain.quantity == Decimal("2")
@@ -145,9 +137,9 @@ class TestDraftLifecycle:
     ) -> None:
         """Приказ об инвентаризации — это и есть документ:
         move сразу done и ссылается на quant как на основание."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
-        quant = await _stock_quant(env)
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
+        quant = await stock_quant(env)
         await _count(env, quant, Decimal("4"))
         move = await env.di.move_engine.inventory_apply(
             company_id=env.company_id, quant_id=quant.quant_id
@@ -163,14 +155,14 @@ class TestLotInventory:
     ) -> None:
         """Инвентаризация адресная до партии: недостача LOT-A
         не трогает остаток LOT-B на той же ячейке."""
-        env = await _env(stock_di, unique_id)
-        product = await _tracked_product(
+        env = await stock_env(stock_di, unique_id)
+        product = await tracked_product(
             env, f"invl-{unique_id}", StockTracking.LOT
         )
-        lot_a = await _lot(env, product.product_id, f"A-{unique_id}")
-        lot_b = await _lot(env, product.product_id, f"B-{unique_id}")
-        _ = await _receipt_lot(env, product.product_id, Decimal("2"), lot_a.lot_id)
-        _ = await _receipt_lot(env, product.product_id, Decimal("3"), lot_b.lot_id)
+        lot_a = await create_lot(env, product.product_id, f"A-{unique_id}")
+        lot_b = await create_lot(env, product.product_id, f"B-{unique_id}")
+        _ = await receive_lot(env, product.product_id, Decimal("2"), lot_a.lot_id)
+        _ = await receive_lot(env, product.product_id, Decimal("3"), lot_b.lot_id)
         qa = await StockQuant.by_key(
             company_id=env.company_id,
             product_id=product.product_id,
@@ -206,8 +198,8 @@ class TestReservedInventory:
     ) -> None:
         """Подсчёт меньше резерва: физика падает, обещание
         остаётся — резерв не снимается «втихую» инвентаризацией."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
         op = env.op_types[StockOperationCode.OUTGOING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -232,7 +224,7 @@ class TestReservedInventory:
                 company_id=env.company_id,
                 transfer_id=transfer.transfer_id,
             )
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant.reserved_quantity == Decimal("4")
         await _count(env, quant, Decimal("3"))
         _ = await env.di.move_engine.inventory_apply(

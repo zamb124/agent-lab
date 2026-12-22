@@ -11,8 +11,8 @@ from core.utils.time import utcnow
 _PROMOTION_TARGETS: frozenset[FileRetentionKind] = frozenset(
     {
         FileRetentionKind.OFFICE_DOCUMENT,
-        FileRetentionKind.CRM_ENTITY,
-        FileRetentionKind.CRM_KNOWLEDGE_IMPORT,
+        FileRetentionKind.NETWORKLE_ENTITY,
+        FileRetentionKind.NETWORKLE_KNOWLEDGE_IMPORT,
         FileRetentionKind.WORK_ITEM,
         FileRetentionKind.FLOW_ASSET,
         FileRetentionKind.CALENDAR_EVENT_ATTACHMENT,
@@ -21,8 +21,8 @@ _PROMOTION_TARGETS: frozenset[FileRetentionKind] = frozenset(
 
 _SOURCE_KIND_BY_RETENTION: dict[FileRetentionKind, FileSourceKind] = {
     FileRetentionKind.OFFICE_DOCUMENT: FileSourceKind.OFFICE_DOCUMENT,
-    FileRetentionKind.CRM_ENTITY: FileSourceKind.CRM_ENTITY,
-    FileRetentionKind.CRM_KNOWLEDGE_IMPORT: FileSourceKind.PLATFORM_AUXILIARY,
+    FileRetentionKind.NETWORKLE_ENTITY: FileSourceKind.NETWORKLE_ENTITY,
+    FileRetentionKind.NETWORKLE_KNOWLEDGE_IMPORT: FileSourceKind.PLATFORM_AUXILIARY,
     FileRetentionKind.WORK_ITEM: FileSourceKind.PLATFORM_AUXILIARY,
     FileRetentionKind.FLOW_ASSET: FileSourceKind.FLOW_ASSET,
     FileRetentionKind.CALENDAR_EVENT_ATTACHMENT: FileSourceKind.CALENDAR_EVENT,

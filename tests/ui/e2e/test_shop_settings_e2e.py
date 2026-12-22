@@ -17,8 +17,7 @@ from playwright.async_api import Page, ViewportSize, expect
 
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.e2e.test_shop_feed_e2e import _shot
-from tests.ui.e2e.test_shop_storefront_desktop import _SHOP_API, _post
+from tests.ui.e2e.storefront import _SHOP_API, _post, storefront_shot
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
@@ -100,7 +99,7 @@ async def test_shop_point_set_by_map_click_and_drag(
     lng_first = await lng_input.input_value()
     assert float(lat_first.replace(",", ".")) != 0.0
     assert float(lng_first.replace(",", ".")) != 0.0
-    await _shot(ui_page_system, "settings-point-click", slug)
+    await storefront_shot(ui_page_system, "settings-point-click", slug)
 
     # Повторный клик в другом месте переносит точку.
     await map_el.click(position={"x": 520, "y": 220})
@@ -125,4 +124,4 @@ async def test_shop_point_set_by_map_click_and_drag(
     shop = require_json_object(cast("JsonValue", resp.json()), "shop")
     assert isinstance(shop["lat"], (int, float)) and shop["lat"] != 0
     assert isinstance(shop["lng"], (int, float)) and shop["lng"] != 0
-    await _shot(ui_page_system, "settings-point-saved", slug)
+    await storefront_shot(ui_page_system, "settings-point-saved", slug)

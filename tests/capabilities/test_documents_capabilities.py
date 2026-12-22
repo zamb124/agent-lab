@@ -2,78 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-
 import pytest
 
 from core.capabilities import (
     CapabilityCallRequest,
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
+    CapabilityManifest,
 )
-from core.context import clear_context, get_context, set_context
-from core.context.job_context import build_job_context
-from core.models.identity_models import Company, User
+from core.context.capability import capability_context
+from tests.capabilities.requests_factory import namespace_execution
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("office_app")]
 
 
-@contextmanager
-def _namespace_context(*, user: User, company: Company, namespace: str) -> Iterator[None]:
-    previous = get_context()
-    ctx = build_job_context(
-        company=company,
-        user=user,
-        host="",
-        trace_id="documents-capability-test",
-        session_id="documents-capability",
-        channel="test",
-    )
-    set_context(ctx.model_copy(update={"active_namespace": namespace}))
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
-
-
-def _execution_context(*, namespace: str) -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="system",
-        flow_id="documents-capability-smoke",
-        branch_id="main",
-        session_id="documents-capability-smoke:ctx",
-        task_id="task-documents-capability",
-        context_id="ctx-documents-capability",
-        channel="test",
-        namespace=namespace,
-        exp=execution_token_exp(120),
-    )
-    token = issue_execution_token(claims)
-    return CapabilityExecutionContext(
-        execution_token=token,
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-        namespace=namespace,
-    )
-
-
-async def test_documents_capabilities_in_manifest(sandbox_client) -> None:
-    manifest = await sandbox_client.manifest()
-    names = {item.name for item in manifest.capabilities}
+async def test_documents_capabilities_in_manifest(sdk_manifest: CapabilityManifest) -> None:
+    names = {item.name for item in sdk_manifest.capabilities}
     assert "documents.create_catalog" in names
     assert "documents.create_empty" in names
     assert "documents.find" in names
@@ -84,17 +27,14 @@ async def test_documents_capabilities_in_manifest(sandbox_client) -> None:
 async def test_documents_capability_create_catalog_and_empty(
     frontend_di,
     unique_id: str,
-sandbox_client) -> None:
-    company = await Company.get("system")
-    assert company is not None
-    user = await User.get("system")
-    assert user is not None
+    sandbox_client,
+) -> None:
     namespace = f"docs-cap-{unique_id}"
     await seed_namespace_via_repo(frontend_di, "system", namespace)
 
-    context = _execution_context(namespace=namespace)
+    context = namespace_execution(namespace=namespace)
 
-    with _namespace_context(user=user, company=company, namespace=namespace):
+    async with capability_context(context):
         catalog_response = await sandbox_client.call(
             CapabilityCallRequest(
                 context=context,

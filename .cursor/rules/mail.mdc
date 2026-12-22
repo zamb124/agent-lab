@@ -66,7 +66,7 @@ alwaysApply: false
 
 - Права — `MailService` через `AuthzService`: owner reassign и участники role-ящика пишут tuples fail-closed; `GET /bindings/me` — ящики с FGA `can_view` и серверный `can_admin`; backfill — `python -m core.mail.authz` → `authorization.mdc § Канон`.
 - Платформенная встреча календаря (`source=platform`, `kind=meeting`) создаёт ссылку и канал Sync через `ServiceClient` → `sync.mdc § Инварианты`. `CalendarService` берёт `ServerConfig` из DI; пустой `platform_public_base_url` поднимает `Sync meeting requires server.platform_public_base_url in configuration.` до вызова Sync. Уведомления о событиях внешних календарей шлёт `calendar_sync_tick` через `notify_user`.
-- Срок CRM-задачи в календаре — `due_date` парного `WorkItem(crm_activity)` из REST worktracker → `worktracker.mdc § Модель`.
+- Срок NetWorkle-задачи в календаре — `due_date` парного `WorkItem(networkle_activity)` из REST worktracker → `worktracker.mdc § Модель`.
 - Прод-креды: секция `mail` и ENV `MAIL__*` → `configuration.mdc § Канон`.
 
 ## Запреты

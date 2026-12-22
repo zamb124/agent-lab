@@ -24,8 +24,8 @@ const OBJECT_TYPES = Object.freeze([
     'wiki_page',
     'document_file',
     'document_catalog',
-    'crm_entity',
-    'crm_namespace',
+    'networkle_entity',
+    'networkle_namespace',
     'flow',
     'tool',
     'sync_channel',
@@ -38,8 +38,8 @@ const TYPE_ICONS = Object.freeze({
     wiki_page: 'book-open',
     document_file: 'file',
     document_catalog: 'folder',
-    crm_entity: 'users',
-    crm_namespace: 'folder',
+    networkle_entity: 'users',
+    networkle_namespace: 'folder',
     flow: 'workflow',
     tool: 'variable',
     sync_channel: 'chat',
@@ -802,10 +802,10 @@ export class FrontendAccessPage extends PlatformPage {
                 return TYPE_ICONS.document_file;
             case 'document_catalog':
                 return TYPE_ICONS.document_catalog;
-            case 'crm_entity':
-                return TYPE_ICONS.crm_entity;
-            case 'crm_namespace':
-                return TYPE_ICONS.crm_namespace;
+            case 'networkle_entity':
+                return TYPE_ICONS.networkle_entity;
+            case 'networkle_namespace':
+                return TYPE_ICONS.networkle_namespace;
             case 'flow':
                 return TYPE_ICONS.flow;
             case 'tool':

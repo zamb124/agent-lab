@@ -58,13 +58,22 @@ from core.utils.invite_tokens import (
 from core.utils.tokens import TokenService, install_token_service, reset_token_service
 
 
+@pytest_asyncio.fixture(scope="session")
+async def platform_redis_client() -> AsyncIterator[RedisClient]:
+    client = RedisClient(get_settings().database.redis_url)
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
 @pytest_asyncio.fixture(autouse=True)
-async def platform_redis_stores() -> AsyncIterator[None]:
+async def platform_redis_stores(platform_redis_client: RedisClient) -> AsyncIterator[None]:
     if file_extract_cache_is_installed():
         yield
         return
     settings = get_settings()
-    client = RedisClient(settings.database.redis_url)
+    client = platform_redis_client
     install_file_extract_cache(FileExtractCache(client))
     install_egress_route_preference(EgressRoutePreference(client, settings.proxy))
     install_push_notification_store(PushNotificationStore(client))
@@ -103,5 +112,4 @@ async def platform_redis_stores() -> AsyncIterator[None]:
         reset_push_notification_store()
         reset_egress_route_preference()
         reset_file_extract_cache()
-        await client.close()
         await channels.aclose()

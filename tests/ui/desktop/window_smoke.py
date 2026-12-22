@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
 
 from PIL import Image
 
-from tests.ui.desktop.native import NativeApp, native_window_lock, start_native_app
+from tests.fixtures.shared_setup import exclusive_slot
+from tests.ui.desktop.native import NativeApp, start_native_app
 from tests.ui.desktop.sign_in_smoke import check_sign_in
 
 _THEME = """
@@ -74,7 +75,7 @@ def _dump_native_log(folder: Path) -> None:
 
 
 async def check_window(folder: Path, output: Path) -> None:
-    async with native_window_lock():
+    async with exclusive_slot("desktop-e2e"):
         try:
             await _check_window(folder, output)
         except BaseException:

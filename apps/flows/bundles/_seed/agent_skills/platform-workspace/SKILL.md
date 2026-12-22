@@ -8,7 +8,7 @@ depends_on: document-workspace diagrams-viz web-research work-tracking agent-pla
 
 ## Goal
 
-Unlock cross-cutting platform capabilities that are not CRM- or Flows-specific.
+Unlock cross-cutting platform capabilities that are not NetWorkle- or Flows-specific.
 
 ## Procedure
 

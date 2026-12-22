@@ -1,6 +1,6 @@
 /**
  * Единственный markdown → HTML рендерер платформы (GFM, ``breaks``): ответы ассистента,
- * блок ``text`` Flow UI, заметки CRM, предпросмотр markdown-редактора, документация code node.
+ * блок ``text`` Flow UI, заметки NETWORKLE, предпросмотр markdown-редактора, документация code node.
  *
  * Результат безопасен для ``unsafeHTML`` без отдельного sanitizer:
  * - сырой HTML в markdown экранируется и показывается как текст;

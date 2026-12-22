@@ -165,6 +165,13 @@ export function userMessageOfTask(task: FlowUiTask): ConversationTurnUser | null
 
 /** Реплики хода из history Task: текст пользователя, вопрос ask_user и ответ, которым закрыт tool call. */
 export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
+    // Takeover messages are acknowledged in history and rendered in dialogue order.
+    const dialogueIds = new Set<string>();
+    for (const artifact of artifactsOf(task)) {
+        if (artifact.name !== USER_MESSAGE_ARTIFACT_NAME || !isPlainRecord(artifact.metadata)) continue;
+        const id = artifact.metadata.source_message_id;
+        if (typeof id === 'string' && id !== '') dialogueIds.add(id);
+    }
     const askUserCallIds = new Set<string>();
     const entries: ConversationLogEntry[] = [];
     for (const raw of taskMessages(task)) {
@@ -176,6 +183,7 @@ export function conversationLog(task: FlowUiTask): ConversationLogEntry[] {
             ? raw.messageId
             : `log-${entries.length}`;
         if (raw.role === 'ROLE_USER') {
+            if (dialogueIds.has(messageId)) continue;
             const files = filesFromParts(raw.parts).map(fileRefFromPart);
             if (text !== '' || files.length) entries.push({ id: messageId, role: 'user', text, files });
             askUserCallIds.clear();

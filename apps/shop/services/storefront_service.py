@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 
 from apps.shop.config import ShopSettings
 from apps.shop.models import (
@@ -44,6 +45,7 @@ _TENANT_KEY_PREFIX = "shop:tenant:"
 _SHOP_GEO_KEY_PREFIX = "shop:geo:"
 _SHOP_GEO_TTL_S = 86400
 _NEGATIVE_MARKER = "none"
+_BUILD_PREFIX = "building:"
 _ETAG_PREFIX = 'W/"shop-'
 
 
@@ -158,22 +160,38 @@ class StorefrontService:
         """Снапшот витрины: Redis → БД → сборка; None если витрины нет."""
         key = f"{_SNAPSHOT_KEY_PREFIX}{slug}"
         cached = await self._redis.get(key)
-        if cached is not None:
-            if cached == _NEGATIVE_MARKER:
-                return None
-            return parse_json_object(cached, "storefront snapshot")
+        if cached is None:
+            # A mutation deletes the reservation as well as a completed snapshot.
+            # Builders from the previous generation must never republish stale data.
+            reservation = f"{_BUILD_PREFIX}{uuid.uuid4().hex}"
+            if await self._redis.set_nx(key, reservation, self._settings.storefront_negative_ttl_seconds):
+                cached = reservation
+            else:
+                cached = await self._redis.get(key)
+        if cached is not None and not cached.startswith(_BUILD_PREFIX):
+            return None if cached == _NEGATIVE_MARKER else parse_json_object(cached, "storefront snapshot")
+
         shop = await Shop.get_by_slug(slug)
-        if shop is None or shop.status != ShopStatus.PUBLISHED:
-            _ = await self._redis.set(
-                key, _NEGATIVE_MARKER, ttl=self._settings.storefront_negative_ttl_seconds
+        snapshot = None
+        if shop is not None and shop.status == ShopStatus.PUBLISHED:
+            snapshot = await self.build_snapshot(shop)
+        if cached is not None:
+            value = _NEGATIVE_MARKER
+            ttl = self._settings.storefront_negative_ttl_seconds
+            if snapshot is not None:
+                value = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+                ttl = self._settings.storefront_snapshot_ttl_seconds
+            _ = await self._redis.eval(
+                """
+                if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
+                return redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
+                """,
+                1,
+                key,
+                cached,
+                value,
+                ttl,
             )
-            return None
-        snapshot = await self.build_snapshot(shop)
-        _ = await self._redis.set(
-            key,
-            json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
-            ttl=self._settings.storefront_snapshot_ttl_seconds,
-        )
         return snapshot
 
     async def build_snapshot(self, shop: Shop) -> JsonObject:
@@ -384,29 +402,9 @@ class StorefrontService:
             ],
         }
 
-    async def rebuild_snapshot(self, slug: str) -> JsonObject | None:
-        """Принудительная пересборка снапшота — точка вызова TaskIQ-задачи."""
-        shop = await Shop.get_by_slug(slug)
-        key = f"{_SNAPSHOT_KEY_PREFIX}{slug}"
-        if shop is None or shop.status != ShopStatus.PUBLISHED:
-            _ = await self._redis.set(
-                key, _NEGATIVE_MARKER, ttl=self._settings.storefront_negative_ttl_seconds
-            )
-            return None
-        snapshot = await self.build_snapshot(shop)
-        _ = await self._redis.set(
-            key,
-            json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")),
-            ttl=self._settings.storefront_snapshot_ttl_seconds,
-        )
-        return snapshot
-
-    async def invalidate_snapshot(self, shop_id: str) -> None:
-        """Инвалидация после мутации каталога: следующий читатель соберёт заново."""
-        shop = await Shop.get_by_id(shop_id)
-        if shop is None:
-            return
-        _ = await self._redis.delete(f"{_SNAPSHOT_KEY_PREFIX}{shop.slug}")
+    async def invalidate_snapshot(self, slug: str) -> None:
+        """Удаляем по известному slug даже после soft delete магазина."""
+        _ = await self._redis.delete(f"{_SNAPSHOT_KEY_PREFIX}{slug}")
 
     def snapshot_etag(self, snapshot: JsonObject) -> str:
         """ETag снапшота — условные запросы анонимных читателей."""

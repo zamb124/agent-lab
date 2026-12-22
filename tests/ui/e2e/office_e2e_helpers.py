@@ -22,12 +22,11 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_activate_namespace_for_next_load,
     sync_e2e_click_platform_button,
     sync_e2e_expect_namespace,
-    sync_e2e_expect_ws_open,
     sync_e2e_seed_namespace,
     sync_e2e_select_namespace,
 )
 from tests.ui.e2e_worker import ui_e2e_company_id
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_locale_ru, ui_wait_ws_open
 
 _JSON_OBJECT = TypeAdapter(dict[str, object])
 
@@ -36,23 +35,6 @@ _MIN_PNG = (
     b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00\x01"
     b"\x00\x00\x05\x00\x01\r\n-\xdb\x00\x00\x00\x00IEND\xaeB`\x82"
 )
-
-
-def office_e2e_namespace_name(unique_id: str, *, suffix: str = "ui") -> str:
-    safe_suffix = suffix.strip("_")
-    return f"ns_{unique_id}_{safe_suffix}" if safe_suffix else f"ns_{unique_id}"
-
-
-async def office_e2e_set_locale_ru(page: Page) -> None:
-    _ = await page.add_init_script(
-        """
-        (() => {
-            window.localStorage.setItem('platform_locale', 'ru');
-            document.cookie = 'language=ru; path=/; SameSite=Lax';
-            document.documentElement.lang = 'ru';
-        })();
-        """
-    )
 
 
 def office_e2e_explorer(page: Page) -> Locator:
@@ -101,9 +83,9 @@ async def office_e2e_open_with_namespace(
     await sync_e2e_activate_namespace_for_next_load(
         page, namespace, company_id=resolved_company_id
     )
-    await office_e2e_set_locale_ru(page)
+    await ui_set_locale_ru(page)
     await office_e2e_open(office_ui, page)
-    await sync_e2e_expect_ws_open(page)
+    await ui_wait_ws_open(page)
     try:
         await sync_e2e_expect_namespace(page, namespace, timeout=5_000)
     except (PlaywrightError, AssertionError):

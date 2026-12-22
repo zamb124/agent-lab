@@ -1,6 +1,6 @@
 # Trace Viewer
 
-`platform-trace-viewer` импортируется из `@platform/lib/components/platform-trace-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-trace-viewer.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-trace-viewer` импортируется из `@platform/lib/components/platform-trace-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-trace-viewer.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-trace-viewer.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-trace-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-trace-viewer.spec.ts
 uv run pytest tests/ui/design-system/components/platform-trace-viewer/playwright.spec.py -v
 ```

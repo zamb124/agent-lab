@@ -171,9 +171,12 @@ class SearchIndexDefinition(PlatformModel):
         enabled: bool | None,
         limit: int,
         offset: int,
+        search_index_id: str | None = None,
     ) -> OffsetPage[SearchIndexDefinition]:
         """Страница индексов компании, ORDER BY search_index_id ASC. enabled равный None не фильтрует. total — COUNT этого фильтра. Пустой company_id ValueError не даёт."""
         rows = cls.objects.filter(company_id=company_id)
+        if search_index_id is not None:
+            rows = rows.filter(search_index_id=search_index_id)
         if enabled is not None:
             rows = rows.filter(enabled=enabled)
         total = await rows.count()

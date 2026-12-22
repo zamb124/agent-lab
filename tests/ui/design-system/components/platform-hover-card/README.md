@@ -1,6 +1,6 @@
 # Hover Card
 
-`platform-hover-card` импортируется из `@platform/lib/components/platform-hover-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-hover-card.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-hover-card` импортируется из `@platform/lib/components/platform-hover-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-hover-card.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-hover-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-hover-card/playwright.spec.py -v
 ```

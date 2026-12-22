@@ -22,7 +22,7 @@ import importlib
 
 from apps.idle.di import IdleDi
 from apps.idle.tasks.task_names import TASK_INIT_SYSTEM_COMPANY
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.clients.redis_client import RedisClient
 from core.config.testing import is_testing
 from core.di import recipe
@@ -36,7 +36,7 @@ logger = get_logger(__name__)
 # re-enqueue'ит по имени (resume_task из resume-контекста): producer-импорт для
 # разрешения TaskSpec в реестре без загрузки impl-модулей.
 for _decl_module in (
-    "apps.crm.tasks.task_names",
+    "apps.networkle.tasks.task_names",
     "apps.shop.tasks.task_names",
     "apps.stock.tasks.task_names",
 ):

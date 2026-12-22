@@ -31,7 +31,7 @@ def register_service(
     Регистрирует сервис в реестре.
 
     Аргументы:
-        name: Имя сервиса (shared, flows, crm, sync, rag)
+        name: Имя сервиса (shared, flows, networkle, sync, rag)
         get_db_url: Функция, возвращающая URL БД из конфига сервиса
         models_module: Путь к модулю с моделями
         migrations_dir: Каталог ``migrations/<name>`` с файлом миграции

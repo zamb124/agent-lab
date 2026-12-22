@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -15,7 +14,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_click_llm_output_mode,
     flows_close_floating_panel,
     flows_doc_flow_id,
-    flows_e2e_ensure_canvas_layout,
     flows_execution_send_message,
     flows_llm_add_named_tool_from_library,
     flows_llm_payload,
@@ -27,8 +25,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _ORDER_SCHEMA_SNIPPET = '"order_id"'
 
@@ -84,7 +80,6 @@ async def test_flows_add_agent_tools(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     await flows_open_node_editor(page, "agent")
     await scenario.step(
         "Откройте агента в редакторе",
@@ -231,7 +226,6 @@ async def test_flows_structured_answer(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     await flows_open_node_editor(page, "agent")
     await scenario.step(
         "Откройте настройки агента",

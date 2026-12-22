@@ -224,3 +224,22 @@ test('RuStore authenticates and only writes to the configured production draft',
     assert.equal(auth, 6);
     assert.equal(writes, 0);
 });
+
+test('Aurora reuses both RuStore locales and never exports the Android card ID', t => {
+    const root = mkdtempSync(join(tmpdir(), 'aso-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    for (const [key, product] of Object.entries(mobileProducts())) {
+        if (!product.auroraStoreId) continue;
+        const { out, rows } = exportCatalog(root, key, 'aurora')!;
+        assert.deepEqual(rows.map(row => row.locale), ['ru', 'en']);
+        for (const row of rows) {
+            assert.equal(row.store, 'rustore');
+            assert.equal(row.ruStoreId, product.auroraStoreId);
+            assert.notEqual(row.ruStoreId, product.ruStoreId);
+        }
+        const png = readFileSync(join(out, key, 'icon.png'));
+        assert.ok(png.length <= 1000000);
+        assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [512, 512]);
+        assert.deepEqual(readdirSync(join(out, key)).sort(), ['icon.png', 'icon.svg', 'rustore']);
+    }
+});

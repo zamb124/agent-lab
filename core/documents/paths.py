@@ -47,12 +47,12 @@ def _require(value: str | None, message: str) -> str:
 
 def source_catalog_path(source_kind: FileSourceKind, source_ref: FileSourceRef) -> list[str]:
     kind = source_kind
-    if kind is FileSourceKind.CRM_ENTITY:
-        entity_type = _require(source_ref.entity_type, "entity_type required for crm_entity placement")
+    if kind is FileSourceKind.NETWORKLE_ENTITY:
+        entity_type = _require(source_ref.entity_type, "entity_type required for networkle_entity placement")
         title_slug = slugify(source_ref.entity_title) if source_ref.entity_title else ""
         label = title_slug if title_slug != "" else source_ref.entity_id
         if not label:
-            raise ValueError("entity_title or entity_id required for crm_entity placement")
+            raise ValueError("entity_title or entity_id required for networkle_entity placement")
         return ["Networkle", entity_type, label]
     if kind is FileSourceKind.FLOW_SESSION:
         session_id = _require(source_ref.session_id, "session_id required for flow_session placement")
@@ -134,10 +134,10 @@ def source_anchor(
     }:
         channel_id = _require(source_ref.channel_id, "channel_id required")
         return SourceAnchor(1, AuthzObject.sync_channel(channel_id), False)
-    if source_kind is FileSourceKind.CRM_ENTITY:
+    if source_kind is FileSourceKind.NETWORKLE_ENTITY:
         entity_id = _require(source_ref.entity_id, "entity_id required")
         path = source_catalog_path(source_kind, source_ref)
-        return SourceAnchor(len(path) - 1, AuthzObject.crm_entity(entity_id), False)
+        return SourceAnchor(len(path) - 1, AuthzObject.networkle_entity(entity_id), False)
     if source_kind in {
         FileSourceKind.FLOW_ASSET,
         FileSourceKind.FLOW_SESSION,
@@ -170,7 +170,7 @@ def source_object_key(source: AuthzObject) -> str:
     if source.object_type not in {
         AuthzObjectType.MAILBOX_BINDING,
         AuthzObjectType.SYNC_CHANNEL,
-        AuthzObjectType.CRM_ENTITY,
+        AuthzObjectType.NETWORKLE_ENTITY,
         AuthzObjectType.FLOW,
         AuthzObjectType.WORK_QUEUE,
         AuthzObjectType.WIKI_PAGE,

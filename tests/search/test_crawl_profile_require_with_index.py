@@ -63,6 +63,15 @@ async def test_require_with_index_returns_pair_or_not_found(unique_id: str) -> N
     assert again.profile.crawl_profile_id == loaded.profile.crawl_profile_id
     assert again.search_index.search_index_id == loaded.search_index.search_index_id
 
+    page = await CrawlProfile.with_index_page_by_crawl_profile_id_asc(
+        search_index_id=search_index_id, limit=1, offset=0
+    )
+    assert page.total == 1 and page.items == [loaded]
+    empty = await CrawlProfile.with_index_page_by_crawl_profile_id_asc(
+        search_index_id=search_index_id, limit=1, offset=1
+    )
+    assert empty.total == 1 and empty.items == []
+
     orphan_id = f"or-{unique_id}"[:64]
     _ = await CrawlProfile.objects.create(
         instance=_orphan_profile(orphan_id, f"gone-{unique_id}"[:64], now)

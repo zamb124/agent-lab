@@ -1,6 +1,6 @@
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
-import { progressStyles, renderProgress } from '@platform/lib/components/progress.js';
+import { progressStyles, renderMeter, renderProgress } from '@platform/lib/components/progress.js';
 import '@platform/lib/components/platform-metric-card.js';
 
 describe('Core progress and metrics', () => {
@@ -44,11 +44,15 @@ describe('Core progress and metrics', () => {
     it('reuses one metric card for formatted amounts and numeric totals', async () => {
         const card = await fixture<TestEl>(html`
             <platform-metric-card label="Баланс" display-value="125 ₽" .value=${55}>
-                ${renderProgress('Лимит', 25)}
+                ${renderMeter('Лимит', 25)}
             </platform-metric-card>
         `);
         expect(qs(shadow(card), '.value').textContent?.trim()).to.equal('125 ₽');
-        expect(card.querySelector('[role=progressbar]')?.assignedSlot).to.exist;
+        const meter = qs(card, '[role=meter]');
+        expect(meter.assignedSlot).to.exist;
+        expect(meter.getAttribute('aria-valuenow')).to.equal('25');
+        expect(meter.getAttribute('aria-valuemax')).to.equal('100');
+        expect(card.querySelector('[role=progressbar]')).to.equal(null);
         card.displayValue = null;
         await elementUpdated(card);
         expect(qs(shadow(card), 'platform-animated-number').value).to.equal(55);

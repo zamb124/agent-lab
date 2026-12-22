@@ -39,16 +39,15 @@ from apps.flows.src.state.cancellation import (
 from apps.flows.src.state.flow_deadline import apply_flow_wall_clock_deadline
 from core.errors import FlowWallClockTimeoutError, NodeWallClockTimeoutError
 from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.mark.asyncio
 async def test_check_cancellation_raises_flow_wall_clock_when_deadline_passed(
-    app, make_test_state, unique_id: str
+    app, unique_id: str
 ) -> None:
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_cap_{unique_id}:ctx-{unique_id}",
+    state = workflow_state(
+        flow_id=f"flow_cap_{unique_id}", unique_id=unique_id, user_id="test-user"
     )
     state.flow_deadline_monotonic = time.monotonic() - 1.0
     state.flow_timeout_effective_seconds = 77
@@ -61,12 +60,10 @@ async def test_check_cancellation_raises_flow_wall_clock_when_deadline_passed(
 
 @pytest.mark.asyncio
 async def test_check_cancellation_uses_default_flow_timeout_when_effective_unset(
-    app, make_test_state, unique_id: str
+    app, unique_id: str
 ) -> None:
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_def_{unique_id}:ctx-{unique_id}",
+    state = workflow_state(
+        flow_id=f"flow_def_{unique_id}", unique_id=unique_id, user_id="test-user"
     )
     state.flow_deadline_monotonic = time.monotonic() - 0.5
     state.flow_timeout_effective_seconds = None
@@ -77,13 +74,9 @@ async def test_check_cancellation_uses_default_flow_timeout_when_effective_unset
 
 @pytest.mark.asyncio
 async def test_check_cancellation_does_not_raise_when_deadline_in_future(
-    app, make_test_state, unique_id: str
+    app, unique_id: str
 ) -> None:
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_ok_{unique_id}:ctx-{unique_id}",
-    )
+    state = workflow_state(flow_id=f"flow_ok_{unique_id}", unique_id=unique_id, user_id="test-user")
     state.flow_deadline_monotonic = time.monotonic() + 50000.0
     state.flow_timeout_effective_seconds = 120
     set_cancellation_token(None)
@@ -92,14 +85,10 @@ async def test_check_cancellation_does_not_raise_when_deadline_in_future(
 
 @pytest.mark.asyncio
 async def test_check_cancellation_wall_clock_before_redis_cancel(
-    app, di, make_test_state, unique_id: str
+    app, di, unique_id: str
 ) -> None:
     """Сначала дедлайн, затем Redis: при просроченном дедлайне — FlowWallClockTimeoutError."""
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_w_{unique_id}:ctx-{unique_id}",
-    )
+    state = workflow_state(flow_id=f"flow_w_{unique_id}", unique_id=unique_id, user_id="test-user")
     state.flow_deadline_monotonic = time.monotonic() - 0.5
     state.flow_timeout_effective_seconds = 30
     token = CancellationToken(f"task-{unique_id}", di.redis_client)
@@ -115,13 +104,9 @@ async def test_check_cancellation_wall_clock_before_redis_cancel(
 
 @pytest.mark.asyncio
 async def test_check_cancellation_redis_cancel_when_deadline_not_set(
-    app, di, make_test_state, unique_id: str
+    app, di, unique_id: str
 ) -> None:
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_r_{unique_id}:ctx-{unique_id}",
-    )
+    state = workflow_state(flow_id=f"flow_r_{unique_id}", unique_id=unique_id, user_id="test-user")
     state.flow_deadline_monotonic = None
     state.flow_timeout_effective_seconds = None
     token = CancellationToken(f"task-{unique_id}", di.redis_client)
@@ -138,7 +123,7 @@ async def test_check_cancellation_redis_cancel_when_deadline_not_set(
 
 @pytest.mark.asyncio
 async def test_code_node_node_timeout_stops_overlong_await(
-    app, di, make_test_state, unique_id: str
+    app, di, unique_id: str
 ) -> None:
     code = "\nimport asyncio\nasync def run(args, state):\n    await asyncio.sleep(30)\n    return state\n"
     node = CodeNode(
@@ -146,11 +131,7 @@ async def test_code_node_node_timeout_stops_overlong_await(
         config={"node_type": "code", "code": code, "node_timeout_seconds": 1},
         execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_n_{unique_id}:ctx-{unique_id}",
-    )
+    state = workflow_state(flow_id=f"flow_n_{unique_id}", unique_id=unique_id, user_id="test-user")
     with pytest.raises(NodeWallClockTimeoutError) as exc_info:
         await run_node(di=di, node=node, state=state)
     assert exc_info.value.code == "NODE_WALL_CLOCK_TIMEOUT"
@@ -160,7 +141,7 @@ async def test_code_node_node_timeout_stops_overlong_await(
 
 @pytest.mark.asyncio
 async def test_flow_run_aborts_on_expired_deadline_before_node(
-    app, di, make_test_state, unique_id: str
+    app, di, unique_id: str
 ) -> None:
     code = '\nasync def run(args, state):\n    state.proof = "must_not_run"\n    return state\n'
     n_id = f"step1_{unique_id}"
@@ -175,12 +156,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
         interface=default_chat_document(),
         execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id=f"user-{unique_id}",
-        session_id=f"{flow_id}:ctx-{unique_id}",
-    )
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id)
     state.flow_deadline_monotonic = time.monotonic() - 0.01
     state.flow_timeout_effective_seconds = 5
     with pytest.raises(FlowWallClockTimeoutError):
@@ -190,12 +166,10 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
 
 @pytest.mark.asyncio
 async def test_apply_flow_wall_clock_deadline_clamps_to_settings_cap(
-    app, make_test_state, unique_id: str
+    app, unique_id: str
 ) -> None:
-    state = make_test_state(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        session_id=f"flow_clamp_{unique_id}:ctx-{unique_id}",
+    state = workflow_state(
+        flow_id=f"flow_clamp_{unique_id}", unique_id=unique_id, user_id="test-user"
     )
     cap = get_flow_execution_wall_time_cap_seconds()
     apply_flow_wall_clock_deadline(state, 9999999)

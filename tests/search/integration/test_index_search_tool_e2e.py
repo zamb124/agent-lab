@@ -4,6 +4,7 @@ import pytest
 
 from apps.flows.tools.web.index_search import index_search
 from core.search.models import MetaSearchResponse
+from tests.flows.fixtures.state import workflow_state
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
@@ -18,7 +19,6 @@ async def test_index_search_tool_calls_real_search_service(
     provider_litserve_service,
     search_system_context,
     auth_headers_system,
-    make_test_state,
     sandbox_client,
     unique_id,
 ):
@@ -67,7 +67,7 @@ async def test_index_search_tool_calls_real_search_service(
 
     raw = await index_search.with_dependencies((sandbox_client,)).run(
         {"query": doc_text, "search_index_ids": [search_index_id], "limit": 5},
-        make_test_state(user_id=search_system_context.user.user_id),
+        workflow_state(unique_id=unique_id, user_id=search_system_context.user.user_id),
     )
     payload = MetaSearchResponse.model_validate(raw)
 
@@ -85,7 +85,6 @@ async def test_index_search_tool_fail_closed_empty_index(
     rag_worker,
     provider_litserve_service,
     search_system_context,
-    make_test_state,
     sandbox_client,
     auth_headers_system,
     unique_id,
@@ -119,7 +118,7 @@ async def test_index_search_tool_fail_closed_empty_index(
             "search_index_ids": [search_index_id],
             "limit": 5,
         },
-        make_test_state(user_id=search_system_context.user.user_id),
+        workflow_state(unique_id=unique_id, user_id=search_system_context.user.user_id),
     )
     payload = MetaSearchResponse.model_validate(raw)
 

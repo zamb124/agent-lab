@@ -8,7 +8,6 @@ must stay in the address, otherwise a reload silently falls back to the base flo
 """
 
 import json
-import os
 import re
 
 import pytest
@@ -25,8 +24,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_chat_page,
 )
 from tests.ui.harness import AppUI
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 def _collect_a2a_branches(page: Page, flow_id: str) -> list[str | None]:
@@ -71,7 +68,7 @@ async def test_branch_chat_sends_turns_on_its_branch(
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("branch_chat", unique_id)
-    branch_id = f"crm_{unique_id}"
+    branch_id = f"networkle_{unique_id}"
     await flows_api_create_flow(
         flows_ui.origin,
         auth_token_system,
@@ -83,7 +80,7 @@ async def test_branch_chat_sends_turns_on_its_branch(
             auth_token_system,
             flow_id,
             branch_id=branch_id,
-            name="CRM",
+            name="NETWORKLE",
         )
         branches = _collect_a2a_branches(page, flow_id)
         await flows_open_chat_page(page, flows_ui, flow_id, branch_id=branch_id)

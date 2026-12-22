@@ -9,7 +9,7 @@
 - [Управление агентами и автоматизация](#group-1) · 11
 - [Доступ, контроль данных и эксплуатация](#group-2) · 11
 - [Знания, память, документы и аналитика](#group-3) · 10
-- [CRM, поддержка и продажи](#group-4) · 11
+- [NetWorkle, поддержка и продажи](#group-4) · 11
 - [Совместная работа, клиенты и интеграции](#group-5) · 10
 - [Торговля, склад и доставка](#group-6) · 9
 
@@ -138,7 +138,7 @@
 
 **Частично** · Затем
 
-**Linnex.** Устанавливаются связанные агенты, навыки и MCP. В CRM создаётся пространство из шаблона. [flows.mdc](../../../.cursor/rules/flows.mdc) · [agent_skills.mdc](../../../.cursor/rules/agent_skills.mdc) · [mcp.mdc](../../../.cursor/rules/mcp.mdc) · [crm.mdc](../../../.cursor/rules/crm.mdc)
+**Linnex.** Устанавливаются связанные агенты, навыки и MCP. В NetWorkle создаётся пространство из шаблона. [flows.mdc](../../../.cursor/rules/flows.mdc) · [agent_skills.mdc](../../../.cursor/rules/agent_skills.mdc) · [mcp.mdc](../../../.cursor/rules/mcp.mdc) · [networkle.mdc](../../../.cursor/rules/networkle.mdc)
 
 **Ориентиры.** [ELMA365 · экспорт зависимого решения](https://2025-10.help.elma365.com/platform/export-solution-file.html) · [Dify · правила допуска расширений](https://docs.dify.ai/en/develop-plugin/publishing/standards/contributor-covenant-code-of-conduct)
 
@@ -315,7 +315,7 @@
 
 **Есть** · Сохранить
 
-**Linnex.** Гибридный поиск, повторное ранжирование, граф связей, сохраняемые наблюдения и публикуемые версии банков знаний. Внешний agentset имеет ограничения по свежести и лексике. [crm.mdc](../../../.cursor/rules/crm.mdc) · [rag.mdc](../../../.cursor/rules/rag.mdc) · [flows.mdc](../../../.cursor/rules/flows.mdc) · [search.mdc](../../../.cursor/rules/search.mdc)
+**Linnex.** Гибридный поиск, повторное ранжирование, граф связей, сохраняемые наблюдения и публикуемые версии банков знаний. Внешний agentset имеет ограничения по свежести и лексике. [networkle.mdc](../../../.cursor/rules/networkle.mdc) · [rag.mdc](../../../.cursor/rules/rag.mdc) · [flows.mdc](../../../.cursor/rules/flows.mdc) · [search.mdc](../../../.cursor/rules/search.mdc)
 
 **Ориентиры.** [ChatGPT · источники, ссылки и права](https://help.openai.com/en/articles/12628342-company-knowledge-in-chatgpt) · [Gemini Enterprise · коннекторы и синхронизация](https://docs.cloud.google.com/gemini/enterprise/docs/connectors/introduction-to-connectors-and-data-stores)
 
@@ -328,7 +328,7 @@
 
 **Проверить** · Сейчас
 
-**Linnex.** Для Wiki предусмотрен отдельный закрытый индекс, для Office — индекс каталога, для CRM — память. Есть проверки прав. В файловом аудите оставлена сквозная проверка. [files-platform-audit.md#L145](../../../docs/research/files-platform-audit.md#L145) · [wiki.mdc](../../../.cursor/rules/wiki.mdc) · [office.mdc](../../../.cursor/rules/office.mdc) · [rag.mdc](../../../.cursor/rules/rag.mdc) · [crm.mdc](../../../.cursor/rules/crm.mdc)
+**Linnex.** Для Wiki предусмотрен отдельный закрытый индекс, для Office — индекс каталога, для NetWorkle — память. Есть проверки прав. В файловом аудите оставлена сквозная проверка. [files-platform-audit.md#L145](../../../docs/research/files-platform-audit.md#L145) · [wiki.mdc](../../../.cursor/rules/wiki.mdc) · [office.mdc](../../../.cursor/rules/office.mdc) · [rag.mdc](../../../.cursor/rules/rag.mdc) · [networkle.mdc](../../../.cursor/rules/networkle.mdc)
 
 **Ориентиры.** [ChatGPT · источники, ссылки и права](https://help.openai.com/en/articles/12628342-company-knowledge-in-chatgpt) · [Microsoft 365 · ограничения обновления прав при обходе](https://learn.microsoft.com/microsoft-365/copilot/connectors/frequently-asked-questions)
 
@@ -380,7 +380,7 @@
 
 **Проверить** · Затем
 
-**Linnex.** Есть заметки, консолидация, recall и отзыв выпуска. Удаление исходной заметки и отмена выведенного факта требуют отдельного испытания. [crm.mdc](../../../.cursor/rules/crm.mdc) · [flows.mdc](../../../.cursor/rules/flows.mdc) · [scopes.mdc](../../../.cursor/rules/scopes.mdc)
+**Linnex.** Есть заметки, консолидация, recall и отзыв выпуска. Удаление исходной заметки и отмена выведенного факта требуют отдельного испытания. [networkle.mdc](../../../.cursor/rules/networkle.mdc) · [flows.mdc](../../../.cursor/rules/flows.mdc) · [scopes.mdc](../../../.cursor/rules/scopes.mdc)
 
 **Ориентиры.** [ChatGPT · просмотр и удаление памяти](https://help.openai.com/en/articles/8590148-memory-in-chatgpt)
 
@@ -442,14 +442,14 @@
 
 
 <a id="group-4"></a>
-## CRM, поддержка и продажи
+## NetWorkle, поддержка и продажи
 
 <a id="D01"></a>
 ### D01 · Автоматизация по стадии сделки
 
 **Частично** · Затем
 
-**Linnex.** Есть этапы, сумма, вероятность, срок, события CRM, доски задач и коннектор amoCRM. [system_templates.py#L1391](../../../apps/crm/system_templates.py#L1391) · [crm.mdc](../../../.cursor/rules/crm.mdc) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc) · [integrations](../../../apps/crm/integrations)
+**Linnex.** Есть этапы, сумма, вероятность, срок, события NetWorkle, доски задач и коннектор amoCRM. [system_templates.py#L1391](../../../apps/networkle/system_templates.py#L1391) · [networkle.mdc](../../../.cursor/rules/networkle.mdc) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc) · [integrations](../../../apps/networkle/integrations)
 
 **Ориентиры.** [amoCRM · триггеры при смене этапа](https://www.amocrm.ru/support/starting_work/digital_pipeline) · [Битрикс24 · свои стадии и роботы](https://helpdesk.bitrix24.ru/open/18913884)
 
@@ -462,7 +462,7 @@
 
 **Не найдено** · По спросу
 
-**Linnex.** Данные сделки и подготовка справки к переговорам есть. [system_templates.py#L1391](../../../apps/crm/system_templates.py#L1391) · [deal_brief](../../../apps/flows/bundles/deal_brief/flow.yaml) · [api](../../../apps/crm/api)
+**Linnex.** Данные сделки и подготовка справки к переговорам есть. [system_templates.py#L1391](../../../apps/networkle/system_templates.py#L1391) · [deal_brief](../../../apps/flows/bundles/deal_brief/flow.yaml) · [api](../../../apps/networkle/api)
 
 **Ориентиры.** [Salesforce · изменения сроков и сумм](https://help.salesforce.com/s/articleView?id=sales.pipeline_inspection_managing_pipelines_overview.htm&language=en_US&type=5) · [Salesforce · сделки внутри прогноза](https://help.salesforce.com/s/articleView?id=sf.forecasts3_opportunity_detail.htm&language=en_US&release=244.8.0&type=5)
 
@@ -475,7 +475,7 @@
 
 **Не найдено** · По спросу
 
-**Linnex.** Есть настраиваемые сущности и отчёты по входным данным. [api](../../../apps/crm/api) · [director_report](../../../apps/flows/bundles/director_report/flow.yaml)
+**Linnex.** Есть настраиваемые сущности и отчёты по входным данным. [api](../../../apps/networkle/api) · [director_report](../../../apps/flows/bundles/director_report/flow.yaml)
 
 **Ориентиры.** [Битрикс24 · окупаемость каналов](https://helpdesk.bitrix24.ru/open/8961193/)
 
@@ -488,11 +488,11 @@
 
 **Частично** · По спросу
 
-**Linnex.** Есть реквизиты сделки, генерация файлов, письмо и сверка платежей из реестров. [system_templates.py#L1391](../../../apps/crm/system_templates.py#L1391) · [mail.mdc](../../../.cursor/rules/mail.mdc) · [invoice_reconciliation](../../../apps/flows/bundles/invoice_reconciliation/flow.yaml)
+**Linnex.** Есть реквизиты сделки, генерация файлов, письмо и сверка платежей из реестров. [system_templates.py#L1391](../../../apps/networkle/system_templates.py#L1391) · [mail.mdc](../../../.cursor/rules/mail.mdc) · [invoice_reconciliation](../../../apps/flows/bundles/invoice_reconciliation/flow.yaml)
 
 **Ориентиры.** [Битрикс24 · выставление и отправка счёта](https://helpdesk.bitrix24.ru/open/27705182/) · [1С · обмен данными с интернет-магазином](https://v8.1c.ru/tekhnologii/obmen-dannymi-i-integratsiya/realizovannye-resheniya/obmen-dannymi-s-internet-magazinom/)
 
-Не подтверждена единая операция выставления счёта из CRM с номером в учётной системе, доставкой и частичным погашением.
+Не подтверждена единая операция выставления счёта из NetWorkle с номером в учётной системе, доставкой и частичным погашением.
 
 **Как проверить.** Из сделки выпустить счёт, принять два частичных платежа и повтор сообщения, пересчитать задолженность без ручного переноса.
 
@@ -501,7 +501,7 @@
 
 **Частично** · Сейчас
 
-**Linnex.** У CRM-тикета есть sla_minutes, у WorkItem — срок, состояния и очередь. У оператора есть ответ или перехват разговора. [system_templates.py#L3037](../../../apps/crm/system_templates.py#L3037) · [work_item.py](../../../core/worktracker/models/work_item.py) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc) · [work_queues.py](../../../apps/worktracker/api/work_queues.py)
+**Linnex.** У NetWorkle-тикета есть sla_minutes, у WorkItem — срок, состояния и очередь. У оператора есть ответ или перехват разговора. [system_templates.py#L3037](../../../apps/networkle/system_templates.py#L3037) · [work_item.py](../../../core/worktracker/models/work_item.py) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc) · [work_queues.py](../../../apps/worktracker/api/work_queues.py)
 
 **Ориентиры.** [Яндекс Трекер · правила для очереди](https://yandex.ru/support/tracker/ru/sla-head?lang=ru-RU) · [Яндекс Трекер · расписание, пауза и предупреждение](https://www.yandex.ru/support/tracker/ru/manager/sla)
 
@@ -527,7 +527,7 @@
 
 **Частично** · Затем
 
-**Linnex.** Есть Telegram, почта, веб-виджет, очередь и граф CRM. Есть отдельные правила идентичности и сессий. [enums.py#L105](../../../apps/flows/src/models/enums.py#L105) · [crm.mdc](../../../.cursor/rules/crm.mdc) · [customers.mdc](../../../.cursor/rules/customers.mdc) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc)
+**Linnex.** Есть Telegram, почта, веб-виджет, очередь и граф NetWorkle. Есть отдельные правила идентичности и сессий. [enums.py#L105](../../../apps/flows/src/models/enums.py#L105) · [networkle.mdc](../../../.cursor/rules/networkle.mdc) · [customers.mdc](../../../.cursor/rules/customers.mdc) · [worktracker.mdc](../../../.cursor/rules/worktracker.mdc)
 
 **Ориентиры.** [Битрикс24 · чат-трекер клиента](https://helpdesk.bitrix24.ru/open/26569982/) · [Битрикс24 · обработка разных каналов](https://helpdesk.bitrix24.ru/open/27516124/)
 
@@ -713,7 +713,7 @@
 
 **Не найдено** · Затем
 
-**Linnex.** Есть HTTP, MCP, SQL, OAuth, события и импорт amoCRM. В проверенном коде не нашёл готового двустороннего бизнес-обмена с 1С. [integrations.mdc](../../../.cursor/rules/integrations.mdc) · [integrations](../../../apps/crm/integrations) · [catalog.py#L40](../../../core/datasources/catalog.py#L40) · [catalog.mdc](../../../.cursor/rules/catalog.mdc)
+**Linnex.** Есть HTTP, MCP, SQL, OAuth, события и импорт amoCRM. В проверенном коде не нашёл готового двустороннего бизнес-обмена с 1С. [integrations.mdc](../../../.cursor/rules/integrations.mdc) · [integrations](../../../apps/networkle/integrations) · [catalog.py#L40](../../../core/datasources/catalog.py#L40) · [catalog.mdc](../../../.cursor/rules/catalog.mdc)
 
 **Ориентиры.** [1С · обмен данными с интернет-магазином](https://v8.1c.ru/tekhnologii/obmen-dannymi-i-integratsiya/realizovannye-resheniya/obmen-dannymi-s-internet-magazinom/) · [МойСклад · обмен с Ozon](https://support.moysklad.ru/hc/ru/%D0%BE%D0%BD%D0%BB%D0%B0%D0%B8%D0%BD%20%D1%82%D0%BE%D1%80%D0%B3%D0%BE%D0%B2%D0%BB%D1%8F/%D0%BC%D0%B0%D1%80%D0%BA%D0%B5%D1%82%D0%BF%D0%BB%D0%B5%D0%B8%D1%81%D1%8B/ozon)
 

@@ -8,7 +8,7 @@ from typing import ClassVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.frontend.di import Di
-from core.ai.free_pool import PlatformFreeModelsCache, catalog_record_map
+from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import EDITORIAL_PRIOR_CAP, AIModelRecord, LLMModelScore
 from core.ai.providers import AICapability
 from core.ai.scoring import (
@@ -137,24 +137,17 @@ def _item_from_catalog(
 
 async def _build_score_catalog_rows(cache: PlatformFreeModelsCache) -> list[_ScoreCatalogRow]:
     capability = AICapability.LLM_CHAT
-    catalog_records = await cache.configured_catalog_records(capability)
-    catalog_by_key = catalog_record_map(catalog_records)
     score_rows = await LLMModelScore.list_unordered_for_capability(capability)
     overlays = platform_model_score_overlays(score_rows)
-    db_rows = {
-        (row.provider, row.model_id): row
-        for row in await LLMModelScore.list_by_capability_provider_and_model_id_asc()
-        if row.capability == capability.value
-    }
-
-    pool_records = await cache.scored_free_pool_records(overlays)
+    db_rows = {(row.provider, row.model_id): row for row in score_rows}
+    snapshot = await cache.scored_catalog(overlays)
     seen: set[tuple[str, str]] = set()
     rows: list[_ScoreCatalogRow] = []
 
-    for pool_record in pool_records:
+    for pool_record in snapshot.records:
         key = (pool_record.provider, pool_record.id)
         seen.add(key)
-        catalog_record = catalog_by_key.get(key)
+        catalog_record = snapshot.catalog.get(key)
         if catalog_record is None:
             raise ValueError(f"free-pool record {pool_record.provider}:{pool_record.id} is missing from the catalog")
         rows.append(
@@ -165,10 +158,10 @@ async def _build_score_catalog_rows(cache: PlatformFreeModelsCache) -> list[_Sco
             )
         )
 
-    for key, row in db_rows.items():
+    for key, row in sorted(db_rows.items()):
         if key in seen:
             continue
-        catalog_record = catalog_by_key.get(key)
+        catalog_record = snapshot.catalog.get(key)
         if catalog_record is None:
             continue
         rows.append(

@@ -1,6 +1,6 @@
 # Data Table Host
 
-`platform-data-table-host` импортируется из `@platform/lib/components/platform-data-table-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-data-table-host.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-data-table-host` импортируется из `@platform/lib/components/platform-data-table-host.js`. Источник контракта: `core/frontend/static/lib/components/platform-data-table-host.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-table-editing.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-data-table-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-table-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-data-table-host/playwright.spec.py -v
 ```

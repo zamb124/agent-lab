@@ -1,6 +1,6 @@
 # Code Editor
 
-`platform-code-editor` импортируется из `@platform/lib/components/platform-code-editor.js`. Источник контракта: `core/frontend/static/lib/components/platform-code-editor.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-code-editor` импортируется из `@platform/lib/components/platform-code-editor.js`. Источник контракта: `core/frontend/static/lib/components/platform-code-editor.ts`, `manifest.yaml` и `tests/frontend_core/browser/flows/code-editor-scroll.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-code-editor/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/flows/code-editor-scroll.spec.ts
 uv run pytest tests/ui/design-system/components/platform-code-editor/playwright.spec.py -v
 ```

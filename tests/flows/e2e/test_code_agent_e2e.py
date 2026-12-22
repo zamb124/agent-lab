@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import socket
 from collections.abc import Awaitable, Callable, Sequence
 
 import pytest
@@ -13,6 +12,7 @@ from core.sandbox.guest.providers import parse_sandbox_toml
 from core.types import JsonObject
 from core.ui_document.protocol import STATE_ARTIFACT_ID
 from core.utils.tokens import get_token_service
+from scripts.testing.ports import local_ports
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import set_test_company_member_roles
 from tests.fixtures.s3 import require_s3_configured
@@ -81,15 +81,6 @@ MERGE_CODE = (
     "    state['response'] = merged\n"
     "    return state\n"
 )
-
-
-def _unused_tcp_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    if not isinstance(port, int) or port < 1:
-        raise RuntimeError("failed to allocate listen port")
-    return port
 
 
 async def _seed_source(
@@ -346,7 +337,7 @@ async def test_code_agent_python_a2a_repeated_calls(
     headers = code_agent_headers(auth_headers_system)
     flow_id = f"ca_a2a_{unique_id}"
     node_id = "agent"
-    listen_port = _unused_tcp_port()
+    (listen_port,) = local_ports(1)
     create = await flows_client_http.post(
         "/flows/api/v1/flows/",
         headers=headers,

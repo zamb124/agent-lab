@@ -8,7 +8,6 @@ from apps.search.models import (
     CrawlJob,
     CrawlProfile,
     CrawlProfileSummary,
-    CrawlProfileWithIndex,
     CrawlUrl,
     CrawlUrlDetail,
     CrawlUrlIndexedContent,
@@ -26,9 +25,6 @@ logger = get_logger(__name__)
 class CrawlReportService:
     def __init__(self, rag_client: RagClient) -> None:
         self._rag_client: RagClient = rag_client
-
-    async def list_profiles(self, *, limit: int, offset: int) -> OffsetPage[CrawlProfileWithIndex]:
-        return await CrawlProfile.with_index_page_by_crawl_profile_id_asc(limit=limit, offset=offset)
 
     async def list_domains(
         self,

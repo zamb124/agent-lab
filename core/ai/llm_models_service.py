@@ -120,20 +120,9 @@ class LLMModelsService:
         if not records:
             raise RuntimeError(f"provider {provider} did not return models")
 
-        for model in records:
-            existing = await AIModelRecord.by_provider_and_model_id(model.provider, model.model_id)
-            if (
-                existing is not None
-                and existing.artificial_analysis is not None
-                and model.artificial_analysis is None
-            ):
-                model = model.model_copy(
-                    update={"artificial_analysis": existing.artificial_analysis}
-                )
-            _ = await AIModelRecord.set(model)
-
-        logger.info("ai.event", records_count=len(records), provider=provider)
-        return len(records)
+        count = await AIModelRecord.sync_catalog(records)
+        logger.info("ai.event", records_count=count, provider=provider)
+        return count
 
     async def sync_models(self) -> int:
         """Sync models from the configured default provider."""
@@ -190,9 +179,7 @@ class LLMModelsService:
             }:
                 return []
             options = await self._free_models.read_linnex_llms_model_options()
-            linnex_models: list[str | JsonObject] = []
-            linnex_models.extend(options)
-            return linnex_models
+            return list(options)
         return (await AIModelRecord.model_ids_by_providers_asc([provider], capability))[provider]
 
     def get_configured_providers(self) -> list[str]:

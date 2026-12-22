@@ -1,4 +1,4 @@
-"""E2E: Sync/CRM namespace list excludes personal and technical kinds."""
+"""E2E: Sync/NETWORKLE namespace list excludes personal and technical kinds."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from tests.sync.api._helpers import seed_namespace_via_repo
 async def test_sync_list_namespaces_excludes_personal_and_technical(
     sync_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     sync_di,

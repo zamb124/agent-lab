@@ -16,6 +16,7 @@ import time
 from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 
@@ -166,3 +167,14 @@ def e2e_lightpanda_cdp_url() -> str | None:
 def e2e_lightpanda_enabled() -> bool:
     v = os.environ.get("BROWSER__E2E_LIGHTPANDA", "").strip().lower()
     return v in ("1", "true", "yes", "y", "on")
+
+
+def two_sessions_enabled() -> bool:
+    if os.environ.get("BROWSER_E2E", "").strip() == "1":
+        return True
+    return os.environ.get("BROWSER__E2E_LIGHTPANDA", "").strip() == "1"
+
+
+def write_json(path: Path, obj: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")

@@ -4,19 +4,12 @@ import pytest
 
 from apps.flows.src.models import ResourceType
 from apps.flows.src.models.node_config import NodeLLMConfig
-from apps.flows.src.models.resource import ResourceDefinition, ResourceMapInput
+from apps.flows.src.models.resource import ResourceMapInput
 from apps.flows.src.runtime.llm_resource_config import (
     infer_unique_llm_resource_key_from_merged_maps,
     resolve_llm_config_with_resource_key,
 )
-from core.types import JsonObject
-
-
-async def _shared_resource(resource_id: str, resource_type: ResourceType, config: JsonObject) -> str:
-    _ = await ResourceDefinition.set(
-        ResourceDefinition(resource_id=resource_id, resource_type=resource_type, config=config)
-    )
-    return resource_id
+from tests.flows.fixtures.tools import shared_resource
 
 
 @pytest.mark.asyncio
@@ -47,7 +40,7 @@ async def test_resolve_merges_inline_llm_resource() -> None:
 
 @pytest.mark.asyncio
 async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
-    resource_id = await _shared_resource(
+    resource_id = await shared_resource(
         f"llm-{unique_id}",
         ResourceType.LLM,
         {"provider": "openai", "model": "gpt-4o-mini", "temperature": 0.5},
@@ -108,7 +101,7 @@ async def test_infer_unique_llm_key_none_when_multiple() -> None:
 
 @pytest.mark.asyncio
 async def test_infer_unique_llm_key_shared_from_catalog(unique_id: str) -> None:
-    resource_id = await _shared_resource(
+    resource_id = await shared_resource(
         f"llm-{unique_id}",
         ResourceType.LLM,
         {"provider": "openai", "model": "gpt-4o-mini", "temperature": 0.5},
@@ -123,12 +116,12 @@ async def test_infer_unique_llm_key_shared_from_catalog(unique_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_infer_unique_llm_key_two_shared_one_llm_counts_one(unique_id: str) -> None:
-    llm_id = await _shared_resource(
+    llm_id = await shared_resource(
         f"llm-{unique_id}",
         ResourceType.LLM,
         {"provider": "openai", "model": "m", "temperature": 0.1},
     )
-    files_id = await _shared_resource(
+    files_id = await shared_resource(
         f"files-{unique_id}",
         ResourceType.FILES,
         {"bucket": "b", "prefix": "", "region": "us-east-1"},

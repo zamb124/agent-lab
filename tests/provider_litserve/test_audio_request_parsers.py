@@ -18,17 +18,13 @@ from apps.provider_litserve.stt.engines import (
 from apps.provider_litserve.tts.engines import _pcm_to_wav, parse_tts_body
 from apps.provider_litserve.vad.engines import parse_vad_body
 from core.websocket import WsCommandError
+from tests.fixtures.audio_bytes import pcm16_silence
 
 pytestmark = pytest.mark.timeout(15)
 
 
-def _generate_pcm16_silence(*, sample_rate: int, duration_s: float) -> bytes:
-    n = int(sample_rate * duration_s)
-    return struct.pack(f"<{n}h", *([0] * n))
-
-
 def test_parse_stt_body_uses_default_when_model_omitted(unique_id):
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=0.05)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=0.05)
     parsed = parse_stt_body(
         {"file": pcm}, default_api_model_id=f"gigaam-{unique_id}"
     )
@@ -38,7 +34,7 @@ def test_parse_stt_body_uses_default_when_model_omitted(unique_id):
 
 
 def test_parse_stt_body_accepts_explicit_model_and_language(unique_id):
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=0.05)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=0.05)
     parsed = parse_stt_body(
         {"file": pcm, "model": f"whisper-{unique_id}", "language": "en"},
         default_api_model_id=f"gigaam-{unique_id}",
@@ -55,7 +51,7 @@ def test_parse_stt_body_missing_file_raises_unprocessable(unique_id):
 
 
 def test_parse_stt_body_no_default_and_no_model_raises_unprocessable():
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=0.05)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=0.05)
     with pytest.raises(WsCommandError) as exc_info:
         parse_stt_body({"file": pcm}, default_api_model_id="")
     assert exc_info.value.code == "unprocessable"
@@ -151,7 +147,7 @@ def test_parse_tts_body_strips_format_chars_control_and_keeps_newline():
 
 
 def test_parse_vad_body_default_and_explicit_sample_rate(unique_id):
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=0.05)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=0.05)
 
     parsed_default = parse_vad_body(
         {"audio": pcm}, default_api_model_id=f"vad-{unique_id}"

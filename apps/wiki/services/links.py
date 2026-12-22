@@ -17,7 +17,7 @@ from apps.wiki.content.schema import WikiMentionKind
 from apps.wiki.models.domain import WikiLinkTargetKind
 
 _MENTION_KIND_TO_TARGET: Final[dict[WikiMentionKind, WikiLinkTargetKind]] = {
-    WikiMentionKind.CRM_ENTITY: WikiLinkTargetKind.CRM_ENTITY,
+    WikiMentionKind.NETWORKLE_ENTITY: WikiLinkTargetKind.NETWORKLE_ENTITY,
     WikiMentionKind.WIKI_PAGE: WikiLinkTargetKind.WIKI_PAGE,
     WikiMentionKind.FILE: WikiLinkTargetKind.FILE,
 }
@@ -25,7 +25,7 @@ _MENTION_KIND_TO_TARGET: Final[dict[WikiMentionKind, WikiLinkTargetKind]] = {
 ведёт backlink, а адресат уведомления."""
 
 _INTERNAL_LINK_SCHEMES: Final[dict[str, WikiLinkTargetKind]] = {
-    "entity": WikiLinkTargetKind.CRM_ENTITY,
+    "entity": WikiLinkTargetKind.NETWORKLE_ENTITY,
     "wiki": WikiLinkTargetKind.WIKI_PAGE,
     "file": WikiLinkTargetKind.FILE,
     "work-item": WikiLinkTargetKind.WORK_ITEM,

@@ -1,4 +1,4 @@
-"""WorkItem roundtrip: variables, attachments, correlation, CRM map."""
+"""WorkItem roundtrip: variables, attachments, correlation, NETWORKLE map."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 from core.files.file_ref import FileRef
 from core.variables.models import normalize_variables_map
 from core.worktracker.models import (
-    CrmEntityLink,
+    NetworkleEntityLink,
     SystemActor,
     WorkItem,
     WorkItemHook,
@@ -38,7 +38,7 @@ async def test_repository_save_and_load_work_item(unique_id: str) -> None:
                 file_size=1,
             )
         ],
-        links=[CrmEntityLink(entity_id=f"ent_{unique_id}")],
+        links=[NetworkleEntityLink(entity_id=f"ent_{unique_id}")],
         created_at=now,
         updated_at=now,
         state=WorkItemState.OPEN,
@@ -51,7 +51,7 @@ async def test_repository_save_and_load_work_item(unique_id: str) -> None:
     assert loaded is not None
     assert loaded.variables["k"].value == "v"
     assert loaded.attachments[0].file_id == f"f_{unique_id}"
-    assert loaded.links == [CrmEntityLink(entity_id=f"ent_{unique_id}")]
+    assert loaded.links == [NetworkleEntityLink(entity_id=f"ent_{unique_id}")]
     item.title = f"Repo updated {unique_id}"
     updated = await WorkItem.set(item)
     assert updated is True
@@ -90,22 +90,22 @@ async def test_find_by_completion_correlation(unique_id: str) -> None:
     assert found.work_item_id == item.work_item_id
 
 
-async def test_ids_by_crm_entity_id(unique_id: str) -> None:
+async def test_ids_by_networkle_entity_id(unique_id: str) -> None:
     entity_id = f"ent_map_{unique_id}"
     now = datetime.now(timezone.utc)
     item = WorkItem(
-        work_item_id=f"wi_crm_{unique_id}",
+        work_item_id=f"wi_networkle_{unique_id}",
         company_id="system",
-        title="CRM task",
-        kind=WorkItemKind.CRM_ACTIVITY,
+        title="NETWORKLE task",
+        kind=WorkItemKind.NETWORKLE_ACTIVITY,
         created_by=SystemActor(),
-        links=[CrmEntityLink(entity_id=entity_id)],
+        links=[NetworkleEntityLink(entity_id=entity_id)],
         created_at=now,
         updated_at=now,
         state=WorkItemState.OPEN,
     )
     _ = await WorkItem.set(item)
-    mapping = await WorkItem.ids_by_crm_entity_id(
+    mapping = await WorkItem.ids_by_networkle_entity_id(
         "system",
         [entity_id],
     )

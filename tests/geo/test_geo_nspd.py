@@ -19,29 +19,21 @@ from apps.geo.config import GeoSettings
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
 from apps.geo.models.geo_building import GeoBuilding
 from apps.geo.models.geo_enrich_item import GeoEnrichItem, GeoEnrichStatus
-from apps.geo.models.geo_import_state import GeoImportState
-from apps.geo.models.geo_region import GeoRegion, GeoRegionKind
 from apps.geo.models.geo_source import GeoSource, GeoSourceKind
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.services.geo_enrich_service import GeoEnrichService
 from apps.geo.services.nspd_crawl_service import NspdClient, NspdCrawlService
 from core.http import get_httpx_client
+from tests.geo.generation import use_generation, worker_generation
+from tests.geo.sources import clear_enrichment, reset_source, seed_region
 
 _EMULATOR = "http://127.0.0.1:18102"
-_GEN = 990_000_021
+_GEN = worker_generation(21)
 _REGION = "nspd_e2e"
 
-pytestmark = pytest.mark.xdist_group("geo")
 
-
-@pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-
-    async def _gen(cls) -> int:  # noqa: ANN001 — сигнатуру диктует classmethod
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
+pytestmark = pytest.mark.geo_import
+_test_generation = use_generation(_GEN)
 
 
 @pytest.fixture(autouse=True)
@@ -50,48 +42,25 @@ async def _clean() -> None:
     _ = await execute_raw("DELETE FROM geo_regions", using="geo")
     _ = await execute_raw("DELETE FROM geo_buildings", using="geo")
     _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE generation = $1 AND osm_id >= 9200",
+        "DELETE FROM geo_addresses WHERE generation = $1 AND osm_id = 9401",
         [_GEN],
         using="geo",
     )
     _ = await execute_raw(
         "DELETE FROM geo_addresses WHERE osm_type = 'gar'", using="geo"
     )
-    _ = await execute_raw("DELETE FROM geo_address_enrich", using="geo")
+    await clear_enrichment(9401, 9401)
     _ = await execute_raw(
         "DELETE FROM geo_enrich_queue WHERE kind IN "
         "('gar_unresolved', 'nspd_building_detail')",
         using="geo",
     )
-    _ = await execute_raw(
-        "DELETE FROM geo_source_cursors WHERE source = 'nspd'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_stats WHERE source = 'nspd'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_sources WHERE name = 'nspd'", using="geo"
-    )
+    await reset_source("nspd")
 
 
 @pytest.fixture
 async def _region() -> None:
-    """Регион покрытия 0.02×0.04° — сетка 1×2 ячейки по ``nspd_cell_deg``."""
-    now = datetime.now(UTC)
-    _ = await GeoRegion.objects.create(
-        instance=GeoRegion(
-            name=_REGION,
-            title="NSPD e2e",
-            kind=GeoRegionKind.CUSTOM,
-            bbox_south=55.745,
-            bbox_west=37.59,
-            bbox_north=55.765,
-            bbox_east=37.63,
-            enabled=True,
-            created_at=now,
-            updated_at=now,
-        )
-    )
+    await seed_region(_REGION, bbox=(55.745, 37.59, 55.765, 37.63))
 
 
 @pytest.fixture
@@ -104,7 +73,7 @@ async def _seed_addresses() -> None:
             (osm_type, osm_id, display_name, city, street, housenumber,
              postcode, lat, lng, region, generation, source, gar_guid,
              canonical_name, cadastral_number, created_at)
-        VALUES ('node', 9201, 'Тверская улица, 1', 'Москва',
+        VALUES ('node', 9401, 'Тверская улица, 1', 'Москва',
                 'Тверская улица', '1', '', 55.7600, 37.6120, $1, $2, 'osm',
                 '', '', '', $3)
         """,
@@ -168,11 +137,11 @@ async def test_nspd_crawl_upserts_buildings_and_links_cadastral(
     assert abs(building.lat - 55.7600) < 0.001
 
     live = await execute_raw(
-        "SELECT cadastral_number FROM geo_addresses WHERE osm_id = 9201",
+        "SELECT cadastral_number FROM geo_addresses WHERE osm_id = 9401",
         using="geo",
     )
     assert live[0]["cadastral_number"] == "77:01:0001001:1"
-    enrich = await GeoAddressEnrich.by_object(osm_type="node", osm_id=9201)
+    enrich = await GeoAddressEnrich.by_object(osm_type="node", osm_id=9401)
     assert enrich is not None
     assert enrich.cadastral_number == "77:01:0001001:1"
 

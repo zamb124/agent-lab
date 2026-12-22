@@ -40,16 +40,29 @@ export const progressStyles = css`
     }
 `;
 
+type Tone = 'success' | 'error';
+
+/** A quota is a measurement, independent of any operation in progress. */
+export function renderMeter(label: string, percent: number, tone?: Tone): TemplateResult {
+    return renderTrack('meter', label, percent, tone);
+}
+
 /** null means that the operation has no known total. */
 export function renderProgress(
-    label: string, percent: number | null, tone?: 'success' | 'error',
+    label: string, percent: number | null, tone?: Tone,
+): TemplateResult {
+    return renderTrack('progressbar', label, percent, tone);
+}
+
+function renderTrack(
+    role: 'meter' | 'progressbar', label: string, percent: number | null, tone?: Tone,
 ): TemplateResult {
     if (percent !== null && !Number.isFinite(percent)) {
         throw new Error('renderProgress: expected a finite percentage or null');
     }
     const value = percent === null ? null : Math.max(0, Math.min(100, percent));
     return html`
-        <span class="progress-track" role="progressbar" aria-label=${label}
+        <span class="progress-track" role=${role} aria-label=${label} aria-valuemin="0" aria-valuemax="100"
             aria-valuenow=${value ?? nothing} data-tone=${tone ?? nothing}>
             <span style=${styleMap({ transform: value === null ? null : `scaleX(${value / 100})` })}></span>
         </span>

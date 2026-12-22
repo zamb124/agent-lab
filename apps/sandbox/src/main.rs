@@ -11,6 +11,14 @@ async fn main() -> Result<()> {
         .collect::<Vec<_>>();
     match args.as_slice() {
         [op] if op == "serve" => sandbox::server::serve().await,
+        [op, company, program] if op == "warm" => {
+            sandbox::engine::Engine::new(sandbox::server::settings()?)?
+                .warm(
+                    company.to_str().context("invalid company")?,
+                    program.to_str().context("invalid program")?,
+                )
+                .await
+        }
         [op, phase, pairs @ ..] if op == "lock" && pairs.len().is_multiple_of(2) => {
             let entries = pairs
                 .as_chunks::<2>()
@@ -55,7 +63,7 @@ async fn main() -> Result<()> {
         }
         _ => {
             bail!(
-                "usage: sandbox serve | sandbox lock build|runtime PATH URL [PATH URL ...] | sandbox bundle BASE PACKAGES DESTINATION | sandbox release SOURCE TARGET DESTINATION | sandbox audit PROGRAMS ARCH [REGISTRY]"
+                "usage: sandbox serve | sandbox warm COMPANY PROGRAM | sandbox lock build|runtime PATH URL [PATH URL ...] | sandbox bundle BASE PACKAGES DESTINATION | sandbox release SOURCE TARGET DESTINATION | sandbox audit PROGRAMS ARCH [REGISTRY]"
             )
         }
     }

@@ -17,7 +17,7 @@ lock_timeout 55P03
 proof: 3/3 migration matches instant to microseconds under Asia/Kathmandu
 proof: 3/3 America/New_York
 platform_agents 76 37 433
-platform_crm 26 14 265
+platform_networkle 26 14 265
 platform_geo 0 0 7
 platform_office 4 3 113
 platform_rag 5 2 100

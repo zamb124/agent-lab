@@ -17,7 +17,7 @@ logger = get_logger(__name__)
 
 SERVICE_HEALTH_TARGETS: tuple[str, ...] = (
     "flows",
-    "crm",
+    "networkle",
     "rag",
     "sync",
     "worktracker",

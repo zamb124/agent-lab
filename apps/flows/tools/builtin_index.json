@@ -3,12 +3,6 @@
     "handback_to_parent",
     "handoff_to_flow"
   ],
-  "apps.flows.tools.crm.crm_memory_tools": [
-    "crm_memory_reflect"
-  ],
-  "apps.flows.tools.crm.crm_tools": [
-    "crm_create_note"
-  ],
   "apps.flows.tools.documents.documents": [
     "documents_append_text",
     "documents_open_file",
@@ -113,6 +107,12 @@
   "apps.flows.tools.misc.team_tools": [
     "team_list_members",
     "team_resolve_user"
+  ],
+  "apps.flows.tools.networkle.networkle_memory_tools": [
+    "networkle_memory_reflect"
+  ],
+  "apps.flows.tools.networkle.networkle_tools": [
+    "networkle_create_note"
   ],
   "apps.flows.tools.scheduling.scheduling": [
     "cancel_scheduled_task",

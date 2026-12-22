@@ -15,7 +15,7 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.tasks.task_names import TASK_DISPATCH_CRON_TRIGGER
 from apps.flows.src.triggers.handlers.cron import cron_execution_trigger, cron_trigger_payload
 from apps.flows.src.triggers.owner_identity import flow_owner_user
-from core.context import clear_context, get_context, set_context
+from core.context import reset_context, set_context
 from core.context.job_context import build_job_context
 from core.models.identity_models import Company
 from core.tasks import platform_task
@@ -54,58 +54,57 @@ async def dispatch_cron_trigger(
     company = await Company.get(company_id)
     if company is None:
         raise ValueError(f"cron trigger dispatch: company not found: {company_id}")
-    flow_row = await FlowConfig.current_unscoped(flow_id)
-    if flow_row is None:
-        raise ValueError(f"cron trigger dispatch: flow not found: {flow_id}")
-    flow_config, _storage_company = flow_row
-    trigger = flow_config.triggers.get(trigger_id)
-    if trigger is None or trigger.type != TriggerType.CRON or not trigger.enabled:
-        raise ValueError(f"cron trigger is missing, wrong type, or disabled: {trigger_id}")
-    config = CronTriggerConfig.model_validate(trigger.config)
-
-    now_in_tz = utcnow().astimezone(ZoneInfo(config.timezone))
-    logical_tick = croniter(config.cron, now_in_tz).get_prev(datetime)
-    run_id = cron_trigger_run_id(
-        company_id=company_id,
-        flow_id=flow_id,
-        trigger_id=trigger_id,
-        schedule_task_id=schedule_task_id,
-        # В UUID входит локальное вхождение правила с его смещением.
-        # Смена представления уже исполненного тика создаст второй запуск.
-        logical_tick_at=logical_tick.isoformat(),
-    )
-
-    existing_task = await A2ATaskProjection.any_task_for_context(
-        company_id=company_id,
-        flow_id=flow_id,
-        context_id=run_id,
-        task_id=run_id,
-    )
-    if existing_task is not None:
-        return {
-            "status": "duplicate",
-            "task_id": run_id,
-            "context_id": run_id,
-            "session_id": f"{flow_id}:{run_id}",
-        }
-
     owner = await flow_owner_user(di.authz_service, company_id=company_id, flow_id=flow_id)
     context = build_job_context(
         company=company,
         user=owner,
         host="",
         trace_id="",
-        session_id=f"{flow_id}:{run_id}",
+        session_id=schedule_task_id,
         channel="trigger:cron",
     )
-    payload = cron_trigger_payload(
-        config=config,
-        schedule_task_id=schedule_task_id,
-        logical_tick_at=logical_tick,
-    )
-    previous_context = get_context()
-    _ = set_context(context)
+    token = set_context(context)
     try:
+        flow_config = await FlowConfig.current_for_flow(flow_id)
+        if flow_config is None:
+            raise ValueError(f"cron trigger dispatch: flow not found: {flow_id}")
+        trigger = flow_config.triggers.get(trigger_id)
+        if trigger is None or trigger.type != TriggerType.CRON or not trigger.enabled:
+            raise ValueError(f"cron trigger is missing, wrong type, or disabled: {trigger_id}")
+        config = CronTriggerConfig.model_validate(trigger.config)
+
+        now_in_tz = utcnow().astimezone(ZoneInfo(config.timezone))
+        logical_tick = croniter(config.cron, now_in_tz).get_prev(datetime)
+        run_id = cron_trigger_run_id(
+            company_id=company_id,
+            flow_id=flow_id,
+            trigger_id=trigger_id,
+            schedule_task_id=schedule_task_id,
+            # В UUID входит локальное вхождение правила с его смещением.
+            # Смена представления уже исполненного тика создаст второй запуск.
+            logical_tick_at=logical_tick.isoformat(),
+        )
+
+        existing_task = await A2ATaskProjection.any_task_for_context(
+            company_id=company_id,
+            flow_id=flow_id,
+            context_id=run_id,
+            task_id=run_id,
+        )
+        if existing_task is not None:
+            return {
+                "status": "duplicate",
+                "task_id": run_id,
+                "context_id": run_id,
+                "session_id": f"{flow_id}:{run_id}",
+            }
+
+        context.session_id = f"{flow_id}:{run_id}"
+        payload = cron_trigger_payload(
+            config=config,
+            schedule_task_id=schedule_task_id,
+            logical_tick_at=logical_tick,
+        )
         return await di.trigger_executor.execute(
             flow_id=flow_id,
             trigger=cron_execution_trigger(trigger, config),
@@ -119,10 +118,7 @@ async def dispatch_cron_trigger(
             context_id=run_id,
         )
     finally:
-        if previous_context is None:
-            clear_context()
-        else:
-            _ = set_context(previous_context)
+        reset_context(token)
 
 
 __all__ = ["cron_trigger_run_id", "dispatch_cron_trigger"]

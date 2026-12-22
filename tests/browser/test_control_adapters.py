@@ -7,11 +7,10 @@ import pytest
 from apps.browser.models.types import (
     BrowserAcquireRequest,
     BrowserRuntimeSettingsView,
-    ContextSignature,
 )
 from apps.browser.services.stub_control_adapters import AgentBrowserAdapter, BrowserUseAdapter
 from core.clients.browser.control_types import BrowserCapabilityError
-from tests.browser._runtime import build_test_facade
+from tests.browser._runtime import build_test_facade, crawl_signature
 
 
 def _minimal_view() -> BrowserRuntimeSettingsView:
@@ -26,20 +25,6 @@ def _minimal_view() -> BrowserRuntimeSettingsView:
         max_contexts=50,
         session_state_ttl_sec=3600,
         crawl_fetch_max_inflight=5,
-    )
-
-
-def _sig() -> ContextSignature:
-    return ContextSignature(
-        proxy_policy="",
-        shared_storage_key=None,
-        anti_bot_tier="white",
-        stealth_init_version="v1",
-        locale="en-US",
-        timezone_id="UTC",
-        user_agent=None,
-        page_mode="crawl",
-        permissions_fingerprint="p",
     )
 
 
@@ -66,7 +51,7 @@ async def test_browser_use_stub_raises_capability() -> None:
         endpoint_key="default",
         session_mode="warm",
         restore_state_key=None,
-        context_signature=_sig(),
+        context_signature=crawl_signature(),
     )
     with pytest.raises(BrowserCapabilityError) as ei:
         await ad.start(req)

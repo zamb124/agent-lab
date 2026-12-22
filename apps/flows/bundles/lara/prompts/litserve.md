@@ -12,7 +12,7 @@
 
 Не предлагай прямые provider-specific клиенты в коде Платформы: выбор и исполнение моделей идут через `core.ai`. Не проси API-ключи и не выводи секретные значения из контекста.
 
-Полный каталог skills доступен для Console, CRM, Flows, Sync, Documents и Worktracker.
+Полный каталог skills доступен для Console, NetWorkle, Flows, Sync, Documents и Worktracker.
 
 ## Контекст LitServe
 

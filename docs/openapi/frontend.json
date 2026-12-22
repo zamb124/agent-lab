@@ -538,6 +538,69 @@
         ],
         "title": "AcceptInviteResponse"
       },
+      "AccountDeletionBody": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "pattern": "^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,}$",
+            "title": "Email"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true,
+            "title": "Confirm"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "email",
+          "confirm"
+        ],
+        "title": "AccountDeletionBody"
+      },
+      "AccountDeletionReceipt": {
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "title": "AccountDeletionReceipt"
+      },
+      "AccountDeletionRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 36,
+            "title": "Request Id"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "title": "Email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "request_id",
+          "email",
+          "created_at"
+        ],
+        "title": "AccountDeletionRequest",
+        "description": "Одна открытая заявка на адрес. Закрытие обращения не меняет аккаунт."
+      },
       "ActAsResponse": {
         "properties": {
           "user_id": {
@@ -1477,8 +1540,8 @@
           "company",
           "platform",
           "platform_namespace",
-          "crm_namespace",
-          "crm_entity",
+          "networkle_namespace",
+          "networkle_entity",
           "wiki_page",
           "document_catalog",
           "document_file",
@@ -1608,6 +1671,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -1666,8 +1730,12 @@
           },
           "billing_period_start": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Billing Period Start"
+          },
+          "sandbox": {
+            "$ref": "#/components/schemas/SandboxAllowance"
           }
         },
         "type": "object",
@@ -1676,7 +1744,8 @@
           "balance",
           "monthly_budget",
           "current_month_spent",
-          "billing_period_start"
+          "billing_period_start",
+          "sandbox"
         ],
         "title": "BillingSubscription",
         "description": "Информация о подписке"
@@ -1947,6 +2016,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -2119,6 +2189,18 @@
             "format": "date-time",
             "title": "End At"
           },
+          "sync_join_reminder_sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Join Reminder Sent At"
+          },
           "attendees": {
             "items": {
               "$ref": "#/components/schemas/CalendarAttendee"
@@ -2253,7 +2335,7 @@
         "type": "string",
         "enum": [
           "platform",
-          "crm",
+          "networkle",
           "sync",
           "flows",
           "google",
@@ -2300,6 +2382,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2351,11 +2434,13 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Updated At"
           }
@@ -2404,6 +2489,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2495,11 +2581,13 @@
         "properties": {
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -2516,6 +2604,11 @@
               }
             ],
             "title": "Include Sources"
+          },
+          "scheduled_meetings_only": {
+            "type": "boolean",
+            "title": "Scheduled Meetings Only",
+            "default": false
           },
           "limit": {
             "type": "integer",
@@ -2575,11 +2668,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           }
@@ -2657,8 +2752,7 @@
           },
           "timezone": {
             "type": "string",
-            "title": "Timezone",
-            "default": "UTC"
+            "title": "Timezone"
           },
           "all_day": {
             "type": "boolean",
@@ -2667,11 +2761,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -2743,12 +2839,38 @@
               }
             ],
             "title": "Mailbox Binding Id"
+          },
+          "zone_offsets_seconds": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  },
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Offsets Seconds"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "title",
+          "timezone",
           "start_at",
           "end_at"
         ],
@@ -2873,6 +2995,22 @@
         ],
         "title": "ClientKind",
         "description": "Класс клиентского устройства — влияет на приоритет OAuth-провайдеров."
+      },
+      "CloseDeletionRequest": {
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "maxLength": 36,
+            "minLength": 1,
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "request_id"
+        ],
+        "title": "CloseDeletionRequest"
       },
       "CompanyCreated": {
         "properties": {
@@ -3077,6 +3215,8 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Created At"
           },
           "metadata": {
@@ -3443,7 +3583,7 @@
           "name"
         ],
         "title": "ConsoleNamespaceCreatePayload",
-        "description": "Lightweight company_workspace без CRM template."
+        "description": "Lightweight company_workspace без NETWORKLE template."
       },
       "CookieConsentCreateBody": {
         "properties": {
@@ -3872,6 +4012,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -4347,7 +4488,7 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Namespaces Total",
-            "description": "Platform Namespace компании — пространства CRM и Sync"
+            "description": "Platform Namespace компании — пространства NETWORKLE и Sync"
           },
           "rag_namespaces_total": {
             "type": "integer",
@@ -5071,6 +5212,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -5146,6 +5288,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -5400,8 +5543,49 @@
         "type": "object",
         "title": "FilePostCreate"
       },
+      "FilePreviewPage": {
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "End"
+          },
+          "full_length": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Full Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "start",
+          "end",
+          "full_length"
+        ],
+        "title": "FilePreviewPage",
+        "description": "Visible half-open interval in preview text, in Unicode code points."
+      },
       "FileReadPreviewResponse": {
         "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/FilePreviewPage"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
           "text": {
             "type": "string",
             "title": "Text",
@@ -5458,6 +5642,7 @@
         },
         "type": "object",
         "required": [
+          "ref",
           "text",
           "truncated",
           "detected_kind"
@@ -5533,6 +5718,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -5543,6 +5729,13 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/FileCapabilities"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
           }
         },
         "additionalProperties": false,
@@ -5561,8 +5754,8 @@
           "permanent",
           "flow_session",
           "flow_asset",
-          "crm_entity",
-          "crm_knowledge_import",
+          "networkle_entity",
+          "networkle_knowledge_import",
           "work_item",
           "sync_message_attachment",
           "sync_channel_asset",
@@ -5604,10 +5797,70 @@
         ],
         "title": "FileRetentionSpec"
       },
+      "FileSelection": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "ocr_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Id",
+            "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику."
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Path"
+          },
+          "page_start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Page Start",
+            "default": 0
+          },
+          "page_end": {
+            "type": "integer",
+            "minimum": -1.0,
+            "title": "Page End",
+            "default": -1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_id"
+        ],
+        "title": "FileSelection",
+        "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."
+      },
       "FileSourceKind": {
         "type": "string",
         "enum": [
-          "crm_entity",
+          "networkle_entity",
           "flow_session",
           "flow_asset",
           "work_item",
@@ -5618,6 +5871,7 @@
           "browser_artifact",
           "rag_document",
           "office_document",
+          "document_revision",
           "calendar_event",
           "mail_message",
           "wiki_page",
@@ -5631,6 +5885,17 @@
       },
       "FileSourceRef": {
         "properties": {
+          "parent_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent File Id"
+          },
           "entity_id": {
             "anyOf": [
               {
@@ -5685,6 +5950,17 @@
               }
             ],
             "title": "Flow Slug"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
           },
           "session_id": {
             "anyOf": [
@@ -5751,6 +6027,19 @@
               }
             ],
             "title": "Message Id"
+          },
+          "delivery_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Id"
           },
           "call_id": {
             "anyOf": [
@@ -6106,6 +6395,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -6118,6 +6408,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -6284,6 +6575,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -7172,6 +7464,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -7184,6 +7477,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -7309,6 +7603,7 @@
           },
           "probed_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Probed At"
           },
@@ -8650,6 +8945,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -9329,6 +9625,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -9647,6 +9944,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -10222,16 +10520,16 @@
             "title": "Владелец",
             "description": "user_id владельца; обязателен для kind=personal"
           },
-          "crm_settings": {
+          "networkle_settings": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/NamespaceCRMSettings"
+                "$ref": "#/components/schemas/NamespaceNetworkleSettings"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Настройки CRM",
+            "title": "Настройки NETWORKLE",
             "description": "Опционально: UI заметок и значения по умолчанию"
           },
           "sync_settings": {
@@ -10314,7 +10612,17 @@
         "title": "NamespaceAutomationRule",
         "description": "Правило автоматизации пространства (контракт хранения; исполнитель — flows/scheduler)."
       },
-      "NamespaceCRMSettings": {
+      "NamespaceKind": {
+        "type": "string",
+        "enum": [
+          "company_workspace",
+          "personal",
+          "technical"
+        ],
+        "title": "NamespaceKind",
+        "description": "Вид платформенного namespace (company workspace / personal / technical)."
+      },
+      "NamespaceNetworkleSettings": {
         "properties": {
           "show_note_voice_ui": {
             "type": "boolean",
@@ -10428,18 +10736,8 @@
           }
         },
         "type": "object",
-        "title": "NamespaceCRMSettings",
-        "description": "Настройки CRM для namespace (заметки: голос, контекст, метаданные интеграций)."
-      },
-      "NamespaceKind": {
-        "type": "string",
-        "enum": [
-          "company_workspace",
-          "personal",
-          "technical"
-        ],
-        "title": "NamespaceKind",
-        "description": "Вид платформенного namespace (company workspace / personal / technical)."
+        "title": "NamespaceNetworkleSettings",
+        "description": "Настройки NETWORKLE для namespace (заметки: голос, контекст, метаданные интеграций)."
       },
       "NamespaceSyncSettings": {
         "properties": {
@@ -10465,6 +10763,37 @@
           "$ref": "#/components/schemas/JsonValue"
         },
         "type": "object"
+      },
+      "OffsetPage_AccountDeletionRequest_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountDeletionRequest"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[AccountDeletionRequest]"
       },
       "OffsetPage_ApiKeyListItem_": {
         "properties": {
@@ -11087,6 +11416,17 @@
             },
             "type": "object",
             "title": "Tariff Multipliers"
+          },
+          "managed_usd_multiplier": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Managed Usd Multiplier"
           },
           "storage_override": {
             "anyOf": [
@@ -11864,7 +12204,9 @@
         "enum": [
           "linnex-agent",
           "agents",
-          "crm",
+          "ai-router",
+          "memory",
+          "networkle",
           "sync",
           "documents",
           "geo",
@@ -12046,6 +12388,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -12215,6 +12558,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -12315,6 +12659,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -12473,6 +12818,71 @@
         "title": "PublicStartupCard",
         "description": "Карточка продукта для внешних каталогов."
       },
+      "PushPresentation": {
+        "properties": {
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^https://linnex\\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:png|jpg|jpeg)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "countdown_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown Until"
+          },
+          "timer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Id"
+          },
+          "timer_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Revision"
+          },
+          "end_timer": {
+            "type": "boolean",
+            "title": "End Timer",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PushPresentation",
+        "description": "Данные для общедоступного баннера. Переход всегда берётся из action_url."
+      },
       "PushSuccessResponse": {
         "properties": {
           "success": {
@@ -12542,6 +12952,81 @@
           "file_size"
         ],
         "title": "RegisterS3Request"
+      },
+      "Registration": {
+        "properties": {
+          "client_name": {
+            "type": "string",
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Client Name",
+            "default": "Local MCP client"
+          },
+          "redirect_uris": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Redirect Uris"
+          },
+          "token_endpoint_auth_method": {
+            "type": "string",
+            "title": "Token Endpoint Auth Method",
+            "default": "none"
+          },
+          "grant_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Grant Types"
+          },
+          "response_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Response Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "redirect_uris"
+        ],
+        "title": "Registration"
+      },
+      "SandboxAllowance": {
+        "properties": {
+          "included_ms": {
+            "type": "integer",
+            "title": "Included Ms"
+          },
+          "remaining_ms": {
+            "type": "integer",
+            "title": "Remaining Ms"
+          },
+          "price_per_second": {
+            "type": "number",
+            "title": "Price Per Second"
+          },
+          "renews_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Renews At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "included_ms",
+          "remaining_ms",
+          "price_per_second",
+          "renews_at"
+        ],
+        "title": "SandboxAllowance"
       },
       "SerpClickEvent": {
         "properties": {
@@ -13302,6 +13787,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -13408,6 +13894,16 @@
             "type": "string",
             "title": "Message",
             "default": "Это тестовое push-уведомление"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -13544,6 +14040,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
@@ -13551,6 +14048,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {

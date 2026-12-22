@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
 import inspect
 import mimetypes
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from types import FunctionType
 from urllib.parse import urlparse
@@ -112,17 +114,47 @@ _INLINE_SELF_CONTAINED_TOOL_TYPES = frozenset(
 )
 
 
+async def publish_catalog(
+    dependencies: dict[str, list[str]], publish: Callable[[str], Awaitable[str]],
+) -> list[str]:
+    """Publish a topologically ordered catalog once, preserving order in the result."""
+    slots = asyncio.Semaphore(8)
+    ready: dict[str, asyncio.Event] = {}
+    tasks: dict[str, asyncio.Task[str]] = {}
+
+    async def save(key: str, parents: tuple[asyncio.Event, ...]) -> str:
+        # Waiting for a dependency never holds a DB slot. TaskGroup cancels all
+        # waiters on failure, without re-raising the same error in every child.
+        for parent in parents:
+            _ = await parent.wait()
+        async with slots:
+            result = await publish(key)
+        ready[key].set()
+        return result
+
+    async with asyncio.TaskGroup() as group:
+        for key, required in dependencies.items():
+            parents = tuple(ready[parent] for parent in required)
+            ready[key] = asyncio.Event()
+            tasks[key] = group.create_task(save(key, parents), name=f"publish:{key}")
+    return [task.result() for task in tasks.values()]
+
+
 class FlowsLoader:
     """Загружает bundles (flows) и связанные nodes из корня каталога bundles в БД."""
 
     def __init__(
         self,
-        bundles_dir: Path,
+        bundles_dir: Path | None = None,
         registry_path: Path | None = None,
         flow_access_service: FlowAccessService | None = None,
         files_service: FilesService | None = None,
         agent_memory_provisioner: AgentMemoryNamespaceProvisioner | None = None,
     ):
+        if bundles_dir is None:
+            root = Path(__file__).resolve().parents[2]
+            bundles_dir = root / "bundles"
+            registry_path = registry_path or root / "registry.yaml"
         self.bundles_dir: Path = bundles_dir
         self.flow_access_service: FlowAccessService | None = flow_access_service
         self.files_service: FilesService | None = files_service
@@ -170,56 +202,30 @@ class FlowsLoader:
         Возвращает:
             Кортеж (список загруженных flow_id, список загруженных node_id)
         """
-        self._target_company_id = "system"
+        loaded = await self._load_registry("system", public_only=False)
+        return loaded, self._loaded_nodes
 
-        if not self.registry_path.exists():
-            logger.warning("flows.loader.registry_missing", path=str(self.registry_path))
-            return [], []
-
+    async def _load_registry(self, company_id: str, *, public_only: bool) -> list[str]:
+        self._target_company_id = company_id
         self.load_registry_yaml()
-        registry_bundle_ids = [entry.id for entry in self._bundle_registry.flows]
-        bundle_ids = self._expand_bundle_ids_with_dependencies(registry_bundle_ids)
+        requested = [entry.id for entry in self._bundle_registry.flows if not public_only or entry.public]
+        dependencies = self._bundle_dependencies(requested)
 
-        logger.info(
-            "flows.loader.registry_load_started",
-            bundle_count=len(bundle_ids),
-            registry_bundle_count=len(registry_bundle_ids),
-        )
-
-        # Фаза 1: все nodes.json в кеш (для кросс-ссылок при инлайне tools)
-        for bundle_id in bundle_ids:
+        # Cross-bundle node references must be complete before any publication.
+        for bundle_id in dependencies:
             await self.preload_nodes_to_cache(bundle_id)
 
-        # Фаза 2: загрузка flow с инлайнингом
-        loaded_flow_ids: list[str] = []
-        failed_bundle_ids: list[str] = []
-        for bundle_id in bundle_ids:
-            try:
-                flow_id = await self._load_flow_bundle(bundle_id)
-                if flow_id:
-                    loaded_flow_ids.append(flow_id)
-                else:
-                    failed_bundle_ids.append(bundle_id)
-            except Exception as e:
-                logger.error(
-                    "flows.loader.bundle_load_failed",
-                    bundle_id=bundle_id,
-                    error=str(e),
-                    exc_info=True,
-                )
-                failed_bundle_ids.append(bundle_id)
+        async def publish(bundle_id: str) -> str:
+            flow_id = await self._load_flow_bundle(bundle_id)
+            if not flow_id:
+                raise ValueError(f"Missing flow for registry bundle '{bundle_id}'")
+            return flow_id
 
+        loaded = await publish_catalog(dependencies, publish)
         logger.info(
-            "flows.loader.flows_loaded", count=len(loaded_flow_ids), flow_ids=loaded_flow_ids
+            "flows.loader.flows_loaded", company_id=company_id, count=len(loaded), nodes=len(self._loaded_nodes)
         )
-        if failed_bundle_ids:
-            logger.warning(
-                "flows.loader.bundles_failed",
-                count=len(failed_bundle_ids),
-                bundle_ids=failed_bundle_ids,
-            )
-        logger.info("flows.loader.nodes_loaded", count=len(self._loaded_nodes))
-        return loaded_flow_ids, self._loaded_nodes
+        return loaded
 
     async def preload_nodes_to_cache(self, bundle_id: str) -> None:
         """Предзагрузка nodes из каталога bundle в session memo (без сохранения flow в БД)."""
@@ -1017,9 +1023,11 @@ class FlowsLoader:
                             f"Node '{node_id}' type=tool references tool_id='{tool_id}' which was not found in tools_cache"
                         )
 
-            # Инлайним tools внутри llm_node
+            # В частичном описании ветки пропуск наследует tools, явный [] очищает их.
+            if "tools" not in node_config:
+                continue
             inlined_tools = self._inline_tools_recursive(
-                require_json_array(node_config.get("tools", []), f"nodes.{node_id}.tools"),
+                require_json_array(node_config["tools"], f"nodes.{node_id}.tools"),
                 context=f"node '{node_id}'",
             )
             node_config["tools"] = inlined_tools
@@ -1226,82 +1234,17 @@ class FlowsLoader:
         Возвращает:
             {"flows": count, "tools": count, "nodes": count}
         """
-        self._target_company_id = company_id
-
-        if not self.registry_path.exists():
-            logger.warning("flows.loader.registry_missing", path=str(self.registry_path))
-            return {"flows": 0, "tools": 0, "nodes": 0}
-
-        self.load_registry_yaml()
-
-        # Определяем нужно ли фильтровать
-        should_filter = filter_public and company_id != "system"
-
-        bundles_to_load: list[str] = []
-        for entry in self._bundle_registry.flows:
-            if not should_filter or entry.public:
-                bundles_to_load.append(entry.id)
-
-        expanded_bundle_ids = self._expand_bundle_ids_with_dependencies(bundles_to_load)
-
-        logger.info(
-            "flows.loader.company_load_started",
-            company_id=company_id,
-            bundle_count=len(expanded_bundle_ids),
-            registry_bundle_count=len(bundles_to_load),
-            filter_public=should_filter,
-        )
-
-        for bundle_id in expanded_bundle_ids:
-            await self.preload_nodes_to_cache(bundle_id)
-
-        loaded_flow_ids: list[str] = []
-        failed_bundle_ids: list[str] = []
-        for bundle_id in expanded_bundle_ids:
-            try:
-                flow_id = await self._load_flow_bundle(bundle_id)
-                if flow_id:
-                    loaded_flow_ids.append(flow_id)
-                else:
-                    failed_bundle_ids.append(bundle_id)
-            except Exception as e:
-                logger.error(
-                    "flows.loader.bundle_load_failed",
-                    bundle_id=bundle_id,
-                    error=str(e),
-                    exc_info=True,
-                )
-                failed_bundle_ids.append(bundle_id)
-
-        logger.info(
-            "flows.loader.company_flows_loaded", company_id=company_id, count=len(loaded_flow_ids)
-        )
-        if failed_bundle_ids:
-            logger.warning(
-                "flows.loader.bundles_failed",
-                count=len(failed_bundle_ids),
-                bundle_ids=failed_bundle_ids,
-            )
-
-        # Возвращаем статистику
-        tool_count = sum(
-            1
-            for entry in self._bundle_registry.tools
-            if not should_filter or entry.public
-        )
-        stats = {
-            "flows": len(loaded_flow_ids),
-            "tools": tool_count,
+        public_only = filter_public and company_id != "system"
+        loaded = await self._load_registry(company_id, public_only=public_only)
+        return {
+            "flows": len(loaded),
+            "tools": sum(1 for entry in self._bundle_registry.tools if not public_only or entry.public),
             "nodes": len(self._loaded_nodes),
         }
-
-        return stats
 
     @staticmethod
     def _parse_bundle_depends_on_flow_ids(raw_flow: JsonObject, bundle_name: str) -> list[str]:
         raw_deps = raw_flow.get("depends_on_flow_ids")
-        if raw_deps is None:
-            raw_deps = raw_flow.get("install_with_bundles", [])
         if raw_deps is None:
             return []
         if not isinstance(raw_deps, list):
@@ -1322,28 +1265,27 @@ class FlowsLoader:
         raw_flow = read_bundle_flow_config(config_path)
         return self._parse_bundle_depends_on_flow_ids(raw_flow, bundle_dir.name)
 
-    def _expand_bundle_ids_with_dependencies(self, bundle_ids: list[str]) -> list[str]:
+    def _bundle_dependencies(self, bundle_ids: list[str]) -> dict[str, list[str]]:
         """
         Топологический порядок: зависимости раньше зависимого bundle.
         Каждый bundle_id в результате не более одного раза.
         """
-        ordered: list[str] = []
-        seen: set[str] = set()
+        ordered: dict[str, list[str]] = {}
         visiting: set[str] = set()
 
         def visit(bundle_id: str, path: list[str]) -> None:
-            if bundle_id in seen:
+            if bundle_id in ordered:
                 return
             if bundle_id in visiting:
                 chain = " -> ".join(path + [bundle_id])
                 raise ValueError(f"Cycle in depends_on_flow_ids: {chain}")
             visiting.add(bundle_id)
             bundle_dir = self.bundles_dir / bundle_id
-            for dep_id in self._read_bundle_depends_on_flow_ids(bundle_dir):
+            dependencies = self._read_bundle_depends_on_flow_ids(bundle_dir)
+            for dep_id in dependencies:
                 visit(dep_id, path + [bundle_id])
             visiting.remove(bundle_id)
-            seen.add(bundle_id)
-            ordered.append(bundle_id)
+            ordered[bundle_id] = dependencies
 
         for bundle_id in bundle_ids:
             visit(bundle_id, [])
@@ -1414,44 +1356,6 @@ class FlowsLoader:
         )
 
 
-async def load_flows_to_db(
-    flow_access_service: FlowAccessService,
-    bundles_dir: Path | None = None,
-    *,
-    files_service: FilesService,
-) -> tuple[list[str], list[str]]:
-    """
-    Загружает flows и nodes в БД из каталога с bundle-подпапками и registry.yaml.
-
-    Для каждого id из registry читается ``{bundles_dir}/{bundle_id}/flow.yaml|flow.json`` (и nodes),
-    tools подтягиваются из ``tool_repository`` и инлайнятся в конфиг.
-
-    Аргументы:
-        bundles_dir: корень каталога с подпапками bundle (``{bundle_id}/flow.yaml`` или ``flow.json``).
-            По умолчанию: ``apps/flows/bundles``, реестр: ``apps/flows/registry.yaml``.
-            Если ``bundles_dir`` задан явно: реестр ``{bundles_dir}/registry.yaml``.
-
-    Возвращает:
-        (список загруженных flow_id, список загруженных node_id)
-    """
-    if bundles_dir is None:
-        # __file__ = .../apps/flows/src/services/flows_loader.py
-        # parent.parent.parent = .../apps/flows/
-        base_dir = Path(__file__).parent.parent.parent
-        bundles_dir = base_dir / "bundles"
-        registry_path = base_dir / "registry.yaml"
-    else:
-        registry_path = None  # будет использован bundles_dir / "registry.yaml"
-
-    loader = FlowsLoader(
-        bundles_dir,
-        registry_path=registry_path,
-        flow_access_service=flow_access_service,
-        files_service=files_service,
-    )
-    return await loader.load_all()
-
-
 def builtin_tool_reference(tool_instance: FunctionTool) -> ToolReference:
     """Use the same trusted contract for catalog seeding and inline agent templates."""
     tool_id = tool_instance.name
@@ -1504,24 +1408,19 @@ async def load_tools_to_db(
                 if isinstance(attr, FunctionTool):
                     tools.append(attr)
 
-    loaded: list[str] = []
-    loaded_ids: set[str] = set()
+    # Keep the first export of each tool and preserve discovery order in the result.
+    by_id: dict[str, FunctionTool] = {}
+    for tool in tools:
+        _ = by_id.setdefault(tool.name, tool)
 
-    for tool_instance in tools:
-        tool_id = tool_instance.name
-        if tool_id in loaded_ids:
-            continue
-
-        tool_ref = builtin_tool_reference(tool_instance)
-        _ = await ToolReference.set(tool_ref)
+    async def save(tool_id: str) -> str:
+        reference = builtin_tool_reference(by_id[tool_id])
+        _ = await ToolReference.set(reference)
         await flow_access_service.sync_tool_saved(
-            tool_id,
-            company_id=company_id,
-            permission=tool_ref.permission,
+            tool_id, company_id=company_id, permission=reference.permission
         )
-        loaded.append(tool_id)
-        loaded_ids.add(tool_id)
-        logger.info("flows.loader.function_tool_saved", tool_id=tool_id)
+        return tool_id
 
+    loaded = await publish_catalog({key: [] for key in by_id}, save)
     logger.info("flows.loader.tools_loaded", count=len(loaded))
     return loaded

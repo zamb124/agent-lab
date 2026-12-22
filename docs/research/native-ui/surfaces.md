@@ -8,7 +8,7 @@
 
 | Владелец | Файлы TS на старте | Страницы | Модалки | Нижние панели |
 |---|---:|---:|---:|---:|
-| [crm](#crm) | 102 | 16 | 12 | 1 |
+| [networkle](#networkle) | 102 | 16 | 12 | 1 |
 | [flows](#flows) | 211 | 5 | 39 | 0 |
 | [frontend](#frontend) | 140 | 42 | 16 | 1 |
 | [geo](#geo) | 12 | 5 | 3 | 0 |
@@ -23,39 +23,39 @@
 | [core](#core) | 498 | 3 | 11 | 1 |
 | **Всего** | 1199 | 125 | 114 | 11 |
 
-## crm
+## networkle
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| BottomSheet | `crm-workspace-picker-sheet` | `CrmWorkspacePickerSheet.bottomSheetKind` | [crm-workspace-picker-sheet.ts · 151](../../../apps/crm/ui/components/sheets/crm-workspace-picker-sheet.ts#L151) |
-| Modal | `crm-access-request-modal` | `CRMAccessRequestModal.modalKind` | [access-request-modal.ts · 392](../../../apps/crm/ui/modals/access-request-modal.ts#L392) |
-| Modal | `crm-activity-task-create-modal` | `CRMActivityTaskCreateModal.modalKind` | [activity-task-create-modal.ts · 196](../../../apps/crm/ui/modals/activity-task-create-modal.ts#L196) |
-| Modal | `crm-ai-analysis-modal` | `CRMAiAnalysisModal.modalKind` | [ai-analysis-modal.ts · 2900](../../../apps/crm/ui/modals/ai-analysis-modal.ts#L2900) |
-| Modal | `crm-entity-delete-modal` | `CRMEntityDeleteModal.modalKind` | [entity-delete-modal.ts · 189](../../../apps/crm/ui/modals/entity-delete-modal.ts#L189) |
-| Modal | `crm-entity-merge-modal` | `CRMEntityMergeModal.modalKind` | [entity-merge-modal.ts · 777](../../../apps/crm/ui/modals/entity-merge-modal.ts#L777) |
-| Modal | `crm-entity-type-create-mode-modal` | `CRMEntityTypeCreateModeModal.modalKind` | [entity-type-create-mode-modal.ts · 129](../../../apps/crm/ui/modals/entity-type-create-mode-modal.ts#L129) |
-| Modal | `crm-entity-type-preset-picker-modal` | `CRMEntityTypePresetPickerModal.modalKind` | [entity-type-preset-picker-modal.ts · 718](../../../apps/crm/ui/modals/entity-type-preset-picker-modal.ts#L718) |
-| Modal | `crm-knowledge-import-modal` | `CRMKnowledgeImportModal.modalKind` | [knowledge-import-modal.ts · 877](../../../apps/crm/ui/modals/knowledge-import-modal.ts#L877) |
-| Modal | `crm-linked-task-modal` | `CRMLinkedTaskModal.modalKind` | [linked-task-modal.ts](../../../apps/crm/ui/modals/linked-task-modal.ts) |
-| Modal | `crm-namespace-modal` | `CRMNamespaceModal.modalKind` | [namespace-modal.ts · 1287](../../../apps/crm/ui/modals/namespace-modal.ts#L1287) |
-| Modal | `crm-note-graph-modal` | `CRMNoteGraphModal.modalKind` | [note-graph-modal.ts · 152](../../../apps/crm/ui/modals/note-graph-modal.ts#L152) |
-| Modal | `crm-share-modal` | `CRMShareModal.modalKind` | [share-modal.ts · 694](../../../apps/crm/ui/modals/share-modal.ts#L694) |
-| Page | `crm-access-requests-page` | — | [access-requests-page.ts · 337](../../../apps/crm/ui/pages/access-requests-page.ts#L337) |
-| Page | `crm-daily-notes-page` | — | [daily-notes-page.ts · 1663](../../../apps/crm/ui/pages/daily-notes-page.ts#L1663) |
-| Page | `crm-entities-page` | — | [entities-page.ts · 2356](../../../apps/crm/ui/pages/entities-page.ts#L2356) |
-| Page | `crm-entity-create-page` | — | [entity-create-page.ts · 150](../../../apps/crm/ui/pages/entity-create-page.ts#L150) |
-| Page | `crm-entity-detail-page` | — | [entity-detail-page.ts · 1152](../../../apps/crm/ui/pages/entity-detail-page.ts#L1152) |
-| Page | `crm-graph-page` | — | [graph-page.ts · 43](../../../apps/crm/ui/pages/graph-page.ts#L43) |
-| Page | `crm-namespace-detail-page` | — | [namespace-detail-page.ts · 1418](../../../apps/crm/ui/pages/namespace-detail-page.ts#L1418) |
-| Page | `crm-namespace-integrations-page` | — | [namespace-integrations-page.ts · 711](../../../apps/crm/ui/pages/namespace-integrations-page.ts#L711) |
-| Page | `crm-namespace-tasks-page` | — | [namespace-tasks-page.ts · 557](../../../apps/crm/ui/pages/namespace-tasks-page.ts#L557) |
-| Page | `crm-namespaces-page` | — | [namespaces-page.ts · 208](../../../apps/crm/ui/pages/namespaces-page.ts#L208) |
-| Page | `crm-note-page` | — | [note-page.ts · 847](../../../apps/crm/ui/pages/note-page.ts#L847) |
-| Page | `crm-relationship-types-page` | — | [relationship-types-page.ts · 438](../../../apps/crm/ui/pages/relationship-types-page.ts#L438) |
-| Page | `crm-settings-hub-page` | — | [settings-hub-page.ts · 183](../../../apps/crm/ui/pages/settings-hub-page.ts#L183) |
-| Page | `crm-suggests-page` | — | [suggests-page.ts · 899](../../../apps/crm/ui/pages/suggests-page.ts#L899) |
-| Page | `crm-tasks-page` | — | [tasks-page.ts · 299](../../../apps/crm/ui/pages/tasks-page.ts#L299) |
-| Page | `crm-templates-page` | — | [templates-page.ts · 1446](../../../apps/crm/ui/pages/templates-page.ts#L1446) |
+| BottomSheet | `networkle-workspace-picker-sheet` | `NetworkleWorkspacePickerSheet.bottomSheetKind` | [networkle-workspace-picker-sheet.ts · 151](../../../apps/networkle/ui/components/sheets/networkle-workspace-picker-sheet.ts#L151) |
+| Modal | `networkle-access-request-modal` | `NetworkleAccessRequestModal.modalKind` | [access-request-modal.ts · 392](../../../apps/networkle/ui/modals/access-request-modal.ts#L392) |
+| Modal | `networkle-activity-task-create-modal` | `NetworkleActivityTaskCreateModal.modalKind` | [activity-task-create-modal.ts · 196](../../../apps/networkle/ui/modals/activity-task-create-modal.ts#L196) |
+| Modal | `networkle-ai-analysis-modal` | `NetworkleAiAnalysisModal.modalKind` | [ai-analysis-modal.ts · 2900](../../../apps/networkle/ui/modals/ai-analysis-modal.ts#L2900) |
+| Modal | `networkle-entity-delete-modal` | `NetworkleEntityDeleteModal.modalKind` | [entity-delete-modal.ts · 189](../../../apps/networkle/ui/modals/entity-delete-modal.ts#L189) |
+| Modal | `networkle-entity-merge-modal` | `NetworkleEntityMergeModal.modalKind` | [entity-merge-modal.ts · 777](../../../apps/networkle/ui/modals/entity-merge-modal.ts#L777) |
+| Modal | `networkle-entity-type-create-mode-modal` | `NetworkleEntityTypeCreateModeModal.modalKind` | [entity-type-create-mode-modal.ts · 129](../../../apps/networkle/ui/modals/entity-type-create-mode-modal.ts#L129) |
+| Modal | `networkle-entity-type-preset-picker-modal` | `NetworkleEntityTypePresetPickerModal.modalKind` | [entity-type-preset-picker-modal.ts · 718](../../../apps/networkle/ui/modals/entity-type-preset-picker-modal.ts#L718) |
+| Modal | `networkle-knowledge-import-modal` | `NetworkleKnowledgeImportModal.modalKind` | [knowledge-import-modal.ts · 877](../../../apps/networkle/ui/modals/knowledge-import-modal.ts#L877) |
+| Modal | `networkle-linked-task-modal` | `NetworkleLinkedTaskModal.modalKind` | [linked-task-modal.ts](../../../apps/networkle/ui/modals/linked-task-modal.ts) |
+| Modal | `networkle-namespace-modal` | `NetworkleNamespaceModal.modalKind` | [namespace-modal.ts · 1287](../../../apps/networkle/ui/modals/namespace-modal.ts#L1287) |
+| Modal | `networkle-note-graph-modal` | `NetworkleNoteGraphModal.modalKind` | [note-graph-modal.ts · 152](../../../apps/networkle/ui/modals/note-graph-modal.ts#L152) |
+| Modal | `networkle-share-modal` | `NetworkleShareModal.modalKind` | [share-modal.ts · 694](../../../apps/networkle/ui/modals/share-modal.ts#L694) |
+| Page | `networkle-access-requests-page` | — | [access-requests-page.ts · 337](../../../apps/networkle/ui/pages/access-requests-page.ts#L337) |
+| Page | `networkle-daily-notes-page` | — | [daily-notes-page.ts · 1663](../../../apps/networkle/ui/pages/daily-notes-page.ts#L1663) |
+| Page | `networkle-entities-page` | — | [entities-page.ts · 2356](../../../apps/networkle/ui/pages/entities-page.ts#L2356) |
+| Page | `networkle-entity-create-page` | — | [entity-create-page.ts · 150](../../../apps/networkle/ui/pages/entity-create-page.ts#L150) |
+| Page | `networkle-entity-detail-page` | — | [entity-detail-page.ts · 1152](../../../apps/networkle/ui/pages/entity-detail-page.ts#L1152) |
+| Page | `networkle-graph-page` | — | [graph-page.ts · 43](../../../apps/networkle/ui/pages/graph-page.ts#L43) |
+| Page | `networkle-namespace-detail-page` | — | [namespace-detail-page.ts · 1418](../../../apps/networkle/ui/pages/namespace-detail-page.ts#L1418) |
+| Page | `networkle-namespace-integrations-page` | — | [namespace-integrations-page.ts · 711](../../../apps/networkle/ui/pages/namespace-integrations-page.ts#L711) |
+| Page | `networkle-namespace-tasks-page` | — | [namespace-tasks-page.ts · 557](../../../apps/networkle/ui/pages/namespace-tasks-page.ts#L557) |
+| Page | `networkle-namespaces-page` | — | [namespaces-page.ts · 208](../../../apps/networkle/ui/pages/namespaces-page.ts#L208) |
+| Page | `networkle-note-page` | — | [note-page.ts · 847](../../../apps/networkle/ui/pages/note-page.ts#L847) |
+| Page | `networkle-relationship-types-page` | — | [relationship-types-page.ts · 438](../../../apps/networkle/ui/pages/relationship-types-page.ts#L438) |
+| Page | `networkle-settings-hub-page` | — | [settings-hub-page.ts · 183](../../../apps/networkle/ui/pages/settings-hub-page.ts#L183) |
+| Page | `networkle-suggests-page` | — | [suggests-page.ts · 899](../../../apps/networkle/ui/pages/suggests-page.ts#L899) |
+| Page | `networkle-tasks-page` | — | [tasks-page.ts · 299](../../../apps/networkle/ui/pages/tasks-page.ts#L299) |
+| Page | `networkle-templates-page` | — | [templates-page.ts · 1446](../../../apps/networkle/ui/pages/templates-page.ts#L1446) |
 
 ## flows
 
@@ -152,7 +152,7 @@
 | Page | `legal-page` | — | [legal-page.ts · 196](../../../apps/frontend/ui/pages/legal-page.ts#L196) |
 | Page | `login-page` | — | [login-page.ts · 67](../../../apps/frontend/ui/pages/login-page.ts#L67) |
 | Page | `product-agents-page` | — | [product-agents-page.ts · 813](../../../apps/frontend/ui/pages/products/product-agents-page.ts#L813) |
-| Page | `product-crm-page` | — | [product-crm-page.ts · 26](../../../apps/frontend/ui/pages/products/product-crm-page.ts#L26) |
+| Page | `product-networkle-page` | — | [product-networkle-page.ts · 26](../../../apps/frontend/ui/pages/products/product-networkle-page.ts#L26) |
 | Page | `product-documents-page` | — | [product-documents-page.ts · 22](../../../apps/frontend/ui/pages/products/product-documents-page.ts#L22) |
 | Page | `product-geo-page` | — | [product-geo-page.ts · 24](../../../apps/frontend/ui/pages/products/product-geo-page.ts#L24) |
 | Page | `product-linnex-agent-page` | — | [product-linnex-agent-page.ts · 35](../../../apps/frontend/ui/pages/products/product-linnex-agent-page.ts#L35) |
@@ -206,7 +206,7 @@
 
 | Вид | Тег или константа | Ключ | Исходник |
 |---|---|---|---|
-| Page | `linnex-models-page` | — | [litserve-models-page.ts · 341](../../../apps/provider_litserve/ui/pages/litserve-models-page.ts#L341) |
+| Page | `linnex-local-models-page` | — | [litserve-models-page.ts · 341](../../../apps/provider_litserve/ui/pages/litserve-models-page.ts#L341) |
 
 ## rag
 

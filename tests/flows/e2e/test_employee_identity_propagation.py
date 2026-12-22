@@ -1,7 +1,7 @@
 """Кросс-сервисная атрибуция identity сотрудника-агента.
 
-Сотрудник исполняется под собственным SESSION JWT — peer-сервис (CRM) видит
-обычного пользователя ``flow_employee_{id}`` без адаптеров. Реальные flows+crm.
+Сотрудник исполняется под собственным SESSION JWT — peer-сервис (NETWORKLE) видит
+обычного пользователя ``flow_employee_{id}`` без адаптеров. Реальные flows+networkle.
 """
 
 from __future__ import annotations
@@ -38,12 +38,12 @@ def _context(ctx):
 
 async def test_peer_service_sees_employee_identity(
     flows_service,
-    crm_service,
+    networkle_service,
     frontend_di,
     unique_id,
     system_user_id,
 ):
-    _ = flows_service, crm_service
+    _ = flows_service, networkle_service
     flow_id = f"prop_flow_{unique_id}"
     company = await Company.get("system")
     assert company is not None
@@ -69,8 +69,8 @@ async def test_peer_service_sees_employee_identity(
         client = ServiceClient()
         with _context(employee_ctx):
             created = await client.post(
-                "crm",
-                "/crm/api/v1/entities",
+                "networkle",
+                "/networkle/api/v1/entities",
                 json={
                     "entity_type": "contact",
                     "name": f"Contact {unique_id}",
@@ -82,7 +82,7 @@ async def test_peer_service_sees_employee_identity(
             assert entity_id
 
             # сотрудник (owner) читает созданную сущность под собственным JWT
-            fetched = await client.get("crm", f"/crm/api/v1/entities/{entity_id}")
+            fetched = await client.get("networkle", f"/networkle/api/v1/entities/{entity_id}")
             assert isinstance(fetched, dict)
             assert fetched["entity_id"] == entity_id
             assert fetched["user_id"] == emp_id

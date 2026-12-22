@@ -29,7 +29,7 @@ const SPA_SHELLS = [
     'apps/frontend/ui/index.html',
     'apps/flows/ui/index.html',
     'apps/sync/ui/index.html',
-    'apps/crm/ui/index.html',
+    'apps/networkle/ui/index.html',
     'apps/rag/ui/index.html',
     'apps/office/ui/index.html',
     'apps/worktracker/ui/index.html',

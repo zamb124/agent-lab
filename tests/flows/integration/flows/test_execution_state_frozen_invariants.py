@@ -9,13 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from copy import deepcopy
-from typing import cast
 
 import pytest
 from fastapi import FastAPI
 
-from apps.flows.di import FlowsDi
-from apps.flows.src.durable_execution import RunStartedPayload, WorkflowEventType
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
@@ -31,6 +28,9 @@ from core.context import require_context
 from core.errors import FrozenStateFieldError, ToolExecutionError
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.durable import flows_di, persist_runner_state
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 MockLLMQueue = Callable[[list[JsonObject]], None]
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
@@ -48,12 +48,8 @@ USER_FORGE_GUARD_FIELDS: tuple[str, ...] = (
 )
 
 
-def _flows_di(app: FastAPI) -> FlowsDi:
-    return cast(FlowsDi, cast(object, app.state.di))
-
-
 def _code_node(app: FastAPI, node_id: str, config: dict[str, object]) -> CodeNode:
-    di = _flows_di(app)
+    di = flows_di(app)
     return CodeNode(
         node_id=node_id,
         config=config,
@@ -63,14 +59,14 @@ def _code_node(app: FastAPI, node_id: str, config: dict[str, object]) -> CodeNod
 
 
 def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
-    di = _flows_di(app)
+    di = flows_di(app)
     return LlmNode(
         node_id=node_id,
         config=config,
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -104,28 +100,13 @@ def assert_identity_frozen_unchanged(
             raise AssertionError(f"field {name!r} changed: {value_before!r} -> {value_after!r}")
 
 
-def make_state(unique_id: str, **extra: object) -> ExecutionState:
-    flow_id = f"flow_{unique_id}"
-    ctx_id = f"ctx_{unique_id}"
-    data: dict[str, object] = {
-        "task_id": f"task_{unique_id}",
-        "context_id": ctx_id,
-        "user_id": require_context().user.user_id,
-        "session_id": f"{flow_id}:{ctx_id}",
-        "messages": [],
-        "variables": {},
-    }
-    data.update(extra)
-    return ExecutionState.model_validate(data)
-
-
 async def _run_single_node_flow(
     app: FastAPI,
     *,
     state: ExecutionState,
     node: CodeNode | LlmNode,
 ) -> None:
-    di = _flows_di(app)
+    di = flows_di(app)
     flow = Flow(
         flow_id=state.session_flow_id,
         name=f"frozen invariant {state.session_flow_id}",
@@ -136,18 +117,6 @@ async def _run_single_node_flow(
         execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
     )
     _ = await run_flow(di=di, flow=flow, state=state)
-
-
-async def _persist_runner_state(app: FastAPI, state: ExecutionState) -> FlowsDi:
-    di = _flows_di(app)
-    _ = await di.workflow_runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.run_started,
-        payload=RunStartedPayload(),
-        snapshot=True,
-    )
-    return di
 
 
 async def _consume_runner(
@@ -166,7 +135,11 @@ class TestCodeNodeFrozenFields:
         app: FastAPI,
         unique_id: str,
     ) -> None:
-        snap = make_state(unique_id)
+        snap = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+        )
 
         code = """
 async def run(args, state):
@@ -188,7 +161,11 @@ async def run(args, state):
         app: FastAPI,
         unique_id: str,
     ) -> None:
-        snap = make_state(unique_id)
+        snap = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+        )
 
         code = """
 async def run(args, state):
@@ -250,7 +227,12 @@ class TestLlmNodeStructuredOutputFrozenFields:
             },
         )
 
-        snap = make_state(unique_id, user_groups=["g_keep"])
+        snap = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+            user_groups=["g_keep"],
+        )
         frozen_before = frozen_snapshot(snap)
 
         with pytest.raises(FrozenStateFieldError):
@@ -282,7 +264,11 @@ class TestLlmNodeStructuredOutputFrozenFields:
             },
         )
 
-        snap = make_state(unique_id)
+        snap = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+        )
         frozen_before = frozen_snapshot(snap)
 
         with pytest.raises(FrozenStateFieldError) as exc:
@@ -325,13 +311,13 @@ async def run(args, state):
 """
 
         t_a = CodeTool(
-            sandbox_runner=_flows_di(app).sandbox_runner,
+            sandbox_runner=flows_di(app).sandbox_runner,
             tool_id=f"t_a_{unique_id}",
             code=code_a,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
         )
         t_b = CodeTool(
-            sandbox_runner=_flows_di(app).sandbox_runner,
+            sandbox_runner=flows_di(app).sandbox_runner,
             tool_id=f"t_b_{unique_id}",
             code=code_b,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
@@ -346,15 +332,16 @@ async def run(args, state):
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
 
-        state = make_state(unique_id, user_groups=["ug1"])
-        di = await _persist_runner_state(app, state)
-        runner = LlmNodeRunner(
-            node_config=node_config,
-            tools=[t_a, t_b],
-            llm=None,
-            prompt="Call tools.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        state = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+            user_groups=["ug1"],
+        )
+        di = await persist_runner_state(app, state)
+        runner = make_llm_runner(
+            di=di, node_config=node_config, tools=[t_a, t_b], prompt="Call tools."
+        )
 
         frozen_before = frozen_snapshot(state)
 
@@ -396,13 +383,13 @@ async def run(args, state):
 """
 
         t_ok = CodeTool(
-            sandbox_runner=_flows_di(app).sandbox_runner,
+            sandbox_runner=flows_di(app).sandbox_runner,
             tool_id=f"t_ok_{unique_id}",
             code=code_ok,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
         )
         t_evil = CodeTool(
-            sandbox_runner=_flows_di(app).sandbox_runner,
+            sandbox_runner=flows_di(app).sandbox_runner,
             tool_id=f"t_evil_{unique_id}",
             code=code_evil,
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
@@ -417,15 +404,15 @@ async def run(args, state):
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
 
-        state = make_state(unique_id)
-        di = await _persist_runner_state(app, state)
-        runner = LlmNodeRunner(
-            node_config=node_config,
-            tools=[t_ok, t_evil],
-            llm=None,
-            prompt="Tools.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        state = workflow_state(
+            flow_id=f"flow_{unique_id}",
+            unique_id=unique_id,
+            user_id=require_context().user.user_id,
+        )
+        di = await persist_runner_state(app, state)
+        runner = make_llm_runner(
+            di=di, node_config=node_config, tools=[t_ok, t_evil], prompt="Tools."
+        )
 
         frozen_before = frozen_snapshot(state)
 

@@ -10,6 +10,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from core.ai.router_routes import RouterDeployment
 from core.config import BaseSettings
 from core.config.service_settings import ServiceSettingsCache
 
@@ -69,6 +70,7 @@ class FrontendSettings(BaseSettings):
     Все базовые поля (database, auth, logging, etc) доступны из родителя.
     """
 
+    router_control: RouterDeployment | None = None
     cors_allow_origins: list[str] = Field(default_factory=list)
     cors_allow_origin_regex: str | None = None
     desktop_release: DesktopReleaseConfig = Field(default_factory=DesktopReleaseConfig)

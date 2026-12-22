@@ -596,14 +596,15 @@ impl acp::Agent for LinnexAcpAgent {
         args: acp::InitializeRequest,
     ) -> Result<acp::InitializeResponse, acp::Error> {
         tracing::info!(client = ?args.client_info, "initialize");
-        let connection = stored_connection().map_err(internal)?;
         {
             let mut state = self.state.borrow_mut();
             state.client_caps = ClientCaps {
                 fs_read: args.client_capabilities.fs.read_text_file,
                 fs_write: args.client_capabilities.fs.write_text_file,
             };
-            state.connection = connection;
+            // Discovery must work before an OS keyring is available. The first
+            // session resolves credentials through current_connection().
+            state.connection = None;
         }
         Ok(acp::InitializeResponse::new(acp::ProtocolVersion::V1)
             .agent_info(

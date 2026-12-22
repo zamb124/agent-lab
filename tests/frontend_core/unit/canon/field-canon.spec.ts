@@ -92,6 +92,6 @@ describe('check_ui_canon p.18 — импорт удалённых glass-input/gl
 
 describe('UI Kit coverage', () => {
     it('includes service TypeScript and the application shell', () => {
-        expect(APPS_UI_FILES.some((file) => file.endsWith('/ui/app/crm-app.ts'))).toBe(true);
+        expect(APPS_UI_FILES.some((file) => file.endsWith('/ui/app/networkle-app.ts'))).toBe(true);
     });
 });

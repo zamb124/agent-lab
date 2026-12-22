@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Sequence
+from typing import Any
 
 from httpx2 import AsyncClient
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models.flow_config import Edge, FlowConfig
 from apps.flows.src.state import ExecutionState
 from core.clients.flow_ui_client import task_state, task_text, task_ui_events
@@ -140,7 +142,7 @@ async def ensure_flow(
     interface: FlowUIDocument | None = None,
     code: str = ECHO_CODE,
     owner_user_id: str | None = None,
-    di,
+    di: FlowsDi,
 ) -> FlowConfig:
     """Code-flow из одной ноды с явным интерфейсом; authz синхронизируется как при сохранении."""
     context = require_context()
@@ -167,19 +169,27 @@ async def ensure_flow(
     return config
 
 
-async def load_flow_ui_state(session_id: str, di) -> ExecutionState:
+async def load_flow_ui_state(session_id: str, di: FlowsDi) -> ExecutionState:
     state = await di.workflow_runtime.get_state(session_id)
     if state is None:
         raise AssertionError(f"Flow UI session missing: {session_id}")
     return state
 
 
-def completed_task_id(task: JsonObject) -> str:
+def _task_id_in_state(task: JsonObject, expected: str) -> str:
     status = require_json_object(task.get("status"), "task.status")
-    assert status["state"] == "TASK_STATE_COMPLETED", task
     task_id = task.get("id")
-    assert isinstance(task_id, str) and task_id, task
+    assert isinstance(task_id, str) and task_id
+    assert status["state"] == expected, f"Task {task_id} expected {expected}, received {status}"
     return task_id
+
+
+def completed_task_id(task: JsonObject) -> str:
+    return _task_id_in_state(task, "TASK_STATE_COMPLETED")
+
+
+def input_required_task_id(task: JsonObject) -> str:
+    return _task_id_in_state(task, "TASK_STATE_INPUT_REQUIRED")
 
 
 async def start_text_session(client: AsyncClient, *, flow_id: str, context_id: str) -> None:
@@ -249,3 +259,10 @@ __all__ = [
     "ui_action_message",
     "ui_events_from_task",
 ]
+
+
+def task_from_json_rpc(data: dict[str, Any]) -> dict[str, Any]:
+    assert "error" not in data, data.get("error")
+    task = data["result"]["task"]
+    assert isinstance(task, dict)
+    return task

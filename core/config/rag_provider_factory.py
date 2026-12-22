@@ -1,10 +1,6 @@
 """
 RAG-провайдер из Pydantic ``BaseSettings``: выбор ключа, ``model_dump`` записи,
 эмбеддинги для pgvector (с учётом per-company override), инстанцирование класса провайдера.
-
-CleanFirst: легаси singleton ``_default_rag_provider`` / ``get_default_rag_provider`` /
-``reset_default_rag_provider_cache`` удалены — везде используется ``get_rag_provider(...)``
-напрямую с per-request кэшем по содержимому bundle.
 """
 
 from __future__ import annotations
@@ -13,9 +9,8 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from core.ai.company_settings.schema import CUSTOM_PROVIDER_SLUG
 from core.ai.models import ResolvedAIModel
-from core.ai.providers import PROVIDER_LITSERVE, AICapability
+from core.ai.providers import AICapability
 from core.ai.resolver import resolve_ai_model
 from core.billing.service import BillingService
 from core.config.base import BaseSettings, get_settings
@@ -23,7 +18,11 @@ from core.config.models import RAGProviderConfig
 from core.config.openai_v1_base_url import openai_v1_base_url
 from core.context import get_context
 from core.logging import get_logger
-from core.rag.embedding_runtime import RagEmbeddingRuntime, resolve_rag_embedding_runtime
+from core.rag.embedding_runtime import (
+    RagEmbeddingRuntime,
+    default_embedding_base_url,
+    resolve_rag_embedding_runtime,
+)
 from core.rag.providers.agentset_provider import AgentsetRAGProvider
 from core.rag.providers.pgvector_provider import PgVectorProvider
 from core.types import JsonObject, require_json_object
@@ -73,31 +72,15 @@ def _runtime_from_company_embedding(
     if resolved.provider is None or not resolved.provider.strip():
         raise ValueError('company embedding override: provider is required')
     provider = resolved.provider
-    if provider == PROVIDER_LITSERVE:
-        base_url = (
-            resolved.base_url.strip()
-            if resolved.base_url is not None and resolved.base_url.strip()
-            else openai_v1_base_url(
-                settings.server.get_service_url("provider_litserve")
-            )
-        )
-    elif provider == CUSTOM_PROVIDER_SLUG:
-        base_url = (resolved.base_url or "").strip()
-        if not base_url:
-            raise ValueError('company custom embedding override: base_url is required')
-    else:
-        base_url = (resolved.base_url or "").strip()
-        if not base_url:
-            emb_copy = settings.rag.embedding.model_copy(
-                deep=True,
-                update={"provider": provider},
-            )
-            base_url = resolve_rag_embedding_runtime(
-                emb_copy,
-                settings.llm,
-                _litserve_v1_base_url(settings),
-            ).base_url
+    base_url = resolved.base_url.strip() if resolved.base_url is not None else ""
+    if resolved.cost_origin == "platform" and provider == settings.rag.embedding.provider:
+        base_url = resolve_rag_embedding_runtime(
+            settings.rag.embedding, settings.llm, _litserve_v1_base_url(settings),
+        ).base_url
+    elif not base_url:
+        base_url = default_embedding_base_url(provider, settings.llm, _litserve_v1_base_url(settings))
     return RagEmbeddingRuntime(
+        cost_origin=resolved.cost_origin,
         provider=provider,
         model=resolved.model,
         dimension=resolved.dimension,
@@ -132,13 +115,15 @@ def resolve_rag_provider_bundle(
                     include_platform_default=False,
                 )
                 if resolved is not None:
-                    provider_config = provider_config.model_copy(
-                        update=(
-                            {"embedding_api_key": resolved.api_key}
-                            if resolved.api_key
-                            else {}
+                    if resolved.cost_origin == "company":
+                        if not resolved.api_key or not resolved.api_key.strip():
+                            raise ValueError("Company embedding requires its own API key")
+                        provider_config = provider_config.model_copy(
+                            update={"embedding_api_key": resolved.api_key}
                         )
-                    )
+                    elif resolved.provider != emb.provider:
+                        # Ключ RAG относится к настроенному провайдеру, не к выбранному вместо него.
+                        provider_config = provider_config.model_copy(update={"embedding_api_key": None})
                     embedding_runtime = _runtime_from_company_embedding(resolved, settings=settings)
 
         if embedding_runtime is None:
@@ -158,6 +143,7 @@ def _bundle_cache_key(bundle: ResolvedRagProvider) -> str:
     embedding_runtime_payload: JsonObject | None = None
     if bundle.embedding_runtime is not None:
         embedding_runtime_payload = {
+            "cost_origin": bundle.embedding_runtime.cost_origin,
             "provider": bundle.embedding_runtime.provider,
             "model": bundle.embedding_runtime.model,
             "dimension": bundle.embedding_runtime.dimension,
@@ -187,15 +173,17 @@ def get_rag_provider(
     Создаёт RAG провайдер из ``get_settings()``: активный ключ, ``RAGProviderConfig.model_dump()``,
     для ``pgvector`` — embedding runtime с учётом per-company override.
 
-    Кэш — по полному содержимому bundle (включая компанейский embedding override),
-    чтобы разные компании получали разные инстансы автоматически.
+    Кэш платформы — по содержимому bundle. Для ключей компании клиент создаётся на каждый вызов.
     """
     active_settings = settings or get_settings()
     bundle = resolve_rag_provider_bundle(active_settings, provider_name)
-    cache_key = _bundle_cache_key(bundle)
-    cached = _provider_instances_cache.get(cache_key)
-    if cached is not None:
-        return cached
+    # Не удерживаем ключи клиентов и клиенты отозванных подключений в кэше процесса.
+    runtime = bundle.embedding_runtime
+    cache_key = None if runtime is not None and runtime.cost_origin == "company" else _bundle_cache_key(bundle)
+    if cache_key is not None:
+        cached = _provider_instances_cache.get(cache_key)
+        if cached is not None:
+            return cached
     registry = _providers()
 
     if bundle.provider_key not in registry:
@@ -214,7 +202,8 @@ def get_rag_provider(
     else:
         instance = provider_class(bundle.provider_config)
 
-    _provider_instances_cache[cache_key] = instance
+    if cache_key is not None:
+        _provider_instances_cache[cache_key] = instance
     logger.info("config.rag", provider_key=bundle.provider_key)
     return instance
 

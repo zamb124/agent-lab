@@ -16,6 +16,7 @@ from core.clients.redis_client import RedisClient
 from core.config.models import AuthConfig
 from core.logging import get_logger
 from core.utils.time import Instant, utcnow
+from core.utils.tokens import jwt_claims_with_instants
 
 logger = get_logger(__name__)
 INVITE_TOKEN_TYPE = "invite"
@@ -97,7 +98,7 @@ class InviteTokenService:
             algorithms=[self._algorithm],
             audience=INVITE_TOKEN_AUDIENCE,
         )
-        data = InviteTokenData.model_validate(payload)
+        data = InviteTokenData.model_validate(jwt_claims_with_instants(payload))
 
         if data.typ != INVITE_TOKEN_TYPE:
             raise ValueError(f"Invalid token type: {data.typ!r}")

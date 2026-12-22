@@ -18,7 +18,7 @@ async def test_ws_channels_create_via_command_router(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -53,7 +53,7 @@ async def test_ws_channels_create_via_command_router(
 async def test_ws_rejects_without_auth_cookie(
     sync_service,
     sync_worker,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     with pytest.raises(websockets.exceptions.ConnectionClosedError) as closed:
         async with websockets.connect(CENTRIFUGO_WS_URL) as connection:
@@ -70,7 +70,7 @@ async def test_ws_command_failed_when_target_missing(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     event_id = uuid.uuid4().hex
     async with connect_centrifugo(sync_auth_token) as ws:
@@ -92,7 +92,7 @@ async def test_ws_two_commands_sequential(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

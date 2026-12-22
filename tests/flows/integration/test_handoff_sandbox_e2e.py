@@ -6,25 +6,11 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.state.interrupt import HandoffInterrupt, InterruptKind
-from core.clients.llm import setup_mock_responses
-from core.context import require_context
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows._flow_versions import save_flow_version
+from tests.flows.fixtures.handoff import run_handoff
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
-
-
-async def _run(di, flow_id, unique_id, content, mock_responses, **extra):
-    setup_mock_responses(response_queue=mock_responses)
-    extra.setdefault("user_id", require_context().user.user_id)
-    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content=content, **extra)
-    flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-    return await run_flow(di=di, flow=flow, state=state)
-
-
-async def _save_flow(di, flow_config):
-    return await FlowConfig.create_version(FlowConfig.model_validate(flow_config))
 
 
 class TestHandoffViaSandbox:
@@ -35,13 +21,13 @@ class TestHandoffViaSandbox:
         parent_fid = f"ht-sb-{unique_id}"
         child_fid = f"ht-sbc-{unique_id}"
 
-        await _save_flow(di, {
+        await save_flow_version({
             "flow_id": child_fid, "name": "Child", "entry": "main",
             "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
-        await _save_flow(di, {
+        await save_flow_version({
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
             "nodes": {
                 "main": {
@@ -62,7 +48,7 @@ class TestHandoffViaSandbox:
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
-        result = await _run(di, parent_fid, f"ps-j1-{unique_id}", "handoff", [
+        result = await run_handoff(di, parent_fid, f"ps-j1-{unique_id}", "handoff", [
             {"type": "tool_call", "tool": "child_handoff", "args": {}},
         ])
 
@@ -107,7 +93,7 @@ class TestHandoffViaSandboxCode:
         parent_fid = f"ht-sb2-{unique_id}"
         child_fid = f"ht-sbc2-{unique_id}"
 
-        await _save_flow(di, {
+        await save_flow_version({
             "flow_id": child_fid, "name": "Child", "entry": "main",
             "nodes": {"main": {"node_type": "llm_node", "node_id": "c", "prompt": "c", "llm": {"provider": "mock", "model": "mock-gpt-4"}, "tools": [{"tool_id": "handback_to_parent", "description": "HB"}]}},
             "edges": [{"from_node": "main", "to_node": None}],
@@ -119,7 +105,7 @@ class TestHandoffViaSandboxCode:
             + "    return {'handoff': 'requested'}\n"
         )
 
-        await _save_flow(di, {
+        await save_flow_version({
             "flow_id": parent_fid, "name": "Parent", "entry": "main",
             "nodes": {
                 "main": {
@@ -139,13 +125,12 @@ class TestHandoffViaSandboxCode:
             "edges": [{"from_node": "main", "to_node": None}],
         })
 
-        result = await _run(
+        result = await run_handoff(
             di,
             parent_fid,
             f"ps-j2-{unique_id}",
             "handoff via sandbox",
             [{"type": "tool_call", "tool": "do_handoff", "args": {}}],
-            user_id=system_user_id,
         )
 
         assert result.interrupt is not None

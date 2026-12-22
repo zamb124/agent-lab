@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import RedirectResponse
 
 from apps.frontend.cookie_consent import COOKIE_CONSENT_TEXT_VERSION
 from apps.frontend.di import Di
@@ -21,7 +22,12 @@ from apps.frontend.models import (
 from apps.frontend.seo.blog_files import blog_body_path, read_blog_body, read_blog_index
 from apps.frontend.seo.ld_json import product_marketing_names
 from apps.frontend.services.cookie_consent_service import analytics_configured
-from core.platform_brand.resolver import resolve_brand, resolve_public_base_url
+from core.identity.mcp_clients import EDITORS, RESOURCE_PATH
+from core.platform_brand.resolver import (
+    resolve_brand,
+    resolve_brand_apex_origin,
+    resolve_public_base_url,
+)
 from core.types import JsonObject
 from core.websocket import WsCommandError
 
@@ -50,6 +56,21 @@ def _blog_post_model(entry: JsonObject, platform_name: str) -> PublicBlogPost | 
         body_ru=body_ru.replace("{platformName}", platform_name),
         body_en=body_en.replace("{platformName}", platform_name),
         cover=str(cover) if cover else None,
+    )
+
+
+@router.get("/mcp/install", response_class=RedirectResponse, status_code=303)
+async def install_mcp(request: Request, editor: str) -> RedirectResponse:
+    """Only registered desktop handlers. OAuth still owns consent and company selection."""
+    target = EDITORS.get(editor)
+    host = request.headers.get("host")
+    if target is None or not host:
+        raise WsCommandError("ws_invalid_payload", "Unknown MCP editor", error_code="ws_invalid_payload")
+    _ = resolve_brand(host)
+    origin = resolve_brand_apex_origin(host, url_scheme=request.url.scheme)
+    return RedirectResponse(
+        target.link(origin.rstrip("/") + RESOURCE_PATH), status_code=303,
+        headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
     )
 
 

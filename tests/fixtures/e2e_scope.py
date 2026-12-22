@@ -2,8 +2,8 @@
 Статический test scope для E2E-фаз без браузерного X-Test-Scope
 (Electron desktop / agent e2e на ``-n0``).
 
-UI E2E (`tests/ui/e2e`) использует per-worker scope через
-``tests/ui/e2e_worker.bind_ui_e2e_worker_scope`` + Playwright
+UI E2E (`tests/ui/e2e`) использует per-test scope через
+``tests/ui/e2e_worker.bind_ui_scope`` + Playwright
 ``extra_http_headers`` с ``X-Test-Scope``.
 
 Desktop/agent conftest'ы переопределяют ``platform_test_scope``:

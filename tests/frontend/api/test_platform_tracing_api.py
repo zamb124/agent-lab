@@ -8,22 +8,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
-import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
 
 from core.tracing.models import Span
 from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
-
-
-@pytest_asyncio.fixture
-async def frontend_client_system(frontend_app, auth_token_system):
-    async with AsyncClient(
-        transport=ASGITransport(app=frontend_app),
-        base_url="http://testserver",
-        cookies={"auth_token": auth_token_system},
-        follow_redirects=True,
-    ) as client:
-        yield client
 
 
 def _span_payload(

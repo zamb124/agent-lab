@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 
 import pytest
@@ -25,9 +24,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_switch_editor_workspace,
 )
 from tests.ui.harness import AppUI
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
 
 pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 

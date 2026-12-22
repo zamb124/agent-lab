@@ -10,36 +10,36 @@ calculator,misc,—,—,apps/flows/tools/misc/math_tools.py:41,—,PL01
 cancel_scheduled_task,scheduling,work-tracking,networkle → work-items → work-tracking,apps/flows/tools/scheduling/scheduling.py:223,—,OR05–06
 create_file,files,document-workspace,networkle → document-workspace,apps/flows/tools/files/files.py:299,—,"LC05, PL02–03"
 create_viz,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:264,—,PL05
-crm_analyze_note_text,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:159,—,PL07
-crm_apply_analysis_draft,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:383,—,PL07
-crm_create_activity_task,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:462,—,PL07
-crm_create_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:198,—,PL07
-crm_create_note,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:81,—,PL07
-crm_create_note_and_analyze,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:126,—,PL07
-crm_create_relationship,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:228,—,PL07
-crm_daily_summary,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:276,—,PL07
-crm_delete_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:336,—,PL07
-crm_delete_relationship,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:58,—,PL07
-crm_discard_analysis_draft,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:397,—,PL07
-crm_dismiss_suggest,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:74,—,PL07
-crm_entity_related,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:92,—,PL07
-crm_get_entity,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:184,—,PL07
-crm_knowledge_import_status,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:95,—,PL07
-crm_list_activity_tasks,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:497,—,PL07
-crm_list_entity_types,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:256,—,PL07
-crm_list_notes,crm,crm-notes,networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:351,—,PL07
-crm_list_relationship_types,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:72,—,PL07
-crm_list_relationships,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:31,—,PL07
-crm_list_suggests,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:27,—,PL07
-crm_memory_recall,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:101,—,PL07
-crm_memory_reflect,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:138,—,PL07
-crm_memory_retain,crm,—,—,apps/flows/tools/crm/crm_memory_tools.py:70,—,PL07
-crm_merge_entities,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:411,—,PL07
-crm_period_summary,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:434,—,PL07
-crm_resolve_suggest,crm,crm-ops,networkle → crm-ops,apps/flows/tools/crm/crm_ops_tools.py:54,—,PL07
-crm_search_entities,crm,"crm-entities, crm-notes",networkle → crm-entities | networkle → crm-notes,apps/flows/tools/crm/crm_tools.py:51,—,PL07
-crm_shortest_path,crm,crm-graph,networkle → crm-graph,apps/flows/tools/crm/crm_graph_tools.py:119,—,PL07
-crm_update_entity,crm,crm-entities,networkle → crm-entities,apps/flows/tools/crm/crm_tools.py:301,—,PL07
+networkle_analyze_note_text,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:159,—,PL07
+networkle_apply_analysis_draft,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:383,—,PL07
+networkle_create_activity_task,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:462,—,PL07
+networkle_create_entity,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:198,—,PL07
+networkle_create_note,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:81,—,PL07
+networkle_create_note_and_analyze,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:126,—,PL07
+networkle_create_relationship,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:228,—,PL07
+networkle_daily_summary,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:276,—,PL07
+networkle_delete_entity,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:336,—,PL07
+networkle_delete_relationship,networkle,networkle-graph,networkle → networkle-graph,apps/flows/tools/networkle/networkle_graph_tools.py:58,—,PL07
+networkle_discard_analysis_draft,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:397,—,PL07
+networkle_dismiss_suggest,networkle,networkle-ops,networkle → networkle-ops,apps/flows/tools/networkle/networkle_ops_tools.py:74,—,PL07
+networkle_entity_related,networkle,networkle-graph,networkle → networkle-graph,apps/flows/tools/networkle/networkle_graph_tools.py:92,—,PL07
+networkle_get_entity,networkle,"networkle-entities, networkle-notes",networkle → networkle-entities | networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:184,—,PL07
+networkle_knowledge_import_status,networkle,networkle-ops,networkle → networkle-ops,apps/flows/tools/networkle/networkle_ops_tools.py:95,—,PL07
+networkle_list_activity_tasks,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:497,—,PL07
+networkle_list_entity_types,networkle,"networkle-entities, networkle-notes",networkle → networkle-entities | networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:256,—,PL07
+networkle_list_notes,networkle,networkle-notes,networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:351,—,PL07
+networkle_list_relationship_types,networkle,networkle-graph,networkle → networkle-graph,apps/flows/tools/networkle/networkle_graph_tools.py:72,—,PL07
+networkle_list_relationships,networkle,networkle-graph,networkle → networkle-graph,apps/flows/tools/networkle/networkle_graph_tools.py:31,—,PL07
+networkle_list_suggests,networkle,networkle-ops,networkle → networkle-ops,apps/flows/tools/networkle/networkle_ops_tools.py:27,—,PL07
+networkle_memory_recall,networkle,—,—,apps/flows/tools/networkle/networkle_memory_tools.py:101,—,PL07
+networkle_memory_reflect,networkle,—,—,apps/flows/tools/networkle/networkle_memory_tools.py:138,—,PL07
+networkle_memory_retain,networkle,—,—,apps/flows/tools/networkle/networkle_memory_tools.py:70,—,PL07
+networkle_merge_entities,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:411,—,PL07
+networkle_period_summary,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:434,—,PL07
+networkle_resolve_suggest,networkle,networkle-ops,networkle → networkle-ops,apps/flows/tools/networkle/networkle_ops_tools.py:54,—,PL07
+networkle_search_entities,networkle,"networkle-entities, networkle-notes",networkle → networkle-entities | networkle → networkle-notes,apps/flows/tools/networkle/networkle_tools.py:51,—,PL07
+networkle_shortest_path,networkle,networkle-graph,networkle → networkle-graph,apps/flows/tools/networkle/networkle_graph_tools.py:119,—,PL07
+networkle_update_entity,networkle,networkle-entities,networkle → networkle-entities,apps/flows/tools/networkle/networkle_tools.py:301,—,PL07
 db_execute,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:77,—,PL11
 db_query,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:52,—,PL11
 db_schema,datasources,—,—,apps/flows/tools/datasources/datasource_tools.py:33,—,PL11
@@ -208,7 +208,7 @@ tables_update,tables,—,—,apps/flows/tools/tables/tables.py:256,—,PL11
 team_list_members,misc,team-directory,networkle → work-items → team-directory,apps/flows/tools/misc/team_tools.py:53,—,PL01
 team_resolve_user,misc,team-directory,networkle → work-items → team-directory,apps/flows/tools/misc/team_tools.py:70,—,PL01
 ui_navigate,flows,—,—,apps/flows/tools/flows/flow_ui_tools.py:101,—,"DV07, PL14"
-ui_render,flows,"crm-entities, flows-editor",networkle → crm-entities | flows-platform → flows-editor,apps/flows/tools/flows/flow_ui_tools.py:80,—,"DV07, PL14"
+ui_render,flows,"networkle-entities, flows-editor",networkle → networkle-entities | flows-platform → flows-editor,apps/flows/tools/flows/flow_ui_tools.py:80,—,"DV07, PL14"
 update_viz,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:315,—,PL05
 viz_open_file,viz,diagrams-viz,documents-platform → diagrams-viz,apps/flows/tools/viz/viz.py:433,—,PL05
 web_search,web,web-research,platform-workspace → web-research,apps/flows/tools/web/index_search.py:115,—,BR01–03

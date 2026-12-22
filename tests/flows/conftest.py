@@ -3,51 +3,151 @@
 from __future__ import annotations
 
 import asyncio
-import socket
 from collections.abc import AsyncIterator, Iterator
-from contextvars import ContextVar, Token
+from contextvars import Token
+from functools import partial
 
 import pytest
 from aiohttp import web
 from granian.constants import Interfaces
 from granian.server.embed import Server as GranianEmbedServer
+from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import BranchConfig, Edge, FlowConfig
+from apps.frontend.di import FrontendDi
+from apps.networkle.di import NetworkleDi
+from core.clients.llm.mock import MockLLMQueuedResponse
 from core.context import get_context, reset_context, set_context
+from core.identity.flow_employee import ensure_flow_employee, flow_employee_user_id
 from core.models.context_models import Context
-from core.models.identity_models import User
+from core.models.identity_models import Company, User
+from core.types import JsonObject
+from scripts.testing.ports import local_ports
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
+from tests.fixtures.auth import Principal, seed_principal, service_client_asgi_auth_context
+from tests.fixtures.networkle_test_setup import wait_for_networkle_semantic_search_hit
+from tests.flows._flow_ui_session import start_text_session
+from tests.flows._flow_versions import owned_flow_owner
+from tests.flows.a2a_conformance.helpers.flows import create_echo_flow, delete_flow
+from tests.flows.agent_skills_harness import (
+    LaraTurn,
+    MockLLMQueue,
+    employee_context,
+    load_skills,
+    seed_lara_skills,
+    text_response,
+    tool_call,
+)
+from tests.flows.fixtures.bundles import install_lara
 from tests.flows.fixtures.external_api.main import external_api_app
+from tests.flows.fixtures.shares import ShareFlow
+from tests.sync.api._helpers import seed_namespace_via_repo
 
-_owned_flow_owner: ContextVar[str] = ContextVar("owned_flow_owner")
+
+@pytest.fixture
+async def lara_owner(
+    di: FlowsDi, frontend_di: FrontendDi, networkle_di: NetworkleDi, unique_id: str,
+) -> Principal:
+    """Isolated owner with a real workspace and the Lara bundle."""
+    owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
+    async with owner.context():
+        await install_lara(di, networkle_di)
+    return owner
+
+
+@pytest.fixture
+async def lara_workspace(lara_owner: Principal, di: FlowsDi) -> Principal:
+    """Each conversation suite writes real, quota-metered company memory."""
+    async with lara_owner.context():
+        await seed_lara_skills(di, lara_owner.company_id)
+    return lara_owner
+
+
+@pytest.fixture
+async def lara_networkle_search(
+    lara_workspace: Principal, networkle_client: AsyncClient, networkle_service: None, unique_id: str,
+) -> tuple[str, list[MockLLMQueuedResponse]]:
+    """Same searchable entity and tool sequence for HTTP and runtime contracts."""
+    marker = f"lara_networkle_marker_{unique_id}"
+    created = await networkle_client.post(
+        "/networkle/api/v1/entities",
+        json={
+            "entity_type": "organization", "name": f"Lara Org {unique_id}",
+            "description": f"NETWORKLE semantic marker {marker} " + ("context " * 40),
+            "namespace": "default",
+        },
+        headers=lara_workspace.headers,
+    )
+    assert created.status_code in (200, 201), created.text
+    await wait_for_networkle_semantic_search_hit(
+        networkle_client, lara_workspace.headers, query=marker, entity_type="organization", namespace="default",
+    )
+    return marker, [
+        *load_skills("networkle", "networkle-entities"),
+        tool_call("networkle_search_entities", query=marker, entity_type="organization", namespace="default", limit=5),
+        text_response(f"Found NETWORKLE marker {marker}"),
+    ]
+
+
+@pytest.fixture
+def lara_as_owner(
+    lara_workspace: Principal, di: FlowsDi, mock_llm_with_queue: MockLLMQueue, unique_id: str,
+) -> LaraTurn:
+    return LaraTurn(
+        di, mock_llm_with_queue, unique_id, lara_workspace.user_id,
+        context=partial(service_client_asgi_auth_context, lara_workspace.headers),
+    )
+
+
+@pytest.fixture
+async def lara_employee(
+    lara_workspace: Principal, frontend_di: FrontendDi, unique_id: str,
+    di: FlowsDi, mock_llm_with_queue: MockLLMQueue,
+) -> LaraTurn:
+    company_id = lara_workspace.company_id
+    company = await Company.get(company_id)
+    assert company is not None
+    flow_id = f"lara_{unique_id}"
+    employee = await ensure_flow_employee(
+        frontend_di.authz_service, flow_id=flow_id, company_id=company_id,
+        name="Lara", roles=["member"], curator_user_ids=[lara_workspace.user_id],
+    )
+    assert employee.user_id == flow_employee_user_id(flow_id)
+    namespace = await seed_namespace_via_repo(frontend_di, company_id, flow_id)
+    return LaraTurn(
+        di, mock_llm_with_queue, unique_id, employee.user_id,
+        context=partial(employee_context, employee, company, namespace=namespace),
+        namespace=namespace,
+    )
+
+
+@pytest.fixture
+async def lara_channel(
+    lara_workspace: Principal, lara_employee: LaraTurn, sync_client_http: AsyncClient,
+) -> str:
+    created = await sync_client_http.post(
+        "/sync/api/v1/channels/", headers=lara_workspace.headers,
+        json={"namespace": lara_employee.namespace, "type": "topic", "name": "Lara", "is_private": False},
+    )
+    assert created.status_code == 201, created.text
+    channel_id = created.json()["channel_id"]
+    member = await sync_client_http.post(
+        f"/sync/api/v1/channels/{channel_id}/members", headers=lara_workspace.headers,
+        json={"user_id": lara_employee.user_id, "role": "member"},
+    )
+    assert member.status_code in (200, 201), member.text
+    return channel_id
 
 
 @pytest.fixture(autouse=True)
 def bind_owned_flow_owner(system_user_id: str) -> Iterator[None]:
-    token = _owned_flow_owner.set(system_user_id)
+    token = owned_flow_owner.set(system_user_id)
     try:
         yield
     finally:
-        _owned_flow_owner.reset(token)
-
-
-async def persist_owned_flow(
-    di: FlowsDi,
-    config: FlowConfig,
-    *,
-    company_id: str = "system",
-    owner_user_id: str | None = None,
-) -> None:
-    """repository.set + FGA tuples. По умолчанию — HTTP-пользователь `client` (system)."""
-    owner = owner_user_id if owner_user_id is not None else _owned_flow_owner.get()
-    _ = await FlowConfig.create_version(config)
-    await di.flow_access_service.sync_flow_saved(
-        config,
-        company_id=company_id,
-        owner_user_id=owner,
-    )
+        owned_flow_owner.reset(token)
 
 
 def _bind_flow_company_context(company_id: str) -> Token[Context | None]:
@@ -161,9 +261,7 @@ async def flow_with_skill_permission(di, unique_id) -> AsyncIterator[str]:
 @pytest.fixture
 async def external_api_server():
     """Запускает реальный HTTP сервер для external API (granian embed)."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    (port,) = local_ports(1)
 
     server = GranianEmbedServer(
         external_api_app, interface=Interfaces.ASGI, address="127.0.0.1", port=port
@@ -194,12 +292,12 @@ async def external_api_server():
 async def remote_flow_server():
     """A2A 1.0 сервер с назначением id, push и чтением Task."""
     public = {"base": "http://127.0.0.1:0"}
-    received: list[dict] = []
+    received: list[JsonObject] = []
     submitted = asyncio.Event()
-    received_headers: list[dict] = []
-    terminal: dict = {}
+    received_headers: list[dict[str, str]] = []
+    terminal: JsonObject = {}
     immediate = asyncio.Event()
-    lookups: list[dict] = []
+    lookups: list[dict[str, str]] = []
 
     async def handle_agent_card(request):
         return web.json_response({
@@ -268,3 +366,22 @@ async def remote_flow_server():
             "immediate": immediate,
             "lookups": lookups,
         }
+
+
+@pytest.fixture
+async def share_flow(client: AsyncClient, unique_id: str) -> AsyncIterator[ShareFlow]:
+    """Изолированный echo-flow до первого хода."""
+    flow_id = f"share_session_{unique_id}"
+    await create_echo_flow(client, flow_id)
+    try:
+        yield ShareFlow(flow_id, f"ctx-{unique_id}")
+    finally:
+        await delete_flow(client, flow_id)
+
+
+@pytest.fixture
+async def share_session(client: AsyncClient, share_flow: ShareFlow) -> ShareFlow:
+    """Первый ход в Sandbox завершён, сессия доступна для выдачи ссылки."""
+    flow_id, context_id = share_flow
+    await start_text_session(client, flow_id=flow_id, context_id=context_id)
+    return share_flow

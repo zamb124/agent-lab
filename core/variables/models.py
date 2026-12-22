@@ -17,7 +17,7 @@ from collections.abc import Mapping
 from enum import Enum
 from typing import Literal, TypeVar, cast
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from core.models import StrictBaseModel
 from core.types import JsonValue, require_json_object, require_json_value
@@ -30,6 +30,12 @@ class VariableEntry(StrictBaseModel):
     title: str | None = Field(default=None, description="Заголовок переменной")
     description: str | None = Field(default=None, description="Описание переменной")
     order: int | None = Field(default=None, description="Порядок отображения")
+
+    @field_validator("value", mode="plain", json_schema_input_type=JsonValue)
+    @classmethod
+    def _preserve_json(cls, value: JsonValue) -> JsonValue:
+        # Variable data may contain delimiters and indentation. Only metadata is trimmed.
+        return require_json_value(value)
 
 
 VariableMap = dict[str, VariableEntry]

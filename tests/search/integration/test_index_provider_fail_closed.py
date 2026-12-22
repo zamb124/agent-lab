@@ -1,64 +1,13 @@
 """IndexSearchProvider fail-closed integration tests (real RAG + search HTTP)."""
 
-import asyncio
-import time
 
 import pytest
 
+from tests.search.builders import poll_index_search, search_index_once
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
 pytestmark = pytest.mark.timeout(120, func_only=True)
-
-
-async def _poll_index_search_ok(
-    search_client,
-    *,
-    search_index_id: str,
-    query: str,
-    timeout_seconds: float = 90.0,
-) -> dict:
-    deadline = time.monotonic() + timeout_seconds
-    last_status = None
-    while time.monotonic() < deadline:
-        response = await search_client.post(
-            "/search/api/v1/search",
-            json={
-                "query": query,
-                "limit": 5,
-                "providers": ["index"],
-                "index_ids": [search_index_id],
-            },
-        )
-        last_status = response.status_code
-        if response.status_code == 200:
-            payload = response.json()
-            index_status = payload.get("providers", {}).get("index", {})
-            if index_status.get("ok") is True and payload.get("results"):
-                return payload
-        await asyncio.sleep(1.0)
-    raise AssertionError(
-        f"index search timeout for index={search_index_id!r}, last_status={last_status}"
-    )
-
-
-async def _search_index_once(
-    search_client,
-    *,
-    search_index_id: str,
-    query: str,
-) -> dict:
-    response = await search_client.post(
-        "/search/api/v1/search",
-        json={
-            "query": query,
-            "limit": 5,
-            "providers": ["index"],
-            "index_ids": [search_index_id],
-        },
-    )
-    assert response.status_code == 200
-    return response.json()
 
 
 @pytest.mark.asyncio
@@ -92,15 +41,15 @@ async def test_index_provider_fail_closed_empty_namespace(
     )
     assert namespace_response.status_code in {201, 400}
 
-    payload = await _search_index_once(
+    payload = await search_index_once(
         search_client,
         search_index_id=search_index_id,
         query=f"empty_namespace_query_{unique_id}",
     )
-    index_status = payload["providers"]["index"]
-    assert index_status["ok"] is False
-    assert index_status["error"] == "index returned no results"
-    assert payload["results"] == []
+    index_status = payload.providers["index"]
+    assert index_status.ok is False
+    assert index_status.error == "index returned no results"
+    assert payload.results == []
 
 
 @pytest.mark.asyncio
@@ -153,15 +102,15 @@ async def test_index_provider_fail_closed_missing_source_url(
     assert rag_results
     assert marker in " ".join(item.get("content", "") for item in rag_results)
 
-    payload = await _search_index_once(
+    payload = await search_index_once(
         search_client,
         search_index_id=search_index_id,
         query=doc_text,
     )
-    index_status = payload["providers"]["index"]
-    assert index_status["ok"] is False
-    assert index_status["error"] == "index returned no results"
-    assert payload["results"] == []
+    index_status = payload.providers["index"]
+    assert index_status.ok is False
+    assert index_status.error == "index returned no results"
+    assert payload.results == []
 
 
 @pytest.mark.asyncio
@@ -208,12 +157,12 @@ async def test_index_provider_ok_with_source_url(
     )
     assert ingest.status_code == 200
 
-    payload = await _poll_index_search_ok(
+    payload = await poll_index_search(
         search_client,
         search_index_id=search_index_id,
         query=doc_text,
     )
-    assert payload["providers"]["index"]["ok"] is True
-    assert payload["results"]
-    assert payload["results"][0]["url"] == source_url
-    assert marker in strip_snippet_highlight(payload["results"][0].get("snippet", ""))
+    assert payload.providers["index"].ok is True
+    assert payload.results
+    assert payload.results[0].url == source_url
+    assert marker in strip_snippet_highlight(payload.results[0].snippet)

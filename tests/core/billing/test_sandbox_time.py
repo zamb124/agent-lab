@@ -19,7 +19,7 @@ from core.models.identity_models import Company
 from core.models.sandbox_month import COMPUTE_RESOURCE, SandboxMonth
 from core.tracing.models import Span
 from tests.fixtures.auth import set_test_company_member_roles
-from tests.sandbox.publication import signed_invocation, validate_function
+from tests.sandbox.publication import SandboxActor, validate_function
 
 
 @pytest.mark.asyncio
@@ -82,9 +82,9 @@ async def test_free_slot_and_hard_stop(
         frontend_di.authz_service, company_id=cid, user_id=system_user_id, roles=["owner"],
     )
     billing = frontend_di.billing_service
-    _, context = signed_invocation(system_user_id, unique_id, [], company_id=cid)
+    actor = SandboxActor(system_user_id, unique_id, company_id=cid)
     source = CodeValidationRequest(
-        kind="node", language="python", entrypoint=None, context=context,
+        kind="node", language="python", entrypoint=None, context=actor.context(),
         code="import time\ndef run(args, state):\n    time.sleep(0.1)\n    return 42\n",
         wall_time_limit_seconds=90, sandbox=function_sandbox_policy(90),
         capability_manifest=CapabilityManifest(version="capabilities.v1", capabilities=[]),
@@ -93,9 +93,8 @@ async def test_free_slot_and_hard_stop(
     assert publication.valid, publication.error
 
     async def invoke() -> CodeExecutionResponse:
-        _, signed = signed_invocation(system_user_id, unique_id, [], company_id=cid)
         request = publication.invocation(
-            args={}, state={}, context=signed, timeout_seconds=source.wall_time_limit_seconds,
+            args={}, state={}, context=actor.context(), timeout_seconds=source.wall_time_limit_seconds,
         )
         return await sandbox_client.execute(request, timeout=100)
 

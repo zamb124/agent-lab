@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -30,30 +27,11 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationSuiteIdPayload,
     EvaluationTurn,
 )
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.websocket import EmptyPayload, WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def _create_eval_flow(client: AsyncClient, flow_id: str, headers: dict[str, str]) -> None:
@@ -149,7 +127,7 @@ async def test_evaluation_catalog_and_suite_rest_match_op(
     )
     assert cases_http.status_code == 200, cases_http.text
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         catalog = await op_flows_evaluation_evaluator_catalog(
             EmptyPayload(),
             user=user,
@@ -182,7 +160,7 @@ async def test_evaluation_catalog_and_suite_rest_match_op(
     )
     assert missing.status_code == 404, missing.text
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as exc_info:
             _ = await op_flows_evaluation_suite_item(
                 EvaluationSuiteIdPayload(suite_id=f"missing-{unique_id}"),
@@ -204,7 +182,7 @@ async def test_evaluation_suite_create_and_archive_via_op(
     flow_id = f"eval_cmd_op_{unique_id}"
     await _create_eval_flow(client, flow_id, auth_headers_system)
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         created = await op_flows_evaluation_suite_create(
             EvaluationSuiteCreateRequest(
                 flow_id=flow_id,

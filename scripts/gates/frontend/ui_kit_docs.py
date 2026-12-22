@@ -20,7 +20,7 @@ CATALOG_PATH = DS_ROOT / "catalog.yaml"
 MANIFEST_SCHEMA_PATH = DS_ROOT / "manifest.schema.json"
 LIB_COMPONENTS = ROOT / "core" / "frontend" / "static" / "lib" / "components"
 
-REQUIRED_FILES = ("README.md", "README.en.md", "manifest.yaml", "playwright.spec.py", "contract.spec.ts")
+REQUIRED_FILES = ("README.md", "README.en.md", "manifest.yaml", "playwright.spec.py")
 FORBIDDEN_README_BOILERPLATE = (
     "задачи, закреплённой его именем",
     "когда нужен единый платформенный компонент этой задачи",
@@ -155,7 +155,7 @@ def main() -> int:
         if not folder.is_dir():
             fail(f"#30 missing design-system folder for {component}: {folder}")
 
-    # Gate #31: five required files + manifest schema
+    # Gate #31: required files + manifest schema
     for component in sorted(catalog_by_name):
         folder = DS_ROOT / "components" / component
         if not folder.is_dir():
@@ -205,9 +205,28 @@ def main() -> int:
     # Gate #33: all entries require L1. Production additionally requires the L2 pair.
     for component, entry in sorted(catalog_by_name.items()):
         folder = DS_ROOT / "components" / component
-        issue = contract_issue(folder / "contract.spec.ts")
-        if issue:
-            fail(f"#33 {component}: {issue}")
+        contracts = entry.get("contracts")
+        if not isinstance(contracts, list) or not contracts:
+            fail(f"#33 {component}: missing contracts in catalog.yaml")
+            continue
+        visited: set[Path] = set()
+        for contract in contracts:
+            if not isinstance(contract, str) or not contract.endswith(".spec.ts"):
+                fail(f"#33 {component}: invalid contract path {contract!r}")
+                continue
+            path = (ROOT / contract).resolve()
+            if path != folder / "contract.spec.ts" and not path.is_relative_to(ROOT / "tests/frontend_core/browser"):
+                fail(f"#33 {component}: contract outside the browser suite {contract}")
+                continue
+            if path in visited:
+                fail(f"#33 {component}: duplicate contract {contract}")
+            visited.add(path)
+            issue = contract_issue(path)
+            if issue:
+                fail(f"#33 {component}: {issue}")
+        local = folder / "contract.spec.ts"
+        if local.exists() and local not in visited:
+            fail(f"#33 {component}: unregistered local contract")
         status = entry.get("status")
         if status != "production":
             if status == "backlog" and "deadline" not in entry:

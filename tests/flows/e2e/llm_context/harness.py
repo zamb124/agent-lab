@@ -19,6 +19,7 @@ from core.context import get_context
 from core.rag.models import VectorDocument
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 CaptureReader = Callable[[], Awaitable[list[dict[str, Any]]]]
 MockQueue = Callable[[list[Any]], Any]
@@ -211,11 +212,11 @@ async def run_context_flow(
             raise ValueError("run_context_flow requires authenticated user and active_company")
         # RAG Check uses ExecutionState.user_id as OpenFGA subject. Actor must already
         # have company tuples from auth_token_system — do not invent a synthetic user.
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
             user_id=ctx.user.user_id,
-            session_id=f"{flow_id}:{context_id}",
             branch_id=branch_id,
             content=query,
             messages=initial_messages or [],
@@ -230,7 +231,7 @@ async def run_context_flow(
         for call in recorded_calls
         if query in call_text(call)
         and "Compress this closed conversation segment" not in call_text(call)
-        and "# CRM Text Analyzer" not in call_text(call)
+        and "# NETWORKLE Text Analyzer" not in call_text(call)
     ]
     assert main_calls
     return main_calls[-1], result
@@ -282,11 +283,11 @@ async def wait_for_compacted_memory(
             f"flow '{flow_id}' has no capture-enabled agent_memory bank: "
             "memory writes do not happen — attach the resource or drop the wait"
         )
-    client = di.node_constructor.crm_client
+    client = di.node_constructor.networkle_client
     deadline = time.monotonic() + timeout_seconds
     with service_client_asgi_auth_context(auth_headers_system):
         while time.monotonic() < deadline:
-            response = await client.recall_memory({
+            response = await client.memory_recall({
                 "namespace": capture.namespace,
                 "query": session_id,
                 "budget": "wide",

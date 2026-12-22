@@ -5,7 +5,7 @@ from typing import Annotated
 from taskiq.abc.broker import AsyncBroker
 
 from apps.scheduler.config import SchedulerSettings
-from apps.worker_manifest import wire_brokers
+from apps.worker_manifest.runtime import wire_brokers
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.scheduler import SchedulerService

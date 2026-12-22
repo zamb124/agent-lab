@@ -141,7 +141,7 @@ def test_parse_python_summary_returns_top_uncovered_files() -> None:
             "summary": {"covered_lines": 1, "num_statements": 5},
             "missing_lines": [2, 3, 4, 5],
         },
-        "apps/crm/b.py": {
+        "apps/networkle/b.py": {
             "summary": {"covered_lines": 4, "num_statements": 5},
             "missing_lines": [5],
         },

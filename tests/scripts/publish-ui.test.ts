@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { build } from 'esbuild';
-import { publishUi } from '../../scripts/build/publish-ui.ts';
+import { publishBatch, publishUi } from '../../scripts/build/publish-ui.ts';
 
 test('a failed build leaves the complete served bundle and its imports intact', async t => {
     const root = mkdtempSync(path.join(tmpdir(), 'ui-publish-'));
@@ -73,4 +73,19 @@ test('replacing the entry keeps existing readers valid and removes obsolete asse
     } finally {
         await reader.close();
     }
+});
+
+test('publication overlaps destinations, bounds concurrency and drains active work on failure', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const events: string[] = [];
+    const batch = publishBatch([
+        async () => { events.push('begin'); await gate; events.push('end'); },
+        async () => { events.push('failed'); throw new Error('budget exceeded'); },
+        async () => { events.push('unexpected'); },
+    ], 2);
+    assert.deepEqual(events, ['begin', 'failed']);
+    release();
+    await assert.rejects(batch, (error: AggregateError) => error.errors[0].message === 'budget exceeded');
+    assert.deepEqual(events, ['begin', 'failed', 'end']);
 });

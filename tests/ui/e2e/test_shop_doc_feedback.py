@@ -10,20 +10,15 @@ import httpx2
 import pytest
 from playwright.async_api import Page, expect
 
-from tests.ui.e2e.test_shop_customer_auth_e2e import (
-    _auth,
-    _enter_phone,
-    _page_url,
-    _phone,
-)
-from tests.ui.e2e.test_shop_feed_e2e import _PHONE
-from tests.ui.e2e.test_shop_feedback_e2e import (
+from tests.ui.e2e.storefront import (
+    _PHONE,
+    Storefront,
     _mark_done,
+    customer_auth,
+    customer_phone,
+    enter_phone,
+    storefront_url,
 )
-from tests.ui.e2e.test_shop_feedback_e2e import (
-    feedback_storefront,  # noqa: F401 — фикстура pytest регистрируется по имени биндинга
-)
-from tests.ui.e2e.test_shop_storefront_desktop import Storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -61,7 +56,7 @@ async def test_customer_feedback(
 ) -> None:
     sf = feedback_storefront
     await page.set_viewport_size(_PHONE)
-    _ = await page.goto(f"{_page_url(sf.slug)}?tmode=light", wait_until="load")
+    _ = await page.goto(f"{storefront_url(sf.slug)}?tmode=light", wait_until="load")
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
 
     await page.locator(
@@ -71,9 +66,9 @@ async def test_customer_feedback(
     await expect(page.locator("#sheet.show")).to_be_visible()
     await page.locator("#panel button", has_text="Самовывоз").click()
     await page.locator("#payBtn").click()
-    await expect(_auth(page).locator(".sheet")).to_be_visible()
-    await _enter_phone(page, _phone(unique_id))
-    methods = _auth(page).locator("button.method")
+    await expect(customer_auth(page).locator(".sheet")).to_be_visible()
+    await enter_phone(page, customer_phone(unique_id))
+    methods = customer_auth(page).locator("button.method")
     await expect(methods.first).to_be_visible()
     await methods.filter(has_text="Эмулятор").click()
     code_el = page.locator(".done .code")

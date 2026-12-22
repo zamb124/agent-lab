@@ -52,15 +52,15 @@ class AuthzObject:
         )
 
     @classmethod
-    def crm_namespace(cls, company_id: str, namespace: str) -> "AuthzObject":
+    def networkle_namespace(cls, company_id: str, namespace: str) -> "AuthzObject":
         return cls(
-            AuthzObjectType.CRM_NAMESPACE,
+            AuthzObjectType.NETWORKLE_NAMESPACE,
             format_namespace_key(company_id, namespace),
         )
 
     @classmethod
-    def crm_entity(cls, entity_id: str) -> "AuthzObject":
-        return cls(AuthzObjectType.CRM_ENTITY, entity_id)
+    def networkle_entity(cls, entity_id: str) -> "AuthzObject":
+        return cls(AuthzObjectType.NETWORKLE_ENTITY, entity_id)
 
     @classmethod
     def wiki_page(cls, wiki_page_id: str) -> "AuthzObject":
@@ -146,7 +146,7 @@ class AuthzSubject:
         if self.kind is AuthzSubjectKind.API_KEY:
             return f"api_key:{self.value}"
         if self.kind is AuthzSubjectKind.OBJECT:
-            # TTU tupleset: user field is another object id (e.g. crm_namespace:acme/default)
+            # TTU tupleset: user field is another object id (e.g. networkle_namespace:acme/default)
             if ":" not in self.value:
                 raise ValueError(f"object subject must be type:id, got {self.value!r}")
             return self.value

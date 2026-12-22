@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from playwright.async_api import Page, Request, expect
 
@@ -23,7 +21,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_wait_editor_mounted,
     flows_code_wait_lsp_ready,
     flows_doc_flow_id,
-    flows_e2e_ensure_canvas_layout,
     flows_open_editor,
     flows_open_node_editor,
     flows_open_raw_json_modal,
@@ -33,8 +30,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _PYTHON_JSON_PREFIX = "import json\n\nasync def run(args, state):\n    data = json."
 _PYTHON_FILES_PREFIX = (
@@ -65,7 +60,6 @@ async def _open_code_canvas(
         flows_code_echo_payload(flow_id, name=GREEN_GARDEN_AGENT_NAME),
     )
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     await expect(page.locator("flows-node-types-sidebar .node-item").first).to_be_visible(
         timeout=30_000
     )

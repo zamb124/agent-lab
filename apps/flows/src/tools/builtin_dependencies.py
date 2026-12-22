@@ -14,10 +14,10 @@ from apps.flows.src.services.lara_client import LaraClient
 from apps.flows.src.services.lara_facade import LaraFacade
 from apps.flows.src.services.schedule_service import ScheduleService
 from core.billing.service import BillingService
-from core.clients.crm_client import CrmClient
 from core.clients.datasource_client import DatasourceClient
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
+from core.clients.networkle_client import NetworkleClient
 from core.clients.rag_client import RagClient
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
@@ -34,7 +34,7 @@ BuiltinToolClient: TypeAlias = (
     | LaraClient
     | BillingService
     | WikiClient
-    | CrmClient
+    | NetworkleClient
     | SyncClient
     | RagClient
     | RemoteSandboxRunner
@@ -74,7 +74,7 @@ def builtin_tool_clients(
         LaraClient(lara_facade),
         billing_service,
         WikiClient(service_client),
-        CrmClient(service_client),
+        NetworkleClient(service_client),
         SyncClient(service_client),
         rag_client,
         sandbox_client,

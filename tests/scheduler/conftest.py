@@ -1,28 +1,13 @@
-"""DI scheduler: тот же SchedulerDi, что собирает lifespan приложения."""
-
-from __future__ import annotations
-
-from collections.abc import AsyncIterator
+"""Reuse the test process application and its existing scheduler DI."""
 
 import pytest_asyncio
-from fastapi import FastAPI
 
 from apps.scheduler.di import SchedulerDi
 from core.di import require_di
+from tests.fixtures.service_processes import ServiceProcesses
 
 
-@pytest_asyncio.fixture
-async def scheduler_app() -> AsyncIterator[FastAPI]:
-    from apps.scheduler.main import app
-
-    yield app
-
-
-@pytest_asyncio.fixture
-async def scheduler_di(
-    scheduler_app: FastAPI,
-    setup_database_before_tests: None,
-) -> AsyncIterator[SchedulerDi]:
+@pytest_asyncio.fixture(scope="session")
+async def scheduler_di(service_processes: ServiceProcesses, setup_database_before_tests: None) -> SchedulerDi:
     _ = setup_database_before_tests
-    async with scheduler_app.router.lifespan_context(scheduler_app):
-        yield require_di(scheduler_app, SchedulerDi)
+    return require_di(await service_processes.app("scheduler"), SchedulerDi)

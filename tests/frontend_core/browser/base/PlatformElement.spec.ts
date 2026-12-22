@@ -74,9 +74,9 @@ describe('PlatformElement: helper toast', () => {
     it('toast с явным namespace в ключе не дописывает повторно', async () => {
         const el = await makeHost();
         const events = captureBusEvents();
-        el.toast('crm:something');
+        el.toast('networkle:something');
         const t = events.find((e) => e.type === CoreEvents.UI_TOAST_SHOW);
-        expect(t.payload.i18n_key).to.equal('crm:something');
+        expect(t.payload.i18n_key).to.equal('networkle:something');
     });
 });
 

@@ -21,9 +21,6 @@ nodes:
 
       from zipfile import BadZipFile, ZipFile
 
-      from openpyxl import Workbook, load_workbook
-      from openpyxl.styles import Font, PatternFill
-
       GUIDE = (
           "Вставьте таблицу или приложите CSV или XLSX за 14 дней подряд. "
           "Первая неделя будет базой сравнения. Выручка в рублях за вычетом возвратов.\n\n"
@@ -33,6 +30,8 @@ nodes:
 
 
       def excel_text(raw):
+          from openpyxl import load_workbook
+
           with ZipFile(io.BytesIO(raw)) as archive:
               if sum(part.file_size for part in archive.infolist()) > 5000000:
                   raise ValueError("Скопируйте дневные итоги в отдельную небольшую книгу.")
@@ -107,6 +106,9 @@ nodes:
 
 
       def spreadsheet(rows):
+          from openpyxl import Workbook
+          from openpyxl.styles import Font, PatternFill
+
           book = Workbook()
           sheet = book.active
           sheet.title = "Продажи"

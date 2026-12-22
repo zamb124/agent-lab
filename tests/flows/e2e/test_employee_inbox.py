@@ -13,35 +13,15 @@ from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from core.identity.flow_employee import flow_employee_user_id
 from core.models.identity_models import User
 from core.worktracker.models import FlowSessionLink, SystemActor, WorkItem, WorkItemComment
+from tests.fixtures.flow_employee_test_helpers import provision_inbox_employee
 
 pytestmark = pytest.mark.asyncio
-
-_NODES = {"main": {"node_type": "llm_node", "prompt": "hi"}}
-
-
-async def _provision_employee_flow(client, flow_id: str, curator_id: str) -> None:
-    resp = await client.post(
-        "/flows/api/v1/flows/",
-        json={
-            "flow_id": flow_id,
-            "name": "Inbox Employee",
-            "entry": "main",
-            "nodes": _NODES,
-            "edges": [],
-            "employee": {
-                "enabled": True,
-                "roles": ["member"],
-                "curator_user_ids": [curator_id],
-            },
-        },
-    )
-    assert resp.status_code == 200, resp.text
 
 
 async def test_sync_message_enqueues(app, client, di, unique_id, system_user_id):
     _ = app
     flow_id = f"inbox_sync_{unique_id}"
-    await _provision_employee_flow(client, flow_id, system_user_id)
+    await provision_inbox_employee(client, flow_id, system_user_id)
     emp_id = flow_employee_user_id(flow_id)
 
     dispatched = await EmployeeInboxService(
@@ -67,7 +47,7 @@ async def test_work_item_assigned_enqueues_with_write_back(
     """Enqueue + write-back: FlowSessionLink и системный комментарий на задаче."""
     _ = app
     flow_id = f"inbox_wi_{unique_id}"
-    await _provision_employee_flow(client, flow_id, system_user_id)
+    await provision_inbox_employee(client, flow_id, system_user_id)
     emp_id = flow_employee_user_id(flow_id)
 
     work_item = await di.work_item_service.create_manual_task(
@@ -108,7 +88,7 @@ async def test_work_item_assigned_enqueues_without_request_context(
 
     _ = app
     flow_id = f"inbox_wi_nocontext_{unique_id}"
-    await _provision_employee_flow(client, flow_id, system_user_id)
+    await provision_inbox_employee(client, flow_id, system_user_id)
     emp_id = flow_employee_user_id(flow_id)
 
     work_item = await di.work_item_service.create_manual_task(

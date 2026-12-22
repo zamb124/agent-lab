@@ -17,21 +17,13 @@ from a2a.types import (
     TaskStatus,
     TaskStatusUpdateEvent,
 )
-from a2a.types.a2a_pb2 import ROLE_AGENT, ROLE_USER, TASK_STATE_FAILED, Role
+from a2a.types.a2a_pb2 import ROLE_AGENT, TASK_STATE_FAILED
 from pydantic import BaseModel, ConfigDict, Field
 
 from core.a2a import get_part_text, make_task_status, part_has_text
 from core.a2a.task_projection import build_task_projection
 from core.clients.llm import MockLLM, setup_mock_responses
-
-
-def _msg(text: str, role: Role = ROLE_USER) -> Message:
-    """Создаёт A2A Message для тестов."""
-    return Message(
-        message_id=str(uuid.uuid4()),
-        role=role,
-        parts=[Part(text=text)],
-    )
+from tests.fixtures.messages import text_message
 
 
 def _completed_status(task_id: str, context_id: str) -> TaskStatusUpdateEvent:
@@ -64,7 +56,7 @@ class TestReasoningArtifactsInBuildTask:
         """build_task_projection разделяет reasoning и response артефакты."""
         task_id = str(uuid.uuid4())
         context_id = str(uuid.uuid4())
-        input_message = _msg("Test question")
+        input_message = text_message("Test question")
         reasoning_artifact_id = str(uuid.uuid4())
         response_artifact_id = str(uuid.uuid4())
 
@@ -126,7 +118,7 @@ class TestReasoningArtifactsInBuildTask:
         """build_task_projection обрабатывает только reasoning артефакты."""
         task_id = str(uuid.uuid4())
         context_id = str(uuid.uuid4())
-        input_message = _msg("Test question")
+        input_message = text_message("Test question")
 
         events = [
             TaskArtifactUpdateEvent(
@@ -158,7 +150,7 @@ class TestReasoningArtifactsInBuildTask:
         """При failed и артефакте reasoning текст ошибки остаётся в status.message (для A2A-клиента)."""
         task_id = str(uuid.uuid4())
         context_id = str(uuid.uuid4())
-        input_message = _msg("Test question")
+        input_message = text_message("Test question")
 
         events = [
             TaskArtifactUpdateEvent(
@@ -207,7 +199,7 @@ class TestMockLLMReasoning:
         )
 
         events = []
-        async for event in mock.stream([_msg("Test question")]):
+        async for event in mock.stream([text_message("Test question")]):
             events.append(event)
 
         reasoning_events = [
@@ -257,7 +249,7 @@ class TestMockLLMReasoning:
         )
 
         events = []
-        async for event in mock.stream([_msg("Test")]):
+        async for event in mock.stream([text_message("Test")]):
             events.append(event)
 
         reasoning_events = [
@@ -289,7 +281,7 @@ class TestMockLLMReasoning:
             ])
 
         events = []
-        async for event in mock.stream([_msg("Question")]):
+        async for event in mock.stream([text_message("Question")]):
             events.append(event)
 
         reasoning_events = [

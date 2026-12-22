@@ -4,22 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.mutation_policy import FrozenStateFieldError
 from apps.flows.src.state.state_path import assign_state_path
-
-
-def _state(unique_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id="u1",
-        session_id=f"state-path:{unique_id}",
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_top_level_assign_creates_and_overwrites_extra_fields(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     assign_state_path(state, "name", "Ann")
     assign_state_path(state, "count", 1)
     assert state["name"] == "Ann" and state["count"] == 1
@@ -30,7 +21,7 @@ def test_top_level_assign_creates_and_overwrites_extra_fields(unique_id: str) ->
 
 
 def test_nested_assign_builds_objects_and_keeps_siblings(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     assign_state_path(state, "order.customer.email", "a@b.c")
     assign_state_path(state, "order.customer.name", "Ann")
     assign_state_path(state, "order.total", 10)
@@ -40,7 +31,7 @@ def test_nested_assign_builds_objects_and_keeps_siblings(unique_id: str) -> None
 
 
 def test_nested_assign_does_not_mutate_the_previous_copy(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     assign_state_path(state, "order", {"customer": {"email": "old"}})
     previous = state["order"]
     assign_state_path(state, "order.customer.email", "new")
@@ -49,7 +40,7 @@ def test_nested_assign_does_not_mutate_the_previous_copy(unique_id: str) -> None
 
 
 def test_scalar_or_list_in_the_middle_of_the_path_is_an_error(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     assign_state_path(state, "order", "not an object")
     with pytest.raises(ValueError, match="state path 'order.total' parent must be a JSON object"):
         assign_state_path(state, "order.total", 1)
@@ -62,19 +53,21 @@ def test_scalar_or_list_in_the_middle_of_the_path_is_an_error(unique_id: str) ->
 @pytest.mark.parametrize("path", ["", ".", "a.", ".a", "a..b"])
 def test_empty_segments_are_rejected(unique_id: str, path: str) -> None:
     with pytest.raises(ValueError, match="invalid state path"):
-        assign_state_path(_state(unique_id), path, 1)
+        assign_state_path(
+            workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1"), path, 1
+        )
 
 
 @pytest.mark.parametrize("path", ["task_id", "interrupt.payload", "node_history", "ui_slots.top"])
 def test_frozen_roots_cannot_be_assigned(unique_id: str, path: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     with pytest.raises(FrozenStateFieldError):
         assign_state_path(state, path, "x")
     assert state.task_id == f"task-{unique_id}"
 
 
 def test_declared_object_fields_accept_nested_paths(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="state-path", unique_id=unique_id, user_id="u1")
     assign_state_path(state, "variables.theme", "dark")
     assert state.variables == {"theme": "dark"}
     assign_state_path(state, "variables.nested.flag", True)

@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from apps.worktracker.realtime.command_router import WORKTRACKER_CAPABILITIES
-from core.capabilities import CapabilityCallRequest
-from tests.sandbox.publication import signed_invocation
+from core.capabilities import CapabilityCallRequest, CapabilityManifest
+from tests.sandbox.publication import SandboxActor
 
 pytestmark = [
     pytest.mark.asyncio,
@@ -16,9 +16,8 @@ pytestmark = [
 ]
 
 
-async def test_worktracker_capabilities_match_owner(sandbox_client) -> None:
-    manifest = await sandbox_client.manifest()
-    sdk = {c.name: c for c in manifest.capabilities if c.name.startswith("worktracker.")}
+async def test_worktracker_capabilities_match_owner(sdk_manifest: CapabilityManifest) -> None:
+    sdk = {c.name: c for c in sdk_manifest.capabilities if c.name.startswith("worktracker.")}
     assert sdk.keys() == WORKTRACKER_CAPABILITIES.keys()
     for name, entry in WORKTRACKER_CAPABILITIES.items():
         assert sdk[name].input_schema == entry.operation.payload_model.model_json_schema(), name
@@ -33,12 +32,12 @@ async def test_worktracker_capability_create_and_get(
     signed_tool_actor: str, unique_id: str, sandbox_client,
 ) -> None:
     title = f"Capability task {unique_id}"
-    _, context = signed_invocation(
-        signed_tool_actor, unique_id, [
+    context = SandboxActor(
+        signed_tool_actor, unique_id, (
             "worktracker.create_manual_task", "worktracker.get", "worktracker.list",
             "worktracker.cancel", "tools.work_item_cancel",
-        ],
-    )
+        ),
+    ).context()
     created_response = await sandbox_client.call(
         CapabilityCallRequest(
             context=context,

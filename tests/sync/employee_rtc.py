@@ -29,9 +29,9 @@ async def meeting(
 ) -> AsyncIterator[tuple[httpx2.AsyncClient, str]]:
     async with http_owner(token) as http:
         channel = await create_topic_channel_via_http(
-            http, http.headers, company_id=company_id, unique_id=unique_id
+            http, company_id=company_id, unique_id=unique_id
         )
-        await add_member_via_http(http, http.headers, channel_id=channel, user_id=member)
+        await add_member_via_http(http, channel_id=channel, user_id=member)
         response = await http.post("/sync/api/v1/calls/any/invite", json={"channel_id": channel})
         response.raise_for_status()
         call_id = response.json()["call_id"]

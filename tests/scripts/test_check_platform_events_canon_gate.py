@@ -9,27 +9,27 @@ from scripts.gates.kit import source_files
 
 
 def test_local_command_reply_allows_succeeded_not_domain_updated() -> None:
-    assert gate.LOCAL_COMMAND_REPLY_RE.search("crm/entity_card/succeeded")
-    assert gate.LOCAL_COMMAND_REPLY_RE.search("crm/notes_list/loaded")
-    assert gate.LOCAL_COMMAND_REPLY_RE.search("crm/note/updated") is None
+    assert gate.LOCAL_COMMAND_REPLY_RE.search("networkle/entity_card/succeeded")
+    assert gate.LOCAL_COMMAND_REPLY_RE.search("networkle/notes_list/loaded")
+    assert gate.LOCAL_COMMAND_REPLY_RE.search("networkle/note/updated") is None
     assert gate.LOCAL_COMMAND_REPLY_RE.search("sync/call/accepted") is None
 
 
 def test_ui_factory_resource_path() -> None:
     assert gate.is_ui_factory_resource_path(
-        "apps/crm/ui/events/resources/notes.resource.js"
+        "apps/networkle/ui/events/resources/notes.resource.js"
     )
     assert gate.is_ui_factory_resource_path(
         "core/frontend/static/lib/events/resources/foo.resource.js"
     )
-    assert not gate.is_ui_factory_resource_path("apps/crm/ui/pages/note-page.js")
+    assert not gate.is_ui_factory_resource_path("apps/networkle/ui/pages/note-page.js")
     assert not gate.is_ui_factory_resource_path("apps/sync/events.py")
 
 
 def test_handler_reaches_reload_via_method_graph() -> None:
     text = """
     connectedCallback() {
-        this.useEvent('crm/note/updated', (event) => {
+        this.useEvent('networkle/note/updated', (event) => {
             this._onNotePush(event);
         });
     }
@@ -41,14 +41,14 @@ def test_handler_reaches_reload_via_method_graph() -> None:
     }
     """
     assert gate.check_push_handlers(text, "card.ts") == [
-        "card.ts:3: useEvent(crm/note/updated) → load/reload (merge in factory extraReducer)"
+        "card.ts:3: useEvent(networkle/note/updated) → load/reload (merge in factory extraReducer)"
     ]
 
 
 def test_handler_ui_flags_only_no_http() -> None:
     text = """
     connectedCallback() {
-        this.useEvent('crm/note/updated', e => this._patchFromPush(e.payload));
+        this.useEvent('networkle/note/updated', e => this._patchFromPush(e.payload));
         this.useEvent(CoreEvents.AUTH_COMPANY_SWITCHED, () => this._cardOp.run());
     }
     _patchFromPush(payload) {
@@ -61,24 +61,24 @@ def test_handler_ui_flags_only_no_http() -> None:
 
 def test_collect_ui_factory_ignores_pages(tmp_path: Path) -> None:
     root = tmp_path
-    page = root / "apps" / "crm" / "ui" / "pages" / "note-page.js"
+    page = root / "apps" / "networkle" / "ui" / "pages" / "note-page.js"
     page.parent.mkdir(parents=True)
     _ = page.write_text(
-        "this.useEvent('crm/note/updated', () => {});",
+        "this.useEvent('networkle/note/updated', () => {});",
         encoding="utf-8",
     )
-    resource = root / "apps" / "crm" / "ui" / "events" / "resources" / "notes.resource.js"
+    resource = root / "apps" / "networkle" / "ui" / "events" / "resources" / "notes.resource.js"
     resource.parent.mkdir(parents=True)
     _ = resource.write_text(
-        "case 'crm/note/updated': return state;",
+        "case 'networkle/note/updated': return state;",
         encoding="utf-8",
     )
     files = [page, resource]
     consumed = gate.collect_ui_factory_consumed_types(files, root=root)
-    assert "crm/note/updated" in consumed
+    assert "networkle/note/updated" in consumed
     # page path alone would not be enough if only page existed
     page_only = gate.collect_ui_factory_consumed_types([page], root=root)
-    assert "crm/note/updated" not in page_only
+    assert "networkle/note/updated" not in page_only
 
 
 def test_event_gates_skip_generated_copies(tmp_path: Path) -> None:

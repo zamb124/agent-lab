@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import uuid
 from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -13,10 +12,6 @@ from typing import NoReturn, cast
 
 import httpx2
 import pytest
-from a2a.types import Message, Part
-from a2a.types.a2a_pb2 import (
-    ROLE_USER,
-)
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
@@ -59,6 +54,7 @@ from core.http.egress_route_preference import (
     normalized_http_origin,
 )
 from tests.fixtures.llm_runtime import make_test_llm_client_factory
+from tests.fixtures.messages import text_message
 
 PLACEHOLDER_PREFIXES = ("YOUR_",)
 PLACEHOLDER_KEYS = {"sk-test-key", "test-key", "placeholder"}
@@ -170,14 +166,6 @@ def disable_testing_mode() -> Generator[None]:
             os.environ["PYTEST_CURRENT_TEST"] = saved_pytest_current_test
         if saved_pytest_raise is not None:
             os.environ["_PYTEST_RAISE"] = saved_pytest_raise
-
-
-def smoke_message(text: str) -> Message:
-    return Message(
-        message_id=str(uuid.uuid4()),
-        role=ROLE_USER,
-        parts=[Part(text=text)],
-    )
 
 
 def provider_api_key_configured(provider: str) -> bool:
@@ -712,7 +700,7 @@ async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
             )
         await egress_prefer_proxy_delete(normalized_http_origin(llm.base_url))
         try:
-            completion = await llm.invoke([smoke_message(prompt)], max_tokens=128)
+            completion = await llm.invoke([text_message(prompt)], max_tokens=128)
         except httpx2.HTTPStatusError as exc:
             error_class = classify_http_status_error(provider, exc)
             detail = _http_error_detail(exc)

@@ -12,7 +12,7 @@ variants:
               title: "Подготовка отчёта по продажам"
               steps:
                 - step_id: "s1"
-                  title: "Собрать данные из CRM"
+                  title: "Собрать данные из NETWORKLE"
                   status: "done"
                 - step_id: "s2"
                   title: "Сформировать сводную таблицу"

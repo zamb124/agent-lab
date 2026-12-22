@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import cast
 
 import pytest
@@ -17,7 +16,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_code_wait_editor_mounted,
     flows_code_wait_lsp_ready,
     flows_doc_flow_id,
-    flows_e2e_ensure_canvas_layout,
     flows_open_editor,
     flows_open_node_editor,
     flows_select_canvas_node,
@@ -25,8 +23,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 _MARKED_SOURCE = (
     "import json\n\nasync def run(args, state):\n    return {}\n\n# вставка-примеров-метка\n"
@@ -182,7 +178,6 @@ async def test_flows_code_examples_library_scenario(
         flows_code_echo_payload(flow_id, name="Примеры в code-ноде"),
     )
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     await flows_select_canvas_node(page, "echo")
     _ = await flows_open_node_editor(page, "echo")
     workbench = page.locator("flows-floating-panel[show-backdrop] flows-code-workbench").first
@@ -398,7 +393,7 @@ async def test_flows_code_examples_library_scenario(
             "без перезапуска: наберите "
             "имя платформенного неймспейса с точкой — например files. — и редактор "
             "покажет доступные методы с краткой справкой, как в обычной IDE. "
-            "Подсказки знают все платформенные неймспейсы (files, http, tables, crm, "
+            "Подсказки знают все платформенные неймспейсы (files, http, tables, networkle, "
             "wiki и другие) и типизированные args/state вашей ноды.\n\n"
             "**Итог.** Теперь вы умеете вставить готовый пример и проверить доступные "
             "методы платформы прямо в редакторе."
@@ -408,7 +403,7 @@ async def test_flows_code_examples_library_scenario(
             "with no restart needed: type "
             "a platform namespace with a dot — for example files. — and the editor "
             "lists available methods with short hints, like a regular IDE. "
-            "Suggestions cover all platform namespaces (files, http, tables, crm, "
+            "Suggestions cover all platform namespaces (files, http, tables, networkle, "
             "wiki and more) plus your node's typed args/state.\n\n"
             "**Summary.** You can insert a ready-made example and verify available "
             "platform methods directly in the editor."

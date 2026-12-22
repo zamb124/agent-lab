@@ -41,13 +41,15 @@ class BillingTopupPayload(StrictBaseModel):
 async def op_billing_subscription(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> BillingSubscription:
-    _ = payload, user, di
-    _ = require_company()
-    company = require_active_company()
+    _ = payload, user
+    scope = require_company()
+    company, available, held = await di.billing_service.subscription_funds(scope.company_id)
     return BillingSubscription(
         sandbox=await SandboxMonth.allowance(company.company_id),
         plan=company.tariff_plan.value,
         balance=company.balance,
+        available_balance=float(available),
+        router_held=float(held),
         monthly_budget=company.monthly_budget,
         current_month_spent=company.current_month_spent,
         billing_period_start=company.billing_period_start,

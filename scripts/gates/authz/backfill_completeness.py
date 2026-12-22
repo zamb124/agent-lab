@@ -16,8 +16,8 @@ _FGA_ONLY_NO_SQL_SOURCE: frozenset[str] = frozenset(
         "assert_viewer_or_editor",
         # Wiki page members (viewer/editor)
         "wiki_page_member_tuple",
-        # CRM grants beyond structural owner/namespace
-        "crm_grant_tuple",
+        # NETWORKLE grants beyond structural owner/namespace
+        "networkle_grant_tuple",
         # Mail managers/members beyond owner+company
         "mailbox_binding_member_tuple",
         "mailbox_binding_manager_tuple",

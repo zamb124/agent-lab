@@ -35,7 +35,7 @@
 | imanloc | Платформа | Норма |
 |---|---|---|
 | таблица таймеров и тик (`$T/src/tasks/timers.py`) | расписание `one_time` через `SchedulerClient` (`core/clients/scheduler_client.py`) и обработчик `@platform_task` | `taskiq.mdc` § Scheduler |
-| воркер трекера (`$T/worker.py`, `$T/src/tasks/`) | `declare_task`, `@platform_task`, `enqueue`; топология — `apps/worker_manifest.py` | `taskiq.mdc` § Канон |
+| воркер трекера (`$T/worker.py`, `$T/src/tasks/`) | `declare_task`, `@platform_task`, `enqueue`; топология — `apps/worker_manifest/` | `taskiq.mdc` § Канон |
 | рабочий календарь (`$T/src/domain/calendar.py`) | общий модуль `core/` вместе с рабочим временем витрины `apps/shop/services/hours.py` (`shop_open_state`): второй потребитель переносит код в core | `main.mdc` § Принципы |
 | лизы шардов (`$T/src/tasks/leases.py`) | consumer group шины и полосы; своих лизов нет | `events.mdc` § Потребители |
 
@@ -86,9 +86,9 @@
 | задача, очередь | `task`, `task_id`, `queue_id`, голый `id` | A2A, runtime, TaskIQ | запрещены → `worktracker.mdc` § Запреты |
 | процесс и статусы | `workflow`, `workflow_events`, `flow`, `flow_id` | flows и flows runtime | токен `work_` для статусов и переходов |
 | навык | `skill`, `agent_skill_id` | агентские скилы | компетенция под своим токеном |
-| шаблон | `template_id`, `template_key` | CRM и шаблоны пространств | шаблон задачи с префиксом `work_item_` |
+| шаблон | `template_id`, `template_key` | NetWorkle и шаблоны пространств | шаблон задачи с префиксом `work_item_` |
 | календарь и расписание | `calendar`, `event_id` (`CalendarEvent`), `schedule_id`, `schedule_task_id` | почта и календарь, scheduler | рабочее время и таймеры SLA под своими именами |
-| журнал | журнал фоновых задач CRM — `CRMTask` | CRM | история задачи с префиксом `work_item_` |
+| журнал | журнал фоновых задач NetWorkle — `NetworkleTask` | NetWorkle | история задачи с префиксом `work_item_` |
 | участник | `participant` | звонки Sync | участник задачи с префиксом `work_item_` |
 | статус исполнения | `task_state`, `terminal_task_state` | A2A и runtime | категория — `WorkItemState`, статус — статус очереди |
 | кастомные поля | `data`, `attrs` | запрещены `main.mdc` | `attributes` |

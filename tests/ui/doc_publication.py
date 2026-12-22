@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -46,5 +47,8 @@ PENDING_GUIDE = pytest.StashKey[PendingGuide]()
 def stage_guide(
     item: pytest.Item, tmp_path: Path, recorder: ScenarioRecorder | ComponentDocRecorder
 ) -> None:
-    item.stash[PENDING_GUIDE] = PendingGuide(recorder, recorder.out_dir)
+    destination = recorder.out_dir
+    if "TEST_RUN_DIR" in os.environ and os.environ.get("PUBLISH_UI_GUIDES") != "1":
+        destination = Path(os.environ["TEST_RUN_DIR"]) / "guides" / destination.resolve().relative_to(item.config.rootpath)
+    item.stash[PENDING_GUIDE] = PendingGuide(recorder, destination)
     recorder.out_dir = tmp_path / "scenario-doc" / recorder.slug

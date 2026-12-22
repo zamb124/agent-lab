@@ -11,13 +11,13 @@ import pytest
 import apps.idle.tasks.calendar_sync_tasks as calendar_sync_tasks
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.flow_dispatch import FlowDispatch, FlowRun
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tasks.flow_tasks import process_flow_task
 from apps.flows.src.tasks.tool_tasks import execute_tool
 from core.context import set_context
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.tasks.registry import queue_broker
 from core.types import JsonObject
+from tests.flows.fixtures.state import workflow_state
 
 broker = queue_broker("flows_worker")
 if broker is None:
@@ -362,17 +362,16 @@ class TestProcessAgentTaskResume:
         session_id = f"interrupt_test_flow:interrupt-session-{unique_id}"
         task_id = f"task-{session_id}"
         context_id = f"interrupt-session-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_config.flow_id,
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
-            session_id=session_id,
             current_nodes=["main"],
             interrupt=InterruptData(
                 body=UserMessageInterrupt(question="What is your name?"),
                 system=InterruptSystemContext(task_id=task_id, context_id=context_id),
             ),
-            branch_id="default",
             content="Hello",
         )
         _ = await di.workflow_runtime.record_state_event(session_id, state)
@@ -554,12 +553,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_calculator(self, app, calculator_config, di):
         """execute_tool выполняет calculator tool."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test"
-        )
+        state = workflow_state()
 
         result = await execute_tool(
             calculator_config,
@@ -573,12 +567,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_returns_result_structure(self, app, calculator_config, di):
         """execute_tool возвращает структуру с tool_id и result."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test"
-        )
+        state = workflow_state()
 
         result = await execute_tool(
             calculator_config,
@@ -594,13 +583,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_with_state(self, app, calculator_config, di):
         """execute_tool получает state."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test",
-            some_context="value"
-        )
+        state = workflow_state(some_context="value")
 
         result = await execute_tool(
             calculator_config,
@@ -613,12 +596,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_raises_on_unknown_tool(self, app, di):
         """execute_tool выбрасывает ошибку для tool без code."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test"
-        )
+        state = workflow_state()
 
         with pytest.raises(ValueError, match="code"):
             await execute_tool(
@@ -630,12 +608,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_handles_interrupt(self, app, di):
         """execute_tool обрабатывает FlowInterrupt."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test"
-        )
+        state = workflow_state()
 
         ask_user_config = {
             "tool_id": "test_ask_user",
@@ -661,12 +634,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_execute_tool_complex_expression(self, app, calculator_config, di):
         """execute_tool с комплексным выражением."""
-        state = ExecutionState(
-            task_id="test",
-            context_id="test",
-            user_id="test",
-            session_id="test:test"
-        )
+        state = workflow_state()
 
         result = await execute_tool(
             calculator_config,

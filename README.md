@@ -1,7 +1,7 @@
 # Linnex
 
 Платформа для создания ИИ-агентов, командной работы и управления данными компании.
-Агенты в Flows работают с документами, семантическим поиском, CRM и задачами. В Sync команда обсуждает работу и общается с агентами.
+Агенты в Flows работают с документами, семантическим поиском, NetWorkle и задачами. В Sync команда обсуждает работу и общается с агентами.
 
 ## Локальный запуск
 
@@ -34,14 +34,14 @@ make app      # Сборка UI, сервисы и воркеры в mprocs
 | `make migrate-new s=shared` | Создаёт миграцию для выбранной [сервисной базы](migrations/services.json) |
 | `make dev-down` | Останавливает инфраструктуру разработки |
 
-Перед прямым запуском pytest поднимите тестовый стек. Например, для CRM выполните
+Перед прямым запуском pytest поднимите тестовый стек. Например, для NetWorkle выполните
 
 ```bash
 make test-up
-uv run pytest tests/crm/ -q
+uv run pytest tests/networkle/ -q
 ```
 
-Для полного прогона используйте `make test`, для браузерных сценариев — `make test-ui`.
+Для полного прогона используйте `make test`, для браузерных сценариев — `make test ONLY=ui`.
 Подробнее о [тестировании](.cursor/rules/testing.mdc), [фикстурах](tests/fixtures/README.md) и [UI-тестах](tests/ui/README.md).
 
 ## Документация
@@ -54,7 +54,7 @@ uv run pytest tests/crm/ -q
 | Интеграции | [Быстрый старт A2A](docs/quickstart.md), [OpenAPI](docs/openapi/) |
 | Пользовательские инструкции | [Исходники портала](doc-sources.md), [сценарии](docs/scenarios/), [разделы и уроки](docs/scenarios/taxonomy.yaml) |
 | Устройство платформы | [Архитектура](.cursor/rules/architecture.mdc), [базы данных](.cursor/rules/database.mdc), [фронтенд](.cursor/rules/frontend.mdc) |
-| Сервисы | [Flows](.cursor/rules/flows.mdc), [CRM](.cursor/rules/crm.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [LitServe](apps/provider_litserve/README.md) |
+| Сервисы | [Flows](.cursor/rules/flows.mdc), [NetWorkle](.cursor/rules/networkle.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [LitServe](apps/provider_litserve/README.md) |
 | Клиенты | [Linnex Desktop](.cursor/rules/desktop.mdc), [iOS и Android](mobile/README.md) |
 | Правила разработки | [Вход в репозиторий](AGENTS.md), [правила по доменам](.cursor/rules/) |
 

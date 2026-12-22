@@ -17,7 +17,6 @@
 from __future__ import annotations
 
 import time
-import uuid
 
 import pytest
 
@@ -28,16 +27,7 @@ from core.clients.tts_pronunciation.models import (
     PronunciationRuleSet,
 )
 from core.clients.tts_pronunciation.pipeline import TtsTextPipeline
-
-
-def _rule(kind, pattern, replacement, **kwargs) -> PronunciationRule:
-    return PronunciationRule(
-        pronunciation_rule_id=str(uuid.uuid4()),
-        kind=kind,
-        pattern=pattern,
-        replacement=replacement,
-        **kwargs,
-    )
+from tests.voice.builders import pronunciation_rule
 
 
 def _compile(rules: list[PronunciationRule], normalization: NormalizationConfig | None = None) -> CompiledPronunciation:
@@ -59,52 +49,52 @@ pipeline = TtsTextPipeline()
 # ---------------------------------------------------------------------------
 
 def test_alias_basic():
-    comp = _compile([_rule("alias", "Хуманитик", "хуманитэк")])
+    comp = _compile([pronunciation_rule("alias", "Хуманитик", "хуманитэк")])
     result = pipeline.transform("Привет Хуманитик мир", pronunciation=comp, provider="litserve")
     assert result == "Привет хуманитэк мир"
 
 
 def test_alias_case_insensitive_by_default():
-    comp = _compile([_rule("alias", "хуманитик", "ХУМ")])
+    comp = _compile([pronunciation_rule("alias", "хуманитик", "ХУМ")])
     result = pipeline.transform("хуманитик ХУМАНИТИК Хуманитик", pronunciation=comp, provider="litserve")
     assert result == "ХУМ ХУМ ХУМ"
 
 
 def test_alias_case_sensitive():
-    comp = _compile([_rule("alias", "Foo", "Bar", case_sensitive=True)])
+    comp = _compile([pronunciation_rule("alias", "Foo", "Bar", case_sensitive=True)])
     result = pipeline.transform("foo Foo FOO", pronunciation=comp, provider="litserve")
     assert result == "foo Bar FOO"
 
 
 def test_alias_word_boundary():
-    comp = _compile([_rule("alias", "кот", "котик", word_boundary=True)])
+    comp = _compile([pronunciation_rule("alias", "кот", "котик", word_boundary=True)])
     result = pipeline.transform("кот котов коты", pronunciation=comp, provider="litserve")
     assert result == "котик котов коты"
 
 
 def test_alias_no_word_boundary():
-    comp = _compile([_rule("alias", "кот", "котик", word_boundary=False)])
+    comp = _compile([pronunciation_rule("alias", "кот", "котик", word_boundary=False)])
     result = pipeline.transform("кот котов", pronunciation=comp, provider="litserve")
     assert result == "котик котиков"
 
 
 def test_alias_longest_match():
     comp = _compile([
-        _rule("alias", "Хуманитик", "хуманитэк", word_boundary=False),
-        _rule("alias", "Хуманитик AI", "хуманитэк эй-ай", word_boundary=False),
+        pronunciation_rule("alias", "Хуманитик", "хуманитэк", word_boundary=False),
+        pronunciation_rule("alias", "Хуманитик AI", "хуманитэк эй-ай", word_boundary=False),
     ])
     result = pipeline.transform("Хуманитик AI", pronunciation=comp, provider="litserve")
     assert result == "хуманитэк эй-ай"
 
 
 def test_alias_provider_filter_no_match():
-    comp = _compile([_rule("alias", "foo", "bar", providers=["litserve"])])
+    comp = _compile([pronunciation_rule("alias", "foo", "bar", providers=["litserve"])])
     result = pipeline.transform("foo", pronunciation=comp, provider="cloud_ru")
     assert result == "foo"
 
 
 def test_alias_provider_filter_match():
-    comp = _compile([_rule("alias", "foo", "bar", providers=["litserve"])])
+    comp = _compile([pronunciation_rule("alias", "foo", "bar", providers=["litserve"])])
     result = pipeline.transform("foo", pronunciation=comp, provider="litserve")
     assert result == "bar"
 
@@ -114,19 +104,19 @@ def test_alias_provider_filter_match():
 # ---------------------------------------------------------------------------
 
 def test_stress_applied_for_capable_provider():
-    comp = _compile([_rule("stress", "Хуманитик", "хум+анитэк")])
+    comp = _compile([pronunciation_rule("stress", "Хуманитик", "хум+анитэк")])
     result = pipeline.transform("Хуманитик", pronunciation=comp, provider="litserve")
     assert result == "хум+анитэк"
 
 
 def test_stress_skipped_for_cloud_ru():
-    comp = _compile([_rule("stress", "Хуманитик", "хум+анитэк")])
+    comp = _compile([pronunciation_rule("stress", "Хуманитик", "хум+анитэк")])
     result = pipeline.transform("Хуманитик", pronunciation=comp, provider="cloud_ru")
     assert result == "Хуманитик"
 
 
 def test_stress_word_boundary():
-    comp = _compile([_rule("stress", "кот", "к+от", word_boundary=True)])
+    comp = _compile([pronunciation_rule("stress", "кот", "к+от", word_boundary=True)])
     result = pipeline.transform("кот котов", pronunciation=comp, provider="litserve")
     assert result == "к+от котов"
 
@@ -136,20 +126,20 @@ def test_stress_word_boundary():
 # ---------------------------------------------------------------------------
 
 def test_regex_basic():
-    comp = _compile([_rule("regex", r"\bAPI\b", "эй-пи-ай")])
+    comp = _compile([pronunciation_rule("regex", r"\bAPI\b", "эй-пи-ай")])
     result = pipeline.transform("REST API endpoint", pronunciation=comp, provider="litserve")
     assert result == "REST эй-пи-ай endpoint"
 
 
 def test_regex_groups():
-    comp = _compile([_rule("regex", r"\b(\d+) руб\b", r"\1 рублей")])
+    comp = _compile([pronunciation_rule("regex", r"\b(\d+) руб\b", r"\1 рублей")])
     result = pipeline.transform("100 руб за штуку", pronunciation=comp, provider="litserve")
     assert result == "100 рублей за штуку"
 
 
 def test_regex_invalid_raises():
     with pytest.raises(ValueError, match="invalid regex"):
-        _compile([_rule("regex", r"[invalid", "x")])
+        _compile([pronunciation_rule("regex", r"[invalid", "x")])
 
 
 # ---------------------------------------------------------------------------
@@ -217,23 +207,23 @@ def test_normalize_abbreviation():
 # ---------------------------------------------------------------------------
 
 def test_cascade_platform_company():
-    platform = _compile([_rule("alias", "foo", "FOO")])
-    company = _compile([_rule("alias", "bar", "BAR")])
+    platform = _compile([pronunciation_rule("alias", "foo", "FOO")])
+    company = _compile([pronunciation_rule("alias", "bar", "BAR")])
     merged = platform.merge(company)
     result = pipeline.transform("foo bar", pronunciation=merged, provider="litserve")
     assert result == "FOO BAR"
 
 
 def test_cascade_per_call_replaces():
-    platform = _compile([_rule("alias", "foo", "FOO")])
-    per_call = _compile([_rule("alias", "foo", "OVERRIDE")])
+    platform = _compile([pronunciation_rule("alias", "foo", "FOO")])
+    per_call = _compile([pronunciation_rule("alias", "foo", "OVERRIDE")])
     merged = platform.merge(per_call)
     result = pipeline.transform("foo", pronunciation=merged, provider="litserve")
     assert result == "OVERRIDE"
 
 
 def test_cascade_disabled_rule_skipped():
-    comp = _compile([_rule("alias", "foo", "bar", enabled=False)])
+    comp = _compile([pronunciation_rule("alias", "foo", "bar", enabled=False)])
     result = pipeline.transform("foo", pronunciation=comp, provider="litserve")
     assert result == "foo"
 
@@ -244,7 +234,7 @@ def test_cascade_disabled_rule_skipped():
 
 def test_smoke_1000_rules_performance():
     rules = [
-        _rule("alias", f"слово_{i}", f"замена_{i}", word_boundary=True)
+        pronunciation_rule("alias", f"слово_{i}", f"замена_{i}", word_boundary=True)
         for i in range(1000)
     ]
     comp = _compile(rules)
@@ -261,7 +251,7 @@ def test_smoke_1000_rules_performance():
 # ---------------------------------------------------------------------------
 
 def test_empty_text_returns_empty():
-    comp = _compile([_rule("alias", "foo", "bar")])
+    comp = _compile([pronunciation_rule("alias", "foo", "bar")])
     result = pipeline.transform("", pronunciation=comp, provider="litserve")
     assert result == ""
 
@@ -271,12 +261,12 @@ def test_empty_text_returns_empty():
 # ---------------------------------------------------------------------------
 
 def test_language_filter_match():
-    comp = _compile([_rule("alias", "color", "colour", language="en")])
+    comp = _compile([pronunciation_rule("alias", "color", "colour", language="en")])
     result = pipeline.transform("color", pronunciation=comp, provider="litserve", language="en-US")
     assert result == "colour"
 
 
 def test_language_filter_no_match():
-    comp = _compile([_rule("alias", "color", "colour", language="en")])
+    comp = _compile([pronunciation_rule("alias", "color", "colour", language="en")])
     result = pipeline.transform("color", pronunciation=comp, provider="litserve", language="ru")
     assert result == "color"

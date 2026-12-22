@@ -10,6 +10,7 @@ from typing import TypedDict, final
 import pytest
 
 from core.types import JsonObject, JsonValue
+from scripts.testing.paths import worker_label
 from tests.timing.measure import (
     HEARTBEAT_AFTER_SECONDS,
     ExclusiveStack,
@@ -20,7 +21,6 @@ from tests.timing.measure import (
     append_jsonl,
     events_path,
     heartbeat_path,
-    worker_label,
     write_json,
 )
 from tests.timing.report import FixtureTotalsRow, fixture_totals_row

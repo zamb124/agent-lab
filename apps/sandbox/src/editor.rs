@@ -106,7 +106,6 @@ fn command(cache: &std::path::Path, language: &str, root: &std::path::Path) -> R
         .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
         .env("DOTNET_NOLOGO", "true")
         .env("LANG", "en_US.UTF-8")
-        .env("TMPDIR", root)
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -255,7 +254,11 @@ async fn bridge(mut socket: WebSocket, session: Session, cache: &std::path::Path
         uri: &session.document_uri,
         snapshot: None,
     };
-    let mut child = command(cache, &session.language, session.root.path())?.spawn()?;
+    // Go ignores go.mod at the root of TMPDIR. Keep scratch files private to this session.
+    let scratch = tempfile::tempdir_in(session.root.path())?;
+    let mut child = command(cache, &session.language, session.root.path())?
+        .env("TMPDIR", scratch.path())
+        .spawn()?;
     let mut stdin = child.stdin.take().context("missing stdin")?;
     let mut reader = BufReader::new(child.stdout.take().context("missing stdout")?);
     loop {

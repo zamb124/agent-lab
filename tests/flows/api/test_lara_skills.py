@@ -3,24 +3,21 @@
 from __future__ import annotations
 
 import pytest
+import pytest_asyncio
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.models.agent_skill import AgentSkill
+from apps.flows.src.models import FlowConfig
 from apps.flows.src.runtime.agent_skill_runtime import (
-    AgentSkillRuntimeHost,
     agent_skill_runtime_host_scope,
 )
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
-    seed_platform_assistant_skills,
 )
 from core.types import JsonObject, require_json_array, require_json_object
 from tests.flows.agent_skills_harness import (
     assert_lara_attach,
-    company_scope,
-    ensure_lara_flow,
+    lara_skill_session,
     load_skill,
-    make_skill_state,
     node_tool_ids,
 )
 
@@ -35,10 +32,16 @@ def _assert_tools_include(payload: JsonObject, expected_tool_ids: set[str]) -> N
     assert expected_tool_ids <= set(_tools_unlocked(payload))
 
 
+@pytest_asyncio.fixture
+async def lara_flow() -> FlowConfig:
+    flow = await FlowConfig.current_for_flow("lara")
+    assert flow is not None
+    return flow
+
+
 @pytest.mark.asyncio
-async def test_lara_flow_attaches_full_skill_roots(di: FlowsDi, unique_id: str) -> None:
-    _ = unique_id
-    flow = await ensure_lara_flow(di)
+async def test_lara_flow_attaches_full_skill_roots(lara_flow: FlowConfig) -> None:
+    flow = lara_flow
     assert_lara_attach(flow)
     assert {key for key in (flow.branches or {}) if key.endswith("_helper")} == {
         "code_helper", "node_helper",
@@ -52,15 +55,14 @@ async def test_lara_flow_attaches_full_skill_roots(di: FlowsDi, unique_id: str) 
 @pytest.mark.asyncio
 async def test_lara_every_effective_branch_keeps_full_roots(
     di: FlowsDi,
-    unique_id: str,
+    lara_flow: FlowConfig,
 ) -> None:
-    _ = unique_id
-    flow = await ensure_lara_flow(di)
+    flow = lara_flow
     branches = flow.branches
     assert branches is not None
     assert {
         "console",
-        "crm",
+        "networkle",
         "flows",
         "sync",
         "documents",
@@ -90,35 +92,22 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
     di: FlowsDi,
     unique_id: str,
 ) -> None:
-    """Flows entry can load networkle; CRM entry path can load flows-editor via chain."""
-    company_id = f"company_{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        _ = await seed_platform_assistant_skills(
-            di.files_service,
-            company_id,
-        )
-        host = AgentSkillRuntimeHost(
-            attached_ids=frozenset(LARA_PLATFORM_SKILL_ROOTS),
-            index_entries=tuple(
-                await AgentSkill.resolve_index(list(LARA_PLATFORM_SKILL_ROOTS))
-            ),
-        )
-        state = make_skill_state(flow_id="lara", unique_id=unique_id)
-
+    """Flows entry can load networkle; NETWORKLE entry path can load flows-editor via chain."""
+    async with lara_skill_session(di, unique_id) as (state, host):
         with agent_skill_runtime_host_scope(host):
             net = await load_skill(di, state, "networkle")
             assert net["depth"] == 0
-            entities = await load_skill(di, state, "crm-entities")
+            entities = await load_skill(di, state, "networkle-entities")
             assert entities["depth"] == 1
             _assert_tools_include(
                 entities,
                 {
-                    "crm_search_entities",
-                    "crm_create_entity",
-                    "crm_get_entity",
-                    "crm_create_relationship",
-                    "crm_list_entity_types",
-                    "crm_daily_summary",
+                    "networkle_search_entities",
+                    "networkle_create_entity",
+                    "networkle_get_entity",
+                    "networkle_create_relationship",
+                    "networkle_list_entity_types",
+                    "networkle_daily_summary",
                 },
             )
 

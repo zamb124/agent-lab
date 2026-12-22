@@ -450,7 +450,7 @@ describe('platform-markdown-editor mentions', () => {
         expect((event as CustomEvent).detail.to).to.be.greaterThan((event as CustomEvent).detail.from);
     });
 
-    it('insertMention inserts CRM token and validates args', async () => {
+    it('insertMention inserts NETWORKLE token and validates args', async () => {
         const editor = await mountDocument({ value: '', enableMentions: true });
         expect(() => editor.insertMention({ name: '', entityId: 'e1' }))
             .to.throw(/mention name required/);

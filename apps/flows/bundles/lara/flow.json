@@ -1,13 +1,13 @@
 {
   "flow_id": "lara",
   "name": "Lara",
-  "description": "Lara: единый ассистент платформы. Ветки — фокус точки входа (консоль, CRM, Flows, документы, wiki, workspace).",
+  "description": "Lara: единый ассистент платформы. Ветки — фокус точки входа (консоль, NETWORKLE, Flows, документы, wiki, workspace).",
   "version": "2.0.0",
   "tags": [
     "lara",
     "assistant",
     "skills",
-    "crm",
+    "networkle",
     "flows",
     "docs"
   ],
@@ -98,19 +98,19 @@
         }
       }
     },
-    "crm": {
-      "name": "CRM NetWorkle",
-      "description": "Lara entry: NetWorkle CRM focus; full platform skills attached",
+    "networkle": {
+      "name": "NetWorkle",
+      "description": "Lara entry: NetWorkle focus; full platform skills attached",
       "tags": [
-        "crm",
+        "networkle",
         "lara"
       ],
       "permission": [],
       "nodes_mode": "merge",
       "nodes": {
         "main": {
-          "name": "CRM NetWorkle",
-          "prompt": "prompts/crm.md",
+          "name": "NetWorkle",
+          "prompt": "prompts/networkle.md",
           "llm": {
             "model": "auto",
             "temperature": 0.2,

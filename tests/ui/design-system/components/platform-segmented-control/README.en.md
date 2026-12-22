@@ -1,6 +1,6 @@
 # Segmented Control
 
-`platform-segmented-control` is imported from `@platform/lib/components/platform-segmented-control.js`. Contract sources: `core/frontend/static/lib/components/platform-segmented-control.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-segmented-control` is imported from `@platform/lib/components/platform-segmented-control.js`. Contract sources: `core/frontend/static/lib/components/platform-segmented-control.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-segmented-control.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-segmented-control/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-segmented-control.spec.ts
 uv run pytest tests/ui/design-system/components/platform-segmented-control/playwright.spec.py -v
 ```

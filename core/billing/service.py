@@ -8,16 +8,35 @@ from __future__ import annotations
 import copy
 import json
 import uuid
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from decimal import Decimal
+from math import isfinite
 from typing import TypedDict
 
 from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
+import core.tracing.attributes as trace_attr
+from core.billing.cbr_rate_provider import require_usd_to_rub_rate
 from core.billing.default_settlement_rules import (
     SANDBOX_COMPUTE_RULE,
     default_settlement_rules_document,
 )
 from core.billing.exceptions import BillingBalanceBlockedError
+from core.billing.model_pricing import ModelTariff, TokenTariff
+from core.billing.router import (
+    RouterAdmission,
+    RouterConflictError,
+    RouterDailyBudget,
+    RouterDecision,
+    RouterProjectBudget,
+    RouterProjectLimits,
+    RouterProjectQuotaExceeded,
+    RouterReceipt,
+    captured_charge,
+    snapshot,
+)
 from core.billing.settlement_rules import (
     SettlementRule,
     SettlementRulesDocument,
@@ -27,6 +46,7 @@ from core.billing.settlement_rules import (
 )
 from core.billing.span_billing_settlement import SpanBillingSettlement
 from core.context import get_context
+from core.errors.boundary import PlatformConflictError
 from core.i18n import t
 from core.logging import get_logger
 from core.models.billing_models import (
@@ -42,9 +62,12 @@ from core.models.billing_settlement_rules import (
 )
 from core.models.i18n_models import Language
 from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
+from core.models.router_operation import RouterOperation
+from core.models.router_project_limit import RouterProjectLimit
+from core.models.router_reconciliation import RouterReconciliation
 from core.models.sandbox_month import COMPUTE_RESOURCE, PRICE_PER_SECOND
 from core.tracing.models import Span
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, model_json_object, require_json_object
 from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType, notify_user
 
@@ -159,13 +182,14 @@ class BillingService:
         company = await Company.get(cid)
         if company is None:
             raise ValueError(f"Company {cid} not found")
-        if company.balance <= 0:
+        available = await self.available_balance(company)
+        if available <= 0:
             ctx = get_context()
             lang = ctx.language if ctx is not None else Language.RU
             op_key = _BALANCE_BLOCK_OPERATION_I18N_KEYS[operation_code]
             operation_label = t(op_key, language=lang)
             title = t("billing.notifications.balance_blocked_title", language=lang)
-            balance_s = f"{company.balance:.2f}"
+            balance_s = f"{available:.2f}"
             message = t(
                 "billing.notifications.balance_blocked_message",
                 language=lang,
@@ -216,7 +240,18 @@ class BillingService:
         company = await Company.get(cid)
         if company is None:
             return False
-        return company.balance > 0
+        return await self.available_balance(company) > 0
+
+    @staticmethod
+    async def available_balance(company: Company) -> Decimal:
+        return Decimal(str(company.balance)) - await RouterOperation.held_for_company(company.company_id)
+
+    async def subscription_funds(self, company_id: str) -> tuple[Company, Decimal, Decimal]:
+        """Consistent view of posted balance and outstanding Router holds across settlement."""
+        async with atomic(using="shared"):
+            company = await Company.for_billing(company_id)
+            available = await self.available_balance(company)
+            return company, available, Decimal(str(company.balance)) - available
 
     async def can_use_resource(
         self,
@@ -242,18 +277,274 @@ class BillingService:
 
         # 2. Проверяем баланс компании (если ресурс платный)
         if resource_cost > 0:
-            if actual_company.balance <= 0:
-                return False, f"На балансе компании недостаточно средств (баланс: {actual_company.balance:.2f}₽). Пополните баланс."
+            held = await RouterOperation.held_for_company(actual_company.company_id)
+            available = Decimal(str(actual_company.balance)) - held
+            if available <= 0:
+                return False, f"На балансе компании недостаточно средств (доступно {available:.2f}₽). Пополните баланс."
+            if available < Decimal(str(resource_cost)):
+                return False, f"Недостаточно средств на балансе, доступно {available:.2f}₽, требуется {resource_cost:.2f}₽"
 
-            if actual_company.balance < resource_cost:
-                return False, f"Недостаточно средств на балансе: {actual_company.balance:.2f}₽, требуется: {resource_cost:.2f}₽"
-
-        # 3. Проверяем месячный лимит расходов (если установлен)
-        if actual_company.monthly_budget > 0 and resource_cost > 0:
-            if actual_company.current_month_spent + resource_cost > actual_company.monthly_budget:
-                return False, f"Превышен месячный лимит расходов: {actual_company.current_month_spent + resource_cost:.2f}₽/{actual_company.monthly_budget}₽"
+            # 3. Проверяем месячный лимит расходов (если установлен)
+            projected = Decimal(str(actual_company.current_month_spent)) + held + Decimal(str(resource_cost))
+            if actual_company.monthly_budget > 0 and projected > Decimal(str(actual_company.monthly_budget)):
+                return False, f"Превышен месячный лимит расходов: {projected:.2f}₽/{actual_company.monthly_budget}₽"
 
         return True, ""
+
+    def managed_usd_multiplier(self, plan: TariffPlan) -> float:
+        factors = self._tariff_prices.get(plan, {}).get("billing", {})
+        multiplier = factors.get("rub", factors.get("*"))
+        if multiplier is None:
+            raise ValueError(f"Missing USD pricing multiplier for {plan.value}")
+        if not isfinite(multiplier) or multiplier < 0:
+            raise ValueError(f"Invalid USD pricing multiplier for {plan.value}")
+        return multiplier
+
+    async def capture_model_tariff(self, plan: TariffPlan, *, max_age: timedelta) -> ModelTariff:
+        multiplier = self.managed_usd_multiplier(plan)
+        rate = await require_usd_to_rub_rate(max_age=max_age)
+        return ModelTariff.capture(plan, multiplier, rate)
+
+    @staticmethod
+    async def router_key_budgets(
+        company_id: str, limits: dict[str, Decimal | None], *, at: datetime,
+    ) -> dict[str, RouterDailyBudget]:
+        midnight, reset = RouterDailyBudget.window(at)
+        totals = await RouterOperation.daily_totals(company_id, "principal_id", list(limits), midnight, reset)
+        budgets: dict[str, RouterDailyBudget] = {}
+        for key, limit in limits.items():
+            charged, held, _ = totals.get(key, (Decimal(0), Decimal(0), 0))
+            budgets[key] = RouterDailyBudget.from_totals(limit, reset, charged, held)
+        return budgets
+
+    @staticmethod
+    async def router_project_budgets(
+        company_id: str, projects: list[str], *, at: datetime, limited_only: bool = False,
+    ) -> dict[str, RouterProjectBudget]:
+        """Read all requested projects in two queries, including usage before the first limit."""
+        midnight, reset = RouterDailyBudget.window(at)
+        ids = list(dict.fromkeys(projects))
+        policies = await RouterProjectLimit.for_projects(company_id, ids)
+        if limited_only:
+            ids = [project for project, row in policies.items()
+                   if row.byok_daily_requests is not None or row.managed_daily_limit_rub is not None]
+        totals = await RouterOperation.daily_totals(company_id, "project_id", ids, midnight, reset)
+        budgets: dict[str, RouterProjectBudget] = {}
+        for project in ids:
+            row = policies.get(project)
+            limit = row.managed_daily_limit_rub if row else None
+            quota = row.byok_daily_requests if row else None
+            charged, held, count = totals.get(project, (Decimal(0), Decimal(0), 0))
+            budgets[project] = RouterProjectBudget(
+                project_id=project, revision=row.revision if row else 0,
+                managed_daily_limit_rub=limit, byok_daily_requests=quota,
+                managed=RouterDailyBudget.from_totals(limit, reset, charged, held),
+                byok_admissions=count, byok_remaining=None if quota is None else max(0, quota - count),
+            )
+        return budgets
+
+    async def update_router_project_limits(
+        self, company_id: str, actor: str, change: RouterProjectLimits,
+    ) -> RouterProjectBudget:
+        async with atomic(using="shared"):
+            _ = await Company.for_billing(company_id)
+            if not await RouterProjectLimit.replace_locked(
+                company_id, change.project_id, actor, change.revision,
+                change.managed_daily_limit_rub, change.byok_daily_requests,
+            ):
+                raise PlatformConflictError("Router project limits changed. Reload before editing.", error_code="router_limits_changed")
+            budgets = await self.router_project_budgets(company_id, [change.project_id], at=utcnow())
+            return budgets[change.project_id]
+
+    async def _check_router_project_limit(self, operation: RouterOperation) -> None:
+        budgets = await self.router_project_budgets(
+            operation.company_id, [operation.project_id], at=operation.created_at, limited_only=True,
+        )
+        project = budgets.get(operation.project_id)
+        if project is None:
+            return
+        if operation.cost_origin == COST_ORIGIN_COMPANY:
+            if project.byok_remaining == 0:
+                raise RouterProjectQuotaExceeded
+        elif project.managed.remaining_rub is not None and operation.held_rub > project.managed.remaining_rub:
+            raise BillingBalanceBlockedError("project_daily_limit_exceeded")
+
+    async def admit_router_operation[T](
+        self, company_id: str, authorize: Callable[[Company], tuple[RouterAdmission, T]], *,
+        max_age: timedelta, network_path: JsonObject | None = None, replacing: JsonObject | None = None,
+    ) -> tuple[RouterOperation, T]:
+        """Resolve the route and reserve against the same locked company. Never persist the route object."""
+        async with atomic(using="shared"):
+            company = await Company.for_billing(company_id)
+            request, route = authorize(company)
+            if request.company_id != company.company_id:
+                raise ValueError("Router admission company mismatch")
+            scope = request.scope_digest()
+            if replacing is None:
+                prior = await RouterOperation.by_scope_digest(company.company_id, scope)
+            else:
+                prior = await RouterOperation.for_settlement(company_id, str(request.operation_id))
+                if prior is None or not network_path:
+                    raise ValueError("Missing original Router admission")
+            if prior is not None:
+                changed = (
+                    prior.scope_digest != scope
+                    or prior.request_digest != request.request_digest
+                    or prior.user_id != request.user_id
+                    or prior.cost_origin != request.cost_origin
+                    or prior.connection_revision != request.connection_revision
+                    or prior.model_id != request.model_id
+                    or prior.endpoint != request.endpoint
+                )
+                if (not changed and replacing is not None and network_path and prior.network_path == replacing
+                        and prior.allows_reconnect()):
+                    await prior.replace_network_path(network_path)
+                    return prior, route
+                raise RouterConflictError(prior.operation_id, changed=changed)
+            operation = RouterOperation(
+                operation_id=str(request.operation_id), company_id=company.company_id,
+                user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,
+                endpoint=request.endpoint, model_id=request.model_id, connection_revision=request.connection_revision,
+                request_digest=request.request_digest, scope_digest=scope, cost_origin=request.cost_origin,
+                network_path=network_path,
+            )
+            if request.cost_origin == COST_ORIGIN_PLATFORM:
+                if request.maximum_usd is not None:
+                    tariff = await self.capture_model_tariff(company.tariff_plan, max_age=max_age)
+                    maximum = tariff.charge(request.maximum_usd)
+                elif request.maximum_token_rub is not None and request.endpoint in {
+                    "chat/completions", "messages", "responses", "generateContent", "streamGenerateContent"
+                }:
+                    tariff = None
+                    maximum = request.maximum_token_rub
+                else:
+                    raise ValueError("Missing applicable Managed tariff")
+                held = await RouterOperation.held_for_company(company.company_id)
+                if maximum + held > Decimal(str(company.balance)):
+                    raise BillingBalanceBlockedError("insufficient_balance")
+                spent = Decimal(str(company.current_month_spent))
+                if company.monthly_budget > 0 and spent + held + maximum > Decimal(str(company.monthly_budget)):
+                    raise BillingBalanceBlockedError("company_budget_exceeded")
+                operation.held_rub = maximum
+                await self._check_router_project_limit(operation)
+                if request.daily_limit_rub is not None:
+                    budgets = await self.router_key_budgets(
+                        company.company_id, {request.principal_id: request.daily_limit_rub}, at=operation.created_at,
+                    )
+                    remaining = budgets[request.principal_id].remaining_rub
+                    if remaining is None or maximum > remaining:
+                        raise BillingBalanceBlockedError("key_daily_limit_exceeded")
+                operation.tariff = snapshot(tariff if tariff is not None else await self._token_tariff(company))
+                operation.reservation_id = str(uuid.uuid4())
+            else:
+                await self._check_router_project_limit(operation)
+            await operation.insert_admission()
+            return operation, route
+
+    async def settle_router_operation(
+        self, company_id: str, receipt: RouterReceipt, *, expected_path: JsonObject | None = None,
+    ) -> tuple[RouterOperation, bool]:
+        """Commit the receipt, release and usage together, preserving an unknown outcome for reconciliation."""
+        evidence = model_json_object(receipt, exclude_none=True)
+        operation_id = str(receipt.operation_id)
+        async with atomic(using="shared"):
+            company = await Company.for_billing(company_id)
+            operation = await RouterOperation.for_settlement(company_id, operation_id)
+            if operation is None:
+                raise ValueError("Router operation not found")
+            if operation.network_path != expected_path:
+                raise RouterConflictError(operation_id, changed=True)
+            if operation.receipt is not None:
+                if operation.receipt != evidence:
+                    raise RouterConflictError(operation_id, changed=True)
+                return operation, False
+            if operation.state != "admitted":
+                raise RouterConflictError(operation_id, changed=True)
+            operation.receipt = evidence
+            await self._apply_router_outcome(company, operation, receipt)
+            await operation.save_outcome()
+            return operation, True
+
+    async def reconcile_router_operation(self, company_id: str, decision: RouterDecision) -> RouterOperation:
+        """Reconcile a lost or uncertain receipt only with verified, independently sourced evidence."""
+        receipt = decision.receipt
+        operation_id = str(receipt.operation_id)
+        data = model_json_object(decision, exclude_none=True)
+        async with atomic(using="shared"):
+            company = await Company.for_billing(company_id)
+            operation = await RouterOperation.for_settlement(company_id, operation_id)
+            if operation is None:
+                raise ValueError("Router operation not found")
+            previous = await RouterReconciliation.get(operation_id)
+            if previous is not None and previous.decision == data:
+                return operation
+            if (
+                previous is not None or operation.state not in {"admitted", "reconciliation"}
+                or operation.connection_revision != decision.connection_revision
+                or operation.request_digest != decision.request_digest
+            ):
+                raise RouterConflictError(operation_id, changed=True)
+            record = RouterReconciliation(
+                operation_id=operation_id, company_id=company_id, evidence_digest=decision.evidence_digest,
+                authority_id=decision.authority_id, decision=data,
+            )
+            try:
+                await record.insert_decision()
+            except UniqueViolationError as exc:
+                raise RouterConflictError(operation_id, changed=True) from exc
+            await self._apply_router_outcome(company, operation, receipt, decision=record)
+            if operation.state == "reconciliation":
+                raise ValueError("Evidence cannot settle this Router operation within the approved tariff and reserve")
+            await operation.save_outcome()
+            return operation
+
+    async def _apply_router_outcome(
+        self, company: Company, operation: RouterOperation, receipt: RouterReceipt,
+        *, decision: RouterReconciliation | None = None,
+    ) -> None:
+        operation.state = "reconciliation"
+        if receipt.outcome == "rejected":
+            operation.state = "rejected"
+            operation.held_rub = Decimal(0)
+            return
+        if receipt.outcome != "completed" or receipt.usage is None:
+            return
+        if operation.cost_origin == COST_ORIGIN_COMPANY:
+            await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
+        elif operation.cost_origin == COST_ORIGIN_PLATFORM and operation.tariff is not None:
+            charge = captured_charge(operation.tariff, receipt.usage)
+            if charge is None or charge > operation.held_rub:
+                return
+            within_budget = company.monthly_budget <= 0 or (
+                Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
+            )
+            if within_budget and await self.available_balance(company) >= 0:
+                await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
+
+    async def _settle_router_charge(
+        self, company: Company, operation: RouterOperation, charge: Decimal, origin: BillingCostOrigin,
+        decision: RouterReconciliation | None,
+    ) -> None:
+        user = await User.get(operation.user_id)
+        if user is None:
+            raise ValueError("Router billing principal not found")
+        usage_type = {
+            "embeddings": UsageType.EMBEDDING_REQUEST,
+            "rerank": UsageType.RERANK_REQUEST,
+        }.get(operation.endpoint, UsageType.LLM_REQUEST)
+        operation.usage_id = await self.record_usage(
+            user=user, company=company, resource_name="router:inference", usage_type=usage_type,
+            cost=float(charge), cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
+            metadata={
+                "operation_id": operation.operation_id, "project_id": operation.project_id,
+                "model": operation.model_id, "endpoint": operation.endpoint,
+                "tariff": operation.tariff, "receipt": operation.receipt, "charge_rub": str(charge),
+                "reconciliation": decision.decision if decision is not None else None,
+            },
+        )
+        operation.state = "settled"
+        operation.held_rub = Decimal(0)
+        operation.charged_rub = charge
 
     async def get_effective_resource_base_prices(self) -> dict[str, dict[str, float]]:
         merged = copy.deepcopy(self._resource_base_prices_static)
@@ -275,25 +566,18 @@ class BillingService:
         base_prices: dict[str, dict[str, float]],
         plan: TariffPlan,
     ) -> dict[str, dict[str, float]]:
-        tariff_prices = self._tariff_prices.get(plan, {})
-        out: dict[str, dict[str, float]] = {}
-        for category, resources in base_prices.items():
-            category_multipliers = tariff_prices.get(category, {})
-            out_bucket: dict[str, float] = {}
-            for resource, base_cost in resources.items():
-                if base_cost == 0:
-                    out_bucket[resource] = 0.0
-                    continue
-                if resource in category_multipliers:
-                    multiplier = category_multipliers[resource]
-                elif "*" in category_multipliers:
-                    multiplier = category_multipliers["*"]
-                else:
-                    multiplier = 1.0
-                out_bucket[resource] = float(base_cost) * float(multiplier)
-            out[category] = out_bucket
-        _ = out.pop("tool", None)
-        return out
+        return {
+            category: {
+                resource: float(self._tariff_unit(plan, category, resource, base_cost))
+                for resource, base_cost in resources.items()
+            }
+            for category, resources in base_prices.items() if category != "tool"
+        }
+
+    def _tariff_unit(self, plan: TariffPlan, category: str, resource: str, base_cost: float) -> Decimal:
+        factors = self._tariff_prices.get(plan, {}).get(category, {})
+        multiplier = factors.get(resource, factors.get("*", 1.0))
+        return Decimal(str(base_cost)) * Decimal(str(multiplier))
 
     async def get_effective_resource_base_prices_for_company(self, company_id: str) -> dict[str, dict[str, float]]:
         merged = await self.get_effective_resource_base_prices()
@@ -428,13 +712,6 @@ class BillingService:
             rule_id=rule_id,
         )
 
-        logger.info(
-            "billing.usage_id.cost_origin",
-            usage_id=usage_record.usage_id,
-            effective_cost=effective_cost,
-            cost_origin=cost_origin,
-        )
-
         try:
             async with atomic(using="shared"):
                 current = await Company.for_billing(company.company_id)
@@ -450,6 +727,14 @@ class BillingService:
             if settled is None:
                 raise
             return settled.usage_id
+
+        logger.info(
+            "billing.usage_id.cost_origin",
+            usage_id=usage_record.usage_id,
+            usage_type=usage_type.value,
+            effective_cost=effective_cost,
+            cost_origin=cost_origin,
+        )
 
         company.balance = current.balance
         company.current_month_spent = current.current_month_spent
@@ -467,6 +752,8 @@ class BillingService:
         prev = await settlement.get_usage_id(span_id, rule.rule_id)
         if prev is not None:
             return prev
+        if trace_attr.ATTR_BILLING_RECONCILIATION_REASON in span.attributes:
+            raise ValueError(f"span {span_id}: usage requires reconciliation")
 
         company_id = span.company_id
         if not company_id:
@@ -485,28 +772,25 @@ class BillingService:
             raise ValueError(f"span {span_id}: company {company_id} not found")
 
         usage_type = rule.usage_type
-        quantity = quantity_from_span(rule.quantity_from, span)
         resource_name = rule.resolve_resource_name(span)
-
-        if quantity == 0:
-            return await self.record_usage(
-                user,
-                company,
-                resource_name,
-                0.0,
-                usage_type=usage_type,
-                quantity=0,
-                metadata={
-                    "span_id": span_id,
-                    "rule_id": rule.rule_id,
-                    "settlement_skipped": "zero_quantity",
-                },
-                span_id=span_id,
-                rule_id=rule.rule_id,
-            )
-
-        unit_cost = await self._unit_cost_for_company(company, resource_name)
-        cost = unit_cost * quantity
+        cost_origin = span.billing_cost_origin_or_default()
+        quoted = rule.quantity_from == f"attr:{trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB}"
+        quantity = 1 if quoted else quantity_from_span(rule.quantity_from, span)
+        cost = 0.0
+        if quantity > 0 and cost_origin == COST_ORIGIN_PLATFORM:
+            if quoted:
+                if resource_name != "billing:rub":
+                    raise ValueError("A final RUB amount requires billing:rub")
+                value = span.attributes.get(trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB)
+                if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                    raise ValueError("Missing final RUB amount")
+                cost = float(Decimal(str(value)))
+                if not isfinite(cost) or cost < 0:
+                    raise ValueError("Invalid final RUB amount")
+            elif resource_name == "llm:*" and rule.quantity_from == f"attr:{trace_attr.ATTR_LLM_TOTAL_TOKENS}":
+                cost = await self._llm_token_cost(company, span, quantity)
+            else:
+                cost = await self._unit_cost_for_company(company, resource_name) * quantity
 
         custom_pid = span.billing_custom_provider_id()
         meta: JsonObject = {
@@ -515,6 +799,31 @@ class BillingService:
             "rule_id": rule.rule_id,
             "settlement_source": "span_billing_job",
         }
+        if usage_type == UsageType.LLM_REQUEST:
+            for key in (
+                trace_attr.ATTR_LLM_MODEL,
+                trace_attr.ATTR_LLM_PROVIDER,
+                trace_attr.ATTR_LLM_PROVIDER_REPORTED_COST,
+                trace_attr.ATTR_LLM_PROVIDER_UPSTREAM_INFERENCE_COST,
+                trace_attr.ATTR_LLM_INPUT_TOKENS,
+                trace_attr.ATTR_LLM_OUTPUT_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_READ_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_WRITE_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS,
+                trace_attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS,
+                trace_attr.ATTR_BILLING_RATE_ID,
+                trace_attr.ATTR_BILLING_RATE_DATE,
+                trace_attr.ATTR_BILLING_RUB_PER_USD,
+                trace_attr.ATTR_BILLING_TARIFF_PLAN,
+                trace_attr.ATTR_BILLING_TARIFF_MULTIPLIER,
+                trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB,
+            ):
+                if key in span.attributes:
+                    meta[key] = span.attributes[key]
+        if quantity == 0:
+            meta["settlement_skipped"] = "zero_quantity"
         if custom_pid is not None:
             meta["custom_provider_id"] = custom_pid
 
@@ -526,7 +835,7 @@ class BillingService:
             usage_type=usage_type,
             quantity=quantity,
             metadata=meta,
-            cost_origin=span.billing_cost_origin_or_default(),
+            cost_origin=cost_origin,
             span_id=span_id,
             rule_id=rule.rule_id,
         )
@@ -582,20 +891,47 @@ class BillingService:
         category_prices = base_prices.get(category, {})
         base_cost = category_prices.get(resource, category_prices.get("*", 0.0))
 
-        if base_cost == 0:
-            return 0.0
+        return float(self._tariff_unit(company.tariff_plan, category, resource, base_cost))
 
-        tariff_prices = self._tariff_prices.get(company.tariff_plan, {})
-        category_multipliers = tariff_prices.get(category, {})
+    async def _token_tariff(self, company: Company) -> TokenTariff:
+        catalog = await self.get_effective_resource_base_prices_for_company(company.company_id)
+        prices = catalog.get("llm", {})
+        if "*" not in prices:
+            raise ValueError("Missing default LLM token price")
 
-        if resource in category_multipliers:
-            multiplier = category_multipliers[resource]
-        elif "*" in category_multipliers:
-            multiplier = category_multipliers["*"]
-        else:
-            multiplier = 1.0
+        def unit(key: str) -> Decimal:
+            active = key if key in prices else "*"
+            return self._tariff_unit(company.tariff_plan, "llm", active, prices[active])
 
-        return base_cost * multiplier
+        return TokenTariff(
+            company.tariff_plan, unit("*"), unit("output"), unit("cache_read"), unit("cache_write"),
+            cache_write_5m_rub=unit("cache_write_5m") if "cache_write_5m" in prices else None,
+            cache_write_1h_rub=unit("cache_write_1h") if "cache_write_1h" in prices else None,
+            cache_write_30m_rub=unit("cache_write_30m") if "cache_write_30m" in prices else None,
+            cache_write_12h_rub=unit("cache_write_12h") if "cache_write_12h" in prices else None,
+        )
+
+    async def _llm_token_cost(self, company: Company, span: Span, total: int) -> float:
+        """Ввод включает чтение и запись кеша. Каждая единица оплачивается один раз."""
+        def counter(key: str) -> int:
+            return quantity_from_span(f"attr:{key}", span) if key in span.attributes else 0
+
+        output = counter(trace_attr.ATTR_LLM_OUTPUT_TOKENS)
+        prompt = total - output
+        if trace_attr.ATTR_LLM_INPUT_TOKENS in span.attributes and counter(trace_attr.ATTR_LLM_INPUT_TOKENS) != prompt:
+            raise ValueError("Inconsistent LLM token counts")
+        def optional(key: str) -> int | None:
+            return counter(key) if key in span.attributes else None
+
+        tariff = await self._token_tariff(company)
+        return float(tariff.charge(
+            prompt, output, optional(trace_attr.ATTR_LLM_CACHE_READ_TOKENS),
+            optional(trace_attr.ATTR_LLM_CACHE_WRITE_TOKENS),
+            write_5m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS),
+            write_1h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS),
+            write_30m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS),
+            write_12h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS),
+        ))
 
     async def get_resource_cost_for_company(self, company: Company, resource_name: str) -> float:
         """Получает стоимость единицы ресурса с учётом базового прайса (global + company) и тарифа."""

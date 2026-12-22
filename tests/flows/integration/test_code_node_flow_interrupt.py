@@ -10,7 +10,8 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state.interrupt import UserMessageInterrupt
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
 

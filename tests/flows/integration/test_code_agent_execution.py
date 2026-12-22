@@ -9,7 +9,8 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.nodes import create_node
 from core.types import JsonObject
 from core.utils.time import parse_instant
-from tests.flows.durable_runtime_harness import run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.state import workflow_state
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
     create_code_agent_flow,

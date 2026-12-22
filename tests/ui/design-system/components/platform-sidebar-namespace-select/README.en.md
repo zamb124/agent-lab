@@ -6,7 +6,7 @@
 
 ## When to use
 
-Use in the CRM, Office and Wiki headers. Import `@platform/lib/components/layout/platform-sidebar-namespace-select.js`. Each service supplies its own collection and commits the chosen name through `setPlatformNamespaceSelection`.
+Use in the NetWorkle, Office and Wiki headers. Import `@platform/lib/components/layout/platform-sidebar-namespace-select.js`. Each service supplies its own collection and commits the chosen name through `setPlatformNamespaceSelection`.
 
 ## When not to use
 
@@ -15,7 +15,7 @@ Use dedicated controls for folders, table filters and renaming. Personal and tec
 ## Public contract
 
 - `companyId` scopes the choices. Changing it clears search. `label` supplies an accessible name. `value` is the active name in `options`. Each entry has an API `name` and a display `title`. Search matches both. Duplicate titles show their names underneath.
-- `allLabel` enables an empty value in CRM. `editTitle` and `addTitle` expose the separate `edit-request` and `add-request` commands.
+- `allLabel` enables an empty value in NetWorkle. `editTitle` and `addTitle` expose the separate `edit-request` and `add-request` commands.
 - `change` carries `detail.value` on explicit selection of a different entry. The header reflects the value supplied by the service. Selecting the current entry inline emits `dismiss-request`. Reload on `retry-request`.
 
 ## Variants and states
@@ -44,12 +44,12 @@ container.append(picker);
 
 ## Visual demonstration
 
-`playwright.spec.py` shows the title and the open panel with search and two actions. `contract.spec.ts` checks behavior, button geometry and the dimensions of the actual icon paths.
+`playwright.spec.py` shows the title and the open panel with search and two actions. `tests/frontend_core/browser/components/namespace-select-tracking.spec.ts` checks behavior, button geometry and the dimensions of the actual icon paths.
 
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-sidebar-namespace-select/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/namespace-select-tracking.spec.ts
 make test-up
 uv run pytest tests/ui/design-system/components/platform-sidebar-namespace-select/playwright.spec.py -v
 ```

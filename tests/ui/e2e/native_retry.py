@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.ui.e2e.native_resume import (
+from tests.ui.e2e.mobile_session import (
     LOGIN_READY,
     SHELL_ORIGIN,
     Traffic,

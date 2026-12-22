@@ -20,7 +20,8 @@ from core.capabilities import (
     locked_down_code_sandbox_policy,
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
-from core.types import JsonObject, JsonValue, model_json_object, require_json_object
+from core.types import JsonObject, model_json_object, require_json_object
+from tests.fixtures.json_fields import integer_value
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.sandbox.publication import publish_function
 
@@ -97,12 +98,6 @@ async def _execute(
 
 def _result(body: CodeExecutionResponse) -> JsonObject:
     return require_json_object(body.result, "result")
-
-
-def _positive_int(value: JsonValue, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise AssertionError(f"{field_name} must be an int")
-    return value
 
 
 def _failed_message(body: CodeExecutionResponse) -> str:
@@ -204,8 +199,8 @@ async def test_python_runner_blocks_escapes_and_builds_documents(sandbox_service
     result = _result(body)
     assert result["xml"] == "xml-ok"
     assert result["jinja"] == "Hello Ada"
-    assert _positive_int(result["docx"], "docx") > 1000
-    assert _positive_int(result["pptx"], "pptx") > 1000
+    assert integer_value(result["docx"], "docx") > 1000
+    assert integer_value(result["pptx"], "pptx") > 1000
     assert result["pdf"] == "%PDF-"
     assert "<h1>Title</h1>" in str(result["markdown"])
     assert result["cron"] is True
@@ -372,4 +367,4 @@ async def test_worker_python_docx_is_read_by_typescript(
         assert state_response.status_code == 200, state_response.text
         state = _response_object(state_response)
     assert state["response"] == "docx-zip"
-    assert _positive_int(state["byte_size"], "byte_size") > 1000
+    assert integer_value(state["byte_size"], "byte_size") > 1000

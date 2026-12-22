@@ -11,7 +11,7 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.flows_e2e_helpers import flows_seed_ui_mail_mailbox
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
     sync_sidebar_channel_nav,
 )
 from tests.ui.e2e.ui_gallery import capture_dialog
@@ -45,7 +45,7 @@ async def test_user_starts_channel_call_overlay(
     ui_page_system: Page,
     unique_id: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="call")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,
@@ -105,7 +105,7 @@ async def test_call_overlay_channel_chat_syncs_with_main_chat(
     main_text = f"Сообщение до звонка {unique_id}"
     overlay_text = f"Сообщение из оверлея {unique_id}"
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="overlay")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,
@@ -153,7 +153,7 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
     base_channel_name = f"Основной канал {unique_id}"
     adhoc_text = f"Adhoc сообщение {unique_id}"
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="adhoc")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,
@@ -175,11 +175,9 @@ async def test_adhoc_call_channel_is_visible_and_survives_channel_switch(
         timeout=30_000
     )
 
-    header_title = (
-        await ui_page_system.locator("sync-channel-page sync-chat-header .title").first.inner_text()
-    ).strip()
-    assert not header_title.startswith("meet_")
-    assert any(ch.isdigit() for ch in header_title)
+    header = ui_page_system.locator("sync-channel-page sync-chat-header .title").first
+    await expect(header).to_have_text(re.compile(r"^(?:Встреча|Meeting) — .+\d.*$"))
+    header_title = (await header.inner_text()).strip()
 
     await overlay.locator("button.ctrl.hangup").click()
     await expect(ui_page_system.locator("sync-app")).not_to_have_attribute(
@@ -223,7 +221,7 @@ async def test_scheduled_call_link_create_and_edit(
     frontend_di,
 ) -> None:
     page = ui_page_system
-    await sync_e2e_open_with_namespace(sync_ui, page, unique_id, suffix="sched")
+    await sync_e2e_open(sync_ui, page)
 
     await flows_seed_ui_mail_mailbox(frontend_di, unique_id=unique_id)
 
@@ -356,7 +354,7 @@ async def test_scheduled_call_link_create_and_edit(
 @pytest.mark.no_test_doubles
 @pytest.mark.timeout(180, func_only=True)
 async def test_employee_picker_two_tiles_and_removal(
-    sync_ui: AppUI, ui_user_system, ui_user_system_member, di, unique_id: str, tmp_path
+    sync_ui: AppUI, ui_user_system, ui_user_system_member, di, unique_id: str, tmp_path, no_media_browser
 ) -> None:
     """No simulated devices. The meeting host can manage employees even without a microphone."""
     from tests.sync.employee_helpers import employee_flow
@@ -369,7 +367,8 @@ async def test_employee_picker_two_tiles_and_removal(
         employee_flow(company, f"ui_a_{unique_id}", owner, di, name="Алиса") as first,
         employee_flow(company, f"ui_b_{unique_id}", owner, di, name="Максим") as second,
         employee_call(
-            sync_ui, ui_user_system, ui_user_system_member, unique_id, tmp_path, (first, second)
+            sync_ui, ui_user_system, ui_user_system_member, unique_id, tmp_path, (first, second),
+            browser=no_media_browser,
         ) as call,
     ):
         page, overlay, channel, open_client = call

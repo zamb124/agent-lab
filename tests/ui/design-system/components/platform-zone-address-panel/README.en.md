@@ -1,6 +1,6 @@
 # Zone address panel
 
-`platform-zone-address-panel` is imported from `@platform/lib/components/platform-zone-address-panel.js`. Contract sources: `core/frontend/static/lib/components/platform-zone-address-panel.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-zone-address-panel` is imported from `@platform/lib/components/platform-zone-address-panel.js`. Contract sources: `core/frontend/static/lib/components/platform-zone-address-panel.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-zone-editor.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-zone-address-panel/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-zone-editor.spec.ts
 uv run pytest tests/ui/design-system/components/platform-zone-address-panel/playwright.spec.py -v
 ```

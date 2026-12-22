@@ -1,5 +1,5 @@
 ---
-description: "Архитектура взаимодействия: транспорт команд и событий, op_*, REST-зеркало, WS request-reply, ошибки границы, Service Kit DI, межсервисный доступ, контекст запроса, пагинация"
+description: "Команды, события, op_*, REST, WS, ошибки, DI, межсервисный доступ, контекст и пагинация"
 alwaysApply: true
 ---
 
@@ -18,8 +18,8 @@ alwaysApply: true
 | Тяжёлая работа | `declare_task` + `enqueue` | TaskIQ | `taskiq.mdc` |
 
 1. Владелец команды — первый сегмент `type`; владелец ⇔ непустой `<SVC>_OPERATIONS`.
-2. Push сообщает об изменении. Он необязателен и не заменяет ответ.
-3. Имя push не совпадает с именем команды без суффикса: `sync/messages/send_requested` — команда, `sync/message/created` — push. `[без гейта]`
+2. Push об изменении необязателен и не заменяет ответ.
+3. Имя push отличается от команды без суффикса (`sync/message/created` и `sync/messages/send_requested`). `[без гейта]`
 4. Запуск flow → `a2a.mdc`. Запрещены ручная публикация в Redis, вторая шина, запуск по HTTP «сервис → flows» и команды через TaskIQ.
 5. Сервис из `COMMAND_WS_SERVICES` объявляет UI-фабрики на `transport: 'ws'` → `ui_factories.mdc`.
 
@@ -35,13 +35,13 @@ alwaysApply: true
 
 ### Исключения
 
-- Исключение: CRM держит свой `op_namespaces_list` (`apps/crm/realtime/operations.py`) — ответ `OffsetPage[NamespaceResponse]` с `integration_badges`. `[без гейта]`
+- Исключение: NetWorkle держит свой `op_namespaces_list` (`apps/networkle/realtime/operations.py`) — ответ `OffsetPage[NamespaceResponse]` с `integration_badges`. `[без гейта]`
 
 ## REST-зеркало
 
-1. Каждая команда имеет HTTP-зеркало в `apps/<svc>/api/**` с тем же payload и response, что WS-исход: для SDK, CLI, интеграций и API-тестов.
-2. REST-хендлер собирает тот же Pydantic payload и зовёт тот же `op_*`; path-id совпадает с полем payload, иначе `raise_invalid`. Twin-модели `_FooBody`, ручная сборка `OffsetPage` и `{"status": ...}` запрещены.
-3. REST делает ровно то, что команда; push REST-зеркала не имеет; fallback WS → HTTP в коде запрещён.
+1. Каждая команда имеет HTTP-зеркало в `apps/<svc>/api/**` с теми же входом и ответом, что и WS.
+2. REST вызывает тот же `op_*` с тем же Pydantic payload. Если ID пути и тела различаются, вызывай `raise_invalid`. Запрещены дубли `_FooBody`, ручная сборка `OffsetPage` и `{"status": ...}`.
+3. У push нет REST-зеркала. Автопереход WS → HTTP запрещён.
 4. Контракт `restMirror` UI-фабрики → `ui_factories.mdc`.
 
 ### Исключения
@@ -133,7 +133,7 @@ Di = Annotated[WikiDi, http_di(WikiDi), task_di(WikiDi)]
 
 1. `core.context.get_context()` даёт `user`, `active_company`, `trace_id`; модели берут `company_id` из контекста сами.
 2. Временный scope: `token = set_context(...)` → `reset_context(token)`; `clear_context()` для выхода запрещён.
-3. `Host` company subdomain главнее `token.company_id`: для `SESSION` члена компании Host `AuthMiddleware` вызывает `rebind_session_to_company` — новый `active_company_id`, новый JWT, `Set-Cookie auth_token`, без редиректа; не член компании Host — 403.
+3. `Host` company subdomain главнее `token.company_id`: для `SESSION` члена компании Host `AuthMiddleware` вызывает `rebind_session_to_company` — новый `active_company_id`, новый JWT, `Set-Cookie auth_token`, без редиректа; не член компании Host — 403. Для `EMBED_SESSION` компанию задаёт подписанный токен. Проверяй членство, отклоняй конфликтующий `X-Company-Id`, сохраняй активную компанию пользователя.
 
 ## Пагинация
 

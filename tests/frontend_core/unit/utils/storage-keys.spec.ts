@@ -5,13 +5,13 @@ describe('platformStorageKey', () => {
     it('валидные scope+key', () => {
         expect(platformStorageKey('core', 'theme')).toBe('platform:core:theme');
         expect(platformStorageKey('sync', 'channel.selected')).toBe('platform:sync:channel.selected');
-        expect(platformStorageKey('crm', 'last_namespace_by_company')).toBe('platform:crm:last_namespace_by_company');
+        expect(platformStorageKey('networkle', 'last_namespace_by_company')).toBe('platform:networkle:last_namespace_by_company');
     });
 
     it('throws на невалидный scope', () => {
         expect(() => platformStorageKey('linnex', 'theme')).toThrow();
         expect(() => platformStorageKey('', 'theme')).toThrow();
-        expect(() => platformStorageKey('CRM', 'theme')).toThrow();
+        expect(() => platformStorageKey('NETWORKLE', 'theme')).toThrow();
     });
 
     it('throws на невалидный key', () => {

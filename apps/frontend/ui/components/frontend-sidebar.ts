@@ -79,6 +79,7 @@ export class FrontendSidebar extends PlatformServiceNavigation {
                     ${this._renderNavItem('team', 'user', t('console_sidebar.team', 'Team'), currentView)}
                     ${this._renderNavItem('access', 'shield', t('console_sidebar.access', 'Access'), currentView)}
                     ${this._renderNavItem('namespaces', 'folder', t('console_sidebar.namespaces', 'Namespaces'), currentView)}
+                    ${this._renderNavItem('ai-router', 'llm_node', t('routes.product-ai-router'), currentView)}
                     ${this._renderNavItem('api-keys', 'key', t('console_sidebar.api_keys', 'API keys'), currentView)}
                     ${this._renderNavItem('company-variables', 'variable', t('console_sidebar.company_variables', 'Company variables'), currentView)}
                     ${this._renderNavItem('company-voice-providers', 'microphone', t('console_sidebar.voice_providers', 'Voice providers'), currentView)}

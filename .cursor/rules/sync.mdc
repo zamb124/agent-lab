@@ -42,7 +42,7 @@ alwaysApply: false
 - Список каналов — единый инбокс `SyncChannel.list_member_channels_unified_by_type_and_name_asc(user_id, *, company_ids, active_company_id, namespace, limit, offset)`: прямые member-строки любого tenant UNION каскадные гранты компаний пользователя, namespace-фильтр только для каналов активной компании, затем ∩ FGA `batch_check(can_view)`; общие каналы двух пользователей — `SyncChannel.list_for_both_members_by_type_and_name_asc(user_id_a, user_id_b, *, limit, offset)` кросс-tenant ∩ тот же Check для обоих. `[без гейта]`
 - `direct` — один собеседник, `namespace` по умолчанию `default`; для `topic` модель `ChannelCreate` требует непустые `namespace` и `name`; создатель — FGA `owner`, остальные — `member`; участника добавляет только `can_admin`. `[без гейта]`
 - Список пространств Sync — только `company_workspace` (`core/namespace/operations.py::op_namespaces_list`).
-- Sync пишет только `Namespace.sync_settings` (`op_namespaces_sync_settings_update`); имя, описание и `crm_settings` пространства пишет CRM; UI Sync без переключателя пространств. `[без гейта]`
+- Sync пишет только `Namespace.sync_settings` (`op_namespaces_sync_settings_update`); имя, описание и `networkle_settings` пространства пишет NetWorkle; UI Sync без переключателя пространств. `[без гейта]`
 
 ### Сообщения
 

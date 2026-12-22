@@ -7,8 +7,8 @@ from apps.flows.src.runtime.state_diff import (
     infer_primary_field,
     summarize_canvas_value,
 )
-from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_compute_state_diff_skips_messages() -> None:
@@ -80,11 +80,11 @@ def test_preview_compares_user_fields_by_json_type_in_stable_order() -> None:
 
 
 def test_canvas_snapshot_is_detached_and_only_skips_runtime_fields_at_root() -> None:
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow",
         task_id="task",
         context_id="context",
         user_id="user",
-        session_id="flow:context",
         variables={"messages": ["first"], "files": ["a"]},
     )
     before = execution_state_to_diff_json(state)

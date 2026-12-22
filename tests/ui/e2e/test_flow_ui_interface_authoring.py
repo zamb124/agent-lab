@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -19,26 +18,18 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
-
-@pytest.fixture
-def flows_editor_browser_stack_ready(flows_service, taskiq_worker):
-    _ = flows_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 
 
 @pytest.mark.timeout(300)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_interface_add_panel_inserts_text_input_and_selects_it(
-    flows_editor_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_editor_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_palette", unique_id)
@@ -78,13 +69,11 @@ async def test_flow_ui_interface_add_panel_inserts_text_input_and_selects_it(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_interface_editor_undo_redo_after_add(
-    flows_editor_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_editor_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_undo", unique_id)
@@ -120,13 +109,11 @@ async def test_flow_ui_interface_editor_undo_redo_after_add(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_interface_agent_card_properties_expose_image_url(
-    flows_editor_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_editor_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_agent_img", unique_id)

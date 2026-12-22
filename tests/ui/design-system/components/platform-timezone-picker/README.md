@@ -1,6 +1,6 @@
 # Timezone Picker
 
-`platform-timezone-picker` импортируется из `@platform/lib/components/platform-timezone-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-timezone-picker.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-timezone-picker` импортируется из `@platform/lib/components/platform-timezone-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-timezone-picker.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-timezone-picker.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-timezone-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-timezone-picker.spec.ts
 uv run pytest tests/ui/design-system/components/platform-timezone-picker/playwright.spec.py -v
 ```

@@ -5,20 +5,15 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from tests.fixtures.embed_e2e import EmbedFactory
+
 
 @pytest.mark.asyncio
 async def test_public_embed_page_session_requires_presentation_page(
     frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, company_id, _user_id = embed_test_auth
-    create = await frontend_client.post(
-        "/frontend/api/embed/configs",
-        headers=auth_headers,
-        json={"name": "Drawer only", "flow_id": flow_id, "presentation": "drawer"},
-    )
-    assert create.status_code == 200
-    embed_id = create.json()["embed_id"]
+    embed_id = await embeds.create(name="Drawer only", presentation="drawer", same_origin=True)
 
     origin = str(frontend_client.base_url).rstrip("/")
     denied = await frontend_client.post(
@@ -29,7 +24,7 @@ async def test_public_embed_page_session_requires_presentation_page(
 
     patch = await frontend_client.patch(
         f"/frontend/api/embed/configs/{embed_id}",
-        headers=auth_headers,
+        headers=embeds.flow.actor.headers,
         json={"presentation": "page"},
     )
     assert patch.status_code == 200
@@ -44,13 +39,7 @@ async def test_public_embed_page_session_requires_presentation_page(
     assert body["token_type"] == "Bearer"
     assert isinstance(body["token"], str) and body["token"]
     assert body["flows_base_url"].endswith("/flows")
-    assert body["flow_id"] == flow_id
-    _ = company_id
-
-    await frontend_client.delete(
-        f"/frontend/api/embed/configs/{embed_id}",
-        headers=auth_headers,
-    )
+    assert body["flow_id"] == embeds.flow.flow_id
 
 
 @pytest.mark.asyncio

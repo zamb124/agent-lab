@@ -21,13 +21,7 @@ from apps.stock.models import (
 from apps.stock.models.common import StockMoveSpec
 from apps.stock.models.route import StockRouteStepSpec
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from tests.stock.test_stock_domain import StockEnv, _make_env
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
-    )
+from tests.stock.builders import StockEnv, stock_env
 
 
 async def _qc_location(env: StockEnv) -> str:
@@ -52,7 +46,7 @@ async def _qc_location(env: StockEnv) -> str:
 
 class TestRouteCrud:
     async def test_create_and_get(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         internal = env.op_types[StockOperationCode.INTERNAL]
         created = await env.di.rule_service.create_route(
             company_id=env.company_id,
@@ -80,7 +74,7 @@ class TestRouteCrud:
     async def test_foreign_operation_type_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         other_wh = await env.di.warehouse_service.create_warehouse(
             company_id=env.company_id,
             code=f"W2{unique_id[:6]}",
@@ -110,7 +104,7 @@ class TestRouteCrud:
         assert exc.value.error_code == "route_step_warehouse_mismatch"
 
     async def test_missing_route(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         with pytest.raises(PlatformNotFoundError) as exc:
             await env.di.rule_service.get_route(
                 company_id=env.company_id, route_id="rte_missing"
@@ -123,7 +117,7 @@ class TestRouteChain:
         self, stock_di, unique_id: str
     ) -> None:
         """IN → QC → Stock: плечо 2 спит в waiting и будится после проводки плеча 1."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         qc_id = await _qc_location(env)
         incoming = env.op_types[StockOperationCode.INCOMING]
         internal = env.op_types[StockOperationCode.INTERNAL]
@@ -215,7 +209,7 @@ class TestRouteChain:
     async def test_empty_route_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         route = await env.di.rule_service.create_route(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,

@@ -614,11 +614,11 @@ export class PlatformFlowUI extends LitElement {
         return this.assistantName || resolvedText(page.title, this.store.state) || getPlatformBrandBootstrap()?.platformName || 'AI';
     }
 
-    /** Ссылка на пространство CRM доступна внутри платформы. Desktop передаёт platform-ui-origin. */
+    /** Ссылка на пространство NETWORKLE доступна внутри платформы. Desktop передаёт platform-ui-origin. */
     private _memoryNetworkleHref(): ((namespace: string) => string) | null {
         if (this.profile !== 'spa') return null;
         const origin = this.platformUiOrigin.trim().replace(/\/+$/, '');
-        return (namespace: string) => `${origin}/crm/namespaces/${encodeURIComponent(namespace)}`;
+        return (namespace: string) => `${origin}/networkle/namespaces/${encodeURIComponent(namespace)}`;
     }
 
     private _topActions(chromeMode: string, locale: string) {

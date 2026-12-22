@@ -20,14 +20,13 @@
 
 Для sandbox.compute действует единое правило вне редактируемого каталога. Платы за сам вызов инструмента нет.
 
-OpenRouter: при platform.llm.provider_reported_cost на span пишется
-platform.billing.settlement_quantity_rub; правило llm_openrouter_usd_to_rub (first_win, приоритет 5)
-считает quantity в рублях по resource billing:rub (1 ₽ за единицу quantity).
+Для подтверждённой суммы USD Billing фиксирует итоговую цену вызова в рублях.
 """
 
 from __future__ import annotations
 
 import core.tracing.attributes as trace_attr
+from core.ai.providers.specs import PROVIDER_OPENROUTER
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
     SettlementRule,
@@ -63,7 +62,7 @@ def default_settlement_rules_document() -> SettlementRulesDocument:
                 quantity_from=f"attr:{trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB}",
                 match=SettlementRuleMatch(
                     operation_name_prefix="llm.",
-                    attribute_equals={trace_attr.ATTR_LLM_PROVIDER: "openrouter"},
+                    attribute_equals={trace_attr.ATTR_LLM_PROVIDER: PROVIDER_OPENROUTER},
                     attribute_keys_present=[trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB],
                 ),
             ),

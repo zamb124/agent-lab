@@ -1,17 +1,32 @@
 # Проверка Sandbox на Apple Silicon
 
-Стенд проверяет Flows, HTTP-контракт Sandbox, OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Rust и Python проекта. Установка не обращается к облачному аккаунту, удалённому кластеру или Docker API. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
+Стенд проверяет Flows, HTTP-контракт Sandbox, OCI, containerd, Kata, Cloud Hypervisor и гостевой процесс на Linux/arm64. Требуются macOS с поддержкой вложенной виртуализации, Lima с VZ, Rust и Python проекта. Первая сборка SDK использует локальный Docker и реестры зависимостей. Исполнение в Kata работает через выделенный containerd. macOS и VZ относятся к машине разработчика. Для рабочего Linux-узла они не требуются.
 
-## Подготовка функций
+## Автоматическая сборка для тестов
 
-Rust проверяет исходники при публикации через `syntax::prepare`. Грамматики пяти языков входят в бинарник Sandbox. Для исполнения нужен идентификатор опубликованной программы.
+На подготовленном узле Lima достаточно запустить из корня проекта
 
 ```sh
-KIT="${LINNEX_KATA_KIT:-$PWD/.sandbox-cache/rust-kit}"
-SDK_MANIFEST="$PWD/docs/research/sandbox/sdk-arm64.sha256"
-(cd "$KIT" && shasum -a 256 -c "$SDK_MANIFEST")
-LINNEX_KATA_KIT="$KIT" make test-up WORKERS=1 WAIT_FOR_STACK=1
-LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q tests/sandbox/test_sdk_project.py tests/sandbox/test_kata_publication.py
+make test-up
+uv run pytest -n3 -q tests/sandbox/test_sdk_project.py tests/sandbox/test_kata_publication.py
+```
+
+Команды `make test` и `make tests` выполняют ту же подготовку самостоятельно. Если нужен готовый внешний выпуск, задайте `LINNEX_KATA_KIT`. Этот каталог проверяется и остаётся под управлением владельца.
+
+1. [Стенд](../../../scripts/testing/stack.py) проверяет узел и SDK до остановки сервисов и сброса баз. Создание VM и настройка KVM описаны ниже. Для стандартного комплекта стенд собирает отсутствующий или устаревший контроллер из исходников, сверяет SHA-256 с `kata-arm64.sha256` и при несовпадении версии на выделенной VM выполняет проверенное обновление. Для внешнего комплекта владелец обновляет контроллер вручную.
+2. [Сборщик ARM64](../../../scripts/dev/sandbox_arm64.py) экспортирует закреплённые образы Linux для девяти окружений, готовит компиляторы Go и C#, устанавливает Python-зависимости для Linux ARM64 и использует общий каталог Node из lock-файла. Для холодной сборки нужны Docker Desktop, uv, npm, Rust с целью `aarch64-unknown-linux-musl`, .NET SDK 10.0.401 и доступ к источникам пакетов. Запуск `make runtime-bootstrap` готовит инструменты платформы.
+3. [Упаковщик](../../../scripts/dev/sandbox_sdk.py) добавляет библиотеки SDK. Команда `sandbox release` проверяет архитектуру, структуру и digest слоёв OCI. Гостевой процесс должен совпадать с контрольной суммой выпуска. Одинаковые SDK доступны по именам JavaScript, Node и TypeScript, C# и dotnet, php-semver и php.
+4. [Установщик](../../../scripts/testing/kata_sdk.py) хранит результат в `~/.cache/agent-lab/kata-arm64/<ревизия>/`. В каталоге проекта остаются ссылки из `.sandbox-cache/rust-kit/`. При повторном запуске проверяются состав и SHA-256 SDK и базовых окружений. Одинаковые слои в двух каталогах используют жёсткие ссылки. После удаления ссылок они восстанавливаются из кэша. В каждый момент сборкой управляет один процесс. Прежние импортированные каталоги при переключении сохраняются рядом с суффиксом `.previous-…`.
+5. При изменении рецепта, исходников гостя или библиотек собирается новая ревизия. Локальный выпуск имеет собственные `sdk-arm64.sha256` и `environments.sha256`. Образы после экспорта Docker могут отличаться от архивного выпуска. Файлы `sdk-arm64.sha256` и `environments.sha256` в Git описывают исходную поставку. Стенд использует имена её файлов и проверяет закреплённые суммы гостя и лицензий. Проверки поставки Linux AMD64 независимы.
+
+При повторном старте Lima стенд открывает пробное соединение с `worker.sock`. Если процесс SSH завершился и оставил сокет без слушателя, стенд восстанавливает пересылку. Обычный файл или символьную ссылку по этому пути стенд сохраняет и сообщает об ошибке.
+
+Окружения получают `LANG=C.UTF-8`, поскольку экспорт Docker не сохраняет переменные образа. Без этой настройки JVM может разобрать каждый байт не-ASCII аргумента как отдельный символ. Проверка `test_locked_project[maven]` выполняет одну публикацию с двумя входными строками, включая кириллицу и эмодзи.
+
+Для ручной сверки локальной сборки
+
+```sh
+(cd "$(dirname "$(realpath .sandbox-cache/rust-kit/sdk)")" && shasum -a 256 -c sdk-arm64.sha256 environments.sha256)
 ```
 
 Для примеров с пакетами и инструментами нужны Wiki, RAG и доступ к реестрам при публикации. Запусти `uv run pytest -n0 -m network --reruns 0 tests/sandbox/test_kata_publication.py tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool`.
@@ -35,9 +50,12 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -n1 -q tests/sandbox/test_sdk_project.py te
 Собери статический [гостевой процесс](../../../apps/sandbox/guest/src/main.rs) для Linux ARM64 и AMD64. У выбранного Rust toolchain должны быть установлены цели `aarch64-unknown-linux-musl` и `x86_64-unknown-linux-musl`, rustfmt и Clippy. Для сборки gRPC-клиента нужен `protoc` с базовыми определениями Google Protobuf. Зависимости поставляются по `apps/sandbox/Cargo.lock`. Для автономной сборки подготовь кеш Cargo и установи `CARGO_NET_OFFLINE=true`. Каталог `BASE` содержит проверенные окружения, `KIT` — отдельный каталог новой поставки. Команда не перезаписывает установленный каталог.
 
 ```sh
-make lint-sandbox test-sandbox-rust sandbox-build
+: "${BASE:?Укажите путь к полному архивному комплекту с образами для создания VM}"
+KIT="$(mktemp -d)"
+make lint-sandbox
+make test ONLY=rust
+make sandbox-build
 TARGET="${CARGO_TARGET_DIR:-$PWD/apps/sandbox/target}"
-mkdir -p "$KIT"
 cp "$TARGET/aarch64-unknown-linux-musl/release/sandbox-controller" "$KIT/"
 for catalog in sdk environments; do
   "$TARGET/release/sandbox" release "$BASE/$catalog" "$TARGET" "$KIT/$catalog"
@@ -101,7 +119,7 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -n0 tests/sandbox/test_kata_publication.py:
 
 Проверка публикует один проект дважды и выполняет три вызова по одному `program_id`. У каждой VM свой идентификатор загрузки, корень доступен только для чтения и нет сетевых маршрутов. Тест сверяет ответы, состояние и журнал.
 
-## Локальные окружения SDK
+## Ручная упаковка архивного комплекта
 
 Для сборки SDK подготовь отдельный пустой каталог `BUILD`. Нужен локальный .NET SDK 10 с эталонными сборками. [Загрузчик C#](../../../apps/sandbox/sdk/launcher.csproj) собирается без внешнего источника пакетов. В слой SDK входят только `launcher.dll` и `launcher.runtimeconfig.json`. На узле исполнения достаточно .NET Runtime. Пользовательский код компилирует Roslyn внутри сборочной VM.
 
@@ -112,7 +130,7 @@ MANIFEST="$PWD/docs/research/sandbox/environments.sha256"
 (cd "$KIT" && shasum -a 256 -c "$MANIFEST")
 make runtime-bootstrap
 uv pip install --python-version 3.12 --python-platform aarch64-manylinux_2_36 \
-    --only-binary :all: --target "$BUILD/packages/python" -r apps/sandbox/sdk/requirements.txt
+    --only-binary :all: --target "$BUILD/packages/python" -r apps/sandbox/sdk/requirements.txt -c apps/sandbox/sdk/python-linux-arm64.txt
 uv run python -m scripts.dev.sandbox_sdk --kit "$KIT" --python "$BUILD/packages/python" \
     --node-modules .sandbox-cache/sandbox-node-modules/node_modules --destination "$BUILD/sdk"
 ```
@@ -147,7 +165,7 @@ LINNEX_KATA_KIT="$KIT" uv run pytest -q tests/sandbox/test_kata_publication.py
 | [C#](programs/csharp/sandbox.toml) | .NET Runtime 10.0.16 для Linux/arm64 | Сборочный слой содержит [драйвер Roslyn](toolchains/roslyn/Compiler.cs), переносимые библиотеки из SDK 10.0.401 и эталонные сборки .NET 10. |
 | [PHP](php-semver/sandbox.toml) | PHP CLI и Composer Semver | Включён в базовый комплект проверки восстановления. |
 
-В ходе подготовки доверенных базовых образов использовались локальные экспорты Docker Desktop, SDK .NET на Mac и проверенные дистрибутивы Go и .NET. Docker Desktop не нужен worker для выполнения публикации. Автоматическая поставка всех базовых образов с нуля и полная лицензионная ведомость для распространения пока не проверены.
+В ходе подготовки доверенных базовых образов использовались локальные экспорты Docker Desktop, SDK .NET на Mac и проверенные дистрибутивы Go и .NET. Docker Desktop не нужен worker для выполнения публикации. Для нового локального комплекта используется автоматическая сборка выше. Перед распространением требуется полная лицензионная ведомость.
 
 ### Проверка пакетов
 
@@ -247,12 +265,14 @@ Console.WriteLine(reply.ReadLine());
 
 ## Локальный кэш образов
 
-При обновлении контроллера на работающем узле проверь SHA-256 бинарника в комплекте по [манифесту](kata-arm64.sha256). Команда ждёт освобождения тестового стека, проверяет соединение с containerd до замены файла и перезапускает службу только при изменении запущенного бинарника.
+При обновлении контроллера на работающем узле проверь SHA-256 бинарника в комплекте по [манифесту](kata-arm64.sha256). Команда ждёт освобождения тестового стека, проверяет профиль и обновляет бинарник, unit и `capacity.toml` по контрольным суммам. Перезапуск рабочей службы нужен при изменении бинарника или конфигурации, а также при отсутствии активного процесса.
 
 ```sh
 uv run python -m scripts.testing.sandbox_kata --cache "$KIT" update-controller
 limactl shell linnex-sandbox -- df -h /var/lib/linnex/containerd
 ```
+
+При повторной публикации из исходников Sandbox сначала проверяет запись в PostgreSQL и наличие образа на контроллере. Если контроллер запросил образ и локальный файл `published/<digest>` отсутствует, сервис повторно проверяет запись под той же блокировкой публикации и собирает образ из исходного проекта. До возврата результата реестр сверяет все поля с исходной записью. Повреждение манифеста, ошибка чтения и недоступность контроллера завершают запрос ошибкой. Для исполнения по одному идентификатору без исходников восстановление невозможно.
 
 При установке отсутствующего образа контроллер проверяет свободное место до получения слоёв. Если доступно менее 3 ГиБ, он удаляет до 32 ссылок за проход, пока не станет доступно 5 ГиБ или не закончатся кандидаты. Резерв учитывает скачивание и распаковку образа до 1 ГиБ. Контроллер проверяет фактическое свободное место после каждой группы. Общие слои могут оставаться заняты другими программами. При остатке менее 3 ГиБ после очистки установка завершается ошибкой.
 
@@ -283,13 +303,7 @@ limactl shell linnex-sandbox -- df -h /var/lib/linnex/containerd
 Для воспроизводимой проверки используй один запуск стека и pytest. Стек удерживает блокировку до завершения тестов. Нужны доступ к реестрам на этапе сборки и сетевой доступ к GitHub и Wikipedia для Cheetah.
 
 ```sh
-LINNEX_KATA_KIT="$KIT" uv run python -m scripts.testing.stack up --infra --wait-for-stack --pytest-after \
-    -n0 -m 'network or not network' --reruns 0 \
-    tests/files/test_chunked_upload_api.py tests/files/test_docs_placement_paths.py \
-    tests/sandbox/test_kata_publication.py::test_registry_artifacts_in_guest \
-    tests/sandbox/test_kata_publication.py::test_locked_project \
-    tests/flows/e2e/test_code_agent_e2e.py::test_code_agent_project_tool \
-    tests/flows/e2e/test_code_agent_cheetah_e2e.py::test_code_agent_cheetah_flow_ui_chat
+LINNEX_KATA_KIT="$KIT" make test ONLY=kata WAIT_FOR_STACK=1
 ```
 
 Остановить тестовую VM в выбранном `LIMA_HOME` можно командой `limactl stop linnex-sandbox` после завершения всех проверок на узле.
@@ -307,7 +321,7 @@ LINNEX_KATA_KIT="$KIT" uv run python -m scripts.testing.stack up --infra --wait-
 
 При подсчёте успешных бизнес-операций исключай отказы и запросы на продолжение. Например, запрос авторизации Google подтверждает, что агент предлагает подключить аккаунт. Изменение данных в Google проверяется отдельно с подключённым аккаунтом.
 
-Для повторения запусти `make test-sandbox-tools`. Команда поднимает тестовый стек, выполняет проверки без повторов и сверяет один отчёт JUnit с текущим каталогом. [Сценарии инструментов](../../../tests/sandbox/test_tool_matrix.py) получают имена при сборе тестов. Для повторной сверки готового отчёта используй `uv run python -m scripts.testing.sandbox_coverage .sandbox-cache/sandbox-tools.xml`.
+Для повторения запусти `make test ONLY=sandbox`. Команда поднимает тестовый стек, выполняет проверки без повторов и сверяет один отчёт JUnit с текущим каталогом. [Сценарии инструментов](../../../tests/sandbox/test_tool_matrix.py) получают имена при сборе тестов. Для повторной сверки готового отчёта используй `uv run python -m scripts.testing.sandbox_coverage reports/tests/<id>/junit.xml`.
 
 Каждому SDK нужен точный отказ на неверном входе. Для публичного инструмента отдельно проверяется результат, запрос пользователю, OAuth, передача клиенту или отсутствие почтового подключения. Инструмент графа должен быть недоступен из VM и успешно вызван из Flows. Для `sandbox_codegen` проверяются готовая и сгенерированная функции на каждом языке. Ошибка, пропуск теста и недостающее наблюдение блокируют приёмку.
 

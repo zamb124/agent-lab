@@ -27,7 +27,9 @@ from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
 from core.context import require_context
 from core.types import JsonObject, JsonValue
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.flows.agent_skills_harness import tool_json
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 FLOW_ID = "universal_agent"
 pytestmark = pytest.mark.usefixtures("app")
@@ -58,7 +60,7 @@ async def _require_universal_agent_flow(
     branch_id: str = "default",
 ) -> Flow:
     flow = await di.flow_factory.get_flow(FLOW_ID, branch_id=branch_id, tool_registry=di.tool_registry)
-    assert flow is not None
+    assert isinstance(flow, Flow)
     return flow
 
 
@@ -74,12 +76,6 @@ async def _run_universal_agent_flow(
         flow=flow,
         state=state,
     )
-
-
-def _tool_result_json_object(value: JsonValue) -> JsonObject:
-    if isinstance(value, str):
-        return _JSON_OBJECT_ADAPTER.validate_json(value)
-    return _JSON_OBJECT_ADAPTER.validate_python(value)
 
 
 def _required_json_array(body: JsonObject, key: str) -> list[JsonValue]:
@@ -162,12 +158,12 @@ async def test_universal_agent_calculator_tool(
         ]
     )
     context_id = f"ua-calc-{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id=FLOW_ID,
         context_id=context_id,
         user_id=require_context().user.user_id,
-        session_id=f"{FLOW_ID}:{context_id}",
         content="Сколько будет 19 плюс 23?",
+        unique_id=unique_id,
     )
     result = await _run_universal_agent_flow(di, state)
     assert result.interrupt is None
@@ -193,12 +189,12 @@ async def test_universal_agent_ask_user_interrupt(
         ]
     )
     context_id = f"ua-ask-{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id=FLOW_ID,
         context_id=context_id,
         user_id=require_context().user.user_id,
-        session_id=f"{FLOW_ID}:{context_id}",
         content="Нужна доставка, но адрес неясен",
+        unique_id=unique_id,
     )
     result = await _run_universal_agent_flow(di, state)
     assert result.interrupt is not None
@@ -218,13 +214,13 @@ async def test_universal_agent_code_focus_skill_runs_calculator(
         ]
     )
     context_id = f"ua-cf-{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id=FLOW_ID,
         context_id=context_id,
         user_id=require_context().user.user_id,
-        session_id=f"{FLOW_ID}:{context_id}",
         branch_id="code_focus",
         content="Сколько 6 умножить на 7?",
+        unique_id=unique_id,
     )
     result = await _run_universal_agent_flow(di, state, branch_id="code_focus")
     assert result.interrupt is None
@@ -251,19 +247,19 @@ async def test_universal_agent_with_rag_create_namespace(
         ]
     )
     context_id = f"ua-ragc-{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id=FLOW_ID,
         context_id=context_id,
         user_id=require_context().user.user_id,
-        session_id=f"{FLOW_ID}:{context_id}",
         branch_id="with_rag",
         content=f"Создай RAG namespace с именем {ns}",
+        unique_id=unique_id,
     )
     with service_client_asgi_auth_context(auth_headers_system):
         result = await _run_universal_agent_flow(di, state, branch_id="with_rag")
     assert result.interrupt is None
     out = result.tool_results["rag_create_namespace"]
-    body = _tool_result_json_object(out)
+    body = tool_json(out)
     assert body.get("name") == ns
 
 
@@ -307,23 +303,23 @@ async def test_universal_agent_with_rag_ingest_and_search(
         ]
     )
     context_id = f"ua-ragf-{unique_id}"
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
+    state = workflow_state(
+        flow_id=FLOW_ID,
         context_id=context_id,
         user_id=require_context().user.user_id,
-        session_id=f"{FLOW_ID}:{context_id}",
         branch_id="with_rag",
         content="Создай namespace, добавь текст про zeta-9 и найди его поиском.",
+        unique_id=unique_id,
     )
     with service_client_asgi_auth_context(auth_headers_system):
         result = await _run_universal_agent_flow(di, state, branch_id="with_rag")
     assert result.interrupt is None
     assert "rag_add_text" in result.tool_results
-    add_body = _tool_result_json_object(result.tool_results["rag_add_text"])
+    add_body = tool_json(result.tool_results["rag_add_text"])
     assert add_body.get("document_id")
 
     assert "rag_search" in result.tool_results
-    search_body = _tool_result_json_object(result.tool_results["rag_search"])
+    search_body = tool_json(result.tool_results["rag_search"])
     results = _required_json_array(search_body, "results")
     assert len(results) >= 1
     first = _JSON_OBJECT_ADAPTER.validate_python(results[0])

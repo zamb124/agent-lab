@@ -14,12 +14,6 @@ from core.types import JsonObject
 type DebugAction = Literal["into", "over", "out", "continue", "stop"]
 type Line = Annotated[int, Field(strict=True, gt=0, le=1_000_000)]
 _TTL = 600
-_CAS = """
-if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
-redis.call('SET', KEYS[1], ARGV[2], 'EX', ARGV[3])
-return 1
-"""
-
 
 
 class DebugSession(StrictBaseModel):
@@ -58,7 +52,7 @@ class DebugChannel:
         _ = await self.redis.delete(self.key)
 
     async def _replace(self, current: str, next_value: str) -> None:
-        if await self.redis.eval(_CAS, 1, self.key, current, next_value, _TTL) != 1:
+        if not await self.redis.compare_and_set(self.key, current, next_value, ttl=_TTL):
             raise ValueError("Debug session changed")
 
     async def control(self, command: DebugCommand) -> DebugStatus:

@@ -2,7 +2,7 @@
 
 ## Назначение
 
-`platform-work-item-badge` показывает название и состояние связанной задачи Worktracker. Например, по значку в строке CRM можно перейти прямо к договору на согласовании.
+`platform-work-item-badge` показывает название и состояние связанной задачи Worktracker. Например, по значку в строке NetWorkle можно перейти прямо к договору на согласовании.
 
 ## Когда использовать
 
@@ -10,7 +10,7 @@
 
 ## Когда не использовать
 
-Для обычного тега или статуса объекта CRM задача не нужна. В кликабельной строке поместите значок рядом с основной кнопкой строки, чтобы у каждого действия был свой фокус.
+Для обычного тега или статуса объекта NetWorkle задача не нужна. В кликабельной строке поместите значок рядом с основной кнопкой строки, чтобы у каждого действия был свой фокус.
 
 ## Публичный контракт
 
@@ -48,7 +48,7 @@ container.append(badge);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-badge/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-work-item-badge.spec.ts
 make test-up
 uv run pytest tests/ui/design-system/components/platform-work-item-badge/playwright.spec.py -v
 ```

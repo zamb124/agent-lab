@@ -121,11 +121,10 @@ def test_speech_to_chat_config_rejects_refresh_not_shorter_than_lock_ttl() -> No
 @pytest.mark.asyncio
 async def test_run_cycle_missing_call_does_not_take_lock(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     call_id = f"missing_{unique_id}"
     outcome = await _poll_s3_disabled(sync_di).run_cycle(call_id=call_id, company_id=company_id)
     assert outcome == SpeechToChatPollOutcome(schedule_next=False)
@@ -135,11 +134,10 @@ async def test_run_cycle_missing_call_does_not_take_lock(
 @pytest.mark.asyncio
 async def test_run_cycle_inactive_call_does_not_take_lock(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     channel = _channel(unique_id=unique_id, company_id=company_id, speech_to_chat_enabled=True)
     _ = await SyncChannel.objects.create(instance=channel)
     call = _call(
@@ -161,12 +159,11 @@ async def test_run_cycle_inactive_call_does_not_take_lock(
 @pytest.mark.parametrize("room_name", [None, ""])
 async def test_run_cycle_without_room_does_not_take_lock(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     room_name: str | None,
 ) -> None:
-    _ = sync_db_clean
     channel = _channel(unique_id=unique_id, company_id=company_id, speech_to_chat_enabled=True)
     _ = await SyncChannel.objects.create(instance=channel)
     call = _call(
@@ -187,11 +184,10 @@ async def test_run_cycle_without_room_does_not_take_lock(
 @pytest.mark.asyncio
 async def test_run_cycle_missing_channel_raises(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     call = _call(
         unique_id=unique_id,
         company_id=company_id,
@@ -208,14 +204,13 @@ async def test_run_cycle_missing_channel_raises(
 @pytest.mark.asyncio
 async def test_run_cycle_cross_tenant_channel_no_company_guard(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """Tenant derive из строки канала: company-гварда воркера больше нет (sync.mdc).
 
     Цикл доходит до S3-disabled early-exit и завершается штатно."""
-    _ = sync_db_clean
     channel = _channel(
         unique_id=unique_id,
         company_id=company_id,
@@ -240,11 +235,10 @@ async def test_run_cycle_cross_tenant_channel_no_company_guard(
 @pytest.mark.asyncio
 async def test_run_cycle_speech_disabled_does_not_take_lock(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     channel = _channel(unique_id=unique_id, company_id=company_id, speech_to_chat_enabled=False)
     _ = await SyncChannel.objects.create(instance=channel)
     call = _call(
@@ -265,11 +259,10 @@ async def test_run_cycle_speech_disabled_does_not_take_lock(
 @pytest.mark.asyncio
 async def test_run_cycle_s3_disabled_releases_lock_for_the_next_tick(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     channel = _channel(unique_id=unique_id, company_id=company_id, speech_to_chat_enabled=True)
     _ = await SyncChannel.objects.create(instance=channel)
     call = _call(
@@ -293,11 +286,10 @@ async def test_run_cycle_s3_disabled_releases_lock_for_the_next_tick(
 @pytest.mark.asyncio
 async def test_run_cycle_busy_lock_keeps_holder_token(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     channel = _channel(unique_id=unique_id, company_id=company_id, speech_to_chat_enabled=True)
     _ = await SyncChannel.objects.create(instance=channel)
     call = _call(
@@ -321,11 +313,10 @@ async def test_run_cycle_busy_lock_keeps_holder_token(
 @pytest.mark.asyncio
 async def test_stop_egresses_without_rows_returns_before_actor_check(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     await _poll_s3_disabled(sync_di).stop_egresses(
         call_id=f"call_{unique_id}",
         company_id=company_id,
@@ -337,11 +328,10 @@ async def test_stop_egresses_without_rows_returns_before_actor_check(
 @pytest.mark.asyncio
 async def test_stop_egresses_blank_actor_raises_and_keeps_row(
     sync_di: SyncDi,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     row = SyncCallSpeechEgressTrack(
         row_id=f"row_{unique_id}",
         call_id=f"call_{unique_id}",

@@ -105,5 +105,5 @@ alwaysApply: false
 - `scripts/gates/desktop/ci_workflow.py` (`make lint`) — SHA-пины, тулчейн из файлов, фильтр путей.
 - `scripts/gates/frontend/prod_host_canon.py` (`make lint`) — нет литерала домена в клиенте.
 - Нативный ввод доступен только с feature `e2e` через `e2e_input.rs` и stdin родительского теста. На macOS события получает окно AppKit. На Windows и Linux с X11 Enigo отправляет ввод только при фокусе главного окна. `tests/ui/desktop/window_smoke.py` проверяет клик, пробел и Enter на экране входа. Шаг `desktop-window` обязателен для `desktop-ci` и перед `build` в `desktop-release` на отдельной сборке без доступа к ключам подписи. На том же этапе релиза обязательны нативные тесты `os_sandbox`, `cancellation` и `routing` на всех ОС матрицы.
-- `tests/ui/desktop/` — окно против `linnex-core`; `make desktop-test` — `cargo test --workspace` в `desktop/`.
+- `tests/ui/desktop/` — окно против `linnex-core`; `make test ONLY=desktop-rust` — все цели Cargo и doctest в `desktop/` со сверкой имён, включая изолированный сценарий CLI.
 - `tests/frontend/api/test_public_desktop_downloads.py` — anonymous byte contract, Range/HEAD/ETag, whitelist и versioned assets публичной раздачи.

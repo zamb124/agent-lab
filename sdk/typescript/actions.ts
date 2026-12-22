@@ -264,6 +264,127 @@ export type MailSearchMessagesArgs = {
      */
     "cursor"?: string | null | undefined;
 }
+export type EmptyPayload = Record<string, never>
+export type MemoryAllowance = {
+    "search_limit": number;
+    "searches_used": number;
+    "write_limit": number;
+    "writes_used": number;
+    "write_unit_bytes": number;
+    "storage_limit_bytes": number;
+    "storage_used_bytes": number;
+    "renews_at": string;
+}
+export type MemoryBankPolicy = {
+    "namespace": string;
+    "read_only": boolean;
+}
+export type MemoryPublication = {
+    "publication_id": string;
+    "revision": number;
+    "publisher_id": string;
+    "title": string;
+    "description": string;
+}
+export type MemoryCatalog = {
+    "allowance"?: MemoryAllowance | null | undefined;
+    "banks": MemoryBankPolicy[];
+    "publications": MemoryPublication[];
+    "can_manage": boolean;
+    "can_publish": boolean;
+}
+export type PublicationRecallRequest = {
+    "publication_id": string;
+    "revision"?: number | null | undefined;
+    "as_of"?: string | null | undefined;
+    "query": string;
+    "max_tokens"?: number | undefined;
+    "budget"?: string | undefined;
+}
+export type FileSelection = {
+    "file_id": string;
+    "checksum"?: string | null | undefined;
+    /**
+     * Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.
+     */
+    "ocr_id"?: string | null | undefined;
+    "path"?: string[] | undefined;
+    "page_start"?: number | undefined;
+    "page_end"?: number | undefined;
+}
+export type MemoryFileEvidence = {
+    "ref": FileSelection;
+    /**
+     * Начало фрагмента на странице Markdown, с нуля.
+     */
+    "start": number;
+    /**
+     * Граница после последнего символа.
+     */
+    "end": number;
+    "note_id": string;
+    "replaces"?: string | null | undefined;
+}
+export type MemoryRecallItem = {
+    "entity_id": string;
+    "namespace": string;
+    "entity_type": string;
+    "entity_subtype"?: string | null | undefined;
+    "name": string;
+    "content": string;
+    "occurred_start"?: string | null | undefined;
+    "occurred_end"?: string | null | undefined;
+    "score": number;
+    "match_types"?: string[] | undefined;
+    "evidence_entity_ids"?: string[] | undefined;
+    "file_evidence"?: MemoryFileEvidence[] | undefined;
+    "alternative_fact_ids"?: string[] | undefined;
+    "source_note_id"?: string | null | undefined;
+    "source_excerpt"?: string | null | undefined;
+    "source_url"?: string | null | undefined;
+    [key: string]: unknown;
+}
+export type MemoryRecallResponse = {
+    "namespace": string;
+    "namespaces": string[];
+    "recall_mission"?: string | null | undefined;
+    "revision"?: number | null | undefined;
+    "items"?: MemoryRecallItem[] | undefined;
+    [key: string]: unknown;
+}
+export type NetworkleMemoryRecallArgs = {
+    /**
+     * Имя пространства памяти.
+     */
+    "namespace": string;
+    /**
+     * Вопрос или поисковый текст.
+     */
+    "query": string;
+    /**
+     * bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.
+     */
+    "read_scope"?: "bank" | "company" | "bank_and_personal" | undefined;
+    /**
+     * Глубина поиска по графу и число кандидатов.
+     */
+    "budget"?: "narrow" | "standard" | "wide" | undefined;
+    /**
+     * Бюджет токенов ответа.
+     */
+    "max_tokens"?: number | undefined;
+    /**
+     * Показать цитаты из заметок и ссылки на страницы файлов.
+     */
+    "include_source"?: boolean | undefined;
+}
+export type MemoryProposal = {
+    /**
+     * Namespace.name пространства памяти (шаблон agent_memory). Обязателен; без имени вызов не выполняется.
+     */
+    "namespace": string;
+    "content": string;
+}
 export type SyncListChannelsArgs = {
     /**
      * Filter by company_workspace namespace. Omit — all membership channels.
@@ -555,6 +676,12 @@ export function actions(session: AgentSession) {
       list_bindings: (args: MailListBindingsArgs = {}) => session.call<VisibleMailboxes>("mail_list_bindings", args),
       list_messages: (args: MailListMessagesArgs) => session.call<MailMessageListResult>("mail_list_messages", args),
       search_messages: (args: MailSearchMessagesArgs) => session.call<MailMessageListResult>("mail_search_messages", args),
+    },
+    networkle: {
+      memory_catalog: (args: EmptyPayload = {}) => session.call<MemoryCatalog>("networkle_memory_catalog", args),
+      memory_read: (args: PublicationRecallRequest) => session.call<MemoryRecallResponse>("networkle_memory_read", args),
+      memory_recall: (args: NetworkleMemoryRecallArgs) => session.call<MemoryRecallResponse>("networkle_memory_recall", args),
+      memory_retain: (args: MemoryProposal) => session.call<ActionReceipt>("networkle_memory_retain", args),
     },
     sync: {
       list_channels: (args: SyncListChannelsArgs = {}) => session.call<ChannelPage>("sync_list_channels", args),

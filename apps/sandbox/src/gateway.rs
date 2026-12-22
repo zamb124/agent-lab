@@ -527,6 +527,9 @@ impl Gateway {
             let mut state = Value::Object(call.state);
             match name {
                 "flow.ask_user" => crate::tools::ask_user(&args, state),
+                "files.create" | "files.replace" | "files.edit" | "files.delete" => {
+                    self.file_operation(ctx, name, name, args, state).await
+                }
                 _ if name.starts_with("state.") || name.starts_with("channel.") => {
                     let result = crate::state::apply(name, &mut state, &args, ctx)?;
                     let mut response = json!({"status":"ok","state":state,"result":result});

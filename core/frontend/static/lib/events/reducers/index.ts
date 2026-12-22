@@ -2,7 +2,7 @@
  * Корневой reducer платформенного ядра.
  *
  * combineReducers(slices) — собирает состояние по доменам. Сервисные слайсы
- * (crm, flows, sync, ...) добавляются через `extendRootReducer(slices)` ДО
+ * (networkle, flows, sync, ...) добавляются через `extendRootReducer(slices)` ДО
  * создания EventBus в bootstrap'е приложения.
  */
 

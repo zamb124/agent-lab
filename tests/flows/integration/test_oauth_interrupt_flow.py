@@ -5,7 +5,6 @@ from datetime import timedelta
 import pytest
 
 from apps.flows.src.models import FlowConfig
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import OAuthInterrupt
 from core.config import get_settings
 from core.config.models import AuthProviderConfig
@@ -13,6 +12,7 @@ from core.context import require_context, reset_context, set_context
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.utils.time import utcnow
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture
@@ -58,9 +58,8 @@ async def test_workspace_interrupt_then_resume_creates_one_document(
     assert workspace_user.active_company is not None
     company_id = workspace_user.active_company.company_id
     user_id = workspace_user.user.user_id
-    state = ExecutionState(
-        task_id=f"task-{unique_id}", context_id=f"ctx-{unique_id}", user_id=user_id,
-        session_id=f"{flow_id}:ctx-{unique_id}", content=f"Создай документ {title}",
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, user_id=user_id, content=f"Создай документ {title}"
     )
     paused = await run_flow(di=di, flow=flow, state=state)
     assert paused.interrupt is not None

@@ -27,8 +27,14 @@ from core.config import get_settings
 from core.config.loader import get_project_root
 from core.db.migration_manifest import load_migration_manifest, register_migration_services
 from core.db.oxyde_runtime import init_oxyde_databases
+from core.db.parallel import across_databases
 from core.db.postgres_service_databases import open_postgres_connection
-from core.db.service_registry import ServiceDBConfig, get_all_services, get_service_by_name
+from core.db.service_registry import (
+    ServiceDBConfig,
+    get_all_services,
+    get_service_by_name,
+    get_unique_db_urls,
+)
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel
 from core.types import JsonObject, JsonValue, parse_json_object, parse_json_value
@@ -227,11 +233,11 @@ def generate_migration_files(service: str | None = None) -> None:
         logger.info("oxyde_migration_written", service=svc.name, path=str(path))
 
 
-def _migration_stems(directory: Path) -> list[str]:
+def migration_stems(directory: Path) -> list[str]:
     return sorted(path.stem for path in directory.glob("[0-9]*.py"))
 
 
-async def _applied_migration_names(db_url: str) -> set[str] | None:
+async def applied_migration_names(db_url: str) -> set[str] | None:
     connection = await open_postgres_connection(db_url, command_timeout=_MIGRATION_QUERY_TIMEOUT_SECONDS)
     try:
         try:
@@ -277,9 +283,9 @@ async def apply_service_migrations(
     wait_attempts: int = _MIGRATION_WAIT_ATTEMPTS,
 ) -> None:
     """Накатывает файлы, которых нет в ``oxyde_migrations``. Пока другой процесс держит lock, ждёт."""
-    stems = _migration_stems(Path(directory))
+    stems = migration_stems(Path(directory))
     for _attempt in range(wait_attempts):
-        applied = await _applied_migration_names(db_url)
+        applied = await applied_migration_names(db_url)
         if applied is not None and set(stems).issubset(applied):
             logger.info("oxyde_migrations_already_applied", service=service.name)
             return
@@ -296,7 +302,7 @@ async def apply_service_migrations(
             continue
         logger.info("oxyde_migrations_applied", service=service.name, applied=applied_now)
         return
-    applied = await _applied_migration_names(db_url)
+    applied = await applied_migration_names(db_url)
     if applied is not None and set(stems).issubset(applied):
         logger.info("oxyde_migrations_already_applied", service=service.name)
         return
@@ -315,9 +321,18 @@ async def run_migrations_async(service: str | None = None) -> None:
     if shared_url is None or shared_url == "":
         raise ValueError("database.shared_url is not set")
     await init_oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True)
-    services: list[ServiceDBConfig] = (
-        [get_service_by_name(service)] if service is not None else get_all_services()
-    )
     root = get_project_root()
-    for svc in services:
+    if service is not None:
+        svc = get_service_by_name(service)
         await apply_service_migrations(svc, svc.get_db_url(), str(root / svc.migrations_dir))
+        return
+
+    by_url = get_unique_db_urls()
+
+    async def migrate_database(url: str) -> None:
+        # Миграции одной физической базы разделяют журнал и advisory lock.
+        for name in by_url[url]:
+            svc = get_service_by_name(name)
+            await apply_service_migrations(svc, url, str(root / svc.migrations_dir))
+
+    _ = await across_databases(by_url, migrate_database)

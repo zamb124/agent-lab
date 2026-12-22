@@ -19,10 +19,10 @@ export const landNetworkleAbilityUrl = `${LAND_IMAGE_BASE}/networkle_ability-ima
 export const landSyncAbilityUrl = `${LAND_IMAGE_BASE}/sync_ability-image_ru.png`;
 
 // Маркетинговые кадры tests/ui/shots
-export const landCrmGraphUrl = `${LAND_IMAGE_BASE}/crm-graph.png`;
-export const landCrmNotesUrl = `${LAND_IMAGE_BASE}/crm-notes.png`;
-export const landCrmEntitiesUrl = `${LAND_IMAGE_BASE}/crm-entities.png`;
-export const landCrmTasksUrl = `${LAND_IMAGE_BASE}/crm-tasks.png`;
+export const landNetworkleGraphUrl = `${LAND_IMAGE_BASE}/networkle-graph.png`;
+export const landNetworkleNotesUrl = `${LAND_IMAGE_BASE}/networkle-notes.png`;
+export const landNetworkleEntitiesUrl = `${LAND_IMAGE_BASE}/networkle-entities.png`;
+export const landNetworkleTasksUrl = `${LAND_IMAGE_BASE}/networkle-tasks.png`;
 
 export const landFlowsEditorUrl = `${LAND_IMAGE_BASE}/flows-editor.png`;
 export const landFlowsHomeUrl = `${LAND_IMAGE_BASE}/flows-home.png`;

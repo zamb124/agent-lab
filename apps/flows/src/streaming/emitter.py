@@ -107,9 +107,10 @@ class Emitter(BaseEmitter):
         last_chunk: bool = False,
         *,
         artifact_name: str = RESPONSE_ARTIFACT_NAME,
+        source_message_id: str | None = None,
     ) -> None:
         if (
-            artifact_name == "response"
+            artifact_name == RESPONSE_ARTIFACT_NAME
             and text != ""
             and not self._first_content_chunk_recorded
         ):
@@ -126,6 +127,7 @@ class Emitter(BaseEmitter):
             append=append,
             last_chunk=last_chunk,
             artifact_name=artifact_name,
+            source_message_id=source_message_id,
         )
 
     @override

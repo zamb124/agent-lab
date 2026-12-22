@@ -1,60 +1,24 @@
-"""Geo: адреса и маршруты на реальном PostGIS + pgRouting.
+"""Geo: адреса и маршруты на реальном PostGIS и CSR-графе.
 
-Весь модуль — ``xdist_group("geo")``: тесты делят сид одного поколения
-и синглтон ``GeoImportState``, поэтому выполняются на одном воркере
-последовательно. Сид — отдельное поколение ``_GEN``; активным его
-делает monkeypatch ``active_generation`` в процессе теста, глобальная
-строка импортёра живёт в собственных тестах.
+Каждый воркер использует своё поколение данных. Глобальная строка импортёра не меняется.
 """
 
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.geo_address import GeoAddress
-from apps.geo.models.geo_import_state import GeoImportState
 from apps.geo.services.geo_address_service import GeoAddressService
-from apps.geo.services.geo_coverage_service import GeoCoverageService
 from apps.geo.services.geo_routing_service import GeoRoutingError, GeoRoutingService
-from apps.geo.services.osm_import_service import OsmImportService
-from apps.geo.services.routing.engine import GeoRoutingEngine
-from core.types import SqlParameterValue
+from tests.fixtures.geo import seed_grid
+from tests.geo.generation import use_generation, worker_generation
 
-_GEN = 990_000_001
-_FIXTURE = Path(__file__).parent / "fixtures" / "micro.osm"
+_GEN = worker_generation(1)
 
-
-# Сетка 2x3: колонки ~62м, ряды ~111м на широте 55.75.
-_NODES = {
-    1: (55.75000, 37.61700),
-    2: (55.75000, 37.61800),
-    3: (55.75000, 37.61900),
-    4: (55.75100, 37.61700),
-    5: (55.75100, 37.61800),
-    6: (55.75100, 37.61900),
-    # motorway-сегмент в ~4.5км к северу — вне snap_max_distance_m=3000 пешего графа
-    7: (55.79000, 37.61700),
-    8: (55.79000, 37.61900),
-}
-
-# (src, dst, car_f, car_r, foot_f, foot_r, bike_f, bike_r, scoot_f, scoot_r, highway, oneway)
-_EDGES = [
-    (1, 2, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (2, 3, 10, -1, 90, 90, 22, -1, 20, -1, "residential", 1),   # oneway car/bike/scooter
-    (1, 4, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (4, 5, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (4, 5, -1, -1, 60, 60, 45, 45, 40, 40, "footway", 0),        # параллельно residential
-    (2, 5, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (5, 6, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (6, 3, 10, 10, 90, 90, 22, 22, 20, 20, "residential", 0),
-    (7, 8, 12, 12, -1, -1, -1, -1, -1, -1, "motorway", 0),       # только car
-]
 
 _ADDRESSES = [
     ("node", 1001, "Тверская улица, 1", "Москва", "Тверская улица", "1", "125009", 55.75010, 37.61730),
@@ -81,105 +45,29 @@ _ZONE = json.dumps(
 )
 
 
-@pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-    async def _gen(_cls: type[GeoImportState]) -> int:
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
-
-
-@pytest.fixture(autouse=True)
-async def _clean_coverage_registry() -> None:
-    """«Пустая директория» покрытия: сид региона — заново от настроек теста."""
-    for table in (
-        "geo_regions",
-        "geo_stats",
-        "geo_source_cursors",
-        "geo_enrich_queue",
-    ):
-        _ = await execute_raw(f"DELETE FROM {table}", using="geo")
+_test_generation = use_generation(_GEN)
 
 
 @pytest.fixture(scope="module", autouse=True)
-async def _geo_seed(worker_id: str):
-    """Поколение _GEN: детерминированный граф и справочник адресов.
-
-    Module-seed исполняется в каждом xdist-воркере: поколение сдвигается
-    по индексу воркера, иначе параллельные DELETE+INSERT одних строк гоняются.
-    """
-    global _GEN
-    if worker_id != "master":
-        _GEN = _GEN + int(worker_id[2:]) * 1000
-    for table in (
-        "geo_road_edges",
-        "geo_road_vertices",
-        "geo_addresses",
-        "geo_turn_restrictions",
-        "geo_barriers",
-        "geo_traffic_signals",
-    ):
-        _ = await execute_raw(
-            f"DELETE FROM {table} WHERE generation = $1", [_GEN], using="geo"
-        )
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_road_vertices (node_id, lat, lng, generation)
-        SELECT node_id, lat, lng, $1
-        FROM (VALUES (1,55.75000,37.61700),(2,55.75000,37.61800),(3,55.75000,37.61900),
-                    (4,55.75100,37.61700),(5,55.75100,37.61800),(6,55.75100,37.61900),
-                    (7,55.79000,37.61700),(8,55.79000,37.61900)
-             ) AS v(node_id, lat, lng)
-        """,
-        [_GEN],
-        using="geo",
+async def _geo_seed() -> None:
+    await seed_grid(_GEN, profile="multimodal")
+    _ = await execute_raw("DELETE FROM geo_addresses WHERE generation = $1", [_GEN], using="geo")
+    await GeoAddress.insert_osm_batch(
+        [
+            {
+                "osm_type": osm_type, "osm_id": osm_id, "display_name": name,
+                "city": city, "street": street, "housenumber": house,
+                "postcode": postcode, "lat": lat, "lng": lng, "region": "",
+            }
+            for osm_type, osm_id, name, city, street, house, postcode, lat, lng in _ADDRESSES
+        ],
+        generation=_GEN, batch_size=len(_ADDRESSES),
     )
-    for way_id, (src, dst, cf, cr, ff, fr, bf, br, sf, sr, highway, oneway) in enumerate(
-        _EDGES, start=1
-    ):
-        a, b = _NODES[src], _NODES[dst]
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_road_edges (
-                source, target, src_lat, src_lng, dst_lat, dst_lng, length_m,
-                car_cost, car_reverse_cost, foot_cost, foot_reverse_cost,
-                bike_cost, bike_reverse_cost, scooter_cost, scooter_reverse_cost,
-                oneway, highway, name, osm_way_id, generation
-            ) VALUES (
-                $1,$2,$3,$4,$5,$6,100.0,
-                $7,$8,$9,$10,$11,$12,$13,$14,
-                $15,$16,'тест',$17,$18
-            )
-            """,
-            [src, dst, a[0], a[1], b[0], b[1], cf, cr, ff, fr, bf, br, sf, sr,
-             oneway, highway, way_id, _GEN],
-            using="geo",
-        )
-    for (osm_type, osm_id, name, city, street, house, postcode, lat, lng) in _ADDRESSES:
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_addresses (
-                osm_type, osm_id, display_name, city, street, housenumber,
-                postcode, lat, lng, generation, created_at
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-            """,
-            [osm_type, osm_id, name, city, street, house, postcode, lat, lng,
-             _GEN, datetime.now(UTC)],
-            using="geo",
-        )
-    return _GEN
 
 
 @pytest.fixture
-def addresses() -> GeoAddressService:
-    return GeoAddressService(GeoSettings())
-
-
-@pytest.fixture
-def routing() -> GeoRoutingService:
-    settings = GeoSettings()
-    return GeoRoutingService(settings, GeoRoutingEngine(settings))
+def addresses(geo_settings: GeoSettings) -> GeoAddressService:
+    return GeoAddressService(geo_settings)
 
 
 async def test_addresses_in_zone_exact_list(
@@ -303,13 +191,7 @@ async def test_mode_aware_snap(routing: GeoRoutingService) -> None:
 async def test_car_route_honors_no_turn_restriction(
     routing: GeoRoutingService
 ) -> None:
-    """no_*: прямой заезд запрещён — TRSP объезжает (40s против 20s).
-
-    Сид-граф: way1 = (1,2), way2 = (2,3); рестрикция from=1 via=2 to=2 —
-    прямо по B→C под запретом, объезд B-D-E-C-B-? нет: B→A? Нет — легальный
-    объезд 1→4→5→2→3 (ребро 2→5 проходимо в реверсе для car).
-    Пешехода рестрикции не касаются — foot-граф идёт dijkstra без таблицы.
-    """
+    """Прямой поворот 1→2→3 закрыт для машин. Пеший путь остаётся открытым."""
     _ = await execute_raw(
         """
         INSERT INTO geo_turn_restrictions
@@ -570,101 +452,3 @@ async def test_isochrone(routing: GeoRoutingService) -> None:
     iso = await routing.isochrone(lat=55.75000, lng=37.61700, minutes=3, mode="car")
     assert iso.reachable_vertices >= 4
     assert iso.polygon is not None
-
-
-async def test_import_osm_fixture_and_generation_swap() -> None:
-    """Полный цикл: file:// экстракт → pyosmium → bulk → атомарный своп поколения."""
-    state = await GeoImportState.get_state()
-    if state is not None:
-        state.source_modified_at = None
-        state.current_generation = 0
-        _ = await state.save()
-    settings = GeoSettings(
-        osm_extract_urls=[f"file://{_FIXTURE}"],
-    )
-    result = await OsmImportService(
-        settings, GeoCoverageService(settings)
-    ).run_sync()
-    assert result["imported"] is True
-    assert result["rows_addresses"] == 4
-    assert result["rows_vertices"] == 8
-    assert result["rows_edges"] == 9
-    assert result["rows_barriers"] == 1
-    assert result["rows_signals"] == 1
-    assert _FIXTURE.is_file()  # file://-источник не удаляется
-
-    state = await GeoImportState.get_state()
-    assert state is not None and state.current_generation > 0
-    gen = state.current_generation
-
-    addr = await GeoAddress.objects.filter(generation=gen).all()
-    assert {a.display_name for a in addr} == {
-        "Москва, Тверская улица, 1",
-        "Москва, Тверская улица, 3",
-        "Москва, Никольская улица, 10",
-        "Москва, Арбат, 5",
-    }
-    # mode-стоимости импортёра на реальных тегах
-    edges = await execute_raw(
-        "SELECT highway, oneway, car_cost, car_reverse_cost, foot_cost,"
-        + " foot_reverse_cost, bike_cost, bike_reverse_cost, scooter_cost"
-        + " FROM geo_road_edges WHERE generation = $1 AND osm_way_id = $2",
-        [gen, 11],  # oneway residential
-        using="geo",
-    )
-    assert edges and edges[0]["car_reverse_cost"] == -1
-    assert edges[0]["bike_reverse_cost"] == -1
-    assert edges[0]["foot_reverse_cost"] > 0  # пешеходу oneway не закон
-    motor = await execute_raw(
-        "SELECT car_cost, foot_cost, bike_cost, scooter_cost FROM geo_road_edges"
-        + " WHERE generation = $1 AND highway = 'motorway'",
-        [gen],
-        using="geo",
-    )
-    assert motor and motor[0]["car_cost"] > 0
-    assert motor[0]["foot_cost"] == -1
-    assert motor[0]["bike_cost"] == -1
-    assert motor[0]["scooter_cost"] == -1
-    footway = await execute_raw(
-        "SELECT car_cost, foot_cost FROM geo_road_edges"
-        + " WHERE generation = $1 AND highway = 'footway'",
-        [gen],
-        using="geo",
-    )
-    assert footway and footway[0]["car_cost"] == -1
-    assert footway[0]["foot_cost"] > 0
-    # maxspeed=20 на way 10 ниже residential-дефолта 25км/ч:
-    # car_cost = length / (20/3.6); way 12 без лимита — по дефолту.
-    limited: list[dict[str, SqlParameterValue]] = await execute_raw(
-        "SELECT length_m, car_cost FROM geo_road_edges"
-        + " WHERE generation = $1 AND osm_way_id = 10",
-        [gen],
-        using="geo",
-    )
-    assert limited
-    for e in limited:
-        assert float(str(e["car_cost"])) == pytest.approx(
-            float(str(e["length_m"])) * 3.6 / 20.0
-        )
-    plain: list[dict[str, SqlParameterValue]] = await execute_raw(
-        "SELECT length_m, car_cost FROM geo_road_edges"
-        + " WHERE generation = $1 AND osm_way_id = 12",
-        [gen],
-        using="geo",
-    )
-    assert plain
-    for e in plain:
-        assert float(str(e["car_cost"])) == pytest.approx(
-            float(str(e["length_m"])) * 3.6 / 25.0
-        )
-
-
-async def test_import_rerun_is_idempotent() -> None:
-    """Повторный run_sync без смены mtime → not_modified, второго поколения нет."""
-    before = await GeoImportState.get_state()
-    assert before is not None and before.current_generation > 0
-    settings = GeoSettings(osm_extract_urls=[f"file://{_FIXTURE}"])
-    result = await OsmImportService(
-        settings, GeoCoverageService(settings)
-    ).run_sync()
-    assert result == {"skipped": True, "reason": "not_modified"}

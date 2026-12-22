@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -13,8 +12,6 @@ from core.authz.types import AuthzRelation
 from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiTestUser
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.asyncio

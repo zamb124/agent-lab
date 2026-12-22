@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -21,28 +20,19 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
-
-@pytest.fixture
-def flows_chat_browser_stack_ready(flows_service, taskiq_worker):
-    """HTTP flows + TaskIQ worker перед browser-сценарием flows-chat-page."""
-    _ = flows_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 
 
 @pytest.mark.timeout(300)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_chat_page_typing_does_not_invoke_flow(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
     """Текст в composer живёт в браузере: без отправки нет Task и нет ответа graph."""
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     draft = f"spa-typing-{unique_id}"
@@ -61,13 +51,11 @@ async def test_flows_chat_page_typing_does_not_invoke_flow(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_chat_page_send_and_stream_reply(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"spa-chat-{unique_id}"
@@ -95,14 +83,12 @@ async def test_flows_chat_page_send_and_stream_reply(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_chat_page_task_feed_after_reply(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
     """После ответа виден task/artifact feed (замена bubble observability)."""
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"spa-obs-{unique_id}"
@@ -120,13 +106,11 @@ async def test_flows_chat_page_task_feed_after_reply(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_chat_page_cancel_active_task(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_slow_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"spa-cancel-{unique_id}"
@@ -147,13 +131,11 @@ async def test_flows_chat_page_cancel_active_task(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flows_chat_page_new_chat_clears_thread(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"spa-clear-{unique_id}"

@@ -18,8 +18,8 @@ SERVICE_UPLOAD_FACTORY = re.compile(r"""name:\s*['\"][a-z_]+/file_upload['\"]"""
 
 # Single-shot FormData POST на корень Files API (не /uploads, не /download, не domain routes).
 SINGLE_SHOT_FILES_POST = re.compile(
-    r"""(?:\.post\(\s*['\"]/(?:frontend|flows|crm|sync|rag|worktracker|documents)/api/v1/files/['\"]"""
-    r"""|path:\s*['\"]/(?:frontend|flows|crm|sync|rag|worktracker|documents)/api/v1/files/['\"])"""
+    r"""(?:\.post\(\s*['\"]/(?:frontend|flows|networkle|sync|rag|worktracker|documents)/api/v1/files/['\"]"""
+    r"""|path:\s*['\"]/(?:frontend|flows|networkle|sync|rag|worktracker|documents)/api/v1/files/['\"])"""
 )
 
 
@@ -345,7 +345,7 @@ def _check_chunked_only_upload() -> list[str]:
         (
             REPO_ROOT
             / "apps"
-            / "crm"
+            / "networkle"
             / "ui"
             / "events"
             / "resources"

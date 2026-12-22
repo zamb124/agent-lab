@@ -6,14 +6,12 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from enum import StrEnum
 
 import pytest
 from pydantic import BaseModel, Field
 
-from apps.crm import events as _crm_events
 from apps.flows.src.models import FlowConfig, TriggerType
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from apps.flows.src.services.platform_event_consumer import PlatformEventConsumerService
@@ -23,6 +21,7 @@ from apps.flows.src.triggers.handlers.platform_event import (
     platform_event_trigger_run_id,
 )
 from apps.flows.src.triggers.index import trigger_index_member
+from apps.networkle import events as _networkle_events
 from core.events import (
     PLATFORM_EVENT_CATALOG_KEY,
     PlatformEvent,
@@ -36,23 +35,10 @@ from core.events.redis_client import require_platform_events_redis
 from core.types import require_json_object
 from core.worktracker import events as _worktracker_events
 from core.worktracker.events import WORK_ITEM_COMMENT_CREATED
-from tests.flows.conftest import persist_owned_flow
+from tests.flows._flow_versions import persist_owned_flow
+from tests.flows.fixtures.durable import await_completed_state
 
-_ = (_crm_events, _worktracker_events)
-
-
-async def _await_completed_state(di, session_id: str, *, timeout_sec: float = 20.0):
-    deadline = asyncio.get_running_loop().time() + timeout_sec
-    last_state = None
-    while asyncio.get_running_loop().time() < deadline:
-        last_state = await di.workflow_runtime.get_state(session_id)
-        if last_state is not None and last_state.terminal_task_state == "completed":
-            return last_state
-        await asyncio.sleep(0.1)
-    raise AssertionError(
-        f"session {session_id!r} not completed in {timeout_sec}s; "
-        f"terminal={getattr(last_state, 'terminal_task_state', None)!r}"
-    )
+_ = (_networkle_events, _worktracker_events)
 
 
 async def _reset_platform_event_index(di, event_type: str) -> None:
@@ -66,10 +52,10 @@ async def _isolate_platform_event_indexes(di) -> AsyncIterator[None]:
     Index is global per event_type. Prior failed runs leave members for deleted-or-orphaned
     flows that still exist in DB; absolute fired-count asserts then flake.
     """
-    for event_type in ("crm/entity/created", WORK_ITEM_COMMENT_CREATED):
+    for event_type in ("networkle/entity/created", WORK_ITEM_COMMENT_CREATED):
         await _reset_platform_event_index(di, event_type)
     yield
-    for event_type in ("crm/entity/created", WORK_ITEM_COMMENT_CREATED):
+    for event_type in ("networkle/entity/created", WORK_ITEM_COMMENT_CREATED):
         await _reset_platform_event_index(di, event_type)
 
 
@@ -81,7 +67,7 @@ async def _ensure_catalog_in_redis() -> None:
 async def test_catalog_api_returns_filter_fields_for_real_events(
     app, client, unique_id: str
 ) -> None:
-    """GET catalog: crm + comment_created отдают leaf paths / enum для UI."""
+    """GET catalog: networkle + comment_created отдают leaf paths / enum для UI."""
     _ = app
     _ = unique_id
     await _ensure_catalog_in_redis()
@@ -99,18 +85,18 @@ async def test_catalog_api_returns_filter_fields_for_real_events(
         if isinstance(item, dict)
     }
 
-    crm = by_type["crm/entity/created"]
-    crm_fields = {
+    networkle = by_type["networkle/entity/created"]
+    networkle_fields = {
         require_json_object(field, "filter field")["path"]: require_json_object(
             field, "filter field"
         )
-        for field in crm["filter_fields"]
+        for field in networkle["filter_fields"]
         if isinstance(field, dict)
     }
-    assert "entity_type" in crm_fields
-    assert crm_fields["entity_type"]["value_kind"] == "string"
-    assert "contains" in crm_fields["entity_type"]["ops"]
-    assert "tags" in crm_fields
+    assert "entity_type" in networkle_fields
+    assert networkle_fields["entity_type"]["value_kind"] == "string"
+    assert "contains" in networkle_fields["entity_type"]["ops"]
+    assert "tags" in networkle_fields
 
     comment = by_type[WORK_ITEM_COMMENT_CREATED]
     comment_fields = {
@@ -246,7 +232,7 @@ async def test_create_platform_event_trigger_rejects_bad_filters_with_400(
         (
             "unknown path",
             {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "not_a_field", "op": "eq", "value": "x"}],
             },
         ),
@@ -271,7 +257,7 @@ async def test_create_platform_event_trigger_rejects_bad_filters_with_400(
         (
             "wrong value type",
             {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": 123}],
             },
         ),
@@ -317,11 +303,11 @@ async def test_create_platform_event_trigger_accepts_catalog_filters(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM task created",
+            "name": "NETWORKLE task created",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [
                     {"path": "entity_type", "op": "eq", "value": "task"},
                     {"path": "tags", "op": "contains", "value": "vip"},
@@ -340,13 +326,13 @@ async def test_create_platform_event_trigger_accepts_catalog_filters(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     indexed = await di.redis_client.smembers(
-        platform_event_trigger_index_key("crm/entity/created")
+        platform_event_trigger_index_key("networkle/entity/created")
     )
     assert member in indexed
 
     await FlowConfig.delete_by_flow_id(flow_id)
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
 
 
@@ -378,7 +364,7 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [
                     {"path": "entity_type", "op": "eq", "value": "task"},
                     {"path": "status", "op": "ne", "value": "archived"},
@@ -398,14 +384,14 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
             "name": "Always",
             "type": "platform_event",
             "enabled": True,
-            "config": {"event_type": "crm/entity/created", "filters": []},
+            "config": {"event_type": "networkle/entity/created", "filters": []},
             "output_mapping": {"content": "@const:always"},
         },
     )
     assert create_empty.status_code == 200, create_empty.text
 
     matching = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"e_{unique_id}",
@@ -428,7 +414,7 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
     assert fired_match == 2
 
     mismatch = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"e2_{unique_id}",
@@ -455,7 +441,7 @@ async def test_dispatch_eq_ne_contains_and_and_filters(
             company_id="system", flow_id=flow_id, trigger_id=trigger_id
         )
         _ = await di.redis_client.srem(
-            platform_event_trigger_index_key("crm/entity/created"), member
+            platform_event_trigger_index_key("networkle/entity/created"), member
         )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -580,7 +566,7 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [
                     {"path": "entity_type", "op": "eq", "value": "person"}
                 ],
@@ -601,13 +587,13 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
         "actor_user_id": f"user_{unique_id}",
     }
     await publish_domain_event(
-        "crm/entity/created",
+        "networkle/entity/created",
         payload,
         company_id="system",
         actor_user_id=f"user_{unique_id}",
     )
     event = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload=payload,
     )
@@ -624,7 +610,7 @@ async def test_publish_domain_event_then_dispatch_uses_same_payload_contract(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -648,11 +634,11 @@ async def test_update_platform_event_trigger_rejects_bad_filters_with_400(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "task"}],
             },
             "output_mapping": {"content": "@const:ok"},
@@ -664,7 +650,7 @@ async def test_update_platform_event_trigger_rejects_bad_filters_with_400(
         f"/flows/api/v1/flows/{flow_id}/triggers/{trigger_id}",
         json={
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "not_a_field", "op": "eq", "value": "x"}],
             }
         },
@@ -684,7 +670,7 @@ async def test_update_platform_event_trigger_rejects_bad_filters_with_400(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -708,11 +694,11 @@ async def test_update_platform_event_trigger_accepts_valid_filter_change(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "task"}],
             },
             "output_mapping": {"content": "@const:ok"},
@@ -724,7 +710,7 @@ async def test_update_platform_event_trigger_accepts_valid_filter_change(
         f"/flows/api/v1/flows/{flow_id}/triggers/{trigger_id}",
         json={
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "person"}],
             }
         },
@@ -742,12 +728,12 @@ async def test_update_platform_event_trigger_accepts_valid_filter_change(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     indexed = await di.redis_client.smembers(
-        platform_event_trigger_index_key("crm/entity/created")
+        platform_event_trigger_index_key("networkle/entity/created")
     )
     assert member in indexed
 
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -982,11 +968,11 @@ async def test_dispatch_persists_completed_state(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "person"}],
             },
             "output_mapping": {
@@ -998,7 +984,7 @@ async def test_dispatch_persists_completed_state(
     assert created.status_code == 200, created.text
 
     event = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"person_{unique_id}",
@@ -1023,7 +1009,7 @@ async def test_dispatch_persists_completed_state(
 
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
     session_id = f"{flow_id}:{run_id}"
-    state = await _await_completed_state(di, session_id)
+    state = await await_completed_state(di, session_id)
     assert state.content == f"Person {unique_id}"
     assert state.triggers[trigger_id].context["entity_id"] == f"person_{unique_id}"
     assert state.response == "PE completed"
@@ -1032,7 +1018,7 @@ async def test_dispatch_persists_completed_state(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -1060,11 +1046,11 @@ async def test_dispatch_idempotent_same_run_id(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [],
             },
             "output_mapping": {"content": "@const:ok"},
@@ -1073,7 +1059,7 @@ async def test_dispatch_idempotent_same_run_id(
     assert created.status_code == 200, created.text
 
     event = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"e_{unique_id}",
@@ -1096,7 +1082,7 @@ async def test_dispatch_idempotent_same_run_id(
     ) == 1
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
     session_id = f"{flow_id}:{run_id}"
-    state1 = await _await_completed_state(di, session_id)
+    state1 = await await_completed_state(di, session_id)
 
     assert await dispatch_platform_event_triggers(
         redis_client=di.redis_client,
@@ -1114,7 +1100,7 @@ async def test_dispatch_idempotent_same_run_id(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -1142,11 +1128,11 @@ async def test_handle_event_fires_triggers(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "organization"}],
             },
             "output_mapping": {"content": "payload.name"},
@@ -1155,7 +1141,7 @@ async def test_handle_event_fires_triggers(
     assert created.status_code == 200, created.text
 
     event = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"org_{unique_id}",
@@ -1180,7 +1166,7 @@ async def test_handle_event_fires_triggers(
     await consumer.handle_event(event)
 
     run_id = platform_event_trigger_run_id(event.event_id, trigger_id)
-    state = await _await_completed_state(di, f"{flow_id}:{run_id}")
+    state = await await_completed_state(di, f"{flow_id}:{run_id}")
     assert state.content == f"Org {unique_id}"
     assert state.response == "From handle_event"
 
@@ -1188,7 +1174,7 @@ async def test_handle_event_fires_triggers(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)
 
@@ -1216,11 +1202,11 @@ async def test_filter_mismatch_no_state(
         f"/flows/api/v1/flows/{flow_id}/triggers",
         json={
             "trigger_id": trigger_id,
-            "name": "CRM",
+            "name": "NETWORKLE",
             "type": "platform_event",
             "enabled": True,
             "config": {
-                "event_type": "crm/entity/created",
+                "event_type": "networkle/entity/created",
                 "filters": [{"path": "entity_type", "op": "eq", "value": "person"}],
             },
             "output_mapping": {"content": "@const:ok"},
@@ -1229,7 +1215,7 @@ async def test_filter_mismatch_no_state(
     assert created.status_code == 200, created.text
 
     event = PlatformEvent(
-        type="crm/entity/created",
+        type="networkle/entity/created",
         company_id="system",
         payload={
             "entity_id": f"task_{unique_id}",
@@ -1257,6 +1243,6 @@ async def test_filter_mismatch_no_state(
         company_id="system", flow_id=flow_id, trigger_id=trigger_id
     )
     _ = await di.redis_client.srem(
-        platform_event_trigger_index_key("crm/entity/created"), member
+        platform_event_trigger_index_key("networkle/entity/created"), member
     )
     await FlowConfig.delete_by_flow_id(flow_id)

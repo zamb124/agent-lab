@@ -7,25 +7,15 @@ from apps.flows.src.runtime.message_author import (
     FlowMessageAuthor,
     build_flow_message_author,
 )
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.no_test_doubles]
 
 
-def _state(*, flow_id: str, handoff_depth: int) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-{flow_id}",
-        context_id=f"context-{flow_id}",
-        user_id="user-1",
-        session_id=f"{flow_id}:context-{flow_id}",
-        handoff_depth=handoff_depth,
-    )
-
-
 def test_parent_flow_message_has_typed_agent_author() -> None:
     author = build_flow_message_author(
-        _state(flow_id="support_agent", handoff_depth=0),
+        workflow_state(flow_id="support_agent", handoff_depth=0, user_id="user-1"),
         node_id="answer",
     )
 
@@ -39,7 +29,7 @@ def test_parent_flow_message_has_typed_agent_author() -> None:
 
 def test_handoff_child_message_has_typed_subagent_author() -> None:
     author = build_flow_message_author(
-        _state(flow_id="returns_agent", handoff_depth=1),
+        workflow_state(flow_id="returns_agent", handoff_depth=1, user_id="user-1"),
         node_id="resolve_return",
     )
 
@@ -53,7 +43,9 @@ def test_handoff_child_message_has_typed_subagent_author() -> None:
 
 @pytest.mark.asyncio
 async def test_production_in_memory_emitter_preserves_subagent_author_on_chunks_and_terminal() -> None:
-    emitter = InMemoryEmitter(_state(flow_id="returns_agent", handoff_depth=1))
+    emitter = InMemoryEmitter(
+        workflow_state(flow_id="returns_agent", handoff_depth=1, user_id="user-1")
+    )
 
     await emitter.emit_text("Возврат оформлен")
     await emitter.emit_complete("Готово")

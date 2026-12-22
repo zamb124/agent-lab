@@ -148,7 +148,7 @@ function budgetNumber(value: unknown): number {
 }
 
 const INTEGRATION_LIST = Object.freeze([
-    { id: 'crm', route: '/crm' },
+    { id: 'networkle', route: '/networkle' },
     { id: 'flows', route: '/flows' },
     { id: 'rag', route: '/rag' },
     { id: 'sync', route: '/sync' },
@@ -690,7 +690,6 @@ export class FrontendSettingsPage extends PlatformPage {
         this._capDelete = this.useOp('frontend/ai_provider_capability_delete');
         this._contextPut = this.useOp('frontend/ai_provider_llm_context_put');
         this._contextDelete = this.useOp('frontend/ai_provider_llm_context_delete');
-        this._customCreate = this.useOp('frontend/ai_custom_provider_create');
         this._customDelete = this.useOp('frontend/ai_custom_provider_delete');
         this._searchLoad = this.useOp('search/providers_load');
         this._searchProviderPut = this.useOp('search/provider_update');
@@ -708,7 +707,8 @@ export class FrontendSettingsPage extends PlatformPage {
         this._lastSeededCompanyRef = null;
         this._lastSeededAiRef = null;
         this._lastSeededSearchRef = null;
-        this._activeTab = 'company';
+        this._activeTab = new URLSearchParams(location.search).get('tab') === 'ai_providers'
+            ? 'ai_providers' : 'company';
         this._storageName = '';
         this._storageEndpoint = '';
         this._storageBucket = '';
@@ -743,7 +743,6 @@ export class FrontendSettingsPage extends PlatformPage {
     private _capDelete: OpController;
     private _contextPut: OpController;
     private _contextDelete: OpController;
-    private _customCreate: OpController;
     private _customDelete: OpController;
     private _searchLoad: OpController;
     private _searchProviderPut: OpController;
@@ -1205,13 +1204,8 @@ export class FrontendSettingsPage extends PlatformPage {
         };
     }
 
-    _openCustomProviderModal() {
-        this.openModal('frontend.ai_custom_provider_create', { initialProvider: null });
-    }
-
-    _openCustomProviderEdit(raw: unknown) {
-        const row = this._normalizeCustomProviderRow(raw);
-        this.openModal('frontend.ai_custom_provider_create', { initialProvider: row });
+    _openCustomProviderModal(availableCapabilities: string[], initialProvider: Record<string, unknown> | null = null) {
+        this.openModal('frontend.ai_custom_provider_create', { initialProvider, availableCapabilities });
     }
 
     _renderAiProvidersTab() {
@@ -1223,6 +1217,7 @@ export class FrontendSettingsPage extends PlatformPage {
             throw new Error('settings: ai providers payload must be an object');
         }
         const capabilities = arrayField(data.capabilities, 'settings: capabilities');
+        const customCapabilities = arrayField(data.custom_capabilities, 'settings: custom capabilities').map(String);
         const customProviders = arrayField(data.custom_providers, 'settings: custom_providers');
         const catalog = recordField(data.catalog, 'settings: catalog');
         return html`
@@ -1231,7 +1226,7 @@ export class FrontendSettingsPage extends PlatformPage {
             <section>
                 <div class="header">
                     <h3>${this.t('settings_page.ai_providers.section_custom_providers')}</h3>
-                    <glass-button size="sm" @click=${() => this._openCustomProviderModal()}>
+                    <glass-button size="sm" @click=${() => this._openCustomProviderModal(customCapabilities)}>
                         ${this.t('settings_page.ai_providers.add_custom_provider')}
                     </glass-button>
                 </div>
@@ -1246,7 +1241,7 @@ export class FrontendSettingsPage extends PlatformPage {
                                   const title = p.label.length > 0 ? p.label : (p.id.length > 0 ? p.id : '—');
                                   const ref = p.id ? `custom:${p.id}` : '—';
                                   const url = p.base_url.length > 0 ? p.base_url : '—';
-                                  const caps = p.capabilities.length ? p.capabilities.join(', ') : '—';
+                                  const caps = p.capabilities.length ? p.capabilities.map(cap => this.t(`settings_page.ai_providers.cap_${cap}`)).join(', ') : '—';
                                   const km = p.key_masked.length > 0 ? p.key_masked : '—';
                                   return html`
                                       <div class="custom-provider-card">
@@ -1263,7 +1258,7 @@ export class FrontendSettingsPage extends PlatformPage {
                                                         <glass-button
                                                             variant="ghost"
                                                             size="sm"
-                                                            @click=${() => this._openCustomProviderEdit(raw)}
+                                                            @click=${() => this._openCustomProviderModal(customCapabilities, p)}
                                                         >${this.t('settings_page.ai_providers.edit_custom')}</glass-button>
                                                         <glass-button
                                                             variant="danger"

@@ -71,7 +71,6 @@ LOG_LLM_TTFT_MS = "llm.ttft_ms"
 LOG_LLM_OUTPUT_TPS = "llm.output_tokens_per_second"
 LOG_LLM_HAS_TOOL_CALLS = "llm.has_tool_calls"
 LOG_LLM_STREAM = "llm.stream"
-LOG_LLM_URL = "llm.url"
 
 # Файлы
 LOG_FILE_ID = "file.id"

@@ -36,8 +36,10 @@ from core.http.egress_route_preference import (
     egress_prefer_proxy_set,
     normalized_http_origin,
 )
+from core.http.proxy_pool import ConnectionTrace, configured_routes, proxy_pool
 from core.logging import get_logger
 from core.types import JsonValue, require_json_value
+from core.utils.domain import local_base_domain
 
 logger = get_logger(__name__)
 
@@ -116,22 +118,6 @@ async def _send_request(
     return await client.request(method, url, timeout=timeout, **request_kwargs)
 
 
-def _httpx_async_client_kwargs(merged_kwargs: HttpRequestKwargs) -> HttpClientKwargs:
-    """Отделяет kwargs конструктора AsyncClient от параметров одного HTTP-запроса."""
-    client_kwargs: HttpClientKwargs = {}
-    if "auth" in merged_kwargs:
-        client_kwargs["auth"] = merged_kwargs["auth"]
-    if "params" in merged_kwargs:
-        client_kwargs["params"] = merged_kwargs["params"]
-    if "headers" in merged_kwargs:
-        client_kwargs["headers"] = merged_kwargs["headers"]
-    if "cookies" in merged_kwargs:
-        client_kwargs["cookies"] = merged_kwargs["cookies"]
-    if "follow_redirects" in merged_kwargs:
-        client_kwargs["follow_redirects"] = merged_kwargs["follow_redirects"]
-    return client_kwargs
-
-
 PUBLIC_OAUTH_DIRECT_ATTEMPTS_BEFORE_PROXY = 3
 PUBLIC_OAUTH_DIRECT_ATTEMPTS_AFTER_PROXY = 2
 
@@ -177,6 +163,12 @@ def _response_indicates_geo_block(response: httpx2.Response) -> bool:
     return any(marker in body for marker in _GEO_BLOCK_BODY_MARKERS)
 
 
+def _replayable(method: str, kwargs: HttpRequestKwargs) -> bool:
+    return method in {"GET", "HEAD", "OPTIONS"} and not any(
+        key in kwargs for key in ("content", "data", "json", "files")
+    )
+
+
 async def _should_retry_http_via_proxy(response: httpx2.Response) -> bool:
     if response.status_code in _retry_http_statuses_for_smart():
         return True
@@ -209,7 +201,6 @@ async def _request_direct_burst(
                 last = e
                 logger.warning(
                     "http.event",
-                    url=url,
                     __name__=type(e).__name__,
                     attempt=attempt + 1,
                     attempts=attempts,
@@ -247,7 +238,6 @@ async def request_public_oauth(
     except _CONNECT_RETRY_EXCEPTIONS as exc:
         logger.warning(
             "http.direct_burst.exhausted",
-            url=url,
             exception_type=type(exc).__name__,
         )
 
@@ -258,7 +248,7 @@ async def request_public_oauth(
             ) as client:
                 return await client.request(method.upper(), url, **kwargs)
         except _CONNECT_RETRY_EXCEPTIONS as e:
-            logger.warning("http.event", url=url, __name__=type(e).__name__)
+            logger.warning("http.event", exception_type=type(e).__name__)
 
     return await _request_direct_burst(
         method,
@@ -270,24 +260,23 @@ async def request_public_oauth(
     )
 
 
-def _is_local_url(url: str) -> bool:
+def _local_route(url: str, strategy: ProxyStrategy) -> bool:
     try:
-        hostname = urlparse(url).hostname or ""
-        return (
-            # Однолейбловые имена (service DNS в кластере: ``browser``,
-            # ``redis``) и внутренние суффиксы — публичное имя без точки
-            # существовать не может.
-            "." not in hostname
-            or hostname.endswith(".localhost")
-            or hostname.endswith(".internal")
-            or hostname.endswith(".svc.cluster.local")
-            or hostname in ("localhost", "127.0.0.1", "::1")
-            or hostname.startswith("192.168.")
-            or hostname.startswith("10.")
-            or hostname.startswith("172.16.")
-        )
-    except Exception:
-        return False
+        host = (urlparse(url).hostname or "").rstrip(".")
+    except ValueError as exc:
+        raise httpx2.InvalidURL("Invalid request host") from exc
+    # In-process transports may use a relative path. It has no external origin.
+    if not host and (strategy == ProxyStrategy.PROXY_ONLY or not url.startswith("/")):
+        raise httpx2.InvalidURL("An absolute destination is required")
+    local = (
+        ("." not in host and ":" not in host)
+        or host.endswith((".internal", ".local", ".svc"))
+        or ".svc." in host
+        or local_base_domain(host) is not None
+    )
+    if local and strategy == ProxyStrategy.PROXY_ONLY:
+        raise httpx2.ConnectError("Proxy-only strategy cannot reach an internal destination")
+    return local
 
 
 async def request_with_strategy(
@@ -300,128 +289,11 @@ async def request_with_strategy(
     timeout: float = 30.0,
     **kwargs: Unpack[HttpRequestKwargs],
 ) -> httpx2.Response:
-    """
-    Программируемый HTTP клиент с настраиваемой стратегией прокси.
-
-    Аргументы:
-        method: HTTP метод (GET, POST и т.д.)
-        url: URL для запроса
-        strategy: Стратегия использования прокси (`ProxyStrategy` или ее строковое значение)
-        proxy_attempts: Количество попыток через прокси (для proxy_first)
-        direct_attempts: Количество попыток прямого подключения (для direct_first)
-        timeout: Таймаут запросов
-        **kwargs: Параметры для `client.request` (json, data, files, headers, ...). Ключи только
-            для запроса (`json`, `data`, `files`, `content`, `extensions`) не передаются в
-            конструктор `httpx2.AsyncClient`.
-
-    Возвращает:
-        httpx2.Response
-
-    Исключения:
-        httpx2.ConnectError: Если все попытки подключения не удались
-    """
-    strategy = _require_proxy_strategy(strategy)
-
-    if strategy == ProxyStrategy.DIRECT_ONLY or _is_local_url(url):
-        return await _request_direct_burst(
-            method,
-            url,
-            timeout=timeout,
-            attempts=direct_attempts,
-            **kwargs,
-        )
-
-    if strategy == ProxyStrategy.PROXY_ONLY:
-        if not _platform_proxy_active():
-            raise httpx2.ConnectError("Proxy requested but not configured")
-        client_kw = _httpx_async_client_kwargs(kwargs)
-        async with get_httpx_client(
-            timeout=timeout,
-            strategy=ProxyStrategy.PROXY_ONLY,
-            proxy_attempts=proxy_attempts,
-            **client_kw,
-        ) as client:
-            return await client.request(method.upper(), url, **kwargs)
-
-    if strategy == ProxyStrategy.DIRECT_FIRST:
-        # Проверяем, помечен ли origin для прокси (обучение SMART/DIRECT_FIRST)
-        origin = normalized_http_origin(url)
-        prefer = False
-        if _platform_proxy_active():
-            prefer = await egress_prefer_proxy_get(origin)
-
-        if not prefer:
-            try:
-                return await _request_direct_burst(
-                    method,
-                    url,
-                    timeout=timeout,
-                    attempts=direct_attempts,
-                    **kwargs,
-                )
-            except _CONNECT_RETRY_EXCEPTIONS as exc:
-                logger.warning(
-                    "http.direct_burst.exhausted",
-                    url=url,
-                    exception_type=type(exc).__name__,
-                )
-
-        if _platform_proxy_active():
-            try:
-                client_kw = _httpx_async_client_kwargs(kwargs)
-                async with get_httpx_client(
-                    timeout=timeout,
-                    strategy=ProxyStrategy.PROXY_ONLY,
-                    proxy_attempts=proxy_attempts,
-                    **client_kw,
-                ) as client:
-                    resp = await client.request(method.upper(), url, **kwargs)
-                    await egress_prefer_proxy_set(origin)
-                    return resp
-            except _CONNECT_RETRY_EXCEPTIONS as exc:
-                logger.warning(
-                    "http.proxy.connect_failed",
-                    url=url,
-                    exception_type=type(exc).__name__,
-                )
-                await egress_prefer_proxy_delete(origin)
-
-        return await _request_direct_burst(
-            method,
-            url,
-            timeout=timeout,
-            attempts=1,
-            **kwargs,
-        )
-
-    if strategy == ProxyStrategy.PROXY_FIRST:
-        if _platform_proxy_active():
-            try:
-                client_kw = _httpx_async_client_kwargs(kwargs)
-                async with get_httpx_client(
-                    timeout=timeout,
-                    strategy=ProxyStrategy.PROXY_ONLY,
-                    proxy_attempts=proxy_attempts,
-                    **client_kw,
-                ) as client:
-                    return await client.request(method.upper(), url, **kwargs)
-            except _CONNECT_RETRY_EXCEPTIONS:
-                logger.warning("http.event", url=url)
-
-        return await _request_direct_burst(
-            method,
-            url,
-            timeout=timeout,
-            attempts=direct_attempts,
-            **kwargs,
-        )
-
-    if strategy == ProxyStrategy.SMART:
-        client_kw = _httpx_async_client_kwargs(kwargs)
-        async with get_httpx_client(
-            timeout=timeout, strategy=ProxyStrategy.SMART, **client_kw
-        ) as client:
-            return await client.request(method.upper(), url, **kwargs)
+    """Run a single request through the same routing policy as the streaming client."""
+    async with get_httpx_client(
+        timeout=timeout, strategy=strategy, proxy_attempts=proxy_attempts, direct_attempts=direct_attempts
+    ) as client:
+        return await client.request(method, url, **kwargs)
 
 
 class SmartProxyClient:
@@ -431,7 +303,6 @@ class SmartProxyClient:
     При ConnectTimeout автоматически пробует следующий прокси.
     """
 
-    MAX_PROXY_RETRIES: ClassVar[int] = 3
     # Loopback под параллельной нагрузкой теряет SYN (accept-очередь granian
     # и проброс портов Docker Desktop на macOS): connect, не дошедший до
     # сервера, безопасно повторить — запрос не был отправлен.
@@ -441,19 +312,21 @@ class SmartProxyClient:
     def __init__(
         self,
         timeout: float = 30.0,
-        use_proxy: bool = False,
         *,
         strategy: ProxyStrategy = ProxyStrategy.DIRECT_FIRST,
         proxy_attempts: int = 3,
-        direct_attempts: int = 2,
+        direct_attempts: int = 1,
         **kwargs: Unpack[HttpClientKwargs],
     ) -> None:
         self.timeout: float = timeout
-        self.use_proxy: bool = use_proxy
         self.kwargs: HttpClientKwargs = kwargs
-        self._client: httpx2.AsyncClient | None = None
+        self._streams: set[_StreamContextManager] = set()
         self._settings: BaseSettings | None = None
         self._strategy: ProxyStrategy = strategy
+        if direct_attempts < 1:
+            raise ValueError("direct_attempts must be positive")
+        if proxy_attempts < 1:
+            raise ValueError("proxy_attempts must be positive")
         self._proxy_attempts: int = proxy_attempts
         self._direct_attempts: int = direct_attempts
 
@@ -466,26 +339,16 @@ class SmartProxyClient:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        if self._client:
-            await self._client.aclose()
-            self._client = None
+        await self.aclose()
 
     async def aclose(self) -> None:
-        if self._client:
-            await self._client.aclose()
-            self._client = None
+        for stream in tuple(self._streams):
+            await stream.close_response()
 
     def _get_settings(self) -> BaseSettings:
         if self._settings is None:
             self._settings = get_settings()
         return self._settings
-
-    def platform_settings(self) -> BaseSettings:
-        return self._get_settings()
-
-    @property
-    def strategy(self) -> ProxyStrategy:
-        return self._strategy
 
     def _create_client(self, proxy_url: str | None = None) -> httpx2.AsyncClient:
         if proxy_url is not None:
@@ -503,10 +366,7 @@ class SmartProxyClient:
             **kwargs,
         )
 
-    def create_client(self, proxy_url: str | None = None) -> httpx2.AsyncClient:
-        return self._create_client(proxy_url)
-
-    def _absolute_request_url(self, url: str) -> str:
+    def absolute_request_url(self, url: str) -> str:
         if url.startswith("http://") or url.startswith("https://"):
             return url
         base = self.kwargs.get("base_url")
@@ -517,166 +377,157 @@ class SmartProxyClient:
             )
         return urljoin(str(base), url)
 
-    def absolute_request_url(self, url: str) -> str:
-        return self._absolute_request_url(url)
-
-    def is_local_url(self, url: str) -> bool:
-        return _is_local_url(url)
-
-    async def _request_via_proxy_rotation(
-        self, http_method: str, url: str, **kwargs: Unpack[HttpRequestKwargs]
-    ) -> httpx2.Response:
-        settings = self._get_settings()
-
-        for attempt in range(self.MAX_PROXY_RETRIES):
-            proxy_url = settings.proxy.get_next_proxy()
-            logger.debug("http.proxy", proxy_url=proxy_url[:40] if proxy_url else 'None', url=url)
-
-            try:
-                async with self._create_client(proxy_url) as client:
-                    response = await _send_request(client, http_method, url, kwargs)
-                    return response
-
-            except (httpx2.ConnectTimeout, httpx2.ConnectError) as e:
-                settings.proxy.mark_last_proxy_failed()
-
-                if attempt < self.MAX_PROXY_RETRIES - 1:
-                    logger.warning(
-                        "http.proxy.failed.switching.next.proxy",
-                        proxy_url=proxy_url,
-                        __name__=type(e).__name__,
-                        attempt=attempt + 2,
-                        MAX_PROXY_RETRIES=self.MAX_PROXY_RETRIES,
-                    )
-                else:
-                    logger.error("http.proxy.attempts.failed", url=url)
-                    raise
-        raise RuntimeError("proxy rotation exited without response")
-
-    async def _request_with_retry(
+    async def _attempt(
         self,
         method: str,
         url: str,
-        **kwargs: Unpack[HttpRequestKwargs],
+        kwargs: HttpRequestKwargs,
+        stream: "_StreamContextManager | None",
+        proxy: str | None = None,
     ) -> httpx2.Response:
-        http_method = method.upper()
-        strategy = self._strategy
+        client = self._create_client(proxy)
+        trace = ConnectionTrace(kwargs.get("extensions"))
+        options: HttpRequestKwargs = {**kwargs, "extensions": {**(kwargs.get("extensions") or {}), "trace": trace}}
+        try:
+            if stream is not None:
+                response = await stream.open_response(client, options)
+            else:
+                async with client:
+                    response = await _send_request(client, method, url, options)
+        except (httpx2.ConnectTimeout, httpx2.ConnectError, httpx2.ProxyError) as exc:
+            if trace.sent:
+                # A redirect or callback failed after transmission. Do not replay the body.
+                raise httpx2.ReadError("Connection failed after request transmission") from exc
+            raise
+        if proxy is not None and trace.seconds is not None and response.status_code != 407:
+            proxy_pool.record(normalized_http_origin(self.absolute_request_url(url)), proxy, trace.seconds)
+        return response
 
-        if _is_local_url(url):
-            last_exc: httpx2.ConnectError | httpx2.ConnectTimeout | None = None
-            for attempt in range(self.LOCAL_CONNECT_ATTEMPTS):
-                try:
-                    async with self._create_client() as client:
-                        return await _send_request(
-                            client,
-                            http_method,
-                            url,
-                            kwargs,
-                            timeout=self.timeout,
-                        )
-                except _CONNECT_RETRY_EXCEPTIONS as exc:
-                    last_exc = exc
-                    if attempt + 1 < self.LOCAL_CONNECT_ATTEMPTS:
-                        await asyncio.sleep(self.LOCAL_CONNECT_RETRY_DELAY_SEC)
-            if last_exc is None:
-                raise RuntimeError("local request: LOCAL_CONNECT_ATTEMPTS must be >= 1")
-            raise last_exc
-
-        absolute_url = self._absolute_request_url(url)
-        origin = normalized_http_origin(absolute_url)
-
-        prefer = False
-        if (
-            _platform_proxy_active()
-            and strategy in (ProxyStrategy.SMART, ProxyStrategy.DIRECT_FIRST)
-            and not self.use_proxy
-        ):
-            prefer = await egress_prefer_proxy_get(origin)
-
-        if prefer and strategy in (ProxyStrategy.SMART, ProxyStrategy.DIRECT_FIRST):
+    async def _request_via_proxy_rotation(
+        self,
+        method: str,
+        url: str,
+        kwargs: HttpRequestKwargs,
+        stream: "_StreamContextManager | None",
+        origin: str,
+    ) -> httpx2.Response:
+        config = self._get_settings().proxy
+        urls = configured_routes(config.proxies) if config.enabled else []
+        routes = proxy_pool.routes(origin, urls, self._proxy_attempts)
+        if not routes:
+            raise httpx2.ConnectError("Proxy requested but not configured")
+        for index, proxy in enumerate(routes):
             try:
-                response = await self._request_via_proxy_rotation(http_method, url, **kwargs)
+                response = await self._attempt(method, url, kwargs, stream, proxy)
+            except (httpx2.ConnectTimeout, httpx2.ConnectError, httpx2.ProxyError) as exc:
+                proxy_pool.record(origin, proxy, None)
+                logger.warning("http.proxy.connect_failed", attempt=index + 1, exception_type=type(exc).__name__)
+                if index + 1 == len(routes):
+                    if isinstance(exc, httpx2.ProxyError):
+                        raise httpx2.ConnectError("Proxy tunnel unavailable") from exc
+                    raise
+                continue
+            if response.status_code == 407:
+                proxy_pool.record(origin, proxy, None)
+                if index + 1 < len(routes) and _replayable(method, kwargs):
+                    await _discard_response(response, stream)
+                    continue
+            return response
+        raise RuntimeError("proxy rotation exited without response")
+
+    async def route_request(
+        self,
+        method: str,
+        url: str,
+        kwargs: HttpRequestKwargs,
+        stream: "_StreamContextManager | None",
+    ) -> httpx2.Response:
+        strategy = self._strategy
+        absolute = self.absolute_request_url(url) if self.kwargs.get("base_url") else url
+
+        local = _local_route(absolute, strategy)
+
+        async def direct() -> httpx2.Response:
+            attempts = self.LOCAL_CONNECT_ATTEMPTS if local else self._direct_attempts
+            for attempt in range(attempts):
+                try:
+                    return await self._attempt(method, url, kwargs, stream)
+                except _CONNECT_RETRY_EXCEPTIONS:
+                    if attempt + 1 == attempts:
+                        raise
+                    if local:
+                        await asyncio.sleep(self.LOCAL_CONNECT_RETRY_DELAY_SEC)
+            raise RuntimeError("connection budget must be positive")
+
+        if local or strategy == ProxyStrategy.DIRECT_ONLY:
+            return await direct()
+        origin = normalized_http_origin(absolute)
+
+        async def via_proxy() -> httpx2.Response:
+            return await self._request_via_proxy_rotation(method, url, kwargs, stream, origin)
+
+        if strategy == ProxyStrategy.PROXY_ONLY:
+            return await via_proxy()
+        if strategy == ProxyStrategy.PROXY_FIRST:
+            try:
+                return await via_proxy()
+            except _CONNECT_RETRY_EXCEPTIONS:
+                return await direct()
+
+        if not _platform_proxy_active():
+            return await direct()
+        if await egress_prefer_proxy_get(origin):
+            try:
+                response = await via_proxy()
             except _CONNECT_RETRY_EXCEPTIONS:
                 await egress_prefer_proxy_delete(origin)
-                async with self._create_client() as client:
-                    return await _send_request(client, http_method, url, kwargs)
+                return await direct()
             if response.is_success:
                 await egress_prefer_proxy_set(origin)
                 return response
-            await response.aclose()
             await egress_prefer_proxy_delete(origin)
-            async with self._create_client() as client:
-                direct_resp = await _send_request(client, http_method, url, kwargs)
-            return direct_resp
-
-        if strategy == ProxyStrategy.SMART:
-            try:
-                async with self._create_client() as client:
-                    response = await _send_request(client, http_method, url, kwargs)
-            except _CONNECT_RETRY_EXCEPTIONS:
-                if _platform_proxy_active():
-                    response = await self._request_via_proxy_rotation(http_method, url, **kwargs)
-                    if response.is_success:
-                        await egress_prefer_proxy_set(origin)
-                    return response
-                raise
-            if await _should_retry_http_via_proxy(response) and _platform_proxy_active():
-                # SMART-маршрут: origin заблокировал direct, learn в proxy —
-                # штатное переключение, а не отказ (фейл всех proxy — ERROR ниже).
-                logger.info("http.platform.proxy", status_code=response.status_code, url=url)
-                await response.aclose()
-                response = await self._request_via_proxy_rotation(http_method, url, **kwargs)
-                if response.is_success:
-                    await egress_prefer_proxy_set(origin)
+            if not _replayable(method, kwargs):
                 return response
-            return response
+            await _discard_response(response, stream)
+            return await direct()
 
-        if strategy == ProxyStrategy.DIRECT_FIRST:
+        try:
+            response = await direct()
+        except _CONNECT_RETRY_EXCEPTIONS:
             try:
-                async with self._create_client() as client:
-                    return await _send_request(client, http_method, url, kwargs)
+                response = await via_proxy()
             except _CONNECT_RETRY_EXCEPTIONS:
-                if not _platform_proxy_active():
+                if strategy != ProxyStrategy.DIRECT_FIRST:
                     raise
-                try:
-                    response = await self._request_via_proxy_rotation(
-                        http_method, url, **kwargs
-                    )
-                except _CONNECT_RETRY_EXCEPTIONS:
-                    await egress_prefer_proxy_delete(origin)
-                    async with self._create_client() as client:
-                        return await _send_request(client, http_method, url, kwargs)
-                if response.is_success:
-                    await egress_prefer_proxy_set(origin)
+                await egress_prefer_proxy_delete(origin)
+                return await direct()
+        else:
+            if (
+                strategy != ProxyStrategy.SMART
+                or not _replayable(method, kwargs)
+                or not await _should_retry_http_via_proxy(response)
+            ):
                 return response
-
-        if not self.use_proxy:
-            async with self._create_client() as client:
-                return await _send_request(client, http_method, url, kwargs)
-
-        if strategy == ProxyStrategy.PROXY_FIRST:
-            try:
-                return await self._request_via_proxy_rotation(http_method, url, **kwargs)
-            except _CONNECT_RETRY_EXCEPTIONS:
-                async with self._create_client() as client:
-                    return await _send_request(client, http_method, url, kwargs)
-
-        return await self._request_via_proxy_rotation(http_method, url, **kwargs)
+            await _discard_response(response, stream)
+            response = await via_proxy()
+        if response.is_success:
+            await egress_prefer_proxy_set(origin)
+        return response
 
     async def get(self, url: str, **kwargs: Unpack[HttpRequestKwargs]) -> httpx2.Response:
-        return await self._request_with_retry("get", url, **kwargs)
+        return await self.request("get", url, **kwargs)
 
     async def post(self, url: str, **kwargs: Unpack[HttpRequestKwargs]) -> httpx2.Response:
-        return await self._request_with_retry("post", url, **kwargs)
+        return await self.request("post", url, **kwargs)
 
     async def put(self, url: str, **kwargs: Unpack[HttpRequestKwargs]) -> httpx2.Response:
-        return await self._request_with_retry("put", url, **kwargs)
+        return await self.request("put", url, **kwargs)
 
     async def delete(self, url: str, **kwargs: Unpack[HttpRequestKwargs]) -> httpx2.Response:
-        return await self._request_with_retry("delete", url, **kwargs)
+        return await self.request("delete", url, **kwargs)
 
     async def patch(self, url: str, **kwargs: Unpack[HttpRequestKwargs]) -> httpx2.Response:
-        return await self._request_with_retry("patch", url, **kwargs)
+        return await self.request("patch", url, **kwargs)
 
     async def request(
         self,
@@ -684,7 +535,7 @@ class SmartProxyClient:
         url: str,
         **kwargs: Unpack[HttpRequestKwargs],
     ) -> httpx2.Response:
-        return await self._request_with_retry(method.lower(), url, **kwargs)
+        return await self.route_request(method.upper(), url, kwargs, None)
 
     def stream(
         self,
@@ -692,7 +543,7 @@ class SmartProxyClient:
         url: str,
         **kwargs: Unpack[HttpRequestKwargs],
     ) -> "_StreamContextManager":
-        return _StreamContextManager(self, method, url, **kwargs)
+        return _StreamContextManager(self, self._streams, method, url, **kwargs)
 
 
 class _StreamContextManager:
@@ -701,10 +552,12 @@ class _StreamContextManager:
     def __init__(
         self,
         smart_client: SmartProxyClient,
+        active: set["_StreamContextManager"],
         method: str,
         url: str,
         **kwargs: Unpack[HttpRequestKwargs],
     ) -> None:
+        self._active: set[_StreamContextManager] = active
         self._smart_client: SmartProxyClient = smart_client
         self._method: str = method
         self._url: str = url
@@ -712,177 +565,29 @@ class _StreamContextManager:
         self._client: httpx2.AsyncClient | None = None
         self._stream_cm: AbstractAsyncContextManager[httpx2.Response] | None = None
 
-    async def _enter_direct_stream(self) -> httpx2.Response:
-        self._client = self._smart_client.create_client()
-        self._stream_cm = self._client.stream(
-            self._method,
-            self._url,
-            **_normalized_request_kwargs(self._kwargs),
-        )
-        return await self._stream_cm.__aenter__()
+    async def open_response(
+        self, client: httpx2.AsyncClient, options: HttpRequestKwargs
+    ) -> httpx2.Response:
+        self._client = client
+        try:
+            context = client.stream(self._method, self._url, **_normalized_request_kwargs(options))
+            response = await context.__aenter__()
+            self._stream_cm = context
+            self._active.add(self)
+            return response
+        except BaseException:
+            await self.close_response()
+            raise
 
-    async def _cleanup_stream(self) -> None:
-        if self._stream_cm:
-            _ = await self._stream_cm.__aexit__(None, None, None)
-            self._stream_cm = None
-        if self._client:
-            await self._client.aclose()
-            self._client = None
+    async def close_response(self) -> None:
+        await self.__aexit__(None, None, None)
 
     async def __aenter__(self) -> httpx2.Response:
-        strategy = self._smart_client.strategy
-
-        if self._smart_client.is_local_url(self._url):
-            local_exc: httpx2.ConnectError | httpx2.ConnectTimeout | None = None
-            for attempt in range(self._smart_client.LOCAL_CONNECT_ATTEMPTS):
-                try:
-                    return await self._enter_direct_stream()
-                except _CONNECT_RETRY_EXCEPTIONS as exc:
-                    local_exc = exc
-                    await self._cleanup_stream()
-                    if attempt + 1 < self._smart_client.LOCAL_CONNECT_ATTEMPTS:
-                        await asyncio.sleep(self._smart_client.LOCAL_CONNECT_RETRY_DELAY_SEC)
-            if local_exc is None:
-                raise RuntimeError("local stream: LOCAL_CONNECT_ATTEMPTS must be >= 1")
-            raise local_exc
-
-        absolute_url = self._smart_client.absolute_request_url(self._url)
-        origin = normalized_http_origin(absolute_url)
-
-        prefer = False
-        if (
-            _platform_proxy_active()
-            and strategy in (ProxyStrategy.SMART, ProxyStrategy.DIRECT_FIRST)
-            and not self._smart_client.use_proxy
-        ):
-            prefer = await egress_prefer_proxy_get(origin)
-
-        if prefer and strategy in (ProxyStrategy.SMART, ProxyStrategy.DIRECT_FIRST):
-            settings = self._smart_client.platform_settings()
-            last_exc: BaseException | None = None
-            for attempt in range(self._smart_client.MAX_PROXY_RETRIES):
-                proxy_url = settings.proxy.get_next_proxy()
-                try:
-                    self._client = self._smart_client.create_client(proxy_url)
-                    self._stream_cm = self._client.stream(
-                        self._method,
-                        self._url,
-                        **_normalized_request_kwargs(self._kwargs),
-                    )
-                    response = await self._stream_cm.__aenter__()
-                    if response.is_success:
-                        await egress_prefer_proxy_set(origin)
-                        return response
-                    await self._cleanup_stream()
-                    await egress_prefer_proxy_delete(origin)
-                    return await self._enter_direct_stream()
-                except (httpx2.ConnectTimeout, httpx2.ConnectError) as e:
-                    last_exc = e
-                    settings.proxy.mark_last_proxy_failed()
-                    await self._cleanup_stream()
-                    if attempt < self._smart_client.MAX_PROXY_RETRIES - 1:
-                        logger.warning("http.proxy.failed.switching.next.proxy", proxy_url=proxy_url, __name__=type(e).__name__)
-            await egress_prefer_proxy_delete(origin)
-            if last_exc is not None:
-                return await self._enter_direct_stream()
-            raise RuntimeError("stream proxy rotation: unexpected state")
-
-        if strategy == ProxyStrategy.SMART:
-            try:
-                response = await self._enter_direct_stream()
-            except _CONNECT_RETRY_EXCEPTIONS:
-                if _platform_proxy_active():
-                    settings = self._smart_client.platform_settings()
-                    for attempt in range(self._smart_client.MAX_PROXY_RETRIES):
-                        proxy_url = settings.proxy.get_next_proxy()
-                        try:
-                            self._client = self._smart_client.create_client(proxy_url)
-                            self._stream_cm = self._client.stream(
-                                self._method,
-                                self._url,
-                                **_normalized_request_kwargs(self._kwargs),
-                            )
-                            response = await self._stream_cm.__aenter__()
-                            if response.is_success:
-                                await egress_prefer_proxy_set(origin)
-                            return response
-                        except (httpx2.ConnectTimeout, httpx2.ConnectError) as e:
-                            settings.proxy.mark_last_proxy_failed()
-                            await self._cleanup_stream()
-                            if attempt < self._smart_client.MAX_PROXY_RETRIES - 1:
-                                logger.warning("http.proxy.failed.stream.connect.retry", proxy_url=proxy_url, __name__=type(e).__name__)
-                            else:
-                                raise
-                else:
-                    raise
-            else:
-                if await _should_retry_http_via_proxy(response) and _platform_proxy_active():
-                    logger.info("http.stream.platform.proxy", status_code=response.status_code, _url=self._url)
-                    await self._cleanup_stream()
-                    settings = self._smart_client.platform_settings()
-                    for attempt in range(self._smart_client.MAX_PROXY_RETRIES):
-                        proxy_url = settings.proxy.get_next_proxy()
-                        try:
-                            self._client = self._smart_client.create_client(proxy_url)
-                            self._stream_cm = self._client.stream(
-                                self._method,
-                                self._url,
-                                **_normalized_request_kwargs(self._kwargs),
-                            )
-                            response = await self._stream_cm.__aenter__()
-                            if response.is_success:
-                                await egress_prefer_proxy_set(origin)
-                            return response
-                        except (httpx2.ConnectTimeout, httpx2.ConnectError) as e:
-                            settings.proxy.mark_last_proxy_failed()
-                            await self._cleanup_stream()
-                            if attempt < self._smart_client.MAX_PROXY_RETRIES - 1:
-                                logger.warning(
-                                    "http.proxy.failed.stream.attempt",
-                                    proxy_url=proxy_url,
-                                    __name__=type(e).__name__,
-                                    attempt=attempt + 2,
-                                    MAX_PROXY_RETRIES=self._smart_client.MAX_PROXY_RETRIES,
-                                )
-                            else:
-                                logger.error("http.proxy.stream.attempts.failed", _url=self._url)
-                                raise
-                return response
-
-        if not self._smart_client.use_proxy:
-            return await self._enter_direct_stream()
-
-        settings = self._smart_client.platform_settings()
-
-        for attempt in range(self._smart_client.MAX_PROXY_RETRIES):
-            proxy_url = settings.proxy.get_next_proxy()
-            logger.debug("http.proxy.stream", proxy_url=proxy_url[:40] if proxy_url else 'None', _url=self._url)
-
-            try:
-                self._client = self._smart_client.create_client(proxy_url)
-                self._stream_cm = self._client.stream(
-                    self._method,
-                    self._url,
-                    **_normalized_request_kwargs(self._kwargs),
-                )
-                return await self._stream_cm.__aenter__()
-
-            except (httpx2.ConnectTimeout, httpx2.ConnectError) as e:
-                settings.proxy.mark_last_proxy_failed()
-                await self._cleanup_stream()
-
-                if attempt < self._smart_client.MAX_PROXY_RETRIES - 1:
-                    logger.warning(
-                        "http.proxy.failed.stream.attempt",
-                        proxy_url=proxy_url,
-                        __name__=type(e).__name__,
-                        attempt=attempt + 2,
-                        MAX_PROXY_RETRIES=self._smart_client.MAX_PROXY_RETRIES,
-                    )
-                else:
-                    logger.error("http.proxy.attempts.failed", _url=self._url)
-                    raise
-        raise RuntimeError("stream proxy rotation exited without response")
+        try:
+            return await self._smart_client.route_request(self._method.upper(), self._url, self._kwargs, self)
+        except BaseException:
+            await self.close_response()
+            raise
 
     async def __aexit__(
         self,
@@ -890,18 +595,29 @@ class _StreamContextManager:
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
-        if self._stream_cm:
-            _ = await self._stream_cm.__aexit__(exc_type, exc_val, exc_tb)
-        if self._client:
-            await self._client.aclose()
-            self._client = None
+        self._active.discard(self)
+        context, self._stream_cm = self._stream_cm, None
+        client, self._client = self._client, None
+        try:
+            if context is not None:
+                _ = await context.__aexit__(exc_type, exc_val, exc_tb)
+        finally:
+            if client is not None:
+                await client.aclose()
+
+
+async def _discard_response(response: httpx2.Response, stream: _StreamContextManager | None) -> None:
+    if stream is not None:
+        await stream.close_response()
+    else:
+        await response.aclose()
 
 
 def get_httpx_client(
     timeout: float = 30.0,
     strategy: ProxyStrategy | str = ProxyStrategy.DIRECT_FIRST,
     proxy_attempts: int = 3,
-    direct_attempts: int = 2,
+    direct_attempts: int = 1,
     **kwargs: Unpack[HttpClientKwargs],
 ) -> SmartProxyClient:
     """
@@ -924,10 +640,8 @@ def get_httpx_client(
             + "use strategy=ProxyStrategy.PROXY_ONLY, DIRECT_ONLY, etc."
         )
     strategy = _require_proxy_strategy(strategy)
-    use_proxy = strategy in (ProxyStrategy.PROXY_FIRST, ProxyStrategy.PROXY_ONLY)
     return SmartProxyClient(
         timeout=timeout,
-        use_proxy=use_proxy,
         strategy=strategy,
         proxy_attempts=proxy_attempts,
         direct_attempts=direct_attempts,

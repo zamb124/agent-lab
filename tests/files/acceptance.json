@@ -217,21 +217,21 @@
     "tests.office.test_catalog_file_selection::test_selected_files_reuse_catalog_index"
   ],
   "D03": [
-    "tests.crm.test_memory_file_evidence::test_import_resume_and_concurrent_retry",
-    "tests.crm.test_memory_file_evidence::test_import_tool_sdk_and_read_only_policy"
+    "tests.networkle.test_memory_file_evidence::test_import_resume_and_concurrent_retry",
+    "tests.networkle.test_memory_file_evidence::test_import_tool_sdk_and_read_only_policy"
   ],
   "D04": [
-    "tests.crm.test_memory_file_evidence::test_correction_preserves_independent_support",
-    "tests.crm.test_memory_file_evidence::test_source_version_requires_review"
+    "tests.networkle.test_memory_file_evidence::test_correction_preserves_independent_support",
+    "tests.networkle.test_memory_file_evidence::test_source_version_requires_review"
   ],
   "D05": [
-    "tests.crm.test_memory_publications::test_publication_lifecycle",
-    "tests.crm.test_memory_publications::test_policy_blocks_retain",
+    "tests.networkle.test_memory_publications::test_publication_lifecycle",
+    "tests.networkle.test_memory_publications::test_policy_blocks_retain",
     "tests.flows.unit.test_agent_memory_resource::test_published_memory_cannot_define_local_writes",
     "tests.flows.integration.test_agent_memory_reflect_tool::test_read_only_publication_does_not_enable_reflect"
   ],
   "D06": [
-    "tests.crm.test_memory_file_evidence::test_source_revocation_keeps_bank_but_hides_quotes",
+    "tests.networkle.test_memory_file_evidence::test_source_revocation_keeps_bank_but_hides_quotes",
     "tests.rag.test_file_selection::test_revoked_document_disappears_from_shared_index"
   ],
   "E01": [
@@ -252,7 +252,7 @@
   "E04": [
     "tests.core.files.live.test_file_reader_vision_live::test_live_replaced_scan_invalidates_cursor_and_search",
     "tests.rag.test_file_selection::test_delayed_worker_cannot_replace_new_file_version",
-    "tests.crm.test_memory_file_evidence::test_source_version_requires_review",
+    "tests.networkle.test_memory_file_evidence::test_source_version_requires_review",
     "tests.office.test_document_revision_append::test_revisions_keep_bytes_and_follow_document_access"
   ],
   "E05": [

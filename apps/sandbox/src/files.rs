@@ -20,6 +20,31 @@ pub(crate) fn attach(state: &mut Value, file: Value) -> Result<()> {
     Ok(())
 }
 
+fn update_attachment(operation: &str, state: &mut Value, result: &Value) -> Result<()> {
+    let files = state.get_mut("files").and_then(Value::as_array_mut);
+    match operation {
+        "files.create" | "files.replace" => return attach(state, result.clone()),
+        "files.edit" => {
+            let id = field(result, "file_id")?;
+            if let Some(file) =
+                files.and_then(|items| items.iter_mut().find(|f| f["file_id"] == id))
+            {
+                file["checksum"] = result["checksum"].clone();
+                file["file_size"] = result["file_size"].clone();
+            }
+        }
+        "files.delete" => {
+            let id = field(result, "file_id")?;
+            ensure!(result["deleted"] == true, "Office did not confirm deletion");
+            if let Some(items) = files {
+                items.retain(|file| file["file_id"] != id);
+            }
+        }
+        _ => (),
+    }
+    Ok(())
+}
+
 fn read_result(
     result: &mut Value,
     state: &mut Value,
@@ -72,7 +97,7 @@ fn read_result(
 }
 
 impl Gateway {
-    pub(crate) async fn file_tool(
+    pub(crate) async fn file_operation(
         &self,
         ctx: &Value,
         grant: &str,
@@ -86,31 +111,11 @@ impl Gateway {
         } else {
             (None, None)
         };
-        let edited = if operation == "files.edit" {
-            Some(field(&args, "file_id")?.to_owned())
-        } else {
-            None
-        };
         let mut reply = self.domain(ctx, grant, operation, args, json!({})).await?;
         ensure!(reply["status"] == "ok", "unexpected Office response");
         let result = &mut reply["result"];
         match operation {
             "files.read" => read_result(result, &mut state, names, missing)?,
-            "files.create" | "files.replace" => attach(&mut state, result.clone())?,
-            "files.edit" => {
-                if let Some(file) = state
-                    .get_mut("files")
-                    .and_then(Value::as_array_mut)
-                    .and_then(|files| {
-                        files
-                            .iter_mut()
-                            .find(|f| f["file_id"].as_str() == edited.as_deref())
-                    })
-                {
-                    file["checksum"] = result["checksum"].clone();
-                    file["file_size"] = result["file_size"].clone();
-                }
-            }
             "files.compare" => attach(&mut state, result["file"].clone())?,
             "files.fill_docx_template" => {
                 result
@@ -125,7 +130,7 @@ impl Gateway {
                     attach(&mut state, Value::Object(file))?;
                 }
             }
-            _ => (),
+            _ => update_attachment(operation, &mut state, result)?,
         }
         reply["state"] = state;
         Ok(reply)
@@ -135,6 +140,32 @@ impl Gateway {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn file_changes_preserve_unrelated_attachments() -> Result<()> {
+        let mut state = json!({"files":[{"file_id":"other"}]});
+        let created = json!({"file_id":"a","original_name":"a.md"});
+        update_attachment("files.create", &mut state, &created)?;
+        assert_eq!(state["files"][1], created);
+        let replaced = json!({"file_id":"a","original_name":"b.md"});
+        update_attachment("files.replace", &mut state, &replaced)?;
+        let edit = json!({"file_id":"a","checksum":"abc","file_size":4});
+        update_attachment("files.edit", &mut state, &edit)?;
+        assert_eq!(
+            state["files"][1],
+            json!({"file_id":"a","original_name":"b.md","checksum":"abc","file_size":4})
+        );
+        let failed = json!({"file_id":"a","deleted":false});
+        assert!(update_attachment("files.delete", &mut state, &failed).is_err());
+        assert_eq!(state["files"].as_array().unwrap().len(), 2);
+        update_attachment(
+            "files.delete",
+            &mut state,
+            &json!({"file_id":"a","deleted":true}),
+        )?;
+        assert_eq!(state["files"], json!([{"file_id":"other"}]));
+        Ok(())
+    }
+
     #[test]
     fn read_preserves_order_and_updates_existing_attachments() {
         let mut state = json!({"files":[{"file_id":"a","original_name":"old"}]});

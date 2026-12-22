@@ -8,7 +8,7 @@
 - `_lint-py` = `ruff check apps core` + `python -m scripts.gates --suite lint` + basedpyright.
 - `lint-ts` = `tsc -p tsconfig.json` + `python -m scripts.gates --suite lint_ts`.
 - Сьют `lint_ts` покрывает канон событий, кроме гейтов уже в `lint` (файлы, MCP branding), плюс UI Kit, field canon и logging.
-- `make test-static` = `_lint-py` + `python -m scripts.gates --suite static` + `tests/core/ai/test_platform_model_scoring_fixtures.py`. Сьют `static` — `scripts/generate/a2a_fixtures.py --check`.
+- `make test ONLY=static` = `_lint-py` + `python -m scripts.gates --suite static` + `tests/core/ai/test_platform_model_scoring_fixtures.py`. Сьют `static` — `scripts/generate/a2a_fixtures.py --check`.
 - Сьют `network` — `scripts/gates/repo/ft_wheels.sh` и `scripts/generate/a2a_fixtures.py --check-remote`. Цель `make check-gpu-dockerfile-llm-model` — `scripts/gates/repo/gpu_dockerfile_llm_model.sh`. Документация — `scripts/gates/repo/docs_locale_parity.py`, `scripts/gates/repo/scenario_docs_quality.py`.
 - Отчёты без fail: `scripts/tools/report_ui_i18n_gaps.py`, `scripts/tools/report_ui_kostyli.py`.
 

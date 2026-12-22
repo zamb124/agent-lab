@@ -161,12 +161,6 @@ def sync_di(sync_database: None):
     return require_sync_di()
 
 
-@pytest_asyncio.fixture()
-async def sync_db_clean(sync_database: None) -> None:
-    """No-op: тесты изолированы по company_id и уникальным entity ID (параллельный xdist)."""
-    _ = sync_database
-
-
 @pytest.fixture()
 def sync_user_id(unique_id: str) -> str:
     return f"sync_user_{unique_id}"
@@ -245,21 +239,9 @@ async def sync_auth_headers_user2(sync_auth_token_user2: str) -> dict[str, str]:
 
 
 @pytest.fixture()
-def unique_id() -> str:
-    """Уникальный ID для изоляции тестовых данных."""
-    return uuid.uuid4().hex[:12]
-
-
-@pytest.fixture()
 def company_id(unique_id: str) -> str:
     """company_id для изоляции тестов."""
     return f"test_company_{unique_id}"
-
-
-@pytest.fixture()
-def sync_user_repository(sync_database: None) -> None:
-    """Shared БД для записей User в sync-тестах."""
-    _ = sync_database
 
 
 @pytest_asyncio.fixture()

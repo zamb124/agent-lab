@@ -56,7 +56,7 @@ class MemoryStores(RedisClient):
 
 class MobileDiscoveryTest(unittest.IsolatedAsyncioTestCase):
     def test_pages(self) -> None:
-        for path in ("/", "/en", "/en/products/crm", "/worktracker/board"):
+        for path in ("/", "/en", "/en/products/networkle", "/worktracker/board"):
             self.assertIs(page_profile("linnex.io", path), HOME)
         for path in ("/products/agents", "/en/products/agents/", "/flows", "/flows/chat"):
             self.assertIs(page_profile("org.linnex.io", path), AGENTS)

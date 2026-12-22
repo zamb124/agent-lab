@@ -1934,7 +1934,7 @@ export class FlowsLibraryPickerModal extends PlatformModal {
 
     _tagGroupTitle(tag: string) {
         const knownKeys: Record<string, string> = {
-            crm: 'tool_picker_modal.tag_groups.crm',
+            networkle: 'tool_picker_modal.tag_groups.networkle',
             documents: 'tool_picker_modal.tag_groups.documents',
             files: 'tool_picker_modal.tag_groups.files',
             sync: 'tool_picker_modal.tag_groups.sync',

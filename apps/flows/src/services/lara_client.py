@@ -10,7 +10,7 @@ from core.types import JsonObject, require_json_object
 
 
 class LaraClient:
-    """In-process client for LaraFacade preview/apply (CRM note, etc.)."""
+    """In-process client for LaraFacade preview/apply (NETWORKLE note, etc.)."""
 
     _facade: LaraFacade
 
@@ -28,7 +28,7 @@ class LaraClient:
         idempotency_key: str | None = None,
     ) -> JsonObject:
         ns = namespace if namespace and str(namespace).strip() else resolve_namespace_or_raise()
-        action = await self._facade.preview_crm_create_note(
+        action = await self._facade.preview_networkle_create_note(
             name=name.strip(),
             description=description,
             note_date=note_date,
@@ -38,15 +38,15 @@ class LaraClient:
         )
         action_payload = require_json_object(
             action.model_dump(mode="json"),
-            "crm.note.preview.action",
+            "networkle.note.preview.action",
         )
         action_button: JsonObject = {
-            "action_id": "crm.note.create.apply",
+            "action_id": "networkle.note.create.apply",
             "action_kind": "apply",
             "label": "Создать заметку",
             "pending_action_id": action.pending_action_id,
             "arguments": {"pending_action_id": action.pending_action_id},
-            "context": {"capability": "crm.note", "operation": "create"},
+            "context": {"capability": "networkle.note", "operation": "create"},
         }
         preview_blocks: list[JsonObject] = [
             {"type": "text", "text": "Черновик создания заметки готов. Подтвердите применение."},
@@ -54,12 +54,12 @@ class LaraClient:
         ]
         _ = show_action_preview(
             state,
-            card_id=f"crm-note-preview-{action.pending_action_id}",
-            title="Создание заметки CRM",
+            card_id=f"networkle-note-preview-{action.pending_action_id}",
+            title="Создание заметки NETWORKLE",
             summary="Черновик создания заметки готов. Подтвердите применение.",
             parameters=action.payload,
             apply_action="apply_pending_action",
-            apply_payload={"pending_action_id": action.pending_action_id, "capability": "crm.note"},
+            apply_payload={"pending_action_id": action.pending_action_id, "capability": "networkle.note"},
             apply_label="Создать заметку",
         )
         return {
@@ -76,7 +76,7 @@ class LaraClient:
         state: ExecutionState,
         idempotency_key: str | None = None,
     ) -> JsonObject:
-        action = await self._facade.apply_crm_create_note(
+        action = await self._facade.apply_networkle_create_note(
             pending_action_id=pending_action_id,
             state=state,
             idempotency_key=idempotency_key,
@@ -86,13 +86,13 @@ class LaraClient:
             raise ValueError("Invalid apply result payload")
         entity_raw = result_payload.get("entity")
         if not isinstance(entity_raw, dict):
-            raise ValueError("CRM create note: invalid response")
-        entity = require_json_object(entity_raw, "crm.note.apply.entity")
+            raise ValueError("NETWORKLE create note: invalid response")
+        entity = require_json_object(entity_raw, "networkle.note.apply.entity")
         eid = entity.get("entity_id")
         if not isinstance(eid, str) or not eid.strip():
-            raise ValueError("CRM create note: missing entity_id")
+            raise ValueError("NETWORKLE create note: missing entity_id")
         open_entity_button: JsonObject = {
-            "action_id": "crm.entity.open",
+            "action_id": "networkle.entity.open",
             "action_kind": "open_entity",
             "label": "Открыть сущность",
             "arguments": {"entity_id": eid},
@@ -114,8 +114,8 @@ class LaraClient:
         }
         _ = show_action_result(
             state,
-            card_id=f"crm-note-apply-{pending_action_id}",
-            title="Заметка CRM создана",
+            card_id=f"networkle-note-apply-{pending_action_id}",
+            title="Заметка NETWORKLE создана",
             status="success",
             summary=f"Сущность {eid}",
         )

@@ -8,26 +8,21 @@ auth-cookie владельца worker-компании и сиднутый де�
 
 from __future__ import annotations
 
-import asyncio
+import os
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
-from playwright.async_api import Browser, BrowserContext, Page, ViewportSize, expect
+from playwright.async_api import Page, expect
 
-from tests.ui.browser_auth import add_auth_token_cookie
-from tests.ui.centrifugo_ws_proxy import ensure_centrifugo_ws_proxy
-from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_test_scope
+from tests.ui.e2e_worker import ui_e2e_company_id
+from tests.ui.pages import Pages
 from tests.ui.shots import seed_content
 
-SHOTS_OUT_DIR = Path(__file__).resolve().parent / "out"
-
-DESKTOP_VIEWPORT: ViewportSize = {"width": 1440, "height": 900}
-DESKTOP_COMPANION_VIEWPORT: ViewportSize = {"width": 1512, "height": 860}
-MOBILE_VIEWPORT: ViewportSize = {"width": 390, "height": 844}
-DEVICE_SCALE = 2
+SHOTS_OUT_DIR = Path(os.environ["TEST_RUN_DIR"]) / "shots" if "TEST_RUN_DIR" in os.environ else Path(__file__).resolve().parent / "out"
 
 PAGE_SETTLE_MS = 1200
 
@@ -38,122 +33,34 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             item.add_marker(pytest.mark.shots)
 
 
-async def _open_shot_context(
-    browser: Browser,
-    *,
-    token: str | None,
-    viewport: ViewportSize,
-    reduced_motion: bool,
-    color_scheme: str | None = None,
-) -> BrowserContext:
-    context_kwargs: dict[str, object] = {
-        "viewport": viewport,
-        "device_scale_factor": DEVICE_SCALE,
-        "locale": "ru",
-        "reduced_motion": "reduce" if reduced_motion else "no-preference",
-    }
-    if color_scheme is not None:
-        context_kwargs["color_scheme"] = color_scheme
-    context = await browser.new_context(**context_kwargs)
-    await ensure_centrifugo_ws_proxy()
-    if token is not None:
-        await add_auth_token_cookie(context, token)
-
-    async def _scope_header(route) -> None:
-        headers = {**route.request.headers, "X-Test-Scope": ui_e2e_test_scope()}
-        await route.continue_(headers=headers)
-
-    await context.route("**/*", _scope_header)
-    await context.add_init_script(
-        """
-        try {
-            window.localStorage.setItem('platform:core:theme', 'dark');
-            window.localStorage.setItem('platform:core:locale', 'ru');
-        } catch (e) { /* storage недоступен на public-origin */ }
-        """
-    )
-    return context
+@pytest_asyncio.fixture
+async def shot_desktop_page(pages: Pages, auth_token_system: str) -> Page:
+    return await pages.shot(auth_token_system)
 
 
 @pytest_asyncio.fixture
-async def shot_desktop_page(
-    _browser_session: Browser, auth_token_system: str
-) -> AsyncIterator[Page]:
-    context = await _open_shot_context(
-        _browser_session,
-        token=auth_token_system,
-        viewport=DESKTOP_VIEWPORT,
-        reduced_motion=True,
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
+async def shot_mobile_page(pages: Pages, auth_token_system: str) -> Page:
+    return await pages.shot(auth_token_system, frame="mobile")
 
 
 @pytest_asyncio.fixture
-async def shot_mobile_page(
-    _browser_session: Browser, auth_token_system: str
-) -> AsyncIterator[Page]:
-    context = await _open_shot_context(
-        _browser_session,
-        token=auth_token_system,
-        viewport=MOBILE_VIEWPORT,
-        reduced_motion=True,
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
+async def shot_anonymous_page(pages: Pages) -> Page:
+    return await pages.shot()
 
 
 @pytest_asyncio.fixture
-async def shot_anonymous_page(_browser_session: Browser) -> AsyncIterator[Page]:
-    """Публичная витрина/лендинг без auth-cookie."""
-    context = await _open_shot_context(
-        _browser_session,
-        token=None,
-        viewport=DESKTOP_VIEWPORT,
-        reduced_motion=True,
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
+async def shot_anonymous_motion(pages: Pages) -> Page:
+    return await pages.shot(motion=True)
 
 
 @pytest_asyncio.fixture
-async def shot_anonymous_motion(_browser_session: Browser) -> AsyncIterator[Page]:
-    """Публичная витрина без reduced-motion — проверка pin/reveal кинематики."""
-    context = await _open_shot_context(
-        _browser_session,
-        token=None,
-        viewport=DESKTOP_VIEWPORT,
-        reduced_motion=False,
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
-
-
-@pytest_asyncio.fixture
-async def shot_anonymous_mobile(_browser_session: Browser) -> AsyncIterator[Page]:
-    context = await _open_shot_context(
-        _browser_session,
-        token=None,
-        viewport=MOBILE_VIEWPORT,
-        reduced_motion=True,
-    )
-    try:
-        yield await context.new_page()
-    finally:
-        await context.close()
+async def shot_anonymous_mobile(pages: Pages) -> Page:
+    return await pages.shot(frame="mobile")
 
 
 @pytest_asyncio.fixture
 async def shot_desktop_companion(
-    _browser_session: Browser,
+    pages: Pages,
     auth_token_system: str,
     frontend_ui,
     tmp_path: Path,
@@ -171,29 +78,20 @@ async def shot_desktop_companion(
         make_mock_workspace,
     )
 
-    context = await _open_shot_context(
-        _browser_session,
-        token=auth_token_system,
-        viewport=DESKTOP_COMPANION_VIEWPORT,
-        reduced_motion=True,
-    )
-    page = await context.new_page()
-    workspace = make_mock_workspace()
-    driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin)
-    bridge = DesktopBridge(
-        page,
-        driver,
-        host=frontend_ui.origin,
-        workspace=workspace,
-        device_name=f"Linnex Desktop · {tmp_path.name}",
-        approve_login=browser_login_approver(page),
-    )
-    try:
-        yield bridge
-    finally:
-        await driver.close()
-        cleanup_mock_workspace(workspace)
-        await context.close()
+    page = await pages.shot(auth_token_system, frame="companion")
+    async with AsyncExitStack() as resources:
+        workspace = make_mock_workspace()
+        resources.callback(cleanup_mock_workspace, workspace)
+        driver = await CoreDriver.start(tmp_path, origin=frontend_ui.origin)
+        resources.push_async_callback(driver.close)
+        yield DesktopBridge(
+            page,
+            driver,
+            host=frontend_ui.origin,
+            workspace=workspace,
+            device_name=f"Linnex Desktop · {tmp_path.name}",
+            approve_login=browser_login_approver(page),
+        )
 
 
 @pytest.fixture
@@ -244,29 +142,6 @@ async def settle_page(page: Page, ms: int = PAGE_SETTLE_MS) -> None:
         """
     )
     await page.wait_for_timeout(ms)
-
-
-async def dismiss_cookie_banner(page: Page) -> None:
-    """Снять баннер cookie-согласия основной кнопкой до скрытия панели.
-
-    Баннер может не рендериться (legal-роуты, уже сохранённое согласие) —
-    тогда просто выходим.
-    """
-    try:
-        handle = await page.wait_for_selector(
-            "cookie-consent-banner .panel", state="visible", timeout=8_000
-        )
-    except Exception:
-        return
-    if handle is None:
-        return
-    btn = page.locator(
-        "cookie-consent-banner .cosmic-btn--primary:visible"
-    ).first
-    await btn.click()
-    await expect(
-        page.locator("cookie-consent-banner .panel")
-    ).to_be_hidden(timeout=10_000)
 
 
 # micro.osm: Тверская 1 — центральная точка фикстуры.
@@ -349,64 +224,12 @@ async def click_geo_map_at(
 
 
 @pytest_asyncio.fixture(scope="session")
-async def shots_shop_di(setup_database_before_tests):
-    """Session-вариант ``shop_di``: seed ~70 фото — один lifespan на воркера."""
-    from apps.shop.di import ShopDi
-    from apps.shop.main import app as shop_app
-    from core.di import require_di
-
-    _ = setup_database_before_tests
-    async with shop_app.router.lifespan_context(shop_app):
-        yield require_di(shop_app, ShopDi)
-
-
-@pytest_asyncio.fixture(scope="session")
-async def shots_stock_di(setup_database_before_tests):
-    """Session-вариант ``stock_di``: init виртуальных локаций компании в-процессе."""
-    from apps.stock.di import StockDi
-    from apps.stock.main import app as stock_app
-    from core.di import require_di
-
-    _ = setup_database_before_tests
-    async with stock_app.router.lifespan_context(stock_app):
-        yield require_di(stock_app, StockDi)
-
-
-@pytest_asyncio.fixture(scope="session")
-async def geo_directory_ready(setup_database_before_tests) -> None:
-    """micro.osm импортирован: тот же тик, что у geo-e2e, через живого geo_worker."""
-    from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
-    from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
-    from core.tasks import enqueue
-    from tests.fixtures.workers import require_taskiq_worker
-
-    _ = setup_database_before_tests
-    require_taskiq_worker("geo_worker", "geo")
-    state = await GeoImportState.get_state()
-    if state is not None and state.current_generation > 0:
-        return
-    _ = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
-    deadline = time.monotonic() + 120.0
-    while time.monotonic() < deadline:
-        state = await GeoImportState.get_state()
-        if state is None:
-            await asyncio.sleep(0.5)
-            continue
-        if state.status == GeoImportStatus.FAILED:
-            raise AssertionError(f"geo импорт упал: {state.last_error}")
-        if state.current_generation > 0 and state.status == GeoImportStatus.IDLE:
-            return
-        await asyncio.sleep(0.5)
-    raise AssertionError("geo импорт не опубликовал поколение за 120s")
-
-
-@pytest_asyncio.fixture(scope="session")
 async def marketing_seeded(
     _ui_e2e_company_resources: None,
     auth_token_system: str,
     auth_token_system_user2: str,
-    shots_shop_di,
-    shots_stock_di,
+    shop_di,
+    stock_di,
     shop_worker,
     geo_directory_ready,
 ) -> dict[str, object]:
@@ -414,11 +237,11 @@ async def marketing_seeded(
     _ = _ui_e2e_company_resources
     _ = geo_directory_ready
     shops = await seed_content.seed_demo_shops(
-        shots_shop_di, company_id=ui_e2e_company_id(), token=auth_token_system
+        shop_di, company_id=ui_e2e_company_id(), token=auth_token_system
     )
     seeds = await seed_content.seed_service_content(
         token=auth_token_system, member_token=auth_token_system_user2,
-        stock_di=shots_stock_di,
+        stock_di=stock_di,
     )
     failed = {
         key: res["error"]
@@ -429,3 +252,9 @@ async def marketing_seeded(
         raise AssertionError(f"маркетинговый сид упал: {failed}")
     seeds["shops"] = shops
     return seeds
+
+
+async def open_shot(page: Page, url: str, *, settle_ms: int = 1500) -> None:
+    await page.goto(url, wait_until="domcontentloaded")
+    await settle_page(page, settle_ms)
+    await page.evaluate("window.scrollTo(0, 0)")

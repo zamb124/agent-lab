@@ -15,7 +15,7 @@ describe('frontend-routes', () => {
     it('LANDING содержит транзитивное поддерево landing', () => {
         expect(LANDING_ROUTE_KEYS.has('landing')).toBe(true);
         expect(LANDING_ROUTE_KEYS.has('blog-post')).toBe(true); // parent blog → landing
-        expect(LANDING_ROUTE_KEYS.has('product-crm')).toBe(true);
+        expect(LANDING_ROUTE_KEYS.has('product-networkle')).toBe(true);
         expect(LANDING_ROUTE_KEYS.has('cookie-consent')).toBe(true);
     });
 

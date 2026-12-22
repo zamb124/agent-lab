@@ -1,6 +1,6 @@
 # Bottom Sheet Stack
 
-`platform-bottom-sheet-stack` is imported from `@platform/lib/components/platform-bottom-sheet-stack.js`. Contract sources: `core/frontend/static/lib/components/platform-bottom-sheet-stack.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-bottom-sheet-stack` is imported from `@platform/lib/components/platform-bottom-sheet-stack.js`. Contract sources: `core/frontend/static/lib/components/platform-bottom-sheet-stack.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-bottom-sheet-stack.spec.ts`.
 
 ## Purpose
 
@@ -54,6 +54,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-bottom-sheet-stack/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-bottom-sheet-stack.spec.ts
 uv run pytest tests/ui/design-system/components/platform-bottom-sheet-stack/playwright.spec.py -v
 ```

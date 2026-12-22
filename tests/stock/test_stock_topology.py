@@ -20,20 +20,14 @@ from apps.stock.models import (
     ValuationMethod,
 )
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from tests.stock.test_stock_domain import StockEnv, _make_env
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
-    )
+from tests.stock.builders import stock_env
 
 
 class TestStorageTypes:
     async def test_crud_and_unique_name(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         st = await env.di.topology_service.create_storage_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -66,7 +60,7 @@ class TestContainers:
     async def test_create_and_contents(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         ctype = await env.di.topology_service.create_container_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -101,7 +95,7 @@ class TestContainers:
     async def test_nested_container_denied_by_parent_rule(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         pallet = await env.di.topology_service.create_container_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -138,7 +132,7 @@ class TestContainers:
     async def test_move_container_rebinds_subtree(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         ctype = await env.di.topology_service.create_container_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -186,7 +180,7 @@ class TestContainers:
     async def test_move_container_to_cycle_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         ctype = await env.di.topology_service.create_container_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -227,7 +221,7 @@ class TestResources:
     async def test_login_logout_cycle(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         rtype = await env.di.topology_service.create_resource_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -281,7 +275,7 @@ class TestResources:
     async def test_resource_barcode_resolves(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         rtype = await env.di.topology_service.create_resource_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -307,7 +301,7 @@ class TestPackagings:
     async def test_create_list_delete(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         pack = await env.di.catalog_service.create_packaging(
             company_id=env.company_id,
             product_id=env.product.product_id,
@@ -342,7 +336,7 @@ class TestGs1Resolve:
     async def test_gtin_resolves_product(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         # У продукта barcode=GTIN — resolve по AI 01.
         gtin = "04607025392165"
         product = await env.di.stock_catalog_service.create_product(
@@ -367,7 +361,7 @@ class TestGs1Resolve:
     async def test_gs1_lot_resolves_within_product(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         gtin = "04607025392166"
         product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
@@ -405,7 +399,7 @@ class TestGs1Resolve:
     async def test_unknown_barcode_raises(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         with pytest.raises(PlatformNotFoundError) as exc:
             await env.di.barcode_service.resolve(
                 company_id=env.company_id, barcode="NO-SUCH-CODE"
@@ -419,7 +413,7 @@ class TestSubtreeListing:
     ) -> None:
         from apps.stock.models import StockLocation
 
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         zone = await env.di.topology_service.create_location(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -449,7 +443,7 @@ class TestSubtreeListing:
         """Виртуальные концы (partner/transit/adjustment) попадают в
         список локаций только с ``include_virtual``: они вне складов,
         но ТСД резолвит их имена в маршрутах документов («→ customer»)."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         plain = await env.di.topology_service.list_locations(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,

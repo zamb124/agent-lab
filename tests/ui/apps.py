@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,9 +17,10 @@ class ServiceUiSpec:
     shell_selector: str
     title: str | None
     subdomain_prefix: str | None = None
+    secure_context: bool = False
 
 
-# Порты 9001–9005 — см. tests/fixtures/services.py (flows, rag, crm, frontend, sync).
+# Порты 9001–9005 — см. tests/fixtures/services.py (flows, rag, networkle, frontend, sync).
 SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     "flows": ServiceUiSpec(
         key="flows",
@@ -36,11 +37,11 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
         title="RAG Service",
         subdomain_prefix="system",
     ),
-    "crm": ServiceUiSpec(
-        key="crm",
-        port=TEST_CRM_PORT,
-        spa_path="/crm/",
-        shell_selector="crm-app",
+    "networkle": ServiceUiSpec(
+        key="networkle",
+        port=TEST_NETWORKLE_PORT,
+        spa_path="/networkle/",
+        shell_selector="networkle-app",
         title="NetWorkle - Умная Записная Книжка",
         subdomain_prefix="system",
     ),
@@ -53,6 +54,7 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     ),
     "sync": ServiceUiSpec(
         key="sync",
+        secure_context=True,
         port=9005,
         spa_path="/sync/",
         shell_selector="sync-app",
@@ -97,6 +99,7 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
     ),
     "geo": ServiceUiSpec(
         key="geo",
+        secure_context=True,
         port=9028,
         spa_path="/geo/",
         shell_selector="geo-app",

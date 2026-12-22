@@ -210,6 +210,9 @@ async def invoke_sandbox_codegen(
             error = response.error
             if error is None:
                 raise RuntimeError("sandbox.codegen: missing failure diagnostic")
+            if error.stage == "timeout":
+                # Retrying generated code after a deadline can repeat a side effect.
+                raise TimeoutError("Sandbox execution deadline exceeded")
             # User exception text can contain input rows, state or a tool response.
             # A diagnostic already present in generated source is safe to repeat.
             diagnostic = error.message[:4096]

@@ -25,7 +25,7 @@ async def test_http_send_message_file_document_list_round_trip(
     sync_client,
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -87,7 +87,7 @@ async def test_http_send_message_file_image_with_text_plain(
     sync_client,
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -159,7 +159,7 @@ async def test_http_send_message_two_file_attachments_one_message(
     sync_client,
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

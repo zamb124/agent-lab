@@ -48,7 +48,6 @@ from tests.frontend.api.tinkoff_live import (
     tinkoff_notification_url,
 )
 
-pytest_plugins = ("tests.frontend.api.tinkoff_live",)
 pytestmark = [pytest.mark.network, pytest.mark.timeout(240)]
 
 _CANCELLED_STATUSES = frozenset({"CANCELED", "CANCELLED", "REFUNDED", "REVERSED"})

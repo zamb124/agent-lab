@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-from dataclasses import replace
 from datetime import datetime, timezone
 
 import pytest
@@ -26,45 +23,20 @@ from apps.flows.src.models.observability_api import (
     ObservabilityTraceSearchPayload,
 )
 from core.clients.tempo_client import TempoClientError
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.tracing import attributes as trace_attr
 from core.tracing.models import Span
 from core.types import JsonObject, JsonValue
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
-from tests.flows.api.test_observability_logs_api import (
-    _SAMPLE_LOG_ENTRIES,
+from tests.fixtures.auth import system_scope
+from tests.flows.fixtures.observability import (
+    SAMPLE_LOG_ENTRIES,
+    SAMPLE_SPANS,
     MockLokiClient,
-    _restore_loki_client_cache,
-    _swap_loki_client_cache,
-)
-from tests.flows.api.test_traces_tempo_api import (
-    _SAMPLE_SPANS,
     MockTempoClient,
-    _restore_mock_tempo,
-    _set_mock_tempo,
+    observability_di,
 )
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-            active_namespace="default",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_logs_by_trace_rest_match_op(
@@ -74,24 +46,19 @@ async def test_logs_by_trace_rest_match_op(
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    previous = _swap_loki_client_cache(
-        app, di, MockLokiClient(entries=_SAMPLE_LOG_ENTRIES)
-    )
-    try:
+    with observability_di(app, di, loki_client=MockLokiClient(entries=SAMPLE_LOG_ENTRIES)) as active_di:
         http = await client.get(
             "/flows/api/v1/observability/logs/by-trace/abc123",
             headers=auth_headers_system,
         )
         assert http.status_code == 200, http.text
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             op_result = await op_flows_logs_by_trace(
                 ObservabilityLogsQueryPayload(trace_id="abc123"),
                 user=user,
-                di=replace(di, loki_client=MockLokiClient(entries=_SAMPLE_LOG_ENTRIES)),
+                di=active_di,
             )
         assert op_result.model_dump(mode="json") == http.json()
-    finally:
-        _restore_loki_client_cache(app, previous)
 
 
 async def test_logs_loki_unconfigured_rest_match_op(
@@ -101,24 +68,21 @@ async def test_logs_loki_unconfigured_rest_match_op(
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    previous = _swap_loki_client_cache(app, di, MockLokiClient(configured=False))
-    try:
+    with observability_di(app, di, loki_client=MockLokiClient(configured=False)) as active_di:
         http = await client.get(
             "/flows/api/v1/observability/logs/by-trace/abc123",
             headers=auth_headers_system,
         )
         assert http.status_code == 503, http.text
         assert http.json()["error_code"] == "unavailable"
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             with pytest.raises(WsCommandError) as exc_info:
                 _ = await op_flows_logs_by_trace(
                     ObservabilityLogsQueryPayload(trace_id="abc123"),
                     user=user,
-                    di=replace(di, loki_client=MockLokiClient(configured=False)),
+                    di=active_di,
                 )
         assert exc_info.value.code == "unavailable"
-    finally:
-        _restore_loki_client_cache(app, previous)
 
 
 async def test_traces_by_trace_rest_match_op(
@@ -128,22 +92,19 @@ async def test_traces_by_trace_rest_match_op(
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    prev = _set_mock_tempo(app, di, MockTempoClient(spans=_SAMPLE_SPANS))
-    try:
+    with observability_di(app, di, tempo_client=MockTempoClient(spans=SAMPLE_SPANS)) as active_di:
         http = await client.get(
             "/flows/api/v1/traces/trace/trace001",
             headers=auth_headers_system,
         )
         assert http.status_code == 200, http.text
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             op_result = await op_flows_traces_by_trace(
                 ObservabilityTraceQueryPayload(trace_id="trace001"),
                 user=user,
-                di=replace(di, tempo_client=MockTempoClient(spans=_SAMPLE_SPANS)),
+                di=active_di,
             )
         assert op_result.model_dump(mode="json") == http.json()
-    finally:
-        _restore_mock_tempo(app, prev)
 
 
 async def test_traces_tempo_unavailable_rest_match_op(
@@ -153,24 +114,21 @@ async def test_traces_tempo_unavailable_rest_match_op(
     system_user_id: str,
     auth_headers_system: dict[str, str],
 ) -> None:
-    prev = _set_mock_tempo(app, di, MockTempoClient(raise_error=True))
-    try:
+    with observability_di(app, di, tempo_client=MockTempoClient(raise_error=True)) as active_di:
         http = await client.get(
             "/flows/api/v1/traces/trace/trace001",
             headers=auth_headers_system,
         )
         assert http.status_code == 503, http.text
         assert http.json()["error_code"] == "unavailable"
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             with pytest.raises(WsCommandError) as exc_info:
                 _ = await op_flows_traces_by_trace(
                     ObservabilityTraceQueryPayload(trace_id="trace001"),
                     user=user,
-                    di=replace(di, tempo_client=MockTempoClient(raise_error=True)),
+                    di=active_di,
                 )
         assert exc_info.value.code == "unavailable"
-    finally:
-        _restore_mock_tempo(app, prev)
 
 
 async def test_traces_search_rest_match_op(
@@ -217,7 +175,7 @@ async def test_traces_search_rest_match_op(
     assert http.status_code == 200, http.text
     body = http.json()
     assert body["traces_count"] >= 1
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_result = await op_flows_traces_search(
             ObservabilityTraceSearchPayload(flow_id=flow_id, limit=20),
             user=user,
@@ -257,12 +215,7 @@ async def test_traces_by_session_merges_postgres_running_spans(
             events=[],
         )
     )
-    prev = _set_mock_tempo(
-        app,
-        di,
-        MockTempoClient(spans=_SAMPLE_SPANS, search_ids=["trace001"]),
-    )
-    try:
+    with observability_di(app, di, tempo_client=MockTempoClient(spans=SAMPLE_SPANS, search_ids=['trace001'])) as active_di:
         http = await client.get(
             f"/flows/api/v1/traces/session/{session_id}",
             headers=auth_headers_system,
@@ -277,20 +230,13 @@ async def test_traces_by_session_merges_postgres_running_spans(
         }
         assert "RUNNING" in statuses
         assert "OK" in statuses
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             op_result = await op_flows_traces_by_session(
                 ObservabilityTraceQueryPayload(session_id=session_id),
                 user=user,
-                di=replace(
-                    di,
-                    tempo_client=MockTempoClient(
-                        spans=_SAMPLE_SPANS, search_ids=["trace001"]
-                    ),
-                ),
+                di=active_di,
             )
         assert op_result.model_dump(mode="json") == body
-    finally:
-        _restore_mock_tempo(app, prev)
 
 
 async def test_traces_by_session_returns_postgres_spans_when_tempo_down(
@@ -324,8 +270,7 @@ async def test_traces_by_session_returns_postgres_spans_when_tempo_down(
             events=[],
         )
     )
-    prev = _set_mock_tempo(app, di, MockTempoClient(raise_error=True))
-    try:
+    with observability_di(app, di, tempo_client=MockTempoClient(raise_error=True)) as active_di:
         http = await client.get(
             f"/flows/api/v1/traces/session/{session_id}",
             headers=auth_headers_system,
@@ -335,15 +280,13 @@ async def test_traces_by_session_returns_postgres_spans_when_tempo_down(
         assert body["spans_count"] == 1
         spans = _flatten_spans(body["spans"])
         assert spans[0]["status"] == "RUNNING"
-        with _system_scope(system_user_id) as user:
+        with system_scope(system_user_id) as user:
             op_result = await op_flows_traces_by_session(
                 ObservabilityTraceQueryPayload(session_id=session_id),
                 user=user,
-                di=replace(di, tempo_client=MockTempoClient(raise_error=True)),
+                di=active_di,
             )
         assert op_result.model_dump(mode="json") == body
-    finally:
-        _restore_mock_tempo(app, prev)
 
 
 def _flatten_spans(spans: JsonValue) -> list[JsonObject]:
@@ -430,7 +373,7 @@ async def test_traces_handoff_missing_session_rest_match_op(
     )
     assert http.status_code == 404, http.text
     assert http.json()["error_code"] == "not_found"
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as exc_info:
             _ = await op_flows_traces_handoff_chain(
                 ObservabilityTraceQueryPayload(parent_session_id=parent_session_id),

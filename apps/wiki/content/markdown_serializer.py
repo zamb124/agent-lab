@@ -32,14 +32,14 @@ from apps.wiki.content.schema import (
 
 MENTION_LINK_SCHEME: Final[dict[WikiMentionKind, str]] = {
     WikiMentionKind.USER: "user",
-    WikiMentionKind.CRM_ENTITY: "entity",
+    WikiMentionKind.NETWORKLE_ENTITY: "entity",
     WikiMentionKind.WIKI_PAGE: "wiki",
     WikiMentionKind.FILE: "file",
 }
 """Схемы ссылок для упоминаний.
 
 `entity:` совпадает с каноном упоминаний в заметках Networkle, поэтому один и
-тот же markdown понимают и CRM, и wiki.
+тот же markdown понимают и NETWORKLE, и wiki.
 """
 
 PLATFORM_FILE_SCHEME: Final[str] = "platform-file"

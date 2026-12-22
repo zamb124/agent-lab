@@ -10,12 +10,12 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import httpx2
 import pytest
 from httpx2 import AsyncClient
-from oxyde import execute_raw
 
 from apps.geo.models.geo_import_state import GeoImportState
 from apps.shop.di import ShopDi
@@ -23,13 +23,15 @@ from apps.shop.models.order import ShopOrder
 from apps.shop.models.shop import Shop
 from apps.shop.services.order_service import ShopOrderService
 from core.clients.geocoding.nominatim import NominatimGeocoder
-from core.clients.service_client import ServiceClient
 from core.config.models import GeocodingConfig
 from core.customers.address_service import CustomerAddressService
 from core.customers.models import CustomerAddress
 from core.utils.ids import generate_id
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.geo import Road, seed_roads
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import order_body, published_shop, shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
 _AUTH = f"{PUBLIC_PREFIX}/customer-auth"
@@ -51,33 +53,7 @@ _INSIDE = (55.75, 37.62)   # (lat, lng) внутри квадрата
 _OUTSIDE = (55.50, 37.20)  # далеко за пределами
 
 
-async def _shop_with_product(
-    client: AsyncClient, slug: str, *, patch: dict[str, Any] | None = None
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Shop {slug}", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    if patch:
-        resp = await client.patch(f"{_SHOPS}/{shop['shop_id']}", json=patch)
-        assert resp.status_code == 200, resp.text
-    await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    resp = await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Маргарита", "price_minor": 50000},
-    )
-    assert resp.status_code == 200, resp.text
-    return shop, resp.json()
-
-
-def _order_body(product_id: str, **overrides: Any) -> dict[str, Any]:
-    return {
-        "items": [{"product_id": product_id, "qty": 1}],
-        "customer_name": "Иван",
-        "delivery_type": "delivery",
-        **overrides,
-    }
+delivery_order = partial(order_body, qty=1, delivery_type="delivery")
 
 
 async def _save_address(
@@ -99,7 +75,7 @@ class TestDeliveryZoneEnforcement:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"zin-{unique_id[:8]}"
-        _, product = await _shop_with_product(
+        _, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         customer = await auth_customer(shop_public_client, slug)
@@ -108,7 +84,7 @@ class TestDeliveryZoneEnforcement:
         )
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], customer_address_id=row.customer_address_id
             ),
         )
@@ -119,7 +95,7 @@ class TestDeliveryZoneEnforcement:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"zout-{unique_id[:8]}"
-        _, product = await _shop_with_product(
+        _, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         customer = await auth_customer(shop_public_client, slug)
@@ -128,7 +104,7 @@ class TestDeliveryZoneEnforcement:
         )
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], customer_address_id=row.customer_address_id
             ),
         )
@@ -140,12 +116,12 @@ class TestDeliveryZoneEnforcement:
     ) -> None:
         """`customer_address_id` чужого покупателя — address_unknown, не чужие координаты."""
         slug = f"zfrg-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         row = await _save_address("cust_someone_else", *_INSIDE, address="Чужой адрес")
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], customer_address_id=row.customer_address_id
             ),
         )
@@ -157,31 +133,32 @@ class TestDeliveryZoneEnforcement:
     ) -> None:
         """Нерезолвимый текст + зона — address_unverifiable, не тихий пропуск."""
         slug = f"zunv-{unique_id[:8]}"
-        _, product = await _shop_with_product(
+        _, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], address=f"Нет такого {unique_id}"
             ),
         )
         assert resp.status_code == 409
         assert resp.json()["error_code"] == "address_unverifiable"
 
+    @pytest.mark.usefixtures("geo_directory_ready")
     async def test_text_resolved_by_geo_inside_zone_delivers(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         """Свободный текст резолвится справочником geo в точку внутри зоны."""
         slug = f"ztxt-{unique_id[:8]}"
-        _, product = await _shop_with_product(
+        _, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], address="Москва, Тверская 1"
             ),
         )
@@ -192,13 +169,13 @@ class TestDeliveryZoneEnforcement:
     ) -> None:
         """Точка от подсказки/пина: зона проверяется по координатам, текст не геокодится."""
         slug = f"zcoord-{unique_id[:8]}"
-        shop, product = await _shop_with_product(
+        shop, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"],
                 address="Точка с карты",
                 delivery_lat=_INSIDE[0],
@@ -229,13 +206,13 @@ class TestDeliveryZoneEnforcement:
     ) -> None:
         """Даже валидная точка клиента не пролезает мимо полигона."""
         slug = f"zcout-{unique_id[:8]}"
-        _, product = await _shop_with_product(
+        _, product = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"],
                 address="Точка с карты",
                 delivery_lat=_OUTSIDE[0],
@@ -250,11 +227,11 @@ class TestDeliveryZoneEnforcement:
     ) -> None:
         """Половина точки (только lat) — ошибка валидации, не тихий пропуск."""
         slug = f"zhalf-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"],
                 address="Москва",
                 delivery_lat=_INSIDE[0],
@@ -268,7 +245,7 @@ class TestDeliveryCheckEndpoint:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"chk-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        _ = await published_shop(shop_client, slug, kind="restaurant")
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/delivery-check",
             params={"address": "Москва, Тверская 1"},
@@ -282,7 +259,7 @@ class TestDeliveryCheckEndpoint:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"chkz-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug, patch={"delivery_zone": _ZONE})
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_zone": _ZONE})
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/delivery-check",
             params={"address": f"Нет такого {unique_id}"},
@@ -297,7 +274,7 @@ class TestDeliveryCheckEndpoint:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"chkoff-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug, patch={"delivery_enabled": False})
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_enabled": False})
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/delivery-check",
             params={"address": "Москва"},
@@ -310,7 +287,7 @@ class TestDeliveryCheckEndpoint:
     ) -> None:
         """Чек по координатам пина: зона покрывает точку без геокода."""
         slug = f"chkpt-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug, patch={"delivery_zone": _ZONE})
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_zone": _ZONE})
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/delivery-check",
             params={"lat": _INSIDE[0], "lng": _INSIDE[1], "address": "Пин"},
@@ -325,7 +302,7 @@ class TestDeliveryCheckEndpoint:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"chkpo-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug, patch={"delivery_zone": _ZONE})
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_zone": _ZONE})
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/delivery-check",
             params={"lat": _OUTSIDE[0], "lng": _OUTSIDE[1], "address": "Пин"},
@@ -339,18 +316,19 @@ class TestDeliveryCheckEndpoint:
 class TestAddressSuggestEndpoints:
     """Автокомплит и обратный геокод: контракт ответа при живом/пустом geo."""
 
+    @pytest.mark.usefixtures("geo_directory_ready")
     async def test_storefront_suggest_shape(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sug-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug, patch={"delivery_zone": _ZONE})
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_zone": _ZONE})
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/address-suggest",
             params={"q": "Тверская", "lat": _INSIDE[0], "lng": _INSIDE[1]},
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
-        assert isinstance(body["items"], list)
+        assert isinstance(body["items"], list) and body["items"]
         for hit in body["items"]:
             assert "display_name" in hit and "lat" in hit and "lng" in hit
 
@@ -358,7 +336,7 @@ class TestAddressSuggestEndpoints:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sugq-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        _ = await published_shop(shop_client, slug, kind="restaurant")
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/address-suggest", params={"q": "а"}
         )
@@ -369,7 +347,7 @@ class TestAddressSuggestEndpoints:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"rev-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        _ = await published_shop(shop_client, slug, kind="restaurant")
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/address-reverse",
             params={"lat": _INSIDE[0], "lng": _INSIDE[1]},
@@ -401,11 +379,11 @@ class TestCustomerScopeInvariant:
     ) -> None:
         """Сессия покупателя от витрины system не заказывает у компании company2."""
         slug = f"scope-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client_company2, slug)
+        _, product = await shop_with_product(shop_client_company2, slug)
         await auth_customer(shop_public_client, company_id="system")
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"], delivery_type="pickup"),
+            json=delivery_order(product["product_id"], delivery_type="pickup"),
         )
         assert resp.status_code == 403
         assert resp.json()["error_code"] == "forbidden_scope"
@@ -415,12 +393,12 @@ class TestCustomerScopeInvariant:
     ) -> None:
         """В заказе — верифицированный телефон сессии, а не что-то из формы."""
         slug = f"ph-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         phone = f"+7999{int(unique_id[:7], 16) % 10**7:07d}"
         customer = await auth_customer(shop_public_client, slug, phone=phone)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(product["product_id"], delivery_type="pickup"),
+            json=delivery_order(product["product_id"], delivery_type="pickup"),
         )
         assert resp.status_code == 200, resp.text
         orders = await shop_client.get(f"{_SHOPS}/{shop['shop_id']}/orders")
@@ -499,12 +477,32 @@ class TestCustomerAddressesApi:
 _NOMINATIM_EMU_URL = "http://127.0.0.1:18098"
 
 
-def _emu_geocoder(di: ShopDi) -> NominatimGeocoder:
+@pytest.fixture
+def delivery_service(shop_di: ShopDi, nominatim_service: None) -> ShopOrderService:
     """Реальный NominatimGeocoder → локальный эмулятор провайдера на 18098."""
-    return NominatimGeocoder(
+    _ = nominatim_service
+    geocoder = NominatimGeocoder(
         GeocodingConfig(enabled=True, nominatim_base_url=_NOMINATIM_EMU_URL),
-        di.redis_client,
+        shop_di.redis_client,
     )
+    return ShopOrderService(
+        shop_di.settings, geocoder, shop_di.service_client,
+        shop_di.loyalty_service, shop_di.catalog_service,
+    )
+
+
+@pytest.fixture
+async def zoned_shop(shop_client: AsyncClient, shared_setup: SharedSetup, testrun_uid: str) -> Shop:
+    """Сценарии только читают настройки зоны. Каждый получает свой объект из БД."""
+    slug = f"svc-{testrun_uid[:12]}"
+
+    async def publish() -> None:
+        _ = await published_shop(shop_client, slug, kind="restaurant", patch={"delivery_zone": _ZONE})
+
+    await shared_setup.once(SharedFixture.zoned_shop, publish)
+    shop = await Shop.get_by_slug(slug)
+    assert shop is not None
+    return shop
 
 
 class TestDeliveryCheckServiceChain:
@@ -516,79 +514,25 @@ class TestDeliveryCheckServiceChain:
     """
 
     async def test_inside_zone_deliverable(
-        self,
-        shop_client: AsyncClient,
-        shop_di,
-        nominatim_service: None,
-        unique_id: str,
+        self, zoned_shop: Shop, delivery_service: ShopOrderService
     ) -> None:
-        _ = nominatim_service
-        slug = f"svc-in-{unique_id[:8]}"
-        _ = await _shop_with_product(
-            shop_client, slug, patch={"delivery_zone": _ZONE}
-        )
-        shop = await Shop.get_by_slug(slug)
-        assert shop is not None
-        service = ShopOrderService(
-            shop_di.settings,
-            _emu_geocoder(shop_di),
-            shop_di.service_client,
-            shop_di.loyalty_service,
-            shop_di.catalog_service,
-        )
-        result = await service.check_delivery(shop, "55.75,37.62")
+        result = await delivery_service.check_delivery(zoned_shop, "55.75,37.62")
         assert result["ok"] is True
         assert result["inside_zone"] is True
         assert result["lat"] == pytest.approx(55.75)
 
     async def test_outside_zone_not_deliverable(
-        self,
-        shop_client: AsyncClient,
-        shop_di,
-        nominatim_service: None,
-        unique_id: str,
+        self, zoned_shop: Shop, delivery_service: ShopOrderService
     ) -> None:
-        _ = nominatim_service
-        slug = f"svc-out-{unique_id[:8]}"
-        _ = await _shop_with_product(
-            shop_client, slug, patch={"delivery_zone": _ZONE}
-        )
-        shop = await Shop.get_by_slug(slug)
-        assert shop is not None
-        service = ShopOrderService(
-            shop_di.settings,
-            _emu_geocoder(shop_di),
-            shop_di.service_client,
-            shop_di.loyalty_service,
-            shop_di.catalog_service,
-        )
-        result = await service.check_delivery(shop, "55.50,37.20")
+        result = await delivery_service.check_delivery(zoned_shop, "55.50,37.20")
         assert result["ok"] is False
         assert result["inside_zone"] is False
         assert result["reason"] == "out_of_delivery_zone"
 
     async def test_provider_empty_unverifiable(
-        self,
-        shop_client: AsyncClient,
-        shop_di,
-        nominatim_service: None,
-        unique_id: str,
+        self, zoned_shop: Shop, delivery_service: ShopOrderService, unique_id: str
     ) -> None:
-        _ = nominatim_service
-        slug = f"svc-none-{unique_id[:8]}"
-        _ = await _shop_with_product(
-            shop_client, slug, patch={"delivery_zone": _ZONE}
-        )
-        shop = await Shop.get_by_slug(slug)
-        assert shop is not None
-        service = ShopOrderService(
-            shop_di.settings,
-            _emu_geocoder(shop_di),
-            shop_di.service_client,
-            shop_di.loyalty_service,
-            shop_di.catalog_service,
-        )
-        result = await service.check_delivery(shop, f"Нет такого {unique_id}")
+        result = await delivery_service.check_delivery(zoned_shop, f"Нет такого {unique_id}")
         assert result["ok"] is False
         assert result["reason"] == "address_unverifiable"
 
@@ -601,13 +545,13 @@ class TestDeliveryCheckServiceChain:
     ) -> None:
         """Заказ с `customer_address_id`: touch_used обновляет last_used_at."""
         slug = f"touch-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         customer = await auth_customer(shop_public_client, slug)
         row = await _save_address(str(customer["customer_id"]), *_INSIDE, address="Дом")
         before = row.last_used_at
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-            json=_order_body(
+            json=delivery_order(
                 product["product_id"], customer_address_id=row.customer_address_id
             ),
         )
@@ -677,7 +621,7 @@ class TestGeocodeEndpoints:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"snap-{unique_id[:8]}"
-        _ = await _shop_with_product(
+        _ = await shop_with_product(
             shop_client, slug, patch={"delivery_zone": _ZONE}
         )
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}")
@@ -691,10 +635,10 @@ class TestMarketCoverage:
     ) -> None:
         slug_zoned = f"mz-{unique_id[:8]}"
         slug_open = f"mo-{unique_id[:8]}"
-        _ = await _shop_with_product(
+        _ = await shop_with_product(
             shop_client, slug_zoned, patch={"delivery_zone": _ZONE}
         )
-        _ = await _shop_with_product(shop_client, slug_open)
+        _ = await shop_with_product(shop_client, slug_open)
         resp = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/aggregate/shops",
             params={"lat": _INSIDE[0], "lng": _INSIDE[1]},
@@ -875,15 +819,14 @@ class TestDeliveryZoneValidation:
         assert resp.status_code == 200, resp.text
 
 
-@pytest.mark.xdist_group("geo")
+@pytest.mark.geo_import
 class TestCourierEta:
     """ETA курьера: ``prep_minutes`` + дорога по живому графу geo на 9028.
 
     Полная прод-цепочка: реальный ``NominatimGeocoder`` → эмулятор на 18098
     (адрес вида ``"<lat>,<lng>"`` геокодится в точку), ``GeoClient``/
     ``ServiceClient`` → granian geo. Граф — своё поколение ``_ETA_GEN``,
-    опубликованное строкой ``geo_import_state``; синглтон сериализован
-    общей группой ``xdist_group("geo")``.
+    опубликованное строкой ``geo_import_state``; слот публикации резервирует планировщик.
     """
 
     _ETA_GEN = 880_000_001
@@ -891,140 +834,50 @@ class TestCourierEta:
     _CUST_POINT = (55.75030, 37.61840)
     _TRAVEL_S = 40.0
 
-    async def _seed_graph(self) -> int:
-        gen = self._ETA_GEN
-        for table in ("geo_road_edges", "geo_road_vertices"):
-            _ = await execute_raw(
-                f"DELETE FROM {table} WHERE generation = $1", [gen], using="geo"
-            )
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_road_vertices (node_id, lat, lng, generation)
-            SELECT node_id, lat, lng, $1
-            FROM (VALUES (1,55.75000,37.61700),(2,55.75030,37.61840)) AS v(node_id, lat, lng)
-            """,
-            [gen],
-            using="geo",
-        )
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_road_edges (
-                source, target, src_lat, src_lng, dst_lat, dst_lng, length_m,
-                car_cost, car_reverse_cost, foot_cost, foot_reverse_cost,
-                bike_cost, bike_reverse_cost, scooter_cost, scooter_reverse_cost,
-                oneway, highway, name, osm_way_id, generation
-            ) VALUES (
-                1,2,55.75000,37.61700,55.75030,37.61840,100.0,
-                60,60,90,90,45,45,40,40, 0,'residential','тест',0,$1
-            )
-            """,
-            [gen],
-            using="geo",
-        )
-        state = await GeoImportState.get_state()
-        previous = state.current_generation if state is not None else 0
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_import_state (geo_import_state_id, current_generation, status, updated_at)
-            VALUES (1, $1, 'idle', $2)
-            ON CONFLICT (geo_import_state_id) DO UPDATE SET current_generation = $1, updated_at = $2
-            """,
-            [gen, datetime.now(UTC)],
-            using="geo",
-        )
-        return previous
-
+    @pytest.mark.parametrize("published", [True, False], ids=["scooter", "no-graph"])
     async def test_check_delivery_eta(
         self,
+        published: bool,
         geo_service: None,
-        shop_di,
-        nominatim_service: None,
+        delivery_service: ShopOrderService,
         unique_id: str,
         auth_headers_system: dict[str, str],
     ) -> None:
-        _ = geo_service, nominatim_service
-        previous = await self._seed_graph()
+        """Один запрос с графом и без него. При недоступности маршрута отсутствует только ETA."""
+        _ = geo_service
+        if published:
+            await seed_roads(
+                self._ETA_GEN,
+                {1: self._SHOP_POINT, 2: self._CUST_POINT},
+                [Road(1, 2, 0, car=60, bike=45, scooter=self._TRAVEL_S)],
+            )
+        slug = f"eta-{unique_id[:8]}"
+        now = datetime.now(UTC)
+        shop = Shop(
+            shop_id=slug, company_id="system", slug=slug, created_by_user_id="test",
+            created_at=now, updated_at=now,
+            address=f"{self._SHOP_POINT[0]},{self._SHOP_POINT[1]}",
+            prep_minutes=20, courier_mode="scooter",
+        )
+        state = await GeoImportState.get_state() or await GeoImportState.create_singleton()
+        previous = state.current_generation
         try:
-            svc = ShopOrderService(
-                settings=shop_di.settings,
-                geocoder=_emu_geocoder(shop_di),
-                service_client=ServiceClient(),
-                loyalty_service=shop_di.loyalty_service,
-                catalog_service=shop_di.catalog_service,
-            )
-            shop = Shop(
-                shop_id=f"eta-{unique_id[:8]}",
-                company_id="system",
-                slug=f"eta-{unique_id[:8]}",
-                created_by_user_id="test",
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
-                address=f"{self._SHOP_POINT[0]},{self._SHOP_POINT[1]}",
-                prep_minutes=20,
-                courier_mode="scooter",
-            )
+            state.current_generation = self._ETA_GEN if published else 0
+            state.updated_at = datetime.now(UTC)
+            _ = await state.save()
             with service_client_asgi_auth_context(auth_headers_system):
-                result = await svc.check_delivery(
+                result = await delivery_service.check_delivery(
                     shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
                 )
-            assert result["ok"] is True
-            assert result["courier_mode"] == "scooter"
-            assert result["prep_minutes"] == 20
-            assert result["duration_s"] == pytest.approx(self._TRAVEL_S)
-            # ETA = ceil((20*60 + 40) / 60) = 21 минута.
-            assert result["eta_minutes"] == 21
         finally:
-            _ = await execute_raw(
-                "UPDATE geo_import_state SET current_generation = $1, updated_at = $2"
-                " WHERE geo_import_state_id = 1",
-                [previous, datetime.now(UTC)],
-                using="geo",
-            )
-
-    async def test_check_delivery_geo_down_graceful(
-        self,
-        geo_service: None,
-        shop_di,
-        nominatim_service: None,
-        unique_id: str,
-        auth_headers_system: dict[str, str],
-    ) -> None:
-        """Без опубликованного поколения метрик нет, но чек жив (degrade)."""
-        _ = geo_service, nominatim_service
-        previous = await self._seed_graph()
-        try:
-            _ = await execute_raw(
-                "UPDATE geo_import_state SET current_generation = 0, updated_at = $1"
-                " WHERE geo_import_state_id = 1",
-                [datetime.now(UTC)],
-                using="geo",
-            )
-            svc = ShopOrderService(
-                settings=shop_di.settings,
-                geocoder=_emu_geocoder(shop_di),
-                service_client=ServiceClient(),
-                loyalty_service=shop_di.loyalty_service,
-                catalog_service=shop_di.catalog_service,
-            )
-            shop = Shop(
-                shop_id=f"etad-{unique_id[:8]}",
-                company_id="system",
-                slug=f"etad-{unique_id[:8]}",
-                created_by_user_id="test",
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
-                address=f"{self._SHOP_POINT[0]},{self._SHOP_POINT[1]}",
-            )
-            with service_client_asgi_auth_context(auth_headers_system):
-                result = await svc.check_delivery(
-                    shop, f"{self._CUST_POINT[0]},{self._CUST_POINT[1]}"
-                )
-            assert result["ok"] is True
+            state.current_generation = previous
+            state.updated_at = datetime.now(UTC)
+            _ = await state.save()
+        assert result["ok"] is True
+        if not published:
             assert "eta_minutes" not in result
-        finally:
-            _ = await execute_raw(
-                "UPDATE geo_import_state SET current_generation = $1, updated_at = $2"
-                " WHERE geo_import_state_id = 1",
-                [previous, datetime.now(UTC)],
-                using="geo",
-            )
+            return
+        assert result["courier_mode"] == "scooter"
+        assert result["prep_minutes"] == 20
+        assert result["duration_s"] == pytest.approx(self._TRAVEL_S)
+        assert result["eta_minutes"] == 21

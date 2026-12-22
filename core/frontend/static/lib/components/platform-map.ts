@@ -312,7 +312,7 @@ export class PlatformMapEl extends PlatformElement {
     private _mini: PlatformMap | null = null;
     private _balloonPopup: { remove(): void } | null = null;
     private _locateWatchId: number | null = null;
-    private _locateFlew = false;
+    private _userLocation: FeatureCollection = _EMPTY_FC;
     private _refreshTimer: number | null = null;
     private _suggestTimer: number | null = null;
     private _hintPopup: { remove(): void; setLngLat(l: unknown): unknown } | null = null;
@@ -327,7 +327,7 @@ export class PlatformMapEl extends PlatformElement {
     private _rulerPoints: LngLat[] = [];
     private _configLayersApplied = false;
     private _mapLayers = new Set<string>();
-    private _pendingStyle: symbol | null = null;
+    private _pendingStyle: { zones: ReturnType<ZoneDraw['draw']['getSnapshot']> } | null = null;
 
     constructor() {
         super();
@@ -1016,13 +1016,12 @@ export class PlatformMapEl extends PlatformElement {
     private _toggleRouteBuild = (): void => {
         if (this._mode === 'route') {
             this._mode = 'select';
+            if (!this._routeBuildPts.length) this._refreshRoute();
             return;
         }
         this._mode = 'route';
         this._routeBuildPts = [];
-        this._routeInfo = null;
-        this._setSourceData('pm-route', _EMPTY_FC);
-        this._setSourceData('pm-route-pts', _EMPTY_FC);
+        this._refreshRoute();
         this._hideHint();
     };
 
@@ -1115,12 +1114,15 @@ export class PlatformMapEl extends PlatformElement {
     private _routePoints(): LngLat[] {
         const cfg = this._routeCfg;
         if (!cfg) return [];
-        return this._routeBuildPts.length > 0 ? this._routeBuildPts : (cfg.points ?? []);
+        if (this._mode === 'route' || this._routeBuildPts.length) return this._routeBuildPts;
+        return cfg.points ?? [];
     }
 
     /** Пересчёт маршрута: плечи параллельно, линия + точки + чип + fit. */
     private _refreshRoute(): void {
         const map = this._map;
+        // An empty manual route must also invalidate any outstanding host route.
+        const seq = ++this._routeSeq;
         const op = this._routeOp;
         const cfg = this._routeCfg;
         if (!map || !cfg) return;
@@ -1133,7 +1135,6 @@ export class PlatformMapEl extends PlatformElement {
             return;
         }
         const mode = cfg.mode ?? 'car';
-        const seq = ++this._routeSeq;
         this._routeBusy = true;
         const legs = pts.slice(0, -1).map(
             (p, i): Promise<unknown> =>
@@ -1315,8 +1316,12 @@ export class PlatformMapEl extends PlatformElement {
         this._scheme = target;
         // Повторное переключение может опередить style.load. Только последний
         // обработчик устанавливает источники и запрашивает данные для нового стиля.
-        const pending = Symbol(target);
+        // Unregister while the old layers still exist. stop() clears the store.
+        const draw = this._zoneDraw?.draw;
+        const zones = this._pendingStyle?.zones ?? draw?.getSnapshot().filter(f => f.geometry.type === 'Polygon') ?? [];
+        const pending = { zones };
         this._pendingStyle = pending;
+        draw?.stop();
         map.once('style.load', () => {
             if (this._map !== map || this._pendingStyle !== pending) return;
             this._pendingStyle = null;
@@ -1324,11 +1329,9 @@ export class PlatformMapEl extends PlatformElement {
             this._installSources(map);
             // Миникарта следует схеме основной карты.
             this._mini?.setStyle(basemapStyleUrl(this._scheme));
-            // TerraDraw-источники стираются setStyle — рестарт пересоздаёт их
-            // и перерисовывает фичи из стора.
-            if (this._zoneDraw) {
-                this._zoneDraw.draw.stop();
-                this._zoneDraw.draw.start();
+            if (draw) {
+                draw.start();
+                if (zones.length) draw.addFeatures(zones);
             }
             this._syncOverlays();
             this._syncMarkers();
@@ -1590,9 +1593,9 @@ export class PlatformMapEl extends PlatformElement {
         this._locateWatchId = navigator.geolocation.watchPosition(
             (pos) => {
                 const lngLat: LngLat = [pos.coords.longitude, pos.coords.latitude];
+                const firstFix = !this._userLocation.features.length;
                 this._syncUserDot(lngLat, pos.coords.accuracy);
-                if (!this._locateFlew) {
-                    this._locateFlew = true;
+                if (firstFix) {
                     this._map?.easeTo({ center: lngLat, zoom: 16, duration: 700 });
                 }
                 this.dispatchEvent(
@@ -1612,10 +1615,7 @@ export class PlatformMapEl extends PlatformElement {
 
     /** Точка пользователя + круг точности ~accuracy метров (64-сегментная окружность). */
     private _syncUserDot(lngLat: LngLat, accuracy: number): void {
-        const map = this._map;
-        if (!map) return;
-        const src = map.getSource('pm-user') as { setData(d: FeatureCollection): Promise<void> } | undefined;
-        if (!src) return;
+        if (!this._map) return;
         const r = Math.max(accuracy, 10);
         const latR = r / 111_320;
         const lngR = latR / Math.cos((lngLat[1] * Math.PI) / 180);
@@ -1624,13 +1624,14 @@ export class PlatformMapEl extends PlatformElement {
             const a = (i / 64) * Math.PI * 2;
             ring.push([lngLat[0] + Math.cos(a) * lngR, lngLat[1] + Math.sin(a) * latR]);
         }
-        void src.setData({
+        this._userLocation = {
             type: 'FeatureCollection',
             features: [
                 { type: 'Feature', properties: { kind: 'acc' }, geometry: { type: 'Polygon', coordinates: [ring] } },
                 { type: 'Feature', properties: { kind: 'dot' }, geometry: { type: 'Point', coordinates: lngLat } },
             ],
-        });
+        };
+        this._setSourceData('pm-user', this._userLocation);
     }
 
     private async _initMap(): Promise<void> {
@@ -1709,6 +1710,14 @@ export class PlatformMapEl extends PlatformElement {
         }
         this._syncOverlays();
         this._syncMarkers();
+        if (this.config.controls?.compass === true || this.config.rotate === true) {
+            this._bearing = map.getBearing();
+            map.on('rotate', () => {
+                this._bearing = map.getBearing();
+            });
+        }
+        this._watchAutoScheme();
+        if (this._schemeSource === 'platform' || this._schemeSource === 'auto') this._applyScheme(this._resolveScheme());
         this._ready = true;
         if (interactive && this._layersFetch) {
             this._applyConfigHiddenLayers();
@@ -1724,13 +1733,6 @@ export class PlatformMapEl extends PlatformElement {
         if (this.config.isochrone) {
             this._refreshIso();
         }
-        if (this.config.controls?.compass === true || this.config.rotate === true) {
-            map.on('rotate', () => {
-                this._bearing = map.getBearing();
-            });
-        }
-        this._watchAutoScheme();
-        if (this._schemeSource === 'platform') this._applyScheme(this._resolveScheme());
         if (this.config.locateWatch === true && interactive) {
             this._startLocateWatch();
         }
@@ -1872,7 +1874,7 @@ export class PlatformMapEl extends PlatformElement {
                 'circle-stroke-color': '#ffffff',
             },
         } as never);
-        map.addSource('pm-user', { type: 'geojson', data: _EMPTY_FC });
+        map.addSource('pm-user', { type: 'geojson', data: this._userLocation });
         map.addLayer({
             id: 'pm-user-acc',
             type: 'fill',
@@ -2727,6 +2729,8 @@ export class PlatformMapEl extends PlatformElement {
         this._zoneDraw = await createZoneDraw(map);
         const { draw, validate } = this._zoneDraw;
         const emit = (): void => {
+            // Adapter teardown is not a user deletion.
+            if (!draw.enabled) return;
             const snap = draw.getSnapshot() as DrawFeature[];
             const poly = snap.find((f) => f.geometry.type === 'Polygon' || f.geometry.type === 'MultiPolygon');
             const zone = (poly?.geometry as Polygon | MultiPolygon | undefined) ?? null;
@@ -2806,7 +2810,7 @@ export class PlatformMapEl extends PlatformElement {
         if (this._lpTimer !== null) window.clearTimeout(this._lpTimer);
         if (this._locateWatchId !== null) navigator.geolocation.clearWatch(this._locateWatchId);
         this._locateWatchId = null;
-        this._locateFlew = false;
+        this._userLocation = _EMPTY_FC;
         this._removeMiniMap();
         this._balloonPopup = null;
         this._zoneDraw?.draw.stop();
@@ -3328,6 +3332,8 @@ export class PlatformMapEl extends PlatformElement {
         .short .pm-controls:has([aria-expanded="true"]) .pm-status { display: none; }
         .short .pm-search { max-width: calc(100% - 5 * var(--platform-button-icon-size, 36px) - 100px); }
         .short .pm-panel:not(.collapsed) { bottom: var(--pm-footer-space); }
+        /* Оставить место для счётчика адресов над статистикой и маршрута под ней. */
+        .pm-wrap.short .pm-stats { padding-block: var(--space-1); }
         .pm-search-input {
             width: 100%;
             box-sizing: border-box;

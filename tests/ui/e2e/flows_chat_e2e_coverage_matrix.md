@@ -10,7 +10,7 @@
 | Embed | CDN autoload | `flow-ui-drawer` / `platform-flow-ui` |
 | HITL page | `/worktracker/tasks/:id` | `<platform-flow-ui profile="operator_handoff">` |
 | HITL panel | inbox `work-item-detail-panel` | тот же `operator_handoff` |
-| HITL CRM | `/crm/tasks/:workItemId` | CTA `work_item.open_in_tasks`, без composer |
+| HITL NetWorkle | `/networkle/tasks/:workItemId` | CTA `work_item.open_in_tasks`, без composer |
 
 | Scenario | Helper / test |
 |---|---|
@@ -22,7 +22,7 @@
 | Embed HITL wait / takeover | `test_hitl_user_surfaces.py` E1/E2 |
 | Test Run HITL | `test_hitl_user_surfaces.py` R1/R2 |
 | HITL SPA takeover write | `test_hitl_user_takeover_append` |
-| HITL operator page/panel/CRM | `test_hitl_operator_matrix.py` |
+| HITL operator page/panel/NetWorkle | `test_hitl_operator_matrix.py` |
 | Operator reply on a custom page, offline draft, attachment, lost HTTP acknowledgement in both modes | `test_hitl_operator_offline` |
 | Custom form submit as operator | `test_hitl_custom_form_submit_is_operator_ask` |
 

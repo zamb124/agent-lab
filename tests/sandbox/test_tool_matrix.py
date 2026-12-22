@@ -1,8 +1,9 @@
 """Exercise the registered tools through the guest SDK and the signed Sandbox gateway."""
 
 import json
+from asyncio import TaskGroup
 from base64 import b64decode, b64encode
-from collections.abc import Awaitable, Callable, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from io import BytesIO
@@ -13,18 +14,15 @@ from httpx2 import AsyncClient
 from openpyxl import load_workbook
 from PIL import Image
 
-from apps.crm.di import CrmDi
 from apps.flows.src.flow_ui.effects import apply_capability_platform_effects
-from apps.flows.src.state import ExecutionState
-from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
+from apps.networkle.di import NetworkleDi
 from apps.stock.di import StockDi
 from apps.stock.models import StockLayoutPreset, StockMove, StockOperationCode, StockRemovalStrategy
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityLanguage
 from core.catalog.models import CatalogUom
 from core.clients.google_workspace_scopes import GOOGLE_OAUTH_SERVICE_CANONICAL
 from core.clients.rag_client import RagClient
-from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.context.context import require_active_company
 from core.di.platform import PlatformDi
@@ -47,15 +45,9 @@ from core.types import (
 from core.ui_document.document import FlowUIDocument
 from core.ui_document.protocol import FlowUINavigate, FlowUIRender
 from core.utils.time import utcnow
+from tests.capabilities.requests_factory import assert_meeting_schedule, meeting_window
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
-from tests.crm.analysis_helpers import note_analysis_responses
-from tests.crm.memory_test_helpers import (
-    SUBJECT,
-    create_memory_entity,
-    ensure_memory_namespace,
-    upload_evidence,
-)
 from tests.fixtures.datasources import CustomerDatasource
 from tests.fixtures.office_files import (
     document_flow,
@@ -65,22 +57,30 @@ from tests.fixtures.office_files import (
     xlsx_bytes,
 )
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_wait_task_by_id
+from tests.flows.fixtures.state import capability_state
+from tests.networkle.analysis_helpers import note_analysis_responses
+from tests.networkle.memory_test_helpers import (
+    SUBJECT,
+    create_memory_entity,
+    ensure_memory_namespace,
+    upload_evidence,
+)
 from tests.office.access_helpers import create_private_catalog
 from tests.sandbox.guest.http_helpers import code_agent_headers, create_code_agent_flow
-from tests.sandbox.publication import signed_invocation
+from tests.sandbox.publication import SandboxActor
 from tests.sandbox.tool_cases import (
     CLIENT_CALLS,
     GOOGLE_CALLS,
     GRAPH_ONLY,
     MAIL_CALLS,
-    FunctionRequest,
-    observe,
 )
-from tests.sandbox.tool_vm import PROGRAMS, ToolVm
+from tests.sandbox.tool_vm import ToolVm
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [
-    pytest.mark.parametrize("language", CAPABILITY_LANGUAGES, scope="module"),
+    # Start independent language builds together. Publications owns reuse across cases.
+    pytest.mark.parametrize("language", CAPABILITY_LANGUAGES),
+    pytest.mark.sandbox_vm(build="tool-matrix"),
     pytest.mark.asyncio,
     pytest.mark.no_test_doubles,
     pytest.mark.timeout(450, func_only=True),
@@ -90,38 +90,16 @@ pytestmark = [
 lifecycle_timeout = pytest.mark.timeout(2400, func_only=True)
 
 
-@pytest.fixture(scope="module")
-def published_vm() -> ToolVm:
-    assert set(PROGRAMS) == set(CAPABILITY_LANGUAGES)
-    assert {name for name, tool in builtin_tools().items() if not tool.listed_in_platform_tool_docs} == GRAPH_ONLY
-    for prefix, cases in [
-        (("local_", "flows_editor_"), CLIENT_CALLS),
-        (("gdocs_", "sheets_"), GOOGLE_CALLS),
-    ]:
-        assert {name for name in builtin_tool_ids() if name.startswith(prefix)} == set(cases)
-    return ToolVm()
-
-
-@pytest.fixture
-def vm(published_vm: ToolVm, request: FunctionRequest) -> Iterator[ToolVm]:
-    published_vm.observed.clear()
-    yield published_vm
-    for language, name, outcome in sorted(published_vm.observed):
-        observe(request, language, name, outcome)
-
-
 @pytest.mark.parametrize("tool", sorted(CLIENT_CALLS))
 async def test_guest_client_handoff(
     language: CapabilityLanguage,
     tool: str,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> None:
     arguments = CLIENT_CALLS[tool]
     reply = await vm.invoke(
-        sandbox_client,
         language,
         system_user_id,
         tool,
@@ -152,7 +130,6 @@ async def test_guest_client_handoff(
 async def test_guest_workspace_auth(
     language: CapabilityLanguage,
     tool: str,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
@@ -170,7 +147,6 @@ async def test_guest_workspace_auth(
         ):
             pytest.fail("The OAuth interruption test requires a disconnected Workspace account")
     reply = await vm.invoke(
-        sandbox_client,
         language,
         system_user_id,
         tool,
@@ -213,13 +189,12 @@ async def test_guest_result(
     tool: str,
     arguments: JsonObject,
     expected: JsonValue,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> None:
     reply = await vm.invoke(
-        sandbox_client, language, system_user_id, tool, arguments, execution_id=unique_id
+        language, system_user_id, tool, arguments, execution_id=unique_id
     )
     assert reply.status == "completed" and reply.error is None, reply.error
     assert reply.result == expected
@@ -239,10 +214,10 @@ async def test_guest_result(
 )
 async def test_guest_ui_effect(
     language: CapabilityLanguage, tool: str, arguments: JsonObject, expected: JsonObject, kind: str,
-    sandbox_client: SandboxClient, system_user_id: str, unique_id: str, vm: ToolVm,
+    system_user_id: str, unique_id: str, vm: ToolVm,
 ) -> None:
     reply = await vm.invoke(
-        sandbox_client, language, system_user_id, tool, arguments, execution_id=unique_id
+        language, system_user_id, tool, arguments, execution_id=unique_id
     )
     assert reply.status == "completed" and reply.error is None, reply.error
     assert reply.result == expected
@@ -253,12 +228,10 @@ async def test_guest_ui_effect(
     assert envelope.effect.kind == kind
     event_type = FlowUIRender if kind == "render" else FlowUINavigate
     assert envelope.effect == event_type.model_validate(arguments)
-    _, context = signed_invocation(
-        system_user_id, unique_id, [f"tools.{tool}"], tool_call_id=unique_id
-    )
-    state = ExecutionState(
-        task_id=context.task_id, context_id=context.context_id, user_id=system_user_id, session_id=context.session_id,
-    )
+    context = SandboxActor(
+        system_user_id, unique_id, (f"tools.{tool}",), tool_call_id=unique_id
+    ).context()
+    state = capability_state(context)
     interface = FlowUIDocument.model_validate({
         "start_page_id": "main",
         "pages": [
@@ -267,20 +240,18 @@ async def test_guest_ui_effect(
         ],
     })
     apply_capability_platform_effects(
-        state, reply.platform_effects, context=context, manifest=await sandbox_client.manifest(), interface=interface,
+        state, reply.platform_effects, context=context, manifest=vm.sdk.manifest, interface=interface,
     )
     assert state.drain_ui_events() == [envelope.effect]
 
 
 async def test_guest_ask_user(
     language: CapabilityLanguage,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> None:
     reply = await vm.invoke(
-        sandbox_client,
         language,
         system_user_id,
         "ask_user",
@@ -301,10 +272,10 @@ async def test_guest_ask_user(
         ("work_item_list_mine", "items"),
         ("wiki_list_tree", "items"),
         ("wiki_list_namespaces", "items"),
-        ("crm_list_entity_types", "blocks"),
-        ("crm_list_activity_tasks", "items"),
-        ("crm_list_suggests", "items"),
-        ("crm_knowledge_import_status", "items"),
+        ("networkle_list_entity_types", "blocks"),
+        ("networkle_list_activity_tasks", "items"),
+        ("networkle_list_suggests", "items"),
+        ("networkle_knowledge_import_status", "items"),
         ("stock_products_list", "items"),
         ("stock_locations_list", "items"),
         ("stock_quants_list", "items"),
@@ -322,13 +293,12 @@ async def test_guest_domain_list(
     language: CapabilityLanguage,
     tool: str,
     field: str,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> None:
     reply = await vm.invoke(
-        sandbox_client, language, system_user_id, tool, {}, execution_id=unique_id
+        language, system_user_id, tool, {}, execution_id=unique_id
     )
     assert reply.status == "completed" and reply.error is None, reply.error
     assert isinstance(reply.result, dict)
@@ -345,7 +315,6 @@ async def test_guest_domain_list(
 @dataclass(frozen=True, slots=True)
 class ToolSession:
     vm: ToolVm
-    client: SandboxClient
     language: CapabilityLanguage
     user_id: str
     key: str
@@ -355,7 +324,7 @@ class ToolSession:
         self, tool: str, args: JsonObject, *, state: JsonObject | None = None
     ) -> JsonValue:
         reply = await self.vm.invoke(
-            self.client, self.language, self.user_id, tool, args, state=state, session_key=self.key,
+            self.language, self.user_id, tool, args, state=state, session_key=self.key,
             namespace=self.namespace,
         )
         assert reply.status == "completed" and reply.error is None, (tool, reply.error)
@@ -372,12 +341,11 @@ class ToolSession:
 @pytest.fixture
 def call(
     language: CapabilityLanguage,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> ToolSession:
-    return ToolSession(vm, sandbox_client, language, system_user_id, unique_id)
+    return ToolSession(vm, language, system_user_id, unique_id)
 
 
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
@@ -441,7 +409,7 @@ async def test_guest_handoff(call: ToolSession) -> None:
         "reason": "Check order", "variables": {"order": call.key},
     }
     reply = await call.vm.invoke(
-        call.client, call.language, call.user_id, "handoff_to_flow", transfer,
+        call.language, call.user_id, "handoff_to_flow", transfer,
         state={"variables": {"private": "parent"}}, session_key=call.key,
     )
     assert reply.status == "interrupted" and reply.interrupt, reply.error
@@ -452,7 +420,7 @@ async def test_guest_handoff(call: ToolSession) -> None:
 
 async def test_guest_handback(call: ToolSession) -> None:
     reply = await call.vm.invoke(
-        call.client, call.language, call.user_id, "handback_to_parent",
+        call.language, call.user_id, "handback_to_parent",
         {"response": "Confirmed", "variables": {"order": call.key}},
         state={"variables": {"existing": 1}}, session_key=call.key,
     )
@@ -722,17 +690,7 @@ async def test_guest_schedule(
 
 
 async def test_guest_calendar_window(call: ToolSession) -> None:
-    schedule = await call(
-        "calendar_list",
-        {"start_at": "2026-03-01T00:00:00Z", "end_at": "2026-03-02T00:00:00Z", "limit": 1},
-    )
-    assert schedule["source"] == "sync" and schedule["complete_calendar"] is False
-    assert isinstance(schedule["limit_reached"], bool)
-    items = schedule["items"]
-    assert isinstance(items, list) and len(items) <= 1
-    for meeting in items:
-        assert isinstance(meeting, dict)
-        assert set(meeting) == {"start_at", "end_at", "status", "all_day"}
+    assert_meeting_schedule(await call("calendar_list", meeting_window()))
 
 
 @lifecycle_timeout
@@ -883,11 +841,13 @@ async def test_guest_wiki_lifecycle(call: ToolSession, unique_id: str, frontend_
             "wiki_update_markdown", {**page, "markdown": body, "create_revision": True}
         )
         assert saved["wiki_page_id"] == page_id
-        current = await call("wiki_get_markdown", page)
-        assert body in str(current["markdown"])
+        async with TaskGroup() as reads:
+            current = reads.create_task(call("wiki_get_markdown", page))
+            history = reads.create_task(call("wiki_list_revisions", page))
+        assert body in str(current.result()["markdown"])
         properties = await call("wiki_update_properties", {**page, "is_full_width": True})
         assert properties["wiki_page_id"] == page_id
-        revisions = (await call("wiki_list_revisions", page))["items"]
+        revisions = history.result()["items"]
         assert isinstance(revisions, list) and revisions and isinstance(revisions[0], dict)
         revision_id = revisions[0]["wiki_revision_id"]
         assert isinstance(revision_id, str) and revision_id
@@ -1013,7 +973,7 @@ async def test_guest_operator_task(call: ToolSession) -> None:
     title = f"Confirm order {call.key}"
     args: JsonObject = {"task_title": title, "question": "Confirm this order?", "assignee_queue": slug}
     response = await call.vm.invoke(
-        call.client, call.language, call.user_id, "hitl_operator_task", args, execution_id=call.key,
+        call.language, call.user_id, "hitl_operator_task", args, execution_id=call.key,
     )
     assert response.status == "interrupted" and response.interrupt, response.error
     interrupt = response.interrupt
@@ -1236,8 +1196,11 @@ async def test_guest_sync_thread(call: ToolSession, system_user2_id: str) -> Non
         _ = await call("sync_mark_message_read", message)
         thread = await call("sync_create_thread", {**ref, "root_message_id": msg["message_id"], "title": name})
         key: JsonObject = {"thread_id": thread["thread_id"]}
-        assert name in str(await call("sync_get_thread", key))
-        assert name in str(await call("sync_list_threads", ref))
+        async with TaskGroup() as reads:
+            detail = reads.create_task(call("sync_get_thread", key))
+            listing = reads.create_task(call("sync_list_threads", ref))
+        assert name in str(detail.result())
+        assert name in str(listing.result())
         reply = await call("sync_send_message", {**ref, **key, "text": f"Reply {name}"})
         try:
             assert f"Reply {name}" in str(await call("sync_list_thread_messages", {**ref, **key}))
@@ -1303,21 +1266,21 @@ async def test_guest_stock_receipt(call: ToolSession, stock_di: StockDi) -> None
 
 
 @pytest.fixture
-async def memory_bank(call: ToolSession, crm_client_http: AsyncClient, auth_headers_system: dict[str, str]) -> str:
+async def memory_bank(call: ToolSession, networkle_client_http: AsyncClient, auth_headers_system: dict[str, str]) -> str:
     ns = f"memsdk-{call.key}"
-    await ensure_memory_namespace(crm_client_http, auth_headers_system, ns)
+    await ensure_memory_namespace(networkle_client_http, auth_headers_system, ns)
     return ns
 
 
 @lifecycle_timeout
-async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
+async def test_guest_networkle_summaries(call: ToolSession, memory_bank: str) -> None:
     day = "2024-02-29"
-    daily = await call("crm_daily_summary", {"namespace": memory_bank, "date": day})
+    daily = await call("networkle_daily_summary", {"namespace": memory_bank, "date": day})
     data = daily["response"]
     assert isinstance(data, dict) and data["date"] == day and data["namespace"] == memory_bank
     assert data["entities"] == [] and data["stale"] is False and day in str(data["summary"])
     dates: JsonObject = {"namespace": memory_bank, "date_from": day, "date_to": "2024-03-01"}
-    period = (await call("crm_period_summary", dates))["response"]
+    period = (await call("networkle_period_summary", dates))["response"]
     assert isinstance(period, dict) and period["period_truncated"] is False
     assert period["stale"] is True and period["revalidating"] is True
     for key, value in dates.items():
@@ -1325,21 +1288,21 @@ async def test_guest_crm_summaries(call: ToolSession, memory_bank: str) -> None:
 
 
 @lifecycle_timeout
-async def test_guest_crm_suggestions(
-    call: ToolSession, memory_bank: str, crm_di: CrmDi, crm_client_http: AsyncClient,
+async def test_guest_networkle_suggestions(
+    call: ToolSession, memory_bank: str, networkle_di: NetworkleDi, networkle_client_http: AsyncClient,
     auth_headers_system: dict[str, str],
 ) -> None:
     async def entity(kind: str, name: str) -> str:
         return await create_memory_entity(
-            crm_client_http, auth_headers_system, namespace=memory_bank,
+            networkle_client_http, auth_headers_system, namespace=memory_bank,
             entity_type=kind, name=name, description=f"{name} {call.key}",
         )
 
     note = await entity("note", "Terms")
     original = await entity("observation", "10 days")
-    for tool, expected in (("crm_resolve_suggest", "resolved"), ("crm_dismiss_suggest", "dismissed")):
+    for tool, expected in (("networkle_resolve_suggest", "resolved"), ("networkle_dismiss_suggest", "dismissed")):
         revision = await entity("observation", f"Revised {expected}")
-        suggestion = await crm_di.suggest_service.create_memory_contradiction_suggest(
+        suggestion = await networkle_di.suggest_service.create_memory_contradiction_suggest(
             namespace=memory_bank, superseding_observation_id=revision,
             superseded_observation_id=original, note_id=note,
         )
@@ -1348,14 +1311,14 @@ async def test_guest_crm_suggestions(
         result = (await call(tool, args))["suggest"]
         assert isinstance(result, dict) and result["suggest_id"] == suggestion.suggest_id
         assert result["status"] == expected
-        stored = await crm_di.suggest_service.get_suggest(suggestion.suggest_id, namespace=memory_bank)
+        stored = await networkle_di.suggest_service.get_suggest(suggestion.suggest_id, namespace=memory_bank)
         assert stored is not None and stored.status == expected
 
 
 @lifecycle_timeout
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
-async def test_guest_crm_memory(
+async def test_guest_networkle_memory(
     mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
     call: ToolSession, memory_bank: str, office_client_http: AsyncClient,
@@ -1365,14 +1328,14 @@ async def test_guest_crm_memory(
     text = f"Payment for order {call.key} is due in ten days."
     source = await upload_evidence(office_client_http, auth_headers_system, catalog, "terms", text)
     args: JsonObject = {"namespace": memory_bank, "selections": [source]}
-    preview = await call("crm_memory_import", args)
+    preview = await call("networkle_memory_import", args)
     assert preview["committed"] is False and preview["preview_digest"]
-    saved = await call("crm_memory_import", {**args, "preview_digest": preview["preview_digest"]})
+    saved = await call("networkle_memory_import", {**args, "preview_digest": preview["preview_digest"]})
     assert saved["committed"] is True
     items = saved["items"]
     assert isinstance(items, list) and len(items) == 1 and isinstance(items[0], dict)
     assert items[0]["excerpt"] == text
-    recalled = await call("crm_memory_recall", {
+    recalled = await call("networkle_memory_recall", {
         "namespace": memory_bank, "read_scope": "bank", "query": SUBJECT, "include_source": True,
     })
     facts = recalled["items"]
@@ -1385,7 +1348,7 @@ async def test_guest_crm_memory(
         "citations": [{"entity_id": items[0]["fact_id"], "quote": text}],
     }
     await mock_llm_redis([{"type": "text", "content": json.dumps(reflection)}])
-    result = await call("crm_memory_reflect", {"namespace": memory_bank, "read_scope": "bank", "query": SUBJECT})
+    result = await call("networkle_memory_reflect", {"namespace": memory_bank, "read_scope": "bank", "query": SUBJECT})
     assert result["answer"] == answer and result["namespace"] == memory_bank
     citation, = require_json_array(result["citations"])
     assert isinstance(citation, dict) and citation["entity_id"] == items[0]["fact_id"]
@@ -1402,77 +1365,77 @@ async def test_guest_crm_memory(
 @pytest.mark.real_taskiq
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @lifecycle_timeout
-async def test_guest_crm_analysis(
+async def test_guest_networkle_analysis(
     call: ToolSession, mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
 ) -> None:
     title = f"Meeting {call.key}"
     contact = f"Contact {call.key}"
     await mock_llm_redis(note_analysis_responses(title, contact))
-    created = await call("crm_create_note_and_analyze", {"name": title, "description": f"Met {contact}."})
+    created = await call("networkle_create_note_and_analyze", {"name": title, "description": f"Met {contact}."})
     note_id = created["entity_id"]
     assert isinstance(note_id, str) and note_id
     note: JsonObject = {"note_id": note_id}
     ref: JsonObject = {"entity_id": note_id}
 
     async def attributes() -> JsonObject:
-        saved = require_json_object((await call("crm_get_entity", ref))["entity"])
+        saved = require_json_object((await call("networkle_get_entity", ref))["entity"])
         assert saved["entity_id"] == note_id
         return require_json_object(saved["attributes"])
 
     try:
         first = require_json_object(created["analyze"])
         assert contact in str(first["entities"])
-        assert (await call("crm_discard_analysis_draft", note)) == {**note, "status": "draft_discarded"}
+        assert (await call("networkle_discard_analysis_draft", note)) == {**note, "status": "draft_discarded"}
         discarded = await attributes()
         assert "ai_analysis_draft" not in discarded and "ai_analysis_applied_at" not in discarded
-        second = require_json_object((await call("crm_analyze_note_text", note))["analyze"])
+        second = require_json_object((await call("networkle_analyze_note_text", note))["analyze"])
         assert second["task_id"] != first["task_id"] and contact in str(second["entities"])
-        applied = await call("crm_apply_analysis_draft", note)
+        applied = await call("networkle_apply_analysis_draft", note)
         assert applied["mode"] == "apply" and applied["note_id"] == note_id
         stored = await attributes()
         assert "ai_analysis_draft" not in stored and stored["ai_analysis_applied_at"]
     finally:
-        assert (await call("crm_delete_entity", ref))["entity_id"] == note_id
+        assert (await call("networkle_delete_entity", ref))["entity_id"] == note_id
 
 
 @lifecycle_timeout
-async def test_guest_crm_retain(call: ToolSession, memory_bank: str) -> None:
+async def test_guest_networkle_retain(call: ToolSession, memory_bank: str) -> None:
     args: JsonObject = {"namespace": memory_bank, "content": f"Order {call.key} confirmed", "idempotency_key": call.key}
-    first = await call("crm_memory_retain", args)
-    again = await call("crm_memory_retain", args)
+    first = await call("networkle_memory_retain", args)
+    again = await call("networkle_memory_retain", args)
     assert first["created"] is True and again["created"] is False
     for key in ("note_id", "task_id"):
         assert first[key] and first[key] == again[key]
 
 
 @lifecycle_timeout
-async def test_guest_crm_note(call: ToolSession) -> None:
+async def test_guest_networkle_note(call: ToolSession) -> None:
     day = utcnow().date().isoformat()
     title = f"Note {call.key}"
     fields: JsonObject = {"name": title, "description": f"Body {call.key}"}
-    preview = await call("crm_create_note", {**fields, "note_date": day, "mode": "propose"})
+    preview = await call("networkle_create_note", {**fields, "note_date": day, "mode": "propose"})
     assert preview["mode"] == "propose" and preview["pending_action_id"]
     dates: JsonObject = {"date_from": day, "date_to": day}
-    assert title not in str((await call("crm_list_notes", dates))["items"])
-    created = (await call("crm_create_entity", {**fields, "entity_type": "note"}))["entity"]
+    assert title not in str((await call("networkle_list_notes", dates))["items"])
+    created = (await call("networkle_create_entity", {**fields, "entity_type": "note"}))["entity"]
     assert isinstance(created, dict) and isinstance(created["entity_id"], str)
     note_id = created["entity_id"]
     try:
-        notes = (await call("crm_list_notes", {**dates, "date_to": utcnow().date().isoformat()}))["items"]
+        notes = (await call("networkle_list_notes", {**dates, "date_to": utcnow().date().isoformat()}))["items"]
         assert isinstance(notes, list)
         assert any(isinstance(n, dict) and n["entity_id"] == note_id for n in notes)
     finally:
-        assert (await call("crm_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
+        assert (await call("networkle_delete_entity", {"entity_id": note_id}))["entity_id"] == note_id
 
 
 @lifecycle_timeout
-async def test_guest_crm_activity(call: ToolSession) -> None:
+async def test_guest_networkle_activity(call: ToolSession) -> None:
     title = f"Activity {call.key}"
-    created = await call("crm_create_activity_task", {"title": title, "description": call.key})
+    created = await call("networkle_create_activity_task", {"title": title, "description": call.key})
     item: JsonObject = {"work_item_id": created["work_item_id"]}
     try:
         assert title in str(await call("work_item_get", item))
-        entity = (await call("crm_get_entity", {"entity_id": created["entity_id"]}))["entity"]
+        entity = (await call("networkle_get_entity", {"entity_id": created["entity_id"]}))["entity"]
         assert isinstance(entity, dict) and entity["entity_id"] == created["entity_id"]
     finally:
         closed = await call("work_item_complete", {**item, "resolution_text": title})
@@ -1480,13 +1443,13 @@ async def test_guest_crm_activity(call: ToolSession) -> None:
 
 
 @lifecycle_timeout
-async def test_guest_crm_graph(call: ToolSession) -> None:
-    kinds = (await call("crm_list_relationship_types", {}))["items"]
+async def test_guest_networkle_graph(call: ToolSession) -> None:
+    kinds = (await call("networkle_list_relationship_types", {}))["items"]
     assert isinstance(kinds, list) and kinds and isinstance(kinds[0], dict)
     ids: list[str] = []
     try:
         for name in (f"Buyer {call.key}", f"Seller {call.key}"):
-            created = await call("crm_create_entity", {
+            created = await call("networkle_create_entity", {
                 "entity_type": "organization", "name": name, "attributes": {"partner": name},
             })
             entity = created["entity"]
@@ -1495,26 +1458,26 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         left, right = ids
         ref: JsonObject = {"entity_id": left}
         title = f"Renamed {call.key}"
-        _ = await call("crm_update_entity", {**ref, "name": title})
-        saved = (await call("crm_get_entity", ref))["entity"]
+        _ = await call("networkle_update_entity", {**ref, "name": title})
+        saved = (await call("networkle_get_entity", ref))["entity"]
         assert isinstance(saved, dict) and saved["name"] == title
-        found = await call("crm_search_entities", {"query": title})
+        found = await call("networkle_search_entities", {"query": title})
         assert left in str(found)
-        linked = await call("crm_create_relationship", {
+        linked = await call("networkle_create_relationship", {
             "source_entity_id": left, "target_entity_id": right, "relationship_type": kinds[0]["type_id"],
         })
         link = linked["relationship"]
         assert isinstance(link, dict) and isinstance(link["relationship_id"], str)
         key = link["relationship_id"]
         try:
-            assert key in str((await call("crm_list_relationships", ref))["items"])
-            assert right in str((await call("crm_entity_related", ref))["related"])
-            path = await call("crm_shortest_path", {"from_entity_id": left, "to_entity_id": right})
+            assert key in str((await call("networkle_list_relationships", ref))["items"])
+            assert right in str((await call("networkle_entity_related", ref))["related"])
+            path = await call("networkle_shortest_path", {"from_entity_id": left, "to_entity_id": right})
             assert left in str(path["path"]) and right in str(path["path"])
         finally:
-            removed = await call("crm_delete_relationship", {"relationship_id": key})
+            removed = await call("networkle_delete_relationship", {"relationship_id": key})
             assert removed["status"] == "deleted" and removed["relationship_id"] == key
-        merged = await call("crm_merge_entities", {
+        merged = await call("networkle_merge_entities", {
             "survivor_entity_id": left, "source_entity_id": right,
             "scalar_choices": {"name": "survivor"}, "attribute_choices": {"partner": "source"},
         })
@@ -1527,7 +1490,7 @@ async def test_guest_crm_graph(call: ToolSession) -> None:
         assert require_json_object(survivor["attributes"])["partner"] == f"Seller {call.key}"
     finally:
         for entity_id in reversed(ids):
-            deleted = await call("crm_delete_entity", {"entity_id": entity_id})
+            deleted = await call("networkle_delete_entity", {"entity_id": entity_id})
             assert deleted["entity_id"] == entity_id
 
 
@@ -1574,7 +1537,7 @@ async def test_guest_mail_connection_required(call: ToolSession) -> None:
     company = require_active_company().company_id
     assert await CompanyMailConnection.for_company(company) is None
     result = await call.vm.invoke(
-        call.client, call.language, call.user_id, "mail_create_mailbox",
+        call.language, call.user_id, "mail_create_mailbox",
         {"local_part": "sandbox", "provision": False, "sync_enabled": False},
         execution_id=call.key,
     )
@@ -1586,7 +1549,7 @@ async def test_guest_mail_connection_required(call: ToolSession) -> None:
 async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
     address = f"{call.key}@example.invalid"
     result = await call.vm.invoke(
-        call.client, call.language, call.user_id, "mail_connect_personal",
+        call.language, call.user_id, "mail_connect_personal",
         {"email_address": address, "imap_host": "imap.example.invalid", "smtp_host": "smtp.example.invalid",
          "sync_enabled": False},
         execution_id=call.key,
@@ -1603,7 +1566,7 @@ async def test_guest_personal_mail_requires_password(call: ToolSession) -> None:
 async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
     binding_id = f"missing-{call.key}"
     result = await call.vm.invoke(
-        call.client, call.language, call.user_id, tool,
+        call.language, call.user_id, tool,
         {"mailbox_binding_id": binding_id, **MAIL_CALLS[tool]},
         execution_id=call.key,
     )
@@ -1617,14 +1580,12 @@ async def test_guest_mail_authorization(call: ToolSession, tool: str) -> None:
 async def test_guest_tool_boundary(
     language: CapabilityLanguage,
     tool: str,
-    sandbox_client: SandboxClient,
     system_user_id: str,
     unique_id: str,
     vm: ToolVm,
 ) -> None:
     """Each negative case needs its own VM. A rejected capability terminates the invocation."""
     reply = await vm.invoke(
-        sandbox_client,
         language,
         system_user_id,
         tool,

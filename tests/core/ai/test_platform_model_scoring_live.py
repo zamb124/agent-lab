@@ -41,9 +41,9 @@ from tests.core.clients.live_llm_provider_helpers import (
     skip_provider_content_filter,
     skip_provider_rate_limit,
     skip_provider_transient_unavailable,
-    smoke_message,
 )
 from tests.fixtures.llm_runtime import make_test_llm_client_factory
+from tests.fixtures.messages import text_message
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 
@@ -213,7 +213,7 @@ async def test_live_free_pool_top_n_chat_smoke(provider: str) -> None:
         assert isinstance(llm, LLMClient)
         await egress_prefer_proxy_delete(normalized_http_origin(llm.base_url))
         try:
-            result = await llm.invoke([smoke_message(prompt)], max_tokens=SMOKE_MAX_TOKENS)
+            result = await llm.invoke([text_message(prompt)], max_tokens=SMOKE_MAX_TOKENS)
         except httpx2.HTTPStatusError as status_error:
             error_class = classify_http_status_error(provider, status_error)
             if error_class == AIProviderErrorClass.RATE_LIMITED:

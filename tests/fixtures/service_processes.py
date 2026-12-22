@@ -13,7 +13,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import importlib
 import typing
 from collections.abc import AsyncIterator, Callable, Coroutine
@@ -24,8 +23,8 @@ import pytest_asyncio
 from fastapi import FastAPI
 from taskiq import AsyncTaskiqDecoratedTask
 
-from apps.crm.config import CRMSettings
-from apps.crm.di import CrmDi
+from apps.networkle.config import NetworkleSettings
+from apps.networkle.di import NetworkleDi
 from apps.flows.di import FlowsDi
 from apps.idle.di import IdleDi
 from apps.rag.config import RAGSettings
@@ -36,21 +35,24 @@ from core.config import BaseSettings, get_settings, set_settings
 from core.config.loader import load_merged_config
 from core.di import DiT, ProcessIdentity, ServiceDi, build_di, process_roots, require_di
 from core.files.urls import resolve_files_route_segment
+from tests.fixtures.instances import Instances
 
 type TaskFunction = Callable[..., Coroutine[object, object, object]]
 
 _SERVICE_APP_MODULES: dict[str, str] = {
     "flows": "apps.flows.main",
     "frontend": "apps.frontend.main",
-    "crm": "apps.crm.main",
+    "networkle": "apps.networkle.main",
     "rag": "apps.rag.main",
     "sync": "apps.sync.main",
     "office": "apps.office.main",
     "wiki": "apps.wiki.main",
     "worktracker": "apps.worktracker.main",
     "secrets": "apps.secrets.main",
+    "scheduler": "apps.scheduler.main",
     "search": "apps.search.main",
     "shop": "apps.shop.main",
+    "stock": "apps.stock.main",
 }
 
 _SERVICE_OF_DI: dict[type[ServiceDi], str] = {
@@ -68,7 +70,7 @@ class _WorkerProcess:
 
 
 _WORKER_PROCESSES: dict[type[ServiceDi], _WorkerProcess] = {
-    CrmDi: _WorkerProcess("crm_worker", "crm", CRMSettings),
+    NetworkleDi: _WorkerProcess("networkle_worker", "networkle", NetworkleSettings),
     RagDi: _WorkerProcess("rag_worker", "rag_worker", RAGSettings),
     IdleDi: _WorkerProcess("idle_worker", "idle_worker", BaseSettings),
 }
@@ -93,15 +95,13 @@ def is_serving(app: FastAPI) -> bool:
     return hasattr(app.state, "di")
 
 
-def import_service_app(service: str) -> FastAPI | None:
-    """ASGI-приложение сервиса; ``None`` — сервис не поднимается внутри процесса тестов.
+def _import_service_app(service: str) -> FastAPI:
+    """ASGI-приложение зарегистрированного сервиса.
 
     Импорт ``apps.<svc>.main`` вызывает ``set_settings`` сервиса, а settings процесса
     тестов один: импорт возвращает прежние.
     """
-    module_name = _SERVICE_APP_MODULES.get(service)
-    if module_name is None:
-        return None
+    module_name = _SERVICE_APP_MODULES[service]
     preserved = get_settings()
     try:
         module = importlib.import_module(module_name)
@@ -119,28 +119,31 @@ class ServiceProcesses:
 
     def __init__(self, stack: AsyncExitStack) -> None:
         self._stack: AsyncExitStack = stack
-        self._workers: dict[type[ServiceDi], ServiceDi] = {}
-        self._app_starts: dict[str, asyncio.Lock] = {}
-        self._worker_starts: asyncio.Lock = asyncio.Lock()
+        self._apps = Instances(self._open_app)
+        self._workers = Instances(self._open_worker)
+
+    async def _open_app(self, service: str) -> FastAPI:
+        app = _import_service_app(service)
+        if not is_serving(app):
+            _ = await self._stack.enter_async_context(app.router.lifespan_context(app))
+        return app
+
+    async def hosted_app(self, service: str) -> FastAPI | None:
+        if service not in _SERVICE_APP_MODULES:
+            return None
+        return await self._apps.get(service)
 
     async def app(self, service: str) -> FastAPI:
-        app = import_service_app(service)
+        app = await self.hosted_app(service)
         if app is None:
             raise RuntimeError(f"service {service} is not hosted in the test process")
-        async with self._app_starts.setdefault(service, asyncio.Lock()):
-            if not is_serving(app):
-                _ = await self._stack.enter_async_context(app.router.lifespan_context(app))
         return app
 
     async def di(self, di_class: type[DiT]) -> DiT:
         service = _SERVICE_OF_DI.get(di_class)
         if service is not None:
             return require_di(await self.app(service), di_class)
-        async with self._worker_starts:
-            opened = self._workers.get(di_class)
-            if opened is None:
-                opened = await self._open_worker(di_class)
-                self._workers[di_class] = opened
+        opened = await self._workers.get(di_class)
         if not isinstance(opened, di_class):
             raise TypeError(f"worker DI is {type(opened).__qualname__}, expected {di_class.__qualname__}")
         return opened

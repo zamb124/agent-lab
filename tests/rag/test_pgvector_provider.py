@@ -22,34 +22,11 @@ from oxyde import execute_raw
 from core.rag.models import RAGSearchOptions, VectorDocument
 from core.rag_indexing_schema import SearchChannelsDefaults
 from core.types import require_json_object
-
-
-def _upload_metadata(company_id: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
-    merged = dict(extra or {})
-    merged["company_id"] = company_id
-    return merged
-
+from tests.rag.helpers import upload_metadata, vector_chunk_count
 
 HYBRID_RRF_SEARCH_OPTIONS = RAGSearchOptions(
     channels=SearchChannelsDefaults(semantic=True, lexical=True),
 )
-
-
-async def _vector_chunk_count(namespace_id: str, company_id: str) -> int:
-    rows = await execute_raw(
-        """
-        SELECT COUNT(*)::int AS cnt
-        FROM vector_documents
-        WHERE namespace_id = $1 AND company_id = $2
-        """,
-        [namespace_id, company_id],
-        using="rag",
-    )
-    parsed = require_json_object(rows[0], "chunk_count")
-    count = parsed["cnt"]
-    if isinstance(count, bool) or not isinstance(count, int):
-        raise TypeError("chunk count must be an integer")
-    return count
 
 
 # -- Namespace CRUD --
@@ -68,7 +45,7 @@ async def test_create_namespace(rag_provider_pgvector, ns_name, rag_company_id):
         "created_at": None,
         "metadata": {},
     }
-    assert await _vector_chunk_count(ns_name, rag_company_id) == 0
+    assert await vector_chunk_count(ns_name, rag_company_id) == 0
 
 
 @pytest.mark.asyncio
@@ -76,7 +53,7 @@ async def test_get_namespace_empty(rag_provider_pgvector, rag_company_id):
     """get_namespace для несуществующего namespace возвращает None."""
     result = await rag_provider_pgvector.get_namespace("nonexistent_ns_123")
     assert result is None
-    assert await _vector_chunk_count("nonexistent_ns_123", rag_company_id) == 0
+    assert await vector_chunk_count("nonexistent_ns_123", rag_company_id) == 0
 
 
 @pytest.mark.asyncio
@@ -86,7 +63,7 @@ async def test_list_namespaces(rag_provider_pgvector, ns_name, rag_company_id):
         namespace_id=ns_name,
         text="some test content",
         document_name="doc.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
 
     namespaces = await rag_provider_pgvector.list_namespaces()
@@ -121,9 +98,9 @@ async def test_delete_namespace(rag_provider_pgvector, ns_name, rag_company_id):
         namespace_id=namespace_id,
         text="content to delete",
         document_name="temp.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
-    assert await _vector_chunk_count(namespace_id, company_id) == doc.metadata["total_chunks"]
+    assert await vector_chunk_count(namespace_id, company_id) == doc.metadata["total_chunks"]
     chunks_in_db = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(namespace_id, doc.document_id)
     assert len(chunks_in_db) == doc.metadata["total_chunks"]
     assert all(r.namespace_id == namespace_id and r.company_id == company_id for r in chunks_in_db)
@@ -135,17 +112,17 @@ async def test_delete_namespace(rag_provider_pgvector, ns_name, rag_company_id):
 
     ns = await rag_provider_pgvector.get_namespace(namespace_id)
     assert ns is None
-    assert await _vector_chunk_count(namespace_id, company_id) == 0
+    assert await vector_chunk_count(namespace_id, company_id) == 0
     assert await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(namespace_id, doc.document_id) == []
 
 
 @pytest.mark.asyncio
 async def test_delete_namespace_nonexistent(rag_provider_pgvector, rag_company_id):
     """delete_namespace для пустого namespace возвращает False."""
-    assert await _vector_chunk_count("no_such_ns_99", rag_company_id) == 0
+    assert await vector_chunk_count("no_such_ns_99", rag_company_id) == 0
     deleted = await rag_provider_pgvector.delete_namespace("no_such_ns_99")
     assert deleted is False
-    assert await _vector_chunk_count("no_such_ns_99", rag_company_id) == 0
+    assert await vector_chunk_count("no_such_ns_99", rag_company_id) == 0
 
 
 # -- Document CRUD --
@@ -158,7 +135,7 @@ async def test_upload_and_get_document(rag_provider_pgvector, ns_name, rag_compa
         namespace_id=ns_name,
         text="Python is a programming language.",
         document_name="python.txt",
-        metadata=_upload_metadata(rag_company_id, {"lang": "en"}),
+        metadata=upload_metadata(rag_company_id, {"lang": "en"}),
     )
     assert doc.model_dump(
         include={"document_id", "name", "namespace", "status", "content"}
@@ -186,7 +163,7 @@ async def test_get_document_content(rag_provider_pgvector, ns_name, rag_company_
         namespace_id=ns_name,
         text="Chunk one content. Chunk two content follows.",
         document_name="chunks.txt",
-        metadata=_upload_metadata(rag_company_id, {"page_summary": "Summary line"}),
+        metadata=upload_metadata(rag_company_id, {"page_summary": "Summary line"}),
     )
     content = await rag_provider_pgvector.get_document_content(ns_name, doc.document_id)
     assert content is not None
@@ -220,13 +197,13 @@ async def test_list_documents(rag_provider_pgvector, ns_name, rag_company_id):
         namespace_id=ns_name,
         text="First document content",
         document_name="first.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
     second = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="Second document content",
         document_name="second.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
 
     docs = await rag_provider_pgvector.list_documents(ns_name)
@@ -244,7 +221,7 @@ async def test_list_documents(rag_provider_pgvector, ns_name, rag_company_id):
     r2 = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, second.document_id)
     assert len(r1) == first.metadata["total_chunks"]
     assert len(r2) == second.metadata["total_chunks"]
-    assert await _vector_chunk_count(ns_name, rag_company_id) == (
+    assert await vector_chunk_count(ns_name, rag_company_id) == (
         first.metadata["total_chunks"] + second.metadata["total_chunks"]
     )
     assert first.document_id != second.document_id
@@ -262,12 +239,12 @@ async def test_delete_document(rag_provider_pgvector, ns_name, rag_company_id):
         namespace_id=namespace_id,
         text="Document to be deleted",
         document_name="bye.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
     chunks_before_delete = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(
         namespace_id, doc.document_id)
     assert len(chunks_before_delete) == doc.metadata["total_chunks"]
-    assert await _vector_chunk_count(namespace_id, company_id) == doc.metadata["total_chunks"]
+    assert await vector_chunk_count(namespace_id, company_id) == doc.metadata["total_chunks"]
     assert all(r.namespace_id == namespace_id and r.company_id == company_id for r in chunks_before_delete)
 
     deleted = await rag_provider_pgvector.delete_document(namespace_id, doc.document_id)
@@ -297,7 +274,7 @@ async def test_upload_text_and_search(rag_provider_pgvector, ns_name, rag_compan
         namespace_id=ns_name,
         text="Machine learning is a subset of artificial intelligence.",
         document_name="ml.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
 
     namespace_id = ns_name
@@ -330,7 +307,7 @@ async def test_upload_text_and_search(rag_provider_pgvector, ns_name, rag_compan
 @pytest.mark.asyncio
 async def test_search_empty_namespace(rag_provider_pgvector, ns_name, rag_company_id):
     """Поиск в пустом namespace возвращает пустой список."""
-    assert await _vector_chunk_count(ns_name, rag_company_id) == 0
+    assert await vector_chunk_count(ns_name, rag_company_id) == 0
     results = await rag_provider_pgvector.search(ns_name, "anything")
     assert [r.model_dump() for r in results] == []
 
@@ -347,7 +324,7 @@ async def test_chunking(rag_provider_pgvector, ns_name, rag_company_id):
         namespace_id=ns_name,
         text=long_text,
         document_name="long.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
 
     total_chunks = doc.metadata["total_chunks"]
@@ -377,20 +354,20 @@ async def test_search_with_filters(rag_provider_pgvector, ns_name, rag_company_i
         namespace_id=ns_name,
         text="Python web development with Django framework.",
         document_name="django.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "web"}),
+        metadata=upload_metadata(rag_company_id, {"category": "web"}),
     )
     ml_doc = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="Python machine learning with scikit-learn library.",
         document_name="ml.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "ml"}),
+        metadata=upload_metadata(rag_company_id, {"category": "ml"}),
     )
 
     web_rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, web_doc.document_id)
     ml_rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, ml_doc.document_id)
     assert len(web_rows) == web_doc.metadata["total_chunks"]
     assert len(ml_rows) == ml_doc.metadata["total_chunks"]
-    assert await _vector_chunk_count(ns_name, rag_company_id) == (
+    assert await vector_chunk_count(ns_name, rag_company_id) == (
         web_doc.metadata["total_chunks"] + ml_doc.metadata["total_chunks"]
     )
     for row in web_rows:
@@ -414,20 +391,20 @@ async def test_list_documents_with_filters(rag_provider_pgvector, ns_name, rag_c
         namespace_id=ns_name,
         text="Alpha content",
         document_name="alpha.txt",
-        metadata=_upload_metadata(rag_company_id, {"priority": "high"}),
+        metadata=upload_metadata(rag_company_id, {"priority": "high"}),
     )
     beta = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="Beta content",
         document_name="beta.txt",
-        metadata=_upload_metadata(rag_company_id, {"priority": "low"}),
+        metadata=upload_metadata(rag_company_id, {"priority": "low"}),
     )
 
     alpha_rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, alpha.document_id)
     beta_rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, beta.document_id)
     assert len(alpha_rows) == alpha.metadata["total_chunks"]
     assert len(beta_rows) == beta.metadata["total_chunks"]
-    assert await _vector_chunk_count(ns_name, rag_company_id) == (
+    assert await vector_chunk_count(ns_name, rag_company_id) == (
         alpha.metadata["total_chunks"] + beta.metadata["total_chunks"]
     )
     for row in alpha_rows:
@@ -455,7 +432,7 @@ async def test_search_with_chroma_like_operators(rag_provider_pgvector, ns_name,
         namespace_id=ns_name,
         text="alpha token web high",
         document_name="web-high.txt",
-        metadata=_upload_metadata(
+        metadata=upload_metadata(
             rag_company_id,
             {"category": "web", "priority": "high", "year": 2024, "active": True},
         ),
@@ -464,7 +441,7 @@ async def test_search_with_chroma_like_operators(rag_provider_pgvector, ns_name,
         namespace_id=ns_name,
         text="beta token ml low",
         document_name="ml-low.txt",
-        metadata=_upload_metadata(
+        metadata=upload_metadata(
             rag_company_id,
             {"category": "ml", "priority": "low", "year": 2022, "active": False},
         ),
@@ -473,7 +450,7 @@ async def test_search_with_chroma_like_operators(rag_provider_pgvector, ns_name,
         namespace_id=ns_name,
         text="gamma token web low old",
         document_name="web-old.txt",
-        metadata=_upload_metadata(
+        metadata=upload_metadata(
             rag_company_id,
             {"category": "web", "priority": "low", "year": 2019, "active": True},
         ),
@@ -528,7 +505,7 @@ async def test_search_with_invalid_chroma_filter_raises(rag_provider_pgvector, n
         namespace_id=ns_name,
         text="token",
         document_name="doc.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "web", "year": 2024}),
+        metadata=upload_metadata(rag_company_id, {"category": "web", "year": 2024}),
     )
 
     with pytest.raises(ValueError, match="unsupported operator"):
@@ -563,7 +540,7 @@ async def test_search_all_filter_operators_matrix(rag_provider_pgvector, ns_name
             namespace_id=ns_name,
             text=text,
             document_name=name,
-            metadata=_upload_metadata(rag_company_id, meta),
+            metadata=upload_metadata(rag_company_id, meta),
         )
         docs[name] = doc.document_id
 
@@ -601,19 +578,19 @@ async def test_list_documents_with_nested_filters_matrix(rag_provider_pgvector, 
         namespace_id=ns_name,
         text="token d1",
         document_name="d1.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "web", "year": 2024, "active": True}),
+        metadata=upload_metadata(rag_company_id, {"category": "web", "year": 2024, "active": True}),
     )
     await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="token d2",
         document_name="d2.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "ops", "year": 2022, "active": False}),
+        metadata=upload_metadata(rag_company_id, {"category": "ops", "year": 2022, "active": False}),
     )
     await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name,
         text="token d3",
         document_name="d3.txt",
-        metadata=_upload_metadata(rag_company_id, {"category": "ml", "year": 2018, "active": False}),
+        metadata=upload_metadata(rag_company_id, {"category": "ml", "year": 2018, "active": False}),
     )
 
     docs = await rag_provider_pgvector.list_documents(
@@ -645,13 +622,13 @@ async def test_namespace_isolation(rag_provider_pgvector, ns_name, ns_name_2, ra
         namespace_id=ns_name,
         text="Kubernetes container orchestration platform.",
         document_name="k8s.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
     d2 = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name_2,
         text="Cooking recipes for Italian pasta.",
         document_name="pasta.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
 
     for row in await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, d1.document_id):
@@ -660,8 +637,8 @@ async def test_namespace_isolation(rag_provider_pgvector, ns_name, ns_name_2, ra
     for row in await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name_2, d2.document_id):
         assert row.namespace_id == ns_name_2
         assert row.company_id == company_id
-    assert await _vector_chunk_count(ns_name, company_id) == d1.metadata["total_chunks"]
-    assert await _vector_chunk_count(ns_name_2, company_id) == d2.metadata["total_chunks"]
+    assert await vector_chunk_count(ns_name, company_id) == d1.metadata["total_chunks"]
+    assert await vector_chunk_count(ns_name_2, company_id) == d2.metadata["total_chunks"]
 
     results_ns1 = await rag_provider_pgvector.search(ns_name, "container", limit=10)
     results_ns2 = await rag_provider_pgvector.search(ns_name_2, "Italian", limit=10)
@@ -690,7 +667,7 @@ async def test_document_overwrite(rag_provider_pgvector, ns_name, rag_company_id
         namespace_id=namespace_id,
         text="Old content that should be replaced.",
         document_name="overwrite.txt",
-        metadata=_upload_metadata(company_id, {"document_id": doc_id}),
+        metadata=upload_metadata(company_id, {"document_id": doc_id}),
     )
     results_old = await rag_provider_pgvector.search(namespace_id, "Old content")
     assert len(results_old) == doc_old.metadata["total_chunks"]
@@ -699,7 +676,7 @@ async def test_document_overwrite(rag_provider_pgvector, ns_name, rag_company_id
         namespace_id=namespace_id,
         text="Brand new content after overwrite.",
         document_name="overwrite.txt",
-        metadata=_upload_metadata(company_id, {"document_id": doc_id}),
+        metadata=upload_metadata(company_id, {"document_id": doc_id}),
     )
 
     results_new = await rag_provider_pgvector.search(namespace_id, "Brand new content")
@@ -711,7 +688,7 @@ async def test_document_overwrite(rag_provider_pgvector, ns_name, rag_company_id
 
     rows = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(namespace_id, doc_id)
     assert len(rows) == doc_new.metadata["total_chunks"]
-    assert await _vector_chunk_count(namespace_id, company_id) == doc_new.metadata["total_chunks"]
+    assert await vector_chunk_count(namespace_id, company_id) == doc_new.metadata["total_chunks"]
     assert all(r.namespace_id == namespace_id and r.company_id == company_id for r in rows)
     joined = "".join(r.content for r in rows)
     assert "Brand new content after overwrite" in joined
@@ -726,7 +703,7 @@ async def test_lexical_search_indexes_title_and_content(rag_provider_pgvector, n
             namespace_id=ns_name,
             text=content,
             document_name=f"{title}.txt",
-            metadata=_upload_metadata(rag_company_id, {"title": title}),
+            metadata=upload_metadata(rag_company_id, {"title": title}),
         )
     rows = await execute_raw(
         """
@@ -748,7 +725,7 @@ async def test_search_hybrid_rrf_returns_provenance(rag_provider_pgvector, ns_na
         namespace_id=ns_name,
         text="unique_hybrid_token_zeta bravo delta gamma physics",
         document_name="hybrid.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
     namespace_id = ns_name
     company_id = rag_company_id
@@ -781,13 +758,13 @@ async def test_search_multiple_namespaces_hybrid_rrf_per_namespace(
         namespace_id=ns_name,
         text="global_hybrid_alpha_one two three",
         document_name="a.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
     db = await rag_provider_pgvector.upload_document_from_text(
         namespace_id=ns_name_2,
         text="global_hybrid_beta_four five six",
         document_name="b.txt",
-        metadata=_upload_metadata(company_id),
+        metadata=upload_metadata(company_id),
     )
     rows_a = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name, da.document_id)
     rows_b = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(ns_name_2, db.document_id)
@@ -830,7 +807,7 @@ async def test_search_multiple_namespaces_filters_plus_lexical_no_duplicate_kwar
         namespace_id=ns_name,
         text="filters_lexical_token_xyz abc",
         document_name="fl.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
     out = await rag_provider_pgvector.search_multiple_namespaces(
         [ns_name],
@@ -1097,7 +1074,7 @@ async def test_write_reembed_chunk_embeddings_updates_vector_and_model(
     replacement_vector[0] = 0.5
     target = "writeback/model-1"
     written = await rag_provider_pgvector.write_reembed_chunk_embeddings(
-        [(chunk_id, replacement_vector)], target,
+        [(chunk_id, "payload", replacement_vector)], target, company_id=rag_company_id,
     )
     assert written == 1
 
@@ -1117,7 +1094,7 @@ async def test_write_reembed_chunk_embeddings_updates_vector_and_model(
 
 @pytest.mark.asyncio
 async def test_write_reembed_chunk_embeddings_empty_input_is_noop(rag_provider_pgvector):
-    written = await rag_provider_pgvector.write_reembed_chunk_embeddings([], "any")
+    written = await rag_provider_pgvector.write_reembed_chunk_embeddings([], "any", company_id="test")
     assert written == 0
 
 
@@ -1147,7 +1124,7 @@ async def _upload_fresh_and_stale_docs(rag_provider_pgvector, ns_name, rag_compa
         namespace_id=ns_name,
         text="Курс рубля к доллару обновился на бирже сегодня утром.",
         document_name="stale.txt",
-        metadata=_upload_metadata(
+        metadata=upload_metadata(
             rag_company_id,
             {"date_published": "2020-01-01T00:00:00+00:00"},
         ),
@@ -1156,7 +1133,7 @@ async def _upload_fresh_and_stale_docs(rag_provider_pgvector, ns_name, rag_compa
         namespace_id=ns_name,
         text="Курс рубля к доллару обновился на бирже сегодня утром!",
         document_name="fresh.txt",
-        metadata=_upload_metadata(rag_company_id),
+        metadata=upload_metadata(rag_company_id),
     )
     return stale, fresh
 

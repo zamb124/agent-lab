@@ -124,6 +124,13 @@ describe('consumeA2AStream', () => {
         expect(wasCancelled?.()).toBe(true);
     });
 
+    it('preserves a JSON-RPC rejection before streaming starts', async () => {
+        const error = { code: -32602, message: 'Invalid request parameters' };
+        vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ jsonrpc: '2.0', id: 1, error })));
+        await expect(consumeA2AStream({ url: '/u', body: {} }, () => {}))
+            .rejects.toMatchObject({ ...error, payload: error });
+    });
+
     it('requires onFrame, an event-stream content type and a body', async () => {
         await expect(Reflect.apply(consumeA2AStream, null, [{ url: '/u', body: {} }, null])).rejects.toThrow(/onFrame is required/);
         vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ result: {} })));

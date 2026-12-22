@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+import inspect
+
 import pytest
 import pytest_asyncio
 
 from core.logging import get_logger
-from tests.ui.e2e_worker import bind_ui_e2e_worker_scope
+from tests.hang_guard import bounded_call
+from tests.ui.e2e.storefront import feedback_storefront as feedback_storefront
+from tests.ui.e2e.storefront import zoned_storefront as zoned_storefront
 from tests.ui.perf.collector import (
     UiPerfCollector,
     reset_current_collector,
     set_current_collector,
 )
-from tests.ui.perf.report import rebuild_summary
 
 # Жёсткий бюджет UI E2E: сломанный locator/ожидание не должны жечь минуты.
 # Дольше — opt-in `scenario(timeout_seconds=N)` и/или `@pytest.mark.timeout(N)` (15..360).
@@ -56,17 +59,11 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     for item in items:
         if not _is_ui_e2e_item(item):
             continue
-        item.add_marker(
-            pytest.mark.timeout(_resolve_ui_e2e_timeout_seconds(item), func_only=True),
-            append=False,
-        )
-
-
-@pytest.fixture(autouse=True)
-def platform_test_scope():
-    """Per-worker MockLLM scope (`test_e2e_gwN`); браузер шлёт тот же X-Test-Scope."""
-    with bind_ui_e2e_worker_scope() as scope:
-        yield scope
+        seconds = _resolve_ui_e2e_timeout_seconds(item)
+        item.add_marker(pytest.mark.timeout(seconds, func_only=True), append=False)
+        if isinstance(item, pytest.Function) and inspect.iscoroutinefunction(item.obj):
+            # Keep the last half second for cancellation before the hard process deadline.
+            item.obj = bounded_call(item.obj, seconds - 0.5)
 
 
 @pytest_asyncio.fixture(autouse=True)
@@ -84,12 +81,6 @@ async def ui_perf_collector(request: pytest.FixtureRequest):
             await collector.finalize()
         finally:
             reset_current_collector(token)
-
-
-def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    """Пересобирает SUMMARY.md из всех per-test JSON (xdist: last writer wins)."""
-    _ = session, exitstatus
-    rebuild_summary()
 
 
 @pytest.fixture

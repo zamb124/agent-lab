@@ -23,6 +23,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal, Protocol, TypedDict
 from urllib.parse import urlparse
@@ -605,7 +606,9 @@ def _top_statements(
 def _normalize_query(query: str) -> str:
     normalized = " ".join(query.split())
     if len(normalized) > 200:
-        return normalized[:200]
+        # Keep the report key bounded without merging queries that differ at the end.
+        fingerprint = sha256(normalized.encode()).hexdigest()
+        return normalized[:135] + "#" + fingerprint
     return normalized
 
 

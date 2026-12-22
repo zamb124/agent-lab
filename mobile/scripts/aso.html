@@ -40,8 +40,8 @@ aside p{font-size:16px;margin-bottom:26px}
 <script type="application/json" id="data">__CATALOG__</script>
 <script>
 const $ = selector => document.querySelector(selector);
-const {rows, limits} = JSON.parse($('#data').textContent);
-const names = {apple:'App Store',play:'Google Play',rustore:'RuStore'};
+const {rows, limits, platform} = JSON.parse($('#data').textContent);
+const names = {apple:'App Store',play:'Google Play',rustore:platform === 'aurora' ? 'RuStore · Аврора' : 'RuStore'};
 const labels = {title:'Название',subtitle:'Подзаголовок',keywords:'Ключевые слова',short:'Краткое описание',description:'Описание'};
 for(const [key, name] of new Map(rows.map(r => [r.key, r.name]))) $('#product').add(new Option(name,key));
 function render(){
@@ -50,7 +50,9 @@ function render(){
     $('#store').replaceChildren(...list.map(r => new Option(names[r.store],r.store,false,r === row)));
     $('h1').textContent = row.fields.title;
     $('#icon').src = row.key + '/icon.svg';
-    $('#id').textContent = row.appId + '  ·  Apple ID ' + row.appStoreId + '  ·  Черновик';
+    const storeId = row.store === 'apple' ? 'Apple ID ' + row.appStoreId
+        : row.store === 'rustore' && row.ruStoreId ? 'RuStore ' + row.ruStoreId : '';
+    $('#id').textContent = [row.appId, storeId, 'Черновик'].filter(Boolean).join('  ·  ');
     $('aside p').textContent = row.queries.join('  ·  ');
     $('article').replaceChildren();
     for(const [field, value] of Object.entries(row.fields)){
@@ -85,7 +87,7 @@ function render(){
     }
     for(const slot of row.store === 'apple' ? ['iphone-medium','iphone','ipad'] : ['phone']){
         const group = document.createElement('figure'), legend = document.createElement('small');
-        legend.textContent = ({'iphone-medium':'iPhone 6,3″',iphone:'iPhone 6,9″',ipad:'iPad 13″',phone:'Android'})[slot] + '  ·  Демоданные';
+        legend.textContent = ({'iphone-medium':'iPhone 6,3″',iphone:'iPhone 6,9″',ipad:'iPad 13″',phone:platform === 'aurora' ? 'Аврора' : 'Android'})[slot] + '  ·  Демоданные';
         for(let n = 1; n <= row.count; n++){
             const a = document.createElement('a'), img = document.createElement('img');
             a.href = img.src = [row.key,'screens',row.locale,slot,'0'+n+'.png'].join('/');

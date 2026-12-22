@@ -6,9 +6,11 @@ import asyncio
 from typing import Any
 
 from httpx2 import AsyncClient
+from oxyde import execute_raw
 
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
+from core.types import require_json_object
 from tests.files.chunked_upload_helpers import chunked_upload_file
 
 RAG_FILES_API_PREFIX = "/rag/api/v1/files"
@@ -98,3 +100,26 @@ async def wait_rag_document_status(
         await asyncio.sleep(interval)
         elapsed += interval
     raise AssertionError(f"RAG document {document_id} status timeout after {max_wait}s")
+
+
+def upload_metadata(company_id: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    merged = dict(extra or {})
+    merged["company_id"] = company_id
+    return merged
+
+
+async def vector_chunk_count(namespace_id: str, company_id: str) -> int:
+    rows = await execute_raw(
+        """
+        SELECT COUNT(*)::int AS cnt
+        FROM vector_documents
+        WHERE namespace_id = $1 AND company_id = $2
+        """,
+        [namespace_id, company_id],
+        using="rag",
+    )
+    parsed = require_json_object(rows[0], "chunk_count")
+    count = parsed["cnt"]
+    if isinstance(count, bool) or not isinstance(count, int):
+        raise TypeError("chunk count must be an integer")
+    return count

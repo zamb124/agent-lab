@@ -15,7 +15,7 @@ from apps.flows.src.models import (
     ToolReference,
 )
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.state import ExecutionState
+from tests.flows.fixtures.state import workflow_state
 
 
 class TestNodeRepository:
@@ -178,13 +178,8 @@ class TestDurableWorkflowRuntime:
         """Сохранение и получение state."""
         runtime = di.workflow_runtime
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            content="test",
-            messages=[],
+        state = workflow_state(
+            unique_id=unique_id, user_id="test-user", content="test", messages=[]
         )
         from a2a.types import Message, Part
         from a2a.types.a2a_pb2 import ROLE_USER

@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from aiohttp import web
 
-import apps.search.services.crawl.orchestrator_service as orchestrator_module
 from apps.search.config import SearchCrawlConfig, get_search_settings
 from apps.search.models import (
     CrawlDomain,
@@ -30,18 +29,7 @@ from core.config import get_settings
 from core.search.index_models import SearchIndexDefinition
 from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
 from tests.fixtures.llm_runtime import make_test_llm_runtime
-from tests.fixtures.taskiq_capture import taskiq_task_name
-
-
-def _record_enqueued(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
-    recorded: list[tuple[object, ...]] = []
-
-    async def record(task: object, *args: object, **kwargs: object) -> None:
-        _ = kwargs
-        recorded.append((taskiq_task_name(task), *args))
-
-    monkeypatch.setattr(orchestrator_module, "enqueue", record)
-    return recorded
+from tests.search.builders import record_enqueued
 
 
 def _orchestrator(crawl_config: SearchCrawlConfig) -> CrawlOrchestratorService:
@@ -140,7 +128,7 @@ async def test_run_tick_prioritizes_backlog_over_cooldown(
             SitemapEntry(url=f"https://{backlog_name}/b"),
         ],
     )
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     try:
         result = await _orchestrator(get_search_settings().crawl).run_tick(
             crawl_profile_id=crawl_profile_id,
@@ -197,7 +185,7 @@ async def test_fetch_one_url_reenqueues_while_pending(
         domain=domain_name,
     ).get()
     job = await CrawlJob.start(crawl_profile_id, "manual", None)
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     try:
         async with ephemeral_web_server(_thin_app()) as base_url:
             _ = await CrawlUrl.upsert_from_sitemap(
@@ -250,7 +238,7 @@ async def test_fetch_one_url_enqueues_tick_when_domain_drained_but_profile_pendi
         domain=other_name,
     ).get()
     job = await CrawlJob.start(crawl_profile_id, "manual", None)
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     try:
         async with ephemeral_web_server(_thin_app()) as base_url:
             _ = await CrawlUrl.upsert_from_sitemap(
@@ -292,7 +280,7 @@ async def test_run_tick_does_not_reenqueue_when_no_domains_scheduled(
         [CrawlDomainSeed(domain=domain_name, category="docs", domain_rank=1)],
         next_crawl_after=now + timedelta(hours=6),
     )
-    recorded = _record_enqueued(monkeypatch)
+    recorded = record_enqueued(monkeypatch)
     try:
         result = await _orchestrator(get_search_settings().crawl).run_tick(
             crawl_profile_id=crawl_profile_id,

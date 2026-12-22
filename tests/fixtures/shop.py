@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator
 
 import pytest_asyncio
 from fastapi import FastAPI
-from httpx2 import URL, ASGITransport, AsyncClient, Response
+from httpx2 import URL, AsyncClient, Response
 from httpx2._client import USE_CLIENT_DEFAULT, UseClientDefault
 from httpx2._types import (
     AuthTypes,
@@ -28,12 +28,33 @@ from httpx2._types import (
 )
 
 from apps.shop.di import ShopDi
+from core.clients.redis_client import RedisClient
+from core.config import is_testing
+from core.customers.auth_service import customer_rate_limit_key
 from core.di import require_di
 from core.types import JsonObject, parse_json_object
+from tests.fixtures.clients import asgi_client
+from tests.fixtures.service_processes import ServiceProcesses
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
 API_PREFIX = "/shop/api/v1"
 PUBLIC_PREFIX = f"{API_PREFIX}/public"
 CUSTOMER_AUTH_PREFIX = f"{PUBLIC_PREFIX}/customer-auth"
+
+
+@pytest_asyncio.fixture(scope="session")
+async def storefront_loopback(shared_setup: SharedSetup, platform_redis_client: RedisClient) -> None:
+    """Start a fresh quota window once per run for browsers sharing the test stack."""
+    async def prepare() -> None:
+        if not is_testing() or platform_redis_client.redis_url != TEST_DATABASE_ENV["DATABASE__REDIS_URL"]:
+            raise RuntimeError("Storefront setup requires the dedicated test Redis")
+        _ = await platform_redis_client.delete(
+            customer_rate_limit_key("start_ip", "127.0.0.1"),
+            customer_rate_limit_key("send_ip", "127.0.0.1"),
+        )
+
+    await shared_setup.once(SharedFixture.storefront_loopback, prepare)
 
 
 async def auth_customer(
@@ -93,25 +114,17 @@ async def auth_customer(
     customer = parse_json_object(resp.text, "customer verify")["customer"]
     assert isinstance(customer, dict)
     return customer
-_PLATFORM_ASGI_BASE_URL = "http://linnex.io"
-_PLATFORM_ASGI_HOST_HEADERS = {"Host": "linnex.io"}
 
 
-@pytest_asyncio.fixture
-async def shop_app() -> FastAPI:
-    """ASGI-приложение сервиса."""
-    from apps.shop.main import app
-
-    return app
-
-
-@pytest_asyncio.fixture
-async def shop_di(
-    shop_app: FastAPI, setup_database_before_tests: None
-) -> AsyncIterator[ShopDi]:
+@pytest_asyncio.fixture(scope="session")
+async def shop_app(service_processes: ServiceProcesses, setup_database_before_tests: None) -> FastAPI:
     _ = setup_database_before_tests
-    async with shop_app.router.lifespan_context(shop_app):
-        yield require_di(shop_app, ShopDi)
+    return await service_processes.app("shop")
+
+
+@pytest_asyncio.fixture(scope="session")
+async def shop_di(shop_app: FastAPI) -> ShopDi:
+    return require_di(shop_app, ShopDi)
 
 
 @pytest_asyncio.fixture
@@ -120,11 +133,7 @@ async def shop_client(
 ) -> AsyncIterator[AsyncClient]:
     """HTTP клиент для Shop API (ASGI transport, владелец system)."""
     _ = shop_di
-    async with AsyncClient(
-        transport=ASGITransport(app=shop_app),
-        base_url=_PLATFORM_ASGI_BASE_URL,
-        headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers_system},
-    ) as client:
+    async with asgi_client(shop_app, auth_headers_system) as client:
         yield client
 
 
@@ -134,11 +143,7 @@ async def shop_client_company2(
 ) -> AsyncIterator[AsyncClient]:
     """Пользователь другой компании: данные `system` ему недоступны."""
     _ = shop_di
-    async with AsyncClient(
-        transport=ASGITransport(app=shop_app),
-        base_url=_PLATFORM_ASGI_BASE_URL,
-        headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers_company2},
-    ) as client:
+    async with asgi_client(shop_app, auth_headers_company2) as client:
         yield client
 
 
@@ -152,13 +157,7 @@ async def shop_public_client(
     по заголовку, иначе весь прогон делит один счётчик на 127.0.0.1.
     """
     _ = shop_di
-    n = int(unique_id[:8], 16)
-    ip = f"10.{(n >> 8) % 254 + 1}.{n % 254 + 1}.7"
-    async with AsyncClient(
-        transport=ASGITransport(app=shop_app),
-        base_url=_PLATFORM_ASGI_BASE_URL,
-        headers={**_PLATFORM_ASGI_HOST_HEADERS, "X-Forwarded-For": ip},
-    ) as client:
+    async with asgi_client(shop_app, peer_id=unique_id) as client:
         original_post = client.post
 
         async def post_with_customer_auth(

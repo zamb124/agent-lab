@@ -11,8 +11,8 @@ from apps.flows.src.models.execution_limits import get_remote_validate_http_time
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import GraphNodeConfig
 from core.capabilities.action_engine import ActionEngine, PendingAction
-from core.clients.crm_client import CrmClient
-from core.clients.crm_models import CrmCapabilityCreateNoteArgs
+from core.clients.networkle_client import NetworkleClient
+from core.clients.networkle_models import NetworkleCapabilityCreateNoteArgs
 from core.clients.service_client import ServiceClient
 from core.context import get_context
 from core.types import JsonObject, require_json_object
@@ -125,11 +125,11 @@ class LaraFacade:
         self,
         action_engine: ActionEngine,
         *,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         service_client: ServiceClient,
     ):
         self._action_engine: ActionEngine = action_engine
-        self._crm: CrmClient = crm_client
+        self._networkle: NetworkleClient = networkle_client
         self._client: ServiceClient = service_client
 
     async def _save_reviewed_flow(self, encoded_flow_id: str, flow: FlowConfig) -> None:
@@ -176,7 +176,7 @@ class LaraFacade:
             raise ValueError(f"Branch '{branch_id}' has no nodes")
         return branch_cfg.nodes
 
-    async def preview_crm_create_note(
+    async def preview_networkle_create_note(
         self,
         *,
         name: str,
@@ -195,16 +195,16 @@ class LaraFacade:
         if note_date is not None:
             payload["note_date"] = note_date
         preview: JsonObject = {
-            "summary": "Создать заметку в CRM",
+            "summary": "Создать заметку в NETWORKLE",
             "fields": payload,
         }
         action = await self._action_engine.preview_action(
             company_id=company_id,
             user_id=user_id,
             context_id=context_id,
-            capability="crm.note",
+            capability="networkle.note",
             operation="create",
-            target={"service": "crm", "resource": "entity", "entity_subtype": "note"},
+            target={"service": "networkle", "resource": "entity", "entity_subtype": "note"},
             payload=payload,
             preview=preview,
             risk="low",
@@ -213,7 +213,7 @@ class LaraFacade:
         )
         return action
 
-    async def apply_crm_create_note(
+    async def apply_networkle_create_note(
         self,
         *,
         pending_action_id: str,
@@ -223,10 +223,10 @@ class LaraFacade:
         company_id, user_id, context_id = self._require_runtime_ids(state)
 
         async def _apply(action: PendingAction) -> JsonObject:
-            note_args = CrmCapabilityCreateNoteArgs.model_validate(action.payload)
-            created = await self._crm.create_note(note_args)
+            note_args = NetworkleCapabilityCreateNoteArgs.model_validate(action.payload)
+            created = await self._networkle.create_note(note_args)
             return {
-                "entity": require_json_object(created["entity"], "crm.note.create.entity"),
+                "entity": require_json_object(created["entity"], "networkle.note.create.entity"),
                 "message": "Заметка создана",
             }
 
@@ -461,8 +461,8 @@ class LaraFacade:
         peek = await self._action_engine.get_action(company_id=company_id, pending_action_id=pid)
         capability = peek.capability
         operation = peek.operation
-        if capability == "crm.note" and operation == "create":
-            return await self.apply_crm_create_note(
+        if capability == "networkle.note" and operation == "create":
+            return await self.apply_networkle_create_note(
                 pending_action_id=pid,
                 state=state,
                 idempotency_key=idempotency_key,

@@ -1,0 +1,725 @@
+"""Console → shared key store → SDK → Rust → access policy → Billing."""
+
+from asyncio import gather
+from decimal import Decimal
+from uuid import uuid4
+
+import pytest
+from httpx2 import AsyncClient
+from openai import APIStatusError, AuthenticationError, PermissionDeniedError
+from pydantic import SecretStr, ValidationError
+
+from apps.frontend.di import FrontendDi
+from core.ai.router_access import AdmissionTiming
+from core.ai.router_control import RouterCall, RouterControl
+from core.ai.router_routes import RouterAdapter, RouterDeployment, RouterTarget
+from core.billing.router import RouterReceipt
+from core.config.models import (
+    OpenRouterProviderConfig,
+    ProxyConfig,
+)
+from core.models.api_key import ApiKeyRecord
+from core.models.billing_models import TariffPlan
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.exchange_rate import ExchangeRate
+from core.models.identity_models import Company, User, UserStatus
+from core.models.router_key import RouterMethod
+from core.models.router_operation import RouterOperation
+from core.types import JsonObject, parse_json_object, require_json_object
+from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.router_billing import router_rate
+from tests.router.application import (
+    CONTROL,
+    CUSTOM,
+    KEYS,
+    application_access,
+    attach_chat_provider,
+    issue_application_key,
+    policy,
+)
+from tests.router.client import SERVICE_TOKEN, Router, sdk
+from tests.router.media import PNG, WAV
+from tests.router.native import (
+    GENERATE,
+    STREAM,
+    check_claude_usage,
+    check_gemini_usage,
+    claude_payload,
+    gemini,
+    gemini_payload,
+)
+
+__all__ = ["router_rate"]
+
+async def test_private_control_protocol(
+    frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    auth_headers: dict[str, str], control: RouterControl, application_url: str,
+) -> None:
+    service = ("x-linnex-service", SERVICE_TOKEN)
+    user = ("authorization", "Bearer lnxr_unissued")
+    ready = f"{CONTROL}/ready"
+    disabled = await frontend_client.post(ready, headers=[service], json={})
+    assert disabled.status_code == 404
+    async with sdk(application_url, "lnxr_unissued") as client:
+        with pytest.raises(APIStatusError) as unavailable:
+            _ = await client.models.list()
+        assert unavailable.value.status_code == 503 and unavailable.value.code == "control_unavailable"
+    target = RouterTarget(
+        company_id="company", project_id="support", user_id="issuer",
+        model_id="test/chat", methods=["chat/completions"], revision="rev-1",
+        provider="openai", provider_model="upstream", endpoint="https://example.test/v1",
+        egress="direct", maximum_token_rub=Decimal(1),
+    )
+    access = application_access(target, frontend_di, control)
+    with pytest.raises(ValidationError, match="Ambiguous Router route"):
+        _ = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=[target, target])
+    other = target.model_copy(update={"model_id": "other"})
+    responses = target.model_copy(update={"methods": ["responses"]})
+    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=[other, target, responses])
+    assert list(deployment.for_scope(("company", "issuer", "support", "platform"), ["test/chat"])) == [target, responses]
+    assert not list(deployment.for_scope(("company", "issuer", "support", "company")))
+    assert not list(deployment.for_scope(("company", "issuer", "private", "platform")))
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    session = await frontend_client.post(ready, headers=auth_headers, json={})
+    assert session.status_code == 404
+    for action, headers, status in (
+        ("ready", [], 404), ("ready", [service, service], 404),
+        ("catalog", [user], 404), ("catalog", [service], 401),
+        ("catalog", [service, user, user], 401), ("catalog", [service, user], 401),
+        ("reconnect", [user], 404), ("reconnect", [service], 401),
+        ("reconnect", [service, user, user], 401), ("reconnect", [service, user], 400),
+        ("admit", [service, user], 400), ("finish", [service, user], 400), ("finish", [service], 400),
+    ):
+        response = await frontend_client.post(f"{CONTROL}/{action}", headers=headers, json={})
+        assert response.status_code == status
+        assert "no-store" in response.headers["cache-control"]
+        error = parse_json_object(response.content)
+        assert set(error) == {"request_id", "trace_id", "service"} and error["service"] == "frontend"
+        assert SERVICE_TOKEN not in response.text and user[1] not in response.text
+    for content, status in ((b"{ }", 200), (b'{"price":1}', 400), (b"[]", 400), (b" " * 65537, 413)):
+        response = await frontend_client.post(ready, headers=[service, ("content-type", "application/json")], content=content)
+        assert response.status_code == status
+    wrong_type = await frontend_client.post(ready, headers=[service], content="{}")
+    assert wrong_type.status_code == 415
+
+
+async def test_key_page_counts_visible_keys_across_pages(
+    frontend_client: AsyncClient, auth_headers: dict[str, str],
+) -> None:
+    for mode in ("byok", "managed"):
+        response = await frontend_client.post(KEYS, headers=auth_headers, json={
+            "name": mode, "scopes": ["router:invoke"], "router_policy": policy(mode),
+        })
+        assert response.status_code == 200
+    for offset, mode_name in enumerate(("managed", "byok", None)):
+        response = await frontend_client.get(KEYS, params={"limit": 1, "offset": offset}, headers=auth_headers)
+        assert response.status_code == 200
+        page = parse_json_object(response.content)
+        assert page["total"] == 2 and page["offset"] == offset
+        items = page["items"]
+        assert isinstance(items, list)
+        assert [require_json_object(item, "key")["name"] for item in items] == ([mode_name] if mode_name else [])
+
+
+@pytest.mark.parametrize("mode", ["byok", "managed"])
+async def test_application_key_lifecycle(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, mode: str,
+) -> None:
+    url = application_url
+    origin, sends, _ = router_control_url
+    managed = mode == "managed"
+    grant = policy(mode)
+    if managed:
+        grant["daily_limit_rub"] = "1"
+    created = await frontend_client.post(KEYS, headers=auth_headers, json={
+        "name": "Support", "scopes": ["router:invoke"], "router_policy": grant,
+    })
+    assert created.status_code == 200
+    body = parse_json_object(created.content)
+    key_id, secret = body["key_id"], body["secret"]
+    if managed:
+        budget = require_json_object(body["router_budget"], "initial budget")
+        assert budget["remaining_rub"] == "1" and budget["charged_rub"] == budget["held_rub"] == "0"
+    else:
+        assert body.get("router_budget") is None
+    assert isinstance(key_id, str) and isinstance(secret, str) and secret.startswith("lnxr_")
+    record = await ApiKeyRecord.get(key_id)
+    assert record and await ApiKeyRecord.active_by_hash(record.key_hash) is None
+    listed = await frontend_client.get(KEYS, headers=auth_headers)
+    assert listed.status_code == 200 and secret not in listed.text and record.key_hash not in listed.text
+    assert "support" in listed.text and key_id in listed.text
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="rev-1",
+        provider="openai" if managed else "custom:lab", provider_model="upstream", endpoint=origin + "/v1", egress="direct",
+        maximum_token_rub=Decimal(1) if managed else None,
+    )
+    access = application_access(target, frontend_di, control)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    ready = await frontend_client.post(f"{CONTROL}/ready", json={}, headers={"x-linnex-service": SERVICE_TOKEN})
+    assert ready.status_code == 200
+    await attach_chat_provider(frontend_client, auth_headers, target)
+    if managed:
+        _ = await Company.add_balance(record.company_id, 10)
+        await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
+    async with sdk(url, secret) as client:
+        async def ask(model: str = "test/chat", *, retry: str = "first") -> str:
+            result = await client.chat.completions.with_raw_response.create(
+                extra_headers={"Idempotency-Key": retry}, model=model, messages=[{"role": "user", "content": "token-price"}],
+            )
+            return result.headers["x-request-id"]
+
+        for change in (
+            {"company_id": "other"}, {"user_id": "other"}, {"project_id": "other"},
+            {"provider": "custom:lab" if managed else "openai", "maximum_token_rub": None if managed else Decimal(1)},
+            {"methods": ["responses"]}, {"egress": "proxy"},
+        ):
+            access.deployment.routes = [target.model_copy(update=change)]
+            assert not (await client.models.list()).data
+            with pytest.raises(PermissionDeniedError):
+                _ = await ask()
+        access.deployment.routes = [
+            target.model_copy(update={"project_id": "other", "revision": "foreign"}),
+            target.model_copy(update={"methods": ["responses"]}), target,
+        ]
+        preview = await frontend_client.get(f"{KEYS}/project-models?limit=1&offset=1", headers=auth_headers)
+        assert preview.status_code == 200
+        snapshot_models = parse_json_object(preview.content)
+        assert snapshot_models["total"] == 2
+        assert snapshot_models["items"] == [{
+            "project_id": "support", mode: {"test/chat": ["responses", "chat/completions"]},
+            "byok" if managed else "managed": {},
+        }]
+        assert not any(value in preview.text for value in (secret, SERVICE_TOKEN, origin, "client-key", "provider-key"))
+        models = (await client.models.list()).data
+        assert [model.id for model in models] == ["test/chat"]
+        assert models[0].to_dict()["allowed_methods"] == ["chat/completions"]
+        assert (await client.models.retrieve("test/chat")).to_dict() == models[0].to_dict()
+        with pytest.raises(PermissionDeniedError):
+            _ = await client.embeddings.create(model="test/chat", input="example")
+        with pytest.raises(PermissionDeniedError):
+            _ = await ask("test/other")
+        issuer = await User.get(record.created_by)
+        company = await Company.get(record.company_id)
+        assert issuer and company
+        for query, status, previous in (
+            (User.objects.filter(user_id=issuer.user_id), UserStatus.BANNED, issuer.status),
+            (Company.objects.filter(company_id=company.company_id), "suspended", company.status),
+        ):
+            try:
+                _ = await query.update(status=status)
+                with pytest.raises(PermissionDeniedError):
+                    _ = await ask()
+                with pytest.raises(PermissionDeniedError):
+                    _ = await client.models.list()
+            finally:
+                _ = await query.update(status=previous)
+        if not managed:
+            for name in ("other", "upstream"):
+                updated_model = await frontend_client.patch(f"{CUSTOM}/lab", headers=auth_headers, json={
+                    "model_by_capability": {"llm_chat": name},
+                })
+                assert updated_model.status_code == 200
+                if name == "other":
+                    with pytest.raises(PermissionDeniedError):
+                        _ = await ask()
+                    assert not (await client.models.list()).data
+        assert not sends
+        async def competing_attempt() -> str | None:
+            try:
+                return await ask()
+            except APIStatusError as conflict:
+                assert conflict.status_code == 409 and conflict.code == "operation_already_admitted"
+                return None
+
+        attempts = await gather(*(competing_attempt() for _ in range(8)))
+        operation_id, = [value for value in attempts if value is not None]
+        assert attempts.count(None) == 7
+        assert sends == (["Bearer provider-key"] if managed else ["Bearer client-key"])
+        operation = await RouterOperation.get(operation_id)
+        assert operation and operation.state == "settled" and operation.principal_id == key_id
+        assert len(operation.connection_revision) == 64
+        assert operation.charged_rub == (Decimal("0.105") if managed else 0)
+        with pytest.raises(APIStatusError) as repeated:
+            _ = await ask()
+        assert repeated.value.status_code == 409 and repeated.value.code == "operation_already_admitted"
+        if managed:
+            assert access.llm.openai is not None
+            access.llm.openai.api_key = "rotated"
+        else:
+            changed = await frontend_client.patch(f"{CUSTOM}/lab", headers=auth_headers, json={"api_key": "rotated"})
+            assert changed.status_code == 200
+        with pytest.raises(APIStatusError) as rotated_key:
+            _ = await ask()
+        assert rotated_key.value.status_code == 409 and rotated_key.value.code == "operation_conflict"
+        assert len(sends) == 1
+        refreshed = await frontend_client.get(KEYS, headers=auth_headers)
+        assert refreshed.status_code == 200
+        items = parse_json_object(refreshed.content)["items"]
+        assert isinstance(items, list) and len(items) == 1
+        item = require_json_object(items[0])
+        assert item["last_used"] and item["key_id"] == key_id
+        if managed:
+            budget = require_json_object(item["router_budget"])
+            assert Decimal(str(budget["charged_rub"])) == Decimal("0.105")
+            assert Decimal(str(budget["held_rub"])) == 0
+            assert Decimal(str(budget["remaining_rub"])) == Decimal("0.895")
+            with pytest.raises(APIStatusError) as refused:
+                _ = await ask(retry="second")
+            assert refused.value.status_code == 402 and refused.value.code == "key_daily_limit_exceeded"
+        else:
+            assert item.get("router_budget") is None
+        projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+        assert projects.status_code == 200
+        initial = parse_json_object(projects.content)
+        assert initial["total"] == 1
+        rows = initial["items"]
+        assert isinstance(rows, list) and require_json_object(rows[0])["revision"] == 0
+        deleted = await frontend_client.delete(f"{KEYS}/{key_id}", headers=auth_headers)
+        assert deleted.status_code == 200
+        with pytest.raises(AuthenticationError):
+            _ = await client.models.list()
+        with pytest.raises(AuthenticationError):
+            _ = await ask()
+        assert len(sends) == 1
+
+    history = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+    assert parse_json_object(history.content)["items"] == rows
+    # A fresh key must inherit today's spend and admissions even if the original was revoked.
+    limits = {
+        "project_id": "support", "revision": 0, "managed_daily_limit_rub": "1", "byok_daily_requests": 1,
+    }
+    updated = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_headers, json=limits)
+    assert updated.status_code == 200
+    snapshot = parse_json_object(updated.content)
+    assert snapshot["revision"] == 1 and snapshot["byok_remaining"] == int(managed)
+    stale = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_headers, json=limits)
+    assert stale.status_code == 409
+    async def check_projects() -> None:
+        projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+        assert projects.status_code == 200
+        page = parse_json_object(projects.content)
+        assert page["total"] == 1 and page["items"] == [snapshot]
+
+    await check_projects()
+    rotated = await frontend_client.post(KEYS, headers=auth_headers, json={
+        "name": "Replacement", "scopes": ["router:invoke"], "router_policy": policy(mode),
+    })
+    assert rotated.status_code == 200
+    replacement = parse_json_object(rotated.content)
+    await check_projects()
+    token = replacement["secret"]
+    assert isinstance(token, str)
+    async with sdk(url, token) as replacement_client:
+        with pytest.raises(APIStatusError) as exhausted:
+            _ = await replacement_client.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": "token-price"}],
+                extra_headers={"Accept-Language": "ru"},
+            )
+        assert exhausted.value.code == ("project_daily_limit_exceeded" if managed else "project_byok_quota_exceeded")
+        assert exhausted.value.status_code == (402 if managed else 429)
+        assert exhausted.value.response.headers["x-should-retry"] == "false"
+        assert "проект" in exhausted.value.message and "00:00 UTC" in exhausted.value.message
+        assert len(sends) == 1
+
+    for invalid in (0, 1.5, True, "5", -1, 2147483648):
+        failed = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_headers, json={
+            **limits, "revision": 1, "byok_daily_requests": invalid,
+        })
+        assert failed.status_code in (400, 422)
+    cleared = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_headers, json={
+        **limits, "revision": 1, "byok_daily_requests": None, "managed_daily_limit_rub": None,
+    })
+    assert cleared.status_code == 200
+    snapshot = parse_json_object(cleared.content)
+    assert snapshot["revision"] == 2 and snapshot["byok_remaining"] is None
+    assert require_json_object(snapshot["managed"])["remaining_rub"] is None
+    await check_projects()
+    past_end = await frontend_client.get(f"{KEYS}/project-limits?offset=1", headers=auth_headers)
+    page = parse_json_object(past_end.content)
+    assert page["total"] == 1 and page["items"] == []
+
+
+async def test_managed_usd_from_project_to_settlement(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, rate: ExchangeRate,
+    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin, sends, _ = router_control_url
+    record, secret = await issue_application_key(frontend_client, auth_headers, policy("managed"))
+    _ = await Company.objects.filter(company_id=record.company_id).update(
+        tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
+    )
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="usd-v1", provider="openrouter",
+        provider_model="upstream", endpoint=origin + "/v1", egress="direct", maximum_usd=Decimal("0.01"),
+    )
+    access = application_access(target, frontend_di, control)
+    access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    async with sdk(application_url, secret) as client:
+        async def ask() -> str:
+            result = await client.chat.completions.with_raw_response.create(
+                extra_headers={"Idempotency-Key": "usd-1"}, model="test/chat",
+                messages=[{"role": "user", "content": "private question"}],
+            )
+            return result.headers["x-request-id"]
+
+        operation = await RouterOperation.get(await ask())
+        with pytest.raises(APIStatusError) as repeated:
+            _ = await ask()
+        assert repeated.value.status_code == 409 and repeated.value.code == "operation_already_admitted"
+    assert sends == ["Bearer provider-key"]
+    assert operation and operation.state == "settled" and operation.receipt and operation.tariff
+    assert operation.tariff["rate_id"] == rate.rate_id
+    assert Decimal(str(operation.tariff["multiplier"])) == Decimal("1.25")
+    usage = require_json_object(operation.receipt["usage"])
+    assert require_json_object(usage["prompt_tokens_details"])["cached_tokens"] == 80
+    assert operation.held_rub == 0 and operation.charged_rub == Decimal("0.0001")
+    company = await Company.get(record.company_id)
+    assert company and company.balance == 9.9999
+
+
+@pytest.mark.parametrize("adapter", ["anthropic", "gemini"])
+async def test_native_byok_connection(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+    adapter: RouterAdapter,
+) -> None:
+    origin, sends, _ = router_control_url
+    claude = adapter == "anthropic"
+    model = "test/opus" if claude else "custom-gemini"
+    methods: list[RouterMethod] = ["messages"] if claude else ["generateContent", "streamGenerateContent"]
+    record, secret = await issue_application_key(
+        frontend_client, auth_headers, {**policy("byok"), "models": [model], "methods": methods},
+    )
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id=model, methods=methods, revision="native-v1", provider="custom:lab", custom_adapter=adapter,
+        provider_model="upstream", endpoint=origin + ("/v1" if claude else "/v1beta"), egress="direct",
+    )
+    for wrong in ("openai_compatible", "gemini" if claude else "anthropic", "typo"):
+        with pytest.raises(ValidationError):
+            _ = RouterTarget.model_validate({**target.model_dump(), "custom_adapter": wrong})
+    if not claude:
+        with pytest.raises(ValidationError, match="Invalid Gemini model"):
+            _ = RouterTarget.model_validate({**target.model_dump(), "provider_model": "bad/path"})
+    await attach_chat_provider(frontend_client, auth_headers, target)
+    monkeypatch.setattr(frontend_di.router_http, "access", application_access(target, frontend_di, control))
+    async with sdk(application_url, secret) as client:
+        assert (await client.models.retrieve(model)).to_dict()["allowed_methods"] == methods
+    for stream in (False, True):
+        if claude:
+            headers = {"x-api-key": secret, "anthropic-version": "2023-06-01"}
+            async with AsyncClient(base_url=application_url, headers=headers, trust_env=False) as native:
+                result = await native.post("messages", json=claude_payload("normal", stream=stream))
+        else:
+            async with gemini(application_url, secret) as native:
+                result = await native.post(STREAM if stream else GENERATE, json=gemini_payload("normal"))
+        assert result.status_code == 200 and "opaque-sig" in result.text
+        assert secret not in result.text and "client-key" not in result.text
+        operation = await RouterOperation.get(result.headers["x-request-id"])
+        assert operation and operation.receipt and operation.state == "settled"
+        assert operation.principal_id == record.key_id and operation.cost_origin == "company"
+        assert operation.held_rub == operation.charged_rub == 0
+        (check_claude_usage if claude else check_gemini_usage)(operation.receipt)
+    assert sends == ["client-key", "client-key"]
+
+
+async def test_custom_media_connection_lifecycle(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin, sends, _ = router_control_url
+    endpoint = origin + "/v1"
+    capabilities = ["embedding", "rerank", "image_gen", "image_edit", "voice_stt", "voice_tts"]
+    methods: list[RouterMethod] = [
+        "embeddings", "rerank", "images/generations", "images/edits", "audio/transcriptions", "audio/speech",
+    ]
+    saved = await frontend_client.post(CUSTOM, headers=auth_headers, json={
+        "id": "media", "label": "Media", "base_url": endpoint, "api_key": "client-key",
+        "capabilities": capabilities, "rerank_path": "/rerank",
+        "model_by_capability": dict.fromkeys(capabilities, "upstream"),
+    })
+    assert saved.status_code == 200
+    model = "lab/media"
+    record, secret = await issue_application_key(
+        frontend_client, auth_headers, {**policy("byok"), "models": [model], "methods": methods},
+    )
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id=model, methods=methods, revision="media-v1", provider="custom:media",
+        provider_model="upstream", endpoint=endpoint, egress="direct",
+    )
+    monkeypatch.setattr(frontend_di.router_http, "access", application_access(target, frontend_di, control))
+    async with sdk(application_url, secret) as client:
+        assert (await client.models.retrieve(model)).to_dict()["allowed_methods"] == methods
+        embedded = await client.embeddings.create(model=model, input="example", encoding_format="float")
+        assert embedded.data[0].embedding == [0.5, 0.25]
+        ranked = require_json_object(await client.post(
+            "/rerank", cast_to=object, body={"model": model, "query": "order", "passages": ["first", "second"]},
+        ))
+        assert ranked["scores"] == [0.9, 0.1]
+        generated = await client.images.generate(model=model, prompt="landscape", n=2, size="1024x1024")
+        assert generated.data and len(generated.data) == 2
+        edited = await client.images.edit(
+            model=model, prompt="private task", n=1,
+            image=("private.png", PNG, "image/png"), mask=("private-mask.png", PNG, "image/png"),
+        )
+        assert edited.data and edited.data[0].b64_json == "dGVzdA=="
+        transcript = await client.audio.transcriptions.create(
+            model=model, language="ru", prompt="example audio", file=("private.wav", WAV, "audio/wav"),
+        )
+        assert transcript.text == "Привет"
+        audio = await client.audio.speech.create(model=model, input="Привет", voice="alloy", response_format="wav")
+        assert audio.content == b"RIFFtestWAVE"
+        removed = await frontend_client.delete(f"{CUSTOM}/media", headers=auth_headers)
+        assert removed.status_code == 200
+        assert not (await client.models.list()).data
+        with pytest.raises(PermissionDeniedError):
+            _ = await client.embeddings.create(model=model, input="example", encoding_format="float")
+    assert sends == ["Bearer client-key"] * len(methods)
+    projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+    rows = parse_json_object(projects.content)["items"]
+    assert isinstance(rows, list) and len(rows) == 1
+    project = require_json_object(rows[0])
+    assert project["byok_admissions"] == len(methods)
+    assert Decimal(str(require_json_object(project["managed"])["charged_rub"])) == 0
+
+
+@pytest.mark.parametrize("change", [
+    {"models": []}, {"models": ["*"]}, {"models": ["a", "a"]}, {"methods": ["unknown"]},
+    {"project_id": ""}, {"daily_limit_rub": 1}, {"expires_at": "2020-01-01T00:00:00Z"},
+])
+async def test_invalid_policy(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], change: JsonObject,
+) -> None:
+    response = await frontend_client.post(KEYS, headers=auth_headers, json={
+        "name": "Invalid", "scopes": ["router:invoke"], "router_policy": {**policy("byok"), **change},
+    })
+    assert response.status_code in (400, 422)
+
+
+@pytest.mark.parametrize("scopes", [
+    ["router:invoke", "agents:read"], ["router:invoke", "rag:read"], [], ["router:invoke", "router:invoke"],
+])
+async def test_no_mixed_authority(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], scopes: list[str],
+) -> None:
+    response = await frontend_client.post(KEYS, headers=auth_headers, json={
+        "name": "Mixed", "scopes": scopes, "router_policy": policy("byok"),
+    })
+    assert response.status_code == 400
+
+
+@pytest.mark.parametrize("change", ["withdraw", "revoke"])
+async def test_authority_change_during_network_selection(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    control: RouterControl, change: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
+
+    record, secret = await issue_application_key(frontend_client, auth_headers, policy("managed"))
+    _ = await Company.add_balance(record.company_id, 10)
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="rev-1", provider="openai", provider_model="upstream",
+        endpoint="https://example.test/v1", egress="proxy", maximum_token_rub=Decimal(1),
+    )
+    access = application_access(target, frontend_di, control)
+    access.proxy = ProxyConfig(enabled=True, proxies=["https://old.test", "https://new.test"])
+    fastest = control.egress.preference.fastest
+
+    async def rotate(scope: str, routes: list[str]) -> str | None:
+        selected = await fastest(scope, routes)
+        if change == "withdraw":
+            access.proxy.proxies = ["https://new.test"]
+        else:
+            revoked = await frontend_client.delete(f"{KEYS}/{record.key_id}", headers=auth_headers)
+            assert revoked.status_code == 200
+        return selected
+
+    monkeypatch.setattr(control.egress.preference, "fastest", rotate)
+    call = RouterCall(
+        operation_id=uuid4(), request_digest="c" * 64, idempotency_digest=None, endpoint="chat/completions",
+        api_version=None, model="test/chat", fields=["model"], stream=False,
+        pricing_dimensions={}, body_bytes=100, max_tokens=None,
+    )
+    with pytest.raises(RouterAccessDenied if change == "withdraw" else InvalidRouterKey):
+        _ = await access.admit(secret, call, AdmissionTiming())
+    if change == "withdraw":
+        after = await ApiKeyRecord.get(record.key_id)
+        assert after is not None and after.last_used == record.last_used
+    assert await RouterOperation.get(str(call.operation_id)) is None
+    assert await RouterOperation.held_for_company(record.company_id) == 0
+
+
+@pytest.mark.parametrize("reason", ["revoked", "demoted", "expired"])
+async def test_lost_authority_does_not_strand_a_reservation(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    control: RouterControl, reason: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from core.ai.router_access import InvalidRouterKey, RouterAccessDenied
+
+    response = await frontend_client.post(KEYS, headers=auth_headers, json={
+        "name": "Support", "scopes": ["router:invoke"], "router_policy": policy("managed"),
+    })
+    assert response.status_code == 200
+    body = parse_json_object(response.content)
+    key_id, secret = body["key_id"], body["secret"]
+    assert isinstance(key_id, str) and isinstance(secret, str)
+    record = await ApiKeyRecord.get(key_id)
+    assert record and record.router_policy
+    _ = await Company.add_balance(record.company_id, 10)
+    await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="rev-1", provider="openai", provider_model="upstream",
+        endpoint="https://example.test/v1", egress="direct", maximum_token_rub=Decimal(1),
+    )
+    call = RouterCall(
+        operation_id=uuid4(), request_digest="a" * 64, idempotency_digest=None,
+        endpoint="chat/completions", api_version=None, model="test/chat", fields=["model", "messages"],
+        stream=False, pricing_dimensions={}, body_bytes=100, max_tokens=None,
+    )
+    access = application_access(target, frontend_di, control)
+    admitted, _ = await access.admit(secret, call, AdmissionTiming())
+    assert admitted.held_rub == 1
+    if reason == "revoked":
+        response = await frontend_client.delete(f"{KEYS}/{key_id}", headers=auth_headers)
+        assert response.status_code == 200
+    elif reason == "expired":
+        _ = await ApiKeyRecord.objects.filter(key_id=key_id).update(
+            router_policy={**record.router_policy, "expires_at": "2020-01-01T00:00:00Z"},
+        )
+    else:
+        await set_test_company_member_roles(
+            frontend_di.authz_service, company_id=record.company_id, user_id=record.created_by, roles=["member"],
+        )
+        listed = await frontend_client.get(KEYS, headers=auth_headers)
+        assert listed.status_code == 200
+        page = parse_json_object(listed.content)
+        assert page["items"] == [] and page["total"] == 0
+        change = await frontend_client.put(f"{KEYS}/project-limits", headers=auth_headers, json={
+            "project_id": "support", "revision": 0, "byok_daily_requests": 10, "managed_daily_limit_rub": None,
+        })
+        assert change.status_code == 403
+        projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+        assert projects.status_code == 403
+        catalogs = await frontend_client.get(f"{KEYS}/project-models", headers=auth_headers)
+        assert catalogs.status_code == 403
+    error = RouterAccessDenied if reason == "demoted" else InvalidRouterKey
+    with pytest.raises(error):
+        _ = await access.catalog(secret)
+    retry = call.model_copy(update={"operation_id": uuid4()})
+    with pytest.raises(error):
+        _ = await access.admit(secret, retry, AdmissionTiming())
+    assert await RouterOperation.get(str(retry.operation_id)) is None
+    access.deployment.draining = True
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    service = {"x-linnex-service": SERVICE_TOKEN}
+    for action in ("ready", "catalog", "admit", "reconnect"):
+        reply = await frontend_client.post(f"{CONTROL}/{action}", headers=service, json={})
+        assert reply.status_code == 503
+    receipt = RouterReceipt(operation_id=call.operation_id, outcome="rejected", usage=None)
+    for _attempt in range(2):
+        ack = await frontend_client.post(f"{CONTROL}/finish", headers=service, json=receipt.model_dump(mode="json"))
+        assert ack.status_code == 200 and parse_json_object(ack.content)["recorded"] is True
+    released = await RouterOperation.get(str(call.operation_id))
+    assert released
+    assert released.state == "rejected" and released.held_rub == 0 and released.usage_id is None
+
+
+async def test_router_projects_cross_page_and_concurrent_edit(
+    frontend_client: AsyncClient, auth_headers: dict[str, str],
+) -> None:
+    endpoint = f"{KEYS}/project-limits"
+    for index in reversed(range(201)):
+        saved = await frontend_client.put(endpoint, headers=auth_headers, json={
+            "project_id": f"project-{index:03}", "revision": 0,
+            "managed_daily_limit_rub": "0.00000001", "byok_daily_requests": index + 1,
+        })
+        assert saved.status_code == 200
+
+    seen: list[str] = []
+    for offset in (0, 200):
+        response = await frontend_client.get(endpoint, params={"offset": offset}, headers=auth_headers)
+        assert response.status_code == 200
+        page = parse_json_object(response.content)
+        assert page["total"] == 201
+        rows = page["items"]
+        assert isinstance(rows, list) and len(rows) == min(200, 201 - offset)
+        for entry in rows:
+            row = require_json_object(entry)
+            assert row["byok_remaining"] == len(seen) + 1
+            assert Decimal(str(require_json_object(row["managed"])["remaining_rub"])) == Decimal("1e-8")
+            seen.append(str(row["project_id"]))
+    assert seen == [f"project-{index:03}" for index in range(201)]
+    responses = await gather(*(frontend_client.put(endpoint, headers=auth_headers, json={
+        "project_id": seen[-1], "revision": 1, "managed_daily_limit_rub": "0.00000002", "byok_daily_requests": quota,
+    }) for quota in (15, 25)))
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    winner = next(response for response in responses if response.status_code == 200)
+    current = await frontend_client.get(endpoint, params={"offset": 200}, headers=auth_headers)
+    snapshot = parse_json_object(winner.content)
+    assert snapshot["revision"] == 2 and Decimal(str(snapshot["managed_daily_limit_rub"])) == Decimal("2e-8")
+    assert parse_json_object(current.content)["items"] == [snapshot]
+
+
+async def test_byok_local_load(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import json
+    import sys
+
+    from scripts.testing.paths import RUN_DIR
+
+    origin, sends, _ = router_control_url
+    record, secret = await issue_application_key(frontend_client, auth_headers, policy("byok"))
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="probe-v1", provider="custom:lab",
+        provider_model="upstream", endpoint=origin + "/v1", egress="direct",
+    )
+    await attach_chat_provider(frontend_client, auth_headers, target)
+    monkeypatch.setattr(frontend_di.router_http, "access", application_access(target, frontend_di, control))
+    process = await asyncio.create_subprocess_exec(
+        sys.executable, "-m", "tests.router.load_probe", stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+    )
+    try:
+        async with asyncio.timeout(40):
+            data, _ = await process.communicate(json.dumps({
+                "url": application_url, "provider": target.endpoint, "key": secret,
+            }).encode())
+    finally:
+        if process.returncode is None:
+            process.terminate()
+            _ = await process.wait()
+    assert process.returncode == 0
+    report = parse_json_object(data)
+    assert secret not in str(report) and "client-key" not in str(report)
+    _ = (RUN_DIR / "router-local-load.json").write_bytes(data)
+    runs = report["runs"]
+    assert isinstance(runs, list) and len(runs) == 18
+    admitted = 0
+    for entry in runs:
+        run = require_json_object(entry)
+        assert require_json_object(run["warmup"])["status"] == "200"
+        assert run["statuses"] == {"200": 12}
+        if run["router"]:
+            admitted += 13
+            snapshot = run["cumulative_metrics"]
+            assert isinstance(snapshot, str)
+            stages = ("identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit")
+            lines = snapshot.splitlines()
+            for metric in ("admission", "upstream_headers", "confirmation", *(f"admission_{stage}" for stage in stages)):
+                assert f"router_{metric}_seconds_count {admitted}" in lines, metric
+            assert "127.0.0.1" not in snapshot and record.company_id not in snapshot and record.key_id not in snapshot
+    assert admitted == 117
+    assert sends == ["Bearer client-key"] * (2 * admitted)
+    projects = await frontend_client.get(f"{KEYS}/project-limits", headers=auth_headers)
+    rows = parse_json_object(projects.content)["items"]
+    assert isinstance(rows, list) and require_json_object(rows[0])["byok_admissions"] == admitted

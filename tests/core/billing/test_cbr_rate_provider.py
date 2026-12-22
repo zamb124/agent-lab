@@ -84,6 +84,13 @@ def test_parse_value_over_nominal():
     assert rate == pytest.approx(74.8014)
 
 
+@pytest.mark.parametrize("value", ["0", "-3", "1.5", "NaN"])
+def test_parse_rejects_invalid_nominal(value: str) -> None:
+    xml = _SAMPLE_XML_NO_VUNIT.replace("<Nominal>2</Nominal>", f"<Nominal>{value}</Nominal>")
+    with pytest.raises(CbrRateError, match="Nominal"):
+        _ = _parse_usd_rate(xml)
+
+
 def test_parse_raises_when_usd_absent():
     """Отсутствие USD в ответе ЦБ вызывает _CbrParseError."""
     with pytest.raises(CbrRateError, match="USD not found in CBR response"):

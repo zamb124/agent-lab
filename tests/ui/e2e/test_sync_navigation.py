@@ -7,10 +7,9 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_expect_ws_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 
 
 @pytest.mark.asyncio
@@ -24,7 +23,7 @@ async def test_opens_channel_from_url_query(
     channel_name = f"Канал deep {unique_id}"
     msg_text = f"Проверка deep link {unique_id}"
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="nav")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,
@@ -52,7 +51,7 @@ async def test_opens_channel_from_url_query(
     deep_url = f"{sync_ui.origin}/sync/c/{channel_id}"
     await ui_page_system.goto(deep_url, wait_until="domcontentloaded")
     await sync_ui.expect_shell(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
 
     composer = ui_page_system.locator("sync-message-composer")
     await expect(composer).to_be_visible(timeout=30_000)

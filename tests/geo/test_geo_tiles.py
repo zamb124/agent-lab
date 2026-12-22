@@ -7,14 +7,11 @@
 
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 from pydantic import TypeAdapter
 
 from core.types import JsonValue
-
-pytestmark = pytest.mark.xdist_group("geo")
 
 _JSON_DICT = TypeAdapter(dict[str, JsonValue])
 

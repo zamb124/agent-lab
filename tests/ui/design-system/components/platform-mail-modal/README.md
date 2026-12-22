@@ -1,6 +1,6 @@
 # Mail Modal
 
-`platform-mail-modal` импортируется из `@platform/lib/components/platform-mail-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-mail-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-mail-modal` импортируется из `@platform/lib/components/platform-mail-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-mail-modal.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-mail-navigation.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mail-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-mail-navigation.spec.ts
 uv run pytest tests/ui/design-system/components/platform-mail-modal/playwright.spec.py -v
 ```

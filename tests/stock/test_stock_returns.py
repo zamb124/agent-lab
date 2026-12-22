@@ -33,21 +33,15 @@ from apps.stock.models.quant import StockQuant
 from core.errors.boundary import (
     PlatformConflictError,
 )
-
-from .test_stock_domain import (
+from tests.stock.builders import (
     StockEnv,
-    _delivery,
-    _layers,
-    _make_env,
-    _receipt,
-    _stock_quant,
+    delivery,
+    receipt,
+    stock_env,
+    stock_quant,
+    tracked_env,
+    value_layers,
 )
-
-
-async def _env(stock_di, unique_id: str, valuation=ValuationMethod.FIFO):
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, valuation
-    )
 
 
 async def _moves(env: StockEnv, transfer_id: str) -> list[StockMove]:
@@ -116,9 +110,9 @@ class TestReturnHappyPath:
     ) -> None:
         """Полный возврат отгрузки: остаток восстановлен один в один,
         в журнале — запись RETURN, откатывающая деньги на ту же сумму."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         ret = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
             transfer_id=delivery_id,
@@ -126,10 +120,10 @@ class TestReturnHappyPath:
         )
         assert ret.return_of_id == delivery_id
         assert "/RET/" in ret.name
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("10")
-        layers = await _layers(env)
+        layers = await value_layers(env)
         ret_layer = next(
             layer for layer in layers if layer.entry_kind == ValueEntryKind.RETURN
         )
@@ -145,9 +139,9 @@ class TestReturnHappyPath:
     ) -> None:
         """Возвратный move — зеркало оригинала: концы перевернуты,
         ``returned_move_id`` ссылается на исходную строку."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("5"))
-        delivery_id = await _delivery(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("5"))
+        delivery_id = await delivery(env, Decimal("3"))
         origin = await _delivered_move(env, delivery_id)
         ret = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
@@ -174,9 +168,9 @@ class TestReturnHappyPath:
     ) -> None:
         """Вернули 2 из 4: остаток растёт ровно на 2, второй возврат
         по остатку — на 2, третий уже упирается в потолок."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         move = await _delivered_move(env, delivery_id)
 
         first = await env.di.move_engine.return_transfer(
@@ -184,7 +178,7 @@ class TestReturnHappyPath:
             transfer_id=delivery_id,
             move_quantities={move.move_id: Decimal("2")},
         )
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("8")
         ret_move = (await _moves(env, first.transfer_id))[0]
@@ -195,7 +189,7 @@ class TestReturnHappyPath:
             transfer_id=delivery_id,
             move_quantities={move.move_id: Decimal("2")},
         )
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("10")
         ret_move2 = (await _moves(env, second.transfer_id))[0]
@@ -208,9 +202,9 @@ class TestReturnGuards:
     ) -> None:
         """«Вернуть 7 из отгруженных 4» — просьба напечатать товар
         из воздуха. Код — ``return_quantity_exceeded``."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         move = await _delivered_move(env, delivery_id)
         with pytest.raises(PlatformConflictError) as exc:
             await env.di.move_engine.return_transfer(
@@ -220,7 +214,7 @@ class TestReturnGuards:
             )
         assert exc.value.error_code == "return_quantity_exceeded"
         # Остаток не шелохнулся — отказ до записи.
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("6")
 
@@ -229,9 +223,9 @@ class TestReturnGuards:
     ) -> None:
         """Серия частичных возвратов: 2 + 2 по строке «ушло 4» —
         ок; попытка вернуть ещё 1 сверх полного отката — отказ."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         move = await _delivered_move(env, delivery_id)
         for q in (Decimal("2"), Decimal("2")):
             _ = await env.di.move_engine.return_transfer(
@@ -252,8 +246,8 @@ class TestReturnGuards:
     ) -> None:
         """Частичная проводка: заказ 5, исполнено 3 → возврат «всё»
         возвращает 3, а не заказанные 5."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
         delivery_id = await _partial_delivery(
             env, ordered=Decimal("5"), done=Decimal("3")
         )
@@ -264,7 +258,7 @@ class TestReturnGuards:
         )
         ret_move = (await _moves(env, ret.transfer_id))[0]
         assert ret_move.product_qty == Decimal("3")
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         # 10 − 3 (отгрузка) + 3 (возврат) = 10.
         assert quant.quantity == Decimal("10")
@@ -274,9 +268,9 @@ class TestReturnGuards:
     ) -> None:
         """move_quantities с нулём по строке — строка не возвращается,
         пустая возвратная накладная не рождает движений."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         move = await _delivered_move(env, delivery_id)
         ret = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
@@ -285,7 +279,7 @@ class TestReturnGuards:
         )
         ret_moves = await _moves(env, ret.transfer_id)
         assert ret_moves == []
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("6")
 
@@ -294,9 +288,9 @@ class TestReturnGuards:
     ) -> None:
         """Ключи move_quantities, не принадлежащие документу,
         не создают возвратных строк — только явные move."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         ret = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
             transfer_id=delivery_id,
@@ -304,7 +298,7 @@ class TestReturnGuards:
         )
         ret_moves = await _moves(env, ret.transfer_id)
         assert ret_moves == []
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("6")
 
@@ -313,9 +307,9 @@ class TestReturnGuards:
     ) -> None:
         """Повторная команда возврата с тем же idempotency_key —
         replay записи полосы, а не второй возврат."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("4"))
         ret1 = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
             transfer_id=delivery_id,
@@ -329,7 +323,7 @@ class TestReturnGuards:
             idempotency_key=f"ret-{unique_id}",
         )
         assert ret2.transfer_id == ret1.transfer_id
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("10")
 
@@ -343,7 +337,7 @@ class TestReturnValuation:
     ) -> None:
         """STANDARD-карточка 100 ₽, приход был по 4 ₽ → возврат
         идёт по 4 ₽ (себестоимость исходной проводки)."""
-        env = await _env(stock_di, unique_id, ValuationMethod.STANDARD)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         _ = await env.di.stock_catalog_service.update_product(
             company_id=env.company_id,
             product_id=env.product.product_id,
@@ -352,14 +346,14 @@ class TestReturnValuation:
             standard_price=Decimal("100"),
             tracking=None,
         )
-        _ = await _receipt(env, Decimal("5"), Decimal("4"))
-        delivery_id = await _delivery(env, Decimal("2"))
+        _ = await receipt(env, Decimal("5"), Decimal("4"))
+        delivery_id = await delivery(env, Decimal("2"))
         _ = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
             transfer_id=delivery_id,
             move_quantities=None,
         )
-        layers = await _layers(env)
+        layers = await value_layers(env)
         ret = next(
             layer for layer in layers if layer.entry_kind == ValueEntryKind.RETURN
         )
@@ -373,16 +367,16 @@ class TestReturnValuation:
     ) -> None:
         """FIFO: два прихода по разным ценам → отгрузка съела старый
         слой → возврат приносит обратно именно его себестоимость."""
-        env = await _env(stock_di, unique_id, ValuationMethod.FIFO)
-        _ = await _receipt(env, Decimal("2"), Decimal("3"))
-        _ = await _receipt(env, Decimal("2"), Decimal("7"))
-        delivery_id = await _delivery(env, Decimal("2"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.FIFO)
+        _ = await receipt(env, Decimal("2"), Decimal("3"))
+        _ = await receipt(env, Decimal("2"), Decimal("7"))
+        delivery_id = await delivery(env, Decimal("2"))
         _ = await env.di.move_engine.return_transfer(
             company_id=env.company_id,
             transfer_id=delivery_id,
             move_quantities=None,
         )
-        layers = await _layers(env)
+        layers = await value_layers(env)
         ret_layer = next(
             layer for layer in layers if layer.entry_kind == ValueEntryKind.RETURN
         )
@@ -397,22 +391,6 @@ class TestReturnValuation:
 class TestReturnTracking:
     """Возврат трассируемого товара — той же партией/серийником."""
 
-    async def _tracked_env(self, stock_di, unique_id, tracking):
-        env = await _make_env(
-            stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
-        )
-        env.product = await stock_di.stock_catalog_service.create_product(
-            company_id=env.company_id,
-            name=f"Tracked {unique_id}",
-            sku=f"TRK-{unique_id}",
-            uom_id=env.uom_id,
-            valuation_method=ValuationMethod.FIFO,
-            standard_price=Decimal("0"),
-            tracking=tracking,
-            is_storable=True,
-            category="general",
-        )
-        return env
 
     async def _receipt_with_lot(
         self, env: StockEnv, qty: Decimal, lot_name: str
@@ -475,11 +453,11 @@ class TestReturnTracking:
     ) -> None:
         """Возврат партии: остаток поднимается на ТОЙ ЖЕ партии —
         иначе серия/качество потеряют след."""
-        env = await self._tracked_env(
+        env = await tracked_env(
             stock_di, unique_id, StockTracking.LOT
         )
         _ = await self._receipt_with_lot(env, Decimal("5"), "LOT-A")
-        delivery_id = await _delivery(env, Decimal("2"))
+        delivery_id = await delivery(env, Decimal("2"))
         # Отгрузка резервирует quant с партией — line.lot_id выставлен.
         origin_move = await _delivered_move(env, delivery_id)
         origin_lines = await StockMoveLine.list_for_move_by_created_at_asc(
@@ -513,11 +491,11 @@ class TestReturnTracking:
     ) -> None:
         """Серийник возвращается тем же номером — уникальность
         «один SN = одна единица» сохраняется после отката."""
-        env = await self._tracked_env(
+        env = await tracked_env(
             stock_di, unique_id, StockTracking.SERIAL
         )
         _ = await self._receipt_with_lot(env, Decimal("1"), "SN-1")
-        delivery_id = await _delivery(env, Decimal("1"))
+        delivery_id = await delivery(env, Decimal("1"))
         origin_move = await _delivered_move(env, delivery_id)
         origin_lines = await StockMoveLine.list_for_move_by_created_at_asc(
             env.company_id, origin_move.move_id

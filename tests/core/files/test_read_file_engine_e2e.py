@@ -19,7 +19,6 @@ from core.types import require_json_object
 from tests.core.files.corpus.e2e_helpers import (
     assert_files_read_envelope_body,
     capability_files_read_request,
-    execution_state_for_files,
 )
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import (
@@ -28,6 +27,7 @@ from tests.core.files.corpus.read_helpers import (
     store_corpus_in_files_service,
 )
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -156,7 +156,7 @@ async def test_read_file_tool_missing_name_returns_error_result(
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = execution_state_for_files(files=[file_ref], user_id="test_user")
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id="test_user")
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run({"names": ["definitely-missing.txt", file_ref.original_name]}, state),
         "read_file.missing",

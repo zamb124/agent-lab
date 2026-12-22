@@ -10,7 +10,6 @@
 
 ПРАВИЛО: Мок только LLM. Tools, state, flow - реальные.
 """
-import time
 
 from a2a.types import TaskArtifactUpdateEvent
 
@@ -18,12 +17,12 @@ from apps.flows.src.models import FlowConfig, ReactLoopMode
 from apps.flows.src.models.enums import ReactToolRole
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig, ReactConfig
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.code_tool import CodeTool
-from core.config import get_settings
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow, workflow_state
+from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
 
@@ -93,15 +92,6 @@ async def run_flow_state(flow: Flow | None, state: ExecutionState, di) -> Execut
     return await run_flow(di=di, flow=flow, state=state)
 
 
-def make_flow_state(flow_id: str, content: str | None = None) -> ExecutionState:
-    return workflow_state(
-        flow_id=flow_id,
-        unique_id=f"{flow_id}-{time.time_ns()}",
-        content=content,
-        user_id="test_user",
-    )
-
-
 class TestAutoModeWithoutReason:
     """
     AUTO режим БЕЗ reason tool.
@@ -127,11 +117,10 @@ class TestAutoModeWithoutReason:
         await FlowConfig.create_version(flow_config)
         mock_llm_with_queue([{"type": "text", "content": "Привет! Я готов помочь."}])
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
         result = await run_flow_state(flow, state, di)
@@ -163,11 +152,10 @@ class TestAutoModeWithoutReason:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="7+3?",
         )
         result = await run_flow_state(flow, state, di)
@@ -200,11 +188,10 @@ class TestAutoModeWithoutReason:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Посчитай 2+2 и 4*3",
         )
         result = await run_flow_state(flow, state, di)
@@ -252,11 +239,10 @@ class TestAutoModeWithReason:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сколько 5+5?",
         )
         result = await run_flow_state(flow, state, di)
@@ -312,11 +298,10 @@ class TestAutoModeWithReason:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="10+10?",
         )
         result = await run_flow_state(flow, state, di)
@@ -360,11 +345,10 @@ class TestAutoModeWithReason:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Вопрос",
         )
         result = await run_flow_state(flow, state, di)
@@ -402,11 +386,10 @@ class TestExplicitModeWithExitOnly:
             [{"type": "tool_call", "tool": "finish", "args": {"answer": "Готово!"}}]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сделай",
         )
         result = await run_flow_state(flow, state, di)
@@ -439,11 +422,10 @@ class TestExplicitModeWithExitOnly:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="8*8?",
         )
         result = await run_flow_state(flow, state, di)
@@ -476,11 +458,10 @@ class TestExplicitModeWithExitOnly:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
         result = await run_flow_state(flow, state, di)
@@ -525,11 +506,10 @@ class TestExplicitModeWithExitOnly:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Выполни",
         )
         result = await run_flow_state(flow, state, di)
@@ -577,11 +557,10 @@ class TestExplicitModeWithReasonAndExit:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Сделай",
         )
         result = await run_flow_state(flow, state, di)
@@ -637,11 +616,11 @@ class TestExplicitModeWithReasonAndExit:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         context_id = f"reason-exit-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
             user_id="test_user",
-            session_id=f"{flow_id}:{context_id}",
             content="15-5?",
         )
         result = await run_flow_state(flow, state, di)
@@ -687,11 +666,10 @@ class TestExplicitModeWithReasonAndExit:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
         result = await run_flow_state(flow, state, di)
@@ -733,11 +711,11 @@ class TestCustomReasonAndExitTools:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         context_id = f"custom-reason-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
             user_id="test_user",
-            session_id=f"{flow_id}:{context_id}",
             content="3*3?",
         )
         result = await run_flow_state(flow, state, di)
@@ -773,11 +751,11 @@ class TestCustomReasonAndExitTools:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         context_id = f"custom-exit-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
             user_id="test_user",
-            session_id=f"{flow_id}:{context_id}",
             content="6/2?",
         )
         result = await run_flow_state(flow, state, di)
@@ -820,11 +798,11 @@ class TestCustomReasonAndExitTools:
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
         context_id = f"custom-both-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=f"test-task-{unique_id}",
             context_id=context_id,
             user_id="test_user",
-            session_id=f"{flow_id}:{context_id}",
             content="100/4?",
         )
         result = await run_flow_state(flow, state, di)
@@ -852,11 +830,10 @@ class TestEdgeCases:
         await FlowConfig.create_version(flow_config)
         mock_llm_with_queue([{"type": "text", "content": "Простой ответ"}])
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Привет",
         )
         result = await run_flow_state(flow, state, di)
@@ -891,11 +868,10 @@ class TestEdgeCases:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
         result = await run_flow_state(flow, state, di)
@@ -922,11 +898,10 @@ class TestEdgeCases:
         await FlowConfig.create_version(flow_config)
         mock_llm_with_queue([{"type": "text", "content": "Текстовый ответ без finish"}])
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="test",
         )
         result = await run_flow_state(flow, state, di)
@@ -968,11 +943,10 @@ class TestEdgeCases:
             ]
         )
         flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id=flow.flow_id,
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"{flow.flow_id}:test-context-{unique_id}",
             content="Вопрос",
         )
         result = await run_flow_state(flow, state, di)
@@ -1030,14 +1004,13 @@ class TestExplicitModeStreaming:
                 {"type": "tool_call", "tool": "finish", "args": {"answer": "Финальный ответ"}},
             ]
         )
-        runner = LlmNodeRunner(
+        runner = make_llm_runner(
+            di=di,
             node_config=node_config,
             tools=[finish_tool],
-            llm=None,
             prompt="Отвечай через finish.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
-        state = make_flow_state(flow_id)
+        )
+        state = workflow_state(flow_id=flow_id, user_id="test_user")
         state.messages = []
         await ensure_workflow_started(
             di=di,
@@ -1076,14 +1049,8 @@ class TestExplicitModeStreaming:
             react=ReactConfig(loop_mode=ReactLoopMode.AUTO),
         )
         mock_llm_with_queue([{"type": "text", "content": "Текстовый ответ"}])
-        runner = LlmNodeRunner(
-            node_config=node_config,
-            tools=[],
-            llm=None,
-            prompt="Отвечай как хочешь.",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
-        state = make_flow_state(flow_id)
+        runner = make_llm_runner(di=di, node_config=node_config, prompt="Отвечай как хочешь.")
+        state = workflow_state(flow_id=flow_id, user_id="test_user")
         state.messages = []
         await ensure_workflow_started(
             di=di,

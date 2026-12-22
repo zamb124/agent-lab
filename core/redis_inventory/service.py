@@ -28,7 +28,7 @@ from core.tasks.broker import stream_maxlen_for_queue
 TASKIQ_STREAM_NAMES: tuple[str, ...] = (
     "search",
     "idle",
-    "crm",
+    "networkle",
     "rag",
     "flows_worker",
     "sync",

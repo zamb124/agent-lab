@@ -136,6 +136,7 @@ class Flow:
         interface: FlowUIDocument,
         execution: FlowExecutionContext,
         emitter_factory: EmitterFactory,
+        bound_variable_keys: tuple[str, ...] = (),
     ):
         self.flow_id: str = flow_id
         self.interface: FlowUIDocument = interface
@@ -145,6 +146,7 @@ class Flow:
         self.description: str = description
         self.tags: list[str] = tags or []
         self.variables: JsonObject = variables or {}
+        self.bound_variable_keys: tuple[str, ...] = bound_variable_keys
         self.config: JsonObject = config or {}  # Полный inline FlowConfig
         self.execution: FlowExecutionContext = execution
         self.emitter_factory: EmitterFactory = emitter_factory
@@ -1016,6 +1018,7 @@ class Flow:
         node_constructor: NodeConstructor,
         tool_registry: ToolRegistryProtocol,
         flow_factory: FlowFactoryProtocol,
+        bound_variable_keys: tuple[str, ...] = (),
         resource_maps: tuple[ResourceMapInput, ResourceMapInput | None] | None = None,
     ) -> "Flow":
         """
@@ -1106,6 +1109,7 @@ class Flow:
             description=raw_description,
             tags=tags,
             variables=resolved_variables,
+            bound_variable_keys=bound_variable_keys,
             config=config_json,
             interface=FlowUIDocument.model_validate(
                 require_json_object(config_json.get("interface"), "flow_config.interface")

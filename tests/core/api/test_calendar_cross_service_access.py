@@ -24,7 +24,7 @@ async def test_calendar_list_endpoint_available_in_all_services(
     unique_id: str,
     frontend_client,
     flows_client,
-    crm_client,
+    networkle_client,
     rag_client,
     sync_client,
     auth_headers_system,
@@ -33,7 +33,7 @@ async def test_calendar_list_endpoint_available_in_all_services(
     clients = [
         ("frontend", frontend_client, "/frontend/api/calendar/events/list"),
         ("flows", flows_client, "/flows/api/calendar/events/list"),
-        ("crm", crm_client, "/crm/api/calendar/events/list"),
+        ("networkle", networkle_client, "/networkle/api/calendar/events/list"),
         ("rag", rag_client, "/rag/api/calendar/events/list"),
         ("sync", sync_client, "/sync/api/calendar/events/list"),
     ]
@@ -53,7 +53,7 @@ async def test_calendar_events_created_in_one_service_visible_in_all_services(
     unique_id: str,
     frontend_client,
     flows_client,
-    crm_client,
+    networkle_client,
     rag_client,
     sync_client,
     auth_headers_system,
@@ -93,7 +93,7 @@ async def test_calendar_events_created_in_one_service_visible_in_all_services(
         clients = [
             ("frontend", frontend_client, "/frontend/api/calendar/events/list"),
             ("flows", flows_client, "/flows/api/calendar/events/list"),
-            ("crm", crm_client, "/crm/api/calendar/events/list"),
+            ("networkle", networkle_client, "/networkle/api/calendar/events/list"),
             ("rag", rag_client, "/rag/api/calendar/events/list"),
             ("sync", sync_client, "/sync/api/calendar/events/list"),
         ]

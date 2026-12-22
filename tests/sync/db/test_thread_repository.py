@@ -14,11 +14,10 @@ from apps.sync.models.threads import SyncThread
 
 @pytest.mark.asyncio
 async def test_thread_list_by_channel_order(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     channel_id = f"ch_tr_{unique_id}"
     ch = SyncChannel(
         channel_id=channel_id,
@@ -105,11 +104,10 @@ async def test_thread_list_by_channel_order(
 
 @pytest.mark.asyncio
 async def test_thread_list_empty_channel(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     empty_id = f"ch_empty_{unique_id}"
     ch = SyncChannel(
         channel_id=empty_id,

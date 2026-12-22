@@ -16,8 +16,8 @@ def test_variables_routes_only_in_secrets_api() -> None:
 
 
 def test_variables_factories_only_secrets_prefix() -> None:
-    source = "name: 'secrets/variables',\nname: 'flows/variables',\nname: 'crm/variable_versions',\n"
+    source = "name: 'secrets/variables',\nname: 'flows/variables',\nname: 'networkle/variable_versions',\n"
     assert factory_errors("apps/x/ui/events/resources/v.resource.ts", source) == [
         "apps/x/ui/events/resources/v.resource.ts: фабрика name: 'flows/variables' — переменные только у фабрик secrets/*",
-        "apps/x/ui/events/resources/v.resource.ts: фабрика name: 'crm/variable_versions' — переменные только у фабрик secrets/*",
+        "apps/x/ui/events/resources/v.resource.ts: фабрика name: 'networkle/variable_versions' — переменные только у фабрик secrets/*",
     ]

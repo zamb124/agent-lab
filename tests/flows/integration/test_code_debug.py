@@ -9,7 +9,7 @@ import pytest
 from core.capabilities import CAPABILITY_LANGUAGES, CapabilityManifest, CodeValidationRequest
 from core.capabilities.debug import DebugChannel, DebugCommand, DebugSession
 from core.capabilities.models import function_sandbox_policy
-from tests.sandbox.publication import publish_function, signed_invocation
+from tests.sandbox.publication import SandboxActor, publish_function
 
 _SOURCES = {
     "python": (
@@ -85,7 +85,7 @@ async def test_debug_function(language: str, flows_client, auth_headers_system, 
 async def test_step_ownership_and_replay(di, unique_id: str, system_user_id, sandbox_client) -> None:
     session = DebugSession(session_id=uuid4())
     redis = di.node_constructor.redis_client
-    _, context = signed_invocation(system_user_id, unique_id, [])
+    context = SandboxActor(system_user_id, unique_id).context()
     owner = DebugChannel(redis, context.company_id, system_user_id, session.session_id)
     source = CodeValidationRequest(
         kind="node", language="python", context=context, debug=True, entrypoint=None,

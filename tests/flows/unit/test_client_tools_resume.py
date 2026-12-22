@@ -22,6 +22,7 @@ from core.a2a.client_tools import (
 )
 from core.files.file_ref import FileRef
 from tests.flows.durable_runtime_harness import tool_result_contents
+from tests.flows.fixtures.state import workflow_state
 
 
 class _ResumeRunner(LlmNodeRunner):
@@ -41,10 +42,6 @@ class _ResumeRunner(LlmNodeRunner):
 
     async def append(self, state: ExecutionState, text: str) -> bool:
         return await self._append_user_turn(state, text, self.node_config.node_id)
-
-
-def _state() -> ExecutionState:
-    return ExecutionState(task_id="task-1", context_id="ctx-1", user_id="user-1", session_id="s:ctx-1")
 
 
 def _spec(call_id: str, name: str = "local_read") -> ClientToolCallSpec:
@@ -77,7 +74,7 @@ def _ok(call_id: str, output: str, files: list[FileRef] | None = None) -> Client
 
 
 async def test_same_text_in_two_turns_is_distinct_but_replay_is_idempotent() -> None:
-    state = _state()
+    state = workflow_state()
     runner = _ResumeRunner.for_state(state)
     state.turn_input_message_id = "turn-1"
     assert await runner.append(state, "Да")
@@ -89,7 +86,7 @@ async def test_same_text_in_two_turns_is_distinct_but_replay_is_idempotent() -> 
 
 class TestResumeWithResults:
     async def test_results_close_all_calls(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.client_tool_results = [_ok("c1", "content-1"), _ok("c2", "content-2")]
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1"), _spec("c2", "local_grep")])
 
@@ -102,7 +99,7 @@ class TestResumeWithResults:
 
     async def test_outcomes_render_server_text_for_llm(self) -> None:
         """Клиент шлёт исход вызова; текст tool_result для LLM пишет сервер."""
-        state = _state()
+        state = workflow_state()
         state.client_tool_results = [
             _ok("c1", "file body"),
             ClientToolResultItem(tool_call_id="c2", outcome=ClientToolOutcome.ERROR, output="no such file"),
@@ -124,7 +121,7 @@ class TestResumeWithResults:
         }
 
     async def test_files_from_results_land_in_state_files(self) -> None:
-        state = _state()
+        state = workflow_state()
         ref = FileRef(
             file_id="file-1",
             url="/flows/api/v1/files/download/file-1",
@@ -140,7 +137,7 @@ class TestResumeWithResults:
         assert [file_ref.file_id for file_ref in state.files] == ["file-1"]
 
     async def test_partial_batch_gets_synthetic_for_missing(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.client_tool_results = [_ok("c1", "done")]
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1"), _spec("c2")])
 
@@ -151,7 +148,7 @@ class TestResumeWithResults:
 
 class TestTextTakeover:
     async def test_text_resume_cancels_wave_and_adds_user_message(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.client_tool_results = None
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1"), _spec("c2")])
 
@@ -169,10 +166,10 @@ class TestTextTakeover:
         assert user_texts == ["не надо, просто расскажи"]
 
     async def test_takeover_not_duplicated_when_already_in_task(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.turn_input_message_id = "m-1"
         state.messages.append(
-            build_user_message("тот же текст", "node-1", context_id="ctx-1", task_id="task-1", message_id="m-1")
+            build_user_message("тот же текст", "node-1", context_id=state.context_id, task_id=state.task_id, message_id="m-1")
         )
         before = len(state.messages)
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1")])
@@ -185,9 +182,9 @@ class TestTextTakeover:
 
 class TestIdempotency:
     async def test_already_written_result_not_duplicated(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.messages.append(
-            build_tool_result_message("c1", "pre-written", "node-1", context_id="ctx-1", task_id="task-1")
+            build_tool_result_message("c1", "pre-written", "node-1", context_id=state.context_id, task_id=state.task_id)
         )
         state.client_tool_results = [_ok("c1", "new")]
         before = len(state.messages)
@@ -198,7 +195,7 @@ class TestIdempotency:
         assert len(state.messages) == before, "pre-written tool result must not be duplicated"
 
     async def test_interrupt_path_cleared(self) -> None:
-        state = _state()
+        state = workflow_state()
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1")])
 
         await _ResumeRunner.for_state(state).resume(state, body)
@@ -206,7 +203,7 @@ class TestIdempotency:
         assert state.interrupt_path == []
 
     async def test_orphan_result_is_dropped_and_wave_closed(self) -> None:
-        state = _state()
+        state = workflow_state()
         state.client_tool_results = [_ok("zz", "orphan")]
         body = ClientToolsInterrupt(question="q", calls=[_spec("c1")])
 

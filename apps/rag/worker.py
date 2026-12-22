@@ -21,7 +21,7 @@ set_settings(_settings)
 set_files_route_segment(resolve_files_route_segment("rag_worker"))
 
 from apps.rag.di import RagDi
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.di import recipe
 from core.files.reader.lifecycle import configure_file_reader
 from core.tasks.worker_bootstrap import build_worker

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+X-Nemo-Application-Type=silica-qt5
+Name=@name@
+Icon=@id@
+Exec=/usr/bin/@id@ %u
+MimeType=x-scheme-handler/@id@;
+
+[X-Application]
+OrganizationName=@org@
+ApplicationName=@app@
+Permissions=Internet;UserDirs;DeviceInfo
+ExportDBusInterfaces=@id@

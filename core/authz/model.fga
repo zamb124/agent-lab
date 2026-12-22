@@ -32,7 +32,7 @@ type platform_namespace
     define can_admin: owner
     define can_share: can_admin
 
-type crm_namespace
+type networkle_namespace
   relations
     define company: [company]
     define viewer: [user, company#member]
@@ -42,10 +42,10 @@ type crm_namespace
     define can_admin: editor
     define can_share: can_admin
 
-type crm_entity
+type networkle_entity
   relations
     define owner: [user]
-    define namespace: [crm_namespace]
+    define namespace: [networkle_namespace]
     define viewer: [user, user:*, company#member] or owner or viewer from namespace
     define editor: [user, company#member] or owner or editor from namespace
     define admin: [user] or owner
@@ -71,7 +71,7 @@ type document_catalog
   relations
     define company: [company]
     define parent: [document_catalog]
-    define source: [mailbox_binding, sync_channel, crm_entity, flow, work_queue, wiki_page]
+    define source: [mailbox_binding, sync_channel, networkle_entity, flow, work_queue, wiki_page]
     define owner: [user]
     define lister: [company#member]
     define viewer: [user, company#member] or owner or viewer from parent or can_view from source
@@ -86,7 +86,7 @@ type document_file
   relations
     define owner: [user]
     define catalog: [document_catalog]
-    define source: [mailbox_binding, sync_channel, crm_entity, flow, work_queue, wiki_page]
+    define source: [mailbox_binding, sync_channel, networkle_entity, flow, work_queue, wiki_page]
     define viewer: [user] or owner or viewer from catalog or can_view from source
     define editor: [user] or owner or editor from catalog or can_edit from source
     define can_view: viewer or editor

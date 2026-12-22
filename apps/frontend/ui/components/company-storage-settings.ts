@@ -13,7 +13,7 @@ import type { OpController, FormController, SliceController } from '@platform/li
 
 const ROUTE_KINDS = Object.freeze([
     { id: 'default', labelKey: 'settings_page.storage_default_route' },
-    { id: 'crm_entity', labelKey: 'settings_page.storage_kind_crm_entity' },
+    { id: 'networkle_entity', labelKey: 'settings_page.storage_kind_networkle_entity' },
     { id: 'office_document', labelKey: 'settings_page.storage_kind_office_document' },
     { id: 'mail_message', labelKey: 'settings_page.storage_kind_mail_message' },
     { id: 'wiki_page', labelKey: 'settings_page.storage_kind_wiki_page' },

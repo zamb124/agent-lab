@@ -10,9 +10,7 @@ import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_delivery_e2e import _ZONE
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import _ZONE, create_storefront, storefront_url
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -55,7 +53,7 @@ async def test_delivery_zone_map(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"zone{unique_id[:8]}",
@@ -128,7 +126,7 @@ async def test_delivery_zone_map(
     await expect(editor).to_have_count(0, timeout=10_000)
 
     _ = await page.goto(
-        f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await page.locator(

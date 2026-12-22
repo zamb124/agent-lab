@@ -10,7 +10,7 @@
 6. Orphan domain: register → publish + consumer
    (UI factory resources/lib OR flows durable path OR DOMAIN_FLOWS_ONLY_ALLOWLIST).
 7. UI anti-pattern: page/modal/component domain push → HTTP _load/_reload (call-graph).
-8. Naming bans: crm_ui_events, *_ws_broadcast, UIEvent envelope.
+8. Naming bans: networkle_ui_events, *_ws_broadcast, UIEvent envelope.
 9. Docs: Pub/Sub UI / UIEvent as envelope.
 """
 
@@ -44,7 +44,7 @@ FORBIDDEN_PATH_SUBSTRINGS = (
 )
 
 NAMING_BAN_SUBSTRINGS = (
-    "crm_ui_events",
+    "networkle_ui_events",
     "_ws_broadcast",
 )
 
@@ -57,9 +57,9 @@ TOAST_ONLY_ALLOWLIST: frozenset[str] = frozenset()
 # Domain-only (delivery=None / flows triggers), без UI factory merge.
 DOMAIN_FLOWS_ONLY_ALLOWLIST: frozenset[str] = frozenset(
     {
-        "crm/entity/created",
-        "crm/entity/updated",
-        "crm/entity/deleted",
+        "networkle/entity/created",
+        "networkle/entity/updated",
+        "networkle/entity/deleted",
         "worktracker/work_item/assigned",
         # Леджер склада: факт проведённого движения — фильтры/триггеры
         # в flows (мувы не имеют своего list-ресурса, живут внутри накладной).
@@ -102,8 +102,8 @@ REGISTER_CALL_RE = re.compile(
 )
 PUBLISH_CALL_RE = re.compile(
     r"\b(?:publish_event(?:_to_user|_to_users|_to_company|_broadcast)?"
-    + r"|publish_domain_event|publish_realtime_events|publish_crm_entity_event"
-    + r"|publish_work_item_events|publish_crm_note_event|company_event)\s*\(",
+    + r"|publish_domain_event|publish_realtime_events|publish_networkle_entity_event"
+    + r"|publish_work_item_events|publish_networkle_note_event|company_event)\s*\(",
 )
 IDENT_RE = re.compile(r"\b([A-Z][A-Z0-9_]*)\b")
 FOR_USER_FANOUT_PUBLISH_RE = re.compile(
@@ -248,7 +248,7 @@ def _collect_published_types(
                 if not re.search(rf"\b{const_name}\b", text):
                     continue
                 if re.search(
-                    r"(?:publish_|broadcast_|publish_crm_entity_event|"
+                    r"(?:publish_|broadcast_|publish_networkle_entity_event|"
                     + r"publish_realtime_events|publish_work_item_events)"
                     + rf".{{0,200}}\b{const_name}\b"
                     + rf"|\b{const_name}\b.{{0,80}}"
@@ -257,7 +257,7 @@ def _collect_published_types(
                     re.S,
                 ):
                     found_types.add(event_type)
-                if re.search(rf"publish_crm_entity_event\s*\(\s*{const_name}\b", text):
+                if re.search(rf"publish_networkle_entity_event\s*\(\s*{const_name}\b", text):
                     found_types.add(event_type)
                 if re.search(
                     r"(?:_publish|publish_event_to_users|publish_event_to_company|"
@@ -494,7 +494,7 @@ def _check_naming_and_docs(errors: list[str]) -> None:
         if rel.startswith("apps/") or rel.startswith("core/"):
             for needle in NAMING_BAN_SUBSTRINGS:
                 if needle in text:
-                    if needle == "_ws_broadcast" and "test_crm_" in rel and "_broadcast" in rel:
+                    if needle == "_ws_broadcast" and "test_networkle_" in rel and "_broadcast" in rel:
                         continue
                     errors.append(f"{rel}: forbidden identifier substring {needle!r}")
             if UI_EVENT_IDENT_RE.search(text) and not PENDING_UI_EVENT_RE.search(text):

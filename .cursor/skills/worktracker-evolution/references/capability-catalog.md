@@ -81,7 +81,7 @@
 - **Механика.** Workflow очереди — граф статусов (`category` new, in_progress, resolved, done, paused; `is_initial`, `is_terminal`, `system_kind`) и переходов; `validate_workflow` проверяет один initial, наличие terminal и достижимость; `workflow_put` пишет новую версию, задача держит свою версию.
 - **Источник.** `$T/src/domain/workflow.py` (`validate_workflow`), `$T/src/services/queues.py` (`workflow_put`), `$T/migrations/versions/004_workflow_versions.py`.
 - **Вердикт.** `брать ядро`: `post_actions` перехода не берутся — автоматизации во flows (AI-2).
-- **Наша форма.** Пользовательские статусы очереди, каждый отображён на категорию `WorkItemState`: агенты, HITL (`worktracker/work_item/completed`) и CRM работают со стабильной категорией, люди — со своими статусами; колонки доски — статусы; набор статусов версионируется. В чужом UI цвет и смысл — по категории `WorkItem.state` (`ui_components.mdc` § WorkItem в чужом UI).
+- **Наша форма.** Пользовательские статусы очереди, каждый отображён на категорию `WorkItemState`: агенты, HITL (`worktracker/work_item/completed`) и NetWorkle работают со стабильной категорией, люди — со своими статусами; колонки доски — статусы; набор статусов версионируется. В чужом UI цвет и смысл — по категории `WorkItem.state` (`ui_components.mdc` § WorkItem в чужом UI).
 - **Признак наличия.** Модель статусов очереди, команды их правки, статус у `WorkItem`, тест валидации графа.
 
 ### PRC-2. Переходы с guard и экраном
@@ -311,7 +311,7 @@
 - **Механика.** `@user`, `@agent`, `@team`, `@task`, `@object` с обратными ссылками и подсказкой в редакторе.
 - **Источник.** `$T/src/domain/mentions.py` (`parse_mentions`), `$T/ui/src/core/mentions/mention-service.ts`.
 - **Вердикт.** `брать ядро` через core.
-- **Наша форма.** Один механизм упоминаний платформы (корень): `@` в `<platform-markdown-editor>`, `platform_mention` wiki, токен `[@Имя](entity:UUID)` CRM и упоминания Sync сводятся к нему; задача упоминается по ключу (FND-5); упомянутый получает `notify_user`.
+- **Наша форма.** Один механизм упоминаний платформы (корень): `@` в `<platform-markdown-editor>`, `platform_mention` wiki, токен `[@Имя](entity:UUID)` NetWorkle и упоминания Sync сводятся к нему; задача упоминается по ключу (FND-5); упомянутый получает `notify_user`.
 - **Признак наличия.** Разбор упоминаний в описании и заметках, уведомление упомянутым.
 
 ## Интеграции и агенты
@@ -446,7 +446,7 @@
 
 ### AI-5. Связи со всей платформой
 
-- **Суть.** CRM, документы, wiki, склад, календарь, сообщения Sync и сессии flow — с превью владельцев (INT-3).
+- **Суть.** NetWorkle, документы, wiki, склад, календарь, сообщения Sync и сессии flow — с превью владельцев (INT-3).
 - **Форма.** `WorkItemLinkKind` (`core/worktracker/models/types.py`); новый вид связи — `AskQuestion`.
 - **Признак наличия.** Вид связи со страницей wiki в `WorkItemLinkKind`, превью каждого вида связи.
 

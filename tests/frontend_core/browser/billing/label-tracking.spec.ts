@@ -7,7 +7,8 @@ import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
-import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { executeServerCommand, sendKeys, setViewport } from '@web/test-runner-commands';
+import billingRu from '../../../../core/i18n/translations/ru/billing.json' with { type: 'json' };
 import billingEn from '../../../../core/i18n/translations/en/billing.json' with { type: 'json' };
 import {
     billingSubscriptionLoadOp,
@@ -23,17 +24,17 @@ import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 const SHOT = '/tmp/billing-label-tracking.png';
 const realRequest = platformWs.request;
 
-function seedBilling() {
+function seedBilling(locale: 'en' | 'ru' = 'en') {
     const bus = getPlatformBus();
-    const previous = bus.getState().i18n.translations.en;
+    const previous = bus.getState().i18n.translations[locale];
     bus.dispatch(
         CoreEvents.I18N_LOCALE_LOADED,
-        { locale: 'en', bundle: { ...previous, billing: billingEn } },
+        { locale, bundle: { ...previous, billing: locale === 'en' ? billingEn : billingRu } },
         { source: 'system' },
     );
     bus.dispatch(
         CoreEvents.I18N_LOCALE_CHANGED,
-        { locale: 'en', default_namespace: 'billing' },
+        { locale, default_namespace: 'billing' },
         { source: 'system' },
     );
 }
@@ -57,6 +58,8 @@ describe('billing label tracking', function () {
                 return Promise.resolve({
                     plan: 'basic',
                     balance: 1200,
+                    available_balance: 950,
+                    router_held: 250,
                     monthly_budget: 5000,
                     current_month_spent: 800,
                     billing_period_start: '2026-11-01',
@@ -94,6 +97,8 @@ describe('billing label tracking', function () {
     });
 
     afterEach(() => {
+        delete document.documentElement.dataset.theme;
+        document.documentElement.style.removeProperty('font-size');
         platformWs.request = realRequest;
         fixtureCleanup();
     });
@@ -122,6 +127,11 @@ describe('billing label tracking', function () {
         if (!(probe instanceof HTMLElement) || !(heading instanceof HTMLElement) || !(label instanceof HTMLElement)) {
             throw new Error('billing labels required');
         }
+        const funds = pageRoot().shadowRoot?.querySelectorAll('platform-metric-card')[1];
+        expect(funds?.shadowRoot?.textContent).to.contain(billingEn.current_plan.available);
+        expect(funds?.shadowRoot?.textContent).to.contain('950');
+        expect(funds?.textContent).to.contain(billingEn.current_plan.router_held);
+        expect(funds?.textContent).to.contain('250');
         const tracking = getComputedStyle(probe).letterSpacing;
         expect(getComputedStyle(heading).letterSpacing).to.equal(tracking);
         expect(getComputedStyle(label).letterSpacing).to.equal(tracking);
@@ -134,5 +144,42 @@ describe('billing label tracking', function () {
             width: box.width,
             height: Math.min(box.height, 700),
         });
+    });
+
+    it('shows the hold beside available funds on a narrow account page', async () => {
+        await setViewport({ width: 390, height: 844 });
+        document.documentElement.dataset.theme = 'light';
+        seedBilling('ru');
+        await fixture<TestEl>(html`
+            <platform-island style="display:block;width:100%;height:844px;">
+                <frontend-billing-page></frontend-billing-page>
+            </platform-island>
+        `);
+        seedBilling('ru');
+        await waitUntil(() => pageRoot().shadowRoot?.textContent?.includes(billingRu.current_plan.router_held) === true);
+        const root = pageRoot();
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/billing-router-ru.png', x: 0, y: 0, width: 390, height: 844,
+        });
+        expect(root.scrollWidth).to.be.at.most(root.clientWidth);
+        const funds = root.shadowRoot?.querySelectorAll('platform-metric-card')[1];
+        expect(funds?.shadowRoot?.textContent).to.contain(billingRu.current_plan.available);
+        expect(funds?.textContent).to.contain('250');
+        await sendKeys({ press: 'Tab' });
+        const topup = root.shadowRoot?.querySelector('button[slot="actions"]');
+        expect(topup).to.be.instanceOf(HTMLButtonElement);
+        expect(root.shadowRoot?.activeElement).to.equal(topup);
+
+        await setViewport({ width: 320, height: 844 });
+        document.documentElement.dataset.theme = 'dark';
+        document.documentElement.style.fontSize = '20px';
+        await executeServerCommand('review-screenshot', {
+            path: '/tmp/billing-router-zoom.png', x: 0, y: 0, width: 320, height: 844,
+        });
+        const cards = root.shadowRoot?.querySelectorAll('platform-metric-card');
+        if (!cards || cards.length < 4) throw new Error('Subscription metrics missing');
+        expect(cards.item(3).getBoundingClientRect().left).to.equal(cards.item(0).getBoundingClientRect().left);
+        expect(cards.item(1).getBoundingClientRect().top).to.be.greaterThan(cards.item(0).getBoundingClientRect().top);
+        expect(root.scrollWidth).to.be.at.most(root.clientWidth);
     });
 });

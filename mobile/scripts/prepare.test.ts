@@ -70,7 +70,7 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
             assert.deepEqual(config.server.allowNavigation.filter((host: string) => host.includes('google')), []);
             assert.equal(start.pathname, '/login');
             const script = bootstrap.split('<script>')[1].split('</script>')[0];
-            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://demo.linnex.io/flows/chat?thread=1', 'https://demo.linnex.io/crm/', 'https://linnex.io/auth/callback/google', 'https://linnex.io/flows-alt', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
+            for (const url of [undefined, 'https://demo.linnex.io/flows/', 'https://demo.linnex.io/flows/chat?thread=1', 'https://demo.linnex.io/networkle/', 'https://linnex.io/auth/callback/google', 'https://linnex.io/flows-alt', 'https://linnex.io.example.org/', 'http://linnex.io/']) {
                 const destination = runInNewContext(script + '\nlaunchDestination(url)', { URL, url });
                 if (!url) {
                     assert.equal(destination, start.href + '#linnex-resume');
@@ -85,7 +85,7 @@ for (const [product, { name, ios, android, entry, links }] of Object.entries(pro
                     assert.equal(destination, owned ? url : start.href);
                 }
             }
-            for (const path of ['/dashboard/billing/topup', '/flows/checkout', '/crm/%70ayment']) {
+            for (const path of ['/dashboard/billing/topup', '/flows/checkout', '/networkle/%70ayment']) {
                 assert.equal(runInNewContext(script + '\nlaunchDestination(url)', {
                     URL, url: 'https://demo.linnex.io' + path,
                 }), start.href);
@@ -159,7 +159,7 @@ test('joint installation has exactly one owner per link and none for login or AP
     const owners = (path: string) => Object.keys(products).filter(key => linkPatterns(products[key]).some(rule =>
         rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule));
     for (const path of ['/flows', '/flows/', '/flows/chat/123']) assert.deepEqual(owners(path), ['agents']);
-    for (const path of ['/', '/worktracker/task', '/crm', '/join/a']) assert.deepEqual(owners(path), ['linnex']);
+    for (const path of ['/', '/worktracker/task', '/networkle', '/join/a']) assert.deepEqual(owners(path), ['linnex']);
     for (const path of ['/login', '/frontend/api/auth/login/mobile/complete', '/auth/callback/apple', '/flows-other']) {
         assert.deepEqual(owners(path), []);
     }
@@ -187,6 +187,10 @@ test('catalog validates future products, landing routes, service roots and artwo
     };
     assert.throws(() => validateLinks(example), /Duplicate app ID for ruStoreId/);
     delete example.calendar.ruStoreId;
+    assert.throws(() => validateLinks(example), /Duplicate app ID for auroraStoreId/);
+    example.calendar.auroraStoreId = products.agents.ruStoreId;
+    assert.throws(() => validateLinks(example), /Invalid store configuration/);
+    delete example.calendar.auroraStoreId;
     validateLinks(example);
     example.calendar.landing = ['/products/agents'];
     assert.throws(() => validateLinks(example), /Invalid landing/);
@@ -218,5 +222,57 @@ test('FCM test clients cannot be used in a release or replaced by default creden
                 stdio: 'pipe',
             }), /Test FCM requires an unversioned build with dedicated clients/);
         }
+    }
+});
+
+for (const [key, product] of Object.entries(products)) {
+    if (!product.auroraStoreId) continue;
+    test('Aurora launches ' + key + ' from the common offline bootstrap', t => {
+        const temp = mkdtempSync(join(tmpdir(), 'aurora-test-'));
+        t.after(() => rmSync(temp, { recursive: true, force: true }));
+        const project = execFileSync(process.execPath, [prepare, key, 'aurora', '1.1.2', '42'], {
+            encoding: 'utf8', env: { ...process.env, TMPDIR: temp, ANDROID_GOOGLE_SERVICES_JSON_BASE64: 'invalid' },
+        }).trim();
+        const read = (file: string) => readFileSync(join(project, 'aurora', file), 'utf8');
+        const id = product.android;
+        const settings = runInNewContext(read('qml/Profile.js') + '\nshell');
+        assert.ok(settings.agent.includes('LinnexProduct/' + key + ' LinnexAurora/1'));
+        assert.equal(settings.bootstrap, readFileSync(join(project, 'www/index.html'), 'utf8'));
+        assert.doesNotMatch(settings.bootstrap, /__[A-Z_]+__/);
+        let opened = '';
+        const script = [...settings.bootstrap.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]).join('\n');
+        runInNewContext(script, { URL, window: {}, location: { replace: (url: string) => { opened = url; } } });
+        const start = new URL(opened);
+        assert.equal(start.origin, settings.origin);
+        assert.equal(start.pathname, '/login');
+        assert.equal(start.hash, '#linnex-resume');
+        assert.equal(start.searchParams.get('redirect_uri'), product.entry === '/' ? null : settings.origin + product.entry);
+        const desktop = read(id + '.desktop');
+        assert.ok(desktop.includes('Name=' + product.name + '\n'));
+        assert.ok(desktop.includes('Exec=/usr/bin/' + id + ' %u'));
+        assert.ok(desktop.includes('MimeType=x-scheme-handler/' + id + ';'));
+        assert.ok(read('main.cpp').includes(id + '://login?ticket='));
+        assert.ok(read('rpm/' + id + '.spec').includes('Version: 1.1.2\nRelease: 42'));
+        assert.equal(read(id + '.pro').split('\n')[0], 'TARGET = ' + id);
+        for (const size of [86, 108, 128, 172]) {
+            const png = readFileSync(join(project, 'aurora/icons', size + 'x' + size, id + '.png'));
+            assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size]);
+        }
+        for (const file of ['ios', 'android', 'node_modules', 'capacitor.config.json']) {
+            assert.ok(!existsSync(join(project, file)));
+        }
+        const runner = join(import.meta.dirname, 'aurora.sh');
+        assert.throws(() => execFileSync('bash', [runner, '1.1.2', '42'], {
+            cwd: project, env: { ...process.env, HOME: temp, AURORA_TEST: '0' }, stdio: 'pipe',
+        }), /developer-cert.pem/);
+    });
+}
+
+test('Aurora cannot enter another store upload path', () => {
+    for (const [mode, draft] of [['internal', ''], ['build', 'rustore'], ['rustore', '']]) {
+        assert.throws(() => execFileSync('bash', [join(import.meta.dirname, 'internal.sh'),
+            'agents', 'aurora', '1.1.2', '1', mode], {
+            env: { ...process.env, ASO_DRAFT: draft }, stdio: 'pipe',
+        }), /Авроры/);
     }
 });

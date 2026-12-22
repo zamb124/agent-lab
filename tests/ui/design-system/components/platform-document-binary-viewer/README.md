@@ -1,6 +1,6 @@
 # Document Binary Viewer
 
-`platform-document-binary-viewer` импортируется из `@platform/lib/components/platform-document-binary-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-binary-viewer.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-document-binary-viewer` импортируется из `@platform/lib/components/platform-document-binary-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-binary-viewer.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/document-viewers.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-binary-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/document-viewers.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-binary-viewer/playwright.spec.py -v
 ```

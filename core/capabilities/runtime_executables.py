@@ -33,6 +33,15 @@ def resolve_runtime_executable(executable_name: str) -> str | None:
     return resolve_runtime_executable_with_details(executable_name).executable
 
 
+def editor_runtime_env() -> dict[str, str]:
+    """Use the same SDK for tool installation and the isolated language-server processes."""
+    env = {"PATH": os.pathsep.join((str(platform_runtime_bin_dir()), *os.get_exec_path()))}
+    if dotnet := resolve_runtime_executable("dotnet"):
+        # The apphost embedded in csharp-ls does not use PATH to locate libhostfxr.
+        env["DOTNET_ROOT"] = str(Path(dotnet).resolve().parent)
+    return env
+
+
 def resolve_runtime_executable_with_details(
     executable_name: str,
 ) -> RuntimeExecutableResolution:

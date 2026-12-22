@@ -10,8 +10,7 @@ import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.test_shop_orders_board_e2e import _create_order
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import _create_order, create_storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -55,7 +54,7 @@ async def test_incoming_orders_board(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"board{unique_id[:8]}",
@@ -197,7 +196,7 @@ async def test_order_status_flow(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"flow{unique_id[:8]}",

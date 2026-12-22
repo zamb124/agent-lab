@@ -32,6 +32,23 @@ class ResolvedExecutionIdentity:
     is_employee: bool
 
 
+def _user_job_context(source: Context, user: User, *, session_id: str | None = None) -> Context:
+    """Собрать контекст пользователя в активной компании без переноса чужих полномочий."""
+    if source.active_company is None:
+        raise ValueError("Flow execution requires an active company")
+    context = build_job_context(
+        company=source.active_company,
+        user=user,
+        host=source.host,
+        trace_id=source.trace_id or "",
+        session_id=session_id or source.session_id or "",
+        channel=source.channel,
+    )
+    context.active_namespace = source.active_namespace
+    context.language = source.language
+    return context
+
+
 async def _share_owner_context(
     *,
     share_grant: FlowUIShareGrant,
@@ -50,16 +67,7 @@ async def _share_owner_context(
         raise ValueError(
             f"share grant {share_grant.grant_id} owner {share_grant.created_by_user_id} not found"
         )
-    owner_context = build_job_context(
-        company=company,
-        user=owner,
-        host=visitor_context.host,
-        trace_id=visitor_context.trace_id or "",
-        session_id=visitor_context.session_id or "",
-        channel=visitor_context.channel,
-    )
-    owner_context.active_namespace = visitor_context.active_namespace
-    owner_context.language = visitor_context.language
+    owner_context = _user_job_context(visitor_context, owner)
     owner_context.metadata = {
         "context_type": "flow_ui_share_owner",
         "authenticated": True,
@@ -113,16 +121,7 @@ async def resolve_execution_context(
             f"resolve_execution_context: flow employee {employee_user_id} is not a member of {company.company_id}"
         )
 
-    employee_context = build_job_context(
-        company=company,
-        user=user,
-        host=actor_context.host,
-        trace_id=actor_context.trace_id or "",
-        session_id=actor_context.session_id or "",
-        channel=actor_context.channel,
-    )
-    employee_context.active_namespace = actor_context.active_namespace
-    employee_context.language = actor_context.language
+    employee_context = _user_job_context(actor_context, user)
     metadata: JsonObject = {
         "context_type": "flow_employee",
         "authenticated": True,
@@ -142,3 +141,24 @@ async def resolve_execution_context(
         initiator_user_id=initiator_user_id,
         is_employee=True,
     )
+
+
+async def resolve_handback_identity(
+    *,
+    flow_config: FlowConfig,
+    child_context: Context,
+    initiator_user_id: str,
+    executor_user_id: str,
+    session_id: str,
+) -> ResolvedExecutionIdentity:
+    """Продолжить родительскую сессию только с её исходным исполнителем."""
+    initiator = await User.get(initiator_user_id)
+    if initiator is None:
+        raise ValueError("Parent flow initiator is unavailable")
+    identity = await resolve_execution_context(
+        flow_config=flow_config,
+        initiator_context=_user_job_context(child_context, initiator, session_id=session_id),
+    )
+    if identity.context.user.user_id != executor_user_id:
+        raise ValueError("Parent flow executor changed during handoff")
+    return identity

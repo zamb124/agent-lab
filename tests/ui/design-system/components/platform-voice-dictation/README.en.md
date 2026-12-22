@@ -1,6 +1,6 @@
 # Voice Dictation
 
-`platform-voice-dictation` is imported from `@platform/lib/components/platform-voice-dictation.js`. Contract sources: `core/frontend/static/lib/components/platform-voice-dictation.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-voice-dictation` is imported from `@platform/lib/components/platform-voice-dictation.js`. Contract sources: `core/frontend/static/lib/components/platform-voice-dictation.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-voice-dictation.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-voice-dictation/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-voice-dictation.spec.ts
 uv run pytest tests/ui/design-system/components/platform-voice-dictation/playwright.spec.py -v
 ```

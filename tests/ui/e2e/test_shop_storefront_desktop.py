@@ -7,9 +7,7 @@ Chromium рендерит тот же HTML/CSS, что покупатель на
 
 from __future__ import annotations
 
-import asyncio
 import re
-from dataclasses import dataclass
 from pathlib import Path
 
 import httpx2
@@ -17,147 +15,17 @@ import pytest
 import pytest_asyncio
 from playwright.async_api import Page, ViewportSize, expect
 
-from core.types import JsonObject, require_json_object
-from tests.shop.test_shop_distribution import _create_image_file
+from tests.shop.builders import create_image_file
+from tests.ui.e2e.storefront import (
+    Storefront,
+    create_storefront,
+    storefront_url,
+)
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
-_SHOP_API = "/shop/api/v1"
-_SHOP_PUBLIC = f"{_SHOP_API}/public"
-_SHOP_ORIGIN = "http://127.0.0.1:9027"
 _DESKTOP_VIEWPORT = ViewportSize(width=1440, height=900)
 _MOBILE_VIEWPORT = ViewportSize(width=390, height=844)
-_SNAPSHOT_WAIT_SECONDS = 45.0
-
-
-async def _post(
-    client: httpx2.AsyncClient,
-    headers: dict[str, str],
-    path: str,
-    json: JsonObject,
-) -> JsonObject:
-    resp = await client.post(f"{_SHOP_API}{path}", json=json, headers=headers)
-    assert resp.status_code == 200, f"{path}: {resp.status_code} {resp.text}"
-    body: object = resp.json()
-    return require_json_object(body, f"POST {path}")
-
-
-@dataclass(frozen=True)
-class Storefront:
-    slug: str
-    shop_id: str
-    plain_product_id: str
-    plain_product_name: str
-
-
-async def _wait_snapshot_products(
-    client: httpx2.AsyncClient, slug: str, expected: int
-) -> None:
-    """Снапшот витрины догоняет каталог: инвалидация sync, ребилд — shop_worker."""
-    deadline = asyncio.get_running_loop().time() + _SNAPSHOT_WAIT_SECONDS
-    status = 0
-    while True:
-        resp = await client.get(f"{_SHOP_PUBLIC}/storefront/{slug}")
-        status = resp.status_code
-        if status == 200:
-            body: object = resp.json()
-            products = require_json_object(body, "snapshot")["products"]
-            if isinstance(products, list) and len(products) == expected:
-                return
-        if asyncio.get_running_loop().time() > deadline:
-            raise AssertionError(f"снапшот {slug} не собран: HTTP {status}")
-        await asyncio.sleep(0.5)
-
-
-async def _create_storefront(
-    client: httpx2.AsyncClient,
-    headers: dict[str, str],
-    slug: str,
-    *,
-    categories: tuple[str, ...],
-    products_per_category: int,
-    shop_patch: JsonObject | None = None,
-    publish: bool = True,
-) -> Storefront:
-    shop = await _post(
-        client,
-        headers,
-        "/shops",
-        {"slug": slug, "name": f"E2E Витрина {slug}", "kind": "cafe", "lat": 55.7512, "lng": 37.6184},
-    )
-    shop_id = str(shop["shop_id"])
-    if shop_patch is not None:
-        resp = await client.patch(
-            f"{_SHOP_API}/shops/{shop_id}", json=shop_patch, headers=headers
-        )
-        assert resp.status_code == 200, f"shop patch: {resp.status_code} {resp.text}"
-    plain_product_id = ""
-    plain_product_name = ""
-    products_total = 0
-    for index, name in enumerate(categories):
-        category = await _post(
-            client, headers, f"/shops/{shop_id}/categories", {"name": name}
-        )
-        for item in range(products_per_category):
-            product = await _post(
-                client,
-                headers,
-                f"/shops/{shop_id}/products",
-                {
-                    "category_id": category["shop_category_id"],
-                    "name": f"{name} блюдо {item + 1}",
-                    "price_minor": 25000 + item * 1000,
-                    "description": f"Позиция {item + 1} раздела {name}",
-                },
-            )
-            products_total += 1
-            if index == 0 and item == 0:
-                plain_product_id = str(product["product_id"])
-                plain_product_name = str(product["name"])
-    if len(categories) > 1:
-        group = await _post(
-            client,
-            headers,
-            f"/shops/{shop_id}/modifier-groups",
-            {
-                "name": "Размер",
-                "selection_mode": "single",
-                "min_selected": 1,
-                "price_mode": "absolute",
-            },
-        )
-        _ = await _post(
-            client,
-            headers,
-            f"/shops/{shop_id}/modifier-groups/{group['shop_modifier_group_id']}/options",
-            {"name": "Большой", "price_minor": 40000, "is_default": True},
-        )
-        modal = await _post(
-            client,
-            headers,
-            f"/shops/{shop_id}/products",
-            {
-                "category_id": None,
-                "name": f"Комбо {slug}",
-                "price_minor": 50000,
-            },
-        )
-        _ = await _post(
-            client,
-            headers,
-            f"/shops/{shop_id}/products/{modal['product_id']}/modifier-groups/{group['shop_modifier_group_id']}",
-            {},
-        )
-        products_total += 1
-    if publish:
-        _ = await _post(client, headers, f"/shops/{shop_id}/publish", {})
-        await _wait_snapshot_products(client, slug, products_total)
-    return Storefront(
-        slug=slug,
-        shop_id=shop_id,
-        plain_product_id=plain_product_id,
-        plain_product_name=plain_product_name,
-    )
 
 
 @pytest_asyncio.fixture
@@ -172,8 +40,8 @@ async def storefront(
     _ = shop_worker
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
     slug = f"e2ed-{unique_id[:8]}"
-    cover_id = await _create_image_file(shop_di, "cover.png")
-    return await _create_storefront(
+    cover_id = await create_image_file(shop_di, "cover.png")
+    return await create_storefront(
         shop_client_http,
         headers,
         slug,
@@ -195,8 +63,8 @@ async def themed_storefront(
     _ = shop_worker
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
     slug = f"e2et-{unique_id[:8]}"
-    cover_id = await _create_image_file(shop_di, "cover.png")
-    return await _create_storefront(
+    cover_id = await create_image_file(shop_di, "cover.png")
+    return await create_storefront(
         shop_client_http,
         headers,
         slug,
@@ -225,8 +93,8 @@ async def flat_storefront(
     _ = shop_worker
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
     slug = f"e2ef-{unique_id[:8]}"
-    cover_id = await _create_image_file(shop_di, "cover.png")
-    return await _create_storefront(
+    cover_id = await create_image_file(shop_di, "cover.png")
+    return await create_storefront(
         shop_client_http,
         headers,
         slug,
@@ -234,10 +102,6 @@ async def flat_storefront(
         products_per_category=6,
         shop_patch={"cover_file_id": cover_id},
     )
-
-
-def _page_url(slug: str) -> str:
-    return f"{_SHOP_ORIGIN}{_SHOP_PUBLIC}/s/{slug}"
 
 
 async def _css(page: Page, selector: str, prop: str) -> str:
@@ -288,7 +152,7 @@ async def test_desktop_layout_sidebar_and_columns(
 ) -> None:
     """1440px: wrap 1240, full-bleed hero, левая колонка категорий и 2 колонки блюд."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
-    _ = await page.goto(_page_url(storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(storefront.slug), wait_until="load")
     await expect(page.locator(".tabs button").first).to_be_visible()
     wrap = await _rect(page, ".wrap")
     assert 1100 < wrap["width"] <= 1240
@@ -318,7 +182,7 @@ async def test_desktop_grid_preset_light_theme(
     """?tpreset=grid&tmode=light: auto-fill сетка >=3 колонок и светлая палитра."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
     _ = await page.goto(
-        f"{_page_url(storefront.slug)}?tpreset=grid&tmode=light", wait_until="load"
+        f"{storefront_url(storefront.slug)}?tpreset=grid&tmode=light", wait_until="load"
     )
     await expect(page.locator(".gcard").first).to_be_visible()
     columns = await _eval_int(
@@ -338,7 +202,7 @@ async def test_desktop_cart_drawer_and_product_modal(
 ) -> None:
     """Корзина — правый drawer на всю высоту с прижатой кнопкой; товар — центр-модалка."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
-    _ = await page.goto(_page_url(storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(storefront.slug), wait_until="load")
     await expect(page.locator(".item").first).to_be_visible()
     add = page.locator(f".item[data-pid='{storefront.plain_product_id}'] .add")
     await add.click()
@@ -374,7 +238,7 @@ async def test_mobile_layout_regression(
 ) -> None:
     """390px: мобильная колонка — горизонтальные табы, корзина по центру, sheet снизу."""
     await page.set_viewport_size(_MOBILE_VIEWPORT)
-    _ = await page.goto(_page_url(storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(storefront.slug), wait_until="load")
     await expect(page.locator(".tabs button").first).to_be_visible()
     wrap = await _rect(page, ".wrap")
     assert wrap["width"] <= 720
@@ -398,7 +262,7 @@ async def test_single_category_flat_layout(
 ) -> None:
     """Одна категория на десктопе — flat: сайдбар скрыт, поиск без отступа."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
-    _ = await page.goto(_page_url(flat_storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(flat_storefront.slug), wait_until="load")
     await expect(page.locator(".item").first).to_be_visible()
     assert await _eval_bool(
         page, "document.getElementById('app').classList.contains('flat')"
@@ -471,7 +335,7 @@ async def test_light_theme_readability(
     """Light: нейтральный фон, белый текст hero поверх вуали, тень у карточек."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
     _ = await page.goto(
-        f"{_page_url(themed_storefront.slug)}?tpreset=grid&tmode=light",
+        f"{storefront_url(themed_storefront.slug)}?tpreset=grid&tmode=light",
         wait_until="load",
     )
     await expect(page.locator(".gcard").first).to_be_visible()
@@ -491,7 +355,7 @@ async def test_amber_accent_uses_dark_on_accent(
     """#f2a33c: текст на accent-кнопке тёмный — иначе белый на янтарном нечитаем."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
     _ = await page.goto(
-        f"{_page_url(themed_storefront.slug)}?taccent=%23f2a33c", wait_until="load"
+        f"{storefront_url(themed_storefront.slug)}?taccent=%23f2a33c", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible()
     assert await _css(page, ".add", "color") == "rgb(29, 26, 22)"
@@ -506,7 +370,7 @@ async def test_dark_accent_visible_as_sidebar_text(
     """#111827 в dark-теме: акцентный текст сайдбара осветлён до читаемого --afg."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
     _ = await page.goto(
-        f"{_page_url(themed_storefront.slug)}?taccent=%23111827", wait_until="load"
+        f"{storefront_url(themed_storefront.slug)}?taccent=%23111827", wait_until="load"
     )
     await expect(page.locator(".tabs button.on").first).to_be_visible()
     active = _rgb_channels(await _css(page, ".tabs button.on", "color"))
@@ -521,7 +385,7 @@ async def test_meta_icons_render_as_svg(
 ) -> None:
     """Адрес/телефон/доставка/самовывоз — SVG-иконки; эмодзи в meta не осталось."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
-    _ = await page.goto(_page_url(themed_storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(themed_storefront.slug), wait_until="load")
     await expect(page.locator(".meta svg").first).to_be_visible()
     assert await page.locator(".meta svg").count() >= 4
     has_emoji = await _eval_bool(
@@ -539,7 +403,7 @@ async def test_focus_ring_on_category_tab(
 ) -> None:
     """Клавиатурный фокус на категории: видимое кольцо --afg, а не отсутствие стиля."""
     await page.set_viewport_size(_DESKTOP_VIEWPORT)
-    _ = await page.goto(_page_url(themed_storefront.slug), wait_until="load")
+    _ = await page.goto(storefront_url(themed_storefront.slug), wait_until="load")
     tab = page.locator(".tabs button").first
     await expect(tab).to_be_visible()
     await tab.focus()
@@ -568,7 +432,7 @@ async def test_theme_screenshot_matrix(
     for preset in ("menu", "grid", "compact"):
         for mode in ("dark", "light"):
             _ = await page.goto(
-                f"{_page_url(themed_storefront.slug)}?tpreset={preset}&tmode={mode}",
+                f"{storefront_url(themed_storefront.slug)}?tpreset={preset}&tmode={mode}",
                 wait_until="load",
             )
             await _settled()
@@ -576,7 +440,7 @@ async def test_theme_screenshot_matrix(
     await page.set_viewport_size(_MOBILE_VIEWPORT)
     for mode in ("dark", "light"):
         _ = await page.goto(
-            f"{_page_url(themed_storefront.slug)}?tmode={mode}",
+            f"{storefront_url(themed_storefront.slug)}?tmode={mode}",
             wait_until="load",
         )
         await _settled()

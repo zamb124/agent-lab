@@ -135,8 +135,10 @@ async function postA2A({ url, body, headers = {}, credentials = 'include', signa
 }
 
 export async function sendA2ARequest(options: A2aRequestOptions): Promise<Record<string, unknown>> {
-    const { signal } = options;
-    const response = await postA2A(options, false);
+    return readRpcResponse(await postA2A(options, false), options.signal);
+}
+
+async function readRpcResponse(response: Response, signal?: AbortSignal | null): Promise<Record<string, unknown>> {
     let parsed: unknown;
     try {
         parsed = await response.json();
@@ -168,6 +170,10 @@ export async function consumeA2AStream(
     const { signal, captureRaw } = options;
     const response = await postA2A(options, true);
     const contentType = response.headers.get('content-type');
+    // A JSON-RPC rejection may arrive before the server starts the SSE stream.
+    if (contentType?.toLowerCase().includes('application/json')) {
+        await readRpcResponse(response, signal);
+    }
     if (contentType === null || !contentType.toLowerCase().includes('text/event-stream')) {
         throw new Error('flow-ui: expected A2A text/event-stream response');
     }

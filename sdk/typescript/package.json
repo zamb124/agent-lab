@@ -1,6 +1,8 @@
 {
   "name": "@linnex/platform-sdk",
   "version": "0.1.0",
+  "homepage": "https://linnex.io",
+  "license": "Elastic-2.0",
   "type": "module",
   "engines": { "node": ">=22" },
   "exports": {

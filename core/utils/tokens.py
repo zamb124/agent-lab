@@ -17,6 +17,21 @@ from core.types import JsonObject, JsonValue, require_json_object
 from core.utils.time import Instant, utcnow
 
 logger = get_logger(__name__)
+
+
+def jwt_claims_with_instants(decoded: JsonValue) -> dict[str, JsonValue | datetime]:
+    """Translate verified JWT NumericDate seconds to the domain's UTC instants."""
+    payload: dict[str, JsonValue | datetime] = dict(require_json_object(decoded, "jwt.payload"))
+    for claim in ("exp", "iat"):
+        value = payload.get(claim)
+        if type(value) is int:
+            try:
+                payload[claim] = datetime.fromtimestamp(value, tz=timezone.utc)
+            except (OverflowError, OSError) as exc:
+                raise ValueError(f"Invalid JWT {claim}") from exc
+    return payload
+
+
 class TokenType(str, Enum):
     """Тип токена"""
     SESSION = "session"  # Обычный токен авторизации (7 дней)
@@ -248,15 +263,9 @@ class TokenService:
             logger.warning("auth.token.malformed", error=str(e))
             return None
 
-        # JWT NumericDate is expressed in seconds. Convert only at the wire boundary.
         try:
-            payload: dict[str, JsonValue | datetime] = dict(require_json_object(decoded_payload, "jwt.payload"))
-            for claim in ("exp", "iat"):
-                value = payload.get(claim)
-                if type(value) is int:
-                    payload[claim] = datetime.fromtimestamp(value, tz=timezone.utc)
-            token_data = TokenData.model_validate(payload)
-        except (ValueError, OverflowError, OSError):
+            token_data = TokenData.model_validate(jwt_claims_with_instants(decoded_payload))
+        except ValueError:
             logger.warning("auth.token.malformed")
             return None
 

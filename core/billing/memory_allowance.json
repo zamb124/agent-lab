@@ -1,0 +1,6 @@
+{
+  "searches": 1000,
+  "writes": 100,
+  "write_kib": 8,
+  "storage_mib": 50
+}

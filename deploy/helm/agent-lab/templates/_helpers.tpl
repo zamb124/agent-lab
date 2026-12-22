@@ -58,8 +58,8 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
   value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_shared
 - name: DATABASE__FLOWS_URL
   value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_agents
-- name: DATABASE__CRM_URL
-  value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_crm
+- name: DATABASE__NETWORKLE_URL
+  value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_networkle
 - name: DATABASE__SYNC_URL
   value: postgresql+asyncpg://platform_user:$(POSTGRES_PASSWORD)@{{ .Values.appCommonEnv.postgresService }}:{{ .Values.appCommonEnv.postgresPort }}/platform_sync
 - name: DATABASE__RAG_URL
@@ -116,8 +116,8 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 {{- end }}
 - name: SERVER__FRONTEND_SERVICE_URL
   value: http://{{ .Values.applications.frontend.serviceName }}:{{ .Values.applications.frontend.port }}
-- name: SERVER__CRM_SERVICE_URL
-  value: http://{{ .Values.applications.crm.serviceName }}:{{ .Values.applications.crm.port }}
+- name: SERVER__NETWORKLE_SERVICE_URL
+  value: http://{{ .Values.applications.networkle.serviceName }}:{{ .Values.applications.networkle.port }}
 - name: SERVER__RAG_SERVICE_URL
   value: http://{{ .Values.applications.rag.serviceName }}:{{ .Values.applications.rag.port }}
 - name: SERVER__SYNC_SERVICE_URL

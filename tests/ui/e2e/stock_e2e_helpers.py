@@ -17,7 +17,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Locator, Page, ViewportSize, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
-from tests.ui.harness import AppUI, ui_click_and_wait_bus_op
+from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_wait_ws_open
 
 
 async def stock_e2e_op(
@@ -97,15 +97,7 @@ async def stock_e2e_open(page: Page, stock_ui: AppUI) -> None:
     """Открывает Stock SPA и ждёт shell + открытый WS (команды идут по Centrifugo)."""
     await stock_ui.open(page)
     await stock_ui.expect_shell(page)
-    await page.wait_for_function(
-        """() => {
-            const bus = window.__PLATFORM_BUS__;
-            if (!bus || typeof bus.getState !== 'function') return false;
-            const state = bus.getState();
-            return state?.network?.ws?.status === 'open';
-        }""",
-        timeout=30_000,
-    )
+    await ui_wait_ws_open(page)
 
 
 async def stock_e2e_nav(page: Page, route_key: str, *, page_selector: str) -> None:
@@ -178,18 +170,6 @@ async def tsd_wait_step(page: Page, step: str) -> None:
     )
 
 
-async def tsd_wait_ws_open(page: Page) -> None:
-    """Realtime-канал платформы поднят: ресурсы/опы по WS уже ходят."""
-    await page.wait_for_function(
-        """() => {
-            const bus = window.__PLATFORM_BUS__;
-            if (!bus || typeof bus.getState !== 'function') return false;
-            return bus.getState()?.network?.ws?.status === 'open';
-        }""",
-        timeout=30_000,
-    )
-
-
 async def tsd_open(page: Page, stock_ui: AppUI) -> None:
     # Под -n4 фронтенд-сервис на пике может не принять соединение —
     # физически терминал переподключается сам, повторяем навигацию.
@@ -209,7 +189,7 @@ async def tsd_open(page: Page, stock_ui: AppUI) -> None:
     await expect(page.locator("stock-tsd-home-page")).to_be_visible(
         timeout=30_000
     )
-    await tsd_wait_ws_open(page)
+    await ui_wait_ws_open(page)
     # Баннер «Install … offline» перекрывает нижние контролы — гасим «Позже»,
     # если он всплыл; dismiss персистится в storage.
     later = page.locator("pwa-install-banner .btn-secondary")
@@ -461,7 +441,7 @@ async def tsd_seed_warehouse(
     # ТСД и SPA — ждём только поднятый realtime-канал, без привязки
     # к конкретному приложению.
     await page.reload(wait_until="domcontentloaded")
-    await tsd_wait_ws_open(page)
+    await ui_wait_ws_open(page)
     return {
         "warehouse": warehouse,
         "zone": zone,
@@ -511,7 +491,7 @@ async def tsd_warehouse_card(page: Page, unique_id: str) -> Locator:
     await expect(page.locator("stock-tsd-home-page")).to_be_visible(
         timeout=30_000
     )
-    await tsd_wait_ws_open(page)
+    await ui_wait_ws_open(page)
     card = page.locator(
         "stock-tsd-home-page .warehouse-card",
         # Имя `Склад {uid[:4]}` коллидирует между прогонами в общей

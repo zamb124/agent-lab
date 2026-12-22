@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import hashlib
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import tarfile
 import tempfile
@@ -166,9 +169,30 @@ def _start_node() -> None:
     )
 
 
+def local_guest_budget(profile: Path = _LOCAL / "lima.yaml") -> int | None:
+    """Budget for parallel test owners on nested KVM. Physical slots stay unchanged."""
+    import yaml
+    from pydantic import TypeAdapter
+
+    if not profile.is_file():
+        return None
+    with profile.open("rb") as stream:
+        config = TypeAdapter(dict[str, object]).validate_python(yaml.safe_load(stream))
+    if not config.get("nestedVirtualization"):
+        return None
+    cpus = config.get("cpus")
+    if type(cpus) is not int or cpus < 1:
+        raise ValueError(f"Invalid CPU count in {profile}")
+    # A cold boot uses both a guest vCPU and host kernel work. Keep room
+    # for nested calls even on small nodes. The controller bounds the pool.
+    return max(2, cpus // 2)
+
+
 def ensure_local_node() -> None:
     """Проверяем выделенный узел до запуска локального Sandbox."""
-    kit = local_kit()
+    from scripts.testing.kata_sdk import DEFAULT_KIT, prepare
+
+    kit = Path(os.environ.get("LINNEX_KATA_KIT", DEFAULT_KIT))
     status = subprocess.run(
         ["limactl", "list", "--format", "{{.Status}}", _VM],
         check=True, capture_output=True, text=True, timeout=30,
@@ -179,7 +203,32 @@ def ensure_local_node() -> None:
         _start_node()
     elif status != "Running":
         raise RuntimeError(f"{_VM}: unexpected Lima status {status}")
+    if "LINNEX_KATA_KIT" not in os.environ:
+        _prepare_controller(kit)
     _verify_node()
+    prepare(kit)
+
+
+def _prepare_controller(kit: Path) -> None:
+    """Restore only the pinned controller on the dedicated local Lima node."""
+    from scripts.dev.sandbox_cargo import TARGET, TRIPLE, cargo
+
+    expected = _node_digest(_CONTROLLER)
+    local = kit / "sandbox-controller"
+    try:
+        _verify(local, expected)
+    except FileNotFoundError, ValueError:
+        cargo("build", "--release", "--target", TRIPLE, package="sandbox-controller")
+        binary = TARGET / TRIPLE / "release/sandbox-controller"
+        _verify(binary, expected)
+        kit.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=kit) as staging:
+            staged = Path(staging) / local.name
+            _ = shutil.copy2(binary, staged)
+            _verify(staged, expected)
+            _ = staged.replace(local)
+    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != expected:
+        _update_controller(kit)
 
 
 def _install_node_file(source: Path, target: str, mode: str) -> bool:
@@ -210,61 +259,95 @@ def _update_controller(kit: Path) -> None:
     changed = _install_node_file(_PROFILE / unit, f"/etc/systemd/system/{unit}", "644")
     if changed:
         _ = _vm("sudo", "systemctl", "daemon-reload")
+    capacity_changed = _install_node_file(_PROFILE / "capacity.toml", "/etc/linnex/capacity.toml", "644")
     pid = _vm("systemctl", "show", "--value", "-p", "MainPID", unit).decode().strip()
-    if changed or pid == "0" or _vm("sudo", "sha256sum", f"/proc/{pid}/exe").split()[0].decode() != digest:
+    if (
+        changed
+        or capacity_changed
+        or pid == "0"
+        or _vm("sudo", "sha256sum", f"/proc/{pid}/exe").split()[0].decode() != digest
+    ):
         _ = _vm("sudo", "systemctl", "restart", unit, timeout=720)
     _verify_node()
+
+
+def _forward_alive(path: Path) -> bool:
+    """A stopped Lima SSH master may leave a socket inode without a listener."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if path.is_symlink() or not path.is_socket():
+        raise ValueError(f"Unexpected worker socket path: {path}")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(3)
+        try:
+            probe.connect(str(path))
+        except FileNotFoundError:
+            return False
+        except ConnectionRefusedError:
+            if not os.path.samestat(info, path.lstat()):
+                raise RuntimeError(f"Worker socket changed during probe: {path}") from None
+            path.unlink()
+            return False
+    return True
 
 
 def _verify_node() -> None:
     _check_node()
     _ = _vm("sudo", "systemctl", "is-active", "linnex-worker.socket")
-    if not _SOCKET.is_socket():
+    if not _forward_alive(_SOCKET):
         _ = subprocess.run([
             "ssh", "-F", str(_LOCAL / "ssh.config"), "-O", "forward",
             "-L", f"{_SOCKET}:/run/linnex/operator/worker.sock", f"lima-{_VM}",
         ], check=True, timeout=15)
     _ = _vm("sudo", "systemctl", "is-active", "linnex-containerd")
-    if _vm("sha256sum", _CONTROLLER).split()[0].decode() != _node_digest(_CONTROLLER):
-        raise ValueError("unexpected Sandbox controller digest")
+    files = (_CONTROLLER, "/etc/linnex/capacity.toml", "/etc/systemd/system/linnex-worker.service")
+    expected = [f"{_node_digest(path)}  {path}" for path in files]
+    if _vm("sha256sum", *files).decode().splitlines() != expected:
+        raise ValueError(
+            "Sandbox node profile is stale. Run python -m scripts.testing.sandbox_kata "
+            + f"--cache {local_kit()} update-controller"
+        )
     _ = _vm("sudo", _CONTROLLER, "check")
 
 
 def local_kit() -> Path:
-    location = os.environ.get("LINNEX_KATA_KIT", ".sandbox-cache/rust-kit")
-    return Path(location).resolve(strict=True)
+    from scripts.testing.kata_sdk import DEFAULT_KIT
+
+    location = Path(os.environ.get("LINNEX_KATA_KIT", DEFAULT_KIT))
+    if not location.is_dir():
+        raise FileNotFoundError(
+            f"Missing Kata kit at {location}. Set LINNEX_KATA_KIT or see docs/research/sandbox/local-kata.md"
+        )
+    return location.resolve(strict=True)
 
 
-def _cargo(command: str, *args: str, plan: dict[str, object] | None = None) -> Path:
-    """Один toolchain из apps/sandbox/rust-toolchain.toml для сборки и проб."""
-    workspace = _ROOT / "apps/sandbox"
-    target = _ROOT / ".sandbox-cache/rust-target"
-    env = os.environ.copy()
-    for tool in ("cargo", "rustc"):
-        env[tool.upper()] = subprocess.check_output(
-            ["rustup", "which", tool], cwd=workspace, text=True,
-        ).strip()
-    if plan is not None:
-        env.update(local_sandbox_env(testing=True))
-    _ = subprocess.run(
-        [env["CARGO"], command, "--locked", "--package", "sandbox", "--target-dir", str(target), *args],
-        input=json.dumps(plan).encode() if plan is not None else None,
-        env=env, cwd=workspace, check=True,
+async def warm_guest(company: str, program_id: str) -> None:
+    """Wait for the existing controller to prepare one clean guest without running code."""
+    from scripts.dev.sandbox_cargo import SANDBOX_BINARY
+
+    process = await asyncio.create_subprocess_exec(
+        SANDBOX_BINARY, "warm", company, program_id,
+        env={**os.environ, **local_sandbox_env(testing=True)},
     )
-    return target
+    try:
+        if await process.wait():
+            raise RuntimeError(f"Sandbox failed to prepare a guest for {company}")
+    finally:
+        if process.returncode is None:
+            process.kill()
+            _ = await process.wait()
 
 
 def node_probe(plan: dict[str, object]) -> None:
-    _ = _cargo("run", "--release", "--example", "probe", plan=plan)
+    from scripts.dev.sandbox_cargo import cargo
 
-
-def sandbox_binary() -> Path:
-    """Сборка того же бинарника для dev и локального стека."""
-    return _cargo("build", "--release") / "release/sandbox"
+    cargo("run", "--release", "--example", "probe", plan=plan, extra=local_sandbox_env(testing=True))
 
 
 def local_sandbox_env(*, testing: bool) -> dict[str, str]:
-    from core.capabilities.runtime_executables import platform_runtime_bin_dir
+    from core.capabilities.runtime_executables import editor_runtime_env
     from core.capabilities.tokens import active_execution_token_public_key_b64
     from core.config import get_settings
 
@@ -280,7 +363,7 @@ def local_sandbox_env(*, testing: bool) -> dict[str, str]:
         "BILLING__BALANCE_ENFORCEMENT_EXEMPT_COMPANY_IDS": json.dumps(
             settings.billing.balance_enforcement_exempt_company_ids,
         ),
-        "PATH": f"{platform_runtime_bin_dir()}{os.pathsep}{os.environ['PATH']}",
+        **editor_runtime_env(),
     }
     if not testing:
         database = settings.database

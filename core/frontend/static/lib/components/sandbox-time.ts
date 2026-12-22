@@ -3,7 +3,7 @@ import { css, html, nothing } from 'lit';
 import type { PlatformElement } from '../platform-element/index.js';
 import { isPlainRecord } from '../events/payload.js';
 import { formatPlatformNumber } from '../utils/format-platform-number.js';
-import { progressStyles, renderProgress } from './progress.js';
+import { progressStyles, renderMeter } from './progress.js';
 
 export const sandboxTimeStyles = css`
     ${progressStyles}
@@ -41,7 +41,7 @@ export function renderSandboxTime(host: Pick<PlatformElement, 'bus' | 't'>, valu
     return html`
         <section class="sandbox-time" aria-label=${title}>
             <div class="sandbox-time-header"><strong>${title}</strong><span>${remaining}</span></div>
-            ${renderProgress(remaining, 100 * remaining_ms / included_ms)}
+            ${renderMeter(remaining, 100 * remaining_ms / included_ms)}
             <small>${host.t('sandbox_time.terms', {
                 price: formatPlatformNumber(price_per_second, locale),
                 date: formatPlatformDate(renews_at, locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }),

@@ -30,8 +30,7 @@ from apps.flows.src.a2a.ingress_message import (
 )
 from apps.flows.src.a2a.task_projection_service import A2ATaskProjectionService
 from apps.flows.src.channels.request_context_variables import (
-    flow_employee_variables_from_user,
-    flow_user_identity_overrides,
+    flow_identity_variables,
     flow_variables_from_request_context,
 )
 from apps.flows.src.channels.types import FlowTaskResult, PreparedTaskParams
@@ -64,6 +63,7 @@ from apps.flows.src.observability.flow_timing import (
 )
 from apps.flows.src.observability.handoff_timing import record_handoff_initiated
 from apps.flows.src.services.execution_identity import resolve_execution_context
+from apps.flows.src.services.flow_access_service import require_visible_flow
 from apps.flows.src.services.flow_speech_resolve import attach_flow_speech_layers_to_context
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
 from apps.flows.src.services.handoff_orchestrator_service import HandoffOrchestratorService
@@ -108,7 +108,6 @@ from core.a2a import (
 from core.ai.requirements import LLMSelection
 from core.auth.errors import PermissionDeniedA2AError
 from core.authz.errors import AuthzDenied
-from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.clients.llm.mock_control import (
     parse_mock_control_metadata,
@@ -362,36 +361,19 @@ class BaseChannel(ABC):
         user_id: str,
         branch_id: str = "default",
     ) -> None:
-        """
-        Проверяет permissions на flow и ветку через OpenFGA.
+        """Проверить доступ к графу и ветке текущего канала."""
+        _ = await self._require_channel_flow(self.flow_id, branch_id, user_id)
 
-        Аргументы:
-            user_id: идентификатор пользователя
-            branch_id: ID ветки
-
-        Исключения:
-            PermissionDenied: если нет доступа к агенту или ветке
-        """
-        authz = self._authz_service
+    async def _require_channel_flow(
+        self, flow_id: str, branch_id: str, user_id: str,
+    ) -> FlowConfig | None:
+        """Отобразить отказ OpenFGA в ошибку A2A для фактической цели сообщения."""
         try:
-            ctx = self.context
-            if ctx is None or ctx.active_company is None:
-                raise ValueError("active company required for flow authz check")
-            company_id = ctx.active_company.company_id
-            await authz.require_can_view(
-                AuthzObject.flow(self.flow_id, company_id=company_id),
-                user_id=user_id,
+            return await require_visible_flow(
+                self._authz_service, flow_id=flow_id, branch_id=branch_id, user_id=user_id,
             )
-            flow_config = await FlowConfig.current_for_flow(self.flow_id)
-            if flow_config is not None and flow_config.execution_branch(branch_id) is not None:
-                await authz.require_can_view(
-                    AuthzObject.flow_branch(
-                        self.flow_id, branch_id, company_id=company_id
-                    ),
-                    user_id=user_id,
-                )
         except AuthzDenied as exc:
-            flow_config = await FlowConfig.current_for_flow(self.flow_id)
+            flow_config = await FlowConfig.current_for_flow(flow_id)
             required = list(flow_config.permission) if flow_config is not None else []
             if (
                 flow_config is not None
@@ -401,12 +383,12 @@ class BaseChannel(ABC):
                 raise PermissionDenied(
                     PermissionDeniedA2AError.denied_for_branch(
                         branch_id,
-                        self.flow_id,
+                        flow_id,
                         list(flow_config.branches[branch_id].permission),
                     )
                 ) from exc
             raise PermissionDenied(
-                PermissionDeniedA2AError.denied_for_flow(self.flow_id, required)
+                PermissionDeniedA2AError.denied_for_flow(flow_id, required)
             ) from exc
 
     async def _save_terminal_state(
@@ -448,6 +430,18 @@ class BaseChannel(ABC):
         if work_item.state in TERMINAL_WORK_ITEM_STATES:
             return None
         return work_item.work_item_id
+
+    def _turn_version(
+        self, state: ExecutionState | None, share_grant: FlowUIShareGrant | None,
+        *, current: FlowConfig | None = None,
+    ) -> str | None:
+        """Сессия сохраняет версию. Первый ход закрепляет снимок канала или текущий граф."""
+        if state is not None:
+            return state.flow_config_version
+        if share_grant is not None:
+            return None
+        snapshot = self._flow_config or current
+        return snapshot.version if snapshot and snapshot.version else None
 
     async def _prepare_task_params(
         self,
@@ -545,7 +539,7 @@ class BaseChannel(ABC):
         if ui_action is not None:
             # Невалидный ход отклоняется ответом на запрос, а не падением Task в фоне;
             # текстом хода становится Markdown-проекция полей.
-            pinned_version = state.flow_config_version if state is not None else None
+            pinned_version = self._turn_version(state, share_grant)
             flow_config = await self._flow_factory.get_flow_config_snapshot(
                 flow_id, pinned_version, allow_bundle_upgrade=_allows_bundle_upgrade(state, is_resume=is_resume),
             )
@@ -604,7 +598,13 @@ class BaseChannel(ABC):
 
         # Единая точка подмены identity: flow-сотрудник исполняется от собственного имени.
         # Инициатор (собеседник/человек) сохраняется для аудита, эскалаций и prompt-переменных.
-        target_flow_config = await FlowConfig.current_for_flow(params.flow_id)
+        if params.handoff_parent is not None:
+            target_flow_config = await self._require_channel_flow(
+                params.flow_id, params.branch_id,
+                params.share_grant.created_by_user_id if params.share_grant else self.context.user.user_id,
+            )
+        else:
+            target_flow_config = await FlowConfig.current_for_flow(params.flow_id)
         if target_flow_config is None:
             raise ValueError(f"A2A: flow {params.flow_id} not found")
         if trial_version is not None and target_flow_config.version != trial_version:
@@ -663,6 +663,9 @@ class BaseChannel(ABC):
             flow_id=params.flow_id,
             session_id=params.session_id,
             schedule_task_id=schedule_task_id,
+            flow_config_version=self._turn_version(
+                params.state, params.share_grant, current=target_flow_config,
+            ),
             trial_version=trial_version,
             initiator_user_id=initiator_user_id,
             content=params.content,
@@ -681,7 +684,6 @@ class BaseChannel(ABC):
         task, sequence, dispatch = await FlowDispatch.accept_turn(
             run,
             execution_branch_id=params.state.durable_execution_branch_id if params.state is not None else None,
-            flow_config_version=params.state.flow_config_version if params.state is not None else trial_version,
         )
         if dispatch is None:
             return task, sequence
@@ -889,14 +891,17 @@ class BaseChannel(ABC):
         )
 
         try:
-            if params.trial_version is not None:
-                if saved_state is not None or params.is_resume or params.branch_id != "default":
-                    raise ValueError("Trial cannot reuse a session")
+            if params.trial_version is not None and (
+                saved_state is not None or params.is_resume or params.branch_id != "default"
+            ):
+                raise ValueError("Trial cannot reuse a session")
+            # При передаче управления исполнитель задачи может отличаться от автора сообщения.
+            if params.trial_version is not None or state.handoff_parent_session_id is not None:
                 await self.check_permissions(ctx.user.user_id, params.branch_id)
             runtime_flow = await self._flow_factory.get_flow(
                 self.flow_id,
                 params.branch_id,
-                config_version=params.trial_version if params.trial_version is not None else pinned_version,
+                config_version=params.trial_version or pinned_version or params.flow_config_version,
                 assistant_trial=params.trial_version is not None,
                 tool_registry=self._tool_registry,
                 allow_bundle_upgrade=_allows_bundle_upgrade(state, is_resume=params.is_resume),
@@ -953,10 +958,10 @@ class BaseChannel(ABC):
             identity_vars = flow_variables_from_request_context(ctx)
             # Flow-сотрудник: user_* = собеседник (инициатор), employee_* = сам сотрудник (актор).
             if initiator_user_id != user_id:
-                identity_vars.update(flow_employee_variables_from_user(ctx.user))
+                identity_vars.update(flow_identity_variables(ctx.user, role="employee"))
                 initiator_user = await User.get(initiator_user_id)
                 if initiator_user is not None:
-                    identity_vars.update(flow_user_identity_overrides(initiator_user))
+                    identity_vars.update(flow_identity_variables(initiator_user, role="user"))
 
             if state_is_new:
                 cfg_nodes_value = runtime_flow.config.get("nodes")
@@ -981,20 +986,17 @@ class BaseChannel(ABC):
             for file_ref in ui_action_files:
                 upsert_state_file(state, file_ref)
 
-            # Детерминизм: переменные компании/flow материализуются один раз на старте.
-            # На resume/replay значения берутся из durable ledger (persisted state.variables),
-            # secrets-сервис повторно не опрашивается. Request-scoped override и identity
-            # переменные обновляются каждый запуск (отражают текущего исполнителя).
+            # На входящем сообщении обновляем привязки из уже собранной версии и ветки.
+            # None после отзыва тоже заменяет предыдущее значение. Внутреннее продолжение
+            # без сообщения сохраняет снимок, как и обычные изменяемые поля диалога.
             if state_is_new:
-                resolved_run_variables: JsonObject = dict(runtime_flow.variables)
-                resolved_run_variables.update(override_vars)
-                resolved_run_variables.update(identity_vars)
-                state.variables = {**state.variables, **resolved_run_variables}
-            else:
-                request_scoped_variables: JsonObject = dict(override_vars)
-                request_scoped_variables.update(identity_vars)
-                if request_scoped_variables:
-                    state.variables = {**state.variables, **request_scoped_variables}
+                state.variables.update(runtime_flow.variables)
+            elif params.message is not None:
+                state.variables.update(
+                    (key, runtime_flow.variables[key]) for key in runtime_flow.bound_variable_keys
+                )
+            state.variables.update(override_vars)
+            state.variables.update(identity_vars)
 
             if state_is_new:
                 company_secret_keys = await self._variables_service.secret_variable_keys()

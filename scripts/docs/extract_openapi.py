@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 # Список сервисов для обработки: (имя_сервиса, import_path)
 SERVICES = [
     ("flows", "apps.flows.main:app"),
-    ("crm", "apps.crm.main:app"),
+    ("networkle", "apps.networkle.main:app"),
     ("rag", "apps.rag.main:app"),
     ("sync", "apps.sync.main:app"),
     ("frontend", "apps.frontend.main:app"),
@@ -103,7 +103,7 @@ def extract_service_openapi(service_name: str, app_path: str) -> dict:
     Извлекает и фильтрует OpenAPI схему для сервиса.
 
     Args:
-        service_name: Имя сервиса (flows, crm, и т.д.)
+        service_name: Имя сервиса (flows, networkle, и т.д.)
         app_path: Import path для FastAPI app
 
     Returns:

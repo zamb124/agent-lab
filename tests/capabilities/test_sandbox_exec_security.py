@@ -17,9 +17,9 @@ from core.capabilities import (
     CodeValidationRequest,
     execution_token_exp,
     issue_execution_token,
-    locked_down_code_sandbox_policy,
 )
 from core.middleware.auth.route_config import RouteMatcher
+from tests.fixtures.sandbox import sandbox_policy
 from tests.sandbox.publication import publish_function
 
 pytestmark = pytest.mark.timeout(180)
@@ -29,16 +29,6 @@ pytestmark = pytest.mark.timeout(180)
 def test_owner_routes_accept_internal_operation_tickets(owner: str) -> None:
     rule = RouteMatcher().match(f"/{owner}/api/internal/capabilities")
     assert rule is not None and rule.context_type == "anonymous" and not rule.auth_required
-
-
-def _sandbox_policy(wall_time_limit_seconds: int) -> CodeSandboxPolicy:
-    return locked_down_code_sandbox_policy(
-        wall_time_limit_seconds=wall_time_limit_seconds,
-        cpu_time_limit_seconds=wall_time_limit_seconds,
-        memory_limit_mb=256,
-        filesystem_limit_mb=64,
-        stdout_stderr_limit_bytes=1_048_576,
-    )
 
 
 def _execution_context(execution_token: str) -> CapabilityExecutionContext:
@@ -82,7 +72,7 @@ async def _execution_request(language: CapabilityLanguage, code: str) -> dict[st
         code=code,
         entrypoint=None,
         wall_time_limit_seconds=wall_time_limit_seconds,
-        sandbox=_sandbox_policy(wall_time_limit_seconds),
+        sandbox=sandbox_policy(wall_time_limit_seconds),
         context=_signed_context(),
         capability_manifest=CapabilityManifest(version="security-test", capabilities=[]),
     )
@@ -98,7 +88,7 @@ def _validation_request(language: CapabilityLanguage, code: str) -> dict[str, ob
         code=code,
         entrypoint=None,
         wall_time_limit_seconds=wall_time_limit_seconds,
-        sandbox=_sandbox_policy(wall_time_limit_seconds),
+        sandbox=sandbox_policy(wall_time_limit_seconds),
         context=_signed_context(),
         capability_manifest=CapabilityManifest(version="security-test", capabilities=[]),
     )
@@ -138,7 +128,7 @@ def test_validation_request_requires_sandbox_wall_time_match() -> None:
             code="async def run(args, state):\n    return None\n",
             entrypoint=None,
             wall_time_limit_seconds=10,
-            sandbox=_sandbox_policy(30),
+            sandbox=sandbox_policy(30),
             context=_signed_context(),
             capability_manifest=CapabilityManifest(version="security-test", capabilities=[]),
         )

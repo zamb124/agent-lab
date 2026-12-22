@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import User
@@ -21,11 +23,6 @@ def flow_variables_from_request_context(context: Context | None) -> JsonObject:
     """
     if context is None:
         return {}
-
-    user = context.user
-    primary_email = ""
-    if user.emails:
-        primary_email = user.emails[0]
 
     company_id = ""
     company_name = ""
@@ -49,11 +46,7 @@ def flow_variables_from_request_context(context: Context | None) -> JsonObject:
         )
 
     return {
-        "user_id": user.user_id,
-        "user_name": user.name or "",
-        "user_email": primary_email,
-        "user_first_name": user.first_name or "",
-        "user_last_name": user.last_name or "",
+        **flow_identity_variables(context.user, role="user"),
         "company_id": company_id,
         "company_name": company_name,
         "active_namespace": active_namespace,
@@ -63,25 +56,12 @@ def flow_variables_from_request_context(context: Context | None) -> JsonObject:
     }
 
 
-def flow_employee_variables_from_user(user: User) -> JsonObject:
-    """Переменные самого сотрудника-агента (актора) для промпта: employee_*."""
-    email = user.emails[0] if user.emails else ""
+def flow_identity_variables(user: User, *, role: Literal["employee", "user"]) -> JsonObject:
+    """Общие поля профиля для шаблонов инициатора и сотрудника Flow."""
     return {
-        "employee_id": user.user_id,
-        "employee_name": user.name or "",
-        "employee_email": email,
-        "employee_first_name": user.first_name or "",
-        "employee_last_name": user.last_name or "",
-    }
-
-
-def flow_user_identity_overrides(user: User) -> JsonObject:
-    """Переменные собеседника (инициатора) для промпта: user_* от имени человека."""
-    email = user.emails[0] if user.emails else ""
-    return {
-        "user_id": user.user_id,
-        "user_name": user.name or "",
-        "user_email": email,
-        "user_first_name": user.first_name or "",
-        "user_last_name": user.last_name or "",
+        f"{role}_id": user.user_id,
+        f"{role}_name": user.name or "",
+        f"{role}_email": user.emails[0] if user.emails else "",
+        f"{role}_first_name": user.first_name or "",
+        f"{role}_last_name": user.last_name or "",
     }

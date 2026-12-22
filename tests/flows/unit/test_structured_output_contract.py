@@ -28,14 +28,14 @@ def test_structured_output_returns_validated_value() -> None:
 
 
 @pytest.mark.asyncio
-async def test_crm_analysis_schema_accepts_generated_test_response() -> None:
-    path = Path(__file__).resolve().parents[3] / "apps/flows/bundles/crm/schemas/analyze.output_schema.json"
-    schema = parse_json_object(path.read_bytes(), "crm.analyze")
+async def test_networkle_analysis_schema_accepts_generated_test_response() -> None:
+    path = Path(__file__).resolve().parents[3] / "apps/flows/bundles/networkle/schemas/analyze.output_schema.json"
+    schema = parse_json_object(path.read_bytes(), "networkle.analyze")
     model = MockLLM()
     content = "".join([
         event.artifact.parts[0].text
         async for event in model.stream(
-            messages=["CRM"],
+            messages=["NETWORKLE"],
             response_format={"type": "json_schema", "json_schema": {"schema": schema}},
         )
         if isinstance(event, TaskArtifactUpdateEvent) and event.artifact.name == "response"

@@ -5,7 +5,7 @@
  *   GET  /                   → OffsetPage[Namespace] { items, total, limit, offset }
  *   POST /                   → OfficeNamespaceCreateResponse { name, company_id, description, is_default }
  *
- * Templates: BFF проксирует CRM:
+ * Templates: BFF проксирует NETWORKLE:
  *   GET /documents/api/v1/namespaces/templates → OffsetPage[OfficeNamespaceTemplateItem]
  *
  * idField — `name` (Namespace.name уникален в пределах company_id).

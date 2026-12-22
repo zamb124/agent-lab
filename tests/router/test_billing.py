@@ -1,0 +1,263 @@
+"""SDK → compiled Rust gateway → control domain → Billing and PostgreSQL."""
+
+import asyncio
+from collections import Counter
+from decimal import Decimal
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import httpx2
+import pytest
+from openai import ConflictError, InternalServerError
+
+from core.ai.router_control import RouterCall, RouterControl
+from core.billing.router import RouterBinding, RouterDecision, RouterReceipt, RouterUsage
+from core.http.proxy_pool import ProxyPool
+from core.http.router_egress import RouterEgress
+from core.models.billing_models import UsageRecord
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.exchange_rate import ExchangeRate
+from core.models.identity_models import Company, User
+from core.models.router_operation import RouterOperation
+from tests.fixtures.router_billing import admission, router_rate
+from tests.router.client import Router, running_router, sdk
+
+__all__ = ["router_rate"]
+
+
+@pytest.mark.parametrize("key", ["openrouter", "managed-openrouter", "wrong-ack"])
+async def test_one_request_one_settlement(
+    router_url: Router, control: RouterControl, billing_bindings: dict[str, RouterBinding],
+    system_user_id: str, rate: ExchangeRate, key: str,
+) -> None:
+    url, sends, receipts = router_url
+    managed = key != "openrouter"
+    request = await admission(system_user_id, origin="platform" if managed else "company", balance=10 if managed else 0)
+    billing_bindings[f"Bearer {key}"] = request
+    headers = {"Idempotency-Key": "private-retry-token"}
+    async with sdk(url, key) as client:
+        async def ask(message: str) -> None:
+            _ = await client.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": message}], extra_headers=headers
+            )
+        if key == "wrong-ack":
+            with pytest.raises(InternalServerError) as lost:
+                await ask("private question")
+            assert lost.value.status_code == 502
+        else:
+            await ask("private question")
+        for message, code in (("private question", "operation_already_admitted"), ("other", "operation_conflict")):
+            with pytest.raises(ConflictError) as conflict:
+                await ask(message)
+            assert conflict.value.code == code
+            assert conflict.value.response.headers["x-should-retry"] == "false"
+    assert sends == (["Bearer provider-key"] if managed else ["Bearer client-key"])
+    assert len(receipts) == 1
+    receipt = RouterReceipt.model_validate(receipts[0])
+    operation = await RouterOperation.get(str(receipt.operation_id))
+    assert operation and operation.state == "settled" and operation.usage_id
+    assert operation.network_path and "127.0.0.1" not in str(operation.network_path)
+    assert "private" not in str(operation)
+    assert operation.held_rub == 0
+    if managed:
+        assert operation.tariff and operation.tariff["rate_id"] == rate.rate_id
+        assert operation.reservation_id and operation.charged_rub == Decimal("0.0001")
+    else:
+        assert operation.reservation_id is None and operation.tariff is None and operation.charged_rub == 0
+    duplicate = await control.finish(receipt)
+    assert operation.usage_id == duplicate.usage_id
+    usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
+    assert usage and usage.cost == (0.0001 if managed else 0)
+    assert receipt.usage and receipt.usage.prompt_tokens_details and receipt.usage.prompt_tokens_details.cached_tokens == 80
+    company = await Company.get(request.company_id)
+    assert company and company.balance == (9.9999 if managed else 0)
+
+
+@pytest.mark.parametrize(("code", "hint"), [
+    ("insufficient_balance", "баланс"), ("key_daily_limit_exceeded", "00:00 UTC"),
+    ("company_budget_exceeded", "месячный бюджет"),
+])
+async def test_budget_denied_before_provider(
+    code: str, hint: str,
+    router_url: Router, billing_bindings: dict[str, RouterBinding], system_user_id: str, rate: ExchangeRate
+) -> None:
+    url, sends, receipts = router_url
+    assert rate.rate > 0
+    binding = await admission(
+        system_user_id, balance=0 if code == "insufficient_balance" else 100,
+        budget=5 if code == "company_budget_exceeded" else 0,
+    )
+    if code == "key_daily_limit_exceeded":
+        binding.daily_limit_rub = Decimal(5)
+    billing_bindings["Bearer managed-openrouter"] = binding
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post(
+            "chat/completions", headers={"authorization": "Bearer managed-openrouter", "accept-language": "ru"},
+            json={"model": "test/chat", "messages": [{"role": "user", "content": "private"}]},
+        )
+    assert result.status_code == 402 and code in result.text and hint in result.text
+    assert not sends and not receipts
+    assert await RouterOperation.get(result.headers["x-request-id"]) is None
+
+
+async def test_crash_after_first_chunk_preserves_hold(
+    router_control_url: Router, binary: Path, billing_bindings: dict[str, RouterBinding],
+    system_user_id: str, rate: ExchangeRate,
+) -> None:
+    control_url, sends, receipts = router_control_url
+    binding = await admission(system_user_id)
+    billing_bindings["Bearer managed-openrouter"] = binding
+    headers = {"authorization": "Bearer managed-openrouter", "idempotency-key": "stable-key"}
+    payload = {"model": "test/chat", "messages": [{"role": "user", "content": "cancel"}], "stream": True}
+    async with (
+        running_router(binary, control_url) as (url, process),
+        httpx2.AsyncClient(base_url=url, trust_env=False) as client,
+        client.stream("POST", "chat/completions", headers=headers, json=payload) as response,
+    ):
+        assert response.status_code == 200
+        operation_id = response.headers["x-request-id"]
+        assert b"partial" in await anext(response.aiter_bytes())
+        process.kill()
+        _ = await process.wait()
+    async with (
+        running_router(binary, control_url) as (url, _process),
+        httpx2.AsyncClient(base_url=url, trust_env=False) as client,
+    ):
+        replay = await client.post("chat/completions", headers=headers, json=payload)
+        assert replay.status_code == 409 and "operation_already_admitted" in replay.text
+    assert sends == ["Bearer provider-key"] and not receipts
+    op = await RouterOperation.get(operation_id)
+    assert op and op.held_rub == 10 and op.state == "admitted" and op.usage_id is None
+    assert op.tariff and op.tariff["rate_id"] == rate.rate_id
+
+
+async def test_only_first_receipt_updates_connection_ranking(control: RouterControl, system_user_id: str) -> None:
+    binding = await admission(system_user_id, origin="company")
+    endpoint = "https://example.test/v1"
+    first, second = "https://one.test", "https://two.test"
+    routes = [first, second]
+    for expected, micros in ((first, 10_000), (second, 30_000), (first, 70_000)):
+        call = RouterCall(
+            operation_id=uuid4(), request_digest="c" * 64, idempotency_digest=None, endpoint="chat/completions",
+            api_version=None, model="test/chat", fields=["model", "messages"], stream=False,
+            pricing_dimensions={}, body_bytes=100, max_tokens=None,
+        )
+        path, grant = await control.egress.select(endpoint, routes)
+        operation, _ = await control.admit(binding.company_id, path, lambda _: (call.bind(binding), None))
+        assert grant == {"kind": "proxy", "url": expected}
+        assert operation.network_path and ".test" not in str(operation.network_path)
+        receipt = RouterReceipt(operation_id=call.operation_id, outcome="rejected", usage=None, proxy_connect_us=micros)
+        other = RouterControl(control.billing, RouterEgress("second-node", ProxyPool(), control.egress.preference),
+                              max_rate_age=control.max_rate_age)
+        with pytest.raises(ValueError, match="network mismatch"):
+            _ = await other.finish(receipt)
+        for _attempt in range(2):
+            result = await control.finish(receipt)
+            assert result.state == "rejected"
+    # First route has EWMA 25 ms. Applying the last observation twice would give 36.25 ms.
+    assert (await control.egress.select(endpoint, routes))[1]["url"] == first
+    assert (await control.egress.select(endpoint, [second]))[1]["url"] == second
+    assert (await control.egress.select(endpoint, None))[1] == {"kind": "direct"}
+    for denied in ([], ["http://unapproved.test"], ["https://user:pass@example.test"], ["https://example.test/path"]):
+        with pytest.raises(ValueError, match="No permitted"):
+            _ = await control.egress.select(endpoint, denied)
+
+
+@pytest.mark.parametrize(("prompt", "price"), [("token-price", "5.25"), ("mixed-ttl", "5.1")])
+async def test_token_tariff_paid_once_via_sdk(
+    prompt: str, price: str, router_url: Router, billing_bindings: dict[str, RouterBinding], system_user_id: str,
+) -> None:
+    url, sends, receipts = router_url
+    binding = await admission(system_user_id)
+    binding = binding.model_copy(update={"maximum_usd": None, "maximum_token_rub": Decimal(10)})
+    billing_bindings["Bearer managed"] = binding
+    rates = {"*": 0.1, "cache_read": 0.025, "cache_write": 0.15, "output": 0.2}
+    if prompt == "mixed-ttl":
+        rates.update({"cache_write_5m": 0.0, "cache_write_1h": 0.3})
+    await BillingResourcePrice.replace_catalog(binding.company_id, {"llm": rates})
+    async with sdk(url, "managed") as client:
+        _ = await client.chat.completions.create(
+            model="test/chat", messages=[{"role": "user", "content": prompt}]
+        )
+    assert sends == ["Bearer provider-key"] and len(receipts) == 1
+    operation = await RouterOperation.get(str(receipts[0]["operation_id"]))
+    assert operation and operation.state == "settled" and operation.charged_rub == Decimal(price)
+    assert operation.tariff and "rate_id" not in operation.tariff
+    company = await Company.get(binding.company_id)
+    assert company and company.balance == float(10 - Decimal(price)) and company.current_month_spent == float(price)
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_responses_cache_prices_paid_once(
+    stream: bool, router_url: Router, billing_bindings: dict[str, RouterBinding], system_user_id: str,
+) -> None:
+    url, sends, receipts = router_url
+    binding = await admission(system_user_id)
+    billing_bindings["Bearer managed"] = binding.model_copy(update={"maximum_usd": None, "maximum_token_rub": Decimal(10)})
+    await BillingResourcePrice.replace_catalog(binding.company_id, {"llm": {
+        "*": 0.1, "cache_read": 0.025, "cache_write": 0.15, "output": 0.2,
+        "cache_write_30m": 0.0, "cache_write_12h": 0.4,
+    }})
+    async with sdk(url, "managed") as client:
+        if stream:
+            events = await client.responses.create(model="test/gpt", input="cache-ttl", max_output_tokens=100, stream=True)
+            assert [event.type async for event in events][-1] == "response.completed"
+        else:
+            result = await client.responses.create(model="test/gpt", input="cache-ttl", max_output_tokens=100)
+            assert result.output_text == "ответ"
+    assert sends == ["Bearer provider-key"] and len(receipts) == 1
+    operation = await RouterOperation.get(str(receipts[0]["operation_id"]))
+    # 40 input = 3 ordinary + 32 reads + 3 short + 2 long. Reasoning is already in the 15 output.
+    assert operation and operation.charged_rub == Decimal("4.9") and operation.held_rub == 0
+    company = await Company.get(binding.company_id)
+    assert company and company.balance == 5.1 and company.current_month_spent == 4.9
+
+
+async def test_two_replicas_cannot_overbook_last_ten_rubles(
+    router_control_url: Router, binary: Path, control: RouterControl,
+    billing_bindings: dict[str, RouterBinding], system_user_id: str,
+) -> None:
+    origin, sends, receipts = router_control_url
+    binding = await admission(system_user_id, balance=10)
+    binding = binding.model_copy(update={"maximum_usd": None, "maximum_token_rub": Decimal(2)})
+    billing_bindings["Bearer managed"] = binding
+    await BillingResourcePrice.replace_catalog(binding.company_id, {"llm": {"*": 0.1}})
+    async with (
+        running_router(binary, origin) as (first, _a),
+        running_router(binary, origin) as (second, _b),
+        httpx2.AsyncClient(trust_env=False, timeout=20) as client,
+    ):
+        async def invoke(index: int) -> int:
+            url = first if index % 2 else second
+            response = await client.post(
+                f"{url}/chat/completions",
+                headers={"authorization": "Bearer managed", "idempotency-key": f"budget-{index}"},
+                json={"model": "test/chat", "messages": [{"role": "user", "content": "partial-usage"}]},
+            )
+            return response.status_code
+
+        outcomes = await asyncio.gather(*(invoke(i) for i in range(100)))
+        assert Counter(outcomes) == {402: 95, 200: 5}, (Counter(outcomes), len(sends), len(receipts))
+        assert len(sends) == len(receipts) == 5
+        assert all(item["outcome"] == "unknown" for item in receipts)
+        assert await RouterOperation.held_for_company(binding.company_id) == 10
+        op = await RouterOperation.get(str(receipts[0]["operation_id"]))
+        assert op
+        decision = RouterDecision(
+            evidence_digest=uuid4().hex + uuid4().hex, authority_id="usage-export",
+            connection_revision=op.connection_revision, request_digest=op.request_digest,
+            receipt=RouterReceipt(
+                operation_id=UUID(op.operation_id), outcome="completed",
+                usage=RouterUsage(prompt_tokens=7, completion_tokens=0),
+            ),
+        )
+        for _attempt in range(2):
+            updated = await control.billing.reconcile_router_operation(binding.company_id, decision)
+            assert updated.charged_rub == Decimal("0.70")
+        company, available, held = await control.billing.subscription_funds(binding.company_id)
+        assert company.balance == 9.3 and held == 8 and available == Decimal("1.30")
+        user = await User.get(system_user_id)
+        assert user
+        allowed, _reason = await control.billing.can_use_resource(user, company, "llm:*", quantity=14)
+        assert not allowed
+        assert await invoke(100) == 402 and len(sends) == 5

@@ -9,18 +9,11 @@ End-to-End тесты для CodeNode.
 5. Условный переход к CodeNode
 """
 
-import uuid
 from typing import Any, Dict
 
 import pytest
 
-
-def _msg(text: str, context_id: str | None = None) -> Dict[str, Any]:
-    """Создаёт A2A Message."""
-    m = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}
-    if context_id:
-        m["contextId"] = context_id
-    return m
+from tests.flows._a2a_v1 import a2a_text_message
 
 
 def get_task_from_response(data: Dict[str, Any]) -> Dict[str, Any]:
@@ -90,7 +83,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("calculate")},
+                "params": {"message": a2a_text_message("calculate")},
             },
         )
         assert exec_response.status_code == 200
@@ -141,7 +134,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("format order")},
+                "params": {"message": a2a_text_message("format order")},
             },
         )
         assert exec_response.status_code == 200
@@ -196,7 +189,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("chain")},
+                "params": {"message": a2a_text_message("chain")},
             },
         )
         assert exec_response.status_code == 200
@@ -248,7 +241,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("greet")},
+                "params": {"message": a2a_text_message("greet")},
             },
         )
         assert exec_response.status_code == 200
@@ -321,7 +314,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test1-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("calculate please")},
+                "params": {"message": a2a_text_message("calculate please")},
             },
         )
         assert exec_response1.status_code == 200
@@ -333,7 +326,7 @@ class TestCodeNodeE2E:
                 "jsonrpc": "2.0",
                 "id": f"test2-{unique_id}",
                 "method": "SendMessage",
-                "params": {"message": _msg("something else")},
+                "params": {"message": a2a_text_message("something else")},
             },
         )
         assert exec_response2.status_code == 200

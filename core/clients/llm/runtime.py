@@ -41,9 +41,6 @@ from core.clients.llm.mock import (
     get_or_create_global_mock_llm,
 )
 from core.clients.llm.openai_compat import (
-    masked_headers as _masked_headers,
-)
-from core.clients.llm.openai_compat import (
     merge_openai_compatible_usage_into_usage_data as _merge_openai_compatible_usage_into_usage_data,
 )
 from core.clients.llm.platform_pool import (
@@ -499,7 +496,6 @@ __all__ = [
     "should_use_platform_default_free_pool",
     "_detect_provider",
     "_get_default_base_url",
-    "_masked_headers",
     "_merge_openai_compatible_usage_into_usage_data",
     "_message_to_openai",
     "_messages_to_openai",

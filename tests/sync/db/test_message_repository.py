@@ -16,12 +16,11 @@ from apps.sync.models.threads import SyncThread
 
 @pytest.mark.asyncio
 async def test_message_create_and_list(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """Создание сообщений с контентом и выборка по каналу."""
-    _ = sync_db_clean
     ch_msg = f"{unique_id}_ch_msg"
     msg_1 = f"{unique_id}_msg_1"
     ch = SyncChannel(
@@ -72,12 +71,11 @@ async def test_message_create_and_list(
 
 @pytest.mark.asyncio
 async def test_message_list_by_thread(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """Выборка сообщений по треду."""
-    _ = sync_db_clean
     ch_thr = f"{unique_id}_ch_thr"
     thr_1 = f"{unique_id}_thr_1"
     msg_root = f"{unique_id}_msg_root"
@@ -143,12 +141,11 @@ async def test_message_list_by_thread(
 
 @pytest.mark.asyncio
 async def test_main_channel_feed_includes_reply_with_parent(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """Основная лента канала (thread_id IS NULL) включает ответы с parent_message_id."""
-    _ = sync_db_clean
     ch_main = f"{unique_id}_ch_main"
     root_a = f"{unique_id}_root_a"
     reply_b = f"{unique_id}_reply_b"
@@ -202,12 +199,11 @@ async def test_main_channel_feed_includes_reply_with_parent(
 
 @pytest.mark.asyncio
 async def test_channel_lane_summaries_batch_unread_and_preview(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """Сводка ленты: непрочитанные чужие сообщения и превью последнего."""
-    _ = sync_db_clean
     ch_lane = f"{unique_id}_ch_lane"
     m1 = f"{unique_id}_m1"
     ch = SyncChannel(
@@ -267,11 +263,10 @@ async def test_channel_lane_summaries_batch_unread_and_preview(
 
 @pytest.mark.asyncio
 async def test_channel_lane_summaries_batch_mention_unread_count(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     ch_men = f"{unique_id}_ch_men"
     m_men = f"{unique_id}_m_men"
     ch = SyncChannel(

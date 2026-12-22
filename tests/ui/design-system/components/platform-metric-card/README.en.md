@@ -1,6 +1,6 @@
 # Metric Card
 
-`platform-metric-card` is imported from `@platform/lib/components/platform-metric-card.js`. Contract sources: `core/frontend/static/lib/components/platform-metric-card.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-metric-card` is imported from `@platform/lib/components/platform-metric-card.js`. Contract sources: `core/frontend/static/lib/components/platform-metric-card.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/progress.spec.ts`, `tests/frontend_core/browser/components/metric-card-label-tracking.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-metric-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/progress.spec.ts tests/frontend_core/browser/components/metric-card-label-tracking.spec.ts
 uv run pytest tests/ui/design-system/components/platform-metric-card/playwright.spec.py -v
 ```

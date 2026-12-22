@@ -45,6 +45,6 @@
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-number/contract.spec.ts
+npm run test:core-browser -- --files tests/ui/design-system/components/platform-field-number/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field-number/playwright.spec.py -v
 ```

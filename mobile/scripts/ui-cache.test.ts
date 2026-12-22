@@ -185,8 +185,9 @@ test('startup budget counts imports once per entry and excludes lazy views', t =
     assert.ok(manifest.direct.includes(base + 'launch.js'));
 });
 
-for (const engine of [chromium, webkit]) {
-    test(engine.name() + ' — native launcher, session handoff and explicit links', async t => {
+for (const [engine, aurora] of [[chromium, false], [webkit, false], [chromium, true]] as const) {
+    const name = engine.name() + (aurora ? ' (Aurora UA, no Capacitor)' : '');
+    test(name + ' — native launcher, session handoff and explicit links', async t => {
         const dir = mkdtempSync(join(tmpdir(), 'linnex-launch-'));
         t.after(() => rmSync(dir, { recursive: true, force: true }));
         const result = await build({
@@ -201,13 +202,16 @@ for (const engine of [chromium, webkit]) {
         const files = new Map(result.outputFiles.map(file => [file.path.slice(dir.length), file.text]));
         const browser = await engine.launch();
         t.after(() => browser.close());
-        const page = await browser.newPage();
-        const apex = 'https://lvh.me:19483';
-        const tenant = 'https://team.lvh.me:19483';
+        const page = await browser.newPage(aurora ? {
+            userAgent: 'Mozilla/5.0 Linnex/1 LinnexProduct/agents LinnexAurora/1',
+        } : {});
+        const host = aurora ? 'linnex.io' : 'lvh.me:19483';
+        const apex = 'https://' + host;
+        const tenant = 'https://team.' + host;
         const login = apex + '/login#linnex-resume';
         const dashboard = tenant + '/dashboard#linnex-resume';
         const agents = apex + '/login?redirect_uri=' + encodeURIComponent(apex + '/flows/') + '#linnex-resume';
-        const demo = 'https://demo.lvh.me:19483';
+        const demo = 'https://demo.' + host;
         const demoLogin = '/frontend/api/auth/login/demo';
         let status = 200;
         let company: string | null = 'team';
@@ -237,7 +241,11 @@ for (const engine of [chromium, webkit]) {
             }
             return route.fulfill({ contentType: 'text/html', body: `
                 <script>
-                    window.Capacitor = { PluginHeaders: [{ name: 'LinnexShell', methods: [] }] };
+                    if (${aurora}) window.__PLATFORM_BRAND__ = {
+                        baseDomain: '${host}', supportedDomains: ['${host}'], apexOrigin: '${apex}',
+                        isProduction: true, portSuffix: '', protocol: 'https',
+                    };
+                    else window.Capacitor = { PluginHeaders: [{ name: 'LinnexShell', methods: [] }] };
                     localStorage.setItem('platform:core:flow_ui.mobile_chat', JSON.stringify({
                         userId: 'alice', companyId: 'team', flowId: 'f', branchId: 'b', contextId: 'c'
                     }));
@@ -247,7 +255,9 @@ for (const engine of [chromium, webkit]) {
             calls.length = 0;
             if (page.url() === url) await page.reload({ waitUntil: 'commit' });
             else await page.goto(url, { waitUntil: 'commit' });
-            await page.waitForFunction(title => document.title === title, title, { timeout: 5000 });
+            await page.waitForFunction(title => document.title === title, title, { timeout: 5000 }).catch(async error => {
+                throw new Error(JSON.stringify({ url: page.url(), title: await page.title(), errors, calls }), { cause: error });
+            });
             assert.deepEqual(errors, []);
             assert.deepEqual(calls, expected);
         };

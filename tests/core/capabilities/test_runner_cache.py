@@ -1,8 +1,13 @@
 """Каталоги кэша code runner читаются из Settings."""
 
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+
 import pytest
 
 from core.capabilities.runner_cache import (
+    ensure_sandbox_cache,
     node_sandbox_modules_root,
     python_sandbox_site_root,
     sandbox_exec_repo_root,
@@ -53,3 +58,31 @@ def test_node_sandbox_modules_default_suffix() -> None:
         )
     finally:
         settings.node_sandbox_modules = previous
+
+
+def test_cache_installers_share_a_writer_only_for_the_same_tool(tmp_path: Path) -> None:
+    parallel = Barrier(2, timeout=5)
+
+    def ensure(tool: str) -> None:
+        cache = tmp_path / tool
+        marker = cache / "ready"
+
+        def install() -> None:
+            cache.mkdir()
+            _ = parallel.wait()
+            marker.touch(exist_ok=False)
+
+        ensure_sandbox_cache(cache, marker.is_file, install)
+        assert marker.is_file()
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        _ = list(pool.map(ensure, ("node", "python", "node", "python")))
+
+
+def test_incomplete_install_releases_the_cache_for_repair(tmp_path: Path) -> None:
+    cache = tmp_path / "editor"
+    marker = cache / "ready"
+    with pytest.raises(RuntimeError, match="incomplete"):
+        ensure_sandbox_cache(cache, marker.is_file, cache.mkdir)
+    ensure_sandbox_cache(cache, marker.is_file, marker.touch)
+    assert marker.is_file()

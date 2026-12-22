@@ -1,6 +1,6 @@
 # Bottom Sheet Stack
 
-`platform-bottom-sheet-stack` импортируется из `@platform/lib/components/platform-bottom-sheet-stack.js`. Источник контракта: `core/frontend/static/lib/components/platform-bottom-sheet-stack.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-bottom-sheet-stack` импортируется из `@platform/lib/components/platform-bottom-sheet-stack.js`. Источник контракта: `core/frontend/static/lib/components/platform-bottom-sheet-stack.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-bottom-sheet-stack.spec.ts`.
 
 ## Назначение
 
@@ -54,6 +54,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-bottom-sheet-stack/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-bottom-sheet-stack.spec.ts
 uv run pytest tests/ui/design-system/components/platform-bottom-sheet-stack/playwright.spec.py -v
 ```

@@ -7,6 +7,8 @@ import time
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from scripts.testing.paths import RUN_DIR, worker_label
+
 _PROFILE_ENV = "PLATFORM_TEST_PROFILE_RUNTIME"
 _LOCK_WARN_MS = float(os.environ.get("PLATFORM_TEST_PROFILE_LOCK_WARN_MS", "50"))
 _LOOP_WARN_MS = float(os.environ.get("PLATFORM_TEST_PROFILE_LOOP_WARN_MS", "25"))
@@ -62,7 +64,7 @@ class RuntimeProfileCollector:
             lock_path=lock_path,
             wait_ms=wait_ms,
             acquired=acquired,
-            worker=_worker_label(),
+            worker=worker_label(),
             test_nodeid=self.current_test(),
             phase=phase,
             monotonic_at=time.monotonic(),
@@ -76,7 +78,7 @@ class RuntimeProfileCollector:
         sample = SlowLoopSample(
             message=message,
             duration_ms=duration_ms,
-            worker=_worker_label(),
+            worker=worker_label(),
             test_nodeid=self.current_test(),
             monotonic_at=time.monotonic(),
         )
@@ -93,7 +95,7 @@ class RuntimeProfileCollector:
             reverse=True,
         )
         return {
-            "worker": _worker_label(),
+            "worker": worker_label(),
             "lock_warn_ms": _LOCK_WARN_MS,
             "loop_warn_ms": _LOOP_WARN_MS,
             "lock_waits": lock_waits,
@@ -118,18 +120,9 @@ def get_collector() -> RuntimeProfileCollector:
     return _collector
 
 
-def _worker_label() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if not worker:
-        return "master"
-    if worker.startswith("gw"):
-        return worker
-    return f"gw{worker}"
-
-
 def default_report_path() -> Path:
     worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    return Path(f"/tmp/platform_test_runtime_profile_{worker}.json")
+    return RUN_DIR / f"platform_test_runtime_profile_{worker}.json"
 
 
 def merge_worker_reports(report_paths: list[Path]) -> dict[str, object]:

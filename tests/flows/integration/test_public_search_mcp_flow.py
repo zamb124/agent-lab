@@ -10,9 +10,7 @@ from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.resources.merge import branch_nodes
 from apps.flows.src.runtime.llm_config_params import stream_kwargs_from_llm_config
-from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
 from core.integrations.mcp import mcp_tool_reference_id
@@ -25,52 +23,15 @@ from core.ui_document.protocol import (
     JsonPatchOperation,
 )
 from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.tools import captured_tool_names
+from tests.search.builders import ingest_runet_document
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
-# Search MCP system context требует bootstrap system-admin (ensure_platform_search_worker_prerequisites
-# — autouse session fixture в tests/search/conftest.py). Без регистрации плагина autouse-фикстура не
-# срабатывает для тестов под tests/flows/, и MCP RPC падает "system admin user is required".
-pytest_plugins = ["tests.search.conftest"]
+pytestmark = pytest.mark.usefixtures("search_worker_prerequisites")
 
 _FLOWS_BUNDLES_DIR = Path(__file__).resolve().parents[3] / "apps" / "flows" / "bundles"
-_FLOWS_REGISTRY_PATH = _FLOWS_BUNDLES_DIR.parent / "registry.yaml"
-
-
-@pytest.fixture(autouse=True)
-async def _reload_public_search_bundle(di, app) -> None:
-    """Подтягивает актуальный public_search/flow.json в БД (research/tools contract)."""
-    _ = app
-    from core.context import get_context, set_context
-    from core.models.context_models import Context
-    from core.models.identity_models import User
-    from tests.fixtures.ai_provider_defaults import make_test_company
-
-    previous = get_context()
-    set_context(
-        Context(
-            user=User(user_id="test_user", name="Test User"),
-            active_company=make_test_company(company_id="system", name="System"),
-            session_id="test_session",
-            channel="test",
-            metadata={"user_id": "test_user", "email": "test@example.com", "grps": []},
-        )
-    )
-    try:
-        loader = FlowsLoader(
-            bundles_dir=_FLOWS_BUNDLES_DIR,
-            registry_path=_FLOWS_REGISTRY_PATH,
-            flow_access_service=di.flow_access_service,
-        )
-        loaded = await loader.reload_flow_bundle("public_search")
-        if loaded != "public_search":
-            raise AssertionError(f"expected public_search reload, got {loaded!r}")
-    finally:
-        if previous is not None:
-            set_context(previous)
-        # ASGI Bearer-тесты пропускают autouse test_context — оставляем system
-        # context после reload, иначе mcp_server_repository/flow_repository
-        # падают без active_company.
 
 
 async def _ingest_runet_marker(
@@ -83,19 +44,10 @@ async def _ingest_runet_marker(
         f"Public search runet integration document with marker {marker}. "
         "Длинный текст для стабильного RAG chunk и platform index search."
     )
-    ingest = await rag_client.post(
-        "/rag/api/v1/namespaces/runet:platform/ingest-text",
-        json={
-            "text": doc_text,
-            "document_name": f"public-search-{unique_id}.md",
-            "metadata": {
-                "source_url": f"https://public-search-runet.test/{unique_id}",
-                "collection_id": "runet",
-            },
-        },
-        headers=auth_headers_system,
+    await ingest_runet_document(
+        rag_client, auth_headers_system, text=doc_text,
+        name=f"public-search-{unique_id}.md", url=f"https://public-search-runet.test/{unique_id}",
     )
-    assert ingest.status_code == 200
 
     rag_search = await rag_client.post(
         "/rag/api/v1/namespaces/runet:platform/search",
@@ -149,27 +101,6 @@ def _artifact_data_part(artifact: dict[str, Any]) -> dict[str, Any]:
         if isinstance(data, dict):
             return data
     raise AssertionError(f"artifact has no data part: {artifact.get('name')!r}")
-
-
-def _captured_tool_names(calls: list[dict[str, Any]]) -> set[str]:
-    names: set[str] = set()
-    for call in calls:
-        tools = call.get("tools")
-        if not isinstance(tools, list):
-            continue
-        for item in tools:
-            if not isinstance(item, dict):
-                continue
-            function = item.get("function")
-            if isinstance(function, dict):
-                name = function.get("name")
-                if isinstance(name, str):
-                    names.add(name)
-                    continue
-            name = item.get("name")
-            if isinstance(name, str):
-                names.add(name)
-    return names
 
 
 def _stream_artifact_update(event: dict[str, Any]) -> dict[str, Any] | None:
@@ -273,6 +204,8 @@ async def _post_research_stream(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.usefixtures("search_system_context")
+@pytest.mark.sandbox_vm
 async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     search_service,
     rag_service,
@@ -375,6 +308,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_resolves_followup_for_retrieval(
     search_service,
     rag_service,
@@ -416,6 +350,7 @@ async def test_public_search_resolves_followup_for_retrieval(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_quick_streams_staged_preview_then_refined(
     search_service,
     rag_service,
@@ -538,6 +473,7 @@ def test_public_search_bundle_contract() -> None:
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_with_file_reads_file_before_search(
     search_service,
     provider_litserve_service,
@@ -618,7 +554,7 @@ async def test_public_search_with_file_reads_file_before_search(
     assert "Ключевые термины" in completed_payload["effective_query"]
 
     calls = await mock_llm_capture()
-    assert "read_file" in _captured_tool_names(calls)
+    assert any("read_file" in captured_tool_names(call) for call in calls)
     prompt_text = "\n".join(_captured_text(call) for call in calls)
     assert file_name in prompt_text
     assert "[FILE]" not in completed_payload["effective_query"]
@@ -627,16 +563,15 @@ async def test_public_search_with_file_reads_file_before_search(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.usefixtures("search_system_context")
+@pytest.mark.sandbox_vm
 async def test_public_search_source_branch_calls_browser_tool_without_builtin_bypass(
     client,
-    di,
     mock_llm_redis,
     mock_llm_capture,
     unique_id,
 ) -> None:
-    tool_ref = await ToolReference.get(
-            ToolReference.row_id_for_active_company("browser_page_markdown")
-        )
+    tool_ref = await ToolReference.get(ToolReference.row_id_for_active_company("browser_page_markdown"))
     assert tool_ref is not None
     assert "tools.call_builtin" not in (tool_ref.code or "")
 
@@ -670,7 +605,7 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
     assert "tools.call_builtin" not in response_text
 
     calls = await mock_llm_capture()
-    assert "browser_page_markdown" in _captured_tool_names(calls)
+    assert any("browser_page_markdown" in captured_tool_names(call) for call in calls)
     prompt_text = "\n".join(_captured_text(call) for call in calls)
     assert "missing_browser_for_test" in prompt_text
     assert "tools.call_builtin" not in prompt_text
@@ -679,6 +614,7 @@ async def test_public_search_source_branch_calls_browser_tool_without_builtin_by
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(180, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_runet_empty_index_honest(
     search_service,
     rag_service,
@@ -748,6 +684,7 @@ async def test_public_search_runet_empty_index_honest(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(240, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_research_branch_runs_agentic_loop(
     search_service,
     rag_service,
@@ -756,7 +693,6 @@ async def test_public_search_research_branch_runs_agentic_loop(
     provider_litserve_service,
     auth_headers_system,
     client,
-    di,
     mock_llm_redis,
     mock_llm_capture,
     unique_id,
@@ -851,11 +787,10 @@ async def test_web_search_builtin_returns_runet_results(
         unique_id,
         marker,
     )
-    state = ExecutionState(
-        task_id=f"web-search-{unique_id}",
-        context_id=f"ctx-{unique_id}",
+    state = workflow_state(
+        flow_id="public_search",
+        unique_id=unique_id,
         user_id=search_system_context.user.user_id,
-        session_id=f"public_search:web-search-{unique_id}",
         content=query,
     )
     raw = await web_search.with_dependencies((sandbox_client,)).run(
@@ -882,6 +817,7 @@ async def test_web_search_builtin_returns_runet_results(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(240, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_research_branch_streams_ui_events(
     search_service,
     rag_service,
@@ -968,6 +904,7 @@ async def test_public_search_research_branch_streams_ui_events(
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
 @pytest.mark.timeout(240, func_only=True)
+@pytest.mark.sandbox_vm
 async def test_public_search_research_branch_runs_second_search_wave(
     search_service,
     rag_service,
@@ -1029,7 +966,9 @@ async def test_public_search_research_branch_runs_second_search_wave(
         client,
         unique_id=unique_id,
         content=query_a,
-        variables={"search_providers": ["runet"]},
+        # Оба документа уже в общем индексе. Один результат на запрос
+        # оставляет B для второй волны после дедупликации URL из первой.
+        variables={"search_providers": ["runet"], "research_search_limit_per_query": 1},
     )
     ui_events = _collect_ui_events(stream_text)
     search_payloads = [payload for et, payload in ui_events if et == "search/research/search_ready"]
@@ -1043,6 +982,8 @@ async def test_public_search_research_branch_runs_second_search_wave(
     assert search_payloads[1]["queries"][0]["error"] == ""
     assert search_payloads[1]["queries"][0]["count"] >= 1, search_payloads[1]["queries"]
     assert search_payloads[1]["found"] >= 1, search_payloads[1]
+    for wave, suffix in zip(search_payloads, ("a", "b"), strict=True):
+        assert wave["candidates"][0]["url"] == f"https://public-search-runet.test/{unique_id}-{suffix}"
 
     reflect_payload = next(
         payload for et, payload in ui_events if et == "search/research/reflection_ready"

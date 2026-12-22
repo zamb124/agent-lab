@@ -6,8 +6,6 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from playwright.async_api import Page, expect
 
@@ -33,7 +31,7 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+pytestmark = pytest.mark.sandbox_vm
 
 
 @pytest.mark.scenario(

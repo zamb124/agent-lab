@@ -139,7 +139,7 @@
     --work-item-kind-generic: var(--text-secondary);
     --work-item-kind-operator: var(--accent-secondary);
     --work-item-kind-agent: var(--accent-tertiary);
-    --work-item-kind-crm: var(--accent);
+    --work-item-kind-networkle: var(--accent);
 
     /* Worktracker layout & density */
     --worktracker-page-max-width: 1120px;
@@ -570,82 +570,82 @@
     --platform-btn-accent-secondary-text: #FF9A76;
     --platform-btn-accent-secondary-bg-pressed: rgba(255, 136, 92, 0.24);
 
-    /* ========== CRM SEMANTIC TOKENS ========== */
+    /* ========== NETWORKLE SEMANTIC TOKENS ========== */
 
-    --crm-surface: var(--glass-solid-medium);
-    --crm-surface-muted: var(--glass-solid-subtle);
-    --crm-surface-elevated: var(--glass-solid-strong);
-    --crm-surface-tint: var(--glass-tint-subtle);
-    --crm-surface-tint-strong: var(--glass-tint-medium);
+    --networkle-surface: var(--glass-solid-medium);
+    --networkle-surface-muted: var(--glass-solid-subtle);
+    --networkle-surface-elevated: var(--glass-solid-strong);
+    --networkle-surface-tint: var(--glass-tint-subtle);
+    --networkle-surface-tint-strong: var(--glass-tint-medium);
 
-    --crm-stroke: var(--glass-border-subtle);
-    --crm-stroke-strong: var(--glass-border-medium);
+    --networkle-stroke: var(--glass-border-subtle);
+    --networkle-stroke-strong: var(--glass-border-medium);
 
 
-    --crm-info-bg: rgba(59, 130, 246, 0.12);
-    --crm-info-stroke: rgba(59, 130, 246, 0.28);
-    --crm-info-text: #60a5fa;
+    --networkle-info-bg: rgba(59, 130, 246, 0.12);
+    --networkle-info-stroke: rgba(59, 130, 246, 0.28);
+    --networkle-info-text: #60a5fa;
 
-    --crm-danger-bg: rgba(244, 63, 94, 0.12);
-    --crm-danger-stroke: rgba(244, 63, 94, 0.28);
+    --networkle-danger-bg: rgba(244, 63, 94, 0.12);
+    --networkle-danger-stroke: rgba(244, 63, 94, 0.28);
 
-    --crm-nav-notes-gradient: linear-gradient(145deg, #ffd60a 0%, #ff9500 100%);
-    --crm-nav-notes-shadow: 0 2px 8px rgba(255, 149, 0, 0.3);
+    --networkle-nav-notes-gradient: linear-gradient(145deg, #ffd60a 0%, #ff9500 100%);
+    --networkle-nav-notes-shadow: 0 2px 8px rgba(255, 149, 0, 0.3);
 
-    --crm-nav-entities-gradient: linear-gradient(145deg, #5ac8fa 0%, #007aff 100%);
-    --crm-nav-entities-shadow: 0 2px 8px rgba(0, 122, 255, 0.3);
+    --networkle-nav-entities-gradient: linear-gradient(145deg, #5ac8fa 0%, #007aff 100%);
+    --networkle-nav-entities-shadow: 0 2px 8px rgba(0, 122, 255, 0.3);
 
-    --crm-nav-graph-gradient: linear-gradient(145deg, #af52de 0%, #5856d6 100%);
-    --crm-nav-graph-shadow: 0 2px 8px rgba(88, 86, 214, 0.3);
+    --networkle-nav-graph-gradient: linear-gradient(145deg, #af52de 0%, #5856d6 100%);
+    --networkle-nav-graph-shadow: 0 2px 8px rgba(88, 86, 214, 0.3);
 
-    --crm-nav-tasks-gradient: linear-gradient(145deg, #34c759 0%, #30d158 100%);
-    --crm-nav-tasks-shadow: 0 2px 8px rgba(52, 199, 89, 0.3);
+    --networkle-nav-tasks-gradient: linear-gradient(145deg, #34c759 0%, #30d158 100%);
+    --networkle-nav-tasks-shadow: 0 2px 8px rgba(52, 199, 89, 0.3);
 
-    --crm-nav-calendar-gradient: linear-gradient(145deg, #ff3b30 0%, #ff453a 100%);
-    --crm-nav-calendar-shadow: 0 2px 8px rgba(255, 59, 48, 0.3);
+    --networkle-nav-calendar-gradient: linear-gradient(145deg, #ff3b30 0%, #ff453a 100%);
+    --networkle-nav-calendar-shadow: 0 2px 8px rgba(255, 59, 48, 0.3);
 
-    --crm-button-primary-bg: var(--platform-btn-primary-bg);
-    --crm-button-primary-hover: var(--platform-btn-primary-bg-hover);
-    --crm-button-primary-text: var(--platform-btn-primary-text);
-    --crm-button-secondary-bg: var(--platform-btn-accent-bg);
-    --crm-button-secondary-hover: var(--platform-btn-accent-bg-hover);
-    --crm-button-secondary-text: var(--platform-btn-accent-text);
+    --networkle-button-primary-bg: var(--platform-btn-primary-bg);
+    --networkle-button-primary-hover: var(--platform-btn-primary-bg-hover);
+    --networkle-button-primary-text: var(--platform-btn-primary-text);
+    --networkle-button-secondary-bg: var(--platform-btn-accent-bg);
+    --networkle-button-secondary-hover: var(--platform-btn-accent-bg-hover);
+    --networkle-button-secondary-text: var(--platform-btn-accent-text);
 
-    --crm-main-gradient: var(--accent-gradient);
-    --crm-summary-bg: rgba(95, 101, 150, 0.26);
-    --crm-summary-stroke: rgba(136, 145, 204, 0.42);
-    --crm-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
-    --crm-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
-    --crm-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
-    --crm-summary-chip-cyan-bg: rgba(117, 219, 246, 0.28);
-    --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.3);
-    --crm-summary-chip-rose-bg: rgba(250, 176, 187, 0.32);
+    --networkle-main-gradient: var(--accent-gradient);
+    --networkle-summary-bg: rgba(95, 101, 150, 0.26);
+    --networkle-summary-stroke: rgba(136, 145, 204, 0.42);
+    --networkle-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
+    --networkle-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
+    --networkle-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
+    --networkle-summary-chip-cyan-bg: rgba(117, 219, 246, 0.28);
+    --networkle-summary-chip-orange-bg: rgba(255, 171, 120, 0.3);
+    --networkle-summary-chip-rose-bg: rgba(250, 176, 187, 0.32);
 
-    /* Акценты CRM */
-    --crm-accent-violet: #99A6F9;
-    --crm-accent-yellow: #FAD17A;
-    --crm-accent-orange: #FF885C;
+    /* Акценты NETWORKLE */
+    --networkle-accent-violet: #99A6F9;
+    --networkle-accent-yellow: #FAD17A;
+    --networkle-accent-orange: #FF885C;
 
-    /* CRM note view (dark — приглушённые оттенки) */
-    --crm-note-summary-bg: rgba(153, 166, 249, 0.18);
-    --crm-note-tasks-bg: rgba(255, 255, 255, 0.05);
-    --crm-note-related-violet-bg: rgba(153, 166, 249, 0.18);
-    --crm-note-related-yellow-bg: rgba(250, 209, 122, 0.22);
-    --crm-note-related-orange-bg: rgba(255, 136, 92, 0.18);
-    --crm-note-action-bg: rgba(255, 255, 255, 0.06);
-    --crm-note-action-bg-hover: rgba(255, 255, 255, 0.1);
-    --crm-note-action-orange-bg: rgba(255, 136, 92, 0.22);
-    --crm-note-action-orange-color: var(--accent-secondary);
-    --crm-note-checkbox-pending-border: rgba(255, 255, 255, 0.18);
-    --crm-note-checkbox-checked-bg: var(--accent);
-    --crm-note-checkbox-checked-mark: #FFFFFF;
-    --crm-note-input-bg: rgba(255, 255, 255, 0.05);
-    --crm-note-text-muted: var(--text-secondary);
-    --crm-note-text-strikethrough: var(--text-tertiary);
-    --crm-note-icon-gradient: linear-gradient(80.46deg, #FAD17A 9.08%, #FF9A76 44.12%, #99A6F9 85.61%);
-    --crm-note-related-icon-gradient: linear-gradient(312.35deg, #FAD17A 18.71%, #FF9A76 82.25%, #99A6F9 157.48%);
-    --crm-note-summary-spark-mask: var(--crm-summary-spark-mask);
-    --crm-note-summary-refresh-mask: var(--crm-summary-refresh-mask);
+    /* NETWORKLE note view (dark — приглушённые оттенки) */
+    --networkle-note-summary-bg: rgba(153, 166, 249, 0.18);
+    --networkle-note-tasks-bg: rgba(255, 255, 255, 0.05);
+    --networkle-note-related-violet-bg: rgba(153, 166, 249, 0.18);
+    --networkle-note-related-yellow-bg: rgba(250, 209, 122, 0.22);
+    --networkle-note-related-orange-bg: rgba(255, 136, 92, 0.18);
+    --networkle-note-action-bg: rgba(255, 255, 255, 0.06);
+    --networkle-note-action-bg-hover: rgba(255, 255, 255, 0.1);
+    --networkle-note-action-orange-bg: rgba(255, 136, 92, 0.22);
+    --networkle-note-action-orange-color: var(--accent-secondary);
+    --networkle-note-checkbox-pending-border: rgba(255, 255, 255, 0.18);
+    --networkle-note-checkbox-checked-bg: var(--accent);
+    --networkle-note-checkbox-checked-mark: #FFFFFF;
+    --networkle-note-input-bg: rgba(255, 255, 255, 0.05);
+    --networkle-note-text-muted: var(--text-secondary);
+    --networkle-note-text-strikethrough: var(--text-tertiary);
+    --networkle-note-icon-gradient: linear-gradient(80.46deg, #FAD17A 9.08%, #FF9A76 44.12%, #99A6F9 85.61%);
+    --networkle-note-related-icon-gradient: linear-gradient(312.35deg, #FAD17A 18.71%, #FF9A76 82.25%, #99A6F9 157.48%);
+    --networkle-note-summary-spark-mask: var(--networkle-summary-spark-mask);
+    --networkle-note-summary-refresh-mask: var(--networkle-summary-refresh-mask);
 
     /* ========== FLOWS SEMANTIC TOKENS ========== */
 
@@ -1190,73 +1190,73 @@
         transparent 100%
     );
 
-    --crm-surface: var(--glass-solid-medium);
-    --crm-surface-muted: var(--glass-solid-subtle);
-    --crm-surface-elevated: var(--glass-solid-strong);
-    --crm-surface-tint: var(--glass-tint-subtle);
-    --crm-surface-tint-strong: var(--glass-tint-medium);
+    --networkle-surface: var(--glass-solid-medium);
+    --networkle-surface-muted: var(--glass-solid-subtle);
+    --networkle-surface-elevated: var(--glass-solid-strong);
+    --networkle-surface-tint: var(--glass-tint-subtle);
+    --networkle-surface-tint-strong: var(--glass-tint-medium);
 
-    --crm-stroke: var(--glass-border-subtle);
-    --crm-stroke-strong: var(--glass-border-medium);
+    --networkle-stroke: var(--glass-border-subtle);
+    --networkle-stroke-strong: var(--glass-border-medium);
 
 
     --field-pill-label-color: var(--text-secondary);
     --field-pill-hint-color: var(--text-secondary);
     --field-pill-muted-color: var(--text-secondary);
 
-    --crm-info-bg: rgba(59, 130, 246, 0.1);
-    --crm-info-stroke: rgba(59, 130, 246, 0.22);
-    --crm-info-text: #2563eb;
+    --networkle-info-bg: rgba(59, 130, 246, 0.1);
+    --networkle-info-stroke: rgba(59, 130, 246, 0.22);
+    --networkle-info-text: #2563eb;
 
-    --crm-danger-bg: rgba(244, 63, 94, 0.08);
-    --crm-danger-stroke: rgba(244, 63, 94, 0.2);
+    --networkle-danger-bg: rgba(244, 63, 94, 0.08);
+    --networkle-danger-stroke: rgba(244, 63, 94, 0.2);
 
-    --crm-nav-notes-gradient: linear-gradient(145deg, #facc15 0%, #f59e0b 100%);
-    --crm-nav-notes-shadow: 0 2px 8px rgba(245, 158, 11, 0.28);
+    --networkle-nav-notes-gradient: linear-gradient(145deg, #facc15 0%, #f59e0b 100%);
+    --networkle-nav-notes-shadow: 0 2px 8px rgba(245, 158, 11, 0.28);
 
-    --crm-nav-entities-gradient: linear-gradient(145deg, #38bdf8 0%, #3b82f6 100%);
-    --crm-nav-entities-shadow: 0 2px 8px rgba(59, 130, 246, 0.28);
+    --networkle-nav-entities-gradient: linear-gradient(145deg, #38bdf8 0%, #3b82f6 100%);
+    --networkle-nav-entities-shadow: 0 2px 8px rgba(59, 130, 246, 0.28);
 
-    --crm-nav-graph-gradient: linear-gradient(145deg, #a78bfa 0%, #6366f1 100%);
-    --crm-nav-graph-shadow: 0 2px 8px rgba(99, 102, 241, 0.28);
+    --networkle-nav-graph-gradient: linear-gradient(145deg, #a78bfa 0%, #6366f1 100%);
+    --networkle-nav-graph-shadow: 0 2px 8px rgba(99, 102, 241, 0.28);
 
-    --crm-nav-tasks-gradient: linear-gradient(145deg, #22c55e 0%, #16a34a 100%);
-    --crm-nav-tasks-shadow: 0 2px 8px rgba(34, 197, 94, 0.28);
+    --networkle-nav-tasks-gradient: linear-gradient(145deg, #22c55e 0%, #16a34a 100%);
+    --networkle-nav-tasks-shadow: 0 2px 8px rgba(34, 197, 94, 0.28);
 
-    --crm-nav-calendar-gradient: linear-gradient(145deg, #f87171 0%, #ef4444 100%);
-    --crm-nav-calendar-shadow: 0 2px 8px rgba(239, 68, 68, 0.28);
+    --networkle-nav-calendar-gradient: linear-gradient(145deg, #f87171 0%, #ef4444 100%);
+    --networkle-nav-calendar-shadow: 0 2px 8px rgba(239, 68, 68, 0.28);
 
-    --crm-button-primary-bg: var(--platform-btn-primary-bg);
-    --crm-button-primary-hover: var(--platform-btn-primary-bg-hover);
-    --crm-button-primary-text: var(--platform-btn-primary-text);
-    --crm-button-secondary-bg: var(--platform-btn-accent-bg);
-    --crm-button-secondary-hover: var(--platform-btn-accent-bg-hover);
-    --crm-button-secondary-text: var(--platform-btn-accent-text);
+    --networkle-button-primary-bg: var(--platform-btn-primary-bg);
+    --networkle-button-primary-hover: var(--platform-btn-primary-bg-hover);
+    --networkle-button-primary-text: var(--platform-btn-primary-text);
+    --networkle-button-secondary-bg: var(--platform-btn-accent-bg);
+    --networkle-button-secondary-hover: var(--platform-btn-accent-bg-hover);
+    --networkle-button-secondary-text: var(--platform-btn-accent-text);
 
-    --crm-main-gradient: var(--accent-gradient);
-    --crm-summary-bg: rgba(174, 180, 224, 0.28);
-    --crm-summary-stroke: rgba(141, 149, 205, 0.45);
-    --crm-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
-    --crm-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
-    --crm-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
-    --crm-summary-chip-cyan-bg: rgba(117, 219, 246, 0.32);
-    --crm-summary-chip-orange-bg: rgba(255, 171, 120, 0.35);
-    --crm-summary-chip-rose-bg: rgba(250, 176, 187, 0.38);
+    --networkle-main-gradient: var(--accent-gradient);
+    --networkle-summary-bg: rgba(174, 180, 224, 0.28);
+    --networkle-summary-stroke: rgba(141, 149, 205, 0.45);
+    --networkle-summary-spark-mask: url('/static/core/assets/icons/sparkle.svg');
+    --networkle-summary-refresh-mask: url('/static/core/assets/icons/refresh.svg');
+    --networkle-summary-chip-blue-bg: rgba(126, 142, 255, 0.25);
+    --networkle-summary-chip-cyan-bg: rgba(117, 219, 246, 0.32);
+    --networkle-summary-chip-orange-bg: rgba(255, 171, 120, 0.35);
+    --networkle-summary-chip-rose-bg: rgba(250, 176, 187, 0.38);
 
-    /* CRM note view (светлая тема) */
-    --crm-note-summary-bg: rgba(153, 166, 249, 0.2);
-    --crm-note-tasks-bg: rgba(34, 34, 34, 0.05);
-    --crm-note-related-violet-bg: rgba(153, 166, 249, 0.2);
-    --crm-note-related-yellow-bg: rgba(250, 209, 122, 0.3);
-    --crm-note-related-orange-bg: rgba(255, 136, 92, 0.2);
-    --crm-note-action-bg: rgba(34, 34, 34, 0.05);
-    --crm-note-action-bg-hover: rgba(34, 34, 34, 0.08);
-    --crm-note-action-orange-bg: rgba(255, 136, 92, 0.15);
-    --crm-note-action-orange-color: var(--accent-secondary);
-    --crm-note-checkbox-pending-border: rgba(34, 34, 34, 0.1);
-    --crm-note-checkbox-checked-bg: var(--accent);
-    --crm-note-checkbox-checked-mark: #FFFFFF;
-    --crm-note-input-bg: rgba(34, 34, 34, 0.05);
+    /* NETWORKLE note view (светлая тема) */
+    --networkle-note-summary-bg: rgba(153, 166, 249, 0.2);
+    --networkle-note-tasks-bg: rgba(34, 34, 34, 0.05);
+    --networkle-note-related-violet-bg: rgba(153, 166, 249, 0.2);
+    --networkle-note-related-yellow-bg: rgba(250, 209, 122, 0.3);
+    --networkle-note-related-orange-bg: rgba(255, 136, 92, 0.2);
+    --networkle-note-action-bg: rgba(34, 34, 34, 0.05);
+    --networkle-note-action-bg-hover: rgba(34, 34, 34, 0.08);
+    --networkle-note-action-orange-bg: rgba(255, 136, 92, 0.15);
+    --networkle-note-action-orange-color: var(--accent-secondary);
+    --networkle-note-checkbox-pending-border: rgba(34, 34, 34, 0.1);
+    --networkle-note-checkbox-checked-bg: var(--accent);
+    --networkle-note-checkbox-checked-mark: #FFFFFF;
+    --networkle-note-input-bg: rgba(34, 34, 34, 0.05);
 
     /* Documents / Office (light) */
     --documents-selected-bg: #dff3f9;

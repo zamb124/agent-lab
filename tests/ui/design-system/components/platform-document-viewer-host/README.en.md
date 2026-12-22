@@ -1,6 +1,6 @@
 # Document Viewer Host
 
-`platform-document-viewer-host` is imported from `@platform/lib/components/platform-document-viewer-host.js`. Contract sources: `core/frontend/static/lib/components/platform-document-viewer-host.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-document-viewer-host` is imported from `@platform/lib/components/platform-document-viewer-host.js`. Contract sources: `core/frontend/static/lib/components/platform-document-viewer-host.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/document-viewers.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-viewer-host/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/document-viewers.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-viewer-host/playwright.spec.py -v
 ```

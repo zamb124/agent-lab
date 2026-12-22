@@ -6,7 +6,7 @@
 
 ## Когда использовать
 
-В шапках CRM, Office и Wiki. Импортируйте `@platform/lib/components/layout/platform-sidebar-namespace-select.js`. Сервис передаёт список из собственной коллекции и сохраняет выбранное имя через `setPlatformNamespaceSelection`.
+В шапках NetWorkle, Office и Wiki. Импортируйте `@platform/lib/components/layout/platform-sidebar-namespace-select.js`. Сервис передаёт список из собственной коллекции и сохраняет выбранное имя через `setPlatformNamespaceSelection`.
 
 ## Когда не использовать
 
@@ -15,7 +15,7 @@
 ## Публичный контракт
 
 - `companyId` задаёт компанию. При её смене поиск очищается. `label` даёт кнопке доступное имя. `value` содержит выбранное имя из `options`. Каждый пункт содержит `name` для API и `title` для отображения. Поиск учитывает оба поля. При совпадении заголовков под ними видно имя.
-- `allLabel` разрешает пустое значение в CRM. `editTitle` и `addTitle` включают независимые команды `edit-request` и `add-request`.
+- `allLabel` разрешает пустое значение в NetWorkle. `editTitle` и `addTitle` включают независимые команды `edit-request` и `add-request`.
 - `change` передаёт `detail.value` при явном выборе другого пункта. Заголовок меняется после обновления `value` сервисом. `dismiss-request` закрывает нижнюю панель при повторном выборе. `retry-request` запрашивает повторную загрузку.
 
 ## Варианты и состояния
@@ -44,12 +44,12 @@ container.append(picker);
 
 ## Визуальная демонстрация
 
-`playwright.spec.py` показывает закрытый заголовок и список с поиском и двумя командами. `contract.spec.ts` проверяет поведение, ширину, высоту кнопок и размеры контуров иконок.
+`playwright.spec.py` показывает закрытый заголовок и список с поиском и двумя командами. `tests/frontend_core/browser/components/namespace-select-tracking.spec.ts` проверяет поведение, ширину, высоту кнопок и размеры контуров иконок.
 
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-sidebar-namespace-select/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/namespace-select-tracking.spec.ts
 make test-up
 uv run pytest tests/ui/design-system/components/platform-sidebar-namespace-select/playwright.spec.py -v
 ```

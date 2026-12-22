@@ -20,7 +20,7 @@ async def test_two_ws_clients_receive_message_created(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

@@ -7,7 +7,6 @@ from pathlib import Path
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
 from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
@@ -20,6 +19,7 @@ from core.types import require_json_array, require_json_object
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -27,16 +27,6 @@ _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 _MOCK_VISION = "MOCK_VISION"
 _TEXT_MARKER = "Hello PDF text marker"
 _TEXT_AND_IMAGE_PDF = Path(__file__).parent / "fixtures" / "pdf_text_and_image.pdf"
-
-
-def _state_with(file_ref: FileRef) -> ExecutionState:
-    return ExecutionState(
-        task_id="pdf_hybrid_task",
-        context_id="pdf_hybrid_ctx",
-        user_id="test_user",
-        session_id="pdf_hybrid_flow:pdf_hybrid_ctx",
-        files=[file_ref],
-    )
 
 
 @pytest.mark.asyncio
@@ -51,7 +41,7 @@ async def test_read_file_pdf_scanned_table_uses_hybrid_ocr(
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/single_table.pdf")
     await mock_llm_redis([{"type": "text", "content": _MOCK_VISION}] * 4)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
 
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
@@ -81,7 +71,7 @@ async def test_read_file_pdf_text_only_stays_text_lane(
     await mock_llm_redis([])
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/DA-1p.pdf")
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
 
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
@@ -125,7 +115,7 @@ async def test_read_file_pdf_text_and_embedded_image_merged(
     )
     file_ref = FileRef.model_validate(record)
     await mock_llm_redis([{"type": "text", "content": _MOCK_VISION}] * 8)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
 
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(

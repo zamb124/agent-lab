@@ -65,11 +65,12 @@ describe('каталог личных диалогов', () => {
     });
 
     it.each([
-        { user_id: 'other' }, { flow_id: 'other' }, { branch_id: 'other' },
-        { last_activity: '2026-12-13T12:00:00+00:00' }, { last_activity: '2026-12-13T12:00:00' },
-        { last_activity: '2026-12-13T13:00:00+01:00' }, { last_activity: 0 },
-        { project_id: 'unknown' }, { session_id: 'f:other' }, { last_activity: 'invalid' },
-    ])('отклоняет несовместимую строку %o', change => {
-        expect(() => readSessionPage({ ...workspace, sessions: { ...page, items: [{ ...session, ...change }] } }, scope)).toThrow();
+        ['user_id', 'other'], ['flow_id', 'other'], ['branch_id', 'other'],
+        ['last_activity', '2026-12-13T12:00:00+00:00'], ['last_activity', '2026-12-13T12:00:00'],
+        ['last_activity', '2026-12-13T13:00:00+01:00'], ['last_activity', 0],
+        ['project_id', 'unknown'], ['session_id', 'f:other'], ['last_activity', 'invalid'],
+    ] as const)('отклоняет несовместимое поле %s = %s', (field, value) => {
+        const item = { ...session, [field]: value };
+        expect(() => readSessionPage({ ...workspace, sessions: { ...page, items: [item] } }, scope)).toThrow();
     });
 });

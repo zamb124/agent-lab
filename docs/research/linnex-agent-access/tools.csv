@@ -1,35 +1,35 @@
 module,builtin,effects,confirmation_floor,static_capability,has_flow_operation,listed_in_platform_tool_docs,required,source,attribute,idempotency,has_explicit_output_schema,seed_skills
-crm,crm_analyze_note_text,,none,crm.analyze_note_text,0,1,note_id,core/capabilities/crm_capabilities.py,crm_analyze_note_text,none,0,crm-notes
-crm,crm_apply_analysis_draft,,none,crm.apply_analysis_draft,0,1,note_id,core/capabilities/crm_capabilities.py,crm_apply_analysis_draft,none,0,crm-notes
-crm,crm_create_activity_task,,none,crm.create_activity_task,0,1,title,core/capabilities/crm_capabilities.py,crm_create_activity_task,none,0,crm-entities
-crm,crm_create_entity,,none,crm.create_entity,0,1,entity_type name,core/capabilities/crm_capabilities.py,crm_create_entity,none,0,crm-entities
-crm,crm_create_note,,none,,1,1,,apps/flows/tools/crm/crm_tools.py,crm_create_note,none,0,crm-notes
-crm,crm_create_note_and_analyze,,none,crm.create_note_and_analyze,0,1,name description,core/capabilities/crm_capabilities.py,crm_create_note_and_analyze,none,0,crm-notes
-crm,crm_create_relationship,,none,crm.create_relationship,0,1,source_entity_id target_entity_id relationship_type,core/capabilities/crm_capabilities.py,crm_create_relationship,none,0,crm-entities
-crm,crm_daily_summary,,none,crm.daily_summary,0,1,date,core/capabilities/crm_capabilities.py,crm_daily_summary,none,0,crm-entities
-crm,crm_delete_entity,,none,crm.delete_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_delete_entity,none,0,crm-entities
-crm,crm_delete_relationship,,none,crm.delete_relationship,0,1,relationship_id,core/capabilities/crm_capabilities.py,crm_delete_relationship,none,0,crm-graph
-crm,crm_discard_analysis_draft,,none,crm.discard_analysis_draft,0,1,note_id,core/capabilities/crm_capabilities.py,crm_discard_analysis_draft,none,0,crm-notes
-crm,crm_dismiss_suggest,,none,crm.dismiss_suggest,0,1,suggest_id,core/capabilities/crm_capabilities.py,crm_dismiss_suggest,none,0,crm-ops
-crm,crm_entity_related,,none,crm.entity_related,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_entity_related,none,0,crm-graph
-crm,crm_get_entity,,none,crm.get_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_get_entity,none,0,crm-entities crm-notes
-crm,crm_knowledge_import_status,,none,crm.knowledge_import_status,0,1,,core/capabilities/crm_capabilities.py,crm_knowledge_import_status,none,0,crm-ops
-crm,crm_list_activity_tasks,,none,crm.list_activity_tasks,0,1,,core/capabilities/crm_capabilities.py,crm_list_activity_tasks,none,0,crm-entities
-crm,crm_list_entity_types,,none,crm.list_entity_types,0,1,,core/capabilities/crm_capabilities.py,crm_list_entity_types,none,0,crm-entities crm-notes
-crm,crm_list_notes,,none,crm.list_notes,0,1,date_from,core/capabilities/crm_capabilities.py,crm_list_notes,none,0,crm-notes
-crm,crm_list_relationship_types,,none,crm.list_relationship_types,0,1,,core/capabilities/crm_capabilities.py,crm_list_relationship_types,none,0,crm-graph
-crm,crm_list_relationships,,none,crm.list_relationships,0,1,,core/capabilities/crm_capabilities.py,crm_list_relationships,none,0,crm-graph
-crm,crm_list_suggests,,none,crm.list_suggests,0,1,,core/capabilities/crm_capabilities.py,crm_list_suggests,none,0,crm-ops
-crm,crm_memory_import,,none,crm.import_memory,0,1,namespace selections,core/capabilities/crm_capabilities.py,crm_memory_import,none,0,crm-ops
-crm,crm_memory_recall,,none,crm.recall_memory,0,1,namespace query,core/capabilities/crm_capabilities.py,crm_memory_recall,none,0,crm-ops
-crm,crm_memory_reflect,,none,,1,1,namespace query,apps/flows/tools/crm/crm_memory_tools.py,crm_memory_reflect,none,0,
-crm,crm_memory_retain,,none,crm.retain_memory,0,1,namespace content idempotency_key,core/capabilities/crm_capabilities.py,crm_memory_retain,none,0,
-crm,crm_merge_entities,,none,crm.merge_entities,0,1,survivor_entity_id source_entity_id,core/capabilities/crm_capabilities.py,crm_merge_entities,none,0,crm-entities
-crm,crm_period_summary,,none,crm.period_summary,0,1,date_from date_to,core/capabilities/crm_capabilities.py,crm_period_summary,none,0,crm-entities
-crm,crm_resolve_suggest,,none,crm.resolve_suggest,0,1,suggest_id,core/capabilities/crm_capabilities.py,crm_resolve_suggest,none,0,crm-ops
-crm,crm_search_entities,,none,crm.search_entities,0,1,query,core/capabilities/crm_capabilities.py,crm_search_entities,none,0,crm-entities crm-notes
-crm,crm_shortest_path,,none,crm.shortest_path,0,1,from_entity_id to_entity_id,core/capabilities/crm_capabilities.py,crm_shortest_path,none,0,crm-graph
-crm,crm_update_entity,,none,crm.update_entity,0,1,entity_id,core/capabilities/crm_capabilities.py,crm_update_entity,none,0,crm-entities
+networkle,networkle_analyze_note_text,,none,networkle.analyze_note_text,0,1,note_id,core/capabilities/networkle_capabilities.py,networkle_analyze_note_text,none,0,networkle-notes
+networkle,networkle_apply_analysis_draft,,none,networkle.apply_analysis_draft,0,1,note_id,core/capabilities/networkle_capabilities.py,networkle_apply_analysis_draft,none,0,networkle-notes
+networkle,networkle_create_activity_task,,none,networkle.create_activity_task,0,1,title,core/capabilities/networkle_capabilities.py,networkle_create_activity_task,none,0,networkle-entities
+networkle,networkle_create_entity,,none,networkle.create_entity,0,1,entity_type name,core/capabilities/networkle_capabilities.py,networkle_create_entity,none,0,networkle-entities
+networkle,networkle_create_note,,none,,1,1,,apps/flows/tools/networkle/networkle_tools.py,networkle_create_note,none,0,networkle-notes
+networkle,networkle_create_note_and_analyze,,none,networkle.create_note_and_analyze,0,1,name description,core/capabilities/networkle_capabilities.py,networkle_create_note_and_analyze,none,0,networkle-notes
+networkle,networkle_create_relationship,,none,networkle.create_relationship,0,1,source_entity_id target_entity_id relationship_type,core/capabilities/networkle_capabilities.py,networkle_create_relationship,none,0,networkle-entities
+networkle,networkle_daily_summary,,none,networkle.daily_summary,0,1,date,core/capabilities/networkle_capabilities.py,networkle_daily_summary,none,0,networkle-entities
+networkle,networkle_delete_entity,,none,networkle.delete_entity,0,1,entity_id,core/capabilities/networkle_capabilities.py,networkle_delete_entity,none,0,networkle-entities
+networkle,networkle_delete_relationship,,none,networkle.delete_relationship,0,1,relationship_id,core/capabilities/networkle_capabilities.py,networkle_delete_relationship,none,0,networkle-graph
+networkle,networkle_discard_analysis_draft,,none,networkle.discard_analysis_draft,0,1,note_id,core/capabilities/networkle_capabilities.py,networkle_discard_analysis_draft,none,0,networkle-notes
+networkle,networkle_dismiss_suggest,,none,networkle.dismiss_suggest,0,1,suggest_id,core/capabilities/networkle_capabilities.py,networkle_dismiss_suggest,none,0,networkle-ops
+networkle,networkle_entity_related,,none,networkle.entity_related,0,1,entity_id,core/capabilities/networkle_capabilities.py,networkle_entity_related,none,0,networkle-graph
+networkle,networkle_get_entity,,none,networkle.get_entity,0,1,entity_id,core/capabilities/networkle_capabilities.py,networkle_get_entity,none,0,networkle-entities networkle-notes
+networkle,networkle_knowledge_import_status,,none,networkle.knowledge_import_status,0,1,,core/capabilities/networkle_capabilities.py,networkle_knowledge_import_status,none,0,networkle-ops
+networkle,networkle_list_activity_tasks,,none,networkle.list_activity_tasks,0,1,,core/capabilities/networkle_capabilities.py,networkle_list_activity_tasks,none,0,networkle-entities
+networkle,networkle_list_entity_types,,none,networkle.list_entity_types,0,1,,core/capabilities/networkle_capabilities.py,networkle_list_entity_types,none,0,networkle-entities networkle-notes
+networkle,networkle_list_notes,,none,networkle.list_notes,0,1,date_from,core/capabilities/networkle_capabilities.py,networkle_list_notes,none,0,networkle-notes
+networkle,networkle_list_relationship_types,,none,networkle.list_relationship_types,0,1,,core/capabilities/networkle_capabilities.py,networkle_list_relationship_types,none,0,networkle-graph
+networkle,networkle_list_relationships,,none,networkle.list_relationships,0,1,,core/capabilities/networkle_capabilities.py,networkle_list_relationships,none,0,networkle-graph
+networkle,networkle_list_suggests,,none,networkle.list_suggests,0,1,,core/capabilities/networkle_capabilities.py,networkle_list_suggests,none,0,networkle-ops
+networkle,networkle_memory_import,,none,networkle.import_memory,0,1,namespace selections,core/capabilities/networkle_capabilities.py,networkle_memory_import,none,0,networkle-ops
+networkle,networkle_memory_recall,,none,networkle.memory_recall,0,1,namespace query,core/capabilities/networkle_capabilities.py,networkle_memory_recall,none,0,networkle-ops
+networkle,networkle_memory_reflect,,none,,1,1,namespace query,apps/flows/tools/networkle/networkle_memory_tools.py,networkle_memory_reflect,none,0,
+networkle,networkle_memory_retain,,none,networkle.memory_retain,0,1,namespace content idempotency_key,core/capabilities/networkle_capabilities.py,networkle_memory_retain,none,0,
+networkle,networkle_merge_entities,,none,networkle.merge_entities,0,1,survivor_entity_id source_entity_id,core/capabilities/networkle_capabilities.py,networkle_merge_entities,none,0,networkle-entities
+networkle,networkle_period_summary,,none,networkle.period_summary,0,1,date_from date_to,core/capabilities/networkle_capabilities.py,networkle_period_summary,none,0,networkle-entities
+networkle,networkle_resolve_suggest,,none,networkle.resolve_suggest,0,1,suggest_id,core/capabilities/networkle_capabilities.py,networkle_resolve_suggest,none,0,networkle-ops
+networkle,networkle_search_entities,,none,networkle.search_entities,0,1,query,core/capabilities/networkle_capabilities.py,networkle_search_entities,none,0,networkle-entities networkle-notes
+networkle,networkle_shortest_path,,none,networkle.shortest_path,0,1,from_entity_id to_entity_id,core/capabilities/networkle_capabilities.py,networkle_shortest_path,none,0,networkle-graph
+networkle,networkle_update_entity,,none,networkle.update_entity,0,1,entity_id,core/capabilities/networkle_capabilities.py,networkle_update_entity,none,0,networkle-entities
 datasources,db_execute,create update delete,approval,db.execute,0,1,sql datasource_id,core/capabilities/db_capabilities.py,db_execute,none,0,company-data
 datasources,db_query,read,none,db.query,0,1,sql datasource_id,core/capabilities/db_capabilities.py,db_query,none,0,company-data
 datasources,db_schema,read,none,db.schema,0,1,datasource_id,core/capabilities/db_capabilities.py,db_schema,none,0,company-data
@@ -69,7 +69,7 @@ files,fill_docx_template,,none,,0,1,variables output_original_name,apps/flows/to
 files,glob_files,read,none,files.glob,0,1,pattern,apps/flows/tools/files/files.py,glob_files,none,0,company-files
 files,grep_files,read,none,files.grep,0,1,pattern,apps/flows/tools/files/files.py,grep_files,none,0,company-files document-workspace
 files,list_files,read,none,files.list,0,1,,apps/flows/tools/files/files.py,list_files,none,0,company-files
-files,read_file,read,none,,0,1,,apps/flows/tools/files/files.py,read_file,none,0,crm-ops document-workspace documents-catalog knowledge-rag
+files,read_file,read,none,,0,1,,apps/flows/tools/files/files.py,read_file,none,0,networkle-ops document-workspace documents-catalog knowledge-rag
 files,replace_file,update,approval,files.replace,0,1,file_id content,apps/flows/tools/files/files.py,replace_file,none,0,company-files
 flows,agent_plan_get,,none,,1,1,,apps/flows/tools/flows/agent_plan_tools.py,agent_plan_get,none,0,agent-planning
 flows,agent_plan_write,,none,,1,1,steps,apps/flows/tools/flows/agent_plan_tools.py,agent_plan_write,none,0,agent-planning

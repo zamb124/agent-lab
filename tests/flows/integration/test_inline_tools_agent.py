@@ -6,9 +6,9 @@
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.decorator import FunctionTool
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.usefixtures("sandbox_services")]
 
@@ -98,12 +98,7 @@ class TestToolRegistryInlineConfig:
         assert isinstance(tool, CodeTool)
         assert tool.name == "inline_calculator"
         assert tool.description == "Простой калькулятор"
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool.run({"a": 10, "b": 20}, state)
         assert result == 30
         program_id = tool.program.program_id
@@ -121,12 +116,7 @@ class TestToolRegistryInlineConfig:
         }
         tool = await di.tool_registry.materialize(config)
         assert isinstance(tool, CodeTool)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool.run({}, state)
         assert result == "ok"
 
@@ -218,11 +208,9 @@ class TestCodeToolSchema:
             description="Читает данные пользователя из state",
             parameters_schema=EMPTY_PARAMETERS_SCHEMA,
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user={"name": "Alice", "id": 123},
         )
         result = await tool.run({}, state)
@@ -249,12 +237,7 @@ class TestCodeToolsExecution:
                 "required": ["items"],
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool.run({"items": [1, 2, 3, "skip", 4], "multiplier": 10}, state)
         assert result["processed"] == [10, 20, 30, "skip", 40]
         assert result["count"] == 5
@@ -274,12 +257,7 @@ class TestCodeToolsExecution:
                 "required": ["value"],
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool.run({"value": "test"}, state)
         assert result == '{"key": "test"}'
 
@@ -297,12 +275,7 @@ class TestCodeToolsExecution:
                 "required": ["x"],
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await tool.run({"x": 16}, state)
         assert result["sqrt"] == 4.0
         assert result["pow"] == 256.0
@@ -345,12 +318,7 @@ class TestCodeToolsInFlowConfig:
         assert isinstance(tools[0], CodeTool)
         assert isinstance(tools[1], CodeTool)
         formatter = tools[1]
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         result = await formatter.run({"text": "hello", "uppercase": True}, state)
         assert result == "HELLO"
 
@@ -377,11 +345,6 @@ class TestCodeToolsInFlowConfig:
         tools = await di.tool_registry.materialize_many(tools_config)
         assert len(tools) == 3
         assert all((isinstance(t, CodeTool) for t in tools))
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
         results = [await t.run({}, state) for t in tools]
         assert results == ["A", "B", "C"]

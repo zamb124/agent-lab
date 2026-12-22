@@ -55,7 +55,7 @@ Playbook устраняет класс находок целиком, а не о
 4. Переписывание vendored-путей в `scripts/build/ui.ts`, vendored-копии Lit, `marked`, `centrifuge` и их записи в precache `core/frontend/static/lib/pwa/sw.ts` удаляются; DOMPurify и прочие — тем же шагом, если пакет есть в npm.
 5. `frontend.mdc`, `testing.mdc`, `flow_ui.mdc` — as-is.
 
-Закрыт: § Мосты без Lit-пунктов; в логе `make test-frontend-core-browser` нет `Multiple versions of Lit`.
+Закрыт: § Мосты без Lit-пунктов; в логе `make test ONLY=web` нет `Multiple versions of Lit`.
 
 ## Типизированный реестр фабрик
 
@@ -120,7 +120,7 @@ Playbook устраняет класс находок целиком, а не о
 
 1. Конверсия по `../recipes.md` § 16: спеки — `*.spec.ts`, `tests/frontend_core/helpers/**` — `.ts`.
 2. `web-test-runner.config.ts`, `vitest.config.ts`, `package.json`: маски `.spec.ts`; мосты резолва удаляются.
-3. `scripts/gates/frontend/ui_kit_docs.py` и `ui_components.mdc` § UI Kit Documentation System — `contract.spec.ts`; `testing.mdc` § UI-тесты — as-is.
+3. `scripts/gates/frontend/ui_kit_docs.py` и `ui_components.mdc` § UI Kit Documentation System — `contracts` в каталоге; `testing.mdc` § UI-тесты — as-is.
 4. Тесты исполняются на npm `lit` (§ Один Lit).
 
-Закрыт: `ui_js_files` в `tests/**` — 0; § Мосты без раннерных пунктов; `make test-frontend-core` зелёный.
+Закрыт: `ui_js_files` в `tests/**` — 0; § Мосты без раннерных пунктов; `make test ONLY=web` зелёный.

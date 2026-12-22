@@ -8,9 +8,10 @@ import shutil
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
-from playwright.async_api import Locator, Page
+from playwright.async_api import ElementHandle, Locator, Page
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,7 +20,7 @@ _READY_MS = 30_000
 _VISUAL_READY_MS = 12_000
 _STABLE_LAYOUT_FRAMES = 6
 # Lit-корни платформенных SPA в E2E (см. tests/ui/apps.py).
-_SHELL_SELECTOR = "sync-app, crm-app, rag-app, flows-app, frontend-app, office-app"
+_SHELL_SELECTOR = "sync-app, networkle-app, rag-app, flows-app, frontend-app, office-app"
 LOADING_SELECTOR = (
     "platform-spinner, "
     ".loading-container, "
@@ -77,6 +78,7 @@ async def show_focus_overlay(page: Page, focus: Locator, step_no: int, label: st
             f"scenario.step: focus должен находить ровно один элемент, найдено {count}"
             f" (шаг {step_no} «{label}», focus={focus!r})"
         )
+    target: Locator | ElementHandle = focus
     if not await focus.is_visible():
         # Overlay-компоненты (модалки, sheets) позиционируют содержимое fixed внутри
         # shadow root: хост нулевой высоты. Focus-рамка обводит первый видимый
@@ -120,16 +122,16 @@ async def show_focus_overlay(page: Page, focus: Locator, step_no: int, label: st
         element = shadow_child.as_element() if shadow_child else None
         if element is None:
             raise ValueError("scenario.step: focus должен быть видимым")
-        focus = element  # type: ignore[assignment]
-        if not await focus.is_visible():
+        target = element
+        if not await target.is_visible():
             raise ValueError("scenario.step: focus должен быть видимым")
     # Нативный scrollIntoView: playwright strict-вариант ждёт стабильности кадров,
     # чего нет у floating-ui popover'ов, и не умеет shadow DOM цепочки. Нативный
     # вызов мгновенен и корректен для любых элементов; fixed-позиция от него не зависит.
     # block: 'center' — документируемый элемент в центре видимой области, а не
     # прижатым к краю: 'nearest' оставлял полуобрезанные кнопки у края вьюпорта.
-    await focus.evaluate("(el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })")
-    box = await focus.bounding_box()
+    await target.evaluate("(el) => el.scrollIntoView({ block: 'center', inline: 'nearest' })")
+    box = await target.bounding_box()
     if box is None:
         raise ValueError("scenario.step: focus не имеет bounding box")
     overlay_handle = await page.evaluate_handle(
@@ -343,7 +345,6 @@ async def await_screenshot_ready(page: Page, *, preserve_theme: bool = False) ->
 
 
 _DOCS_SCENARIOS = _REPO_ROOT / "docs" / "scenarios"
-_ENV_DISABLE = "UI_SCENARIO_DOCS"
 
 # Папка по умолчанию при отсутствии tag: docs/scenarios/<service>/general/<slug>/
 DEFAULT_SCENARIO_TAG = "general"
@@ -516,20 +517,99 @@ class _StepRecord:
     image_rel: str | None
 
 
-@dataclass
-class ScenarioRecorder:
-    """Накапливает шаги и скриншоты; в finalize пишет README под docs/scenarios/<service>/<tag>/<slug>/ (slug из doc_slug маркера или из nodeid pytest)."""
+@dataclass(kw_only=True)
+class GuideRecorder:
+    """Shared step order, screenshot lifecycle and bilingual metadata."""
 
     title: str
     description: str
-    title_en: str | None
-    description_en: str | None
-    service: str
-    tag: str
     slug: str
     out_dir: Path
+    title_en: str | None = None
+    description_en: str | None = None
     steps: list[_StepRecord] = field(default_factory=list)
     _screenshots_prepared: bool = field(default=False, init=False, repr=False)
+    docs_setting: ClassVar[str]
+    default_full_page: ClassVar[bool]
+
+    def disabled(self) -> bool:
+        v = os.environ.get(self.docs_setting, "").strip().lower()
+        return v in ("0", "false", "no", "off")
+
+    def _prepare_screenshot_output(self) -> Path:
+        if not self._screenshots_prepared:
+            self._screenshots_prepared = True
+            return prepare_flat_screenshot_output(self.out_dir, self.slug)
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        return self.out_dir
+
+    async def step(
+        self,
+        label: str,
+        page: Page | None = None,
+        *,
+        full_page: bool | None = None,
+        label_en: str | None = None,
+        screenshot_name: str | None = None,
+        details: str | None = None,
+        details_en: str | None = None,
+        preserve_theme: bool = False,
+        focus: Locator | None = None,
+    ) -> None:
+        """Фиксирует шаг; при переданном page ждёт готовность UI и делает скриншот.
+
+        preserve_theme=True не светлит DOM перед кадром — для шагов, где
+        демонстрируется сама тёмная тема.
+        """
+        if full_page is None:
+            full_page = self.default_full_page
+        if focus is not None and full_page:
+            raise ValueError("focus нельзя сочетать с full_page")
+        rel: str | None = None
+        le = strip_optional(label_en)
+        if page is not None and not self.disabled():
+            n = len(self.steps) + 1
+            shot_dir = self._prepare_screenshot_output()
+            fname = build_screenshot_filename(
+                self.slug,
+                n,
+                label,
+                label_en=le,
+                screenshot_name=screenshot_name,
+            )
+            await await_screenshot_ready(page, preserve_theme=preserve_theme)
+            if focus is not None:
+                await show_focus_overlay(page, focus, n, label)
+            try:
+                _ = await page.screenshot(
+                    path=str(shot_dir / fname),
+                    full_page=full_page,
+                    animations="disabled",
+                    caret="hide",
+                )
+            finally:
+                if focus is not None:
+                    await hide_focus_overlay(page)
+            rel = fname
+        self.steps.append(
+            _StepRecord(
+                label=label,
+                label_en=le,
+                details=strip_optional(details),
+                details_en=strip_optional(details_en),
+                image_rel=rel,
+            )
+        )
+
+
+@dataclass
+class ScenarioRecorder(GuideRecorder):
+    """Публикует инструкцию по сценарию сервиса."""
+
+    docs_setting = "UI_SCENARIO_DOCS"
+    default_full_page = False
+    service: str
+    tag: str
 
     @classmethod
     def from_pytest_node(cls, node: pytest.Function) -> ScenarioRecorder:
@@ -580,73 +660,6 @@ class ScenarioRecorder:
             tag=tag,
             slug=slug,
             out_dir=out_dir,
-        )
-
-    def disabled(self) -> bool:
-        v = os.environ.get(_ENV_DISABLE, "").strip().lower()
-        return v in ("0", "false", "no", "off")
-
-    def _prepare_screenshot_output(self) -> Path:
-        if not self._screenshots_prepared:
-            self._screenshots_prepared = True
-            return prepare_flat_screenshot_output(self.out_dir, self.slug)
-        self.out_dir.mkdir(parents=True, exist_ok=True)
-        return self.out_dir
-
-    async def step(
-        self,
-        label: str,
-        page: Page | None = None,
-        *,
-        full_page: bool = False,
-        label_en: str | None = None,
-        screenshot_name: str | None = None,
-        details: str | None = None,
-        details_en: str | None = None,
-        preserve_theme: bool = False,
-        focus: Locator | None = None,
-    ) -> None:
-        """Фиксирует шаг; при переданном page ждёт готовность UI и делает скриншот.
-
-        preserve_theme=True не светлит DOM перед кадром — для шагов, где
-        демонстрируется сама тёмная тема.
-        """
-        rel: str | None = None
-        le = strip_optional(label_en)
-        if page is not None and not self.disabled():
-            n = len(self.steps) + 1
-            shot_dir = self._prepare_screenshot_output()
-            fname = build_screenshot_filename(
-                self.slug,
-                n,
-                label,
-                label_en=le,
-                screenshot_name=screenshot_name,
-            )
-            await await_screenshot_ready(page, preserve_theme=preserve_theme)
-            if focus is not None and full_page:
-                raise ValueError("scenario.step: focus нельзя сочетать с full_page")
-            if focus is not None:
-                await show_focus_overlay(page, focus, n, label)
-            try:
-                _ = await page.screenshot(
-                    path=str(shot_dir / fname),
-                    full_page=full_page,
-                    animations="disabled",
-                    caret="hide",
-                )
-            finally:
-                if focus is not None:
-                    await hide_focus_overlay(page)
-            rel = fname
-        self.steps.append(
-            _StepRecord(
-                label=label,
-                label_en=le,
-                details=strip_optional(details),
-                details_en=strip_optional(details_en),
-                image_rel=rel,
-            )
         )
 
     def finalize(self) -> None:

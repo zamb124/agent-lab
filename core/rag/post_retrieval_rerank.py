@@ -1,7 +1,7 @@
 """
 Пост-retrieval реранк: HTTP-клиент и применение после vector retrieve.
 
-Единая реализация для RAG API, CRM, worker и любых вызывающих из core/apps.
+Единая реализация для RAG API, NETWORKLE, worker и любых вызывающих из core/apps.
 """
 
 from __future__ import annotations

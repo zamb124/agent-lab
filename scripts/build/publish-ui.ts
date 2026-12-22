@@ -46,3 +46,23 @@ export async function publishUi(root: string, destination: string, build: (stage
         rmSync(stage, { recursive: true, force: true });
     }
 }
+
+/** Run independent destinations concurrently. Drain active builds before returning an error. */
+export async function publishBatch(jobs: Array<() => Promise<void>>, limit: number): Promise<void> {
+    if (!Number.isSafeInteger(limit) || limit < 1) throw new RangeError('Invalid UI build concurrency');
+    const queue = jobs.values();
+    const failures: unknown[] = [];
+    const worker = async () => {
+        while (!failures.length) {
+            const job = queue.next();
+            if (job.done) return;
+            try {
+                await job.value();
+            } catch (error) {
+                failures.push(error);
+            }
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+    if (failures.length) throw new AggregateError(failures, 'UI build failed');
+}

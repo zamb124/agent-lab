@@ -147,7 +147,7 @@ describe('auth modal disabled opacity', function () {
         const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
         getPlatformBus().dispatch(CoreEvents.UI_MODAL_OPEN, {
             kind: 'auth.login',
-            props: { skipEnterMotion: true, returnPath: '/crm' },
+            props: { skipEnterMotion: true, returnPath: '/networkle' },
         });
         await elementUpdated(stack);
         const root = modal();
@@ -226,7 +226,7 @@ describe('auth modal disabled opacity', function () {
 
         yandex.click();
         await elementUpdated(root);
-        expect(starts).to.deep.equal([{ provider: 'yandex', return_path: '/crm' }]);
+        expect(starts).to.deep.equal([{ provider: 'yandex', return_path: '/networkle' }]);
         expect(shadow(root).querySelector('.error')).to.equal(null);
         const submit = buttonByText(root, 'Войти в демо');
         await waitUntil(

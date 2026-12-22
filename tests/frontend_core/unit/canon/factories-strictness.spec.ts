@@ -61,7 +61,7 @@ describe('canon: factory strictness', () => {
 
     it('createCursorList restMirror.method не из (GET, POST) — throw', () => {
         // Канон cursor-lists read-only: разрешены GET (по умолчанию) и POST
-        // (для CRM search-операций с большими query). PATCH/PUT/DELETE — throw.
+        // (для NETWORKLE search-операций с большими query). PATCH/PUT/DELETE — throw.
         expect(() => createCursorList({
             name: 'svc/x', baseUrl: '/x', buildQuery: () => ({}), pageSize: 50,
             restMirror: { method: 'PATCH', path: '/x' },

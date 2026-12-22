@@ -144,7 +144,7 @@ async def test_domain_event_is_logged_not_on_ws(
             "/realtime/api/v1/internal/events",
             json={
                 "event_id": event_id,
-                "type": "crm/entity/created",
+                "type": "networkle/entity/created",
                 "company_id": "system",
                 "payload": {"entity_id": marker},
                 "meta": {"source": "system", "actor_user_id": system_user_id},
@@ -153,7 +153,7 @@ async def test_domain_event_is_logged_not_on_ws(
         assert posted.status_code == 200, posted.text
         await assert_no_platform_event(
             ws,
-            type_="crm/entity/created",
+            type_="networkle/entity/created",
             duration=1.2,
             where={"entity_id": marker},
         )

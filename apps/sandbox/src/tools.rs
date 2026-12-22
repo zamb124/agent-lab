@@ -239,7 +239,7 @@ impl Gateway {
                 };
                 if operation.starts_with("files.") || operation.starts_with("images.") {
                     return self
-                        .file_tool(ctx, &grant, operation, arguments, state)
+                        .file_operation(ctx, &grant, operation, arguments, state)
                         .await;
                 }
                 return self.domain(ctx, &grant, operation, arguments, state).await;

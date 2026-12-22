@@ -62,7 +62,7 @@ TRACE_ID_HEADER = "X-Trace-Id"
 # только межсервисные вызовы по URL из settings, без префикса в shell (см. infrastructure.mdc).
 _SERVICE_PREFIXES: tuple[str, ...] = (
     "flows",
-    "crm",
+    "networkle",
     "rag",
     "sync",
     "voice",

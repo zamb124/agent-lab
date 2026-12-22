@@ -1,6 +1,6 @@
 # Field Shell
 
-`platform-field-shell` импортируется из `@platform/lib/components/fields/platform-field-shell.js`. Источник контракта: `core/frontend/static/lib/components/fields/platform-field-shell.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-field-shell` импортируется из `@platform/lib/components/fields/platform-field-shell.js`. Источник контракта: `core/frontend/static/lib/components/fields/platform-field-shell.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/fields.spec.ts`.
 
 ## Назначение
 
@@ -59,6 +59,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-shell/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/fields.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field-shell/playwright.spec.py -v
 ```

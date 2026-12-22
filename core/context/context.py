@@ -60,7 +60,7 @@ def require_active_company() -> "Company":
 
 def resolve_namespace_or_raise(override: str | None = None) -> str:
     """
-    Каноничный резолвер namespace для CRM/RAG/flows.
+    Каноничный резолвер namespace для NETWORKLE/RAG/flows.
 
     Приоритет:
     1. Явный `override` (из API request body / query / payload) — если непустая строка.

@@ -17,10 +17,10 @@ from tests.ui.desktop.harness import DesktopBridge, open_companion
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(120)
-async def test_desktop_theme_override_persists_window_reload(desktop: DesktopBridge) -> None:
+async def test_desktop_theme_override_persists_window_reload(desktop_shell: DesktopBridge) -> None:
     """Переключатель на экране входа и в чате; тёмная тема переживает reload окна."""
-    page = desktop.page
-    shell = await open_companion(page, desktop)
+    page = desktop_shell.page
+    shell = await open_companion(page, desktop_shell)
     html = page.locator("html")
 
     toggle = shell.locator(".chip.theme")

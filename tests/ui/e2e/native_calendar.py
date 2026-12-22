@@ -12,9 +12,7 @@ from core.config import get_settings
 from core.push.channels import get_push_channels
 from tests.realtime.calendar_notifications import calendar_run
 from tests.ui.e2e.android_webview import AndroidDevice
-from tests.ui.e2e.flows_e2e_helpers import flows_doc_flow_id
-from tests.ui.e2e.ios_webview import IOSDevice, timer_label
-from tests.ui.e2e.native_company import (
+from tests.ui.e2e.company_scenario import (
     PRIMARY,
     CompanyTraffic,
     chat,
@@ -22,7 +20,9 @@ from tests.ui.e2e.native_company import (
     registered_device,
     verify_registered_timer,
 )
-from tests.ui.e2e.native_resume import (
+from tests.ui.e2e.flows_e2e_helpers import flows_doc_flow_id
+from tests.ui.e2e.ios_webview import IOSDevice, timer_label
+from tests.ui.e2e.mobile_session import (
     SECOND_ORIGIN,
     SHELL_ORIGIN,
     gateway,
@@ -35,7 +35,7 @@ from tests.ui.harness import AppUI
 
 @pytest.mark.asyncio
 @pytest.mark.e2e
-@pytest.mark.usefixtures("worktracker_http_service", "sync_service")
+@pytest.mark.usefixtures("worktracker_http_service", "sync_service", "_ui_secondary_resources")
 @pytest.mark.no_test_doubles
 @pytest.mark.no_service_client_patch
 @pytest.mark.real_taskiq

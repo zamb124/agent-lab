@@ -34,7 +34,9 @@
         }
     </script>
     <script>
-        window.Capacitor.Plugins.App.getLaunchUrl().then(launch => location.replace(launchDestination(launch?.url)));
+        const app = window.Capacitor?.Plugins.App;
+        if (app) app.getLaunchUrl().then(launch => location.replace(launchDestination(launch?.url)));
+        else location.replace(launchDestination());
     </script>
 </body>
 </html>

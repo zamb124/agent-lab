@@ -14,12 +14,12 @@ import { formatPlatformDate, formatPlatformDateTime } from '../utils/format-plat
 import './platform-icon.js';
 import './platform-user-chip.js';
 
-function _crmEntityId(item: WorkItemLite): string {
+function _networkleEntityId(item: WorkItemLite): string {
     if (!item || !Array.isArray(item.links)) {
         return '';
     }
     for (const link of item.links) {
-        if (link && link.link_kind === 'crm_entity' && typeof link.entity_id === 'string') {
+        if (link && link.link_kind === 'networkle_entity' && typeof link.entity_id === 'string') {
             return link.entity_id;
         }
     }
@@ -153,7 +153,7 @@ export class PlatformWorkItemRow extends PlatformElement {
         this.emit('work-item-open', {
             work_item_id: id,
             item,
-            crm_entity_id: item ? _crmEntityId(item) : '',
+            networkle_entity_id: item ? _networkleEntityId(item) : '',
             mobile: isMobileViewport(),
         });
         if (!this.hasAttribute('data-no-default-nav')) {

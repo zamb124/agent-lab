@@ -1,6 +1,6 @@
 # Variable Input
 
-`platform-variable-input` импортируется из `@platform/lib/components/platform-variable-input.js`. Источник контракта: `core/frontend/static/lib/components/platform-variable-input.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-variable-input` импортируется из `@platform/lib/components/platform-variable-input.js`. Источник контракта: `core/frontend/static/lib/components/platform-variable-input.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-variable-input.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-input/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-input.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-input/playwright.spec.py -v
 ```

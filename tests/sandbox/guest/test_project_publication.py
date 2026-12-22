@@ -9,7 +9,7 @@ import pytest
 
 from core.http import get_httpx_client
 from tests.sandbox.guest import repositories
-from tests.sandbox.test_kata_publication import project
+from tests.sandbox.publication import guest_project
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(900, func_only=True)]
 
@@ -51,7 +51,7 @@ async def test_publish_project(
     contents = await _fetch_real_tree(url)
     assert manifest in contents
     contents["sandbox.toml"] = f'[invoke]\nkind="cli"\nargv={json.dumps(argv)}\n'.encode()
-    published = await sandbox_client.rebuild(project(contents, system_user_id, unique_id, language))
+    published = await sandbox_client.rebuild(guest_project(contents, system_user_id, unique_id, language))
     try:
         assert published.build_status == "ready"
         assert published.image_bytes and published.image_bytes > 0

@@ -1,6 +1,6 @@
 # Metric Card
 
-`platform-metric-card` импортируется из `@platform/lib/components/platform-metric-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-metric-card.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-metric-card` импортируется из `@platform/lib/components/platform-metric-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-metric-card.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/progress.spec.ts`, `tests/frontend_core/browser/components/metric-card-label-tracking.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-metric-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/progress.spec.ts tests/frontend_core/browser/components/metric-card-label-tracking.spec.ts
 uv run pytest tests/ui/design-system/components/platform-metric-card/playwright.spec.py -v
 ```

@@ -1,35 +1,35 @@
 file,line,candidate,decision
-apps/crm/models/access_request.py,36,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/access_request.py,37,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/company_mapping.py,30,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/crm_entity.py,101,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/crm_entity.py,102,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/crm_entity.py,109,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/crm_entity.py,110,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/crm_entity.py,740,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
-apps/crm/models/entity_type.py,75,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/memory_document.py,54,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/memory_document.py,55,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/memory_feed.py,23,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/memory_release.py,37,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/memory_source_day.py,26,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/namespace_template.py,35,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/namespace_template.py,36,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/namespace_template_type.py,32,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/namespace_template_type.py,33,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/relationship.py,52,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/relationship.py,53,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/relationship.py,238,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
-apps/crm/models/relationship_type.py,40,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/suggest.py,33,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/suggest.py,34,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/task.py,40,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/task.py,41,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/task.py,49,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/task.py,50,datetime-annotation,Колонка с общим instant_field
-apps/crm/models/task.py,143,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
-apps/crm/ui/components/crm-graph-workspace.ts,1512,js-intl,"Ложное совпадение, формат числа"
-apps/crm/ui/components/crm-mini-graph.ts,804,js-intl,"Ложное совпадение, формат числа"
+apps/networkle/models/access_request.py,36,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/access_request.py,37,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/company_mapping.py,30,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/networkle_entity.py,101,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/networkle_entity.py,102,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/networkle_entity.py,109,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/networkle_entity.py,110,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/networkle_entity.py,740,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/networkle/models/entity_type.py,75,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/memory_document.py,54,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/memory_document.py,55,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/memory_feed.py,23,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/memory_release.py,37,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/memory_source_day.py,26,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/namespace_template.py,35,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/namespace_template.py,36,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/namespace_template_type.py,32,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/namespace_template_type.py,33,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/relationship.py,52,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/relationship.py,53,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/relationship.py,238,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/networkle/models/relationship_type.py,40,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/suggest.py,33,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/suggest.py,34,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/task.py,40,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/task.py,41,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/task.py,49,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/task.py,50,datetime-annotation,Колонка с общим instant_field
+apps/networkle/models/task.py,143,datetime-annotation,"Внутренний тип, переменная или параметр SQL"
+apps/networkle/ui/components/networkle-graph-workspace.ts,1512,js-intl,"Ложное совпадение, формат числа"
+apps/networkle/ui/components/networkle-mini-graph.ts,804,js-intl,"Ложное совпадение, формат числа"
 apps/flows/src/durable_execution/models/activity_attempt.py,41,datetime-annotation,Колонка с общим instant_field
 apps/flows/src/durable_execution/models/activity_attempt.py,44,datetime-annotation,Колонка с общим instant_field
 apps/flows/src/durable_execution/models/activity_attempt.py,45,datetime-annotation,Колонка с общим instant_field

@@ -17,16 +17,18 @@ from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
 from tests.core.files.corpus.e2e_helpers import bind_persisted_user
+from tests.flows.fixtures.state import workflow_state
 
 _SANDBOX = SandboxClient(ServiceClient())
 _PEER_CLIENTS = (BrowserClient(), _SANDBOX)
 
 
-
 @pytest.fixture
 def state(unique_id: str, system_user_id: str) -> ExecutionState:
     bind_persisted_user(system_user_id)
-    return ExecutionState(task_id=unique_id, context_id=unique_id, user_id=system_user_id, session_id=f"web:{unique_id}")
+    return workflow_state(
+        flow_id="web", task_id=unique_id, context_id=unique_id, user_id=system_user_id
+    )
 
 
 def test_bounded_markdown_keeps_short_text_unchanged() -> None:
@@ -91,20 +93,13 @@ async def test_duckduckgo_links_returns_structured_failure(
     monkeypatch: pytest.MonkeyPatch,
     state: ExecutionState,
 ) -> None:
-    async def _fail(
-        self: BrowserClient,
-        _state: ExecutionState,
-        _query: str,
-        *,
-        server_id: str = "browser",
-        per_query_limit: int = 5,
-    ) -> list[str]:
-        raise MCPClientError("MCP connection error: ReadTimeout")
 
-    monkeypatch.setattr(BrowserClient, "duckduckgo_links", _fail)
+    monkeypatch.setattr(BrowserClient, "duckduckgo_links", search_timeout)
 
     result = require_json_object(
-        await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run({"query": "test"}, state),
+        await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run(
+            {"query": "test"}, state
+        ),
         "browser_duckduckgo_links.result",
     )
 
@@ -130,7 +125,9 @@ async def test_duckduckgo_links_returns_urls(
 
     monkeypatch.setattr(BrowserClient, "duckduckgo_links", _ok)
 
-    result = await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run({"query": "test"}, state)
+    result = await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run(
+        {"query": "test"}, state
+    )
 
     assert result == {"success": True, "urls": ["https://a.example", "https://b.example"]}
 
@@ -140,23 +137,27 @@ async def test_duckduckgo_links_batch_returns_structured_failure(
     monkeypatch: pytest.MonkeyPatch,
     state: ExecutionState,
 ) -> None:
-    async def _fail(
-        self: BrowserClient,
-        _state: ExecutionState,
-        _queries: list[str],
-        *,
-        server_id: str = "browser",
-        per_query_limit: int = 5,
-    ) -> list[str]:
-        raise MCPClientError("MCP connection error: ReadTimeout")
 
-    monkeypatch.setattr(BrowserClient, "duckduckgo_links_batch", _fail)
+    monkeypatch.setattr(BrowserClient, "duckduckgo_links_batch", search_timeout)
 
     result = require_json_object(
-        await browser_duckduckgo_links_batch.with_dependencies(_PEER_CLIENTS).run({"queries": ["a", "b"]}, state),
+        await browser_duckduckgo_links_batch.with_dependencies(_PEER_CLIENTS).run(
+            {"queries": ["a", "b"]}, state
+        ),
         "browser_duckduckgo_links_batch.result",
     )
 
     assert result["success"] is False
     assert result["urls"] == []
     assert "ReadTimeout" in str(result["error"])
+
+
+async def search_timeout(
+    self: BrowserClient,
+    _state: ExecutionState,
+    _query: str | list[str],
+    *,
+    server_id: str = "browser",
+    per_query_limit: int = 5,
+) -> list[str]:
+    raise MCPClientError("MCP connection error: ReadTimeout")

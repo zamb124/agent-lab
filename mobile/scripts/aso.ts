@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, copyFileSync, existsSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { mobileProducts } from '../../scripts/build/mobile-links.ts';
+import { mobileProducts, productIcon } from '../../scripts/build/mobile-links.ts';
 import catalog from '../config/aso.json' with { type: 'json' };
 
 const limits = {
@@ -70,16 +70,23 @@ export function listings(data: Catalog = catalog, products = mobileProducts()) {
     return rows;
 }
 
-export function exportCatalog(root: string, product?: string, platform?: 'ios' | 'android') {
+export function exportCatalog(root: string, product?: string, platform?: 'ios' | 'android' | 'aurora') {
     const products = mobileProducts();
     check(!product || Object.hasOwn(products, product), 'неизвестный продукт');
     const rows = listings(catalog, products).filter(row => (!product || row.key === product)
-        && (!platform || (platform === 'ios') === (row.store === 'apple')));
+        && (!platform || (platform === 'aurora' ? row.store === 'rustore' : (platform === 'ios') === (row.store === 'apple'))));
+    if (platform === 'aurora') {
+        for (const row of rows) {
+            row.ruStoreId = products[row.key]!.auroraStoreId;
+            check(row.ruStoreId, 'Нет карточки Авроры для ' + row.key);
+        }
+    }
     if (!rows.length) return;
     mkdirSync(root, { recursive: true });
     const out = mkdtempSync(join(root, 'aso-'));
     for (const [key, icon] of new Map(rows.map(r => [r.key, r.icon]))) {
         mkdirSync(join(out, key));
+        if (platform === 'aurora') copyFileSync(productIcon(key), join(out, key, 'icon.png'));
         copyFileSync('core/frontend/static/assets/service_logos/' + icon + '.svg', join(out, key, 'icon.svg'));
     }
     for (const { key, store, locale, fields } of rows) {
@@ -94,16 +101,17 @@ export function exportCatalog(root: string, product?: string, platform?: 'ios' |
     }
     const template = readFileSync(new URL('aso.html', import.meta.url), 'utf8');
     const cards = rows.map(({ shots, ...row }) => ({ ...row, count: shots.length }));
-    const json = JSON.stringify({ rows: cards, limits }).replaceAll('<', '\\u003c');
+    const json = JSON.stringify({ rows: cards, limits, platform }).replaceAll('<', '\\u003c');
     writeFileSync(join(out, 'index.html'), template.replace('__CATALOG__', () => json));
     return { out, rows };
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [product, platform, root] = process.argv.slice(2);
-    check(platform === undefined || platform === 'ios' || platform === 'android', 'неизвестная ОС');
+    check(platform === undefined || platform === 'ios' || platform === 'android' || platform === 'aurora', 'неизвестная ОС');
     check(process.argv.length === 2 || (product && platform && root && process.argv.length === 5),
         'ожидались продукт, ОС и каталог сборки');
+    check(platform !== 'aurora' || !process.env.ASO_DRAFT, 'RPM загружаются через консоль Авроры');
     process.chdir(resolve(import.meta.dirname, '../..'));
     const result = exportCatalog(root ?? 'mobile/aso-out', product, platform);
     if (result) {

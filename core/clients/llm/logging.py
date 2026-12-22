@@ -21,9 +21,8 @@ from core.logging.attributes import (
     LOG_LLM_STREAM,
     LOG_LLM_TOTAL_TOKENS,
     LOG_LLM_TTFT_MS,
-    LOG_LLM_URL,
 )
-from core.types import JsonArray, JsonObject
+from core.types import JsonObject
 
 _logger = get_logger(__name__)
 
@@ -44,8 +43,7 @@ def compute_llm_output_tokens_per_second(
 
 def log_llm_stream_response(
     *,
-    url: str,
-    content: str,
+    has_tool_calls: bool,
     usage: JsonObject,
     provider: str | None = None,
     model: str | None = None,
@@ -53,8 +51,6 @@ def log_llm_stream_response(
     duration_ms: float | None = None,
     ttft_ms: float | None = None,
     output_tokens_per_second: float | None = None,
-    reasoning: str | None = None,
-    tool_calls: JsonArray | None = None,
 ) -> None:
     """
     Структурированный лог об агрегированном ответе LLM-стрима.
@@ -63,9 +59,8 @@ def log_llm_stream_response(
     (ATTR_LLM_*) для единой схемы между логами и спанами.
     """
     fields: JsonObject = {
-        LOG_LLM_URL: url,
         LOG_LLM_STREAM: True,
-        LOG_LLM_HAS_TOOL_CALLS: bool(tool_calls),
+        LOG_LLM_HAS_TOOL_CALLS: has_tool_calls,
     }
     if provider is not None:
         fields[LOG_LLM_PROVIDER] = provider
@@ -108,11 +103,4 @@ def log_llm_stream_response(
             ttft_ms=ttft_ms,
         )
 
-    _logger.info(
-        EVENT_LLM_STREAM_RESPONSE,
-        **fields,
-        llm_response_content=content,
-        llm_response_reasoning=reasoning,
-        llm_response_tool_calls=tool_calls,
-        llm_response_usage=usage,
-    )
+    _logger.info(EVENT_LLM_STREAM_RESPONSE, **fields)

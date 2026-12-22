@@ -138,10 +138,12 @@ mod tests {
         // выполняющиеся параллельно команды других тестов.
         const CHILD: &str = "LINNEX_TEST_POWER_CHILD";
         if std::env::var_os(CHILD).is_none() {
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact","os_sandbox::power::tests::sleep_drains_shell_before_ack_and_blocks_new_launches","--nocapture"])
-                .env(CHILD,"1")
-                .status().unwrap();
+            let status = crate::test_env::isolated_case(
+                "os_sandbox::power::tests::sleep_drains_shell_before_ack_and_blocks_new_launches",
+            )
+            .env(CHILD, "1")
+            .status()
+            .unwrap();
             assert!(status.success());
             return;
         }

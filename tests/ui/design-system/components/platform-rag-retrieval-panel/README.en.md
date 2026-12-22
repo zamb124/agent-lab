@@ -1,6 +1,6 @@
 # Rag Retrieval Panel
 
-`platform-rag-retrieval-panel` is imported from `@platform/lib/components/rag/platform-rag-retrieval-panel.js`. Contract sources: `core/frontend/static/lib/components/rag/platform-rag-retrieval-panel.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-rag-retrieval-panel` is imported from `@platform/lib/components/rag/platform-rag-retrieval-panel.js`. Contract sources: `core/frontend/static/lib/components/rag/platform-rag-retrieval-panel.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-parameter-editing.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-rag-retrieval-panel/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-parameter-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-rag-retrieval-panel/playwright.spec.py -v
 ```

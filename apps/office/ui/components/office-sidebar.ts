@@ -2,7 +2,7 @@
  * OfficeSidebar — навигация сервиса Документы.
  *
  * NS-селектор питается из `useResource('office/namespaces', { autoload: true })`
- * (BFF проксирует список workspace-ов из CRM); выбор пишется через
+ * (BFF проксирует список workspace-ов из NETWORKLE); выбор пишется через
  * `setPlatformNamespaceSelection(companyId, name)` (core utility публикует
  * `UI_NAMESPACE_SELECT_REQUESTED`, ui.effect персистит). Команда создания открывает
  * модалку `office.namespace_create`.

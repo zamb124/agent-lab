@@ -2,6 +2,7 @@
  * Documents explorer: «Все документы» = корень namespace (каталоги, без GET /documents).
  */
 
+import { officeDocument } from '../helpers/records.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
@@ -76,19 +77,9 @@ const CATALOGS = [
     },
 ];
 
-const FLOWS_DOC = {
-    file_id: 'file-in-flows',
-    catalog_id: 'cat-flows',
-    title: 'Data table.sqlite',
-    file_category: 'data_table',
-    file_size: 2048,
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
-    created_by_user_id: 'u1',
-    created_by_display_name: 'Tester',
-    created_by_avatar_url: null,
-    file_availability: 'available',
-};
+const FLOWS_DOC = officeDocument({
+    file_id: 'file-in-flows', catalog_id: 'cat-flows', title: 'Data table.sqlite', file_category: 'data_table',
+});
 
 function asUrl(raw: any) {
     return new URL(String(raw), 'http://local.test');

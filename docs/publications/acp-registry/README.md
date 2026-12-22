@@ -1,19 +1,9 @@
-# ACP Registry
+# Linnex Agent в ACP Registry
 
-- Волна: 1
-- Статус: pull request открыт
-- Куда: https://github.com/agentclientprotocol/registry
-- Дата отправки: 2026-11-30
-- Номер заявления: 823
-- URL карточки: https://github.com/agentclientprotocol/registry/pull/823
+[Заявка №823](https://github.com/agentclientprotocol/registry/pull/823) открыта 30 ноября 2026 года. [Редакция от 21 декабря](https://github.com/zamb124/registry/commit/ef8543f75dc21c62344a620e13df87dbb231aa6e) ожидает решения сопровождающих. Перед повторной подачей проверь эту заявку и [сам реестр](https://github.com/agentclientprotocol/registry).
 
-Бесплатный pull request. Юрлицо не нужно. Реестр не принимает установщики, поэтому в карточке сырые архивы релиза `agent-v0.1.5`: внутри один файл `linnex-agent` или `linnex-agent.exe`. Без аргументов бинарь говорит ACP по stdin. Проверенный darwin-aarch64 бинарь версии 0.1.5 возвращает метод входа `browser`.
+[Дистрибутив 0.4.0](https://github.com/zamb124/linnex-plugins/releases/tag/acp-v0.4.0) содержит пять архивов из одного релиза Desktop. Один универсальный бинарник покрывает обе архитектуры macOS. Для Linux и Windows есть отдельные архивы x86-64 и ARM64. Все ссылки в манифесте публичны и закреплены по SHA-256.
 
-В репозитории сейчас версия 0.2.0, опубликованный релиз — 0.1.5. В реестр ушёл опубликованный релиз.
+Проверены схема реестра, анонимное скачивание и совпадение всех архивов. На macOS проверены подпись и ответ `initialize` с методом `browser` на ARM64 и x86-64. На Linux x86-64 версия 0.4.0 в режиме без графического сеанса вернула метод `browser` при настройке отдельного хранилища. Без D-Bus и хранилища запуск 0.4.0 заканчивается ошибкой. Для Windows и Linux ARM64 проверены заголовки исполняемых файлов. Интерактивный вход и первая сессия на этих ОС остаются отдельной проверкой.
 
-## Шаги
-
-1. [x] Команда запуска — бинарь из релиза, без `npx` и `uvx`.
-2. [x] `linnex-agent/agent.json` и иконка 16×16 в `currentColor`.
-3. [x] Открыть pull request: https://github.com/agentclientprotocol/registry/pull/823.
-4. [ ] Дождаться зелёного CI, в том числе проверки `authMethods` на linux-x86_64, и записать URL карточки в опубликованном реестре.
+Порядок следующего выпуска приведён в [инструкции распространения](../../../.cursor/skills/agent-distribution/SKILL.md).

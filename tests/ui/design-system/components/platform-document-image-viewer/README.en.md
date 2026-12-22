@@ -1,6 +1,6 @@
 # Document Image Viewer
 
-`platform-document-image-viewer` is imported from `@platform/lib/components/platform-document-image-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-document-image-viewer.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-document-image-viewer` is imported from `@platform/lib/components/platform-document-image-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-document-image-viewer.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/document-viewers.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-image-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/document-viewers.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-image-viewer/playwright.spec.py -v
 ```

@@ -10,8 +10,8 @@ from oxyde import execute_raw
 from pydantic import Field, model_validator
 
 from core.models.identity_models.contracts import (
-    NamespaceCRMSettings,
     NamespaceKind,
+    NamespaceNetworkleSettings,
     NamespaceSyncSettings,
 )
 from core.models.platform_model import CompanyScopedModel, instant_field
@@ -62,10 +62,10 @@ class Namespace(CompanyScopedModel):
         title="Владелец",
         description="user_id владельца; обязателен для kind=personal",
     )
-    crm_settings: NamespaceCRMSettings | None = DbField(
+    networkle_settings: NamespaceNetworkleSettings | None = DbField(
         default=None,
         db_type="JSONB",
-        title="Настройки CRM",
+        title="Настройки NETWORKLE",
         description="Опционально: UI заметок и значения по умолчанию",
     )
     sync_settings: NamespaceSyncSettings | None = DbField(
@@ -95,6 +95,19 @@ class Namespace(CompanyScopedModel):
         elif self.owner_user_id is not None:
             raise ValueError("owner_user_id is only allowed for kind=personal")
         return self
+
+    @classmethod
+    async def memory_bank_names_by_name_asc(cls, company_id: str) -> list[str]:
+        """All working banks for company accounting, independent of caller visibility."""
+        rows = await execute_raw(
+            """
+            SELECT name FROM namespaces
+            WHERE company_id = $1 AND networkle_settings ->> 'agent_memory_bank' = 'true'
+            ORDER BY name
+            """,
+            [company_id], using="shared",
+        )
+        return [str(require_json_object(row, "bank")["name"]) for row in rows]
 
     @classmethod
     async def by_name(cls, name: str) -> Self | None:

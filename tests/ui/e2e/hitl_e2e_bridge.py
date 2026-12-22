@@ -23,7 +23,9 @@ from core.ui_document.document import (
     FlowUIPage,
     FlowUITextInput,
 )
+from tests.fixtures.emulators import EmulatorServer
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_send_message
+from tests.ui.e2e.embed_host import EmbedSite
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_chat_send_message,
@@ -31,9 +33,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.e2e.worktracker_e2e_helpers import (
     WORKTRACKER_API_PREFIX,
+    worktracker_api_complete_work_item_response,
     worktracker_api_get_work_item,
-    worktracker_api_list_work_items,
-    worktracker_api_origin,
+    worktracker_client,
     worktracker_wait_queue_task_id,
 )
 from tests.ui.harness import AppUI
@@ -51,11 +53,6 @@ GREEN_GARDEN_OPERATOR_REPLY = (
     "Марина из поддержки «Зелёного сада»: оформим возврат по фото товара."
 )
 GREEN_GARDEN_TAKEOVER_MESSAGE = "Нужен перехват диалога по спорному возврату"
-
-
-def hitl_worktracker_api_origin(origin: str) -> str:
-    """Worktracker API живёт на отдельном порту test stack (9021)."""
-    return worktracker_api_origin(origin)
 
 
 def _queue_member_user_id(row: object) -> str:
@@ -96,15 +93,7 @@ async def _ensure_queue_member(client: httpx2.AsyncClient, queue_id: str, user_i
 
 
 async def hitl_ensure_demo_queue_member(origin: str, auth_token: str, user_id: str) -> str:
-    from tests.ui.e2e_worker import ui_e2e_scope_headers
-
-    api_origin = hitl_worktracker_api_origin(origin)
-    async with httpx2.AsyncClient(
-        base_url=api_origin,
-        cookies={"auth_token": auth_token},
-        headers=ui_e2e_scope_headers(),
-        timeout=630.0,
-    ) as client:
+    async with worktracker_client(origin, auth_token) as client:
         queues_resp = await client.get(f"{WORKTRACKER_API_PREFIX}/work-queues")
         queues_resp.raise_for_status()
         payload = queues_resp.json()
@@ -436,45 +425,10 @@ async def hitl_operator_claim_and_complete(
     work_item_id: str,
     resolution_text: str,
 ) -> None:
-    import httpx2
-
-    from tests.ui.e2e_worker import ui_e2e_scope_headers
-
-    api_origin = hitl_worktracker_api_origin(origin)
-    async with httpx2.AsyncClient(
-        base_url=api_origin,
-        cookies={"auth_token": auth_token},
-        headers=ui_e2e_scope_headers(),
-        timeout=630.0,
-    ) as client:
-        claim_resp = await client.post(
-            f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}/claim",
-            json={},
-        )
-        if claim_resp.status_code >= 400 and claim_resp.status_code != 409:
-            raise AssertionError(
-                f"claim failed: {claim_resp.status_code} {claim_resp.text}"
-            )
-        last_detail = ""
-        for attempt in range(5):
-            complete_resp = await client.post(
-                f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}/complete",
-                json={"resolution_text": resolution_text},
-            )
-            if complete_resp.status_code < 400:
-                return
-            last_detail = complete_resp.text
-            try:
-                last_detail = str(complete_resp.json())
-            except ValueError:
-                pass
-            # 409/500 сразу после claim — hooks/resume ещё не готовы.
-            if complete_resp.status_code not in {409, 500} or attempt == 4:
-                break
-            await asyncio.sleep(0.4 * (attempt + 1))
-        raise AssertionError(
-            f"complete failed: {complete_resp.status_code} {last_detail}"
-        )
+    response = await worktracker_api_complete_work_item_response(
+        origin, auth_token, work_item_id, resolution_text=resolution_text, claim=True,
+    )
+    assert response.is_success, response.text
 
 
 async def hitl_wait_chat_resume(page: Page, *, expect_operator_text: str | None = None) -> None:
@@ -487,27 +441,6 @@ async def hitl_wait_chat_resume(page: Page, *, expect_operator_text: str | None 
             snippet = expect_operator_text[:48].strip()
             reply = chat.get_by_text(re.compile(re.escape(snippet))).first
         await expect(reply).to_be_visible(timeout=45_000)
-
-
-async def hitl_find_latest_queue_task(
-    origin: str,
-    auth_token: str,
-    *,
-    work_queue_slug: str = EXAMPLE_HITL_SLUG,
-) -> JsonObject:
-    items = await worktracker_api_list_work_items(
-        origin,
-        auth_token,
-        queue_unclaimed_only="true",
-        exclude_terminal="true",
-    )
-    for item in items:
-        assignment = item.get("assignment")
-        if not isinstance(assignment, dict):
-            continue
-        if assignment.get("work_queue_id") or assignment.get("assignee_kind") == "queue":
-            return item
-    raise AssertionError(f"No unclaimed queue task found for slug {work_queue_slug!r}")
 
 
 async def hitl_assert_work_item_terminal(origin: str, auth_token: str, work_item_id: str) -> None:
@@ -540,14 +473,17 @@ def hitl_user_flow_ui(
     raise ValueError(f"unknown HITL user surface: {surface!r}")
 
 
-async def hitl_wait_host_input_required(host: Locator) -> str:
+async def hitl_wait_host_input_required(host: Locator, *, embedded: bool = False) -> str:
     banner = host.locator(".input-required-banner").first
     await expect(banner).to_be_visible(timeout=90_000)
     badge = host.locator("platform-work-item-badge[work-item-id]").first
-    await expect(badge).to_be_attached(timeout=30_000)
-    work_item_id = await badge.get_attribute("work-item-id")
-    if not work_item_id:
-        raise AssertionError("platform-work-item-badge must expose work-item-id")
+    # An external widget has no platform bus. Only the signed-in SPA can open a task badge.
+    work_item_id = await host.evaluate("element => element.userHandoff?.workItemId")
+    assert isinstance(work_item_id, str) and work_item_id
+    if embedded:
+        await expect(badge).to_have_count(0)
+    else:
+        await expect(badge).to_have_attribute("work-item-id", work_item_id)
     return work_item_id
 
 
@@ -853,6 +789,7 @@ async def hitl_start_via_a2a(
 
 @asynccontextmanager
 async def hitl_embed_opened(
+    emulator_server: EmulatorServer,
     page: Page,
     *,
     frontend_ui: AppUI,
@@ -862,81 +799,9 @@ async def hitl_embed_opened(
     unique_id: str,
     flow_id: str = EXAMPLE_GRAPH_ID,
 ) -> AsyncIterator[Locator]:
-    from httpx2 import AsyncClient
-
-    from tests.ui.e2e.test_embed_autoload_browser import (
-        _build_embed_page_html,
-        _create_embed_config,
-        _delete_embed_config,
-        _external_embed_origin,
-        _flows_api_origin,
-        _frontend_api_origin,
-    )
-
-    frontend_origin = _frontend_api_origin(frontend_ui).rstrip("/")
-    flows_public_base = _flows_api_origin(flows_ui).rstrip("/")
-    script_src = f"{frontend_origin}/static/core/lib/embed-flow-ui/flow-ui-embed-autoload.js"
-    flows_base = f"{flows_public_base}/flows"
-    embed_id: str | None = None
-    errors: list[str] = []
-    network_events: list[str] = []
-    try:
-        async with AsyncClient(
-            base_url=frontend_origin,
-            follow_redirects=True,
-            timeout=20.0,
-        ) as fc:
-            embed_id = await _create_embed_config(
-                frontend_origin,
-                auth_headers,
-                flow_id=flow_id,
-                unique_id=unique_id,
-                show_launcher=True,
-            )
-            mint = await fc.post(
-                f"/frontend/api/embed/configs/{embed_id}/session-token",
-                headers=auth_headers,
-                json={"expires_in_seconds": 300},
-            )
-            if mint.status_code >= 400:
-                raise AssertionError(
-                    f"embed session-token failed: {mint.status_code} {mint.text}"
-                )
-            token_payload = {"token": mint.json()["token"]}
-        page_html = _build_embed_page_html(
-            script_src=script_src,
-            embed_id=embed_id,
-            flows_base=flows_base,
-            frontend_origin=frontend_origin,
-            company_id=company_id,
-            show_launcher=True,
-        )
-        with _external_embed_origin(
-            html_page_utf8=page_html,
-            token_payload=token_payload,
-        ) as host_origin:
-            await page.goto(f"{host_origin}/", wait_until="domcontentloaded")
-            try:
-                await page.wait_for_function(
-                    "typeof window.linnexFlowUI !== 'undefined' && window.linnexFlowUI && window.linnexFlowUI.element",
-                    timeout=60_000,
-                )
-                await page.locator("flow-ui-drawer, flow-ui-page-host").first.wait_for(
-                    state="attached",
-                    timeout=30_000,
-                )
-            except Exception as exc:
-                raise AssertionError(
-                    "linnexFlowUI не смонтировался для HITL embed\n"
-                    f"errors:\n{chr(10).join(errors) or '<empty>'}\n\n"
-                    f"network:\n{chr(10).join(network_events) or '<empty>'}"
-                ) from exc
-            fab = page.locator("flow-ui-drawer").locator("button.launcher, button.fab").first
-            await expect(fab).to_be_visible(timeout=15_000)
-            await fab.click()
-            host = hitl_user_flow_ui(page, surface="embed")
-            await expect(host).to_be_visible(timeout=30_000)
-            yield host
-    finally:
-        if embed_id is not None:
-            await _delete_embed_config(frontend_origin, auth_headers, embed_id)
+    site = EmbedSite(emulator_server, page, frontend_ui, flows_ui, unique_id)
+    async with site.open(auth_headers, flow_id, company_id) as mounted:
+        await mounted.open_launcher()
+        host = hitl_user_flow_ui(page, surface="embed")
+        await expect(host).to_be_visible(timeout=30_000)
+        yield host

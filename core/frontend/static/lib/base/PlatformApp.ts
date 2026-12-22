@@ -471,7 +471,7 @@ export class PlatformApp extends PlatformElement {
 
     getBaseUrl(): string { return ''; }
     /**
-     * Ingress segment для Files API (`/crm` → `crm`). Frontend: getBaseUrl `/frontend`.
+     * Ingress segment для Files API (`/networkle` → `networkle`). Frontend: getBaseUrl `/frontend`.
      */
     getFilesRouteSegment(): string {
         const base = this.getBaseUrl();

@@ -25,10 +25,11 @@ export function forgetPushSubscription(): void {
 
 /** A signed-out account must not leave its messages in the system notification center. */
 export async function clearDeliveredPush(): Promise<void> {
+    if (!nativePushAvailable(capacitorPlatform())) return;
     const { PushNotifications } = await import('@capacitor/push-notifications');
     await Promise.all([
         PushNotifications.removeAllDeliveredNotifications(),
-        capacitorPlatform() === 'ios' ? mobileShell?.clearTimer() : undefined,
+        capacitorPlatform() === 'ios' ? mobileShell?.clearTimer?.() : undefined,
     ]);
 }
 
@@ -141,7 +142,7 @@ export async function listenForPushActions(
     refresh: () => void,
 ) {
     if (capacitorPlatform() === 'ios') {
-        await mobileShell?.addListener('timerChanged', () => {
+        await mobileShell?.addListener?.('timerChanged', () => {
             if (session()?.status === 'authenticated' && !pushDisabled()) refresh();
         });
     }
@@ -163,7 +164,7 @@ export async function registerNativePush(base: string, platform: string, current
     const app = await App.getInfo();
     const token = await nativePushToken(PushNotifications, platform);
     const subscription = nativeSubscription(platform, app.id, token);
-    if (platform === 'ios' && mobileShell) {
+    if (platform === 'ios' && mobileShell?.timerRegistration) {
         // The server can deploy before a new native app reaches the device.
         const timer = await mobileShell.timerRegistration().catch(() => null);
         if (timer?.activity_token && timer.timer_thread) {

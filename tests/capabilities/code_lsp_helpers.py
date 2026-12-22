@@ -247,26 +247,37 @@ class CodeLspRpc:
             raw_result = envelope.get("result")
         return _completion_labels(raw_result)
 
-    async def wait_completion_containing(
+    async def wait_completions(
         self,
         uri: str,
         source: str,
-        needle: str,
-        expected: str,
+        expectations: tuple[tuple[str, str], ...],
         *,
         timeout: float = _LSP_RPC_TIMEOUT_SECONDS,
-    ) -> set[str]:
-        line, character = lsp_position_after(source, needle)
-        deadline = asyncio.get_event_loop().time() + timeout
-        last: set[str] = set()
-        while asyncio.get_event_loop().time() < deadline:
-            last = await self.completion_labels(uri, line, character)
-            if labels_contain(last, expected):
-                return last
+    ) -> None:
+        """One response per cursor position, one readiness deadline for the document."""
+        pending: dict[str, set[str]] = {}
+        for needle, expected in expectations:
+            pending.setdefault(needle, set()).add(expected)
+        if not pending:
+            raise ValueError("empty completion expectations")
+        deadline = asyncio.get_running_loop().time() + timeout
+        while True:
+            missing: list[str] = []
+            for needle, required in tuple(pending.items()):
+                labels = await self.completion_labels(uri, *lsp_position_after(source, needle))
+                absent = sorted(name for name in required if not labels_contain(labels, name))
+                if absent:
+                    missing.append(
+                        f"after {needle!r} missing {absent!r}, labels={sorted(labels)!r}"
+                    )
+                else:
+                    del pending[needle]
+            if not pending:
+                return
+            if asyncio.get_running_loop().time() >= deadline:
+                raise AssertionError("missing completions:\n" + "\n".join(missing))
             await asyncio.sleep(0.4)
-        raise AssertionError(
-            f"completion after {needle!r} missing {expected!r}; labels={sorted(last)!r}"
-        )
 
     async def wait_hover_text(
         self,
@@ -479,15 +490,10 @@ def _completion_labels(result: JsonValue) -> set[str]:
     for item in items:
         if not isinstance(item, dict):
             continue
-        label = item.get("label")
-        if isinstance(label, str) and label != "":
-            labels.add(label)
-        insert_text = item.get("insertText")
-        if isinstance(insert_text, str) and insert_text != "":
-            labels.add(insert_text)
-        filter_text = item.get("filterText")
-        if isinstance(filter_text, str) and filter_text != "":
-            labels.add(filter_text)
+        for key in ("label", "insertText", "filterText"):
+            text = item.get(key)
+            if isinstance(text, str) and text:
+                labels.add(text)
         text_edit = item.get("textEdit")
         if isinstance(text_edit, dict):
             replacement_text = text_edit.get("newText")
@@ -503,7 +509,7 @@ def _markup_text(value: JsonValue) -> str:
         return value
     if isinstance(value, int | float):
         return str(value)
-    if isinstance(value, list):
+    if not isinstance(value, Mapping):
         return "\n".join(_markup_text(item) for item in value)
     inner = value.get("value")
     if isinstance(inner, str):

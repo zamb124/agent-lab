@@ -5,7 +5,7 @@
 
 Примеры:
   uv run python -m scripts.tools.report_ui_i18n_gaps
-  uv run python -m scripts.tools.report_ui_i18n_gaps --app crm
+  uv run python -m scripts.tools.report_ui_i18n_gaps --app networkle
   uv run python -m scripts.tools.report_ui_i18n_gaps --summary
 
 Ориентир: видимые строки и литералы вынести в core/i18n/translations/<locale>/{service}.json;
@@ -75,7 +75,7 @@ def main() -> int:
         "--app",
         type=str,
         default="all",
-        help="Имя сервиса (crm, flows, frontend, office, rag, sync) или all",
+        help="Имя сервиса (networkle, flows, frontend, office, rag, sync) или all",
     )
     parser.add_argument(
         "--summary",

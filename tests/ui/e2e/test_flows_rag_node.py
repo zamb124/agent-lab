@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
+from httpx2 import AsyncClient
 from playwright.async_api import Page, expect
 
 from tests.ui.e2e.flows_e2e_helpers import (
@@ -13,42 +13,18 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
     flows_drop_resource_type,
-    flows_e2e_ensure_canvas_layout,
     flows_llm_payload,
     flows_open_editor,
     flows_open_node_editor,
 )
-from tests.ui.e2e.office_e2e_helpers import office_e2e_set_locale_ru
-from tests.ui.harness import AppUI, ui_set_platform_field
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+from tests.ui.harness import AppUI, ui_set_locale_ru, ui_set_platform_field
 
 _FILES_SECTION = re.compile(r"Прикреплённые файлы|Attached files")
-_DOCUMENTS = re.compile(r"Документы namespace|Namespace documents")
+_DOCUMENTS = re.compile(r"Документы базы знаний|Knowledge base documents")
 _TEST_SECTION = re.compile(r"Проверка поиска|Search test")
-_READY = re.compile(r"Готово|Ready")
+_READY = re.compile(r"Проиндексирован|Indexed")
 _QUERY_REQUIRED = re.compile(r"Введите запрос для проверки поиска|Enter a query to test search")
 _QUERY_LABEL = re.compile(r"Запрос|Query")
-
-
-async def _rag_json(page: Page, origin: str, method: str, path: str, body: dict | None = None) -> dict:
-    url = f"{origin}{path}"
-    if method == "GET":
-        response = await page.request.get(url)
-    elif method == "POST":
-        response = await page.request.post(
-            url,
-            headers={"Content-Type": "application/json"},
-            data=body,
-        )
-    else:
-        raise AssertionError(f"unsupported method {method}")
-    if response.status >= 400:
-        raise AssertionError(f"{method} {path} -> {response.status} {await response.text()}")
-    payload = await response.json()
-    if not isinstance(payload, dict):
-        raise AssertionError(f"{method} {path} JSON object required, got {type(payload)}")
-    return payload
 
 
 @pytest.mark.asyncio
@@ -60,9 +36,9 @@ async def test_flows_rag_node_documents_and_search(
     auth_token_system: str,
     unique_id: str,
     unique_namespace_name: str,
-    rag_service,
+    rag_client_http: AsyncClient,
+    auth_headers_system: dict[str, str],
 ) -> None:
-    _ = rag_service
     flow_id = flows_doc_flow_id("ragnode", unique_id)
     await flows_api_create_flow(
         flows_ui.origin,
@@ -75,32 +51,30 @@ async def test_flows_rag_node_documents_and_search(
     )
 
     page = ui_page_system
-    await office_e2e_set_locale_ru(page)
+    await ui_set_locale_ru(page)
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
 
     namespace = unique_namespace_name
     marker = f"canvas_rag_needle_{unique_id}"
-    created = await _rag_json(
-        page,
-        flows_ui.origin,
-        "POST",
+    created = await rag_client_http.post(
         "/rag/api/v1/namespaces",
-        {"name": namespace, "description": "canvas rag node"},
+        headers=auth_headers_system,
+        json={"name": namespace, "description": "canvas rag node"},
     )
-    assert created["name"] == namespace
-    ingested = await _rag_json(
-        page,
-        flows_ui.origin,
-        "POST",
+    assert created.status_code == 201, created.text
+    assert created.json()["name"] == namespace
+    ingested = await rag_client_http.post(
         f"/rag/api/v1/namespaces/{namespace}/ingest-text",
-        {
+        headers=auth_headers_system,
+        json={
             "text": f"Правила возврата: {marker}. Срок 14 дней.",
             "document_name": "returns.md",
         },
     )
-    assert ingested["status"] == "completed"
-    assert ingested["document_name"] == "returns.md"
+    assert ingested.status_code == 200, ingested.text
+    result = ingested.json()
+    assert result["status"] == "completed"
+    assert result["document_name"] == "returns.md"
 
     node_id = await flows_drop_resource_type(
         page,

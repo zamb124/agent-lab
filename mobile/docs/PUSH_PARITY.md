@@ -74,7 +74,7 @@ await notify_user(user_id, meeting_reminder(event, action_url), company_id=event
 | Событие | Web и PWA | На ОС есть Linnex и Agents | Только Linnex | Только Agents |
 |---|---|---|---|---|
 | `flows/task_completed` | Да | Agents | Linnex | Agents |
-| `crm/crm_task_updated` | Да | Linnex | Linnex | — |
+| `networkle/networkle_task_updated` | Да | Linnex | Linnex | — |
 
 Для исключений задай `Notification.push_products`. Список `["agents", "web"]` ограничит системные баннеры, `["*"]` выберет все подписки, `[]` оставит только интерфейс. По умолчанию работают маршруты. Адресация не выдаёт права на данные. Центр уведомлений общий для авторизованного пользователя.
 

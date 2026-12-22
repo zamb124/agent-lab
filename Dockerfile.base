@@ -13,7 +13,7 @@
 #   make base
 #
 # Когда пересобирать: при изменении ЛЮБОЙ зависимости в группах core / agents /
-# worker-base / rag-worker / crm / rag / sync / browser в pyproject.toml.
+# worker-base / rag-worker / networkle / rag / sync / browser в pyproject.toml.
 # Группа `dev` в base НЕ ставится (нужна только для test runner).
 
 FROM ghcr.io/astral-sh/uv:bookworm-slim
@@ -114,7 +114,7 @@ RUN curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh &&
 
 # Копируем только файлы зависимостей
 COPY pyproject.toml uv.lock README.md ./
-# sdk — workspace-мембер (platform-sdk): uv export резолвит его по пути,
+# sdk — workspace-мембер (linnex-platform-sdk): uv export резолвит его по пути,
 # без исходника export падает "Distribution not found at: file:///app/sdk".
 COPY sdk/ ./sdk/
 
@@ -140,7 +140,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         --group agents \
         --group worker-base \
         --group rag-worker \
-        --group crm \
+        --group networkle \
         --group rag \
         --group sync \
         --group voice \

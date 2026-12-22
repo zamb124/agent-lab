@@ -72,7 +72,7 @@ describe('lara chat — memory brain', function () {
                     .banks=${BANKS}
                     .events=${EVENTS}
                     locale="ru"
-                    .networkleHref=${(namespace: string) => `/crm/${namespace}/entities`}
+                    .networkleHref=${(namespace: string) => `/networkle/${namespace}/entities`}
                 ></flow-ui-memory-brains>
             </div>
         `);
@@ -126,7 +126,7 @@ describe('lara chat — memory brain', function () {
         // Ссылка на полный граф в NetWorkle — память можно рассмотреть целиком
         const networkleLink = panel.querySelector('a.networkle-link') as HTMLAnchorElement;
         if (!(networkleLink instanceof HTMLAnchorElement)) throw new Error('NetWorkle link required');
-        expect(networkleLink.href).to.include('/crm/lara-memory/entities');
+        expect(networkleLink.href).to.include('/networkle/lara-memory/entities');
 
         // Граф памяти: пузыри сущностей, которые агент реально использовал
         await waitUntil(() => (panel.querySelector('.graph-zone svg') instanceof SVGElement), 'memory graph rendered', { timeout: 8000 });

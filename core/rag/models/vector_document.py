@@ -241,6 +241,7 @@ class VectorDocument(PlatformModel):
         *,
         limit: int,
         target_embedding_model: str,
+        company_models: dict[str, str],
     ) -> list[tuple[str, str, str]]:
         """Строки (vector_document_id, content, company_id) для перевекторизации: модель пустая или не target, content непустой. ORDER BY company_rank ASC, company_id ASC, vector_document_id ASC. limit <= 0 — ValueError."""
         if limit <= 0:
@@ -252,7 +253,7 @@ class VectorDocument(PlatformModel):
                 SELECT vector_document_id, content, company_id,
                        row_number() OVER (PARTITION BY company_id ORDER BY vector_document_id ASC) AS company_rank
                 FROM vector_documents
-                WHERE (embedding_model IS NULL OR embedding_model <> $1)
+                WHERE embedding_model IS DISTINCT FROM COALESCE($3::jsonb ->> company_id, $1)
                   AND content IS NOT NULL
                   AND content <> ''
                   AND company_id IS NOT NULL
@@ -261,7 +262,7 @@ class VectorDocument(PlatformModel):
             ORDER BY company_rank ASC, company_id ASC, vector_document_id ASC
             LIMIT $2
             """,
-            [target_embedding_model, limit],
+            [target_embedding_model, limit, json.dumps(company_models)],
             using="rag",
         )
         stale_chunks: list[tuple[str, str, str]] = []
@@ -280,8 +281,10 @@ class VectorDocument(PlatformModel):
     @classmethod
     async def update_embedding_and_model(
         cls,
-        doc_embeddings: list[tuple[str, list[float]]],
+        doc_embeddings: list[tuple[str, str, list[float]]],
         target_embedding_model: str,
+        *,
+        company_id: str,
     ) -> int:
         """Пишет embedding, embedding_model и updated_at по vector_document_id. Пустой список — 0. Нет строки — она не входит в число."""
         if len(doc_embeddings) == 0:
@@ -289,15 +292,16 @@ class VectorDocument(PlatformModel):
         updated = 0
         now = utcnow()
         async with atomic(using="rag"):
-            for chunk_id, embedding in doc_embeddings:
+            for chunk_id, content, embedding in doc_embeddings:
                 rows = await execute_raw(
                     """
                     UPDATE vector_documents
                     SET embedding = $2::vector, embedding_model = $3, updated_at = $4
-                    WHERE vector_document_id = $1
+                    WHERE vector_document_id = $1 AND company_id = $5 AND content = $6
+                      AND embedding_model IS DISTINCT FROM $3
                     RETURNING vector_document_id
                     """,
-                    [chunk_id, _vector_literal(embedding), target_embedding_model, now],
+                    [chunk_id, _vector_literal(embedding), target_embedding_model, now, company_id, content],
                     using="rag",
                 )
                 updated += len(rows)

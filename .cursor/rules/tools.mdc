@@ -29,7 +29,7 @@ alwaysApply: false
 5. Один домен — один класс клиента с одним именем; подкласс `core.clients.*Client` под тем же именем в `apps/flows` запрещён.
 6. `CodeTool` и `CodeNode` передают в функцию `(args, state)`. При нескольких функциях верхнего уровня обязателен `entrypoint`. Импорты проверяет Sandbox при публикации → [eval.mdc](eval.mdc).
 7. Доступ при вызове — `check_tool_permission` (`apps/flows/src/tools/authz_gate.py`) в `BaseTool._check_permission`: пустой `permission` — членство в компании, иначе группа через OpenFGA; tool grants и tag groups не PDP. Для вызова из Sandbox дополнительно проверяются подпись, контекст исполнения и право на конкретный `tools.<tool_id>`.
-8. Tag: один primary tag из `TOOL_TAG_WHITELIST` (`scripts/gates/flows/tool_tags.py`); два — только `{crm, worktracker}`; facet-теги запрещены; MCP-tools — `["mcp", "mcp:<server_id>"]`, flow-as-tool — `flow`.
+8. Tag: один primary tag из `TOOL_TAG_WHITELIST` (`scripts/gates/flows/tool_tags.py`); два — только `{networkle, worktracker}`; facet-теги запрещены; MCP-tools — `["mcp", "mcp:<server_id>"]`, flow-as-tool — `flow`.
 9. Picker `GET /flows/api/v1/tools/all`: каталог компании (`list_index`, MCP — SQL-предикат) ∪ listed platform tools, видимость — `page_viewable_tool_ids`/`page_viewable_flow_ids` (`batch_check` окна страницы), `total` — размер каталога; tool без tuple не виден; FGA с `builtin_tool_ids()` не снимается.
 10. Параметры builtin — JSON Schema с object root и `additionalProperties: false`; строгая схема для провайдера — `compile_openai_strict_parameters` (`apps/flows/src/tools/provider_schema.py`).
 11. Write-tools объявляют `effects` и `confirmation_floor` в декларации; `POST /flows/api/v1/tools/preview` отдаёт `model_view` (что видит LLM) и `execution_plan` (эффекты, маскированные аргументы, `requires_approval` при `confirmation_floor ∈ {preview, approval}`).
@@ -37,14 +37,14 @@ alwaysApply: false
 13. Flow UI tools (`ui_render`, `ui_navigate`, `state_set`, `apps/flows/tools/flows/flow_ui_tools.py`) только ставят события в очередь и пишут state → `flow_ui.mdc`.
 14. Описания групп генерирует `tool_tag_groups_describe_tick` (flows_worker, cron `0 3 * * *`), без LLM при неизменном `content_hash`.
 15. Новый метод SDK объявляется в каталоге Sandbox. Сигнатуры, подсказки и документация строятся из `CapabilityManifest` → `sandbox.mdc`. Шаблон ноды для инструмента создаёт `sdk::tool_source`. Для каталога и точечного запроса Flows использует `SandboxClient.tool_sources`.
-16. Память CRM использует единую операцию для инструмента и SDK с обязательным `namespace` → `crm.mdc` § Память агентов.
+16. Память NetWorkle использует единую операцию для инструмента и SDK с обязательным `namespace` → `networkle.mdc` § Память агентов.
 17. Участие builtin в picker узла определяется реестром и правами просмотра. Публикация в SDK управляется `listed_in_platform_tool_docs`. Для делегирования из `sandbox_codegen` требуется явная привязка `codegen_capability` к проверенному методу. Снимок берётся из активной волны узла. Ссылки с настройками, запись и действия с подтверждением выполняются отдельно.
 18. Команды `local_*` и `flows_editor_*` объявляются через `sandbox_tool`. Клиент выполняет их по прерыванию `client_tools` → `desktop.mdc`. Операции `work_*` используют тот же каталог инструментов и API Worktracker → `worktracker.mdc`.
 19. Для каждого builtin проверяй границу SDK на всех языках и предметный результат или штатное прерывание в VM → [sandbox.mdc](sandbox.mdc) § Гейты.
 
 ## Запреты
 
-1. `ServiceClient()`, `WikiClient()`, `CrmClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SandboxClient()`, `DatasourceClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
+1. `ServiceClient()`, `WikiClient()`, `NetworkleClient()`, `SyncClient()`, `RagClient()`, `GeoClient()`, `SandboxClient()`, `DatasourceClient()`, `DocumentsClient()`, `FilesClient()`, `StockClient()`, `SecretsClient()`, `SchedulerClient()`, `FlowsClient()`, `BrowserClient()`, `platform_facades`, `runtime_deps`, Port/Facade, `get_*_service`/`get_*_facade` и параметр `di` в `apps/flows/tools/**`. Клиент peer-сервиса приходит параметром и сопоставляется по типу из `builtin_tool_clients`.
 2. Глобальный `ToolAuthzGate`, bind/reset hook, вызов `_run_impl` в обход PDP.
 3. Класс-посредник, который только делегирует в сервис flows.
 4. Прямой вызов pipeline-библиотеки (`read_files_to_envelope`, `FileReader.read`, `FileWriter.write`, `DocxTemplater`, `materialize_image_regions`, `core.viz`, `TextTransformService`) в `apps/flows/tools/**`: исполнение — только через capability-пару → `eval.mdc` § Границы исполнения (эталон запрета — `read_files_to_envelope` в `read_file`). `[без гейта]`

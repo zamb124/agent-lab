@@ -7,7 +7,6 @@ REST — Granian :9021. После RPC — `GET /realtime/api/v1/events/{id}/ter
 
 from __future__ import annotations
 
-import asyncio
 import re
 import uuid
 from collections.abc import Awaitable, Callable
@@ -15,12 +14,23 @@ from dataclasses import dataclass
 from typing import Literal
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.worktracker.realtime.command_router import WORKTRACKER_OPERATIONS
-from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
-from core.utils.tokens import get_token_service
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from core.types import JsonObject, JsonValue, require_json_object
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    RestMirror,
+    event_payload,
+    expect_json,
+    str_field,
+)
+from tests.worktracker.helpers.builders import (
+    build_board_payload,
+    build_manual_work_item_payload,
+    build_queue_payload,
+)
 
 _API = "/worktracker/api/v1"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
@@ -46,15 +56,8 @@ SetupFn = Callable[["LiveCtx"], Awaitable[JsonObject]]
 
 
 @dataclass(frozen=True)
-class RestMirror:
-    method: str
-    url: str
-    strategy: PayloadStrategy
-
-
-@dataclass(frozen=True)
 class OpCase:
-    rest: RestMirror
+    rest: RestMirror[PayloadStrategy]
     setup: SetupFn
     same_resource: bool
     compare: CompareMode
@@ -71,58 +74,18 @@ class LiveCtx:
     marker: str | None = None
 
 
-def _json(response: Response, label: str) -> JsonObject:
-    return parse_json_object(response.content, label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
-
-
-def _strip_transport_marker(text: str) -> str:
-    if text.endswith("-ws"):
-        return text[: -len("-ws")]
-    if text.endswith("-rest"):
-        return text[: -len("-rest")]
-    return text
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _strip_transport_marker(value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
+_normalize = CommandResult(_VOLATILE_KEYS, re.compile(r"-(?:ws|rest)\Z")).normalize
 
 
 async def _create_queue(ctx: LiveCtx) -> JsonObject:
-    slug = f"q-{ctx.unique_id}-{ctx.suffix}"
+    payload = build_queue_payload(f"{ctx.unique_id}-{ctx.suffix}", name=f"Live queue {ctx.unique_id}")
     response = await ctx.client.post(
         f"{_API}/work-queues",
         headers=ctx.headers,
-        json={"name": f"Live queue {ctx.unique_id}", "slug": slug},
+        json=payload,
     )
-    body = await _expect_json(response, ok=(201,), label="create_queue")
-    ctx.marker = slug
+    body = expect_json(response, ok=(201,), label="create_queue")
+    ctx.marker = payload["slug"]
     return body
 
 
@@ -131,26 +94,19 @@ async def _create_board(ctx: LiveCtx) -> JsonObject:
     response = await ctx.client.post(
         f"{_API}/boards",
         headers=ctx.headers,
-        json={
-            "name": f"Live board {ctx.unique_id}",
-            "namespace": namespace,
-            "columns": [
-                {"board_column_id": "todo", "label": "To do", "state": "open", "position": 0},
-                {"board_column_id": "done", "label": "Done", "state": "done", "position": 1},
-            ],
-        },
+        json=build_board_payload(ctx.unique_id, namespace=namespace, name=f"Live board {ctx.unique_id}"),
     )
-    body = await _expect_json(response, ok=(201,), label="create_board")
+    body = expect_json(response, ok=(201,), label="create_board")
     ctx.marker = namespace
     return body
 
 
 async def _create_item(ctx: LiveCtx, extra: JsonObject | None = None) -> JsonObject:
-    payload: JsonObject = {"title": f"Live item {ctx.unique_id}-{ctx.suffix}"}
+    payload = build_manual_work_item_payload(ctx.unique_id, title=f"Live item {ctx.unique_id}-{ctx.suffix}")
     if extra is not None:
         payload.update(extra)
     response = await ctx.client.post(f"{_API}/work-items", headers=ctx.headers, json=payload)
-    return await _expect_json(response, ok=(201,), label="create_item")
+    return expect_json(response, ok=(201,), label="create_item")
 
 
 async def _setup_items_list(ctx: LiveCtx) -> JsonObject:
@@ -165,9 +121,9 @@ async def _setup_mine_summary(ctx: LiveCtx) -> JsonObject:
     return {}
 
 
-async def _setup_item_get(ctx: LiveCtx) -> JsonObject:
+async def _setup_item_id(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
-    return {"work_item_id": _str_field(item, "work_item_id")}
+    return {"work_item_id": str_field(item, "work_item_id")}
 
 
 async def _setup_item_create(ctx: LiveCtx) -> JsonObject:
@@ -177,7 +133,7 @@ async def _setup_item_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_item_update(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
     return {
-        "work_item_id": _str_field(item, "work_item_id"),
+        "work_item_id": str_field(item, "work_item_id"),
         "title": f"Renamed {ctx.unique_id}",
         "description": "live-update",
     }
@@ -186,7 +142,7 @@ async def _setup_item_update(ctx: LiveCtx) -> JsonObject:
 async def _setup_item_assign(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
     return {
-        "work_item_id": _str_field(item, "work_item_id"),
+        "work_item_id": str_field(item, "work_item_id"),
         "assignment": {"assignee_kind": "users", "user_ids": [ctx.system_user2_id]},
     }
 
@@ -196,63 +152,58 @@ async def _setup_item_move(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(
         ctx,
         {
-            "board_id": _str_field(board, "board_id"),
+            "board_id": str_field(board, "board_id"),
             "board_column_id": "todo",
         },
     )
-    return {"work_item_id": _str_field(item, "work_item_id"), "board_column_id": "done"}
+    return {"work_item_id": str_field(item, "work_item_id"), "board_column_id": "done"}
 
 
 async def _setup_item_claim(ctx: LiveCtx) -> JsonObject:
     queue = await _create_queue(ctx)
     item = await _create_item(
         ctx,
-        {"assignment": {"assignee_kind": "queue", "work_queue_id": _str_field(queue, "work_queue_id")}},
+        {"assignment": {"assignee_kind": "queue", "work_queue_id": str_field(queue, "work_queue_id")}},
     )
-    return {"work_item_id": _str_field(item, "work_item_id")}
+    return {"work_item_id": str_field(item, "work_item_id")}
 
 
 async def _setup_item_comment(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
-    return {"work_item_id": _str_field(item, "work_item_id"), "text": f"note {ctx.unique_id}"}
+    return {"work_item_id": str_field(item, "work_item_id"), "text": f"note {ctx.unique_id}"}
 
 
 async def _setup_item_comments_list(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
-    work_item_id = _str_field(item, "work_item_id")
+    work_item_id = str_field(item, "work_item_id")
     added = await ctx.client.post(
         f"{_API}/work-items/{work_item_id}/comments",
         headers=ctx.headers,
         json={"text": f"listed {ctx.unique_id}"},
     )
-    _ = await _expect_json(added, ok=(201,), label="add_comment")
+    _ = expect_json(added, ok=(201,), label="add_comment")
     return {"work_item_id": work_item_id}
 
 
 async def _setup_item_complete(ctx: LiveCtx) -> JsonObject:
     item = await _create_item(ctx)
     return {
-        "work_item_id": _str_field(item, "work_item_id"),
+        "work_item_id": str_field(item, "work_item_id"),
         "resolution_id": f"resolution-{ctx.unique_id}",
         "resolution_text": f"done {ctx.unique_id}",
     }
 
 
-async def _setup_item_cancel(ctx: LiveCtx) -> JsonObject:
-    item = await _create_item(ctx)
-    return {"work_item_id": _str_field(item, "work_item_id")}
-
-
 async def _setup_boards_list(ctx: LiveCtx) -> JsonObject:
     board = await _create_board(ctx)
-    namespace = _str_field(board, "namespace")
+    namespace = str_field(board, "namespace")
     ctx.marker = namespace
     return {"namespace": namespace, "limit": 200, "offset": 0}
 
 
 async def _setup_board_get(ctx: LiveCtx) -> JsonObject:
     board = await _create_board(ctx)
-    return {"board_id": _str_field(board, "board_id")}
+    return {"board_id": str_field(board, "board_id")}
 
 
 async def _setup_board_create(ctx: LiveCtx) -> JsonObject:
@@ -269,7 +220,7 @@ async def _setup_board_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_board_update(ctx: LiveCtx) -> JsonObject:
     board = await _create_board(ctx)
     return {
-        "board_id": _str_field(board, "board_id"),
+        "board_id": str_field(board, "board_id"),
         "name": f"Renamed board {ctx.unique_id}",
     }
 
@@ -288,26 +239,21 @@ async def _setup_queue_create(ctx: LiveCtx) -> JsonObject:
 async def _setup_queue_update(ctx: LiveCtx) -> JsonObject:
     queue = await _create_queue(ctx)
     return {
-        "work_queue_id": _str_field(queue, "work_queue_id"),
+        "work_queue_id": str_field(queue, "work_queue_id"),
         "name": f"Renamed queue {ctx.unique_id}",
         "description": "live-queue",
     }
 
 
-async def _setup_queue_remove(ctx: LiveCtx) -> JsonObject:
+async def _setup_queue_id(ctx: LiveCtx) -> JsonObject:
     queue = await _create_queue(ctx)
-    return {"work_queue_id": _str_field(queue, "work_queue_id")}
-
-
-async def _setup_members_list(ctx: LiveCtx) -> JsonObject:
-    queue = await _create_queue(ctx)
-    return {"work_queue_id": _str_field(queue, "work_queue_id")}
+    return {"work_queue_id": str_field(queue, "work_queue_id")}
 
 
 async def _setup_member_add(ctx: LiveCtx) -> JsonObject:
     queue = await _create_queue(ctx)
     return {
-        "work_queue_id": _str_field(queue, "work_queue_id"),
+        "work_queue_id": str_field(queue, "work_queue_id"),
         "member": {"actor_kind": "user", "user_id": ctx.system_user2_id},
         "role": "member",
     }
@@ -315,13 +261,13 @@ async def _setup_member_add(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_member_remove(ctx: LiveCtx) -> JsonObject:
     queue = await _create_queue(ctx)
-    work_queue_id = _str_field(queue, "work_queue_id")
+    work_queue_id = str_field(queue, "work_queue_id")
     added = await ctx.client.post(
         f"{_API}/work-queues/{work_queue_id}/members",
         headers=ctx.headers,
         json={"member": {"actor_kind": "user", "user_id": ctx.system_user2_id}, "role": "member"},
     )
-    _ = await _expect_json(added, ok=(201,), label="add_member")
+    _ = expect_json(added, ok=(201,), label="add_member")
     return {
         "work_queue_id": work_queue_id,
         "member": {"actor_kind": "user", "user_id": ctx.system_user2_id},
@@ -343,7 +289,7 @@ _CASES: dict[str, OpCase] = {
     ),
     "worktracker/work_items/item_requested": OpCase(
         RestMirror("GET", f"{_API}/work-items/{{work_item_id}}", "none"),
-        _setup_item_get,
+        _setup_item_id,
         True,
         "exact",
     ),
@@ -397,7 +343,7 @@ _CASES: dict[str, OpCase] = {
     ),
     "worktracker/work_items/cancel_requested": OpCase(
         RestMirror("POST", f"{_API}/work-items/{{work_item_id}}/cancel", "none"),
-        _setup_item_cancel,
+        _setup_item_id,
         False,
         "normalized",
     ),
@@ -445,13 +391,13 @@ _CASES: dict[str, OpCase] = {
     ),
     "worktracker/work_queues/remove_requested": OpCase(
         RestMirror("DELETE", f"{_API}/work-queues/{{work_queue_id}}", "none"),
-        _setup_queue_remove,
+        _setup_queue_id,
         False,
         "normalized",
     ),
     "worktracker/work_queues/members_list_requested": OpCase(
         RestMirror("GET", f"{_API}/work-queues/{{work_queue_id}}/members", "none"),
-        _setup_members_list,
+        _setup_queue_id,
         True,
         "exact",
     ),
@@ -470,67 +416,17 @@ _CASES: dict[str, OpCase] = {
 }
 
 
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 15.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            event_type = event.get("type")
-            if event_type not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
-    assert stored.status_code == 200, stored.text
-    assert _json(stored, "stored")["type"] == canonical_type
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = _json(terminal_http, "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    assert require_json_object(terminal["meta"])["causation_id"] == event_id
-    return terminal_ws
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
     headers: dict[str, str],
-    rest: RestMirror,
+    rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
     for match in _PATH_PLACEHOLDER.finditer(rest.url):
         key = match.group(1)
-        path_params[key] = _str_field(payload, key)
+        path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
     query: dict[str, str | int | float | bool] | None = None
@@ -554,7 +450,7 @@ async def _rest_command(
         json=json_body,
         params=query,
     )
-    return await _expect_json(
+    return expect_json(
         response,
         ok=(200, 201, 204),
         label=f"REST {rest.method} {url}",
@@ -629,10 +525,7 @@ async def test_worktracker_op_ws_rest_identical(
     worktracker_http_service: None,
     realtime_service: None,
     worktracker_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
+    system_commands: CommandSession,
     system_user2_id: str,
     unique_id: str,
 ) -> None:
@@ -640,40 +533,39 @@ async def test_worktracker_op_ws_rest_identical(
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
         client=worktracker_client_http,
-        headers=auth_headers_system,
+        headers=system_commands.principal.headers,
         unique_id=unique_id,
         suffix="ws",
-        system_user_id=system_user_id,
+        system_user_id=system_commands.principal.user_id,
         system_user2_id=system_user2_id,
     )
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await system_commands.send(
+        timeout_sec=15.0,
         canonical_type=canonical_type,
         payload=ws_payload,
     )
     assert str(ws_event["type"]).endswith("_succeeded"), (
         f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
     )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
         rest_marker = ws_ctx.marker
     else:
         rest_ctx = LiveCtx(
             client=worktracker_client_http,
-            headers=auth_headers_system,
+            headers=system_commands.principal.headers,
             unique_id=unique_id,
             suffix="rest",
-            system_user_id=system_user_id,
+            system_user_id=system_commands.principal.user_id,
             system_user2_id=system_user2_id,
         )
         rest_payload = await case.setup(rest_ctx)
         rest_marker = rest_ctx.marker
     rest_result = await _rest_command(
         client=worktracker_client_http,
-        headers=auth_headers_system,
+        headers=system_commands.principal.headers,
         rest=case.rest,
         payload=rest_payload,
     )
@@ -683,7 +575,7 @@ async def test_worktracker_op_ws_rest_identical(
         # Новая команда с тем же текстом не подменяет подтверждение первого хода.
         repeated = await _rest_command(
             client=worktracker_client_http,
-            headers=auth_headers_system,
+            headers=system_commands.principal.headers,
             rest=case.rest,
             payload={**rest_payload, "resolution_id": str(uuid.uuid4())},
         )
@@ -702,19 +594,17 @@ async def test_worktracker_op_ws_rest_identical(
 async def test_worktracker_get_missing_failed_terminal(
     worktracker_http_service: None,
     realtime_service: None,
-    realtime_session_client: AsyncClient,
-    auth_token_system: str,
+    system_commands: CommandSession,
     unique_id: str,
 ) -> None:
     _ = worktracker_http_service, realtime_service
-    event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    event = await system_commands.send(
+        timeout_sec=15.0,
         canonical_type="worktracker/work_items/item_requested",
         payload={"work_item_id": f"wi_missing_{unique_id}"},
     )
     assert event["type"] == "worktracker/work_items/item_failed"
-    payload = _event_payload(event)
+    payload = event_payload(event)
     assert payload["error_code"] == "not_found"
 
 
@@ -723,16 +613,14 @@ async def test_worktracker_get_missing_failed_terminal(
 async def test_worktracker_create_empty_payload_failed_terminal(
     worktracker_http_service: None,
     realtime_service: None,
-    realtime_session_client: AsyncClient,
-    auth_token_system: str,
+    system_commands: CommandSession,
 ) -> None:
     _ = worktracker_http_service, realtime_service
-    event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    event = await system_commands.send(
+        timeout_sec=15.0,
         canonical_type="worktracker/work_items/create_requested",
         payload={},
     )
     assert event["type"] == "worktracker/work_items/create_failed"
-    payload = _event_payload(event)
+    payload = event_payload(event)
     assert payload["error_code"] == "ws_invalid_payload"

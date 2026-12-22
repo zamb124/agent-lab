@@ -101,6 +101,7 @@ export interface ApiKeyCreate {
      * Разрешения
      */
     "scopes": string[];
+    "router_policy"?: RouterKeyPolicy | null | undefined;
     [key: string]: unknown;
 }
 
@@ -112,6 +113,8 @@ export interface ApiKeyCreated {
     "name": string;
     "key_prefix": string;
     "scopes": string[];
+    "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
     "secret": string;
@@ -135,6 +138,8 @@ export interface ApiKeyListItem {
     "name": string;
     "key_prefix": string;
     "scopes": string[];
+    "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
     [key: string]: unknown;
@@ -160,6 +165,8 @@ export interface ApiKeyRenamed {
     "name": string;
     "key_prefix": string;
     "scopes": string[];
+    "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
     "success"?: boolean | undefined;
@@ -332,7 +339,7 @@ export type AuthzGrantSource = "direct" | "group" | "inherited" | "company_visib
 /**
  * AuthzObjectType
  */
-export type AuthzObjectType = "user" | "group" | "company" | "platform" | "platform_namespace" | "crm_namespace" | "crm_entity" | "wiki_page" | "document_catalog" | "document_file" | "sync_channel" | "work_queue" | "mailbox_binding" | "flow" | "flow_branch" | "tool" | "flow_ui_share" | "datasource" | "stock_warehouse";
+export type AuthzObjectType = "user" | "group" | "company" | "platform" | "platform_namespace" | "networkle_namespace" | "networkle_entity" | "wiki_page" | "document_catalog" | "document_file" | "sync_channel" | "work_queue" | "mailbox_binding" | "flow" | "flow_branch" | "tool" | "flow_ui_share" | "datasource" | "stock_warehouse";
 
 /**
  * AuthzRelation
@@ -409,6 +416,8 @@ export interface BillingPlanChangeResponse {
 export interface BillingSubscription {
     "plan": string;
     "balance": number;
+    "available_balance": number;
+    "router_held": number;
     "monthly_budget": number;
     "current_month_spent": number;
     "billing_period_start": string;
@@ -642,7 +651,7 @@ export interface CompanyStorageRoutePayload {
 }
 
 /**
- * Lightweight company_workspace без CRM template.
+ * Lightweight company_workspace без NETWORKLE template.
  */
 export interface ConsoleNamespaceCreatePayload {
     "name": string;
@@ -662,6 +671,8 @@ export interface ConsoleNamespacesListPayload {
     "kinds"?: NamespaceKind[] | undefined;
     [key: string]: unknown;
 }
+
+export type Counter = number;
 
 /**
  * Запрос на создание конфигурации виджета
@@ -862,7 +873,7 @@ export interface CustomProviderUpdatePayload {
 export interface DashboardStats {
     "flows_total": number;
     /**
-     * Platform Namespace компании — пространства CRM и Sync
+     * Platform Namespace компании — пространства NETWORKLE и Sync
      */
     "namespaces_total": number;
     "rag_namespaces_total": number;
@@ -1435,6 +1446,10 @@ export interface ListResponse_TransactionResponse_ {
     [key: string]: unknown;
 }
 
+export type ModelName = string;
+
+export type Money = number | string;
+
 /**
  * Пространство компании. Таблица ``namespaces`` в ``platform_shared``.
  * 
@@ -1470,7 +1485,7 @@ export interface Namespace {
     /**
      * Опционально: UI заметок и значения по умолчанию
      */
-    "crm_settings"?: NamespaceCRMSettings | null | undefined;
+    "networkle_settings"?: NamespaceNetworkleSettings | null | undefined;
     /**
      * Опционально: дефолты транскрипции и речи в ленту для каналов пространства
      */
@@ -1505,9 +1520,14 @@ export interface NamespaceAutomationRule {
 }
 
 /**
- * Настройки CRM для namespace (заметки: голос, контекст, метаданные интеграций).
+ * Вид платформенного namespace (company workspace / personal / technical).
  */
-export interface NamespaceCRMSettings {
+export type NamespaceKind = "company_workspace" | "personal" | "technical";
+
+/**
+ * Настройки NETWORKLE для namespace (заметки: голос, контекст, метаданные интеграций).
+ */
+export interface NamespaceNetworkleSettings {
     "show_note_voice_ui"?: boolean | undefined;
     "default_note_voice"?: "self" | "none" | "last" | undefined;
     "default_context_entity_id"?: string | null | undefined;
@@ -1534,11 +1554,6 @@ export interface NamespaceCRMSettings {
     "agent_memory_disposition"?: AgentMemoryDisposition | null | undefined;
     [key: string]: unknown;
 }
-
-/**
- * Вид платформенного namespace (company workspace / personal / technical).
- */
-export type NamespaceKind = "company_workspace" | "personal" | "technical";
 
 /**
  * Настройки Sync для namespace (поведение каналов и звонков пространства).
@@ -1639,6 +1654,28 @@ export interface OffsetPage_Namespace_ {
  */
 export interface OffsetPage_PlatformBillingCompanyOverviewItem_ {
     "items": PlatformBillingCompanyOverviewItem[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
+ * OffsetPage[RouterProjectBudget]
+ */
+export interface OffsetPage_RouterProjectBudget_ {
+    "items": RouterProjectBudget[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
+ * OffsetPage[RouterProjectCatalog]
+ */
+export interface OffsetPage_RouterProjectCatalog_ {
+    "items": RouterProjectCatalog[];
     "total": number;
     "limit": number;
     "offset": number;
@@ -1758,6 +1795,7 @@ export interface PlatformBillingCompanyPricesResponse {
     "unit_effective"?: Record<string, Record<string, number>> | null | undefined;
     "tariff_plan"?: string | null | undefined;
     "tariff_multipliers"?: Record<string, Record<string, number>> | undefined;
+    "managed_usd_multiplier"?: number | null | undefined;
     "storage_override"?: Record<string, Record<string, number>> | null | undefined;
     [key: string]: unknown;
 }
@@ -1909,6 +1947,71 @@ export interface PlatformTracingSpanItem {
     "events"?: TraceSpanEvent[] | undefined;
     "company_name"?: string | null | undefined;
     "user_display_name"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterDailyBudget
+ */
+export interface RouterDailyBudget {
+    "charged_rub": Money;
+    "held_rub": Money;
+    "remaining_rub": Money | null;
+    "resets_at": string;
+    [key: string]: unknown;
+}
+
+export type RouterDailyLimit = number | string;
+
+/**
+ * RouterKeyPolicy
+ */
+export interface RouterKeyPolicy {
+    "project_id": RouterProjectId;
+    "billing_mode": "byok" | "managed";
+    "models": ModelName[];
+    "methods": RouterMethod[];
+    "expires_at": string;
+    "daily_limit_rub"?: RouterDailyLimit | null | undefined;
+    [key: string]: unknown;
+}
+
+export type RouterMethod = "chat/completions" | "responses" | "messages" | "generateContent" | "streamGenerateContent" | "embeddings" | "rerank" | "images/generations" | "images/edits" | "audio/speech" | "audio/transcriptions";
+
+/**
+ * RouterProjectBudget
+ */
+export interface RouterProjectBudget {
+    "project_id": RouterProjectId;
+    "revision": number;
+    "managed_daily_limit_rub": RouterDailyLimit | null;
+    "byok_daily_requests": number | null;
+    "managed": RouterDailyBudget;
+    "byok_admissions": Counter;
+    "byok_remaining": Counter | null;
+    [key: string]: unknown;
+}
+
+/**
+ * Public model IDs and methods only. A preview cannot grant access.
+ */
+export interface RouterProjectCatalog {
+    "project_id": RouterProjectId;
+    "byok": Record<string, RouterMethod[]>;
+    "managed": Record<string, RouterMethod[]>;
+    [key: string]: unknown;
+}
+
+export type RouterProjectId = string;
+
+/**
+ * RouterProjectLimits
+ */
+export interface RouterProjectLimits {
+    "project_id": RouterProjectId;
+    "revision": number;
+    "managed_daily_limit_rub": RouterDailyLimit | null;
+    "byok_daily_requests": number | null;
     [key: string]: unknown;
 }
 
@@ -2372,6 +2475,9 @@ export interface FrontendCommandMap {
     "frontend/platform_tracing/facet_users_requested": { payload: TracingFacetPayload; result: PlatformTracingFacetItemsResponse },
     "frontend/platform_tracing/spans_requested": { payload: TracingSpansPayload; result: CursorPage_PlatformTracingSpanItem_ },
     "frontend/platform_tracing/trace_tree_requested": { payload: TracingTraceIdPayload; result: TracingTraceTree },
+    "frontend/router_project_limits/list_requested": { payload: OffsetPayload; result: OffsetPage_RouterProjectBudget_ },
+    "frontend/router_project_limits/update_requested": { payload: RouterProjectLimits; result: RouterProjectBudget },
+    "frontend/router_project_models/list_requested": { payload: OffsetPayload; result: OffsetPage_RouterProjectCatalog_ },
     "frontend/team/list_requested": { payload: TeamMembersListPayload; result: OffsetPage_TeamMemberResponse_ },
     "frontend/team/remove_requested": { payload: TeamMemberIdPayload; result: TeamMemberRemoveResponse },
     "frontend/team/update_requested": { payload: TeamMemberRolesUpdatePayload; result: TeamMemberRoleUpdateResponse }
@@ -2631,6 +2737,15 @@ export interface FrontendEventMap {
     "frontend/platform_tracing/trace_tree_failed": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_requested": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_succeeded": PlatformCommandEventPayload,
+    "frontend/router_project_limits/list_failed": PlatformCommandEventPayload,
+    "frontend/router_project_limits/list_requested": PlatformCommandEventPayload,
+    "frontend/router_project_limits/list_succeeded": PlatformCommandEventPayload,
+    "frontend/router_project_limits/update_failed": PlatformCommandEventPayload,
+    "frontend/router_project_limits/update_requested": PlatformCommandEventPayload,
+    "frontend/router_project_limits/update_succeeded": PlatformCommandEventPayload,
+    "frontend/router_project_models/list_failed": PlatformCommandEventPayload,
+    "frontend/router_project_models/list_requested": PlatformCommandEventPayload,
+    "frontend/router_project_models/list_succeeded": PlatformCommandEventPayload,
     "frontend/team/list_failed": PlatformCommandEventPayload,
     "frontend/team/list_requested": PlatformCommandEventPayload,
     "frontend/team/list_succeeded": PlatformCommandEventPayload,

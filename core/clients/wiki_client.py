@@ -802,7 +802,7 @@ class WikiClient:
         target_kind: (
             Literal[
                 "wiki_page",
-                "crm_entity",
+                "networkle_entity",
                 "file",
                 "work_item",
                 "sync_message",

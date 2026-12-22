@@ -18,6 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from typing import Any, cast
 
+import pytest_asyncio
 import redis.asyncio as redis_async
 
 from core.config import get_settings
@@ -126,3 +127,9 @@ async def wait_platform_event_payload(
                 return payload
         if asyncio.get_event_loop().time() >= deadline:
             raise AssertionError(f"{event_type} не пришёл за {timeout}с")
+
+
+@pytest_asyncio.fixture(name="platform_events_listener")
+async def receive_platform_events() -> AsyncIterator[PlatformEventsReceive]:
+    async with platform_events_listener() as receive:
+        yield receive

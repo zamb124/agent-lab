@@ -52,7 +52,7 @@
 ## Маркетплейсы и витрины
 
 - **Битрикс24 Маркет.** Бесплатное решение — «Немонетизируемое», физлицу ЭДО не нужен; платное — юрлицо или ИП с ОКВЭД 62/63 (https://apidocs.bitrix24.ru/market/preparing-to-publish/publication-requirements.html). Ставят только клиенты с подпиской на Маркетплейс. Нужна реальная интеграция, а не карточка.
-- **amoCRM.** П. 1.1 требований запрещает интегратору развивать систему, схожую с amoCRM (https://www.amocrm.ru/developers/content/integrations/requirements). NetWorkle — граф связей и записная книжка, не CRM, под этот запрет не попадает. Подача — как у Битрикс24: только настоящая интеграция, не карточка.
+- **amoCRM.** П. 1.1 требований запрещает интегратору развивать систему, схожую с amoCRM (https://www.amocrm.ru/developers/content/integrations/requirements). NetWorkle — граф связей и записная книжка, не NetWorkle, под этот запрет не попадает. Подача — как у Битрикс24: только настоящая интеграция, не карточка.
 - **Yandex Cloud Marketplace.** Юрлица и ИП — резиденты РФ или Казахстана; есть тип SaaS и модель Free (https://yandex.cloud/ru/for-publishers); комиссия с платных продуктов — 20%.
 - **VK Cloud Marketplace.** SaaS через брокер VK OSB, партнёрский договор с юрлицом (https://cloud.vk.ru/docs/ru/tools-for-using-services/vendor-account/instructions/manage-saas-apps/saas-add).
 - **Cloud.ru Marketplace.** Только юрлица, проверка службой безопасности, свидетельство правообладателя; партнёру 80% выручки, ценовой паритет; снятие при 3+ обоснованных негативных отзывах.

@@ -10,6 +10,8 @@ import json
 import time
 import uuid
 
+from core.billing.model_pricing import PromptCacheCounts
+from core.clients.llm.messages import LLMToolCall
 from core.types import JsonObject
 
 
@@ -21,16 +23,28 @@ def build_openai_usage(
     *,
     prompt_tokens: int,
     completion_tokens: int,
-    cost: float | None = None,
+    cache: PromptCacheCounts | None = None,
 ) -> JsonObject:
     usage: JsonObject = {
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "total_tokens": prompt_tokens + completion_tokens,
     }
-    if cost is not None:
-        usage["cost"] = cost
+    details = cache.model_dump(mode="json", exclude_none=True) if cache else None
+    if details:
+        usage["prompt_tokens_details"] = details
     return usage
+
+
+def build_tool_call(call: LLMToolCall, *, index: int | None) -> JsonObject:
+    """Only streaming deltas carry an index. Keep the original provider arguments verbatim."""
+    if not call.id.strip() or not call.name.strip() or (call.function and call.function.name != call.name):
+        raise ValueError("Invalid function call identity")
+    arguments = call.function.arguments if call.function else json.dumps(call.arguments, ensure_ascii=False, allow_nan=False)
+    result: JsonObject = {"id": call.id, "type": call.type, "function": {"name": call.name, "arguments": arguments}}
+    if index is not None:
+        result["index"] = index
+    return result
 
 
 def build_chat_completion(
@@ -40,14 +54,14 @@ def build_chat_completion(
     content: str,
     tool_calls: list[JsonObject] | None,
     finish_reason: str,
-    usage: JsonObject,
+    usage: JsonObject | None,
     system_fingerprint: str | None = None,
     created: int | None = None,
 ) -> JsonObject:
     message_body: JsonObject = {"role": "assistant", "content": content}
     if tool_calls:
         message_body["tool_calls"] = tool_calls
-    return {
+    result: JsonObject = {
         "id": completion_id,
         "object": "chat.completion",
         "created": int(time.time()) if created is None else created,
@@ -60,8 +74,10 @@ def build_chat_completion(
                 "finish_reason": finish_reason,
             }
         ],
-        "usage": usage,
     }
+    if usage is not None:
+        result["usage"] = usage
+    return result
 
 
 def build_chat_completion_chunk(

@@ -1,6 +1,6 @@
 # Schema Editor
 
-`platform-schema-editor` is imported from `@platform/lib/components/schema/platform-schema-editor.js`. Contract sources: `core/frontend/static/lib/components/schema/platform-schema-editor.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-schema-editor` is imported from `@platform/lib/components/schema/platform-schema-editor.js`. Contract sources: `core/frontend/static/lib/components/schema/platform-schema-editor.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-schema-editor.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-schema-editor/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-schema-editor.spec.ts
 uv run pytest tests/ui/design-system/components/platform-schema-editor/playwright.spec.py -v
 ```

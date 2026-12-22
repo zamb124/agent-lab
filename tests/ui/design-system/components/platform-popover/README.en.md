@@ -1,6 +1,6 @@
 # Popover
 
-`platform-popover` is imported from `@platform/lib/components/platform-popover.js`. Contract sources: `core/frontend/static/lib/components/platform-popover.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-popover` is imported from `@platform/lib/components/platform-popover.js`. Contract sources: `core/frontend/static/lib/components/platform-popover.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-popover.spec.ts`.
 
 ## Purpose
 
@@ -57,6 +57,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-popover/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-popover.spec.ts
 uv run pytest tests/ui/design-system/components/platform-popover/playwright.spec.py -v
 ```

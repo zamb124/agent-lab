@@ -1247,6 +1247,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
         const language = configText(cfg, 'language');
         const invokeKind = configText(cfg, 'invoke_kind');
         const commandText = this._liveCommandText();
+        const commandExample = this.t('code_agent_editor.invoke_argv_placeholder');
         const commandParsed = splitCommandLine(commandText);
         const listenPort = configNumber(cfg, 'invoke_listen_port');
         const guestEnv = isPlainObject(cfg.guest_env) ? cfg.guest_env : {};
@@ -1358,8 +1359,8 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                             mode="edit"
                             type="string"
                             .label=${this.t('code_agent_editor.invoke_argv')}
-                            .hint=${this.t('code_agent_editor.invoke_argv_hint')}
-                            .placeholder=${this.t('code_agent_editor.invoke_argv_placeholder')}
+                            .hint=${this.t('code_agent_editor.invoke_argv_hint', { command: commandExample })}
+                            .placeholder=${commandExample}
                             .value=${commandText}
                             @change=${this._onCommandText}
                         ></platform-field>

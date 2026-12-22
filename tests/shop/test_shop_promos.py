@@ -12,25 +12,9 @@ from typing import Any
 from httpx2 import AsyncClient
 
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX
+from tests.shop.builders import shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-async def _shop_with_product(
-    client: AsyncClient, slug: str, price: int = 50000
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Shop {slug}", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    resp = await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Пицца", "price_minor": price},
-    )
-    assert resp.status_code == 200, resp.text
-    return shop, resp.json()
 
 
 async def _make_product(client: AsyncClient, shop_id: str, name: str, price: int) -> dict[str, Any]:
@@ -70,7 +54,7 @@ def _cart_body(items: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
 
 class TestPromoAdmin:
     async def test_promo_crud(self, shop_client: AsyncClient, unique_id: str) -> None:
-        shop, _ = await _shop_with_product(shop_client, f"pr-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"pr-{unique_id[:8]}")
         shop_id = shop["shop_id"]
         promo = await _make_promo(
             shop_client,
@@ -102,7 +86,7 @@ class TestPromoAdmin:
         shop_client_company2: AsyncClient,
         unique_id: str,
     ) -> None:
-        shop, _ = await _shop_with_product(shop_client, f"pi-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"pi-{unique_id[:8]}")
         resp = await shop_client_company2.get(f"{_SHOPS}/{shop['shop_id']}/promos")
         assert resp.status_code == 404
 
@@ -112,7 +96,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"pd-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         await _make_promo(
             shop_client,
             shop["shop_id"],
@@ -147,7 +131,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"pp-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=30000)
+        shop, product = await shop_with_product(shop_client, slug, price=30000)
         await _make_promo(
             shop_client,
             shop["shop_id"],
@@ -177,7 +161,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"nm-{unique_id[:8]}"
-        shop, pizza = await _shop_with_product(shop_client, slug, price=50000)
+        shop, pizza = await shop_with_product(shop_client, slug, price=50000)
         cola = await _make_product(shop_client, shop["shop_id"], "Кола", 10000)
         await _make_promo(
             shop_client,
@@ -207,7 +191,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fb-{unique_id[:8]}"
-        shop, pizza = await _shop_with_product(shop_client, slug, price=70000)
+        shop, pizza = await shop_with_product(shop_client, slug, price=70000)
         cola = await _make_product(shop_client, shop["shop_id"], "Кола", 15000)
         await _make_promo(
             shop_client,
@@ -244,7 +228,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"ex-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         await _make_promo(
             shop_client,
             shop["shop_id"],
@@ -274,7 +258,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"wn-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         future = (datetime.now(UTC) + timedelta(days=30)).isoformat()
         await _make_promo(
             shop_client,
@@ -295,7 +279,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"ia-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=50000)
+        shop, product = await shop_with_product(shop_client, slug, price=50000)
         await _make_promo(
             shop_client,
             shop["shop_id"],
@@ -314,7 +298,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"fd-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug, price=100000)
+        shop, product = await shop_with_product(shop_client, slug, price=100000)
         shop_id = shop["shop_id"]
         resp = await shop_client.patch(f"{_SHOPS}/{shop_id}", json={"delivery_fee_minor": 30000})
         assert resp.status_code == 200
@@ -344,7 +328,7 @@ class TestPromoEngine:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sp-{unique_id[:8]}"
-        shop, _ = await _shop_with_product(shop_client, slug)
+        shop, _ = await shop_with_product(shop_client, slug)
         promo = await _make_promo(
             shop_client,
             shop["shop_id"],

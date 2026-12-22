@@ -641,7 +641,7 @@ export class ProductAgentsPage extends ProductLandingPage {
     private _renderMemoryShowcase(): TemplateResult {
         return html`
             <section id="memory" class="agents-showcase agents-showcase--center" data-cosmic-chapter data-cosmic-hue="262" data-cosmic-label=${this._t('mem_kicker')}>
-                <span class="agents-kicker" data-cosmic-reveal>${this._t('mem_kicker')}</span>
+                <a class="agents-kicker" href=${this._localeSel.value === 'en' ? '/en/products/memory' : '/products/memory'}>${this._t('mem_kicker')} ↗</a>
                 <h2 class="agents-showcase-title" data-cosmic-reveal style="--cosmic-reveal-delay: 60ms">${this._t('mem_title')}</h2>
                 <p class="agents-showcase-desc" data-cosmic-reveal style="--cosmic-reveal-delay: 120ms">${this._t('mem_desc')}</p>
                 <ul class="agents-bullets" style="margin-bottom: var(--space-10)">

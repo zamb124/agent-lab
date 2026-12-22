@@ -111,8 +111,8 @@ class CompanyResolver:
         user: User | None = None,
     ) -> Company | None:
         """
-        Субдомен Host кодирует company context: для всех не-anonymous контекстов компания субдомена
-        имеет приоритет над JWT / X-Company-Id, с проверкой membership.
+        Субдомен определяет компанию пользовательской сессии с проверкой членства.
+        Встроенный сценарий всегда принадлежит компании из его подписанной сессии.
 
         Публичные anonymous-роуты: компания с субдомена по возможности, без membership.
         """
@@ -120,6 +120,18 @@ class CompanyResolver:
             return await self._resolve_anonymous(request)
         if token_data and (not token_data.user_id or user is None or user.user_id != token_data.user_id):
             raise HTTPException(status_code=403, detail="Missing or mismatched user identity")
+        if token_data and token_data.token_type == TokenType.EMBED_SESSION:
+            # The host belongs to the page displaying the widget. Only the
+            # signed embed session identifies its execution tenant.
+            company_id = token_data.company_id
+            override = request.headers.get("X-Company-Id")
+            if not company_id or (override and override != company_id):
+                raise HTTPException(status_code=403, detail="Invalid embed company")
+            await self._assert_company_membership(request, company_id, user)
+            company = await self._cached_company(company_id)
+            if company is None:
+                raise HTTPException(status_code=403, detail="Invalid embed company")
+            return company
         return await self._resolve_company_from_host(request, token_data, context_type, user)
 
     async def _resolve_anonymous(self, request: Request) -> Company | None:

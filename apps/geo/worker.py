@@ -24,7 +24,7 @@ set_files_route_segment(resolve_files_route_segment("geo_worker"))
 from apps.geo.di import GeoDi
 from apps.geo.services.geo_coverage_service import GeoCoverageService
 from apps.geo.services.osm_import_service import OsmImportService
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.di import recipe
 from core.tasks.worker_bootstrap import build_worker
 

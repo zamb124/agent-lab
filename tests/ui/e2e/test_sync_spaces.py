@@ -9,8 +9,8 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_platform_button,
+    sync_e2e_open,
     sync_e2e_open_sync_defaults,
-    sync_e2e_open_with_namespace,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -42,9 +42,8 @@ async def test_user_edits_space_name(
     scenario: ScenarioRecorder,
     sync_ui: AppUI,
     ui_page_system: Page,
-    unique_id: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="settings")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await scenario.step(
         "Откройте Sync",
         ui_page_system,

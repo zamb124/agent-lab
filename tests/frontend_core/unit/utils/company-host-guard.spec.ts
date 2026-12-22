@@ -21,7 +21,7 @@ const LINNEX_BRAND = {
     logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
     apexOrigin: 'https://linnex.io/',
     supportedDomains: ['linnex.io', 'linnex.io'],
-    modelsProductName: 'Linnex Models',
+    modelsProductName: 'Linnex Local Models',
     voiceProductName: 'Linnex Voice',
     llmsDisplayLabel: 'Linnex LLMs',
     flowsProductLabel: 'Linnex Flows',
@@ -62,29 +62,13 @@ afterEach(() => {
 });
 
 describe('extractSubdomainFromHostname', () => {
-    it('linnex.io -> null (apex)', () => {
+    it.each([
+        ['linnex.io', null],
+        ['www.linnex.io', null],
+        ['system.linnex.io', 'system'],
+    ] as const)('%s -> %s', (host, expected) => {
         withPlatformBrand(LINNEX_BRAND, () => {
-            expect(extractSubdomainFromHostname('linnex.io')).toBeNull();
-        });
-    });
-    it('www.linnex.io -> null', () => {
-        withPlatformBrand(LINNEX_BRAND, () => {
-            expect(extractSubdomainFromHostname('www.linnex.io')).toBeNull();
-        });
-    });
-    it('system.linnex.io -> system', () => {
-        withPlatformBrand(LINNEX_BRAND, () => {
-            expect(extractSubdomainFromHostname('system.linnex.io')).toBe('system');
-        });
-    });
-    it('linnex.io -> null (apex)', () => {
-        withPlatformBrand(LINNEX_BRAND, () => {
-            expect(extractSubdomainFromHostname('linnex.io')).toBeNull();
-        });
-    });
-    it('system.linnex.io -> system', () => {
-        withPlatformBrand(LINNEX_BRAND, () => {
-            expect(extractSubdomainFromHostname('system.linnex.io')).toBe('system');
+            expect(extractSubdomainFromHostname(host)).toBe(expected);
         });
     });
     it('localhost -> null', () => {

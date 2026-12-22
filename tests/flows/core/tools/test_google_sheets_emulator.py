@@ -10,7 +10,6 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.google_sheets.google_sheets import (
     sheets_add_sheet,
@@ -30,6 +29,7 @@ from apps.flows.tools.google_sheets.google_sheets import (
 )
 from core.types import JsonObject, require_json_object
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
+from tests.flows.fixtures.state import workflow_state
 
 _ALL_SHEETS_TOOLS = [
     sheets_create_spreadsheet,
@@ -47,19 +47,6 @@ _ALL_SHEETS_TOOLS = [
     sheets_rename_sheet,
     sheets_delete_sheet,
 ]
-
-
-def _make_state(
-    unique_id: str,
-    google_api_emulator: GoogleApiEmulatorHandle,
-) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-sheets-emu-{unique_id}",
-        context_id=f"ctx-sheets-emu-{unique_id}",
-        user_id="system",
-        session_id=f"flow-sheets-emu:{unique_id}",
-        variables={"google_access_token": google_api_emulator.oauth_token},
-    )
 
 
 def _as_payload(raw: object) -> JsonObject:
@@ -91,7 +78,12 @@ async def test_all_sheets_tools_via_run(
     unique_id: str,
     di: FlowsDi,
 ) -> None:
-    state = _make_state(unique_id, google_api_emulator)
+    state = workflow_state(
+        flow_id="flow-sheets-emu",
+        unique_id=unique_id,
+        user_id="system",
+        variables={"google_access_token": google_api_emulator.oauth_token},
+    )
     client = GoogleWorkspaceClient(
         oauth_service=di.oauth_service,
         company_credentials=di.company_integration_credential_service,

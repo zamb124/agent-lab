@@ -70,7 +70,7 @@ MODULES=(
   core.authz.backfill_groups
   core.namespace.authz
   apps.flows.authz
-  apps.crm.authz
+  apps.networkle.authz
   apps.office.authz
   apps.wiki.authz
   apps.sync.authz

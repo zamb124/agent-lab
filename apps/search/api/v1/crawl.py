@@ -41,7 +41,7 @@ from apps.search.realtime.operations import (
     CrawlProfileUpdatePayload,
     CrawlUrlRefPayload,
     CrawlUrlsListPayload,
-    SearchPagePayload,
+    IndexPagePayload,
     op_crawl_domains_create,
     op_crawl_domains_list,
     op_crawl_domains_remove,
@@ -72,9 +72,11 @@ async def list_crawl_profiles(
     di: Di,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
+    search_index_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
 ) -> OffsetPage[CrawlProfileWithIndex]:
     return await op_crawl_profiles_list(
-        SearchPagePayload(limit=limit, offset=offset), user=require_context().user, di=di
+        IndexPagePayload(limit=limit, offset=offset, search_index_id=search_index_id),
+        user=require_context().user, di=di,
     )
 
 

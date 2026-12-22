@@ -9,38 +9,16 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import inline_tools_list
-from apps.flows.src.models import NodeConfig, ToolReference
-from apps.flows.src.models.enums import CodeMode, NodeType
+from apps.flows.src.models import BranchConfig, NodeConfig, ToolReference
+from apps.flows.src.models.enums import NodeType
+from apps.flows.src.resources.merge import branch_nodes
 from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
-from core.integrations.mcp import mcp_parameters_schema_hash, mcp_tool_reference_id
 from core.types import JsonObject
+from tests.flows.fixtures.tools import mcp_tool_reference
 
 
 def _repo_root() -> Path:
     return Path(__file__).resolve().parents[4]
-
-
-def _empty_parameters_schema() -> JsonObject:
-    return {
-        "type": "object",
-        "properties": {},
-        "required": [],
-    }
-
-
-def _mcp_tool_reference(server_id: str, tool_name: str) -> ToolReference:
-    parameters_schema = _empty_parameters_schema()
-    return ToolReference(
-        tool_id=mcp_tool_reference_id(server_id, tool_name),
-        title=tool_name,
-        description=f"MCP tool {tool_name}",
-        code_mode=CodeMode.MCP_TOOL,
-        mcp_server_id=server_id,
-        mcp_tool_name=tool_name,
-        mcp_schema_hash=mcp_parameters_schema_hash(parameters_schema),
-        mcp_schema_version="1",
-        parameters_schema=parameters_schema,
-    )
 
 
 @pytest.mark.asyncio
@@ -64,7 +42,7 @@ async def test_build_example_react_resolves_calculator_without_bulk_tool_list(
     server_id = f"loader_mcp_flood_{unique_id}"
     for index in range(250):
         _ = await ToolReference.set(
-            _mcp_tool_reference(server_id, f"flood_tool_{index}")
+            mcp_tool_reference(server_id, f"flood_tool_{index}")
         )
 
     async def _list_must_not_be_called(*_args: object, **_kwargs: object) -> Never:
@@ -130,3 +108,16 @@ async def test_library_node_has_one_tool_contract_for_bundle_and_editor(
         assert "company_id" not in tool and "node_row_id" not in tool
     finally:
         _ = await NodeConfig.delete_by_id(node.node_row_id)
+
+
+def test_branch_inherits_tools_unless_explicitly_cleared(tmp_path: Path) -> None:
+    loader = FlowsLoader(tmp_path)
+    base: dict[str, JsonObject] = {"reader": {"node_type": "llm_node", "tools": ["read_file"]}}
+    patch: JsonObject = {"node_type": "llm_node", "llm": {"reasoning_effort": "none"}}
+    branches = loader._inline_tools_in_branches({
+        "quick": {"nodes": {"reader": patch}},
+        "clear": {"nodes": {"reader": {**patch, "tools": []}}},
+    })
+    for name, expected in (("quick", ["read_file"]), ("clear", [])):
+        nodes = branch_nodes(base, BranchConfig.model_validate({"name": name, "nodes_mode": "merge", **branches[name]}))
+        assert nodes["reader"]["tools"] == expected

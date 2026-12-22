@@ -16,35 +16,31 @@ from httpx2 import AsyncClient
 
 from apps.flows.src.models.code_api import TemplatesResponse
 from core.capabilities import (
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
+    CAPABILITY_LANGUAGES,
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionResponse,
     CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.docs.models import CodeTemplate
 from core.types import require_json_object
-from tests.capabilities.capability_language_helpers import fetch_manifest
-from tests.sandbox.publication import publish_function
+from tests.fixtures.sandbox import sandbox_capability_url, sandbox_policy
+from tests.flows.fixtures.editor import EditorTemplates
+from tests.sandbox.publication import SandboxActor, publish_function
 
 pytestmark = pytest.mark.timeout(180)
 
-LANGUAGES: list[CapabilityLanguage] = ["python", "javascript", "typescript", "go", "csharp"]
 
-
-async def _fetch_starter_template(
+@pytest.fixture
+async def starter_template(
     flows_client_http: AsyncClient,
-    auth_headers: Mapping[str, str],
+    auth_headers_system: Mapping[str, str],
     language: CapabilityLanguage,
 ) -> CodeTemplate:
     response = await flows_client_http.get(
         "/flows/api/v1/code/templates",
-        headers=dict(auth_headers),
+        headers=dict(auth_headers_system),
         params={"language": language, "category": "starter"},
         timeout=30,
     )
@@ -57,22 +53,22 @@ async def _fetch_starter_template(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_starter_template_served_with_schema(
-    flows_client_http: AsyncClient,
-    auth_headers_system: Mapping[str, str],
+    starter_template: CodeTemplate,
+    editor_templates: EditorTemplates,
     language: CapabilityLanguage,
 ) -> None:
     """REST отдаёт ровно один starter на язык с parameters_schema и нетривиальным кодом."""
-    template = await _fetch_starter_template(flows_client_http, auth_headers_system, language)
-    assert template.category == "starter", template.id
-    assert template.parameters_schema is not None, template.id
+    assert starter_template == editor_templates["starter-http-json"]
+    assert starter_template.category == "starter", starter_template.id
+    assert starter_template.parameters_schema is not None, starter_template.id
     properties = require_json_object(
-        template.parameters_schema["properties"], "properties"
+        starter_template.parameters_schema["properties"], "properties"
     )
     assert "url" in properties, f"{language}: в schema нет входа url"
-    assert len(template.code) > 200, f"{language}: стартер-тривиален"
-    assert "http" in template.code, f"{language}: стартер не использует http-неймспейс"
+    assert len(starter_template.code) > 200, f"{language}: стартер-тривиален"
+    assert "http" in starter_template.code, f"{language}: стартер не использует http-неймспейс"
 
 
 @pytest.mark.asyncio
@@ -102,40 +98,13 @@ async def test_templates_filters_by_node_type_and_tags(
     assert empty.templates == [], empty
 
 
-def _execution_context() -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="test_user",
-        flow_id="test_flow",
-        branch_id="main",
-        session_id="test_flow:test_context",
-        task_id="test_task",
-        context_id="test_context",
-        channel="a2a",
-        request_id="starter-test-request-id",
-        exp=execution_token_exp(300),
-    )
-    return CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-        request_id=claims.request_id,
-        trace_id="starter-test-trace-id",
-    )
-
-
 @pytest.mark.asyncio
-@pytest.mark.parametrize("language", LANGUAGES)
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_starter_executes_end_to_end(
+    sdk_manifest: CapabilityManifest,
+    sdk_actor: SandboxActor,
     sandbox_services: dict[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: Mapping[str, str],
+    editor_templates: EditorTemplates,
     language: CapabilityLanguage,
 ) -> None:
     """Стартер исполняется на реальном runner: http.get → parse JSON → state write → return.
@@ -144,25 +113,15 @@ async def test_starter_executes_end_to_end(
     loopback в test-окружении): ответ JSON, поэтому цепочка разбора та же,
     что у пользователя с внешним API.
     """
-    template = await _fetch_starter_template(flows_client_http, auth_headers_system, language)
-    manifest_raw = await fetch_manifest(sandbox_services)
-    manifest = CapabilityManifest.model_validate(manifest_raw)
-    gateway = sandbox_services["sandbox"]
-    manifest_url = f"{gateway}/sandbox/api/v1/capabilities/manifest"
+    manifest_url = sandbox_capability_url(sandbox_services, "manifest")
     source = CodeValidationRequest(
         kind="node",
         language=language,
-        code=template.code,
+        code=editor_templates["starter-http-json"].code,
         wall_time_limit_seconds=120,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=120,
-            cpu_time_limit_seconds=60,
-            memory_limit_mb=256,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=_execution_context(),
-        capability_manifest=manifest,
+        sandbox=sandbox_policy(120, cpu_seconds=60),
+        context=sdk_actor.context(),
+        capability_manifest=sdk_manifest,
     )
     request = await publish_function(source, args={"url": manifest_url}, state={})
     async with AsyncClient(timeout=150) as client:

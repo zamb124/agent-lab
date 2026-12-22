@@ -1,12 +1,7 @@
 .PHONY: help runtime-bootstrap dev dev-up dev-down dev-logs dev-clean dev-seaweedfs-restart dev-bootstrap-postgres openfga-backfill stress lint lint-ts lint-file mcp-branding-seed ui ui-doc sync-example-docs
-.PHONY: test-frontend test-rag test-crawl-llm-live
 .PHONY: check-ui-canon check-i18n check-i18n-keys check-inline-docs check-ui-factories check-command-rest-mirror check-platform-events-canon check-realtime-canon check-core-frontend-canon check-embed-esm check-events-canon check-logging check-voice-resolver check-speakable-parity check-voice-canon check-field-canon check-rag-post-retrieval-rerank check-company-ai check-files-canon check-tool-tags check-taskiq-canon check-dependency-injection-canon check-a2a-fixtures check-a2a-fixtures-remote build-i18n
 .PHONY: clean-i18n-unused base
 .PHONY: render-helm-app-conf require-image-tag prod k8s-deploy k8s-template k8s-lint k8s-status k8s-logs k8s-rollback k8s-helm-clear-pending k8s-helm-adopt-orphans k8s-secrets-sync k8s-uninstall k8s-health k8s-backup k8s-restore k8s-reset-databases k8s-decommission-compose k8s-cluster-reset k8s-openfga-bootstrap k8s-openfga-backfill k8s-gpu-sync k8s-gpu-prune
-
-STRESS_NUMERIC_TARGETS := $(shell seq 1 300 2>/dev/null)
-STRESS_GOAL_RPS := $(firstword $(filter $(STRESS_NUMERIC_TARGETS),$(MAKECMDGOALS)))
-.PHONY: $(STRESS_NUMERIC_TARGETS)
 
 # ============================================================================
 # Конфигурация
@@ -65,7 +60,7 @@ openfga-backfill:
 	uv run python -m core.authz.backfill_groups && \
 	uv run python -m core.namespace.authz && \
 	uv run python -m apps.flows.authz && \
-	uv run python -m apps.crm.authz && \
+	uv run python -m apps.networkle.authz && \
 	uv run python -m apps.office.authz && \
 	uv run python -m apps.wiki.authz && \
 	uv run python -m apps.stock.authz && \
@@ -96,40 +91,7 @@ dev-bootstrap-postgres:
 	@echo "Postgres dev: ensure databases + миграции через scripts.db.migrate"
 
 stress:
-	@SERVICE="$(SERVICE)" PROFILE="$(PROFILE)" URL="$(URL)" TOKEN="$(TOKEN)" RPS="$(or $(RPS),$(STRESS_GOAL_RPS))" RATE="$(RATE)" DURATION="$(DURATION)" PRE_ALLOCATED_VUS="$(PRE_ALLOCATED_VUS)" MAX_VUS="$(MAX_VUS)" STRESS_USE_MOCK="$(STRESS_USE_MOCK)" DRY_RUN="$(DRY_RUN)" ./scripts/stress/run.sh
-
-stress-%:
-	@SERVICE="$(SERVICE)" PROFILE="$(PROFILE)" URL="$(URL)" TOKEN="$(TOKEN)" RPS="$*" RATE="$(RATE)" DURATION="$(DURATION)" PRE_ALLOCATED_VUS="$(PRE_ALLOCATED_VUS)" MAX_VUS="$(MAX_VUS)" STRESS_USE_MOCK="$(STRESS_USE_MOCK)" DRY_RUN="$(DRY_RUN)" ./scripts/stress/run.sh
-
-$(STRESS_NUMERIC_TARGETS):
-	@:
-
-# ============================================================================
-# Тесты — детали в mk/test.mk
-# ============================================================================
-
-# Frontend тесты (создание компаний и инициализация агентов)
-test-frontend:
-	@echo "Запуск всех frontend тестов..."
-	uv run pytest tests/frontend/api/ -v
-
-# RAG тесты (с pgvector и SeaweedFS)
-test-rag:
-	@echo "Запуск RAG тестов (pgvector + SeaweedFS)..."
-	docker-compose -f docker-compose-test.yaml up -d postgres-test redis-test seaweedfs-test
-	uv run pytest tests/rag/ -v --tb=short
-
-test-crawl-llm-live:
-	@echo "Запуск crawl Linnex LLM live suite (CRAWL__E2E_LINNEX_LLM=1)..."
-	CRAWL__E2E_LINNEX_LLM=1 uv run pytest -q \
-		tests/search/integration/test_crawl_enrichment_e2e.py \
-		tests/search/integration/test_crawl_enrichment_skip_e2e.py \
-		tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_two_layer_parse_search_then_llm_strict
-
-test-crawl-strict-e2e:
-	@echo "Strict crawl E2E: layer1 parse+search (real TaskIQ, no LLM)..."
-	uv run pytest -q \
-		tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_layer1_parse_and_index_search_strict
+	@./scripts/stress/run.sh
 
 # ============================================================================
 # Канон / линты UI / i18n / логирование
@@ -485,10 +447,12 @@ help:
 	@echo "============================================================================"
 	@echo "Тесты:"
 	@echo "============================================================================"
-	@echo "  make test            - python lint + frontend-core + unit + retry"
-	@echo "  make test-unit       - Только unit/API"
-	@echo "  make test-rag        - RAG тесты"
-	@echo "  make test-frontend   - Frontend API тесты"
+	@echo "  make test / tests    - полная проверка платформы, включая UI"
+	@echo "  make test ONLY=ui    - браузеры, UI Kit и Desktop"
+	@echo "  make test ONLY=router - Rust и SDK Linnex AI Router"
+	@echo "  make test ONLY=sandbox - матрица инструментов и SDK"
+	@echo "  make test ONLY=web   - профили web, kit, voice, crawl, agent-access, static, rust, kata"
+	@echo "  make test ONLY=tests/networkle/ - пакет, файл или nodeid pytest"
 	@echo "  make test-down       - Остановить test-стек"
 	@echo ""
 	@echo "============================================================================"
@@ -505,7 +469,7 @@ help:
 	@echo "============================================================================"
 	@echo "UI (канон + core frontend + UI Kit L1):"
 	@echo "============================================================================"
-	@echo "  make ui                 - lint-ts + test-frontend-core (canon, unit, WTR browser + UI Kit)"
+	@echo "  make ui                 - сборка UI, типы, Vitest, WTR и touch"
 	@echo "  make ui-doc             - make ui + Playwright L2 doc scenarios + docs/scenarios/platform/ui-kit"
 	@echo ""
 	@echo "============================================================================"
@@ -545,7 +509,7 @@ help:
 	@echo "  make doc        - docs_prepare + zensical RU/EN build → documentation-dist/"
 	@echo "  make doc-serve  - docs_prepare + zensical serve (локальный предпросмотр)"
 	@echo "  make doc-clean  - Удалить собранную документацию"
-	@echo "  make test-ui-doc - test-ui затем make doc"
+	@echo "  make doc-screenshots - инструкции и снимки после UI-проверок"
 
 include mk/lint.mk
 include mk/app.mk
@@ -606,7 +570,7 @@ docs-clean: doc-clean
 # --- Linnex Agent (Cargo workspace desktop/) ---
 # Сайдкар IDE-агента и бандл окна нужны уже на компиляции src-tauri (externalBin и frontendDist).
 
-.PHONY: desktop-prepare desktop-lint desktop-test desktop-dev desktop-build desktop-verify
+.PHONY: desktop-prepare desktop-lint desktop-dev desktop-build desktop-verify
 
 desktop-prepare:
 	uv run python -m scripts.build.desktop_sidecar
@@ -615,9 +579,6 @@ desktop-prepare:
 desktop-lint: desktop-prepare
 	cd desktop && cargo fmt --all --check
 	cd desktop && cargo clippy --workspace --all-targets --locked -- -D warnings
-
-desktop-test: desktop-prepare
-	cd desktop && cargo test --workspace --locked
 
 desktop-dev: desktop-prepare
 	cd desktop/src-tauri && npx tauri dev

@@ -45,7 +45,7 @@ def upgrade(ctx):
 ])
     ctx.create_enum_type('calendar_event_source_enum', [
     'platform',
-    'crm',
+    'networkle',
     'sync',
     'flows',
     'google',
@@ -2485,7 +2485,7 @@ def upgrade(ctx):
                 'decimal_places': None
             },
             {
-                'name': 'crm_settings',
+                'name': 'networkle_settings',
                 'column_type': {
                     'kind': 'json_binary'
                 },
@@ -7715,7 +7715,7 @@ def upgrade(ctx):
                     'name': 'calendar_event_source_enum',
                     'values': [
                         'platform',
-                        'crm',
+                        'networkle',
                         'sync',
                         'flows',
                         'google',

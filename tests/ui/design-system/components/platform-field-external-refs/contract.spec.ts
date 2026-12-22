@@ -9,11 +9,11 @@ describe('platform-field-external-refs', () => {
     it('shows only current integration records and never offers edits', async () => {
         const field = await fixture<TestEl>(html`
             <platform-field-external-refs mode="edit" disabled
-                .value=${{ crm: { record_id: 'ABC', raw_version: 0 }, broken: null }}
+                .value=${{ networkle: { record_id: 'ABC', raw_version: 0 }, broken: null }}
             ></platform-field-external-refs>`);
         const root = shadow(field);
         expect(root.querySelectorAll('.card')).to.have.length(1);
-        expect(qs(root, '.provider').textContent).to.equal('crm');
+        expect(qs(root, '.provider').textContent).to.equal('networkle');
         expect(Array.from(root.querySelectorAll('.v'), el => el.textContent)).to.deep.equal(['ABC', '0']);
         expect(root.querySelector('input, button, a, textarea, [contenteditable]')).to.equal(null);
         expect(qs(root, '.readonly-hint').textContent?.trim()).not.to.equal('');

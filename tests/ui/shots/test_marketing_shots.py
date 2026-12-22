@@ -1,7 +1,7 @@
 """Маркетинговые кадры продуктов на реальном стеке и демо-данных.
 
 Запуск (после `make test-up`):
-    UI_E2E_USE_LVH_ME=1 uv run pytest tests/ui/shots -v
+    uv run pytest tests/ui/shots -v
 
 PNG пишутся в ``tests/ui/shots/out/``. Каждый кадр вручную проверяется
 как маркетинговая картинка перед переносом в ``land/``.
@@ -15,14 +15,13 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, dismiss_cookie_banner
 from tests.ui.shots.conftest import (
     click_geo_map_at,
-    dismiss_cookie_banner,
-    settle_page,
+    open_shot,
     wait_geo_map_ready,
 )
-from tests.ui.e2e_worker import ui_e2e_company_id
+from tests.ui.shots.memory_search import show_memory_result
 from tests.ui.shots.seed_content import SHOP_HOST_ORIGIN, SHOP_PUBLIC_API, api_origin
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(300)]
@@ -38,19 +37,13 @@ def _shops(seeded: dict[str, object]) -> dict[str, dict[str, str]]:
     return shops
 
 
-async def _goto(page: Page, url: str, *, settle_ms: int = 1500) -> None:
-    await page.goto(url, wait_until="domcontentloaded")
-    await settle_page(page, settle_ms)
-    await page.evaluate("window.scrollTo(0, 0)")
-
-
 # === Shop: публичная витрина (светлая тема, без auth) ===
 
 CAFE_LIGHT = "?tmode=light&thero=cover"
 
 
 async def _open_storefront(page: Page, slug: str, query: str = "") -> None:
-    await _goto(
+    await open_shot(
         page,
         f"{SHOP_HOST_ORIGIN}{SHOP_PUBLIC_API}/s/{slug}{query}",
         settle_ms=2500,
@@ -130,7 +123,7 @@ async def test_shot_shop_cafe_mobile(
 async def test_shot_shop_admin_home(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('shop')}/shop/", settle_ms=2500)
+    await open_shot(shot_desktop_page, f"{api_origin('shop')}/shop/", settle_ms=2500)
     await expect(
         shot_desktop_page.locator("shop-app, shop-home-page").first
     ).to_be_visible(timeout=30_000)
@@ -141,7 +134,7 @@ async def test_shot_shop_admin_menu(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     shop_id = _shops(marketing_seeded)["cafe"]["id"]
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/menu",
         settle_ms=3000,
@@ -153,7 +146,7 @@ async def test_shot_shop_admin_orders(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     shop_id = _shops(marketing_seeded)["cafe"]["id"]
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/orders",
         settle_ms=3000,
@@ -165,7 +158,7 @@ async def test_shot_shop_admin_builder(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     shop_id = _shops(marketing_seeded)["cafe"]["id"]
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('shop')}/shop/{shop_id}/builder",
         settle_ms=3500,
@@ -173,35 +166,35 @@ async def test_shot_shop_admin_builder(
     await save_shot(shot_desktop_page, "shop-admin-builder")
 
 
-# === CRM / NetWorkle ===
+# === NETWORKLE / NetWorkle ===
 
 
-async def test_shot_crm_notes(
+async def test_shot_networkle_notes(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('crm')}/crm/notes", settle_ms=3000)
-    await save_shot(shot_desktop_page, "crm-notes")
+    await open_shot(shot_desktop_page, f"{api_origin('networkle')}/networkle/notes", settle_ms=3000)
+    await save_shot(shot_desktop_page, "networkle-notes")
 
 
-async def test_shot_crm_entities(
+async def test_shot_networkle_entities(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
-        shot_desktop_page, f"{api_origin('crm')}/crm/entities", settle_ms=3000
+    await open_shot(
+        shot_desktop_page, f"{api_origin('networkle')}/networkle/entities", settle_ms=3000
     )
-    await save_shot(shot_desktop_page, "crm-entities")
+    await save_shot(shot_desktop_page, "networkle-entities")
 
 
-async def test_shot_crm_graph(
+async def test_shot_networkle_graph(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    root_id = str(marketing_seeded["crm"]["graph_root_id"])
-    await _goto(
+    root_id = str(marketing_seeded["networkle"]["graph_root_id"])
+    await open_shot(
         shot_desktop_page,
-        f"{api_origin('crm')}/crm/graph?view=mindmap&root={root_id}",
+        f"{api_origin('networkle')}/networkle/graph?view=mindmap&root={root_id}",
         settle_ms=4000,
     )
-    workspace = shot_desktop_page.locator("crm-graph-workspace")
+    workspace = shot_desktop_page.locator("networkle-graph-workspace")
     await expect(workspace).to_be_visible(timeout=30_000)
     # Цепочка timeline_bounds → lookup → influence гонит WS; первый dispatch
     # может уйти до коннекта — дёргаем перезагрузку явно.
@@ -219,18 +212,18 @@ async def test_shot_crm_graph(
             break
         await shot_desktop_page.wait_for_timeout(500)
     else:
-        raise AssertionError("crm graph: 0 узлов за 30s")
+        raise AssertionError("networkle graph: 0 узлов за 30s")
     # Штатный fit: сбрасывает pan/zoom — viewBox 'meet' кадрирует всю сцену.
     await workspace.evaluate("(el) => { el._fitNonce += 1; }")
     await shot_desktop_page.wait_for_timeout(2500)
-    await save_shot(shot_desktop_page, "crm-graph")
+    await save_shot(shot_desktop_page, "networkle-graph")
 
 
-async def test_shot_crm_tasks(
+async def test_shot_networkle_tasks(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('crm')}/crm/tasks", settle_ms=3000)
-    await save_shot(shot_desktop_page, "crm-tasks")
+    await open_shot(shot_desktop_page, f"{api_origin('networkle')}/networkle/tasks", settle_ms=3000)
+    await save_shot(shot_desktop_page, "networkle-tasks")
 
 
 # === Sync ===
@@ -240,7 +233,7 @@ async def test_shot_sync_chat(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     channel_id = str(marketing_seeded["sync"]["main_channel_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('sync')}/sync/c/{channel_id}",
         settle_ms=3500,
@@ -255,7 +248,7 @@ async def test_shot_worktracker_board(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     board_id = str(marketing_seeded["worktracker"]["board_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('worktracker')}/worktracker/board?board_id={board_id}",
         settle_ms=3000,
@@ -266,7 +259,7 @@ async def test_shot_worktracker_board(
 async def test_shot_worktracker_my(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('worktracker')}/worktracker/my",
         settle_ms=3000,
     )
@@ -279,7 +272,7 @@ async def test_shot_worktracker_my(
 async def test_shot_wiki_home(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('wiki')}/wiki/", settle_ms=3000)
+    await open_shot(shot_desktop_page, f"{api_origin('wiki')}/wiki/", settle_ms=3000)
     await save_shot(shot_desktop_page, "wiki-home")
 
 
@@ -288,7 +281,7 @@ async def test_shot_wiki_page(
 ) -> None:
     page_ids = marketing_seeded["wiki"]["page_ids"]
     page_id = page_ids[1] if len(page_ids) > 1 else page_ids[0]
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('wiki')}/wiki/p/{page_id}",
         settle_ms=2500,
@@ -306,7 +299,7 @@ async def test_shot_office_documents(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     catalog_id = str(marketing_seeded["office"]["catalog_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('office')}/documents/?catalog_id={catalog_id}",
         settle_ms=3500,
@@ -320,7 +313,7 @@ async def test_shot_office_editor(
     file_ids = marketing_seeded["office"]["file_ids"]
     if not file_ids:
         pytest.fail("office files не загружены: сид marketing_seeded не создал файлы")
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('office')}/documents/edit/{file_ids[0]}",
         settle_ms=8000,
@@ -334,7 +327,7 @@ async def test_shot_office_editor(
 async def test_shot_geo_overview(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('geo')}/geo/", settle_ms=2000)
+    await open_shot(shot_desktop_page, f"{api_origin('geo')}/geo/", settle_ms=2000)
     await wait_geo_map_ready(
         shot_desktop_page, sources={"pm-src-roads": 3, "pm-src-addresses": 1}
     )
@@ -344,7 +337,7 @@ async def test_shot_geo_overview(
 async def test_shot_geo_map_lab(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('geo')}/geo/map-lab", settle_ms=2000
     )
     await wait_geo_map_ready(
@@ -362,7 +355,7 @@ _ROAD_B = (37.6190, 55.7510)
 async def test_shot_geo_route_lab(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('geo')}/geo/route-lab", settle_ms=2000
     )
     await wait_geo_map_ready(shot_desktop_page, zoom=15.8)
@@ -381,14 +374,14 @@ async def test_shot_geo_route_lab(
 async def test_shot_rag_namespaces(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('rag')}/rag/", settle_ms=3000)
+    await open_shot(shot_desktop_page, f"{api_origin('rag')}/rag/", settle_ms=3000)
     await save_shot(shot_desktop_page, "rag-namespaces")
 
 
 async def test_shot_rag_search(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('rag')}/rag/search", settle_ms=3000
     )
     ns_input = shot_desktop_page.locator(
@@ -417,7 +410,7 @@ async def test_shot_flows_editor(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
     flow_id = str(marketing_seeded["flows"]["flow_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
         settle_ms=5000,
@@ -431,7 +424,7 @@ async def test_shot_flows_editor(
 async def test_shot_flows_home(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('flows')}/flows/", settle_ms=3000)
+    await open_shot(shot_desktop_page, f"{api_origin('flows')}/flows/", settle_ms=3000)
     await save_shot(shot_desktop_page, "flows-home")
 
 
@@ -445,16 +438,16 @@ async def test_shot_flows_memory_graph(
     ns = str(marketing_seeded["flows"]["memory_namespace"])
     root_id = str(marketing_seeded["flows"]["memory_root_entity_id"])
     assert root_id, "memory root entity not seeded"
-    await _goto(
+    await open_shot(
         shot_desktop_page,
-        f"{api_origin('crm')}/crm/graph?view=3d&root={root_id}&depth=4",
+        f"{api_origin('networkle')}/networkle/graph?view=3d&root={root_id}&depth=4",
         settle_ms=4000,
     )
     await expect(
-        shot_desktop_page.locator("crm-graph-workspace")
+        shot_desktop_page.locator("networkle-graph-workspace")
     ).to_be_visible(timeout=30_000)
     # Выбираем банк памяти в сайдбаре — раздел «Память агента».
-    await shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first.click()
+    await shot_desktop_page.locator("networkle-sidebar").get_by_text(ns, exact=False).first.click()
     # 3D force-layout укладывается несколько секунд — ждём стабилизации.
     await shot_desktop_page.wait_for_timeout(10_000)
     await save_shot(shot_desktop_page, "flows-memory-graph")
@@ -465,12 +458,12 @@ async def test_shot_flows_memory_feed(
 ) -> None:
     """Лента памяти агента: факты, наблюдения, ментальные модели — как записи NetWorkle."""
     ns = str(marketing_seeded["flows"]["memory_namespace"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
-        f"{api_origin('crm')}/crm/entities",
+        f"{api_origin('networkle')}/networkle/entities",
         settle_ms=3000,
     )
-    sidebar_ns = shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first
+    sidebar_ns = shot_desktop_page.locator("networkle-sidebar").get_by_text(ns, exact=False).first
     await sidebar_ns.click()
     await shot_desktop_page.wait_for_timeout(3500)
     await save_shot(shot_desktop_page, "flows-memory-feed")
@@ -485,12 +478,12 @@ async def test_shot_flows_memory_entity(
     entity_id = str(ids.get("Уточнение: у ТехноДар выделен бюджет до 1 млн ₽") or "")
     assert entity_id, "observation entity not seeded"
     ns = str(marketing_seeded["flows"]["memory_namespace"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
-        f"{api_origin('crm')}/crm/entities/{entity_id}",
+        f"{api_origin('networkle')}/networkle/entities/{entity_id}",
         settle_ms=3000,
     )
-    await shot_desktop_page.locator("crm-sidebar").get_by_text(ns, exact=False).first.click()
+    await shot_desktop_page.locator("networkle-sidebar").get_by_text(ns, exact=False).first.click()
     await shot_desktop_page.wait_for_timeout(3500)
     await save_shot(shot_desktop_page, "flows-memory-entity")
 
@@ -500,7 +493,7 @@ async def test_shot_flows_memory_editor(
 ) -> None:
     """Редактор ресурса памяти в редакторе flow: recall-отладчик и мини-граф."""
     flow_id = str(marketing_seeded["flows"]["flow_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
         settle_ms=5000,
@@ -532,7 +525,7 @@ async def test_shot_flows_code_editor(
 ) -> None:
     """Редактор code-ноды: Python-код с подсветкой в панели свойств."""
     flow_id = str(marketing_seeded["flows"]["flow_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
         settle_ms=5000,
@@ -558,7 +551,7 @@ async def test_shot_flows_memory_recall(
 ) -> None:
     """Редактор ресурса памяти с recall-отладчиком: выбор ресурса + проба."""
     flow_id = str(marketing_seeded["flows"]["flow_id"])
-    await _goto(
+    await open_shot(
         shot_desktop_page,
         f"{api_origin('flows')}/flows/{flow_id}/editor",
         settle_ms=5000,
@@ -566,77 +559,7 @@ async def test_shot_flows_memory_recall(
     await expect(
         shot_desktop_page.locator("flow-editor-page")
     ).to_be_visible(timeout=30_000)
-    result = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
-        """(el) => {
-            try {
-                const state = el._editor.state;
-                const branchData = state && state.branchData;
-                const resources = branchData && branchData.resources ? branchData.resources : {};
-                const keys = Object.keys(resources);
-                const memKey = keys.find((k) => resources[k] && resources[k].resource_type === 'agent_memory');
-                if (!memKey) return 'no-memory-resource:' + keys.join(',');
-                el._editor.selectResource({ resourceId: memKey });
-                return 'ok:' + memKey;
-            } catch (e) { return 'err:' + (e && e.message); }
-        }"""
-    )
-    print(f"memory resource select: {result}")
-    await shot_desktop_page.wait_for_timeout(4500)
-    # Probe: ставим запрос напрямую в состояние редактора и жмём запуск.
-    probe = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
-        """async (el) => {
-            try {
-                const deepQuery = (root, selector) => {
-                    const direct = root.querySelector(selector);
-                    if (direct) return direct;
-                    for (const child of root.querySelectorAll('*')) {
-                        if (child.shadowRoot) {
-                            const found = deepQuery(child.shadowRoot, selector);
-                            if (found) return found;
-                        }
-                    }
-                    return null;
-                };
-                const ed = deepQuery(el.shadowRoot, 'flows-agent-memory-resource-editor');
-                if (!ed || !ed.shadowRoot) return 'no-editor';
-                ed._probeQuery = 'Что важно ТехноДару при выборе платформы?';
-                ed.requestUpdate();
-                await new Promise((r) => setTimeout(r, 300));
-                const run = ed.shadowRoot.querySelector('.probe-run');
-                if (!run) return 'no-run';
-                run.click();
-                return 'probe-run';
-            } catch (e) { return 'err:' + (e && e.message); }
-        }"""
-    )
-    print(f"memory probe: {probe}")
-    await shot_desktop_page.wait_for_timeout(6000)
-    # Скроллим панель так, чтобы были видны мини-граф и результаты пробы.
-    scrolled = await shot_desktop_page.locator("flow-editor-page").first.evaluate(
-        """(el) => {
-            try {
-                const deepQuery = (root, selector) => {
-                    const direct = root.querySelector(selector);
-                    if (direct) return direct;
-                    for (const child of root.querySelectorAll('*')) {
-                        if (child.shadowRoot) {
-                            const found = deepQuery(child.shadowRoot, selector);
-                            if (found) return found;
-                        }
-                    }
-                    return null;
-                };
-                const ed = deepQuery(el.shadowRoot, 'flows-agent-memory-resource-editor');
-                if (!ed || !ed.shadowRoot) return 'no-editor';
-                const probe = ed.shadowRoot.querySelector('.probe');
-                if (!probe) return 'no-probe';
-                probe.scrollIntoView({ block: 'center', behavior: 'instant' });
-                return 'scrolled';
-            } catch (e) { return 'err:' + (e && e.message); }
-        }"""
-    )
-    print(f"probe scroll: {scrolled}")
-    await shot_desktop_page.wait_for_timeout(1500)
+    await show_memory_result(shot_desktop_page)
     await save_shot(shot_desktop_page, "flows-memory-recall")
 
 
@@ -653,7 +576,6 @@ async def test_shot_linnex_desktop_memory(
     Не имитация интерфейса: окно идёт через настоящий Rust IPC harness, а память —
     через seeded NetWorkle bank ``sales-assistant-memory``. Мокируется только текст LLM.
     """
-    import json
 
     from core.clients.llm.mock import setup_mock_responses_redis
     from core.clients.redis_client import RedisClient
@@ -710,13 +632,13 @@ async def test_shot_linnex_desktop_memory(
 
 
 async def test_shot_land_hero(shot_anonymous_page: Page, save_shot) -> None:
-    await _goto(shot_anonymous_page, _ui("frontend").apex_origin, settle_ms=3000)
+    await open_shot(shot_anonymous_page, _ui("frontend").apex_origin, settle_ms=3000)
     await dismiss_cookie_banner(shot_anonymous_page)
     await save_shot(shot_anonymous_page, "land-hero")
 
 
 async def test_shot_land_abilities(shot_anonymous_page: Page, save_shot) -> None:
-    await _goto(shot_anonymous_page, _ui("frontend").apex_origin, settle_ms=3000)
+    await open_shot(shot_anonymous_page, _ui("frontend").apex_origin, settle_ms=3000)
     await dismiss_cookie_banner(shot_anonymous_page)
     el = shot_anonymous_page.locator("landing-abilities")
     if await el.count():
@@ -727,7 +649,7 @@ async def test_shot_land_abilities(shot_anonymous_page: Page, save_shot) -> None
 
 async def test_shot_land_product_agents(shot_anonymous_page: Page, save_shot) -> None:
     """Cinematic-лендинг AI Studio: hero, память, траверс, canvas, матрица."""
-    await _goto(
+    await open_shot(
         shot_anonymous_page,
         f"{_ui('frontend').apex_origin}/products/agents",
         settle_ms=3500,
@@ -769,7 +691,7 @@ async def test_shot_land_product_agents(shot_anonymous_page: Page, save_shot) ->
 
 async def test_shot_land_product_agents_en(shot_anonymous_page: Page, save_shot) -> None:
     """EN-зеркало cinematic-лендинга: /en/products/agents."""
-    await _goto(
+    await open_shot(
         shot_anonymous_page,
         f"{_ui('frontend').apex_origin}/en/products/agents",
         settle_ms=3500,
@@ -793,7 +715,7 @@ async def test_shot_land_product_agents_en(shot_anonymous_page: Page, save_shot)
 
 async def test_shot_land_product_agents_mobile(shot_anonymous_mobile: Page, save_shot) -> None:
     """Mobile-вьюпорт cinematic-лендинга: hero и матрица."""
-    await _goto(
+    await open_shot(
         shot_anonymous_mobile,
         f"{_ui('frontend').apex_origin}/products/agents",
         settle_ms=3500,
@@ -812,7 +734,7 @@ async def test_shot_land_product_agents_mobile(shot_anonymous_mobile: Page, save
 
 async def test_shot_land_product_agents_pin(shot_anonymous_motion: Page, save_shot) -> None:
     """Пин-кинематика траверса памяти: середина sticky-траверса с motion."""
-    await _goto(
+    await open_shot(
         shot_anonymous_motion,
         f"{_ui('frontend').apex_origin}/products/agents",
         settle_ms=4000,
@@ -847,7 +769,7 @@ async def test_shot_land_product_agents_pin(shot_anonymous_motion: Page, save_sh
 
 
 async def test_shot_land_product_shop(shot_anonymous_page: Page, save_shot) -> None:
-    await _goto(
+    await open_shot(
         shot_anonymous_page,
         f"{_ui('frontend').apex_origin}/products/shop",
         settle_ms=3000,
@@ -861,14 +783,14 @@ async def test_shot_land_product_shop(shot_anonymous_page: Page, save_shot) -> N
 async def test_shot_stock_home(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(shot_desktop_page, f"{api_origin('stock')}/stock/", settle_ms=3000)
+    await open_shot(shot_desktop_page, f"{api_origin('stock')}/stock/", settle_ms=3000)
     await save_shot(shot_desktop_page, "stock-home")
 
 
 async def test_shot_stock_products(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('stock')}/stock/products",
         settle_ms=3000,
     )
@@ -878,7 +800,7 @@ async def test_shot_stock_products(
 async def test_shot_stock_valuation(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('stock')}/stock/valuation/journal",
         settle_ms=3000,
     )
@@ -890,7 +812,7 @@ async def test_shot_stock_valuation(
 async def test_shot_console_dashboard(
     shot_desktop_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_desktop_page, f"{api_origin('frontend')}/dashboard",
         settle_ms=3500,
     )
@@ -900,7 +822,7 @@ async def test_shot_console_dashboard(
 async def test_shot_console_dashboard_mobile(
     shot_mobile_page: Page, marketing_seeded, save_shot
 ) -> None:
-    await _goto(
+    await open_shot(
         shot_mobile_page, f"{api_origin('frontend')}/dashboard",
         settle_ms=3500,
     )

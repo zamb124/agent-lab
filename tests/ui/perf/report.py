@@ -10,7 +10,7 @@ from time import time_ns
 from tests.ui.perf.models import UiPerfTestReport
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-_ARTIFACTS_ROOT = _REPO_ROOT / "artifacts" / "ui-perf"
+_ARTIFACTS_ROOT = Path(os.environ.get("TEST_RUN_DIR", _REPO_ROOT / "artifacts")) / "ui-perf"
 _TOP_PATHS_N = 25
 _TOP_TESTS_N = 20
 
@@ -178,7 +178,6 @@ def rebuild_summary(*, root: Path = _ARTIFACTS_ROOT) -> Path | None:
             lines.append(row)
 
     lines.append("")
-    # Каждый процесс xdist публикует сводку из собственного файла.
     staging_path = summary_path.with_suffix(f".{os.getpid()}.md.tmp")
     _ = staging_path.write_text("\n".join(lines), encoding="utf-8")
     os.replace(staging_path, summary_path)

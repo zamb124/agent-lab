@@ -15,7 +15,6 @@ from typing import cast
 import pytest
 import pytest_asyncio
 
-from apps.crm.di import CrmDi
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import op_flows_create
 from apps.flows.src.models.enums import NodeType
@@ -25,8 +24,9 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import LlmNode
-from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
+from apps.flows.src.services.flows_loader import FlowsLoader
 from apps.flows.src.streaming import InMemoryEmitter
+from apps.networkle.di import NetworkleDi
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.requirements import LLMSelection
@@ -38,14 +38,11 @@ from tests.core.clients.live_llm_provider_helpers import (
     provider_api_key_configured,
 )
 from tests.fixtures.auth import ensure_test_company_member
-from tests.flows.agent_skills_harness import (
-    company_scope,
-    make_skill_state,
-    prepare_lara_runtime,
-    tool_json,
-)
+from tests.flows.agent_skills_harness import company_scope, seed_lara_skills, tool_json
 from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow
+from tests.flows.fixtures.bundles import install_lara
 from tests.flows.fixtures.editor_nodes import editor_scenario
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [
     pytest.mark.network,
@@ -114,7 +111,7 @@ async def test_agent_everyday_tasks_live(
         company_id=company_id, company_name="Тест", user_id=f"user_{unique_id}", roles=["owner", "admin"],
     )
     async with company_scope(company_id, unique_id, di):
-        state = make_skill_state(flow_id="everyday", unique_id=unique_id, content=request_text)
+        state = workflow_state(flow_id="everyday", unique_id=unique_id, content=request_text)
         state.llm_selection = live_model if source == "chat" else None
         config = NodeConfig(
             node_id="writer",
@@ -152,15 +149,14 @@ async def test_agent_everyday_tasks_live(
 
 
 @pytest_asyncio.fixture
-async def live_editor(di: FlowsDi, crm_di: CrmDi, unique_id: str) -> AsyncIterator[None]:
+async def live_editor(di: FlowsDi, networkle_di: NetworkleDi, unique_id: str) -> AsyncIterator[None]:
     company_id = f"live-{unique_id}"
     await ensure_test_company_member(
         company_id=company_id, company_name="Тест", user_id=f"user_{unique_id}", roles=["owner", "admin"],
     )
     async with company_scope(company_id, unique_id, di):
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        _ = await load_tools_to_db(flow_access_service=di.flow_access_service, company_id=company_id)
-        _ = await prepare_lara_runtime(di, company_id)
+        await install_lara(di, networkle_di)
+        await seed_lara_skills(di, company_id)
         yield
 
 
@@ -181,8 +177,9 @@ async def test_lara_edits_report_live(
     assert original is not None
     flow = await di.flow_factory.get_flow("lara", branch_id="flows", tool_registry=di.tool_registry)
     assert isinstance(flow, Flow)
-    state = make_skill_state(
-        flow_id="lara", unique_id=unique_id,
+    state = workflow_state(
+        flow_id="lara",
+        unique_id=unique_id,
         content=(
             "В открытом агенте Flows через инструменты редактора переименуй выделенный шаг "
             "в «Продажи за неделю». Покажи карточку изменения для подтверждения. Код оставь как есть."
@@ -260,8 +257,9 @@ async def test_lara_editor_live(
     flow = await di.flow_factory.get_flow("lara", branch_id=branch, tool_registry=di.tool_registry)
     assert isinstance(flow, Flow)
     key, value = next(iter(change.items()))
-    state = make_skill_state(
-        flow_id="lara", unique_id=unique_id,
+    state = workflow_state(
+        flow_id="lara",
+        unique_id=unique_id,
         content=(
             f"Через инструменты редактора прочитай выбранную ноду и измени только поле {key} выделенной ноды. Новое значение в JSON "
             f"{json.dumps(value, ensure_ascii=False)}. Создай карточку для подтверждения, пока не применяй."

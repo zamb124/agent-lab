@@ -1,6 +1,6 @@
 # Document Media Viewer
 
-`platform-document-media-viewer` импортируется из `@platform/lib/components/platform-document-media-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-media-viewer.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-document-media-viewer` импортируется из `@platform/lib/components/platform-document-media-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-document-media-viewer.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/document-viewers.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-document-media-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/document-viewers.spec.ts
 uv run pytest tests/ui/design-system/components/platform-document-media-viewer/playwright.spec.py -v
 ```

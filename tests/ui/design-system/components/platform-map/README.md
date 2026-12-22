@@ -1,6 +1,6 @@
 # Виджет карты
 
-`platform-map` импортируется из `@platform/lib/components/platform-map.js`. Источник контракта: `core/frontend/static/lib/components/platform-map.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-map` импортируется из `@platform/lib/components/platform-map.js`. Источник контракта: `core/frontend/static/lib/components/platform-map.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-map.spec.ts` и `tests/frontend_core/browser/components/platform-map-controls.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-map/contract.spec.ts
+npm run test:core-browser -- --files 'tests/frontend_core/browser/components/platform-map*.spec.ts'
 uv run pytest tests/ui/design-system/components/platform-map/playwright.spec.py -v
 ```

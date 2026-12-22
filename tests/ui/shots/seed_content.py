@@ -308,23 +308,23 @@ async def _seed_shop_orders(
                     break
 
 
-# === CRM ===
+# === NETWORKLE ===
 
 
-async def _seed_crm(token: str) -> dict[str, Any]:
-    async with api_client("crm", token) as client:
+async def _seed_networkle(token: str) -> dict[str, Any]:
+    async with api_client("networkle", token) as client:
         ns = "sales"
         try:
             await _post(
                 client,
-                "/crm/api/v1/namespaces",
+                "/networkle/api/v1/namespaces",
                 {"name": ns, "description": "Воронка продаж", "template_id": "sales"},
             )
         except AssertionError:
             pass  # пространство уже есть при повторном прогоне
 
         types_body = await _get(
-            client, "/crm/api/v1/entity-types", params={"namespace": ns, "limit": 500}
+            client, "/networkle/api/v1/entity-types", params={"namespace": ns, "limit": 500}
         )
         type_ids = [
             str(t["type_id"])
@@ -357,12 +357,12 @@ async def _seed_crm(token: str) -> dict[str, Any]:
         ]
         if missing:
             raise AssertionError(
-                f"CRM {ns}: нет типов {missing} в namespace: {type_ids}"
+                f"NETWORKLE {ns}: нет типов {missing} в namespace: {type_ids}"
             )
 
         existing_body = await _post(
             client,
-            "/crm/api/v1/entities/query",
+            "/networkle/api/v1/entities/query",
             {"limit": 1000},
         )
         existing_by_name: dict[str, str] = {}
@@ -382,7 +382,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
                 existing_by_name[str(it["name"])] = eid
         if dup_ids:
             await _post(
-                client, "/crm/api/v1/entities/bulk-delete", {"entity_ids": dup_ids}
+                client, "/networkle/api/v1/entities/bulk-delete", {"entity_ids": dup_ids}
             )
 
         ids_by_name: dict[str, str] = dict(existing_by_name)
@@ -412,7 +412,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
                 payload["entity_subtype"] = entity_subtype
             if note_date is not None:
                 payload["note_date"] = note_date
-            e = await _post(client, "/crm/api/v1/entities", payload)
+            e = await _post(client, "/networkle/api/v1/entities", payload)
             eid = str(e.get("entity_id") or e.get("id") or "")
             ids_by_name[name] = eid
             return eid
@@ -432,7 +432,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
             deals = (
                 ("Подписка Linnex Pro — Аврора", "24 точки, годовой контракт", 2_880_000),
                 ("Витрина + заказы — Кофейня", "Пилот на 2 месяца, 1 точка", 120_000),
-                ("CRM + агенты — ТехноДар", "Внедрение на отдел продаж, 15 мест", 950_000),
+                ("NETWORKLE + агенты — ТехноДар", "Внедрение на отдел продаж, 15 мест", 950_000),
                 ("Расширение — Аврора", "Добавление склада и доставки", 800_000),
             )
             for i, (name, desc, amount) in enumerate(deals):
@@ -455,7 +455,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
             ("Звонок с Анной — кофейня", 0,
              "Обсудили витрину: хочет онлайн-заказы и программу лояльности. Прислать демо-ссылку."),
             ("Демо для Авроры — итоги", 0,
-             "Показали CRM, Sync и витрину. Просят расчёт на 24 точки и кейс ритейла."),
+             "Показали NETWORKLE, Sync и витрину. Просят расчёт на 24 точки и кейс ритейла."),
             ("Возражение по цене", 1,
              "ТехноДар сравнивает с самописной связкой. Аргумент: единая платформа, агенты из коробки."),
             ("Встреча с ТехноДар — план внедрения", 2,
@@ -476,7 +476,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
             ("Мария Орлова", "ООО «ТехноДар»", "belongs_to"),
             ("Подписка Linnex Pro — Аврора", "ООО «Аврора Ритейл»", "belongs_to"),
             ("Витрина + заказы — Кофейня", "ИП Смирнова А.В.", "belongs_to"),
-            ("CRM + агенты — ТехноДар", "ООО «ТехноДар»", "belongs_to"),
+            ("NETWORKLE + агенты — ТехноДар", "ООО «ТехноДар»", "belongs_to"),
             ("Расширение — Аврора", "ООО «Аврора Ритейл»", "belongs_to"),
             ("Звонок с Анной — кофейня", "Анна Смирнова", "mentions"),
             ("Демо для Авроры — итоги", "ООО «Аврора Ритейл»", "mentions"),
@@ -495,7 +495,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
             ("Еженедельный обзор воронки", "Мария Орлова", "mentions"),
             ("Еженедельный обзор воронки", "Игорь Савельев", "mentions"),
             ("Еженедельный обзор воронки", "Подписка Linnex Pro — Аврора", "mentions"),
-            ("Еженедельный обзор воронки", "CRM + агенты — ТехноДар", "mentions"),
+            ("Еженедельный обзор воронки", "NETWORKLE + агенты — ТехноДар", "mentions"),
             ("Еженедельный обзор воронки", "Встреча с ТехноДар — план внедрения", "follows_up"),
             ("Встреча с ТехноДар — план внедрения", "Возражение по цене", "follows_up"),
             ("Возражение по цене", "Демо для Авроры — итоги", "follows_up"),
@@ -503,7 +503,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
         )
         rel_body = await _get(
             client,
-            "/crm/api/v1/relationships",
+            "/networkle/api/v1/relationships",
             params={"namespace": ns, "limit": 1000},
         )
         for r in rel_body.get("items", []):
@@ -524,7 +524,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
                 continue
             await _post(
                 client,
-                "/crm/api/v1/relationships",
+                "/networkle/api/v1/relationships",
                 {
                     "source_entity_id": src_id,
                     "target_entity_id": dst_id,
@@ -536,7 +536,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
 
         tasks_body = await _get(
             client,
-            "/crm/api/v1/activity-tasks",
+            "/networkle/api/v1/activity-tasks",
             params={"namespace": ns, "limit": 200},
         )
         existing_tasks: set[str] = set()
@@ -545,12 +545,12 @@ async def _seed_crm(token: str) -> dict[str, Any]:
                 continue
             title = str(w["title"])
             if title in existing_tasks:
-                # Дубли прошлых прогонов: удаляем парный CRMEntity → каскадно WorkItem
+                # Дубли прошлых прогонов: удаляем парный NetworkleEntity → каскадно WorkItem
                 for link in w.get("links") or []:
-                    if isinstance(link, dict) and link.get("link_kind") == "crm_entity":
+                    if isinstance(link, dict) and link.get("link_kind") == "networkle_entity":
                         eid = str(link.get("entity_id") or "")
                         if eid:
-                            resp = await client.delete(f"/crm/api/v1/entities/{eid}")
+                            resp = await client.delete(f"/networkle/api/v1/entities/{eid}")
                             resp.raise_for_status()
                 continue
             existing_tasks.add(title)
@@ -568,7 +568,7 @@ async def _seed_crm(token: str) -> dict[str, Any]:
                 continue
             await _post(
                 client,
-                "/crm/api/v1/activity-tasks",
+                "/networkle/api/v1/activity-tasks",
                 {
                     "title": title,
                     "namespace": ns,
@@ -643,11 +643,11 @@ async def _seed_sync(token: str, member_token: str | None) -> dict[str, Any]:
     convo = [
         ("owner", "Коллеги, обновила макеты главной — посмотрите секцию «Возможности платформы»"),
         ("member", "Выглядит отлично. Скриншоты витрин реально продают продукт"),
-        ("owner", "Согласна. Добавлю ещё кадры CRM и доски задач — там теперь живые демо-данные"),
+        ("owner", "Согласна. Добавлю ещё кадры NETWORKLE и доски задач — там теперь живые демо-данные"),
         ("member", "Для Shop сделаю подборку: витрина, корзина, админка. Высокое разрешение"),
         ("owner", "И не забудьте мобильный кадр — половина трафика лендинга с телефонов"),
         ("member", "Принято. К пятнице соберём финальные PNG и отдадим в вёрстку"),
-        ("owner", "Ещё идея: кадр графа связей в CRM — он очень эффектно выглядит"),
+        ("owner", "Ещё идея: кадр графа связей в NETWORKLE — он очень эффектно выглядит"),
         ("member", "Да, и карту Geo с маршрутами доставки. Обе в тёмной теме"),
     ]
     main_channel = channels["Команда продукта"]
@@ -732,7 +732,7 @@ async def _seed_worktracker(token: str) -> dict[str, Any]:
             ("Локализовать подписи кадров на EN", "backlog", "normal", ["i18n"], member),
             ("Проверить мобильные кадры витрин", "review", "high", ["shop", "mobile"], member),
             ("Сгенерировать optimized-ассеты через sips", "review", "normal", ["assets"], owner),
-            ("Написать кейс: внедрение CRM в ритейле", "backlog", "low", ["content"], member),
+            ("Написать кейс: внедрение NETWORKLE в ритейле", "backlog", "low", ["content"], member),
             ("Прогнать UI-тесты параллельно и починить падения", "doing", "urgent", ["testing"], owner),
             ("Опубликовать релизные заметки 2.0", "done", "high", ["release"], member),
             ("Настроить demo-окружение для продаж", "done", "normal", ["sales"], owner),
@@ -811,8 +811,8 @@ WIKI_PAGES: list[dict[str, str]] = [
             "| Возражение | Ответ |\n"
             "|---|---|\n"
             "| «Дорого» | Один подписочный контур вместо пяти SaaS |\n"
-            "| «Уже есть CRM» | Миграция импортом + агенты поверх данных |\n"
-            "| «Сложно внедрить» | Запуск витрины за час, CRM — из шаблона |\n"
+            "| «Уже есть NETWORKLE» | Миграция импортом + агенты поверх данных |\n"
+            "| «Сложно внедрить» | Запуск витрины за час, NETWORKLE — из шаблона |\n"
         ),
     },
     {
@@ -820,7 +820,7 @@ WIKI_PAGES: list[dict[str, str]] = [
         "icon": "🏗",
         "markdown": (
             "# Архитектура платформы\n\n"
-            "Один аккаунт — все сервисы: Flows, CRM, Sync, Documents, Wiki, "
+            "Один аккаунт — все сервисы: Flows, NETWORKLE, Sync, Documents, Wiki, "
             "Worktracker, Shop, Geo.\n\n"
             "```\n"
             "SPA → REST/WS → op_* → service → model (company_id scope)\n"
@@ -1075,7 +1075,7 @@ def _marketing_flow_payload() -> dict[str, Any]:
             },
             "create_deal": {
                 "node_type": "code",
-                "name": "Создать сделку в CRM",
+                "name": "Создать сделку в NETWORKLE",
                 "language": "python",
                 "code": (
                     '"""Фиксирует сделку в NetWorkle по итогам квалификации."""\n'
@@ -1240,13 +1240,13 @@ def _marketing_flow_payload() -> dict[str, Any]:
                 "order": 2,
             },
             "competitor_watch_query": {
-                "value": "платформа для бизнеса CRM агенты конкуренты",
+                "value": "платформа для бизнеса NETWORKLE агенты конкуренты",
                 "public": False,
                 "title": "Запрос мониторинга конкурентов",
                 "order": 3,
             },
         },
-        "tags": ["sales", "crm", "memory"],
+        "tags": ["sales", "networkle", "memory"],
         "branches": {},
         "triggers": {},
         "resources": {"memory": dict(memory_resource)},
@@ -1375,15 +1375,15 @@ def _catalog_flow_payloads() -> list[dict[str, Any]]:
 async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[str, str]:
     """Банк памяти ассистента продаж: ~45 сущностей и ~80 связей.
 
-    Контент согласован с CRM-сидом (Аврора, ТехноДар, кофейня) — память
+    Контент согласован с NETWORKLE-сидом (Аврора, ТехноДар, кофейня) — память
     выглядит как месяцы реальной работы агента по воронке. Для детерминизма
     банк пересобирается: сущности namespace удаляются и создаются заново.
     """
-    listed = await _get(client, "/crm/api/v1/namespaces", params={"limit": 200})
+    listed = await _get(client, "/networkle/api/v1/namespaces", params={"limit": 200})
     names = {str(item.get("name") or "") for item in listed.get("items", []) if isinstance(item, dict)}
     if ns not in names:
         resp = await client.post(
-            "/crm/api/v1/namespaces",
+            "/networkle/api/v1/namespaces",
             json={
                 "name": ns,
                 "description": "Долговременная память ассистента продаж.",
@@ -1393,14 +1393,14 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
         if resp.status_code not in (200, 201, 409):
             raise AssertionError(f"POST namespaces -> {resp.status_code}: {resp.text[:500]}")
 
-    existing = await _post(client, "/crm/api/v1/entities/query", {"limit": 1000, "namespace": ns})
+    existing = await _post(client, "/networkle/api/v1/entities/query", {"limit": 1000, "namespace": ns})
     stale_ids = [
         str(it.get("entity_id") or it.get("id") or "")
         for it in existing.get("items", [])
         if isinstance(it, dict) and (it.get("entity_id") or it.get("id"))
     ]
     if stale_ids:
-        await _post(client, "/crm/api/v1/entities/bulk-delete", {"entity_ids": stale_ids})
+        await _post(client, "/networkle/api/v1/entities/bulk-delete", {"entity_ids": stale_ids})
 
     facts_world: list[tuple[str, str]] = [
         ("Аврора Ритейл — сеть из 24 магазинов", "Решения по закупкам принимает Дмитрий Козлов, IT-контур курирует Игорь Савельев."),
@@ -1417,7 +1417,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
         ("ТехноДар сравнивает нас с самописной связкой", "У них 1С и скрипты на поддержке одного разработчика; считают, что своё дешевле."),
         ("Бюджет ТехноДар на пилот — до 1 млн ₽", "Выделено на 15 мест отдела продаж, финансовый директор в курсе."),
         ("В ТехноДар решение принимает коллегия", "Операционный, финансовый и IT-директора голосуют вместе — нужно убедить всех троих."),
-        ("ТехноДар обжёгся на прошлом внедрении CRM", "Два года назад проект не завершился, подрядчик исчез — отсюда недоверие к срокам."),
+        ("ТехноДар обжёгся на прошлом внедрении NETWORKLE", "Два года назад проект не завершился, подрядчик исчез — отсюда недоверие к срокам."),
         ("Пилот ТехноДар начинается с импорта базы", "Первый шаг — перенос контактов из таблиц, затем агенты поверх данных."),
         ("Отчёт для Дмитрия нужен до полудня пятницы", "Иначе он не успевает включить цифры в материалы планёрки."),
         ("Аврора просила кейс ритейла с похожей сетью", "Им важен опыт внедрения в сети от 20 точек, желательно в их регионе."),
@@ -1458,7 +1458,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
     async def add_entity(entity_type: str, name: str, desc: str, attributes: dict[str, Any]) -> str:
         e = await _post(
             client,
-            "/crm/api/v1/entities",
+            "/networkle/api/v1/entities",
             {
                 "entity_type": entity_type,
                 "namespace": ns,
@@ -1503,7 +1503,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
         "ТехноДар сравнивает нас с самописной связкой",
         "Бюджет ТехноДар на пилот — до 1 млн ₽",
         "В ТехноДар решение принимает коллегия",
-        "ТехноДар обжёгся на прошлом внедрении CRM",
+        "ТехноДар обжёгся на прошлом внедрении NETWORKLE",
         "Пилот ТехноДар начинается с импорта базы",
         "Зафиксировал возражение ТехноДар по цене",
         "Передал внедрению план пилота ТехноДар",
@@ -1558,7 +1558,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
     bridge_links = [
         ("Пилот снимает страх внедрения", "Кофейня готова к пилоту витрины на 2 месяца"),
         ("Пилот снимает страх внедрения", "Пилот ТехноДар начинается с импорта базы"),
-        ("Пилот снимает страх внедрения", "ТехноДар обжёгся на прошлом внедрении CRM"),
+        ("Пилот снимает страх внедрения", "ТехноДар обжёгся на прошлом внедрении NETWORKLE"),
         ("Пилот снимает страх внедрения", "Авроре критична скорость внедрения"),
         ("Как работать с Анной Смирновой", "Что убеждает Дмитрия Козлова"),
     ]
@@ -1578,7 +1578,7 @@ async def _seed_agent_memory(client, ns: str = MEMORY_BANK_NAMESPACE) -> dict[st
             raise AssertionError(f"memory seed: нет id для {src_name!r} или {dst_name!r}")
         await _post(
             client,
-            "/crm/api/v1/relationships",
+            "/networkle/api/v1/relationships",
             {
                 "source_entity_id": src_id,
                 "target_entity_id": dst_id,
@@ -1597,8 +1597,8 @@ async def _seed_flows(token: str) -> dict[str, Any]:
         for payload in [*_catalog_flow_payloads(), _desktop_memory_flow_payload()]:
             await client.delete(f"/flows/api/v1/flows/{payload['flow_id']}")
             await _post(client, "/flows/api/v1/flows", payload)
-    async with api_client("crm", token) as crm:
-        memory_ids = await _seed_agent_memory(crm)
+    async with api_client("networkle", token) as networkle:
+        memory_ids = await _seed_agent_memory(networkle)
     return {
         "flow_id": "sales_assistant",
         "memory_namespace": MEMORY_BANK_NAMESPACE,
@@ -1623,8 +1623,8 @@ async def _seed_rag(token: str) -> dict[str, Any]:
             "акции и промокоды.",
         ),
         (
-            "marketing-crm-playbook",
-            "CRM: плейбук продаж",
+            "marketing-networkle-playbook",
+            "NETWORKLE: плейбук продаж",
             "Воронка из связей сущностей: заметки упоминают компании и контакты, "
             "сделки принадлежат компаниям и назначены менеджерам. Задачи активности "
             "хранятся в WorkItem и видны на досках. AI-анализ заметок предлагает "
@@ -1845,7 +1845,7 @@ async def _seed_stock(token: str, stock_di: Any = None) -> dict[str, Any]:
 async def seed_service_content(*, token: str, member_token: str | None = None, stock_di: Any = None) -> dict[str, Any]:
     seeds: dict[str, Any] = {}
     results = await asyncio.gather(
-        _seed_crm(token),
+        _seed_networkle(token),
         _seed_sync(token, member_token),
         _seed_worktracker(token),
         _seed_wiki(token),
@@ -1855,7 +1855,7 @@ async def seed_service_content(*, token: str, member_token: str | None = None, s
         _seed_stock(token, stock_di),
         return_exceptions=True,
     )
-    keys = ("crm", "sync", "worktracker", "wiki", "office", "flows", "rag", "stock")
+    keys = ("networkle", "sync", "worktracker", "wiki", "office", "flows", "rag", "stock")
     for key, res in zip(keys, results):
         if isinstance(res, BaseException):
             seeds[key] = {"error": f"{type(res).__name__}: {res}"}

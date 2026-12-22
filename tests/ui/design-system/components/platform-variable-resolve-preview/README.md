@@ -1,6 +1,6 @@
 # Variable Resolve Preview
 
-`platform-variable-resolve-preview` импортируется из `@platform/lib/components/variables/platform-variable-resolve-preview.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-resolve-preview.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-variable-resolve-preview` импортируется из `@platform/lib/components/variables/platform-variable-resolve-preview.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-variable-resolve-preview.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-variable-resolve-preview/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-variable-resolve-preview/playwright.spec.py -v
 ```

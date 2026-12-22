@@ -2,23 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Generator
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.runtime.nodes import LlmNode
-from apps.flows.src.services.platform_assistant_skills import (
-    LARA_PLATFORM_SKILL_ROOTS,
-)
-from apps.flows.src.state import ExecutionState
-from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
-from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.types import JsonObject, JsonValue
 from core.worktracker.models import (
     QueueAssignment,
     UserActor,
@@ -26,76 +16,21 @@ from core.worktracker.models import (
     WorkItem,
     WorkItemState,
 )
-from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.auth import Principal
 from tests.flows.agent_skills_harness import (
-    captured_tool_names,
+    LaraTurn,
     load_skills,
-    require_lara_flow,
-    seed_lara_skills,
     text_response,
     tool_call,
     tool_json,
+    tool_rows,
 )
-from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.tools import captured_tool_names
 
 pytestmark = [pytest.mark.usefixtures("app"), pytest.mark.timeout(180, func_only=True)]
 
-MockLLMQueue = Callable[[list[MockLLMQueuedResponse]], MockLLM]
 
 _BRANCH = "worktracker"
-
-
-@contextmanager
-def _system_context(*, auth_token: str, system_user_id: str) -> Generator[None]:
-    previous = set_context(
-        Context(
-            user=User(user_id=system_user_id, name="Lara worktracker runtime"),
-            active_company=Company(company_id="system", name="System"),
-            auth_token=auth_token,
-            channel="test",
-            active_namespace="default",
-            metadata={"user_id": system_user_id, "email": "test@example.com", "grps": []},
-        )
-    )
-    try:
-        yield
-    finally:
-        reset_context(previous)
-
-
-def _lara_state(*, unique_id: str, user_id: str, suffix: str = "") -> ExecutionState:
-    context_id = f"lara-wt-{unique_id}{suffix}"
-    return ExecutionState(
-        task_id=f"task-wt-{unique_id}{suffix}",
-        context_id=context_id,
-        user_id=user_id,
-        session_id=f"lara:{context_id}",
-        branch_id=_BRANCH,
-        content=f"worktracker runtime {unique_id}{suffix}",
-    )
-
-
-async def _run_lara(
-    di: FlowsDi,
-    *,
-    state: ExecutionState,
-) -> ExecutionState:
-    flow = await require_lara_flow(di, branch_id=_BRANCH)
-    main_node = flow.nodes["main"]
-    assert isinstance(main_node, LlmNode)
-    assert main_node.agent_skill_ids == list(LARA_PLATFORM_SKILL_ROOTS)
-    tool_names = {tool.name for tool in await main_node.get_tools(state)}
-    assert "load_agent_skill" in tool_names
-    assert "work_item_list_mine" not in tool_names
-    return await run_flow(
-        di=di,
-        flow=flow,
-        state=state,
-    )
-
-
-def _rows(value: JsonValue) -> list[JsonObject]:
-    return [require_json_object(row) for row in require_json_array(value)]
 
 
 def _schedule_task_id_from_tool_result(value: JsonValue) -> str:
@@ -108,15 +43,12 @@ def _schedule_task_id_from_tool_result(value: JsonValue) -> str:
 
 @pytest.mark.asyncio
 async def test_lara_worktracker_skill_unlocks_tools_after_load(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
     unique_id: str,
 ) -> None:
-    _ = mock_llm_with_queue(
+    await lara_as_owner(
+        _BRANCH,
         [
             *load_skills(
                 "worktracker-platform",
@@ -129,13 +61,6 @@ async def test_lara_worktracker_skill_unlocks_tools_after_load(
             text_response(f"skills ready {unique_id}"),
         ]
     )
-    state = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-unlock")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state)
-
-    assert result.interrupt is None
     calls = await mock_llm_capture()
     assert "work_item_list_mine" not in captured_tool_names(calls[0])
     unlocked = set[str]().union(*(captured_tool_names(call) for call in calls))
@@ -152,15 +77,13 @@ async def test_lara_worktracker_skill_unlocks_tools_after_load(
 
 @pytest.mark.asyncio
 async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
     title = f"Lara WI lifecycle {unique_id}"
-    _ = mock_llm_with_queue(
+    result1 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking", "team-directory"),
             tool_call(
@@ -168,20 +91,13 @@ async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
                 title=title,
                 description="phase-1 body",
                 assignee_type="user",
-                assignee_user_id=system_user_id,
+                assignee_user_id=lara_workspace.user_id,
                 priority="high",
             ),
             tool_call("work_item_list_mine"),
             text_response("created"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-c1")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     created = tool_json(result1.tool_results["work_item_create"])
     work_item_id = created["work_item_id"]
     assert isinstance(work_item_id, str) and work_item_id
@@ -189,17 +105,18 @@ async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
     mine = tool_json(result1.tool_results["work_item_list_mine"])
     mine_ids = {
         item_id
-        for item in _rows(mine["items"])
+        for item in tool_rows(mine["items"])
         if isinstance(item_id := item.get("work_item_id"), str)
     }
     assert work_item_id in mine_ids
-    assert mine.get("assignee_user_id") == system_user_id
+    assert mine.get("assignee_user_id") == lara_workspace.user_id
 
-    item = await WorkItem.require_in_company("system", work_item_id)
+    item = await WorkItem.require_in_company(lara_workspace.company_id, work_item_id)
     assert item.title == title
     assert item.board_id is not None
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking", "work-items"),
             tool_call("work_item_get", work_item_id=work_item_id),
@@ -222,12 +139,6 @@ async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
             text_response("lifecycle done"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-c2")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     detail = tool_json(result2.tool_results["work_item_get"])
     assert detail["work_item_id"] == work_item_id
     assert detail["description"] == "phase-1 body"
@@ -236,14 +147,14 @@ async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
     assert updated["priority"] == "urgent"
     comments = tool_json(result2.tool_results["work_item_list_comments"])
     assert any(
-        c.get("text") == f"note {unique_id}" for c in _rows(comments["items"])
+        c.get("text") == f"note {unique_id}" for c in tool_rows(comments["items"])
     )
     summary = tool_json(result2.tool_results["work_item_mine_summary"])
     assert "assigned_open_count" in summary
     assert "work_queue_ids" in summary
     completed = tool_json(result2.tool_results["work_item_complete"])
     assert completed["state"] == WorkItemState.DONE.value
-    persisted = await WorkItem.require_in_company("system", work_item_id)
+    persisted = await WorkItem.require_in_company(lara_workspace.company_id, work_item_id)
     assert persisted.state == WorkItemState.DONE
     assert persisted.resolution is not None
     assert persisted.resolution.text == f"done {unique_id}"
@@ -252,33 +163,32 @@ async def test_lara_worktracker_create_list_mine_get_update_comment_complete(
 @pytest.mark.asyncio
 async def test_lara_worktracker_list_filters_assign_cancel_failed(
     di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
     open_item = await di.work_item_service.create_manual_task(
-        company_id="system",
+        company_id=lara_workspace.company_id,
         title=f"open-filter-{unique_id}",
-        created_by=UserActor(user_id=system_user_id),
-        assignment=UsersAssignment(user_ids=[system_user_id]),
+        created_by=UserActor(user_id=lara_workspace.user_id),
+        assignment=UsersAssignment(user_ids=[lara_workspace.user_id]),
     )
     cancel_item = await di.work_item_service.create_manual_task(
-        company_id="system",
+        company_id=lara_workspace.company_id,
         title=f"cancel-me-{unique_id}",
-        created_by=UserActor(user_id=system_user_id),
-        assignment=UsersAssignment(user_ids=[system_user_id]),
+        created_by=UserActor(user_id=lara_workspace.user_id),
+        assignment=UsersAssignment(user_ids=[lara_workspace.user_id]),
     )
     fail_item = await di.work_item_service.create_manual_task(
-        company_id="system",
+        company_id=lara_workspace.company_id,
         title=f"fail-me-{unique_id}",
-        created_by=UserActor(user_id=system_user_id),
-        assignment=UsersAssignment(user_ids=[system_user_id]),
+        created_by=UserActor(user_id=lara_workspace.user_id),
+        assignment=UsersAssignment(user_ids=[lara_workspace.user_id]),
     )
     other_user = f"other_wt_{unique_id}"
 
-    _ = mock_llm_with_queue(
+    result = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking", "work-items"),
             tool_call("work_item_list", state_filter="open", exclude_terminal=True, limit=100),
@@ -298,17 +208,10 @@ async def test_lara_worktracker_list_filters_assign_cancel_failed(
             text_response("filters assign cancel fail"),
         ]
     )
-    state = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-fac")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state)
-
-    assert result.interrupt is None
     listed = tool_json(result.tool_results["work_item_list"])
     listed_ids = {
         item_id
-        for item in _rows(listed["items"])
+        for item in tool_rows(listed["items"])
         if isinstance(item_id := item.get("work_item_id"), str)
     }
     assert open_item.work_item_id in listed_ids
@@ -319,74 +222,62 @@ async def test_lara_worktracker_list_filters_assign_cancel_failed(
     failed = tool_json(result.tool_results["work_item_complete"])
     assert failed["state"] == WorkItemState.FAILED.value
 
-    persisted_open = await WorkItem.require_in_company("system", open_item.work_item_id)
+    persisted_open = await WorkItem.require_in_company(lara_workspace.company_id, open_item.work_item_id)
     assert isinstance(persisted_open.assignment, UsersAssignment)
     assert persisted_open.assignment.user_ids == [other_user]
     assert (
-        await WorkItem.require_in_company("system", cancel_item.work_item_id)
+        await WorkItem.require_in_company(lara_workspace.company_id, cancel_item.work_item_id)
     ).state == WorkItemState.CANCELLED
     assert (
-        await WorkItem.require_in_company("system", fail_item.work_item_id)
+        await WorkItem.require_in_company(lara_workspace.company_id, fail_item.work_item_id)
     ).state == WorkItemState.FAILED
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "team-directory"),
             tool_call("team_list_members"),
             text_response("team list"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-fac2")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     members = tool_json(result2.tool_results["team_list_members"])
     assert isinstance(members["items"], list) and members["items"]
     self_row = next(
         row
-        for row in _rows(members["items"])
-        if row.get("user_id") == system_user_id
+        for row in tool_rows(members["items"])
+        if row.get("user_id") == lara_workspace.user_id
     )
     resolve_query = self_row.get("email") or self_row.get("name")
     assert isinstance(resolve_query, str) and resolve_query.strip()
 
-    _ = mock_llm_with_queue(
+    result3 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "team-directory"),
             tool_call("team_resolve_user", query=resolve_query, limit=10),
             text_response("team resolve"),
         ]
     )
-    state3 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-fac3")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result3 = await _run_lara(di, state=state3)
-
-    assert result3.interrupt is None
     resolved = tool_json(result3.tool_results["team_resolve_user"])
     count = resolved["match_count"]
     assert isinstance(count, int) and count >= 1
     assert any(
-        row.get("user_id") == system_user_id
-        for row in _rows(resolved["matches"])
+        row.get("user_id") == lara_workspace.user_id
+        for row in tool_rows(resolved["matches"])
     )
 
 
 @pytest.mark.asyncio
 async def test_lara_worktracker_queues_claim_and_members(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
     slug = f"lara_wq_{unique_id}"
     member_id = f"wq_member_{unique_id}"
 
-    _ = mock_llm_with_queue(
+    result1 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills(
                 "worktracker-platform",
@@ -406,13 +297,6 @@ async def test_lara_worktracker_queues_claim_and_members(
             text_response("queue created"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-q1")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     queue = tool_json(result1.tool_results["work_queue_create"])
     work_queue_id = queue["work_queue_id"]
     assert isinstance(work_queue_id, str) and work_queue_id
@@ -420,12 +304,13 @@ async def test_lara_worktracker_queues_claim_and_members(
     listed = tool_json(result1.tool_results["work_queue_list"])
     assert any(
         row.get("work_queue_id") == work_queue_id
-        for row in _rows(listed["items"])
+        for row in tool_rows(listed["items"])
     )
     by_slug = tool_json(result1.tool_results["work_queue_get_by_slug"])
     assert by_slug["work_queue_id"] == work_queue_id
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills(
                 "worktracker-platform",
@@ -456,31 +341,26 @@ async def test_lara_worktracker_queues_claim_and_members(
             text_response("queue members + task"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-q2")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     updated_queue = tool_json(result2.tool_results["work_queue_update"])
     assert updated_queue["name"] == f"Lara Queue {unique_id} upd"
     members = tool_json(result2.tool_results["work_queue_list_members"])
     member_ids = {
         member_id
-        for row in _rows(members["items"])
+        for row in tool_rows(members["items"])
         if isinstance(member_id := row.get("user_id"), str)
     }
-    assert system_user_id in member_ids
+    assert lara_workspace.user_id in member_ids
     assert member_id in member_ids
     created = tool_json(result2.tool_results["work_item_create"])
     claim_work_item_id = created["work_item_id"]
     assert isinstance(claim_work_item_id, str)
 
-    queued = await WorkItem.require_in_company("system", claim_work_item_id)
+    queued = await WorkItem.require_in_company(lara_workspace.company_id, claim_work_item_id)
     assert isinstance(queued.assignment, QueueAssignment)
     assert queued.assignment.work_queue_id == work_queue_id
 
-    _ = mock_llm_with_queue(
+    result3 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-items", "work-queues", "work-tracking"),
             tool_call(
@@ -498,36 +378,28 @@ async def test_lara_worktracker_queues_claim_and_members(
             text_response("claimed"),
         ]
     )
-    state3 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-q3")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result3 = await _run_lara(di, state=state3)
-
-    assert result3.interrupt is None
     unclaimed = tool_json(result3.tool_results["work_item_list"])
     assert any(
         row.get("work_item_id") == claim_work_item_id
-        for row in _rows(unclaimed["items"])
+        for row in tool_rows(unclaimed["items"])
     )
     claimed = tool_json(result3.tool_results["work_item_claim"])
     assert claimed["work_item_id"] == claim_work_item_id
-    claimed_item = await WorkItem.require_in_company("system", claim_work_item_id)
+    claimed_item = await WorkItem.require_in_company(lara_workspace.company_id, claim_work_item_id)
     assert isinstance(claimed_item.assignment, QueueAssignment)
-    assert claimed_item.assignment.claimed_by_user_id == system_user_id
+    assert claimed_item.assignment.claimed_by_user_id == lara_workspace.user_id
     removed = tool_json(result3.tool_results["work_queue_remove_member"])
     assert removed["removed"] is True
 
 
 @pytest.mark.asyncio
 async def test_lara_worktracker_boards_and_move(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
-    _ = mock_llm_with_queue(
+    result1 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-boards", "work-items", "work-tracking"),
             tool_call(
@@ -559,29 +431,23 @@ async def test_lara_worktracker_boards_and_move(
             text_response("board created"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-b1")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     board = tool_json(result1.tool_results["work_board_create"])
     board_id = board["board_id"]
     assert isinstance(board_id, str) and board_id
     boards = tool_json(result1.tool_results["work_board_list"])
     assert any(
-        row.get("board_id") == board_id for row in _rows(boards["items"])
+        row.get("board_id") == board_id for row in tool_rows(boards["items"])
     )
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-boards", "work-items", "work-tracking"),
             tool_call(
                 "work_item_create",
                 title=f"board-move-{unique_id}",
                 assignee_type="user",
-                assignee_user_id=system_user_id,
+                assignee_user_id=lara_workspace.user_id,
                 board_id=board_id,
                 board_column_id="todo",
             ),
@@ -594,23 +460,18 @@ async def test_lara_worktracker_boards_and_move(
             text_response("item on board"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-b2")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     created = tool_json(result2.tool_results["work_item_create"])
     work_item_id = created["work_item_id"]
     assert isinstance(work_item_id, str)
     assert created.get("board_id") == board_id
     got = tool_json(result2.tool_results["work_board_get"])
     assert got["board_id"] == board_id
-    assert len(_rows(got["columns"])) == 3
+    assert len(tool_rows(got["columns"])) == 3
     renamed = tool_json(result2.tool_results["work_board_update"])
     assert renamed["name"] == f"Lara Board {unique_id} upd"
 
-    _ = mock_llm_with_queue(
+    result3 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-boards", "work-items"),
             tool_call(
@@ -621,32 +482,24 @@ async def test_lara_worktracker_boards_and_move(
             text_response("moved"),
         ]
     )
-    state3 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-b3")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result3 = await _run_lara(di, state=state3)
-
-    assert result3.interrupt is None
     moved = tool_json(result3.tool_results["work_item_move"])
     assert moved["board_column_id"] == "doing"
     assert moved["state"] == WorkItemState.IN_PROGRESS.value
-    after = await WorkItem.require_in_company("system", work_item_id)
+    after = await WorkItem.require_in_company(lara_workspace.company_id, work_item_id)
     assert after.board_column_id == "doing"
     assert after.state == WorkItemState.IN_PROGRESS
 
 
 @pytest.mark.asyncio
 async def test_lara_worktracker_create_self_and_schedules(
-    di: FlowsDi,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_as_owner: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
     run_at = (datetime.now(UTC) + timedelta(hours=2)).replace(microsecond=0).isoformat()
 
-    _ = mock_llm_with_queue(
+    result = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking"),
             tool_call(
@@ -657,22 +510,16 @@ async def test_lara_worktracker_create_self_and_schedules(
             text_response("self created"),
         ]
     )
-    state = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-sch")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            await seed_lara_skills(di)
-            result = await _run_lara(di, state=state)
-
-    assert result.interrupt is None
     created = tool_json(result.tool_results["work_item_create"])
     work_item_id = created["work_item_id"]
     assert isinstance(work_item_id, str)
-    item = await WorkItem.require_in_company("system", work_item_id)
+    item = await WorkItem.require_in_company(lara_workspace.company_id, work_item_id)
     assert isinstance(item.assignment, UsersAssignment)
     # session_flow_id from session_id "lara:…" → flow id "lara"
     assert item.assignment.user_ids == ["flow_employee_lara"]
 
-    _ = mock_llm_with_queue(
+    result_sched = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking"),
             tool_call(
@@ -686,12 +533,6 @@ async def test_lara_worktracker_create_self_and_schedules(
             text_response("one-time scheduled"),
         ]
     )
-    state_sched = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-sch1")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result_sched = await _run_lara(di, state=state_sched)
-
-    assert result_sched.interrupt is None
     schedule_task_id = _schedule_task_id_from_tool_result(
         result_sched.tool_results["schedule_one_time_task"]
     )
@@ -705,7 +546,8 @@ async def test_lara_worktracker_create_self_and_schedules(
         for item in items
     )
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_as_owner(
+        _BRANCH,
         [
             *load_skills("worktracker-platform", "work-tracking"),
             tool_call("cancel_scheduled_task", schedule_task_id=schedule_task_id),
@@ -727,12 +569,6 @@ async def test_lara_worktracker_create_self_and_schedules(
             text_response("schedules cancelled and created"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=system_user_id, suffix="-sch2")
-    with service_client_asgi_auth_context(auth_headers_system):
-        with _system_context(auth_token=auth_token_system, system_user_id=system_user_id):
-            result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     cancelled = tool_json(result2.tool_results["cancel_scheduled_task"])
     assert cancelled.get("cancelled") is True
     assert cancelled.get("schedule_task_id") == schedule_task_id

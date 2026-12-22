@@ -470,6 +470,16 @@ export type EmptyPayload = {
     [key: string]: unknown;
 };
 
+/**
+ * IndexPagePayload
+ */
+export interface IndexPagePayload {
+    "limit"?: number | undefined;
+    "offset"?: number | undefined;
+    "search_index_id"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
 export type JsonValue = unknown;
 
 /**
@@ -746,6 +756,7 @@ export interface SearchIndexUpdatePayload {
 export interface SearchIndexesListPayload {
     "limit"?: number | undefined;
     "offset"?: number | undefined;
+    "search_index_id"?: string | null | undefined;
     "enabled"?: boolean | null | undefined;
     [key: string]: unknown;
 }
@@ -755,15 +766,6 @@ export interface SearchIndexesListPayload {
  */
 export interface SearchOkResult {
     "success"?: boolean | undefined;
-    [key: string]: unknown;
-}
-
-/**
- * SearchPagePayload
- */
-export interface SearchPagePayload {
-    "limit"?: number | undefined;
-    "offset"?: number | undefined;
     [key: string]: unknown;
 }
 
@@ -893,7 +895,7 @@ export interface SearchCommandMap {
     "search/crawl_jobs/list_requested": { payload: CrawlJobsListPayload; result: OffsetPage_CrawlJob_ },
     "search/crawl_jobs/queue_requested": { payload: CrawlJobCreateRequest; result: CrawlJobQueuedResponse },
     "search/crawl_profiles/create_requested": { payload: CrawlProfileCreateRequest; result: CrawlProfileWithIndex },
-    "search/crawl_profiles/list_requested": { payload: SearchPagePayload; result: OffsetPage_CrawlProfileWithIndex_ },
+    "search/crawl_profiles/list_requested": { payload: IndexPagePayload; result: OffsetPage_CrawlProfileWithIndex_ },
     "search/crawl_profiles/summary_requested": { payload: CrawlProfileIdPayload; result: CrawlProfileSummary },
     "search/crawl_profiles/tranco_seed_requested": { payload: CrawlProfileTrancoSeedPayload; result: SeedImportResult },
     "search/crawl_profiles/update_requested": { payload: CrawlProfileUpdatePayload; result: CrawlProfileWithIndex },

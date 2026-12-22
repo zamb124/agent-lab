@@ -13,12 +13,12 @@ import type { PlatformAssistantStaticConfig } from '@platform/lib/base/PlatformA
 import { createAsyncOp } from '@platform/lib/events/factories/async-op.js';
 import { hasFactory } from '@platform/lib/events/factory-registry.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { CRMApp } from '../../../../apps/crm/ui/app/crm-app.js';
+import { NetworkleApp } from '../../../../apps/networkle/ui/app/networkle-app.js';
 import { FlowsApp } from '../../../../apps/flows/ui/app/flows-app.js';
 import { GeoApp } from '../../../../apps/geo/ui/app/geo-app.js';
 import { FrontendApp } from '../../../../apps/frontend/ui/app/frontend-app.js';
 import { OfficeApp } from '../../../../apps/office/ui/app/office-app.js';
-import { LinnexModelsApp } from '../../../../apps/provider_litserve/ui/app/litserve-app.js';
+import { LinnexLocalModelsApp } from '../../../../apps/provider_litserve/ui/app/litserve-app.js';
 import { RagApp } from '../../../../apps/rag/ui/app/rag-app.js';
 import { SyncApp } from '../../../../apps/sync/ui/app/sync-app.js';
 import { WorktrackerApp } from '../../../../apps/worktracker/ui/app/worktracker-app.js';
@@ -26,14 +26,14 @@ import { ensureTokensLoaded, q, qs, shadow, type TestEl } from '../helpers/dom.j
 
 const PLATFORM_ASSISTANT_BRANCH_MATRIX = Object.freeze([
     { serviceId: 'frontend', branchId: 'console', app: FrontendApp },
-    { serviceId: 'crm', branchId: 'crm', app: CRMApp },
+    { serviceId: 'networkle', branchId: 'networkle', app: NetworkleApp },
     { serviceId: 'geo', branchId: 'geo', app: GeoApp },
     { serviceId: 'flows', branchId: 'flows', app: FlowsApp },
     { serviceId: 'sync', branchId: 'sync', app: SyncApp },
     { serviceId: 'rag', branchId: 'documents', app: RagApp },
     { serviceId: 'office', branchId: 'documents', app: OfficeApp },
     { serviceId: 'worktracker', branchId: 'worktracker', app: WorktrackerApp },
-    { serviceId: 'litserve', branchId: 'litserve', app: LinnexModelsApp },
+    { serviceId: 'litserve', branchId: 'litserve', app: LinnexLocalModelsApp },
 ]);
 
 describe('PlatformApp: factories', () => {

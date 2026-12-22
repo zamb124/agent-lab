@@ -2,20 +2,14 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from apps.flows.di import FlowsDi
-from apps.flows.src.models.flow_config import FlowConfig
-from apps.flows.src.services.flows_loader import FlowsLoader, load_tools_to_db
+from apps.networkle.di import NetworkleDi
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
 from core.utils.tokens import get_token_service
-
-_FLOWS_ROOT = Path(__file__).resolve().parents[3] / "apps" / "flows"
-_FLOWS_REGISTRY_PATH = _FLOWS_ROOT / "registry.yaml"
-_FLOWS_BUNDLES_DIR = _FLOWS_ROOT / "bundles"
+from tests.flows.fixtures.bundles import install_lara
 
 FLOWS_HTTP_BASE = "http://127.0.0.1:9001"
 LLM_MODELS_PATH = "/flows/api/v1/llm/v1/models"
@@ -70,26 +64,10 @@ async def public_flow_context(company_id: str) -> Context:
     )
 
 
-async def ensure_company_public_flows(company_id: str, di: FlowsDi) -> None:
+async def ensure_company_public_flows(company_id: str, di: FlowsDi, networkle_di: NetworkleDi) -> None:
     """Материализует каталог Lara в компании токена."""
     token = set_context(await public_flow_context(company_id))
     try:
-        existing_lara = await FlowConfig.current_for_flow("lara")
-        if existing_lara is not None:
-            return
-        _ = await load_tools_to_db(flow_access_service=di.flow_access_service)
-        loader = FlowsLoader(
-            bundles_dir=_FLOWS_BUNDLES_DIR,
-            registry_path=_FLOWS_REGISTRY_PATH,
-            flow_access_service=di.flow_access_service,
-        )
-        loaded_flow_id = await loader.reload_flow_bundle("lara")
-        if loaded_flow_id != "lara":
-            raise AssertionError(
-                f"ожидали reload lara, получили {loaded_flow_id!r} для company {company_id}"
-            )
-        lara_after = await FlowConfig.current_for_flow("lara")
-        if lara_after is None:
-            raise AssertionError(f"flow lara отсутствует в company {company_id} после seed")
+        await install_lara(di, networkle_di)
     finally:
         reset_context(token)

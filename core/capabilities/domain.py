@@ -32,6 +32,9 @@ def contract_fingerprint(
 class AccessTarget:
     field: str
     normalize: Callable[[str], str] = str.strip
+    # При ограничении подключения одним объектом нельзя расширить поиск параметром метода.
+    scoped_fields: tuple[tuple[str, str], ...] = ()
+    label_key: str | None = None
 
     def parse(self, raw: str) -> str:
         value = self.normalize(raw)
@@ -46,6 +49,7 @@ class ConnectedMethod:
     call: Callable[[JsonObject], Awaitable[JsonValue]]
     target: AccessTarget | None
     effects: tuple[str, ...] = ("read",)
+    api_key_scope: str | None = None
 
     def restricted(self, value: str) -> ConnectedMethod | None:
         """Bind a copy, never the shared definition. Discovery cannot widen a grant."""
@@ -56,23 +60,30 @@ class ConnectedMethod:
         properties = require_json_object(schema.get("properties"), self.definition.name)
         if target.field not in properties:
             return None
-        field = require_json_object(properties[target.field], target.field)
-        narrowed: JsonObject = {
-            **schema,
-            "properties": {**properties, target.field: {**field, "enum": [value]}},
-        }
+        fixed = {key: item for key, item in target.scoped_fields if key in properties}
+        fields = dict(properties)
+        for key, item in {target.field: value, **fixed}.items():
+            field = require_json_object(properties[key], self.definition.name)
+            narrowed_field: JsonObject = {**field, "enum": [item]}
+            if "default" in field:
+                narrowed_field["default"] = item
+            fields[key] = narrowed_field
+        narrowed: JsonObject = {**schema, "properties": fields}
 
         async def invoke(args: JsonObject) -> JsonValue:
             requested = args.get(target.field)
             if not isinstance(requested, str) or target.parse(requested) != value:
                 raise PermissionError("Object outside grant")
-            return await self.call({**args, target.field: value})
+            if any(args.get(key, item) != item for key, item in fixed.items()):
+                raise PermissionError("Scope outside grant")
+            return await self.call({**args, **fixed, target.field: value})
 
         return ConnectedMethod(
             self.definition.model_copy(update={"input_schema": narrowed}),
             invoke,
             target,
             self.effects,
+            self.api_key_scope,
         )
 
 
@@ -125,7 +136,9 @@ class CapabilityDomain[Client]:
         tool_only: bool = False,
         target: AccessTarget | None = None,
         tool_tags: tuple[str, ...] | None = None,
+        api_key_read_scope: str | None = None,
     ) -> None:
+        self._api_key_read_scope: str | None = api_key_read_scope
         self.target: AccessTarget | None = target
         self.tool_only: bool = tool_only
         self._standard_groups: bool = standard_groups
@@ -303,5 +316,6 @@ class CapabilityDomain[Client]:
                 if connected is None or key in connected or key == "linnex_help":
                     raise ValueError(f"Invalid external binding: {key}")
                 connected[key] = ConnectedMethod(
-                    operation.definition, partial(operation.external_call, client), self.target
+                    operation.definition, partial(operation.external_call, client), self.target,
+                    api_key_scope=self._api_key_read_scope,
                 )

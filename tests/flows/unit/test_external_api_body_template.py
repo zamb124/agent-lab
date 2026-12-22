@@ -3,15 +3,15 @@
 import pytest
 
 from apps.flows.src.mapping import MappingResolver
-from apps.flows.src.state import ExecutionState
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_resolve_json_template_state_and_var_and_literal():
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="s",
         task_id="t",
         context_id="c",
         user_id="u",
-        session_id="s:s",
         message="hello",
         variables={"token": "tok-v"},
     )
@@ -30,12 +30,7 @@ def test_resolve_json_template_state_and_var_and_literal():
 
 
 def test_resolve_json_template_mixed_state_raises():
-    state = ExecutionState(
-        task_id="t",
-        context_id="c",
-        user_id="u",
-        session_id="s:s",
-    )
+    state = workflow_state(flow_id="s", task_id="t", context_id="c", user_id="u")
     with pytest.raises(ValueError, match="mixed text with @state"):
         MappingResolver.resolve_json_template_string(
             "a @state:message", state, {}
@@ -43,12 +38,8 @@ def test_resolve_json_template_mixed_state_raises():
 
 
 def test_parse_and_resolve_body_template():
-    state = ExecutionState(
-        task_id="t",
-        context_id="c",
-        user_id="u",
-        session_id="s:s",
-        variables={"k": 99},
+    state = workflow_state(
+        flow_id="s", task_id="t", context_id="c", user_id="u", variables={"k": 99}
     )
     raw = '{"x": "@var:k"}'
     out = MappingResolver.parse_and_resolve_body_template(raw, state, state.variables)

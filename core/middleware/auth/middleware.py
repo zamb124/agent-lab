@@ -384,8 +384,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
                     detail='You do not have access to the company at this address (subdomain).',
                 )
 
-        # Синхронизация активной компании (для всех типов контекста)
-        if user and company:
+        # Opening a widget must not switch the user's interactive workspace.
+        if user and company and token_type != TokenType.EMBED_SESSION:
             await self._sync_active_company(user, company)
 
         return await context_factory.create(
@@ -614,6 +614,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             api_key_token_data = await self._build_api_key_token_data(
                 raw_token=token,
                 path=path,
+                method=request.method,
             )
             if api_key_token_data is None:
                 logger.warning("auth.api_key_invalid", path=path)
@@ -636,7 +637,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return token_data, token if token_data else None
 
     @staticmethod
-    def _required_api_key_scopes_for_path(path: str) -> set[str]:
+    def _required_api_key_scopes_for_path(path: str, method: str) -> set[str]:
+        if path.startswith("/networkle/api/v1/"):
+            operation = path.removeprefix("/networkle/api/v1/").rstrip("/")
+            if method in {"GET", "HEAD"} or method == "POST" and operation in {
+                "entities/query", "memory/catalog", "memory/policy/get",
+                "memory/read", "memory/recall", "namespaces/reflect",
+            }:
+                return {"networkle:read"}
+            return {"networkle:write"}
         if path.startswith("/frontend/api/embed/configs/") and path.endswith("/session-token"):
             return EMBED_SESSION_TOKEN_REQUIRED_SCOPES
         return set()
@@ -664,6 +673,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         *,
         raw_token: str,
         path: str,
+        method: str,
     ) -> TokenData | None:
         if not raw_token.startswith("hum_"):
             return None
@@ -672,7 +682,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if api_key_record is None:
             return None
 
-        required_scopes = self._required_api_key_scopes_for_path(path)
+        required_scopes = self._required_api_key_scopes_for_path(path, method)
         if required_scopes and not (set(api_key_record.scopes) & required_scopes):
             return None
 

@@ -16,7 +16,8 @@ from core.models.context_models import Context
 from core.models.identity_models import User
 from core.worktracker.models import UserActor, WorkItem, WorkItemResolution
 from tests.fixtures.ai_provider_defaults import make_test_company
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
 

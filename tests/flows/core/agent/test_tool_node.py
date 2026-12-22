@@ -17,7 +17,8 @@ from apps.flows.src.models.enums import NodeType
 from apps.flows.src.runtime.nodes import CodeNode, create_node
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 def code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
@@ -28,10 +29,6 @@ def code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
         config={"node_type": NodeType.CODE.value, **config},
         execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
     )
-
-
-def state_for(flow_id: str, unique_id: str, **extra: object) -> ExecutionState:
-    return workflow_state(flow_id=flow_id, unique_id=unique_id, **extra)
 
 
 async def execute_node(
@@ -45,7 +42,7 @@ async def execute_node(
     return await run_node(
         di=di,
         node=node,
-        state=state_for(flow_id, unique_id, **state_extra),
+        state=workflow_state(flow_id=flow_id, unique_id=unique_id, state_fields=state_extra),
     )
 
 
@@ -327,7 +324,7 @@ class TestCreateNodeTool:
         result = await run_node(
             di=di,
             node=node,
-            state=state_for("double_node_flow", unique_id),
+            state=workflow_state(flow_id="double_node_flow", unique_id=unique_id),
         )
         assert result.doubled == 10
 
@@ -350,9 +347,9 @@ class TestCreateNodeTool:
         result = await run_node(
             di=di,
             node=node,
-            state=state_for(
-                "format_node_flow",
-                unique_id,
+            state=workflow_state(
+                flow_id="format_node_flow",
+                unique_id=unique_id,
                 order_id="12345",
                 variables={"order_prefix": "ORD-"},
             ),

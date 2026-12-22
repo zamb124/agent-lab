@@ -12,7 +12,7 @@ uv run python -m scripts.gates.repo.rules_drift
 
 - Файлы из `/tmp/wt_evolution_preflight_status.txt` — чужие правки: не трогаются, не откатываются, не форматируются, не коммитятся.
 - `gates_report.py` — все шаги `make lint` без остановки на первом падении, один раз за запуск; красный шаг до среза — baseline, а не повод его скрыть.
-- Прочитать целиком: `main.mdc`, `architecture.mdc`, `worktracker.mdc`, общую планку `.cursor/skills/frontend-engineer/references/ui-bar.md` с разбором честного состояния `.cursor/skills/frontend-engineer/references/immediate-intent.md` и дополнения `ui-bar.md`. По срезу — правила-владельцы: `database.mdc`, `events.mdc`, `authorization.mdc`, `taskiq.mdc`, `flows.mdc`, `flow_employee.mdc`, `crm.mdc`, `sync.mdc`, `tools.mdc`, `testing.mdc`; срез с экраном — ещё `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc`.
+- Прочитать целиком: `main.mdc`, `architecture.mdc`, `worktracker.mdc`, общую планку `.cursor/skills/frontend-engineer/references/ui-bar.md` с разбором честного состояния `.cursor/skills/frontend-engineer/references/immediate-intent.md` и дополнения `ui-bar.md`. По срезу — правила-владельцы: `database.mdc`, `events.mdc`, `authorization.mdc`, `taskiq.mdc`, `flows.mdc`, `flow_employee.mdc`, `networkle.mdc`, `sync.mdc`, `tools.mdc`, `testing.mdc`; срез с экраном — ещё `frontend.mdc`, `ui_factories.mdc`, `ui_components.mdc`, `ui_fields.mdc`.
 
 ## Статус
 
@@ -158,7 +158,7 @@ git -C "$IMANLOC" log -1 --format=%h -- ./apps/tracker ./.cursor/rules/tracker
 make test-up
 uv run pytest tests/worktracker/ -q
 uv run pytest tests/realtime/test_worktracker_commands.py -q
-uv run pytest tests/crm/test_crm_work_item_pairing.py -q                       # затронут контракт WorkItem
+uv run pytest tests/networkle/test_networkle_work_item_pairing.py -q                       # затронут контракт WorkItem
 uv run pytest tests/ui/e2e/test_worktracker_operators.py tests/ui/e2e/test_worktracker_hitl_chat.py -q   # затронут экран
 make lint <path>
 make ui

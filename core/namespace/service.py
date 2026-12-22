@@ -15,8 +15,8 @@ from core.context import require_active_company
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.models.identity_models import (
     Namespace,
-    NamespaceCRMSettings,
     NamespaceKind,
+    NamespaceNetworkleSettings,
     NamespaceSyncSettings,
 )
 from core.namespace.authz.tuples import (
@@ -119,7 +119,7 @@ class NamespaceService:
     async def list_company_workspaces(
         self, *, limit: int = 200, offset: int = 0
     ) -> list[Namespace]:
-        """Только company_workspace (CRM/Sync/Office picker)."""
+        """Только company_workspace (NETWORKLE/Sync/Office picker)."""
         return await self.list(
             limit=limit,
             offset=offset,
@@ -201,7 +201,7 @@ class NamespaceService:
         is_default: bool = False,
         kind: NamespaceKind = NamespaceKind.COMPANY_WORKSPACE,
         owner_user_id: str | None = None,
-        crm_settings: NamespaceCRMSettings | None = None,
+        networkle_settings: NamespaceNetworkleSettings | None = None,
         sync_settings: NamespaceSyncSettings | None = None,
     ) -> Namespace:
         """Создаёт новую запись namespace; падает, если namespace уже существует."""
@@ -218,7 +218,7 @@ class NamespaceService:
             is_default=is_default,
             kind=resolved_kind,
             owner_user_id=owner_user_id,
-            crm_settings=crm_settings,
+            networkle_settings=networkle_settings,
             sync_settings=sync_settings,
         )
         return await self._persist_new_namespace(namespace)
@@ -231,7 +231,7 @@ class NamespaceService:
         is_default: bool = False,
         kind: NamespaceKind | None = None,
         owner_user_id: str | None = None,
-        crm_settings: NamespaceCRMSettings | None = None,
+        networkle_settings: NamespaceNetworkleSettings | None = None,
         sync_settings: NamespaceSyncSettings | None = None,
     ) -> Namespace:
         """Возвращает namespace, создавая его при отсутствии (идемпотентно).
@@ -267,7 +267,7 @@ class NamespaceService:
             is_default=is_default,
             kind=resolved_kind,
             owner_user_id=None,
-            crm_settings=crm_settings,
+            networkle_settings=networkle_settings,
             sync_settings=sync_settings,
         )
         return await self._persist_new_namespace(namespace)

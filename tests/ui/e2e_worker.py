@@ -1,24 +1,23 @@
-"""Изоляция UI E2E по xdist-worker: company, subdomain, MockLLM scope.
-
-Каждый worker (`gw0`…`gw4`) получает свою компанию и test_scope. Браузер шлёт
-``X-Test-Scope``; pytest-процесс биндит тот же scope для ``flows_seed_mock_llm``.
-"""
+"""Компании изолированы по воркеру, очереди MockLLM — по попытке теста."""
 
 from __future__ import annotations
 
 import os
 from collections.abc import Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
+from uuid import uuid4
 
 from core.logging import bind_log_context, unbind_log_context
-from core.test_scope import LOG_TEST_SCOPE, TEST_SCOPE_HEADER
+from core.logging.attributes import LOG_TEST_SCOPE
+from core.test_scope import TEST_SCOPE_HEADER
 
 _ENV_WORKER = "UI_E2E_WORKER"
 _ENV_SUBDOMAIN = "UI_E2E_SUBDOMAIN"
 _ENV_SUBDOMAIN_C2 = "UI_E2E_SUBDOMAIN_C2"
 _ENV_COMPANY_ID = "UI_E2E_COMPANY_ID"
 _ENV_COMPANY2_ID = "UI_E2E_COMPANY2_ID"
-_ENV_SCOPE = "UI_E2E_TEST_SCOPE"
+_SCOPE = ContextVar[str]("ui_test_scope")
 
 
 def ui_e2e_worker_id() -> str:
@@ -50,7 +49,7 @@ def ui_e2e_subdomain_company2() -> str:
 
 
 def ui_e2e_test_scope() -> str:
-    return f"test_e2e_{ui_e2e_worker_id()}"
+    return _SCOPE.get()
 
 
 def ui_e2e_owner_user_id() -> str:
@@ -69,7 +68,6 @@ def publish_ui_e2e_worker_env() -> None:
     os.environ[_ENV_COMPANY2_ID] = ui_e2e_company2_id()
     os.environ[_ENV_SUBDOMAIN] = ui_e2e_subdomain()
     os.environ[_ENV_SUBDOMAIN_C2] = ui_e2e_subdomain_company2()
-    os.environ[_ENV_SCOPE] = ui_e2e_test_scope()
 
 
 def ui_e2e_scope_headers() -> dict[str, str]:
@@ -77,12 +75,18 @@ def ui_e2e_scope_headers() -> dict[str, str]:
 
 
 @contextmanager
-def bind_ui_e2e_worker_scope() -> Generator[str, None, None]:
-    scope = ui_e2e_test_scope()
+def bind_ui_scope(*, network: bool) -> Generator[str, None, None]:
+    worker_scope = f"test_e2e_{ui_e2e_worker_id()}"
+    if network and (live := os.environ.get("TEST_LIVE_SCOPE")):
+        scope = live
+    else:
+        scope = f"{worker_scope}_{uuid4().hex[:12]}"
+    token = _SCOPE.set(scope)
     bind_log_context(**{LOG_TEST_SCOPE: scope})
     try:
         yield scope
     finally:
+        _SCOPE.reset(token)
         unbind_log_context(LOG_TEST_SCOPE)
 
 

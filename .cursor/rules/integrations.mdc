@@ -1,6 +1,7 @@
 ---
 description: "Исходящий HTTP: ServiceClient, DevInterServiceProxy, get_httpx_client и ProxyStrategy, внешние A2A-агенты, external_api, OAuth-коннекторы. Читать при вызове peer или внешнего API"
 globs:
+  - "apps/router/src/transport.rs"
   - "core/clients/service_client.py"
   - "core/http/**"
   - "core/integrations/**"
@@ -21,9 +22,13 @@ alwaysApply: false
 
 ## Канон
 
+- Рейтинг разрешённых прокси принадлежит общей фабрике `core/http`. Сначала учесть политику и доступность, затем выбирать наименьшее сглаженное время успешного соединения среди сопоставимых путей. Отделять установку нового соединения от повторного использования, времени генерации и чтения. Устаревшие измерения теряют силу. При отсутствии статистики сохранять детерминированный порядок. Пока для нового или восстановленного пути ожидается измерение, параллельные выборы предпочитают уже измеренный исправный путь. Единственный разрешённый прокси остаётся доступным. [без гейта]
+- Реплики Router учитывают измерения только в пределах одной исходящей сети и целевого origin. Статистика не расширяет разрешённый список. Каждое подтверждённое наблюдение изменяет рейтинг не более одного раза. При доказанном отказе установки соединения до отправки разрешена одна смена прокси в пределах исходного допуска и дедлайна. Повторно проверь права и ревизию подключения, зафиксируй смену атомарно. Неопределённая передача исключает смену. Сбой обмена статистикой не должен отменять проводку или разрешать прямой выход. [без гейта]
+- В Router решение о допустимых сетевых путях принадлежит общему компоненту исходящих соединений. Разрешение пути обязательно до отправки. Прокси не меняет плательщика, права, регион и модель. Повтор к тому же прокси не считается независимым резервом. Внутренний инференс не выходит во внешнюю сеть. Повторы модельного вызова → `ai_models.mdc` § Единый путь Linnex AI Router. [без гейта]
+
 1. Peer-сервис по HTTP — только `ServiceClient` (`core/clients/service_client.py`): передаёт `Authorization`, `X-Trace-Id`, `X-Request-Id`, `X-Company-Id`, `X-User-Id`, `X-Platform-Namespace` и всегда signed `X-Platform-Context-*` при `active_company`; значения заголовков — latin-1 (Unicode-идентичность — в JWT). Documents — BFF `ServiceClient("office", "/documents/api/v1/...")`.
 2. Внешний API — `get_httpx_client(timeout=..., strategy=ProxyStrategy.<...>)` (`core/http/client.py`, `trust_env=False`); стратегия — `DIRECT_FIRST` (по умолчанию), `PROXY_FIRST`, `DIRECT_ONLY`, `PROXY_ONLY`, `SMART`; аргумент `proxy=` — `ValueError`.
-3. `SMART`: прямой канал, при `ConnectError`/`ConnectTimeout` или 403/429/451 (401 — `proxy.retry_http_401_via_proxy`) при активном `settings.proxy` — повтор через egress с ротацией; успешный egress запоминается в Redis `platform:http_egress:prefer_proxy:{origin}` (TTL `proxy.prefer_proxy_ttl_seconds`).
+3. `SMART`: прямой канал, при `ConnectError`/`ConnectTimeout` до передачи запроса или для GET/HEAD/OPTIONS без тела при 403/429/451 (401 — `proxy.retry_http_401_via_proxy`) при активном `settings.proxy` — повтор через egress с ротацией; успешный egress запоминается в Redis `platform:http_egress:prefer_proxy:{origin}` (TTL `proxy.prefer_proxy_ttl_seconds`).
 4. Обмен OAuth `code`, userinfo, refresh у Yandex/Google/GitHub/Apple — `request_public_oauth` (попытки напрямую, затем блок `PROXY_ONLY`, затем снова напрямую).
 5. Внешний агент — только A2A 1.0 (`a2a.mdc`): `remote_flow` с direct URL, Skill ID (`branch_id` → `params.metadata.branch`), `metadata_template` → `params.metadata` через `MappingResolver`; endpoint обязан отдавать `GET /.well-known/agent-card.json` и принимать PascalCase JSON-RPC с `A2A-Version: 1.0`; регистрация — `flow_discovery` (`apps/flows/src/services/flow_discovery.py`).
 6. Нода `external_api`: входы — `input_mapping`; значения подставляются в `{ключ}` URL и мержатся поверх `body_template`; заголовки и тело поддерживают `@state:`/`@var:` (вложенные пути `@var:a.b.c`); для вызова как tool — `parameters_schema`.
@@ -35,7 +40,7 @@ alwaysApply: false
 
 ### DevInterServiceProxy
 
-1. В `development`/`test` при локальном Host (`core.utils.domain.is_local`) `DevInterServiceProxyMiddleware` (`core/middleware/dev_inter_service_proxy.py`) пересылает `/flows/...`, `/crm/...`, `/voice/...`, `/documents/...` на `server.*_service_url` чужого процесса с тем же `Host`, что у браузера (иначе `CompanyResolver` не видит субдомен).
+1. В `development`/`test` при локальном Host (`core.utils.domain.is_local`) `DevInterServiceProxyMiddleware` (`core/middleware/dev_inter_service_proxy.py`) пересылает `/flows/...`, `/networkle/...`, `/voice/...`, `/documents/...` на `server.*_service_url` чужого процесса с тем же `Host`, что у браузера (иначе `CompanyResolver` не видит субдомен).
 2. `GET/OPTIONS /frontend/api/platform/brand` не проксируется: роутер бренда есть на каждом сервисе.
 3. Префиксы OnlyOffice (`/web-apps`, `/common`, `/cache`, `/fonts`, `/sdkjs`, `/downloadfile`, `/{semver}-{hex}/...`) при `server.document_server_dev_upstream_url` уходят на Document Server с `Host` браузера → `office.mdc`.
 4. В production прокси не включается.

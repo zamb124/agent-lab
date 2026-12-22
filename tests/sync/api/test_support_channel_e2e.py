@@ -24,7 +24,6 @@ async def outsider_headers(
     unique_id: str,
 ) -> tuple[str, str, dict[str, str]]:
     """Посторонняя компания без отношения к поддержке: (company_id, user_id, headers)."""
-    _ = sync_database
     di = require_sync_di()
     company_x_id = f"test_company_x_{unique_id}"
     user_x_id = f"sync_outsider_{unique_id}"
@@ -57,7 +56,7 @@ async def outsider_headers(
 async def test_support_resolve_creates_idempotently_with_cascades(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
 ) -> None:
     r1 = await sync_client.post("/sync/api/v1/support/resolve", headers=sync_auth_headers)
@@ -99,7 +98,7 @@ async def test_support_resolve_creates_idempotently_with_cascades(
 async def test_support_channel_in_member_inbox(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
 ) -> None:
     r = await sync_client.post("/sync/api/v1/support/resolve", headers=sync_auth_headers)
@@ -116,7 +115,7 @@ async def test_support_channel_in_member_inbox(
 async def test_support_system_member_reads_cross_company(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -151,7 +150,7 @@ async def test_support_stranger_denied_and_invisible(
     sync_client,
     sync_auth_headers: dict[str, str],
     outsider_headers: tuple[str, str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
 ) -> None:
     _cx, _ux, x_headers = outsider_headers
@@ -176,7 +175,7 @@ async def test_support_stranger_denied_and_invisible(
 @pytest.mark.asyncio
 async def test_support_system_company_has_no_system_cascade(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     """Support system-компании не дублирует каскад на саму себя."""
@@ -207,7 +206,7 @@ async def test_support_system_company_has_no_system_cascade(
 @pytest.mark.asyncio
 async def test_internal_company_init_idempotent(
     sync_client,
-    sync_db_clean: None,
+    sync_database: None,
     unique_id: str,
 ) -> None:
     """Internal init: topic + support, повторный вызов не дублирует (retry company_init)."""

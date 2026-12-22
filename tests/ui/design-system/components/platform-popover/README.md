@@ -1,6 +1,6 @@
 # Popover
 
-`platform-popover` импортируется из `@platform/lib/components/platform-popover.js`. Источник контракта: `core/frontend/static/lib/components/platform-popover.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-popover` импортируется из `@platform/lib/components/platform-popover.js`. Источник контракта: `core/frontend/static/lib/components/platform-popover.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-popover.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-popover/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-popover.spec.ts
 uv run pytest tests/ui/design-system/components/platform-popover/playwright.spec.py -v
 ```

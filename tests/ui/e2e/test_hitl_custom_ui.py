@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from dataclasses import replace
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -34,8 +33,6 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_open_task_page,
 )
 from tests.ui.harness import AppUI
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.asyncio

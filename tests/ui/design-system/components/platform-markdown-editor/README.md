@@ -1,6 +1,6 @@
 # Markdown Editor
 
-`platform-markdown-editor` импортируется из `@platform/lib/components/platform-markdown-editor.js`. Источник контракта: `core/frontend/static/lib/components/platform-markdown-editor.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-markdown-editor` импортируется из `@platform/lib/components/platform-markdown-editor.js`. Источник контракта: `core/frontend/static/lib/components/platform-markdown-editor.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-markdown-editor.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-markdown-editor/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-markdown-editor.spec.ts
 uv run pytest tests/ui/design-system/components/platform-markdown-editor/playwright.spec.py -v
 ```

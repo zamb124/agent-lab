@@ -2,6 +2,7 @@
  * Публичный просмотр документа: тот же заголовок и тот же отступ, что у острова.
  */
 
+import { titleMetrics } from '../helpers/page-title.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { createAsyncOp } from '@platform/lib/events/index.js';
@@ -56,11 +57,6 @@ function titleEl(selector: string): HTMLElement | null {
     return title instanceof HTMLElement ? title : null;
 }
 
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
-}
-
 function contentInset(hostSelector: string, innerSelector: string): number {
     const host = document.querySelector(hostSelector);
     if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
@@ -80,7 +76,7 @@ describe('documents public title', function () {
             factories: [publicResolveOp, publicOpenOp, publicCatalogItemsOp, publicCatalogBindingOpenOp],
         });
         await ensureTokensLoaded();
-        await setViewport({ width: 1400, height: 700 });
+        await setViewport({ width: 2000, height: 700 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
@@ -92,7 +88,7 @@ describe('documents public title', function () {
     it('общий документ стоит тем же заголовком и с тем же отступом, что и остров', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
-                <platform-island id="island" style="display:block;width:520px;height:220px;">
+                <platform-island id="island" style="display:block;flex:0 0 860px;height:220px;">
                     <page-header id="header" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
                 <platform-island id="preview-island" padding="none" style="display:block;width:520px;height:280px;">
@@ -110,8 +106,8 @@ describe('documents public title', function () {
         const header = titleEl('#header');
         const preview = titleEl('#preview');
         if (header === null || preview === null) throw new Error('titles required');
-        const headerMetrics = metrics(header);
-        const previewMetrics = metrics(preview);
+        const headerMetrics = titleMetrics(header);
+        const previewMetrics = titleMetrics(preview);
         expect(previewMetrics.size).to.equal(headerMetrics.size);
         expect(previewMetrics.weight).to.equal(headerMetrics.weight);
         expect(previewMetrics.tracking).to.equal(headerMetrics.tracking);

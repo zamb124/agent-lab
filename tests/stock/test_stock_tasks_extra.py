@@ -31,7 +31,6 @@ from apps.stock.models.enums import (
     StockPartnerRole,
     StockRemovalStrategy,
     StockWaveState,
-    ValuationMethod,
 )
 from apps.stock.models.move import StockMove
 from apps.stock.models.move_line import StockMoveLine
@@ -46,14 +45,7 @@ from core.errors.boundary import (
 from core.files.models import FileRecord
 from core.lanes import LaneCommit
 from tests.fixtures.platform_events import platform_events_listener
-
-from .test_stock_domain import StockEnv, _make_env, _receipt
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
-    )
+from tests.stock.builders import StockEnv, receipt, stock_env
 
 
 async def _reserved_delivery_line(env: StockEnv, qty: Decimal) -> StockMoveLine:
@@ -125,7 +117,7 @@ class TestNextLine:
     async def test_empty_queue_returns_none(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         result = await env.di.task_service.next_line(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -136,8 +128,8 @@ class TestNextLine:
     async def test_next_claims_head_and_hides_from_others(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
 
         first = await env.di.task_service.next_line(
@@ -169,8 +161,8 @@ class TestNextLine:
         self, stock_di, unique_id: str
     ) -> None:
         """«Моя очередь» — свободные плюс захваченные мной; чужие строки скрыты."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         foreign = await _reserved_delivery_line(env, Decimal("3"))
         free = await _reserved_delivery_line(env, Decimal("2"))
         _ = await env.di.task_service.claim(
@@ -192,8 +184,8 @@ class TestNextLine:
     async def test_next_without_claim_leaves_line_free(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
 
         peek = await env.di.task_service.next_line(
@@ -209,8 +201,8 @@ class TestNextLine:
     async def test_next_unknown_resource_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         _ = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.next_line(
@@ -225,8 +217,8 @@ class TestNextLine:
         self, stock_di, unique_id: str
     ) -> None:
         """Штабелёр без россыпи не получает quantity-задание."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         _ = await _reserved_delivery_line(env, Decimal("3"))
         forklift = await _resource(
             env, f"nl-{unique_id}", handles_loose=False
@@ -244,7 +236,7 @@ class TestClaimAssignRelease:
     async def test_claim_missing_line(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.claim(
                 company_id=env.company_id,
@@ -259,8 +251,8 @@ class TestClaimAssignRelease:
     ) -> None:
         """Одна занятая строка в пакете → весь пакет отклонён,
         свободная строка не остаётся «полузахваченной»."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("9"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("9"), Decimal("2"))
         line_a = await _reserved_delivery_line(env, Decimal("3"))
         line_b = await _reserved_delivery_line(env, Decimal("4"))
         _ = await env.di.task_service.claim(
@@ -283,8 +275,8 @@ class TestClaimAssignRelease:
     async def test_claim_done_line_conflict(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         move = await StockMove.by_id(env.company_id, line.move_id)
         _ = await env.di.move_engine.validate_transfer(
@@ -302,8 +294,8 @@ class TestClaimAssignRelease:
     async def test_claim_with_missing_and_inactive_resource(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.claim(
@@ -328,8 +320,8 @@ class TestClaimAssignRelease:
     async def test_claim_with_unfit_resource_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         forklift = await _resource(
             env, f"unfit-{unique_id}", handles_loose=False
@@ -347,8 +339,8 @@ class TestClaimAssignRelease:
     async def test_claim_reclaim_by_same_operator_ok(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         for _ in range(2):
             result = await env.di.task_service.claim(
@@ -362,8 +354,8 @@ class TestClaimAssignRelease:
     async def test_assign_records_assignee_and_resource(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         cart = await _resource(env, f"asg-{unique_id}")
         result = await env.di.task_service.assign(
@@ -384,8 +376,8 @@ class TestClaimAssignRelease:
     ) -> None:
         """Диспетчерская раздача пушит оператора notify-событием шины."""
 
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         async with platform_events_listener() as receive:
             result = await env.di.task_service.assign(
@@ -411,8 +403,8 @@ class TestClaimAssignRelease:
     ) -> None:
         """Самоназначение (оператор сам взял строку) пуша не даёт."""
 
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         async with platform_events_listener() as receive:
             _ = await env.di.task_service.assign(
@@ -431,8 +423,8 @@ class TestClaimAssignRelease:
     async def test_release_foreign_line_denied_but_dispatcher_ok(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         _ = await env.di.task_service.claim(
             company_id=env.company_id,
@@ -465,7 +457,7 @@ class TestClaimAssignRelease:
     async def test_release_missing_line_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.release(
                 company_id=env.company_id,
@@ -481,8 +473,8 @@ class TestReportException:
     async def test_shortage_out_of_range(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         for bad in (Decimal("0"), Decimal("-1"), Decimal("4")):
             with pytest.raises(PlatformConflictError) as exc:
@@ -499,8 +491,8 @@ class TestReportException:
     async def test_shortage_missing_and_closed_line(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.report_exception(
@@ -533,8 +525,8 @@ class TestReportException:
     ) -> None:
         """Недостача = вся строка: требование обнуляется, резерв
         ячейки отпускается целиком, задание пересчёта создано."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("4"))
         exc_result = await env.di.task_service.report_exception(
             company_id=env.company_id,
@@ -569,8 +561,8 @@ class TestReportException:
     ) -> None:
         """Оператор успел отсканировать 3 из 5, потом недостача 4:
         done урезается до оставшегося 1 — post не увезёт «воздух»."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("8"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("8"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("5"))
         _ = await env.di.task_service.update_move_line(
             company_id=env.company_id,
@@ -597,8 +589,8 @@ class TestReportException:
     ) -> None:
         """Фото доказательства уезжают в push исключения — эскалация
         в flows показывает менеджеру бой без второго запроса."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         photo = await FileRecord.objects.create(
             instance=FileRecord(
@@ -637,8 +629,8 @@ class TestReportException:
     ) -> None:
         """Ссылка на несуществующий файл не проходит — исключение
         не создаётся с битым доказательством."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.report_exception(
@@ -659,8 +651,8 @@ class TestUpdateMoveLine:
     async def test_negative_done_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.task_service.update_move_line(
@@ -676,8 +668,8 @@ class TestUpdateMoveLine:
     async def test_update_on_closed_move_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         move = await StockMove.by_id(env.company_id, line.move_id)
         _ = await env.di.move_engine.validate_transfer(
@@ -697,7 +689,7 @@ class TestUpdateMoveLine:
     async def test_update_missing_line(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.update_move_line(
                 company_id=env.company_id,
@@ -712,8 +704,8 @@ class TestUpdateMoveLine:
     async def test_lot_on_untracked_product_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.task_service.update_move_line(
@@ -730,8 +722,8 @@ class TestUpdateMoveLine:
         self, stock_di, unique_id: str
     ) -> None:
         """Зона-view не хранит остатков: строку нельзя «сдать в зону»."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.task_service.update_move_line(
@@ -749,8 +741,8 @@ class TestUpdateMoveLine:
     ) -> None:
         """Внутренний move: приёмник строки на partner — тихое
         уничтожение стока мимо леджера, отклоняем."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         internal = env.op_types[StockOperationCode.INTERNAL]
         bin_b = await env.di.topology_service.create_location(
             company_id=env.company_id,
@@ -809,8 +801,8 @@ class TestUpdateMoveLine:
     async def test_dest_missing_location(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.task_service.update_move_line(
@@ -826,8 +818,8 @@ class TestUpdateMoveLine:
     async def test_happy_path_done_and_picked(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         updated = await env.di.task_service.update_move_line(
             company_id=env.company_id,
@@ -845,7 +837,7 @@ class TestWavesExtra:
     async def test_empty_wave_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.wave_service.create(
                 company_id=env.company_id,
@@ -859,8 +851,8 @@ class TestWavesExtra:
     async def test_line_in_two_waves_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         _ = await env.di.wave_service.create(
             company_id=env.company_id,
@@ -882,8 +874,8 @@ class TestWavesExtra:
     async def test_duplicate_and_foreign_stops_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.wave_service.create(
@@ -951,8 +943,8 @@ class TestWavesExtra:
     async def test_release_missing_and_non_draft(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.wave_service.release(
@@ -986,8 +978,8 @@ class TestWavesExtra:
     ) -> None:
         """Волна «на одного кладовщика»: строки получают assignee,
         приоритет и stop_order по позиции накладной в рейсе."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("9"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("9"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         move = await StockMove.by_id(env.company_id, line.move_id)
         wave = await env.di.wave_service.create(
@@ -1010,8 +1002,8 @@ class TestWavesExtra:
         self, stock_di, unique_id: str
     ) -> None:
         """Все строки волны исполнены → волна сама становится done."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         wave = await env.di.wave_service.create(
             company_id=env.company_id,
@@ -1035,8 +1027,8 @@ class TestWavesExtra:
     async def test_wave_via_move_ids_collects_open_lines(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         line = await _reserved_delivery_line(env, Decimal("3"))
         move = await StockMove.by_id(env.company_id, line.move_id)
         wave = await env.di.wave_service.create(
@@ -1054,8 +1046,8 @@ class TestWavesExtra:
         self, stock_di, unique_id: str
     ) -> None:
         """Оператор выбрал волну → очередь и «дать работу» живут внутри неё."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("9"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("9"), Decimal("2"))
         in_wave = await _reserved_delivery_line(env, Decimal("3"))
         outside = await _reserved_delivery_line(env, Decimal("2"))
         wave = await env.di.wave_service.create(
@@ -1093,8 +1085,8 @@ class TestWavesExtra:
         self, stock_di, unique_id: str
     ) -> None:
         """Фильтр по несуществующей/чужой волне — пустая выдача, а не вся очередь."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("6"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("6"), Decimal("2"))
         _ = await _reserved_delivery_line(env, Decimal("3"))
         queue = await env.di.task_service.queue(
             company_id=env.company_id,
@@ -1114,8 +1106,8 @@ class TestWavesExtra:
         self, stock_di, unique_id: str
     ) -> None:
         """Без фильтра оператор видит и волновые, и неволновые строки."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("9"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("9"), Decimal("2"))
         in_wave = await _reserved_delivery_line(env, Decimal("3"))
         outside = await _reserved_delivery_line(env, Decimal("2"))
         _ = await env.di.wave_service.create(

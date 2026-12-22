@@ -12,10 +12,16 @@ import httpx2
 from playwright.async_api import Locator, Page, Response, expect
 
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.harness import AppUI, ui_click_and_wait_bus_op
+from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_create_from_header
+from tests.worktracker.helpers.builders import build_queue_assignment
 
 WORKTRACKER_API_PREFIX = "/worktracker/api/v1"
 _WORKTRACKER_HTTP_TIMEOUT_SECONDS = 630.0
+
+
+def task_picker_button(picker: Locator, title: str) -> Locator:
+    """The row action takes its accessible name from the adjacent title."""
+    return picker.get_by_role("button", name=title, exact=True)
 
 
 def worktracker_api_origin(origin: str) -> str:
@@ -27,7 +33,7 @@ def worktracker_api_origin(origin: str) -> str:
     return urlunparse(parsed._replace(netloc=f"{parsed.hostname}:{wt_port}"))
 
 
-def _worktracker_client(origin: str, auth_token: str) -> httpx2.AsyncClient:
+def worktracker_client(origin: str, auth_token: str) -> httpx2.AsyncClient:
     from tests.ui.e2e_worker import ui_e2e_scope_headers
 
     api_origin = worktracker_api_origin(origin)
@@ -47,7 +53,7 @@ async def worktracker_api_create_queue(
     slug: str,
     description: str = "",
 ) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.post(
             f"{WORKTRACKER_API_PREFIX}/work-queues",
             json={"name": name, "slug": slug, "description": description},
@@ -67,7 +73,7 @@ async def worktracker_api_add_queue_member(
     *,
     role: str = "member",
 ) -> None:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.post(
             f"{WORKTRACKER_API_PREFIX}/work-queues/{work_queue_id}/members",
             json={"member": {"actor_kind": "user", "user_id": user_id}, "role": role},
@@ -83,7 +89,7 @@ async def worktracker_api_create_work_item(
     auth_token: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.post(f"{WORKTRACKER_API_PREFIX}/work-items", json=payload)
     if response.status_code >= 400:
         raise AssertionError(
@@ -97,7 +103,7 @@ async def worktracker_api_list_work_items(
     auth_token: str,
     **params: str,
 ) -> list[dict[str, Any]]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.get(f"{WORKTRACKER_API_PREFIX}/work-items", params=params)
     response.raise_for_status()
     payload = response.json()
@@ -112,7 +118,7 @@ async def worktracker_api_get_work_item(
     auth_token: str,
     work_item_id: str,
 ) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.get(f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}")
     response.raise_for_status()
     return response.json()
@@ -129,7 +135,7 @@ def worktracker_queue_work_item_payload(
         "title": title,
         "description": description,
         "kind": kind,
-        "assignment": {"assignee_kind": "queue", "work_queue_id": work_queue_id},
+        **build_queue_assignment(work_queue_id),
     }
 
 
@@ -185,7 +191,7 @@ async def worktracker_create_queue_ui(
 ) -> None:
     queues = page.locator("worktracker-queues-page").first
     await expect(queues).to_be_visible(timeout=30_000)
-    await queues.locator("platform-button[icon-only][icon='plus']").first.click()
+    await ui_create_from_header(queues)
     form = queues.locator("section.create-card").first
     await expect(form).to_be_visible(timeout=15_000)
     fields = form.locator("platform-field")
@@ -200,7 +206,7 @@ async def worktracker_api_create_board(
     *,
     name: str,
 ) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.post(
             f"{WORKTRACKER_API_PREFIX}/boards",
             json={
@@ -228,32 +234,13 @@ async def worktracker_api_create_board(
     return response.json()
 
 
-async def worktracker_api_complete_work_item(
-    origin: str,
-    auth_token: str,
-    work_item_id: str,
-    *,
-    resolution_text: str,
-) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
-        response = await client.post(
-            f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}/complete",
-            json={"resolution_text": resolution_text},
-        )
-    if response.status_code >= 400:
-        raise AssertionError(
-            f"POST complete failed: {response.status_code} {response.text}"
-        )
-    return response.json()
-
-
 async def worktracker_api_reassign_work_item(
     origin: str,
     auth_token: str,
     work_item_id: str,
     assignment: dict[str, Any],
 ) -> dict[str, Any]:
-    async with _worktracker_client(origin, auth_token) as client:
+    async with worktracker_client(origin, auth_token) as client:
         response = await client.post(
             f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}/assign",
             json={"assignment": assignment},
@@ -505,25 +492,30 @@ async def worktracker_api_complete_work_item_response(
     auth_token: str,
     work_item_id: str,
     *,
-    resolution_text: str = "",
+    resolution_text: str,
+    claim: bool = False,
 ) -> httpx2.Response:
-    async with _worktracker_client(origin, auth_token) as client:
+    endpoint = f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}"
+    async with worktracker_client(origin, auth_token) as client:
+        if claim:
+            claimed = await client.post(f"{endpoint}/claim", json={})
+            assert claimed.is_success, claimed.text
         return await client.post(
-            f"{WORKTRACKER_API_PREFIX}/work-items/{work_item_id}/complete",
+            f"{endpoint}/complete",
             json={"resolution_text": resolution_text},
         )
 
 
-async def crm_open_work_item_page(
+async def networkle_open_work_item_page(
     page: Page,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     work_item_id: str,
 ) -> Locator:
     await page.goto(
-        f"{crm_ui.origin}/crm/tasks/{work_item_id}",
+        f"{networkle_ui.origin}/networkle/tasks/{work_item_id}",
         wait_until="domcontentloaded",
     )
-    await expect(page.locator("crm-app")).to_be_visible(timeout=30_000)
+    await expect(page.locator("networkle-app")).to_be_visible(timeout=30_000)
     detail = page.locator(f"platform-work-item-detail[work-item-id='{work_item_id}']").first
     await expect(detail).to_be_visible(timeout=30_000)
     return detail

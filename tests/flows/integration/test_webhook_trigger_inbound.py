@@ -9,7 +9,7 @@ from apps.flows.src.models.channel_config import OutputAction
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.triggers.input_mapper import InputMapper
 from core.types import require_json_object
-from tests.flows.conftest import persist_owned_flow
+from tests.flows._flow_versions import persist_owned_flow
 
 
 async def _await_completed_state(di, session_id: str, *, timeout_sec: float = 20.0):

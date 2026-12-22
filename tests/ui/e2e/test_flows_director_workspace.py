@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import re
 from collections.abc import AsyncIterator
 from datetime import date
@@ -36,7 +35,6 @@ from tests.ui.e2e.ui_gallery import VIEWPORTS, capture_dialog
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiTestUser
 
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.e2e,

@@ -39,7 +39,7 @@ from apps.stock.models.scan import (
     scan_step,
 )
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from tests.stock.test_stock_domain import _make_env, _receipt
+from tests.stock.builders import make_stock_env, receipt
 
 _COMPANY = "system"
 
@@ -309,7 +309,7 @@ class TestScanCommit:
         self, stock_di, unique_id: str
     ) -> None:
         company = f"co-{unique_id}"
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, company, unique_id, ValuationMethod.FIFO
         )
         wh = env.warehouse.warehouse_id
@@ -447,7 +447,7 @@ class TestWavesAndExceptions:
         from core.errors.boundary import PlatformConflictError
 
         company = f"co-{unique_id}"
-        env = await _make_env(stock_di, company, unique_id, ValuationMethod.FIFO)
+        env = await make_stock_env(stock_di, company, unique_id, ValuationMethod.FIFO)
         wh = env.warehouse.warehouse_id
 
         # Приёмка 10 шт, затем исходящая на 6 — строка резерва в очереди.
@@ -640,7 +640,7 @@ class TestScanOpenSession:
 
     @pytest.mark.asyncio
     async def test_open_incoming_gives_receive(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_transfer(
@@ -661,10 +661,10 @@ class TestScanOpenSession:
 
     @pytest.mark.asyncio
     async def test_open_outgoing_gives_pick(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("8"), Decimal("2"))
+        _ = await receipt(env, Decimal("8"), Decimal("2"))
         transfer_id = await _open_transfer(
             env, StockOperationCode.OUTGOING, Decimal("3")
         )
@@ -679,10 +679,10 @@ class TestScanOpenSession:
 
     @pytest.mark.asyncio
     async def test_open_internal_gives_move(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("8"), Decimal("2"))
+        _ = await receipt(env, Decimal("8"), Decimal("2"))
         transfer_id = await _open_transfer(
             env, StockOperationCode.INTERNAL, Decimal("2")
         )
@@ -700,7 +700,7 @@ class TestScanOpenSession:
         self, stock_di, unique_id: str
     ) -> None:
         """Скан накладной: индекс → DOCUMENT → open по transfer_id."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         op = env.op_types[StockOperationCode.INCOMING]
@@ -747,7 +747,7 @@ class TestScanOpenSession:
 
     @pytest.mark.asyncio
     async def test_open_by_move_id(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_transfer(
@@ -768,7 +768,7 @@ class TestScanOpenSession:
 
     @pytest.mark.asyncio
     async def test_open_requires_an_id(self, stock_di, unique_id: str) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError) as exc:
@@ -785,10 +785,10 @@ class TestScanOpenSession:
     async def test_open_done_transfer_has_no_work(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        transfer_id = await _receipt(env, Decimal("5"), Decimal("2"))
+        transfer_id = await receipt(env, Decimal("5"), Decimal("2"))
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.scan_service.open_session(
                 company_id=env.company_id,
@@ -803,7 +803,7 @@ class TestScanOpenSession:
     async def test_open_move_from_other_warehouse(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_transfer(
@@ -835,7 +835,7 @@ class TestScanOpenSession:
         self, stock_di, unique_id: str
     ) -> None:
         """Накладная с двумя move: первый закрыт — сессия открывает второй."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         second = await env.di.stock_catalog_service.create_product(
@@ -906,7 +906,7 @@ class TestScanOpenSession:
     async def test_session_flow_task_kinds(self, stock_di, unique_id: str) -> None:
         """kind строки сильнее типа операции: тара → container_move,
         пересчёт → count на любом документе."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         transfer_id = await _open_transfer(
@@ -944,7 +944,7 @@ class TestAdhocCommit:
         self, stock_di, unique_id: str
     ) -> None:
         """«Принять без наряда»: контекст → INCOMING накладная → quant."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh = env.warehouse.warehouse_id
@@ -985,11 +985,11 @@ class TestAdhocCommit:
         self, stock_di, unique_id: str
     ) -> None:
         """«Переместить»: остаток уезжает из стока в ячейку приёмника."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh = env.warehouse.warehouse_id
-        _ = await _receipt(env, Decimal("10"), Decimal("2"))
+        _ = await receipt(env, Decimal("10"), Decimal("2"))
         bin_b = await env.di.topology_service.create_location(
             company_id=env.company_id,
             warehouse_id=wh,
@@ -1035,7 +1035,7 @@ class TestAdhocCommit:
         self, stock_di, unique_id: str
     ) -> None:
         """Несколько товаров в одном коммите — один документ, move на товар."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh = env.warehouse.warehouse_id
@@ -1134,7 +1134,7 @@ class TestAdhocCommit:
     async def test_adhoc_empty_context_conflicts(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         with pytest.raises(PlatformConflictError):
@@ -1152,7 +1152,7 @@ class TestAdhocCommit:
     ) -> None:
         """``ship``/``container_move`` без строк — doc-driven потоки:
         adhoc из них не собирает документ (был бы пустой ghost-док)."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         contexts = (
@@ -1179,7 +1179,7 @@ class TestAdhocCommit:
     ) -> None:
         """Склад не существует → типа операции нет → not found, ничего
         не проведено."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         ctx = ScanContext(
@@ -1209,7 +1209,7 @@ class TestAdhocCommit:
     ) -> None:
         """Повтор команды с тем же ключом — тот же документ, без
         второй проводки."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         wh = env.warehouse.warehouse_id
@@ -1256,7 +1256,7 @@ class TestAdhocCommit:
     ) -> None:
         """Контекст не в review-готовности (нет строк) отклоняется до
         создания документа — мусорных накладных не рождается."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
         ctx = ScanContext(

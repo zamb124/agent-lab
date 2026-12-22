@@ -7,8 +7,8 @@
  * соответствующим action для гидратации slice.
  *
  * Sync не персистит и не читает платформенный namespace selection
- * (`crm:last-namespace-by-company` / `state.ui.namespace`) — список чатов
- * без switcher, CRM/Office владеют shared selection сами.
+ * (`networkle:last-namespace-by-company` / `state.ui.namespace`) — список чатов
+ * без switcher, NETWORKLE/Office владеют shared selection сами.
  *
  * Ключи в localStorage:
  *   sync.chat.selectedChannelId       — string | null

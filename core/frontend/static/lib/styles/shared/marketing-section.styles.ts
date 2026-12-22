@@ -489,8 +489,13 @@ export const marketingCtaStyles = css`
 export const marketingDownloadStyles = css`
     .marketing-download {
         max-width: var(--marketing-narrow-max-width);
-        margin: 0 auto;
-        padding: 0 var(--marketing-section-padding-x) var(--marketing-section-padding-y);
+        box-sizing: border-box;
+        width: calc(100% - var(--space-6));
+        margin: 0 auto var(--marketing-section-padding-y);
+        padding: var(--space-8) var(--space-4);
+        border: 1px solid var(--glass-border-medium);
+        border-radius: var(--radius-xl);
+        background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
         text-align: center;
     }
 
@@ -569,15 +574,52 @@ export const marketingDownloadStyles = css`
     }
 
     .marketing-download-other-grid {
-        display: flex;
-        flex-wrap: wrap;
-        justify-content: center;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--space-2);
     }
 
-    .marketing-download-other-grid .marketing-download-link--secondary {
-        padding: var(--space-2) var(--space-4);
+    .marketing-download-other-grid .marketing-download-link {
+        padding: var(--space-3) var(--space-2);
         font-size: var(--text-sm);
+    }
+
+    @media (min-width: 768px) {
+        .marketing-download {
+            padding: var(--space-10);
+        }
+
+        .marketing-download-other-grid {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+    }
+
+    .marketing-download-command {
+        max-width: 32rem;
+        margin: var(--space-5) auto var(--space-8);
+        font-size: var(--text-sm);
+        color: var(--text-secondary);
+    }
+
+    .marketing-download-command > div {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        margin-top: var(--space-2);
+        padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+        background: var(--bg-surface);
+        border: 1px solid var(--glass-border-medium);
+        border-radius: var(--radius-lg);
+    }
+
+    .marketing-download-command code {
+        color: var(--text-primary);
+        font-family: var(--font-mono);
+        line-height: var(--leading-relaxed);
+        text-align: left;
+        overflow-wrap: anywhere;
+        user-select: all;
     }
 
     .marketing-download-quickstart {
@@ -606,25 +648,25 @@ export const marketingDownloadStyles = css`
         margin-bottom: var(--space-2);
     }
 
-    .marketing-download-quickstart-list code {
-        font-family: var(--font-mono);
-        font-size: var(--text-sm);
-        background: var(--accent-subtle);
-        padding: 0 var(--space-1);
-        border-radius: var(--radius-sm);
-    }
-
-    .marketing-download-link {
+    .marketing-download .marketing-download-link {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: var(--space-2);
-        padding: var(--space-4) var(--space-8);
+        white-space: normal;
+        text-wrap: balance;
+        height: auto;
+        max-width: 100%;
+        text-align: center;
+        box-sizing: border-box;
+        text-decoration: none;
+    }
+
+    .marketing-download-actions .marketing-download-link {
+        padding: var(--space-4) var(--space-5);
         border-radius: var(--btn-radius);
         font-size: var(--text-lg);
         font-weight: var(--font-medium);
-        text-decoration: none;
-        box-sizing: border-box;
     }
 
     ${buttonFeedbackStyles}

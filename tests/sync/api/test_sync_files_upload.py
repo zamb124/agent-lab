@@ -14,7 +14,7 @@ from tests.files.chunked_upload_helpers import (
 async def test_upload_file_chunked(
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     r = await chunked_upload_file(
         frontend_client,

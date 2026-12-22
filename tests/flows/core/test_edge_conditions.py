@@ -19,6 +19,7 @@ from apps.flows.src.state import ExecutionState
 from core.errors import FlowPrematureCompletionError
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 class StatePatchNode(BaseNode):
@@ -31,18 +32,6 @@ class StatePatchNode(BaseNode):
         for key, value in patch.items():
             state[key] = value
         return state
-
-
-def make_state(flow_id: str, unique_id: str, **kwargs: object) -> ExecutionState:
-    context_id = f"context-{unique_id}"
-    payload: dict[str, object] = {
-        "task_id": f"task-{unique_id}",
-        "context_id": context_id,
-        "user_id": f"user-{unique_id}",
-        "session_id": f"{flow_id}:{context_id}",
-    }
-    payload.update(kwargs)
-    return ExecutionState.model_validate(payload)
 
 
 def simple_condition(variable: str, operator: str, value: JsonValue) -> JsonObject:
@@ -129,7 +118,7 @@ class TestStrictConditionContract:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "order_node"
@@ -152,7 +141,7 @@ class TestStrictConditionContract:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "five"
@@ -175,7 +164,7 @@ class TestStrictConditionContract:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "proceeded"
@@ -198,7 +187,7 @@ class TestStrictConditionContract:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "passed"
@@ -221,7 +210,7 @@ class TestStrictConditionContract:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "admin_access"
@@ -245,7 +234,7 @@ class TestStrictConditionContract:
             _ = await run_flow(
                 di=di,
                 flow=flow,
-                state=make_state(flow.flow_id, unique_id),
+                state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
             )
         assert exc_info.value.payload.get("reason") == "no_conditional_match"
 
@@ -270,7 +259,7 @@ class TestSimpleObjectConditions:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "few_items"
@@ -297,7 +286,7 @@ class TestSimpleObjectConditions:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "support_handler"
@@ -321,7 +310,7 @@ class TestUnconditionalEdges:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "next_executed"
@@ -342,7 +331,7 @@ class TestUnconditionalEdges:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "executed"
@@ -370,7 +359,7 @@ class TestMultipleEdges:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result["order_seen"] is True
@@ -396,7 +385,7 @@ class TestMultipleEdges:
         result = await run_flow(
             di=di,
             flow=flow,
-            state=make_state(flow.flow_id, unique_id),
+            state=workflow_state(flow_id=flow.flow_id, unique_id=unique_id),
         )
 
         assert result.result == "default"

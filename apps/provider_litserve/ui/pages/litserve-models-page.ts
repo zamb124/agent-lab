@@ -1,8 +1,8 @@
 /**
- * LinnexModelsPage — реестр системных моделей Linnex.
+ * LinnexLocalModelsPage — реестр системных моделей Linnex.
  *
- * Использует фабрику `linnex_models/models` (createResourceCollection)
- * и операцию `linnex_models/model_retry` (createAsyncOp). Доступ к
+ * Использует фабрику `linnex_local_models/models` (createResourceCollection)
+ * и операцию `linnex_local_models/model_retry` (createAsyncOp). Доступ к
  * фабрикам — только через helpers `PlatformPage`.
  */
 
@@ -22,7 +22,7 @@ import { renderEmptyCollection } from '@platform/lib/components/platform-empty-s
 
 const KIND_ENUM_VALUES = ['embedding', 'rerank'];
 
-export class LinnexModelsPage extends PlatformPage {
+export class LinnexLocalModelsPage extends PlatformPage {
     static i18nNamespace = 'litserve';
 
     static override styles = [
@@ -160,12 +160,12 @@ export class LinnexModelsPage extends PlatformPage {
         this._kind = 'embedding';
         this._hfModelId = '';
         this._apiModelId = '';
-        this._models = this.useResource('linnex_models/models', { autoload: true });
-        this._retry = this.useOp('linnex_models/model_retry');
+        this._models = this.useResource('linnex_local_models/models', { autoload: true });
+        this._retry = this.useOp('linnex_local_models/model_retry');
         this._locale = this.select((state) => {
             const locale = state.i18n.locale;
             if (typeof locale !== 'string' || locale.length === 0) {
-                throw new Error('linnex-models-page: i18n.locale is required');
+                throw new Error('linnex-local-models-page: i18n.locale is required');
             }
             return locale;
         });
@@ -183,7 +183,7 @@ export class LinnexModelsPage extends PlatformPage {
     private _onKindChange(event: CustomEvent<{ value?: unknown }>) {
         const v = event.detail && typeof event.detail.value === 'string' ? event.detail.value : '';
         if (!(KIND_ENUM_VALUES as readonly string[]).includes(v)) {
-            throw new Error(`LinnexModelsPage._onKindChange: invalid kind "${v}"`);
+            throw new Error(`LinnexLocalModelsPage._onKindChange: invalid kind "${v}"`);
         }
         this._kind = v;
     }
@@ -338,4 +338,4 @@ export class LinnexModelsPage extends PlatformPage {
     }
 }
 
-customElements.define('linnex-models-page', LinnexModelsPage);
+customElements.define('linnex-local-models-page', LinnexLocalModelsPage);

@@ -19,16 +19,13 @@ import struct
 
 import pytest
 
+from tests.fixtures.audio_bytes import pcm16_silence
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.slow,
     pytest.mark.timeout(15),
 ]
-
-
-def _generate_pcm16_silence(*, sample_rate: int, duration_s: float) -> bytes:
-    n = int(sample_rate * duration_s)
-    return struct.pack(f"<{n}h", *([0] * n))
 
 
 def _generate_pcm16_tone(
@@ -46,7 +43,7 @@ def _generate_pcm16_tone(
 
 def test_silero_vad_detects_no_segments_on_pure_silence(shared_silero_vad_engine):
     engine, _cfg, api_id = shared_silero_vad_engine
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=2.0)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=2.0)
     segments = engine.detect_segments(
         audio_bytes=pcm,
         api_model_id=api_id,
@@ -59,11 +56,11 @@ def test_silero_vad_detects_no_segments_on_pure_silence(shared_silero_vad_engine
 def test_silero_vad_returns_list_for_synthetic_tone(shared_silero_vad_engine):
     engine, _cfg, api_id = shared_silero_vad_engine
     pcm = (
-        _generate_pcm16_silence(sample_rate=16000, duration_s=0.4)
+        pcm16_silence(sample_rate=16000, duration_s=0.4)
         + _generate_pcm16_tone(
             sample_rate=16000, duration_s=1.5, frequency_hz=220.0, amplitude=0.7
         )
-        + _generate_pcm16_silence(sample_rate=16000, duration_s=0.4)
+        + pcm16_silence(sample_rate=16000, duration_s=0.4)
     )
     segments = engine.detect_segments(
         audio_bytes=pcm,
@@ -83,7 +80,7 @@ def test_silero_vad_unknown_model_raises_value_error(
     shared_silero_vad_engine, unique_id
 ):
     engine, _cfg, _api_id = shared_silero_vad_engine
-    pcm = _generate_pcm16_silence(sample_rate=16000, duration_s=0.2)
+    pcm = pcm16_silence(sample_rate=16000, duration_s=0.2)
     with pytest.raises(ValueError, match="unknown model"):
         engine.detect_segments(
             audio_bytes=pcm,

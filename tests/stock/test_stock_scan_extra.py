@@ -62,8 +62,13 @@ from core.errors.boundary import (
 )
 from core.utils.ids import generate_id
 from core.utils.time import utcnow
-
-from .test_stock_domain import StockEnv, _make_env, _receipt
+from tests.stock.builders import (
+    StockEnv,
+    create_bin,
+    receipt,
+    reserved_move,
+    stock_env,
+)
 
 
 def _res(
@@ -88,12 +93,6 @@ def _res(
         quantity=quantity,
         lot_name=lot_name,
         expiration_date=expiration_date,
-    )
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
     )
 
 
@@ -129,40 +128,6 @@ async def _receipt_owned(env: StockEnv, qty: Decimal, owner: str) -> str:
         company_id=env.company_id, transfer_id=transfer.transfer_id
     )
     return transfer.transfer_id
-
-
-async def _reserved_move(env: StockEnv, qty: Decimal) -> StockMove:
-    """Исходящая накладная confirm+assign → move с резервными строками."""
-    op = env.op_types[StockOperationCode.OUTGOING]
-    transfer = await env.di.move_engine.create_transfer(
-        company_id=env.company_id,
-        warehouse_id=env.warehouse.warehouse_id,
-        operation_type_id=op.operation_type_id,
-        partner_entity_id=None,
-        owner_entity_id=None,
-        scheduled_at=None,
-        origin_document_type=None,
-        origin_document_id=None,
-        barcode=None,
-        moves=[
-            StockMoveSpec(
-                product_id=env.product.product_id,
-                product_qty=qty,
-                uom_id=env.uom_id,
-                unit_price=None,
-            )
-        ],
-    )
-    _ = await env.di.move_engine.confirm_transfer(
-        company_id=env.company_id, transfer_id=transfer.transfer_id
-    )
-    _ = await env.di.move_engine.assign_transfer(
-        company_id=env.company_id, transfer_id=transfer.transfer_id
-    )
-    moves = await StockMove.list_for_transfer_by_created_at_asc(
-        env.company_id, transfer.transfer_id
-    )
-    return moves[0]
 
 
 class TestScanMachineEdges:
@@ -453,9 +418,9 @@ class TestScanCommitEdges:
     async def test_empty_context_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.scan_service.commit(
                 company_id=env.company_id,
@@ -468,7 +433,7 @@ class TestScanCommitEdges:
     async def test_commit_missing_move(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctx = ScanContext(
             flow=ScanFlow.PICK,
             lines=(
@@ -492,9 +457,9 @@ class TestScanCommitEdges:
     async def test_commit_on_done_move_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         assert move.transfer_id is not None
         _ = await env.di.move_engine.validate_transfer(
             company_id=env.company_id, transfer_id=move.transfer_id
@@ -523,9 +488,9 @@ class TestScanCommitEdges:
         self, stock_di, unique_id: str
     ) -> None:
         """Отсканировали «не тот» товар — коммит не проводит чужое."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         ctx = ScanContext(
             flow=ScanFlow.PICK,
             lines=(
@@ -551,9 +516,9 @@ class TestScanCommitEdges:
     ) -> None:
         """Отсканировали больше резерва: сверх — строка
         quantity=0/done=факт (переотгрузка), остаток уходит полностью."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("10"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("4"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("10"), Decimal("2"))
+        move = await reserved_move(env, Decimal("4"))
         ctx = ScanContext(
             flow=ScanFlow.PICK,
             lines=(
@@ -589,9 +554,9 @@ class TestScanCommitEdges:
     ) -> None:
         """Полки физически пусты: скан «воздуха» отклоняется —
         отрицательный остаток без allow_negative запрещён."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("3"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("3"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         ctx = ScanContext(
             flow=ScanFlow.PICK,
             lines=(
@@ -615,9 +580,9 @@ class TestScanCommitEdges:
     async def test_zero_and_negative_draft_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         for bad in (Decimal("0"), Decimal("-2")):
             ctx = ScanContext(
                 flow=ScanFlow.PICK,
@@ -645,9 +610,9 @@ class TestScanCommitEdges:
         """Строка захвачена оператором A — коммит оператора B
         отклоняется целиком: чужую работу исполнять нельзя
         («эти строки теперь мои» — контракт очереди)."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         lines = await StockMoveLine.list_open_for_move_by_created_at_asc(
             env.company_id, move.move_id
         )
@@ -691,9 +656,9 @@ class TestScanCommitEdges:
     ) -> None:
         """Повтор команды по ключу — один и тот же результат,
         остаток не списывается дважды."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         ctx = ScanContext(
             flow=ScanFlow.PICK,
             lines=(
@@ -737,8 +702,8 @@ class TestScanCountCommit:
     async def test_count_writes_draft_and_touches_location(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         stock = env.warehouse.stock_location_id
         ctx = ScanContext(
             flow=ScanFlow.COUNT,
@@ -773,7 +738,7 @@ class TestScanCountCommit:
     async def test_count_on_view_and_partner_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         partner = virtual_location_id(
             env.company_id, StockLocationUsage.PARTNER,
             StockPartnerRole.CUSTOMER,
@@ -802,7 +767,7 @@ class TestScanCountCommit:
     async def test_count_on_missing_location(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctx = ScanContext(
             flow=ScanFlow.COUNT,
             lines=(
@@ -826,7 +791,7 @@ class TestScanCountCommit:
     async def test_count_empty_context_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.scan_service.inventory_count_commit(
                 company_id=env.company_id,
@@ -841,8 +806,8 @@ class TestScanCountCommit:
     ) -> None:
         """Второй пересчёт той же ячейки переписывает черновик —
         последний факт первичен, до apply книга не меняется."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         stock = env.warehouse.stock_location_id
         for counted in (Decimal("4"), Decimal("6")):
             ctx = ScanContext(
@@ -879,8 +844,8 @@ class TestScanCountCommit:
         """Наряд на консигнацию: сессия несёт владельца задания —
         факт пересчёта ложится на quant владельца и закрывает его
         count-строку, чужой ownerless-ключ не трогается."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
         _ = await _receipt_owned(env, Decimal("3"), "ent-owner-a")
         stock = env.warehouse.stock_location_id
         # Задание пересчёта консигнационного остатка.
@@ -975,7 +940,7 @@ class TestScanCountCommit:
     ) -> None:
         """Ad-hoc пересчёт без наряда: единственный владелец остатка
         в ячейке — физика сама подсказывает quant для записи."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         _ = await _receipt_owned(env, Decimal("4"), "ent-owner-a")
         stock = env.warehouse.stock_location_id
         ctx = ScanContext(
@@ -1011,7 +976,7 @@ class TestScanCountCommit:
     ) -> None:
         """Два владельца на одном ключе: ad-hoc пересчёт честно
         отказывает — только наряд знает, чей остаток считали."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         _ = await _receipt_owned(env, Decimal("4"), "ent-owner-a")
         _ = await _receipt_owned(env, Decimal("2"), "ent-owner-b")
         stock = env.warehouse.stock_location_id
@@ -1042,7 +1007,7 @@ class TestScanResolve:
     async def test_product_barcode_resolves(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         _ = await env.di.stock_catalog_service.update_product(
             company_id=env.company_id,
             product_id=env.product.product_id,
@@ -1062,7 +1027,7 @@ class TestScanResolve:
         self, stock_di, unique_id: str
     ) -> None:
         """У товара несколько кодов; каждый уникален между товарами."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         view = await env.di.stock_catalog_service.update_product(
             company_id=env.company_id,
             product_id=env.product.product_id,
@@ -1110,7 +1075,7 @@ class TestScanResolve:
     async def test_lot_barcode_carries_product(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"LT {unique_id}",
@@ -1141,7 +1106,7 @@ class TestScanResolve:
     ) -> None:
         """Скан серийника — ровно одна штука: resolve подставляет
         quantity=1, «ввести 1» на каждом SN не требуется."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"SN {unique_id}",
@@ -1170,7 +1135,7 @@ class TestScanResolve:
     async def test_unknown_barcode_not_found(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         with pytest.raises(PlatformNotFoundError) as exc:
             _ = await env.di.scan_service.resolve(
                 company_id=env.company_id, barcode=f"NOPE-{unique_id}"
@@ -1182,7 +1147,7 @@ class TestScanResolve:
     ) -> None:
         """Штрихкод техники резолвится как RESOURCE — ТСД показывает
         карточку ресурса; в активных потоках машина ответит ошибкой."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         rtype = await env.di.topology_service.create_resource_type(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1227,7 +1192,7 @@ class TestScanStepLocationGuard:
     ) -> None:
         """Скан чужой ячейки на шаге DEST → scan_location_invalid,
         контекст не продвинулся — оператор узнаёт, что он не там."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         other = await env.di.warehouse_service.create_warehouse(
             company_id=env.company_id,
             code=f"WHX{unique_id[:6]}",
@@ -1260,7 +1225,7 @@ class TestScanStepLocationGuard:
     ) -> None:
         """Зона-view — логика навигации, остатков на ней нет: скан её
         кода как приёмника отклоняется, иначе товар «осел» бы на зоне."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctx = self._receive_at_dest(env)
         result = await env.di.scan_service.step(
             company_id=env.company_id,
@@ -1278,8 +1243,8 @@ class TestScanStepLocationGuard:
         self, stock_di, unique_id: str
     ) -> None:
         """Своя активная ячейка — слотится и поток идёт к количеству."""
-        env = await _env(stock_di, unique_id)
-        own = await _bin(env, unique_id[:6])
+        env = await stock_env(stock_di, unique_id)
+        own = await create_bin(env, unique_id[:6])
         result = await env.di.scan_service.step(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1289,17 +1254,6 @@ class TestScanStepLocationGuard:
         assert result.error is None
         assert result.context.dest_id == own.location_id
         assert result.context.step == ScanStep.QUANTITY
-
-
-async def _bin(env: StockEnv, suffix: str) -> StockLocation:
-    return await env.di.topology_service.create_location(
-        company_id=env.company_id,
-        warehouse_id=env.warehouse.warehouse_id,
-        parent_id=env.warehouse.view_location_id,
-        name=f"BIN-{suffix}",
-        usage=StockLocationUsage.BIN,
-        barcode=None,
-    )
 
 
 async def _loaded_location_id(env: StockEnv) -> str:
@@ -1386,10 +1340,10 @@ class TestScanLegFlows:
     async def test_open_session_ship_flow_for_ship_op_type(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await _set_scan_flow(env, StockOperationCode.OUTGOING, ScanFlow.SHIP)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         _, ctx = await env.di.scan_service.open_session(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1402,10 +1356,10 @@ class TestScanLegFlows:
     async def test_open_session_pack_flow_for_pack_op_type(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await _set_scan_flow(env, StockOperationCode.INTERNAL, ScanFlow.PACK)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        dest = await _bin(env, f"P{unique_id[:6]}")
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        dest = await create_bin(env, f"P{unique_id[:6]}")
         move = await _internal_move(env, dest.location_id, Decimal("2"))
         _, ctx = await env.di.scan_service.open_session(
             company_id=env.company_id,
@@ -1420,9 +1374,9 @@ class TestScanLegFlows:
         self, stock_di, unique_id: str
     ) -> None:
         """Без явной настройки исходящая остаётся сборкой — вывод из code."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         _, ctx = await env.di.scan_service.open_session(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1435,11 +1389,11 @@ class TestScanLegFlows:
     async def test_scan_flow_default_clears_override(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await _set_scan_flow(env, StockOperationCode.OUTGOING, ScanFlow.SHIP)
         await _set_scan_flow(env, StockOperationCode.OUTGOING, "default")
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         _, ctx = await env.di.scan_service.open_session(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1454,10 +1408,10 @@ class TestScanLegFlows:
     ) -> None:
         """Ship-плечо: «док уехал» — весь резерв документа проводится
         одной кнопкой, без пересканирования каждой позиции."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await _set_scan_flow(env, StockOperationCode.OUTGOING, ScanFlow.SHIP)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         posted = await env.di.scan_service.commit(
             company_id=env.company_id,
             move_id=move.move_id,
@@ -1480,9 +1434,9 @@ class TestScanLegFlows:
     ) -> None:
         """Контекст приходит с клиента — «ship» для обычной сборки
         отклоняется, проверка по типу операции, не по заявлению."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         with pytest.raises(PlatformConflictError) as exc:
             _ = await env.di.scan_service.commit(
                 company_id=env.company_id,
@@ -1498,10 +1452,10 @@ class TestScanLegFlows:
         """Документ обещал ячейку A, оператор положил в ячейку B:
         резерв гасится по источнику и товару, факт пишется с реальным
         приёмником — move закрывается, висячего резерва нет."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        promised = await _bin(env, f"A{unique_id[:6]}")
-        actual = await _bin(env, f"B{unique_id[:6]}")
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        promised = await create_bin(env, f"A{unique_id[:6]}")
+        actual = await create_bin(env, f"B{unique_id[:6]}")
         move = await _internal_move(
             env, promised.location_id, Decimal("2")
         )
@@ -1547,9 +1501,9 @@ class TestScanLegFlows:
     ) -> None:
         """Все открытые строки захвачены другим — документ для этого
         оператора пуст: открытие сессии честно отвечает «нет работы»."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         lines = await StockMoveLine.list_open_for_move_by_created_at_asc(
             env.company_id, move.move_id
         )
@@ -1584,9 +1538,9 @@ class TestScanLegFlows:
         """Открытие документа = «я взял работу»: исполняемая строка
         уходит из общей очереди, коллега на том же документе честно
         видит «нет работы», а не едет за той же позицией."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         _, ctx = await env.di.scan_service.open_session(
             company_id=env.company_id,
             warehouse_id=env.warehouse.warehouse_id,
@@ -1635,9 +1589,9 @@ class TestExpectedHint:
     ) -> None:
         """Подсказка «сколько взять» читается из ``done_quantity``
         первой исполнимой строки — полного остатка задания."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("8"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("5"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("8"), Decimal("2"))
+        move = await reserved_move(env, Decimal("5"))
         line = await env.di.scan_service.first_executable_line(
             company_id=env.company_id,
             move_id=move.move_id,
@@ -1653,10 +1607,10 @@ class TestExpectedHint:
         """Частичный отбор сканом урезает done вместе с резервом:
         ship-плечо проводит только остаток задания, а не исходную
         массу строки — иначе уехало бы больше, чем заказано."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         await _set_scan_flow(env, StockOperationCode.OUTGOING, ScanFlow.SHIP)
-        _ = await _receipt(env, Decimal("8"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("5"))
+        _ = await receipt(env, Decimal("8"), Decimal("2"))
+        move = await reserved_move(env, Decimal("5"))
         posted = await env.di.scan_service.commit(
             company_id=env.company_id,
             move_id=move.move_id,
@@ -1710,9 +1664,9 @@ class TestScanOpenByLine:
     async def test_open_session_by_count_line_opens_count_flow(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         line = (
             await StockMoveLine.list_open_for_move_by_created_at_asc(
                 env.company_id, move.move_id
@@ -1741,9 +1695,9 @@ class TestScanOpenByLine:
     async def test_open_session_by_quantity_line_stays_pick(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         line = (
             await StockMoveLine.list_open_for_move_by_created_at_asc(
                 env.company_id, move.move_id
@@ -1770,9 +1724,9 @@ class TestScanOpenByLine:
     async def test_open_session_by_other_claimed_line_denied(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         line = (
             await StockMoveLine.list_open_for_move_by_created_at_asc(
                 env.company_id, move.move_id
@@ -1799,9 +1753,9 @@ class TestScanOpenByLine:
         self, stock_di, unique_id: str
     ) -> None:
         """Подсказка count-сессии показывает count-строку, а не отбор."""
-        env = await _env(stock_di, unique_id)
-        _ = await _receipt(env, Decimal("5"), Decimal("2"))
-        move = await _reserved_move(env, Decimal("3"))
+        env = await stock_env(stock_di, unique_id)
+        _ = await receipt(env, Decimal("5"), Decimal("2"))
+        move = await reserved_move(env, Decimal("3"))
         line = (
             await StockMoveLine.list_open_for_move_by_created_at_asc(
                 env.company_id, move.move_id
@@ -1841,7 +1795,7 @@ class TestScanOpenByLine:
         move подсказка ведёт на строку соседнего move того же
         трансфера (накладная разворачивает строки по продукту), а
         когда открытых строк не осталось — подсказки нет."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product_b = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"Widget-B {unique_id}",
@@ -2016,7 +1970,7 @@ class TestScanLotPolicies:
     async def test_new_lot_created_with_expiration(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await self._lot_product(env, unique_id)
         ctx = self._ctx(
             product.product_id,
@@ -2045,7 +1999,7 @@ class TestScanLotPolicies:
     async def test_lot_create_denied_by_policy(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await self._lot_product(env, unique_id)
         await self._set_lot_policies(env, create=False, use_existing=None)
         ctx = self._ctx(
@@ -2066,7 +2020,7 @@ class TestScanLotPolicies:
     async def test_existing_lot_rejected_by_policy(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await self._lot_product(env, unique_id)
         _ = await env.di.stock_catalog_service.create_lot(
             company_id=env.company_id,
@@ -2094,7 +2048,7 @@ class TestScanLotPolicies:
     async def test_existing_lot_reused_no_duplicate(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await self._lot_product(env, unique_id)
         lot = await env.di.stock_catalog_service.create_lot(
             company_id=env.company_id,
@@ -2134,7 +2088,7 @@ class TestScanLotPolicies:
     ) -> None:
         """Приёмка партии в ячейку (не в корень stock): обещание поставщика
         поглощается сплитом — открытых строк без партии не остаётся."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         product = await self._lot_product(env, unique_id)
         zone = await env.di.topology_service.create_location(
             company_id=env.company_id,

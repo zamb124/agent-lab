@@ -43,47 +43,47 @@ _MUTATORS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ),
     (
         "create_entity",
-        "apps/crm/services/entity_service.py",
+        "apps/networkle/services/entity_service.py",
         ("sync_entity_created",),
     ),
     (
         "delete_entity",
-        "apps/crm/services/entity_service.py",
+        "apps/networkle/services/entity_service.py",
         ("sync_entity_deleted",),
     ),
     (
         "merge_entities",
-        "apps/crm/services/entity_service.py",
+        "apps/networkle/services/entity_service.py",
         ("sync_entity_created", "sync_entity_deleted"),
     ),
     (
         "get_or_create_person_entity_id",
-        "apps/crm/services/user_person_service.py",
+        "apps/networkle/services/user_person_service.py",
         ("sync_entity_created",),
     ),
     (
         "upsert_canonical_by_external_ref",
-        "apps/crm/integrations/entity_upsert.py",
+        "apps/networkle/integrations/entity_upsert.py",
         ("sync_entity_created",),
     ),
     (
         "_copy_shallow",
-        "apps/crm/services/access_request_service.py",
+        "apps/networkle/services/access_request_service.py",
         ("sync_entity_created",),
     ),
     (
         "_copy_with_dependencies",
-        "apps/crm/services/access_request_service.py",
+        "apps/networkle/services/access_request_service.py",
         ("sync_entity_created",),
     ),
     (
         "_ensure_company_entity",
-        "apps/crm/services/company_init_service.py",
+        "apps/networkle/services/company_init_service.py",
         ("sync_entity_created",),
     ),
     (
         "_ensure_namespace_entity",
-        "apps/crm/services/company_init_service.py",
+        "apps/networkle/services/company_init_service.py",
         ("sync_entity_created",),
     ),
     (
@@ -212,27 +212,27 @@ _MUTATORS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 _CREATE_COMPENSATE: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "create_entity",
-        "apps/crm/services/entity_service.py",
+        "apps/networkle/services/entity_service.py",
         ("except Exception", "delete_returning"),
     ),
     (
         "get_or_create_person_entity_id",
-        "apps/crm/services/user_person_service.py",
+        "apps/networkle/services/user_person_service.py",
         ("except Exception", "delete_returning"),
     ),
     (
         "upsert_canonical_by_external_ref",
-        "apps/crm/integrations/entity_upsert.py",
+        "apps/networkle/integrations/entity_upsert.py",
         ("except Exception", "delete_returning"),
     ),
     (
         "_copy_shallow",
-        "apps/crm/services/access_request_service.py",
+        "apps/networkle/services/access_request_service.py",
         ("except Exception", "delete_returning"),
     ),
     (
         "_ensure_company_entity",
-        "apps/crm/services/company_init_service.py",
+        "apps/networkle/services/company_init_service.py",
         ("except Exception", "delete_returning"),
     ),
     (

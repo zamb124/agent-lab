@@ -43,11 +43,11 @@ alwaysApply: false
 3. Перевести в токены кода: слой или класс (`Service`, `provider`), операция в имени кода (`index`, `upload`, `embed`, `search`), данные (`vector_documents`, `entity_id`); имена берутся из правила домена до вызова семантики.
 4. Один концепт — один вызов: составной вопрос — 2–3 запроса; зона известна — `extensionFilter` (`[".py"]`, `[".js"]`).
 
-Пример: вопрос `How does Networkle CRM collect and index notes into RAG?` → запросы `CRM note text indexing RAG vector documents` и `resolve_note_text vector_documents entity_id` с `extensionFilter: [".py"]`.
+Пример: вопрос `How does NetWorkle collect and index notes into RAG?` → запросы `NetWorkle note text indexing RAG vector documents` и `resolve_note_text vector_documents entity_id` с `extensionFilter: [".py"]`.
 
 Провал — топ выдачи из скилов, промптов, README и стилей без кода `apps/<svc>` и `core/`: тот же запрос не повторяется; применяется transform, сужается `extensionFilter` или поиск переходит на граф и `rg` по известным символам.
 
-Fast-path доменного вопроса «как работает X и что сломается при Y»: правило домена → `rg` по литералу из правила в `apps/<svc>` → `get_code_snippet` на точке мутации и на входе данных (`resolve_note_text` в `apps/crm/services/note_processing_service.py`) → чтение фонового пути (`core/rag/reembed_stale_documents.py`). Широкая семантика здесь не нужна.
+Fast-path доменного вопроса «как работает X и что сломается при Y»: правило домена → `rg` по литералу из правила в `apps/<svc>` → `get_code_snippet` на точке мутации и на входе данных (`resolve_note_text` в `apps/networkle/services/note_processing_service.py`) → чтение фонового пути (`core/rag/reembed_stale_documents.py`). Широкая семантика здесь не нужна.
 
 ## Гейты
 

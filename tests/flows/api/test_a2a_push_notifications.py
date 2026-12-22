@@ -16,26 +16,14 @@ import pytest
 import pytest_asyncio
 from aiohttp import web
 
-from tests.flows._a2a_v1 import A2A_HEADERS
-
-
-def _msg(text: str, task_id: str = None, context_id: str = None) -> Dict[str, Any]:
-    """Создаёт A2A Message с ОБЯЗАТЕЛЬНЫМИ полями."""
-    m = {
-        "messageId": str(uuid.uuid4()),
-        "role": "ROLE_USER",
-        "parts": [{"text": text}],
-    }
-    if task_id:
-        m["taskId"] = task_id
-    if context_id:
-        m["contextId"] = context_id
-    return m
+from tests.flows._a2a_v1 import A2A_HEADERS, a2a_text_message
 
 
 def _validate_webhook_payload(payload: Dict) -> None:
     """Webhook body = A2A 1.0 StreamResponse ProtoJSON (statusUpdate)."""
-    assert "statusUpdate" in payload, f"Webhook MUST be StreamResponse statusUpdate, got keys={sorted(payload.keys())}"
+    assert "statusUpdate" in payload, (
+        f"Webhook MUST be StreamResponse statusUpdate, got keys={sorted(payload.keys())}"
+    )
     params = payload["statusUpdate"]
     assert isinstance(params, dict), "statusUpdate MUST be object"
 
@@ -54,8 +42,15 @@ def _validate_task_status(status: Dict) -> None:
     assert "state" in status, "status MUST have 'state'"
 
     valid_states = [
-        "TASK_STATE_SUBMITTED", "TASK_STATE_WORKING", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED",
-        "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_REJECTED", "TASK_STATE_CANCELED", "unknown"
+        "TASK_STATE_SUBMITTED",
+        "TASK_STATE_WORKING",
+        "TASK_STATE_INPUT_REQUIRED",
+        "TASK_STATE_AUTH_REQUIRED",
+        "TASK_STATE_COMPLETED",
+        "TASK_STATE_FAILED",
+        "TASK_STATE_REJECTED",
+        "TASK_STATE_CANCELED",
+        "unknown",
     ]
     assert status["state"] in valid_states, f"Invalid state: {status['state']}"
 
@@ -145,10 +140,6 @@ async def webhook_server():
 class TestPushNotificationConfig:
     """Тесты CRUD операций с push notification конфигами."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_set_config_valid_structure(self, client, flow_id, webhook_server):
         """SET возвращает конфиг с правильной структурой."""
@@ -165,7 +156,8 @@ class TestPushNotificationConfig:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -195,7 +187,8 @@ class TestPushNotificationConfig:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -289,7 +282,8 @@ class TestPushNotificationConfig:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -360,10 +354,6 @@ class TestPushNotificationConfig:
 class TestPushNotificationWebhooks:
     """Тесты реальной отправки webhooks с СТРОГОЙ проверкой payload."""
 
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
-
     @pytest.mark.asyncio
     async def test_webhook_on_completed_has_valid_structure(
         self, client, flow_id, mock_llm_with_queue, webhook_server, sync_tools
@@ -386,7 +376,8 @@ class TestPushNotificationWebhooks:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -399,7 +390,9 @@ class TestPushNotificationWebhooks:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("Execute", task_id, context_id)},
+                "params": {
+                    "message": a2a_text_message("Execute", task_id=task_id, context_id=context_id)
+                },
             },
         )
 
@@ -446,7 +439,8 @@ class TestPushNotificationWebhooks:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_context_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -459,7 +453,11 @@ class TestPushNotificationWebhooks:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("Create", task_context_id, task_context_id)},
+                "params": {
+                    "message": a2a_text_message(
+                        "Create", task_id=task_context_id, context_id=task_context_id
+                    )
+                },
             },
         )
         create_data = create_resp.json()
@@ -508,9 +506,11 @@ class TestPushNotificationWebhooks:
         """Webhook при input-required имеет валидную структуру."""
         # Используем example_react т.к. он имеет ask_user tool
         flow_id = "example_react"
-        mock_llm_with_queue([
-            {"type": "tool_call", "tool": "ask_user", "args": {"question": "Name?"}},
-        ])
+        mock_llm_with_queue(
+            [
+                {"type": "tool_call", "tool": "ask_user", "args": {"question": "Name?"}},
+            ]
+        )
 
         task_id = str(uuid.uuid4())
         context_id = str(uuid.uuid4())
@@ -527,7 +527,8 @@ class TestPushNotificationWebhooks:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -540,7 +541,9 @@ class TestPushNotificationWebhooks:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("Start", task_id, context_id)},
+                "params": {
+                    "message": a2a_text_message("Start", task_id=task_id, context_id=context_id)
+                },
             },
         )
 
@@ -550,7 +553,8 @@ class TestPushNotificationWebhooks:
             input_required_webhooks = [
                 w
                 for w in webhook_server.received_webhooks
-                if w.get("statusUpdate", {}).get("status", {}).get("state") == "TASK_STATE_INPUT_REQUIRED"
+                if w.get("statusUpdate", {}).get("status", {}).get("state")
+                == "TASK_STATE_INPUT_REQUIRED"
             ]
             if input_required_webhooks:
                 break
@@ -567,10 +571,6 @@ class TestPushNotificationWebhooks:
 
 class TestPushNotificationRetries:
     """Тесты retry механизма."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     @pytest.mark.timeout(30)
@@ -594,7 +594,8 @@ class TestPushNotificationRetries:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": "http://127.0.0.1:59999/nonexistent",
+                    "id": config_id,
+                    "url": "http://127.0.0.1:59999/nonexistent",
                 },
             },
         )
@@ -607,7 +608,9 @@ class TestPushNotificationRetries:
                 "jsonrpc": "2.0",
                 "id": "2",
                 "method": "SendMessage",
-                "params": {"message": _msg("Test", task_id, context_id)},
+                "params": {
+                    "message": a2a_text_message("Test", task_id=task_id, context_id=context_id)
+                },
             },
         )
 
@@ -620,10 +623,6 @@ class TestPushNotificationRetries:
 
 class TestPushNotificationEdgeCases:
     """Edge cases для push notifications."""
-
-    @pytest.fixture
-    async def flow_id(self, client):
-        return "example_react"
 
     @pytest.mark.asyncio
     async def test_get_nonexistent_config_returns_null(self, client, flow_id):
@@ -707,7 +706,8 @@ class TestPushNotificationEdgeCases:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": webhook_url,
+                    "id": config_id,
+                    "url": webhook_url,
                 },
             },
         )
@@ -723,7 +723,8 @@ class TestPushNotificationEdgeCases:
                 "method": "CreateTaskPushNotificationConfig",
                 "params": {
                     "taskId": task_id,
-                    "id": config_id, "url": updated_url,
+                    "id": config_id,
+                    "url": updated_url,
                 },
             },
         )

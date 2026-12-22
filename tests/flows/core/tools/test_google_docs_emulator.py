@@ -8,7 +8,6 @@ import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.google_docs.google_docs import (
     gdocs_append_text,
     gdocs_create_document,
@@ -22,6 +21,7 @@ from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
 from core.types import JsonObject, require_json_object
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
+from tests.flows.fixtures.state import workflow_state
 
 _ALL_GDOCS_TOOLS = [
     gdocs_create_document,
@@ -32,19 +32,6 @@ _ALL_GDOCS_TOOLS = [
     gdocs_delete_range,
     gdocs_share_document,
 ]
-
-
-def _make_state(
-    unique_id: str,
-    google_api_emulator: GoogleApiEmulatorHandle,
-) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-gdocs-emu-{unique_id}",
-        context_id=f"ctx-gdocs-emu-{unique_id}",
-        user_id="system",
-        session_id=f"flow-gdocs-emu:{unique_id}",
-        variables={"google_access_token": google_api_emulator.oauth_token},
-    )
 
 
 def _as_payload(raw: object) -> JsonObject:
@@ -69,7 +56,12 @@ async def test_all_gdocs_tools_via_run(
     unique_id: str,
     di: FlowsDi,
 ) -> None:
-    state = _make_state(unique_id, google_api_emulator)
+    state = workflow_state(
+        flow_id="flow-gdocs-emu",
+        unique_id=unique_id,
+        user_id="system",
+        variables={"google_access_token": google_api_emulator.oauth_token},
+    )
     client = GoogleWorkspaceClient(
         oauth_service=di.oauth_service,
         company_credentials=di.company_integration_credential_service,

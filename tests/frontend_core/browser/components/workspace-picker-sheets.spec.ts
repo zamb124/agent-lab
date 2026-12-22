@@ -6,10 +6,10 @@ import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { selectWorkspaceName } from '@platform/lib/utils/platform-namespace.js';
 import type { PlatformSidebarNamespaceSelect } from '@platform/lib/components/layout/platform-sidebar-namespace-select.js';
-import { namespacesResource as crm } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
+import { namespacesResource as networkle } from '../../../../apps/networkle/ui/events/resources/namespaces.resource.js';
 import { namespacesResource as office } from '../../../../apps/office/ui/events/resources/namespaces.resource.js';
 import { wikiNamespacesResource as wiki } from '../../../../apps/wiki/ui/events/resources/namespaces.resource.js';
-import '../../../../apps/crm/ui/components/sheets/crm-workspace-picker-sheet.js';
+import '../../../../apps/networkle/ui/components/sheets/networkle-workspace-picker-sheet.js';
 import '../../../../apps/office/ui/components/sheets/office-workspace-picker-sheet.js';
 import '../../../../apps/wiki/ui/components/sheets/wiki-workspace-picker-sheet.js';
 
@@ -20,11 +20,11 @@ describe('workspace picker sheets', function () {
 
     afterEach(() => {
         platformWs.request = request;
-        document.querySelectorAll('crm-workspace-picker-sheet, office-workspace-picker-sheet, wiki-workspace-picker-sheet')
+        document.querySelectorAll('networkle-workspace-picker-sheet, office-workspace-picker-sheet, wiki-workspace-picker-sheet')
             .forEach(node => node.remove());
     });
 
-    for (const service of ['crm', 'office', 'wiki']) {
+    for (const service of ['networkle', 'office', 'wiki']) {
         it(`${service} searches across pages and commits the explicit choice once`, async () => {
             resetPlatformState();
             const offsets: number[] = [];
@@ -37,7 +37,7 @@ describe('workspace picker sheets', function () {
                     (_, index) => ({ name: `sales_${index + offset}`, company_id: 'team' }));
                 return { items, total: 201, offset, limit: 200 };
             };
-            bootstrapTestBus({ factories: [crm, office, wiki] });
+            bootstrapTestBus({ factories: [networkle, office, wiki] });
             seedCompanyNamespaceSelection('team', 'sales_0');
             const bus = getPlatformBus();
             const changes: unknown[] = [];
@@ -50,7 +50,7 @@ describe('workspace picker sheets', function () {
             expect(offsets).to.deep.equal([0, 200]);
             const el = picker()!;
             expect(el.inline).to.be.true;
-            expect(Boolean(el.allLabel)).to.equal(service === 'crm');
+            expect(Boolean(el.allLabel)).to.equal(service === 'networkle');
             el.query = 'sales_200';
             await elementUpdated(el);
             const rows = el.shadowRoot?.querySelector('platform-menu')?.shadowRoot?.querySelectorAll<HTMLButtonElement>('[data-menu-item]');

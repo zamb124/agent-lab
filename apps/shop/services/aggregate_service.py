@@ -1,13 +1,16 @@
 """AggregateService — публичный агрегатор: поиск товаров по всем витринам.
 
 Индекс — проекция ``shop_market_items``: эффективный (resolved) контент
-листингов, обновляемая при ребилде снапшота и по событиям каталога.
+листингов, обновляемая при публикации и изменениях каталога.
 Стратегия чтения: ILIKE-подстрока или триграммное совпадение ``%``
 (устойчиво к опечаткам), ранжирование по ``word_similarity``.
 """
 
 from __future__ import annotations
 
+from typing import Literal
+
+from apps.shop.events import publish_shop_catalog_changed
 from apps.shop.models import Shop, ShopMarketItem, ShopProduct, ShopStatus
 from apps.shop.models.badge_icons import BADGE_ICONS
 from apps.shop.services.shop_service import shop_scopes
@@ -94,7 +97,7 @@ class AggregateService:
     ) -> OffsetPage[JsonObject]:
         """Поиск товара по всем published-витринам: name/description + pg_trgm.
 
-        Подстрока ILIKE ловит точные вхождения, оператор ``%`` — опечатки;
+        Подстрока ILIKE ловит точные вхождения, оператор ``<%`` ищет запрос с опечаткой внутри текста,
         результат ранжируется по ``word_similarity`` (имя весомее описания).
         """
         needle = query.strip()
@@ -145,13 +148,19 @@ class AggregateService:
         ]
         return OffsetPage(items=items, total=total, limit=limit, offset=offset)
 
-    async def sync_shop_items(self, shop: Shop) -> int:
-        """Переписать поисковую проекцию витрины из resolved-листингов.
+    async def refresh_storefront(
+        self, shop: Shop, *, scope: Literal["snapshot", "index", "catalog"]
+    ) -> None:
+        """Скрываем старую витрину сразу. Только локальная правка каталога порождает событие."""
+        await self._storefront.invalidate_snapshot(shop.slug)
+        if scope != "snapshot" and shop.status == ShopStatus.PUBLISHED:
+            await self._sync_shop_items(shop)
+        if scope == "catalog":
+            await publish_shop_catalog_changed(shop.shop_id, shop.slug, str(shop.company_id))
+        _ = await enqueue(SHOP_REBUILD_STOREFRONT, slug=shop.slug)
 
-        Вызывается из ребилда снапшота (каталожная мутация витрины) и из
-        consumer-группы ``shop`` на ``catalog/product/*`` — идемпотентна
-        (полная замена строк магазина).
-        """
+    async def _sync_shop_items(self, shop: Shop) -> None:
+        """Заменить поисковую проекцию витрины из resolved-листингов."""
         listings = await ShopProduct.list_available_by_shop_by_sort_asc(
             shop.shop_id
         )
@@ -181,7 +190,6 @@ class AggregateService:
             and not card.product.is_archived
         ]
         await ShopMarketItem.replace_for_shop(shop.shop_id, items)
-        return len(items)
 
     async def handle_catalog_event(self, event: PlatformEvent) -> None:
         """``catalog/product/*`` → инвалидация витрин с этим товаром.
@@ -216,9 +224,7 @@ class AggregateService:
             shop = await Shop.get_by_id(shop_id)
             if shop is None or shop.status != ShopStatus.PUBLISHED:
                 continue
-            await self._storefront.invalidate_snapshot(shop_id)
-            _ = await self.sync_shop_items(shop)
-            _ = await enqueue(SHOP_REBUILD_STOREFRONT, slug=shop.slug)
+            await self.refresh_storefront(shop, scope="index")
 
     async def rebuild(self, shop_id: str | None) -> int:
         """Пересборка поискового слоя: проекция + прогрев снапшотов. Идемпотентно."""
@@ -229,7 +235,8 @@ class AggregateService:
             shops = await Shop.list_published()
         rebuilt = 0
         for shop in shops:
-            _ = await self.sync_shop_items(shop)
-            if await self._storefront.rebuild_snapshot(shop.slug) is not None:
+            await self._sync_shop_items(shop)
+            await self._storefront.invalidate_snapshot(shop.slug)
+            if await self._storefront.get_snapshot(shop.slug) is not None:
                 rebuilt += 1
         return rebuilt

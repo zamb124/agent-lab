@@ -5,95 +5,21 @@ A2A/channel тесты handoff/handback.
 from __future__ import annotations
 
 import json
-import uuid
 from pathlib import Path
-from typing import Any
 
 import pytest
 
-from apps.flows.src.models.flow_config import FlowConfig
-from core.context import require_context
+from core.types import require_json_object
+from tests.flows._a2a_v1 import a2a_text_message, parse_sse, validate_jsonrpc_response
+from tests.flows._flow_versions import save_accessible_flow
 from tests.flows.a2a_conformance.helpers.rpc import send_streaming, stream_terminal_state
-from tests.flows.api.test_a2a import _msg, _parse_sse, _validate_jsonrpc_response
+from tests.flows.fixtures.handoff import (
+    handoff_parent_child_configs,
+    interrupt_kind_value,
+    send_message,
+)
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
-
-
-def _interrupt_kind_value(body) -> str:
-    kind = body.kind
-    if isinstance(kind, str):
-        return kind
-    return kind.value
-
-
-async def _save_flow(di, flow_config: dict[str, Any]) -> bool:
-    config = FlowConfig.model_validate(flow_config)
-    saved = await FlowConfig.create_version(config)
-    ctx = require_context()
-    if ctx.active_company is None:
-        raise AssertionError("active company required for flow authz sync")
-    await di.flow_access_service.sync_flow_saved(
-        config,
-        company_id=ctx.active_company.company_id,
-        owner_user_id=ctx.user.user_id,
-    )
-    return saved
-
-
-def _handoff_parent_child_configs(unique_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
-    parent_fid = f"ht-a2a-parent-{unique_id}"
-    child_fid = f"ht-a2a-child-{unique_id}"
-    parent = {
-        "flow_id": parent_fid,
-        "name": "Parent",
-        "entry": "main",
-        "nodes": {
-            "main": {
-                "node_type": "llm_node",
-                "node_id": "parent_agent",
-                "prompt": "parent",
-                "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                "tools": [{"tool_id": "handoff_to_flow", "description": "Handoff"}],
-            }
-        },
-        "edges": [{"from_node": "main", "to_node": None}],
-    }
-    child = {
-        "flow_id": child_fid,
-        "name": "Child",
-        "entry": "main",
-        "nodes": {
-            "main": {
-                "node_type": "llm_node",
-                "node_id": "child_agent",
-                "prompt": "child",
-                "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                "tools": [
-                    {"tool_id": "handback_to_parent", "description": "Handback"},
-                    {"tool_id": "ask_user", "description": "Ask user"},
-                ],
-            }
-        },
-        "edges": [{"from_node": "main", "to_node": None}],
-    }
-    return parent, child
-
-
-async def _send_message(
-    client, flow_id: str, context_id: str, content: str, task_id: str | None = None
-):
-    message = _msg(content, context_id=context_id)
-    if task_id is not None:
-        message["taskId"] = task_id
-    return await client.post(
-        f"/flows/api/v1/{flow_id}",
-        json={
-            "jsonrpc": "2.0",
-            "id": str(uuid.uuid4()),
-            "method": "SendMessage",
-            "params": {"message": message},
-        },
-    )
 
 
 class TestHandoffA2A:
@@ -101,9 +27,9 @@ class TestHandoffA2A:
     async def test_k1_handoff_returns_input_required(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
 
@@ -119,9 +45,9 @@ class TestHandoffA2A:
         )
 
         context_id = f"ctx-k1-{unique_id}"
-        resp = await _send_message(client, parent_fid, context_id, "handoff please")
+        resp = await send_message(client, parent_fid, context_id, "handoff please")
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         task = data["result"]["task"]
         assert task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         metadata = task["status"]["message"]["metadata"]
@@ -142,9 +68,9 @@ class TestHandoffA2A:
     async def test_k2_user_reply_routes_to_child(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id, streaming
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-k2-{unique_id}"
@@ -161,7 +87,7 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, parent_fid, context_id, "start handoff")
+        first = await send_message(client, parent_fid, context_id, "start handoff")
         first_data = first.json()
         assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
@@ -175,13 +101,14 @@ class TestHandoffA2A:
                 client, parent_fid, "user follow-up", context_id=context_id, task_id=parent_task_id,
             )
             assert stream_terminal_state(frames) == "TASK_STATE_INPUT_REQUIRED"
-            child_task = frames[0]["result"]["task"]
+            result = require_json_object(frames[0]["result"])
+            child_task = require_json_object(result["task"])
         else:
-            second = await _send_message(
+            second = await send_message(
                 client, parent_fid, context_id, "user follow-up", task_id=parent_task_id,
             )
             second_data = second.json()
-            _validate_jsonrpc_response(second_data)
+            validate_jsonrpc_response(second_data)
             child_task = second_data["result"]["task"]
             assert child_task["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
         assert child_task["id"] != parent_task_id
@@ -191,7 +118,7 @@ class TestHandoffA2A:
         parent_state = await di.workflow_runtime.get_state(parent_session)
         assert parent_state is not None
         assert parent_state.interrupt is not None
-        assert _interrupt_kind_value(parent_state.interrupt.body) == "handoff"
+        assert interrupt_kind_value(parent_state.interrupt.body) == "handoff"
 
         child_after = await di.workflow_runtime.get_state(child_session)
         assert child_after is not None
@@ -201,9 +128,9 @@ class TestHandoffA2A:
     async def test_k3_child_ask_user_resume_in_child(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-k3-{unique_id}"
@@ -225,7 +152,7 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, parent_fid, context_id, "handoff to child")
+        first = await send_message(client, parent_fid, context_id, "handoff to child")
         first_data = first.json()
         assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
@@ -233,7 +160,7 @@ class TestHandoffA2A:
         child_state = await di.workflow_runtime.get_state(child_session)
         assert child_state is not None
 
-        second = await _send_message(
+        second = await send_message(
             client,
             parent_fid,
             context_id,
@@ -249,15 +176,15 @@ class TestHandoffA2A:
         parent_state = await di.workflow_runtime.get_state(f"{parent_fid}:{context_id}")
         assert parent_state is not None
         assert parent_state.interrupt is not None
-        assert _interrupt_kind_value(parent_state.interrupt.body) == "handoff"
+        assert interrupt_kind_value(parent_state.interrupt.body) == "handoff"
 
     @pytest.mark.asyncio
     async def test_k4_handback_resumes_parent(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-k4-{unique_id}"
@@ -279,7 +206,7 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, parent_fid, context_id, "start")
+        first = await send_message(client, parent_fid, context_id, "start")
         first_data = first.json()
         assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
@@ -288,7 +215,7 @@ class TestHandoffA2A:
         child_before = await di.workflow_runtime.get_state(child_session)
         assert child_before is not None
 
-        second = await _send_message(
+        second = await send_message(
             client,
             parent_fid,
             context_id,
@@ -314,7 +241,7 @@ class TestHandoffA2A:
             assert parent_state.variables.get("ticket_id") == "T-1"
         else:
             assert parent_state.interrupt is not None
-            assert _interrupt_kind_value(parent_state.interrupt.body) == "handoff"
+            assert interrupt_kind_value(parent_state.interrupt.body) == "handoff"
 
     @pytest.mark.asyncio
     async def test_k5_handoff_chain_three_levels(
@@ -335,7 +262,7 @@ class TestHandoffA2A:
             ),
             (fid_a, [{"tool_id": "handoff_to_flow", "description": "H"}]),
         ):
-            await _save_flow(
+            await save_accessible_flow(
                 di,
                 {
                     "flow_id": fid,
@@ -382,10 +309,10 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, fid_a, context_id, "chain start")
+        first = await send_message(client, fid_a, context_id, "chain start")
         assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
-        second = await _send_message(
+        second = await send_message(
             client,
             fid_a,
             context_id,
@@ -410,7 +337,7 @@ class TestHandoffA2A:
         """Превышение handoff_max_depth — контракт orchestrator (без monkeypatch)."""
         orchestrator = di.node_constructor.handoff_orchestrator_service
         from apps.flows.config import get_settings
-        from tests.flows.durable_runtime_harness import workflow_state
+        from tests.flows.fixtures.state import workflow_state
 
         max_depth = get_settings().handoff_max_depth
         flow_id = f"ht-k6-{unique_id}"
@@ -423,9 +350,9 @@ class TestHandoffA2A:
     async def test_k7_cancel_parent_cancels_child(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-k7-{unique_id}"
@@ -441,7 +368,7 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, parent_fid, context_id, "cancel me")
+        first = await send_message(client, parent_fid, context_id, "cancel me")
         assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         cancel_resp = await client.post(
@@ -454,7 +381,7 @@ class TestHandoffA2A:
             },
         )
         cancel_data = cancel_resp.json()
-        _validate_jsonrpc_response(cancel_data)
+        validate_jsonrpc_response(cancel_data)
         assert cancel_data["result"]["status"]["state"] == "TASK_STATE_CANCELED"
 
         child_session = f"{child_fid}:{context_id}:handoff:{child_fid}"
@@ -468,7 +395,7 @@ class TestHandoffA2A:
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
         parent_fid = f"ht-k8-{unique_id}"
-        await _save_flow(
+        await save_accessible_flow(
             di,
             {
                 "flow_id": parent_fid,
@@ -495,18 +422,18 @@ class TestHandoffA2A:
                 },
             ]
         )
-        resp = await _send_message(client, parent_fid, f"ctx-k8-{unique_id}", "go")
+        resp = await send_message(client, parent_fid, f"ctx-k8-{unique_id}", "go")
         data = resp.json()
-        _validate_jsonrpc_response(data)
+        validate_jsonrpc_response(data)
         assert data["result"]["task"]["status"]["state"] == "TASK_STATE_FAILED"
 
     @pytest.mark.asyncio
     async def test_k9_stream_reports_handoff_activity(
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         mock_llm_with_queue(
@@ -525,10 +452,10 @@ class TestHandoffA2A:
                 "jsonrpc": "2.0",
                 "id": "1",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("stream handoff", context_id=f"ctx-k9-{unique_id}")},
+                "params": {"message": a2a_text_message("stream handoff", context_id=f"ctx-k9-{unique_id}")},
             },
         )
-        events = _parse_sse(resp.text)
+        events = parse_sse(resp.text)
         input_required = [
             e
             for e in events
@@ -563,8 +490,8 @@ class TestHandoffA2A:
         child_path = repo_root / "apps/flows/bundles/handoff_demo_child/flow.json"
         parent_cfg = json.loads(parent_path.read_text(encoding="utf-8"))
         child_cfg = json.loads(child_path.read_text(encoding="utf-8"))
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         parent_fid = parent_cfg["flow_id"]
         child_fid = child_cfg["flow_id"]
         context_id = f"ctx-demo-{unique_id}"
@@ -586,10 +513,10 @@ class TestHandoffA2A:
             ]
         )
 
-        first = await _send_message(client, parent_fid, context_id, "courier problem")
+        first = await send_message(client, parent_fid, context_id, "courier problem")
         assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
-        second = await _send_message(
+        second = await send_message(
             client,
             parent_fid,
             context_id,

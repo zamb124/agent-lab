@@ -47,6 +47,7 @@ docs/video/*.mov
 /logs/
 /tmp/
 /reports/test_groups/
+/reports/tests/
 /reports/pytest_workers_profile/
 /reports/files-acceptance/
 /reports/db_test_profile/

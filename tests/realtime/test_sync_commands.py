@@ -9,31 +9,40 @@ from __future__ import annotations
 
 import asyncio
 import re
-import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from contextlib import AsyncExitStack
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.sync.realtime.command_router import SYNC_OPERATIONS
 from core.di.platform import PlatformDi
-from core.types import JsonObject, JsonValue, require_json_object
-from core.utils.tokens import get_token_service
+from core.types import JsonObject, require_json_object
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     platform_auxiliary_upload_spec_json,
 )
 from tests.fixtures.audio_bytes import minimal_wav_silence
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from tests.fixtures.shared_setup import exclusive_slot
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    RestMirror,
+    empty_payload,
+    event_payload,
+    expect_json,
+    query_params,
+    row_by_marker,
+    str_field,
+)
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 _API = "/sync/api/v1"
 _COMPANY_ID = "system"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-_TRANSPORT_MARKER = re.compile(r"-(?:ws|rest)(?=$|\W)")
 _VOLATILE_KEYS = frozenset(
     {
         "channel_id",
@@ -96,16 +105,8 @@ SetupFn = Callable[["LiveCtx"], Awaitable[JsonObject]]
 
 
 @dataclass(frozen=True)
-class RestMirror:
-    method: str
-    url: str
-    strategy: PayloadStrategy
-    query_keys: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
 class OpCase:
-    rest: RestMirror
+    rest: RestMirror[PayloadStrategy]
     setup: SetupFn
     same_resource: bool
     compare: CompareMode
@@ -125,50 +126,15 @@ class LiveCtx:
     suffix: str
     system_user2_id: str
     di: PlatformDi
+    cleanup: AsyncExitStack
     marker: str | None = None
-
-
-def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
 
 
 def _token(ctx: LiveCtx) -> str:
     return f"-{ctx.suffix}-{ctx.unique_id}"
 
 
-def _strip_transport_marker(text: str) -> str:
-    return _TRANSPORT_MARKER.sub("", text)
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _strip_transport_marker(text=value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
+_normalize = CommandResult(_VOLATILE_KEYS).normalize
 
 
 def _text_body(text: str) -> JsonObject:
@@ -201,15 +167,15 @@ async def _create_topic(
             "is_private": False,
         },
     )
-    body = await _expect_json(created, ok=(201,), label="create channel")
-    channel_id = _str_field(body, "channel_id")
+    body = expect_json(created, ok=(201,), label="create channel")
+    channel_id = str_field(body, "channel_id")
     if member_user_id is not None:
         added = await ctx.client.post(
             f"{_API}/channels/{channel_id}/members",
             headers=ctx.headers,
             json={"user_id": member_user_id, "role": "member"},
         )
-        _ = await _expect_json(added, ok=(201,), label="add member")
+        _ = expect_json(added, ok=(201,), label="add member")
     return channel_id
 
 
@@ -219,7 +185,7 @@ async def _send_text(ctx: LiveCtx, channel_id: str, text: str) -> JsonObject:
         headers=ctx.headers,
         json=_text_body(text),
     )
-    return await _expect_json(sent, ok=(201,), label="send text")
+    return expect_json(sent, ok=(201,), label="send text")
 
 
 async def _create_thread(ctx: LiveCtx, root_message_id: str) -> JsonObject:
@@ -228,7 +194,7 @@ async def _create_thread(ctx: LiveCtx, root_message_id: str) -> JsonObject:
         headers=ctx.headers,
         json={"root_message_id": root_message_id},
     )
-    return await _expect_json(created, ok=(201,), label="create thread")
+    return expect_json(created, ok=(201,), label="create thread")
 
 
 async def _invite_call(ctx: LiveCtx, channel_id: str) -> JsonObject:
@@ -237,7 +203,7 @@ async def _invite_call(ctx: LiveCtx, channel_id: str) -> JsonObject:
         headers=ctx.headers,
         json={"channel_id": channel_id},
     )
-    return await _expect_json(invited, ok=(200, 201), label="invite call")
+    return expect_json(invited, ok=(200, 201), label="invite call")
 
 
 async def _create_link(ctx: LiveCtx, channel_id: str) -> JsonObject:
@@ -246,7 +212,7 @@ async def _create_link(ctx: LiveCtx, channel_id: str) -> JsonObject:
         headers=ctx.headers,
         json={"channel_id": channel_id, "call_type": "video", "ttl_hours": 24},
     )
-    return await _expect_json(created, ok=(201,), label="create call link")
+    return expect_json(created, ok=(201,), label="create call link")
 
 
 async def _setup_channels_list(ctx: LiveCtx) -> JsonObject:
@@ -262,7 +228,7 @@ async def _setup_channels_list(ctx: LiveCtx) -> JsonObject:
             "is_private": False,
         },
     )
-    _ = await _expect_json(created, ok=(201,), label="seed list channel")
+    _ = expect_json(created, ok=(201,), label="seed list channel")
     return {"namespace": namespace, "limit": 50, "offset": 0}
 
 
@@ -319,7 +285,7 @@ async def _setup_invite_link_token(ctx: LiveCtx) -> JsonObject:
         f"{_API}/channels/{channel_id}/invite",
         headers=ctx.headers,
     )
-    _ = await _expect_json(got, ok=(200,), label="get invite settings")
+    _ = expect_json(got, ok=(200,), label="get invite settings")
     invite = await SyncChannelInvite.for_channel(channel_id)
     if invite is None:
         raise AssertionError("invite row must exist after GET invite settings")
@@ -328,11 +294,6 @@ async def _setup_invite_link_token(ctx: LiveCtx) -> JsonObject:
 
 async def _setup_company_init(ctx: LiveCtx) -> JsonObject:
     return {"company_id": _COMPANY_ID, "company_name": f"Co{ctx.unique_id}"}
-
-
-async def _setup_empty(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
 
 
 async def _setup_channels_notify(ctx: LiveCtx) -> JsonObject:
@@ -359,21 +320,21 @@ async def _setup_company_members(ctx: LiveCtx) -> JsonObject:
 async def _setup_threads_create(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"root{_token(ctx)}")
-    return {"body": {"root_message_id": _str_field(sent, "message_id")}}
+    return {"body": {"root_message_id": str_field(sent, "message_id")}}
 
 
 async def _setup_threads_list(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"root{_token(ctx)}")
-    _ = await _create_thread(ctx, _str_field(sent, "message_id"))
+    _ = await _create_thread(ctx, str_field(sent, "message_id"))
     return {"channel_id": channel_id, "limit": 50, "offset": 0}
 
 
 async def _setup_threads_item(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"root{_token(ctx)}")
-    thread = await _create_thread(ctx, _str_field(sent, "message_id"))
-    return {"thread_id": _str_field(thread, "thread_id")}
+    thread = await _create_thread(ctx, str_field(sent, "message_id"))
+    return {"thread_id": str_field(thread, "thread_id")}
 
 
 async def _setup_messages_send(ctx: LiveCtx) -> JsonObject:
@@ -386,7 +347,7 @@ async def _setup_messages_edit(ctx: LiveCtx) -> JsonObject:
     sent = await _send_text(ctx, channel_id, f"before{_token(ctx)}")
     return {
         "channel_id": channel_id,
-        "message_id": _str_field(sent, "message_id"),
+        "message_id": str_field(sent, "message_id"),
         "body": {
             "contents": [
                 {"type": "text/plain", "order": 0, "data": {"body": f"after{_token(ctx)}"}},
@@ -398,7 +359,7 @@ async def _setup_messages_edit(ctx: LiveCtx) -> JsonObject:
 async def _setup_message_ids(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"msg{_token(ctx)}")
-    return {"channel_id": channel_id, "message_id": _str_field(sent, "message_id")}
+    return {"channel_id": channel_id, "message_id": str_field(sent, "message_id")}
 
 
 async def _setup_messages_forward(ctx: LiveCtx) -> JsonObject:
@@ -407,7 +368,7 @@ async def _setup_messages_forward(ctx: LiveCtx) -> JsonObject:
     sent = await _send_text(ctx, from_id, f"fwd{_token(ctx)}")
     return {
         "from_channel_id": from_id,
-        "message_id": _str_field(sent, "message_id"),
+        "message_id": str_field(sent, "message_id"),
         "to_channel_id": to_id,
         "thread_id": None,
     }
@@ -432,10 +393,10 @@ async def _setup_messages_list(ctx: LiveCtx) -> JsonObject:
 async def _setup_messages_list_thread(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     sent = await _send_text(ctx, channel_id, f"root{_token(ctx)}")
-    thread = await _create_thread(ctx, _str_field(sent, "message_id"))
+    thread = await _create_thread(ctx, str_field(sent, "message_id"))
     return {
         "channel_id": channel_id,
-        "thread_id": _str_field(thread, "thread_id"),
+        "thread_id": str_field(thread, "thread_id"),
         "limit": 50,
         "offset": 0,
     }
@@ -467,13 +428,8 @@ async def _setup_git_get(ctx: LiveCtx) -> JsonObject:
             "url": f"https://github.com/{key}",
         },
     )
-    body = await _expect_json(created, ok=(201,), label="git upsert")
-    return {"git_ref_id": _str_field(body, "git_ref_id")}
-
-
-async def _setup_turn(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
+    body = expect_json(created, ok=(201,), label="git upsert")
+    return {"git_ref_id": str_field(body, "git_ref_id")}
 
 
 async def _setup_invite(ctx: LiveCtx) -> JsonObject:
@@ -484,23 +440,35 @@ async def _setup_invite(ctx: LiveCtx) -> JsonObject:
 async def _setup_invite_then_call(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx, member_user_id=ctx.system_user2_id)
     call = await _invite_call(ctx, channel_id)
-    return {"call_id": _str_field(call, "call_id")}
+    return {"call_id": str_field(call, "call_id")}
+
+
+async def _hangup(ctx: LiveCtx, call_id: str) -> None:
+    response = await ctx.client.post(f"{_API}/calls/{call_id}/hangup", headers=ctx.headers)
+    _ = expect_json(response, ok=(200,), label="hangup solo call")
 
 
 async def _setup_solo_invite_call(ctx: LiveCtx) -> JsonObject:
-    channel_id = await _create_topic(ctx)
-    call = await _invite_call(ctx, channel_id)
-    return {"call_id": _str_field(call, "call_id")}
+    call = await _invite_call(ctx, await _create_topic(ctx))
+    call_id = str_field(call, "call_id")
+    _ = ctx.cleanup.push_async_callback(_hangup, ctx, call_id)
+    return {"call_id": call_id}
+
+
+async def _setup_recording_start(ctx: LiveCtx) -> JsonObject:
+    # Acquire before registering hangup so the next job can only start after cleanup.
+    _ = await ctx.cleanup.enter_async_context(exclusive_slot("livekit-egress"))
+    return await _setup_solo_invite_call(ctx)
 
 
 async def _setup_recording_stop(ctx: LiveCtx) -> JsonObject:
-    call_payload = await _setup_solo_invite_call(ctx)
-    call_id = _str_field(call_payload, "call_id")
+    call_payload = await _setup_recording_start(ctx)
+    call_id = str_field(call_payload, "call_id")
     started = await ctx.client.post(
         f"{_API}/calls/{call_id}/recording/start",
         headers=ctx.headers,
     )
-    _ = await _expect_json(started, ok=(200, 201), label="recording start")
+    _ = expect_json(started, ok=(200, 201), label="recording start")
     return {"call_id": call_id}
 
 
@@ -511,19 +479,19 @@ async def _setup_invalid_employee(ctx: LiveCtx) -> JsonObject:
 async def _setup_admin_transfer(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx, member_user_id=ctx.system_user2_id)
     call = await _invite_call(ctx, channel_id)
-    call_id = _str_field(call, "call_id")
+    call_id = str_field(call, "call_id")
     accepted = await ctx.client.post(
         f"{_API}/calls/{call_id}/accept",
         headers=ctx.headers_user2,
     )
-    _ = await _expect_json(accepted, ok=(200,), label="user2 accept")
+    _ = expect_json(accepted, ok=(200,), label="user2 accept")
     return {"call_id": call_id, "target_user_id": ctx.system_user2_id}
 
 
 async def _setup_signal(ctx: LiveCtx) -> JsonObject:
     call_payload = await _setup_invite_then_call(ctx)
     return {
-        "call_id": _str_field(call_payload, "call_id"),
+        "call_id": str_field(call_payload, "call_id"),
         "target_user_id": ctx.system_user2_id,
         "signal_type": "offer",
         "data": {"sdp": "live-identity"},
@@ -558,26 +526,26 @@ async def _setup_calendar_link(ctx: LiveCtx) -> JsonObject:
             "calendar_member_user_ids": [],
         },
     )
-    return await _expect_json(created, ok=(201,), label="calendar link")
+    return expect_json(created, ok=(201,), label="calendar link")
 
 
 async def _setup_links_update(ctx: LiveCtx) -> JsonObject:
     link = await _setup_calendar_link(ctx)
     return {
-        "link_token": _str_field(link, "link_token"),
+        "link_token": str_field(link, "link_token"),
         "body": {"scheduled_title": f"Upd{_token(ctx)}"},
     }
 
 
 async def _setup_links_remove(ctx: LiveCtx) -> JsonObject:
     link = await _setup_calendar_link(ctx)
-    return {"link_token": _str_field(link, "link_token")}
+    return {"link_token": str_field(link, "link_token")}
 
 
 async def _setup_join(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     link = await _create_link(ctx, channel_id)
-    return {"link_token": _str_field(link, "link_token"), "body": None}
+    return {"link_token": str_field(link, "link_token"), "body": None}
 
 
 async def _setup_upload_completed(ctx: LiveCtx) -> JsonObject:
@@ -590,8 +558,8 @@ async def _setup_upload_completed(ctx: LiveCtx) -> JsonObject:
         spec_json=platform_auxiliary_upload_spec_json(),
         files_api_prefix=f"{_API}/files",
     )
-    body = await _expect_json(uploaded, ok=(200,), label="chunked upload")
-    return {"file_id": _str_field(body, "file_id")}
+    body = expect_json(uploaded, ok=(200,), label="chunked upload")
+    return {"file_id": str_field(body, "file_id")}
 
 
 async def _setup_transcribe_audio(ctx: LiveCtx) -> JsonObject:
@@ -605,7 +573,7 @@ async def _setup_transcribe_audio(ctx: LiveCtx) -> JsonObject:
         spec_json=platform_auxiliary_upload_spec_json(),
         files_api_prefix=f"{_API}/files",
     )
-    file_body = await _expect_json(uploaded, ok=(200,), label="audio upload")
+    file_body = expect_json(uploaded, ok=(200,), label="audio upload")
     sent = await ctx.client.post(
         f"{_API}/channels/{channel_id}/messages",
         headers=ctx.headers,
@@ -617,7 +585,7 @@ async def _setup_transcribe_audio(ctx: LiveCtx) -> JsonObject:
                     "type": "file/audio",
                     "order": 0,
                     "data": {
-                        "file_id": _str_field(file_body, "file_id"),
+                        "file_id": str_field(file_body, "file_id"),
                         "original_name": "note.wav",
                         "content_type": "audio/wav",
                         "file_size": file_body["file_size"],
@@ -627,8 +595,8 @@ async def _setup_transcribe_audio(ctx: LiveCtx) -> JsonObject:
             ],
         },
     )
-    message = await _expect_json(sent, ok=(201,), label="send audio")
-    return {"channel_id": channel_id, "message_id": _str_field(message, "message_id")}
+    message = expect_json(sent, ok=(201,), label="send audio")
+    return {"channel_id": channel_id, "message_id": str_field(message, "message_id")}
 
 
 async def _setup_transcribe_video(ctx: LiveCtx) -> JsonObject:
@@ -638,7 +606,7 @@ async def _setup_transcribe_video(ctx: LiveCtx) -> JsonObject:
 async def _setup_transcribe_call(ctx: LiveCtx) -> JsonObject:
     channel_id = await _create_topic(ctx)
     call = await _invite_call(ctx, channel_id)
-    return {"channel_id": channel_id, "call_id": _str_field(call, "call_id")}
+    return {"channel_id": channel_id, "call_id": str_field(call, "call_id")}
 
 
 def _op(
@@ -679,7 +647,7 @@ async def _setup_namespaces_update(ctx: LiveCtx) -> JsonObject:
 
 _CASES: dict[str, OpCase] = {
     "sync/support/resolve_requested": _op(
-        "POST", f"{_API}/support/resolve", "none", _setup_empty, same=True,
+        "POST", f"{_API}/support/resolve", "none", empty_payload, same=True,
     ),
     "sync/company/init_requested": _op(
         "POST", f"{_API}/internal/company/init", "body", _setup_company_init, same=True,
@@ -820,7 +788,9 @@ _CASES: dict[str, OpCase] = {
         f"{_API}/channels/{{channel_id}}/messages/{{message_id}}/transcribe",
         "none",
         _setup_transcribe_audio,
-        same=True,
+        # The worker edits the first message asynchronously. Both commands must
+        # start from a fresh, untranscribed recording.
+        same=False,
     ),
     "sync/messages/transcribe_video_requested": _op(
         "POST",
@@ -859,7 +829,7 @@ _CASES: dict[str, OpCase] = {
         "POST",
         f"{_API}/calls/{{call_id}}/recording/start",
         "none",
-        _setup_solo_invite_call,
+        _setup_recording_start,
         same=False,
     ),
     "sync/calls/recording_stop_requested": _op(
@@ -897,7 +867,7 @@ _CASES: dict[str, OpCase] = {
         "GET", f"{_API}/calls/{{call_id}}/token", "none", _setup_invite_then_call, same=True,
     ),
     "sync/calls/turn_credentials_requested": _op(
-        "GET", f"{_API}/calls/turn-credentials", "none", _setup_turn, same=True,
+        "GET", f"{_API}/calls/turn-credentials", "none", empty_payload, same=True,
     ),
     "sync/calls/links_list_requested": _op(
         "GET", f"{_API}/calls/links/scheduled", "query", _setup_links_list, same=True,
@@ -938,87 +908,28 @@ _CASES: dict[str, OpCase] = {
 }
 
 
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 25.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            event_type = event.get("type")
-            if event_type not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
-    assert stored.status_code == 200, stored.text
-    assert stored.json()["type"] == canonical_type
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    assert terminal["meta"]["causation_id"] == event_id
-    return terminal_ws
-
-
-def _query_params(payload: JsonObject, path_params: dict[str, str]) -> dict[str, JsonValue]:
-    query: dict[str, JsonValue] = {}
-    for key, value in payload.items():
-        if key in path_params or value is None:
-            continue
-        query[key] = value
-    return query
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
     headers: dict[str, str],
-    rest: RestMirror,
+    rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
     expect: ExpectMode,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
     for key in _PATH_PLACEHOLDER.findall(rest.url):
         if key == "channel_id" and payload.get("channel_id") is None:
-            path_params[key] = _str_field(payload, "from_channel_id")
+            path_params[key] = str_field(payload, "from_channel_id")
             continue
-        path_params[key] = _str_field(payload, key)
+        path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query = None
     query_keys = set(rest.query_keys)
     if rest.strategy == "body":
         json_body = {k: v for k, v in payload.items() if k != "origin"}
     elif rest.strategy == "body_minus_path":
-        body = {
+        body: JsonObject = {
             k: v
             for k, v in payload.items()
             if k not in path_params and k not in query_keys and k != "origin" and v is not None
@@ -1030,7 +941,7 @@ async def _rest_command(
             raise AssertionError("body_field requires payload.body object")
         json_body = require_json_object(nested, "payload.body")
     elif rest.strategy == "query":
-        query = _query_params(payload, path_params)
+        query = query_params(payload, path_params)
     elif rest.strategy == "none":
         pass
     else:
@@ -1043,31 +954,16 @@ async def _rest_command(
         params=query,
     )
     if expect == "failed":
-        return await _expect_json(
+        return expect_json(
             response,
             ok=(400, 403, 404, 409, 422),
             label=f"REST {rest.method} {url}",
         )
-    return await _expect_json(
+    return expect_json(
         response,
         ok=(200, 201, 202, 204),
         label=f"REST {rest.method} {url}",
     )
-
-
-def _row_by_marker(payload: JsonObject, field: str, marker: str) -> JsonObject:
-    items = payload.get("items")
-    if not isinstance(items, list):
-        raise AssertionError("list payload must have items[]")
-    matched: list[JsonObject] = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        if item.get(field) == marker:
-            matched.append(require_json_object(item, "list.row"))
-    if len(matched) != 1:
-        raise AssertionError(f"expected one row {field}={marker!r}, got {len(matched)}")
-    return matched[0]
 
 
 def test_every_sync_operation_has_live_case() -> None:
@@ -1079,23 +975,30 @@ def test_every_sync_operation_has_live_case() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
-@pytest.mark.parametrize("canonical_type", sorted(_CASES))
+@pytest.mark.parametrize(
+    "canonical_type",
+    [
+        pytest.param(name, marks=pytest.mark.livekit_egress)
+        if case.setup in (_setup_recording_start, _setup_recording_stop)
+        else name
+        for name, case in sorted(_CASES.items())
+    ],
+)
 async def test_sync_op_ws_rest_identical(
     canonical_type: str,
     sync_service: None,
     sync_worker: None,
     realtime_service: None,
     sync_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
     auth_headers_system_user2: dict[str, str],
-    auth_token_system: str,
+    system_commands: CommandSession,
+    command_cleanup: AsyncExitStack,
     system_user2_id: str,
     unique_id: str,
     frontend_di,
 ) -> None:
     _ = sync_service, sync_worker, realtime_service
-    headers = {**auth_headers_system, "Accept-Language": "ru"}
+    headers = {**system_commands.principal.headers, "Accept-Language": "ru"}
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
         client=sync_client_http,
@@ -1105,11 +1008,11 @@ async def test_sync_op_ws_rest_identical(
         suffix="ws",
         system_user2_id=system_user2_id,
         di=frontend_di,
+        cleanup=command_cleanup,
     )
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await system_commands.send(
+        timeout_sec=25.0,
         canonical_type=canonical_type,
         payload=ws_payload,
     )
@@ -1121,20 +1024,14 @@ async def test_sync_op_ws_rest_identical(
         assert str(ws_event["type"]).endswith("_failed"), (
             f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
         )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
         rest_marker = ws_ctx.marker
     else:
-        rest_ctx = LiveCtx(
-            client=sync_client_http,
-            headers=headers,
-            headers_user2=auth_headers_system_user2,
-            unique_id=unique_id,
-            suffix="rest",
-            system_user2_id=system_user2_id,
-        di=frontend_di,
-        )
+        # Release the WS recording before starting another independent LiveKit job.
+        await command_cleanup.aclose()
+        rest_ctx = replace(ws_ctx, suffix="rest", marker=None)
         rest_payload = await case.setup(rest_ctx)
         rest_marker = rest_ctx.marker
     rest_result = await _rest_command(
@@ -1144,21 +1041,24 @@ async def test_sync_op_ws_rest_identical(
         payload=rest_payload,
         expect=case.expect,
     )
+    if canonical_type == "sync/messages/transcribe_audio_requested":
+        assert ws_result["message_id"] == ws_payload["message_id"]
+        assert rest_result["message_id"] == rest_payload["message_id"]
+        assert ws_result["message_id"] != rest_result["message_id"]
     if case.eventual:
         attempts = 0
         while _normalize(ws_result) != _normalize(rest_result) and attempts < 5:
             attempts += 1
             await asyncio.sleep(0.25)
-            ws_event = await _ws_command(
-                auth_token=auth_token_system,
-                realtime_session_client=realtime_session_client,
+            ws_event = await system_commands.send(
+                timeout_sec=25.0,
                 canonical_type=canonical_type,
                 payload=ws_payload,
             )
             assert str(ws_event["type"]).endswith("_succeeded"), (
                 f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
             )
-            ws_result = _event_payload(ws_event)
+            ws_result = event_payload(ws_event)
             rest_result = await _rest_command(
                 client=sync_client_http,
                 headers=headers,
@@ -1169,8 +1069,8 @@ async def test_sync_op_ws_rest_identical(
     if case.compare == "marker_row":
         if rest_marker is None:
             raise AssertionError("marker_row compare requires marker")
-        assert _normalize(_row_by_marker(ws_result, case.marker_field, rest_marker)) == _normalize(
-            _row_by_marker(rest_result, case.marker_field, rest_marker)
+        assert _normalize(row_by_marker(ws_result, case.marker_field, rest_marker)) == _normalize(
+            row_by_marker(rest_result, case.marker_field, rest_marker)
         ), f"WS != REST row для {canonical_type}"
         return
     assert _normalize(ws_result) == _normalize(rest_result), (

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import BaseModel, Field
 
-from apps.crm import events as _crm_events
+from apps.networkle import events as _networkle_events
 from apps.flows.src.models import EventFilter, PlatformEventTriggerConfig
 from apps.flows.src.triggers.handlers.platform_event import (
     platform_event_matches_filters,
@@ -17,13 +17,13 @@ from apps.flows.src.triggers.index import parse_trigger_index_member, trigger_in
 from core.events import register_platform_event
 from core.worktracker import events as _worktracker_events
 
-_ = (_crm_events, _worktracker_events)
+_ = (_networkle_events, _worktracker_events)
 
 
 
 def _config(filters: list[EventFilter]) -> PlatformEventTriggerConfig:
     return PlatformEventTriggerConfig(
-        event_type="crm/entity/created",
+        event_type="networkle/entity/created",
         filters=filters,
     )
 
@@ -44,13 +44,13 @@ def test_eq_filter_on_dot_path() -> None:
 def test_nested_path_and_ne() -> None:
     config = _config(
         [
-            EventFilter(path="work_item.kind", op="eq", value="crm_activity"),
+            EventFilter(path="work_item.kind", op="eq", value="networkle_activity"),
             EventFilter(path="work_item.state", op="ne", value="done"),
         ]
     )
-    payload = {"work_item": {"kind": "crm_activity", "state": "open"}}
+    payload = {"work_item": {"kind": "networkle_activity", "state": "open"}}
     assert platform_event_matches_filters(config, payload) is True
-    payload_done = {"work_item": {"kind": "crm_activity", "state": "done"}}
+    payload_done = {"work_item": {"kind": "networkle_activity", "state": "done"}}
     assert platform_event_matches_filters(config, payload_done) is False
 
 
@@ -74,7 +74,7 @@ def test_event_type_validated() -> None:
 @pytest.mark.asyncio
 async def test_validate_trigger_config_rejects_unknown_path() -> None:
     config = PlatformEventTriggerConfig(
-        event_type="crm/entity/created",
+        event_type="networkle/entity/created",
         filters=[EventFilter(path="not_a_real_field", op="eq", value="x")],
     )
     with pytest.raises(ValueError, match="unknown filter path"):
@@ -160,8 +160,8 @@ def test_run_id_deterministic_for_idempotency() -> None:
 
 def test_index_key_and_member_roundtrip() -> None:
     assert (
-        platform_event_trigger_index_key("crm/entity/created")
-        == "flows:event_triggers:crm/entity/created"
+        platform_event_trigger_index_key("networkle/entity/created")
+        == "flows:event_triggers:networkle/entity/created"
     )
     member = trigger_index_member(
         company_id="c1", flow_id="f1", trigger_id="t1"

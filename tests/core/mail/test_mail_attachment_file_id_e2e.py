@@ -7,14 +7,11 @@ from collections.abc import Awaitable, Callable
 import pytest
 from httpx2 import AsyncClient
 
-from apps.frontend.di import FrontendDi
-from core.di import require_di
 from core.mail.models import INBOX_FOLDER, InboundMailMessage, MailAttachment
 from core.mail.service import MailService
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_array, require_json_object
-from core.utils.tokens import get_token_service
-from tests.core.mail.complete_client_helpers import seed_connected_user_binding
+from tests.core.mail.complete_client_helpers import mail_auth_headers, seed_connected_user_binding
 from tests.core.mail.fakes import RecordingMailServerPort
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
@@ -22,24 +19,6 @@ from tests.files.chunked_upload_helpers import (
 )
 
 MailMemberSeed = Callable[..., Awaitable[tuple[Company, User]]]
-
-
-def _auth_headers(*, user_id: str, company_id: str) -> dict[str, str]:
-    token = get_token_service().create_token(
-        user_id,
-        company_id=company_id,
-        roles=["owner", "admin"],
-    )
-    return {"Authorization": f"Bearer {token}"}
-
-
-@pytest.fixture()
-def inject_mail_service(frontend_app, mail_service: MailService):
-    di = require_di(frontend_app, FrontendDi)
-    previous = di.mail_service
-    object.__setattr__(di, "mail_service", mail_service)
-    yield mail_service
-    object.__setattr__(di, "mail_service", previous)
 
 
 @pytest.mark.asyncio
@@ -58,7 +37,7 @@ async def test_inbound_attachment_file_id_download(
         unique_id=unique_id,
         prefix="mailfid",
     )
-    headers = _auth_headers(user_id=user_id, company_id=company_id)
+    headers = mail_auth_headers(user_id=user_id, company_id=company_id)
     payload_bytes = f"mail-att-{unique_id}".encode("utf-8")
     recording_mail_port.inbox = [
         InboundMailMessage(
@@ -135,7 +114,7 @@ async def test_send_rejects_content_without_file_id(
         unique_id=unique_id,
         prefix="mailrej",
     )
-    headers = _auth_headers(user_id=user_id, company_id=company_id)
+    headers = mail_auth_headers(user_id=user_id, company_id=company_id)
 
     reject = await frontend_client.post(
         "/frontend/api/mail/messages/send",

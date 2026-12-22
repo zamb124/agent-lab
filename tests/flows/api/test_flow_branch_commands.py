@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -16,29 +13,10 @@ from apps.flows.realtime.operations import (
     op_flows_branch_update,
 )
 from apps.flows.src.models import BranchCreateRequest, BranchUpdateRequest
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_branch_rest_and_op_share_payload(
@@ -69,7 +47,7 @@ async def test_branch_rest_and_op_share_payload(
     )
     assert http_create.status_code == 201, http_create.text
     assert http_create.json()["branch_id"] == branch_id
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as conflict:
             await op_flows_branch_create(
                 BranchCreateRequest(
@@ -101,7 +79,7 @@ async def test_branch_rest_and_op_share_payload(
     )
     assert http_put.status_code == 200, http_put.text
     assert http_put.json()["branch_id"] == branch_id
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         removed = await op_flows_branch_remove(
             FlowsBranchIdPayload(flow_id=flow_id, branch_id=branch_id),
             user=user,

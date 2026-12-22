@@ -20,11 +20,10 @@ from tests.ui.e2e.wiki_e2e_helpers import (
     wiki_api_create_page,
     wiki_e2e_open_page,
     wiki_e2e_open_with_namespace,
-    wiki_e2e_set_locale_ru,
     wiki_e2e_title_input,
     wiki_e2e_tree_row,
 )
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, ui_set_locale_ru, ui_set_platform_field
 from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -645,7 +644,7 @@ async def test_wiki_public_link(
         focus=access_modal.locator("[data-wiki-copy-link]"),
     )
 
-    await wiki_e2e_set_locale_ru(ui_page_anonymous)
+    await ui_set_locale_ru(ui_page_anonymous)
     _ = await ui_page_anonymous.goto(link_url.strip(), wait_until="domcontentloaded")
     site = ui_page_anonymous.locator("wiki-public-preview-page")
     await expect(site).to_contain_text(introduction, timeout=30_000)
@@ -972,7 +971,7 @@ async def test_wiki_access_roles(
 
     member = ui_page_system_member
     await sync_e2e_activate_namespace_for_next_load(member, namespace)
-    await wiki_e2e_set_locale_ru(member)
+    await ui_set_locale_ru(member)
     await wiki_e2e_open_page(member, wiki_ui.origin, page_id)
     await expect(
         member.locator("wiki-page-view")

@@ -34,7 +34,7 @@ async def test_employee_worktracker_receipt_before_audio(
     ui_user_system_member,
     di,
     unique_id,
-    tmp_path,
+    tmp_path, no_media_browser,
     mock_llm_redis,
 ):
     company, owner = ui_user_system.company_id, ui_user_system.user_id
@@ -45,7 +45,8 @@ async def test_employee_worktracker_receipt_before_audio(
         employee_flow(company, flow, owner, di, tools=[CREATE], name="Алиса") as uid,
         employee_flow(company, f"observer_{unique_id}", owner, di, name="Максим") as observer,
         employee_call(
-            sync_ui, ui_user_system, ui_user_system_member, unique_id, tmp_path, (uid, observer)
+            sync_ui, ui_user_system, ui_user_system_member, unique_id, tmp_path, (uid, observer),
+            browser=no_media_browser,
         ) as call,
         http_owner(ui_user_system_member.token) as http,
     ):

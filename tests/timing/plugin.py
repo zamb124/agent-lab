@@ -18,6 +18,9 @@ from typing import Protocol, final, runtime_checkable
 import pytest
 
 from core.types import JsonObject, JsonValue, parse_json_object
+from scripts.testing.paths import worker_label
+from scripts.testing.processes import is_live
+from tests.timing.contention import active_waits, completed_waits
 from tests.timing.episodes import (
     EpisodeLabel,
     WorkerSnapshot,
@@ -37,7 +40,6 @@ from tests.timing.measure import (
     timing_directory,
     timing_enabled,
     unattributed_seconds,
-    worker_label,
     write_json,
 )
 from tests.timing.pg_snapshot import take_lock_snapshot
@@ -58,7 +60,6 @@ _LIVE_REPEAT_SECONDS = 10.0
 _MONITOR_PERIOD_SECONDS = 2.0
 _HEARTBEAT_PERIOD_SECONDS = 1.0
 _SNAPSHOT_INTERVAL_SECONDS = 15.0
-_CONVOY = frozenset({"setup_convoy", "teardown_convoy", "call_convoy"})
 _CLOCK_SKEW_SECONDS = 1.0
 
 
@@ -127,6 +128,7 @@ class _LiveController:
         self._episodes: list[EpisodeRow] = []
         self._episode: EpisodeRow | None = None
         self._episode_label: EpisodeLabel | None = None
+        self._waiting: set[str] = set()
         self._last_snapshot_wall = 0.0
         self._live_printed: dict[str, tuple[str, float]] = {}
         self._print_lock = threading.Lock()
@@ -147,6 +149,10 @@ class _LiveController:
         raise RuntimeError(f"unexpected test report phase {report.when!r}")
 
     def tick(self, *, now: float) -> None:
+        waits = dict(active_waits(timing_directory()))
+        for key in waits.keys() - self._waiting:
+            self._write_line(f"timing BLOCKED {waits[key]}")
+        self._waiting = set(waits)
         heartbeats = _read_heartbeats()
         snapshots = [_snapshot(heartbeat, now=now) for heartbeat in heartbeats]
         remaining = self._tests_remaining()
@@ -158,7 +164,7 @@ class _LiveController:
         )
         self._shift_episode(label, snapshots, now)
         self._print_live(snapshots, label, now)
-        if label in _CONVOY:
+        if label is not None:
             self._maybe_snapshot(now)
 
     def stop_episode(self, *, now: float) -> None:
@@ -176,6 +182,7 @@ class _LiveController:
             fixtures=merge_fixture_rows(fixture_rows),
             tests=[_test_row(test) for test in self._finished],
             episodes=self._episodes,
+            waits=completed_waits(timing_directory()),
         )
 
     def _on_setup(
@@ -302,7 +309,12 @@ class _LiveController:
             return
         snapshot = take_lock_snapshot(taken_wall=now)
         if self._episode is None:
-            raise RuntimeError("convoy lock snapshot without an open episode")
+            raise RuntimeError("lock snapshot without an open episode")
+        for row in snapshot["rows"]:
+            self._write_line(
+                f"timing BLOCKED db={row['database']} pid={row['pid']} "
+                f"blocked_by={row['blocking_pids']} wait={row['wait_event']}"
+            )
         self._episode["snapshots"].append(snapshot)
         self._last_snapshot_wall = now
 
@@ -363,7 +375,7 @@ class _Runtime:
         )
         self._monitor.start()
 
-    def finish(self) -> None:
+    def finish(self) -> BaseException | None:
         self._stop.set()
         self._join(self._flusher)
         self._join(self._monitor)
@@ -375,9 +387,7 @@ class _Runtime:
             merged = controller.merged()
             write_json(merged_path(), merged)
             _terminal(self.config).write("\n" + render_text(merged) + "\n", flush=True)
-        failure = self._stored_failure()
-        if failure is not None:
-            raise failure
+        return self._stored_failure()
 
     def attach(self, report: pytest.TestReport) -> None:
         recorder = self.recorder
@@ -516,7 +526,7 @@ def pytest_sessionstart(session: pytest.Session) -> None:
     if runtime.role is _Role.WORKER:
         runtime.start_flusher()
         return
-    if _xdist_active(session.config):
+    if _dist_mode(session.config) != "no":
         runtime.role = _Role.CONTROLLER
         runtime.start_monitor(session)
         return
@@ -527,11 +537,18 @@ def pytest_sessionstart(session: pytest.Session) -> None:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
-    _ = (session, exitstatus)
     runtime = _runtime
     if runtime is None:
         return
-    runtime.finish()
+    failure = runtime.finish()
+    if failure is None:
+        return
+    if runtime.role is _Role.WORKER:
+        raise failure
+    # Let pytest finish printing the original failures and writing JUnit.
+    _write_line(session.config, f"timing failed: {type(failure).__name__}: {failure}")
+    if exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -636,42 +653,13 @@ def _collect_only(config: pytest.Config) -> bool:
     return any(arg in {"--collect-only", "--co"} for arg in config.invocation_params.args)
 
 
-def _xdist_active(config: pytest.Config) -> bool:
-    workers = _workers_requested(config)
-    return workers not in {"1", "0"}
-
-
 def _dist_mode(config: pytest.Config) -> str:
-    args = config.invocation_params.args
-    dist = _option_value(args, ("--dist",))
-    if dist is None:
-        dist = "no"
-    workers = _option_value(args, ("-n", "--numprocesses"))
-    if workers not in {None, "0"} and dist == "no":
-        return "load"
-    if workers == "0":
-        return "no"
-    return dist
+    # xdist normalizes -n1, -n auto and ini addopts before sessionstart.
+    return str(config.getoption("dist", default="no"))
 
 
 def _workers_requested(config: pytest.Config) -> str:
-    workers = _option_value(config.invocation_params.args, ("-n", "--numprocesses"))
-    if workers is None or workers == "0":
-        return "1"
-    return workers
-
-
-def _option_value(args: tuple[str, ...], names: tuple[str, ...]) -> str | None:
-    for index, arg in enumerate(args):
-        for name in names:
-            if arg == name:
-                if index + 1 >= len(args):
-                    raise RuntimeError(f"{name} requires a value")
-                return args[index + 1]
-            prefix = f"{name}="
-            if arg.startswith(prefix):
-                return arg[len(prefix) :]
-    return None
+    return str(config.getoption("numprocesses", default=None) or 1)
 
 
 def _coverage_label() -> str:
@@ -766,7 +754,10 @@ def _read_heartbeats() -> list[HeartbeatFile]:
     heartbeats: list[HeartbeatFile] = []
     for path in sorted(directory.glob("*.heartbeat.json")):
         document = parse_json_object(path.read_text(encoding="utf-8"), path.name)
-        heartbeats.append(parse_heartbeat(document))
+        heartbeat = parse_heartbeat(document)
+        # xdist can replace a killed worker without its normal final heartbeat.
+        if is_live(heartbeat["pid"]):
+            heartbeats.append(heartbeat)
     return heartbeats
 
 

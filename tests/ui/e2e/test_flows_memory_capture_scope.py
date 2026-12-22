@@ -30,7 +30,9 @@ _DESKTOP = ViewportSize(width=1440, height=900)
 _SCOPE_ENUM_INDEX = 1  # в settings-слоте enum-поля: recall_budget первым, capture_scope вторым
 
 
+@pytest.mark.no_test_doubles
 @pytest.mark.asyncio
+@pytest.mark.timeout(180, func_only=True)
 async def test_capture_scope_selector_in_memory_resource_editor(
     flows_ui: AppUI,
     ui_page_system: Page,

@@ -10,15 +10,12 @@ from core.capabilities.models import (
     CapabilitySdkMethodDocumentation,
     CodeLspSessionCreateRequest,
 )
-from tests.capabilities.capability_language_helpers import (
-    SDK_POLICY,
-    fetch_capability_documentation,
-)
+from tests.capabilities.capability_language_helpers import SDK_POLICY
 from tests.capabilities.code_lsp_helpers import session_request
 
 
 def _documentation(language: CapabilityLanguage, *, method: str) -> CapabilityDocumentation:
-    crm_method = "create_entity" if method == "create" else "CreateEntity"
+    networkle_method = "create_entity" if method == "create" else "CreateEntity"
     files_method = method
     return CapabilityDocumentation(
         version="test",
@@ -32,10 +29,10 @@ def _documentation(language: CapabilityLanguage, *, method: str) -> CapabilityDo
                 capability_names=["files.create"],
             ),
             CapabilityNamespaceDocumentation(
-                name="crm",
+                name="networkle",
                 type="namespace",
-                methods=[crm_method],
-                capability_names=["crm.create_entity"],
+                methods=[networkle_method],
+                capability_names=["networkle.create_entity"],
             ),
         ],
         capabilities=[
@@ -59,15 +56,15 @@ def _documentation(language: CapabilityLanguage, *, method: str) -> CapabilityDo
                 ],
             ),
             CapabilitySdkMethodDocumentation(
-                capability_name="crm.create_entity",
-                namespace="crm",
-                method=crm_method,
-                label="crm.create_entity",
+                capability_name="networkle.create_entity",
+                namespace="networkle",
+                method=networkle_method,
+                label="networkle.create_entity",
                 title="create_entity",
-                description="Create CRM entity",
-                signature="await crm.create_entity(entity_type: string)",
-                insert_text="await crm.create_entity(entity_type='person')",
-                documentation="Create CRM entity",
+                description="Create NETWORKLE entity",
+                signature="await networkle.create_entity(entity_type: string)",
+                insert_text="await networkle.create_entity(entity_type='person')",
+                documentation="Create NETWORKLE entity",
                 input_fields=[
                     CapabilitySchemaFieldDocumentation(
                         name="entity_type",
@@ -103,13 +100,13 @@ def test_python_workspace_contains_sdk_and_runtime_stubs() -> None:
     files = _files("python")
     runtime = files["typings/runtime.pyi"]
     files_stub = files["typings/files.pyi"]
-    crm_stub = files["typings/crm.pyi"]
+    networkle_stub = files["typings/networkle.pyi"]
     builtins_stub = files["typings/__builtins__.pyi"]
     assert "file_id: str" in runtime
     assert "api_token: Any" in runtime
     assert "async def create(self, *, content: str)" in files_stub
     assert "async def create(*, content: str)" in files_stub
-    assert "async def create_entity(self, *, entity_type: str)" in crm_stub
+    assert "async def create_entity(self, *, entity_type: str)" in networkle_stub
     assert "args: Args" in builtins_stub
     assert "files: FilesNamespace" in builtins_stub
     assert "main.py" in files
@@ -136,7 +133,7 @@ def test_go_workspace_uses_pascal_case_methods() -> None:
     files = _files("go", method="Create")
     sdk = files["sdk.go"]
     assert "func (filesNamespace) Create(kwargs kwargs) (any, error)" in sdk
-    assert "func (crmNamespace) CreateEntity(kwargs kwargs) (any, error)" in sdk
+    assert "func (networkleNamespace) CreateEntity(kwargs kwargs) (any, error)" in sdk
     assert "var files filesNamespace" in sdk
     assert files["main.go"].startswith("package main")
 
@@ -167,27 +164,27 @@ def _sdk_stub_blob(files: dict[str, str], language: CapabilityLanguage) -> str:
 
 @pytest.mark.timeout(180)
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 async def test_live_gateway_documentation_methods_appear_in_stubs(
-    sandbox_services: dict[str, str],
+    language: CapabilityLanguage,
+    sdk_documentation: CapabilityDocumentation,
     unique_id: str,
 ) -> None:
     variable_key = f"var_{unique_id}"
-    for language in CAPABILITY_LANGUAGES:
-        documentation = await fetch_capability_documentation(sandbox_services, language)
-        request = session_request(language, unique_id)
-        workspace = build_lsp_workspace(documentation, request)
-        files = {item.path: item.content for item in workspace.files}
-        stub = _sdk_stub_blob(files, language)
-        assert documentation.capabilities, f"{language}: empty live documentation"
-        for method in documentation.capabilities:
-            assert method.method in stub, (
-                f"{language}: SDK method {method.capability_name}.{method.method} missing from stubs"
-            )
-        if language == "python":
-            runtime = files["typings/runtime.pyi"]
-            assert "file_id: str" in runtime
-            assert f"{variable_key}: Any" in runtime
-        elif language in {"javascript", "typescript"}:
-            sdk = files["types/sdk.d.ts"]
-            assert "file_id: string" in sdk
-            assert f"{variable_key}?: unknown" in sdk
+    request = session_request(language, unique_id)
+    workspace = build_lsp_workspace(sdk_documentation, request)
+    files = {item.path: item.content for item in workspace.files}
+    stub = _sdk_stub_blob(files, language)
+    assert sdk_documentation.capabilities, f"{language}: empty live documentation"
+    for method in sdk_documentation.capabilities:
+        assert method.method in stub, (
+            f"{language}: SDK method {method.capability_name}.{method.method} missing from stubs"
+        )
+    if language == "python":
+        runtime = files["typings/runtime.pyi"]
+        assert "file_id: str" in runtime
+        assert f"{variable_key}: Any" in runtime
+    elif language in {"javascript", "typescript"}:
+        sdk = files["types/sdk.d.ts"]
+        assert "file_id: string" in sdk
+        assert f"{variable_key}?: unknown" in sdk

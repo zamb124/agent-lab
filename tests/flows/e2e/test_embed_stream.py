@@ -8,42 +8,18 @@ from httpx2 import AsyncClient
 from core.capabilities.cancellation import TaskCancellation
 from core.models.identity_models import Company
 from core.utils.tokens import get_token_service
+from tests.fixtures.embed_e2e import EmbedFactory, embed_headers
 from tests.flows._a2a_v1 import A2A_HEADERS
 from tests.flows._flow_ui_session import ui_action_message
-
-
-async def _create_embed(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], flow_id: str
-) -> str:
-    response = await frontend_client.post(
-        "/frontend/api/embed/configs",
-        headers=auth_headers,
-        json={
-            "name": "Embed E2E",
-            "flow_id": flow_id,
-            "allowed_origins": ["https://larashved.ru"],
-        },
-    )
-    assert response.status_code == 200
-    return response.json()["embed_id"]
 
 
 @pytest.mark.asyncio
 async def test_embed_session_token_streams_via_a2a(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    stream_embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await stream_embeds.session()
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -59,10 +35,7 @@ async def test_embed_session_token_streams_via_a2a(
     }
     stream_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json=rpc_body,
         timeout=30.0,
     )
@@ -72,35 +45,25 @@ async def test_embed_session_token_streams_via_a2a(
     assert '"jsonrpc": "2.0"' in stream_response.text
     assert "embed-ok:" in stream_response.text
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_streams_via_a2a_with_hum_api_key(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    stream_embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
+    embed_id = await stream_embeds.create()
 
-    api_key_response = await frontend_client.post(
+    api_key_response = await stream_embeds.client.post(
         "/frontend/api/api-keys",
-        headers=auth_headers,
+        headers=stream_embeds.flow.actor.headers,
         json={"name": f"Embed hum key {unique_id}", "scopes": ["agents:read"]},
     )
     assert api_key_response.status_code == 200
     hum_api_key = api_key_response.json()["secret"]
     assert hum_api_key.startswith("hum_")
 
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers={"Authorization": f"Bearer {hum_api_key}"},
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_token = await stream_embeds.token(embed_id, api_key=hum_api_key)
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -116,10 +79,7 @@ async def test_embed_session_token_streams_via_a2a_with_hum_api_key(
     }
     stream_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json=rpc_body,
         timeout=30.0,
     )
@@ -128,25 +88,14 @@ async def test_embed_session_token_streams_via_a2a_with_hum_api_key(
     assert "data:" in stream_response.text
     assert "embed-ok:" in stream_response.text
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_wrong_origin(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await embeds.session()
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -170,26 +119,16 @@ async def test_embed_session_token_rejects_wrong_origin(
     )
     assert deny_response.status_code == 403
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_wrong_embed_id(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    other_embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id = await embeds.create()
+    other_embed_id = await embeds.create()
+    embed_token = await embeds.token(embed_id)
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -205,10 +144,7 @@ async def test_embed_session_token_rejects_wrong_embed_id(
     }
     deny_response = await flows_client.post(
         f"/flows/api/v1/embed/{other_embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json=rpc_body,
     )
     assert deny_response.status_code == 200
@@ -216,28 +152,14 @@ async def test_embed_session_token_rejects_wrong_embed_id(
     assert deny_payload["error"]["code"] == -32000
     assert "not allowed for this embed" in deny_payload["error"]["message"]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-    await frontend_client.delete(
-        f"/frontend/api/embed/configs/{other_embed_id}", headers=auth_headers
-    )
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_wrong_branch(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await embeds.session()
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -254,10 +176,7 @@ async def test_embed_session_token_rejects_wrong_branch(
     }
     deny_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json=rpc_body,
     )
     assert deny_response.status_code == 200
@@ -265,24 +184,13 @@ async def test_embed_session_token_rejects_wrong_branch(
     assert deny_payload["error"]["code"] == -32000
     assert "not allowed for this branch" in deny_payload["error"]["message"]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_forbidden_method(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await embeds.session()
 
     rpc_body = {
         "jsonrpc": "2.0",
@@ -298,10 +206,7 @@ async def test_embed_session_token_rejects_forbidden_method(
     }
     deny_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json=rpc_body,
     )
     assert deny_response.status_code == 200
@@ -309,32 +214,18 @@ async def test_embed_session_token_rejects_forbidden_method(
     assert deny_payload["error"]["code"] == -32000
     assert "cannot access this A2A method" in deny_payload["error"]["message"]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_list_tasks_without_context_id(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await embeds.session()
 
     deny_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json={
             "jsonrpc": "2.0",
             "id": f"test-list-no-ctx-{unique_id}",
@@ -347,33 +238,19 @@ async def test_embed_session_token_rejects_list_tasks_without_context_id(
     assert deny_payload["error"]["code"] == -32000
     assert "ListTasks requires contextId" in deny_payload["error"]["message"]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_allows_list_tasks_with_context_id(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    embed_id, embed_token = await embeds.session()
     context_id = f"ctx-embed-list-{unique_id}"
 
     list_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers={
-            "Authorization": f"Bearer {embed_token}",
-            "Origin": "https://larashved.ru",
-        },
+        headers=embed_headers(embed_token),
         json={
             "jsonrpc": "2.0",
             "id": f"test-list-ctx-{unique_id}",
@@ -395,35 +272,21 @@ async def test_embed_session_token_allows_list_tasks_with_context_id(
     assert tasks == []
     assert result.get("nextPageToken", "") == ""
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_interface_then_ui_action_then_list_tasks(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    stream_embeds: EmbedFactory,
     unique_id,
 ):
     """Embed-клиент: GET /interface, затем ui-action ход и ListTasks по context — без allowlist-отказов."""
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    flow_id = stream_embeds.flow.flow_id
+    embed_id, embed_token = await stream_embeds.session()
     context_id = f"ctx-embed-action-{unique_id}"
-    embed_headers = {
-        **A2A_HEADERS,
-        "Authorization": f"Bearer {embed_token}",
-        "Origin": "https://larashved.ru",
-    }
+    session_headers = {**A2A_HEADERS, **embed_headers(embed_token)}
 
     interface_response = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", headers=embed_headers
+        f"/flows/api/v1/embed/{embed_id}/interface", headers=session_headers
     )
     assert interface_response.status_code == 200, interface_response.text
     interface_payload = interface_response.json()
@@ -433,7 +296,7 @@ async def test_embed_session_token_interface_then_ui_action_then_list_tasks(
 
     action_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers=embed_headers,
+        headers=session_headers,
         json={
             "jsonrpc": "2.0",
             "id": f"test-action-{unique_id}",
@@ -457,7 +320,7 @@ async def test_embed_session_token_interface_then_ui_action_then_list_tasks(
 
     list_response = await flows_client.post(
         f"/flows/api/v1/embed/{embed_id}",
-        headers=embed_headers,
+        headers=session_headers,
         json={
             "jsonrpc": "2.0",
             "id": f"test-hydrate-{unique_id}",
@@ -478,36 +341,23 @@ async def test_embed_session_token_interface_then_ui_action_then_list_tasks(
     assert isinstance(tasks, list)
     assert [task["contextId"] for task in tasks] == [context_id]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_allows_tasks_cancel(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     di,
     unique_id,
 ):
-    auth_headers, flow_id, company_id, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    embed_token = token_response.json()["token"]
+    company_id = embeds.flow.actor.company_id
+    embed_id, embed_token = await embeds.session()
     task_id = f"missing-embed-cancel-{unique_id}"
     marker = TaskCancellation(company_id, task_id, di.redis_client)
 
     try:
         cancel_response = await flows_client.post(
             f"/flows/api/v1/embed/{embed_id}",
-            headers={
-                "Authorization": f"Bearer {embed_token}",
-                "Origin": "https://larashved.ru",
-            },
+            headers=embed_headers(embed_token),
             json={
                 "jsonrpc": "2.0",
                 "id": f"test-cancel-{unique_id}",
@@ -523,19 +373,16 @@ async def test_embed_session_token_allows_tasks_cancel(
     finally:
         await di.redis_client.delete(marker.key)
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_company_mismatch(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
+    embeds: EmbedFactory,
     frontend_di,
-    embed_test_auth,
     unique_id,
 ):
-    auth_headers, flow_id, company_id, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
+    flow_id, company_id = embeds.flow.flow_id, embeds.flow.actor.company_id
+    embed_id = await embeds.create()
     other_company_id = f"other_embed_company_{unique_id}"
     await Company.set(
         Company(
@@ -561,10 +408,7 @@ async def test_embed_session_token_rejects_company_mismatch(
     try:
         deny_response = await flows_client.post(
             f"/flows/api/v1/embed/{embed_id}",
-            headers={
-                "Authorization": f"Bearer {embed_token}",
-                "Origin": "https://larashved.ru",
-            },
+            headers=embed_headers(embed_token),
             json={
                 "jsonrpc": "2.0",
                 "id": f"test-company-mismatch-{unique_id}",
@@ -585,20 +429,16 @@ async def test_embed_session_token_rejects_company_mismatch(
         assert company_id != other_company_id
     finally:
         await Company.delete_by_id(other_company_id)
-        await frontend_client.delete(
-            f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers
-        )
 
 
 @pytest.mark.asyncio
 async def test_embed_session_token_rejects_missing_branch_claim(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
     unique_id,
 ):
-    auth_headers, flow_id, company_id, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
+    flow_id, company_id = embeds.flow.flow_id, embeds.flow.actor.company_id
+    embed_id = await embeds.create()
     embed_token = get_token_service().create_embed_session_token(
         user_id=f"embed_guest_no_branch_{unique_id}",
         company_id=company_id,
@@ -612,91 +452,65 @@ async def test_embed_session_token_rejects_missing_branch_claim(
         },
     )
 
-    try:
-        deny_response = await flows_client.post(
-            f"/flows/api/v1/embed/{embed_id}",
-            headers={
-                "Authorization": f"Bearer {embed_token}",
-                "Origin": "https://larashved.ru",
+    deny_response = await flows_client.post(
+        f"/flows/api/v1/embed/{embed_id}",
+        headers=embed_headers(embed_token),
+        json={
+            "jsonrpc": "2.0",
+            "id": f"test-missing-branch-{unique_id}",
+            "method": "SendMessage",
+            "params": {
+                "message": {
+                    "messageId": f"m-missing-branch-{unique_id}",
+                    "role": "ROLE_USER",
+                    "parts": [{"text": "Привет"}],
+                }
             },
-            json={
-                "jsonrpc": "2.0",
-                "id": f"test-missing-branch-{unique_id}",
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": f"m-missing-branch-{unique_id}",
-                        "role": "ROLE_USER",
-                        "parts": [{"text": "Привет"}],
-                    }
-                },
-            },
-        )
-        assert deny_response.status_code == 200
-        deny_payload = deny_response.json()
-        assert deny_payload["error"]["code"] == -32000
-        assert "embed_branch_id is required" in deny_payload["error"]["message"]
-    finally:
-        await frontend_client.delete(
-            f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers
-        )
+        },
+    )
+    assert deny_response.status_code == 200
+    deny_payload = deny_response.json()
+    assert deny_payload["error"]["code"] == -32000
+    assert "embed_branch_id is required" in deny_payload["error"]["message"]
 
 
 @pytest.mark.asyncio
 async def test_embed_session_token_contains_expected_claims(
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200
-    payload = token_response.json()
-    token = payload["token"]
+    embed_id, token = await embeds.session()
     token_data = get_token_service().validate_token(token)
     assert token_data is not None
-    assert token_data.user_id == user_id
-    assert token_data.company_id == company_id
+    assert token_data.user_id == embeds.flow.actor.user_id
+    assert token_data.company_id == embeds.flow.actor.company_id
     assert token_data.token_type.value == "embed_session"
     assert token_data.metadata["embed_id"] == embed_id
-    assert token_data.metadata["embed_flow_id"] == flow_id
+    assert token_data.metadata["embed_flow_id"] == embeds.flow.flow_id
     assert token_data.metadata["embed_branch_id"] == "default"
     assert token_data.metadata["allowed_origin"] == "https://larashved.ru"
     assert token_data.exp > datetime.now(timezone.utc)
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_session_token_requires_origin_when_origins_limited(
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    response = await frontend_client.post(
+    embed_id = await embeds.create()
+    response = await embeds.client.post(
         f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
+        headers=embeds.flow.actor.headers,
         json={"expires_in_seconds": 300},
     )
     assert response.status_code == 400
     assert "origin is required" in response.json()["detail"]
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_route_preflight_allows_configured_origin(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
+    embed_id = await embeds.create()
 
     response = await flows_client.options(
         f"/flows/api/v1/embed/{embed_id}",
@@ -716,17 +530,13 @@ async def test_embed_route_preflight_allows_configured_origin(
     assert "A2A-Version" in allow_headers
     assert "Accept" in allow_headers
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_route_preflight_denies_unconfigured_origin(
     flows_client: AsyncClient,
-    frontend_client: AsyncClient,
-    embed_test_auth,
+    embeds: EmbedFactory,
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
+    embed_id = await embeds.create()
 
     response = await flows_client.options(
         f"/flows/api/v1/embed/{embed_id}",
@@ -737,5 +547,3 @@ async def test_embed_route_preflight_denies_unconfigured_origin(
         },
     )
     assert response.status_code == 403
-
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)

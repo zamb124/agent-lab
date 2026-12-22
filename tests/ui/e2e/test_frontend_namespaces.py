@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -10,8 +9,6 @@ from playwright.async_api import Page, expect
 
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(
@@ -23,7 +20,7 @@ os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
         "**Для чего:** Отфильтруйте личные пространства и добавьте новое пространство компании.\n\n"
         "**Какие проблемы решает:** вы узнаете, где в консоли лежат пространства сотрудников и "
         "отделов, как отфильтровать личные каталоги и как добавить лёгкое пространство без "
-        "CRM-шаблона.\n\n"
+        "NetWorkle-шаблона.\n\n"
         "**Результат:** новое пространство видно в списке с именем, которое вы задали."
     ),
     title_en="How to view and create a company namespace",
@@ -91,9 +88,9 @@ async def test_console_namespaces_list_filter_and_create(
         "Откройте форму создания пространства",
         ui_page_system,
         screenshot_name="namespaces-create-form",
-        details="Нажмите кнопку Create workspace (Создать пространство). Откроется окно с полями имени и описания — без выбора CRM-шаблона.",
+        details="Нажмите кнопку Create workspace (Создать пространство). Откроется окно с полями имени и описания — без выбора NetWorkle-шаблона.",
         label_en="Open the create workspace form",
-        details_en="Click Create workspace. A dialog opens with name and description fields — without choosing a CRM template.",
+        details_en="Click Create workspace. A dialog opens with name and description fields — without choosing a NetWorkle template.",
         focus=create_modal,
     )
     name_input = create_modal.locator("platform-field").nth(0).locator("input:visible").first
@@ -112,8 +109,8 @@ async def test_console_namespaces_list_filter_and_create(
     await expect(
         page_root.locator(".card-title, .card").filter(has_text=workspace_name)
     ).to_be_visible(timeout=30000)
-    crm_link = page_root.locator("a.crm-link").first
-    await expect(crm_link).to_be_visible(timeout=15000)
+    networkle_link = page_root.locator("a.networkle-link").first
+    await expect(networkle_link).to_be_visible(timeout=15000)
     await scenario.step(
         "Проверьте созданное пространство в списке",
         ui_page_system,

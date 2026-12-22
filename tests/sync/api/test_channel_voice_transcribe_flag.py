@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
 
 import pytest
 from httpx2 import AsyncClient
 
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.sync.api._helpers import (
+    audio_content_block,
     create_topic_channel_via_http,
     upload_platform_file,
     upload_platform_file_http,
@@ -30,27 +30,13 @@ async def _create_topic_channel(
     )
 
 
-def _audio_content_block(file_payload: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "type": "file/audio",
-        "order": 0,
-        "data": {
-            "file_id": file_payload["file_id"],
-            "original_name": "note.wav",
-            "content_type": "audio/wav",
-            "file_size": file_payload["file_size"],
-            "duration_ms": 800,
-        },
-    }
-
-
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_voice_message_without_channel_flag_stays_idle(
     sync_client,
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -71,7 +57,7 @@ async def test_voice_message_without_channel_flag_stays_idle(
         json={
             "thread_id": None,
             "parent_message_id": None,
-            "contents": [_audio_content_block(f)],
+            "contents": [audio_content_block(f)],
         },
     )
     assert sr.status_code == 201
@@ -89,7 +75,7 @@ async def test_voice_message_with_channel_flag_processing_then_done_via_worker(
     sync_worker,
     sync_auth_token,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -118,7 +104,7 @@ async def test_voice_message_with_channel_flag_processing_then_done_via_worker(
         json={
             "thread_id": None,
             "parent_message_id": None,
-            "contents": [_audio_content_block(f)],
+            "contents": [audio_content_block(f)],
         },
     )
     assert sr.status_code == 201

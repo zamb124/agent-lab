@@ -11,7 +11,8 @@ _SHOPS = f"{API_PREFIX}/shops"
 
 class TestWorkerTopology:
     def test_shop_queue_registered(self) -> None:
-        from apps.worker_manifest import all_queues, wire_worker
+        from apps.worker_manifest import all_queues
+        from apps.worker_manifest.runtime import wire_worker
 
         assert "shop" in all_queues()
         broker = wire_worker("shop")

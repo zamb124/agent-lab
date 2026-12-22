@@ -7,7 +7,7 @@ from playwright.async_api import Page, expect
 
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -54,7 +54,7 @@ async def test_user_sends_message_with_image_attachment(
     png_path = tmp_path / "e2e.png"
     png_path.write_bytes(_MIN_PNG)
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="file")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,

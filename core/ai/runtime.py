@@ -69,13 +69,31 @@ from core.clients.voice_resolver import (
     resolve_stt_settings as _resolve_stt_settings,
 )
 from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
-from core.config.openai_v1_base_url import provider_litserve_sdk_api_key
+from core.config.openai_v1_base_url import openai_v1_base_url, provider_litserve_sdk_api_key
 from core.config.testing import is_testing
+from core.rag.embedding_runtime import default_embedding_base_url
 from core.types import JsonObject
 
 
 def _string_headers(headers: JsonObject) -> dict[str, str] | None:
     return {key: str(value) for key, value in headers.items()} or None
+
+
+def _validate_llm_payer(
+    cost_origin: str,
+    api_key: str | None,
+    fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
+) -> None:
+    if cost_origin != "company":
+        return
+    if api_key is None or not api_key.strip():
+        raise ValueError("Company LLM requires its own API key")
+    if fallback_models is None:
+        return
+    for fallback in fallback_models:
+        key = fallback.api_key if isinstance(fallback, LLMCallConfig) else fallback.get("api_key")
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Company LLM fallback requires its own API key")
 
 
 def _with_llm_billing(
@@ -170,6 +188,7 @@ class LLMRuntime:
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM model is empty")
         if resolved.provider is None or not resolved.provider.strip():
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM provider is empty")
+        _validate_llm_payer(resolved.cost_origin, resolved.api_key, resolved.fallback_models)
         return _with_llm_billing(
             self._client_factory.create(
                 model_name=resolved.model,
@@ -180,7 +199,7 @@ class LLMRuntime:
                 temperature=temperature,
                 max_tokens=max_tokens,
                 variables=variables,
-                allow_platform_paid_fallback=allow_platform_paid_fallback,
+                allow_platform_paid_fallback=allow_platform_paid_fallback and resolved.cost_origin == "platform",
                 top_p=top_p,
                 top_k=top_k,
                 frequency_penalty=frequency_penalty,
@@ -205,6 +224,7 @@ class LLMRuntime:
         billing_resource_name: str | None = None,
     ) -> LLMClient | MockLLM:
         """Клиент явного per-call конфига ноды."""
+        _validate_llm_payer(cost_origin, config.api_key if config is not None else None, fallback_models)
         billing = LLMClientBilling(
             cost_origin=cost_origin,
             billing_resource_name=billing_resource_name,
@@ -227,7 +247,7 @@ class LLMRuntime:
                 temperature=config.temperature,
                 max_tokens=config.max_tokens,
                 variables=variables,
-                allow_platform_paid_fallback=allow_platform_paid_fallback,
+                allow_platform_paid_fallback=allow_platform_paid_fallback and cost_origin == "platform",
                 top_p=config.top_p,
                 top_k=config.top_k,
                 frequency_penalty=config.frequency_penalty,
@@ -261,6 +281,7 @@ def create_embedding_client_from_runtime(
     billing_service: BillingService,
     provider: str,
     model: str,
+    cost_origin: AICostOrigin,
     base_url: str | None,
     api_key: str | None = None,
     timeout: int = 15,
@@ -270,8 +291,19 @@ def create_embedding_client_from_runtime(
     deterministic: bool = False,
 ) -> AIEmbeddingClient:
     """Create the low-level embeddings transport through the AI runtime facade."""
+    if base_url is None or not base_url.strip():
+        platform = require_ai_platform()
+        base_url = default_embedding_base_url(
+            provider, platform.llm, openai_v1_base_url(platform.server.get_service_url("provider_litserve")),
+        )
     resolved_api_key = api_key
-    if resolved_api_key is None or not resolved_api_key.strip():
+    if cost_origin == "company":
+        if resolved_api_key is None or not resolved_api_key.strip():
+            raise ValueError("Company embedding requires its own API key")
+        if provider == "yandex":
+            extra_headers = dict(extra_headers) if extra_headers is not None else {}
+            extra_headers["Authorization"] = f"Api-Key {resolved_api_key}"
+    elif resolved_api_key is None or not resolved_api_key.strip():
         if provider == PROVIDER_LITSERVE:
             resolved_api_key = provider_litserve_sdk_api_key()
         else:
@@ -281,6 +313,7 @@ def create_embedding_client_from_runtime(
             )
     client_class = DeterministicAIEmbeddingClient if deterministic else AIEmbeddingClient
     return client_class(
+        cost_origin=cost_origin,
         api_key=resolved_api_key,
         billing_service=billing_service,
         model=model,
@@ -309,6 +342,7 @@ def create_embedding_client_from_ai_model(
         billing_service=billing_service,
         provider=resolved.provider,
         model=resolved.model,
+        cost_origin=resolved.cost_origin,
         base_url=resolved.base_url,
         api_key=resolved.api_key,
         timeout=timeout,

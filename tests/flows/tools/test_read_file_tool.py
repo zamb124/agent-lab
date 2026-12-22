@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
 from apps.frontend.di import FrontendDi
 from core.clients.sandbox_client import SandboxClient
@@ -12,10 +11,11 @@ from core.clients.service_client import ServiceClient
 from core.files.file_ref import FileRef
 from core.files.reader.models import ReadFileEnvelope
 from core.types import require_json_array, require_json_object
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user, execution_state_for_files
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -44,7 +44,7 @@ async def test_read_file_via_gateway_txt(
     bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
     result = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": [file_ref.original_name]}, state
@@ -74,7 +74,7 @@ async def test_read_file_missing_name_error_in_envelope(
     bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
     result = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": ["definitely-missing.txt", file_ref.original_name]},
@@ -110,7 +110,7 @@ async def test_read_file_nested_refs_upsert_into_state(
     bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
     result = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {
@@ -143,20 +143,14 @@ async def test_read_file_nested_refs_upsert_into_state(
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 async def test_read_file_requires_persisted_file_id() -> None:
-    state = ExecutionState(
-        task_id="t1",
-        context_id="c1",
-        user_id="system",
-        session_id="flow:c1",
-        files=[
+    state = workflow_state(flow_id="flow", task_id="t1", context_id="c1", user_id="system", files=[
             FileRef(
                 original_name="local-only.txt",
                 url="/tmp/local-only.txt",
                 content_type="text/plain",
                 file_size=5,
             )
-        ],
-    )
+        ])
     with pytest.raises(ValueError, match="file_id"):
         _ = await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": ["local-only.txt"]}, state

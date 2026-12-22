@@ -11,7 +11,6 @@ from apps.shop.di import Di
 from apps.shop.events import (
     SHOP_SHOP_UPDATED,
     publish_shop_ai_call_finished,
-    publish_shop_catalog_changed,
     publish_shop_event,
 )
 from apps.shop.models import (
@@ -48,7 +47,7 @@ from core.errors.boundary import PlatformBoundaryError
 from core.identity.system_bootstrap import build_system_admin_job_context
 from core.logging import get_logger
 from core.models.identity_models import Company, User
-from core.tasks import enqueue, platform_task
+from core.tasks import platform_task
 from core.types import JsonObject
 
 logger = get_logger(__name__)
@@ -70,19 +69,11 @@ async def shop_rebuild_storefront(
     *,
     di: Di,
 ) -> JsonObject:
-    """Пересобрать Redis-снапшот витрины после мутации каталога."""
+    """Прогреть витрину после мутации, если её не заполнил запрос или другая задача."""
     await _enter_worker_context(trace_id=f"shop:rebuild:{slug}")
     try:
-        snapshot = await di.storefront_service.rebuild_snapshot(slug)
-        shop = await Shop.get_by_slug(slug)
-        indexed = (
-            await di.aggregate_service.sync_shop_items(shop)
-            if shop is not None
-            else 0
-        )
-        return JsonObject(
-            {"slug": slug, "rebuilt": snapshot is not None, "indexed": indexed}
-        )
+        snapshot = await di.storefront_service.get_snapshot(slug)
+        return JsonObject({"slug": slug, "rebuilt": snapshot is not None})
     finally:
         clear_context()
 
@@ -475,9 +466,7 @@ async def _ai_autofill(
         updated.status,
         company_id,
     )
-    await di.storefront_service.invalidate_snapshot(updated.shop_id)
-    _ = await di.aggregate_service.sync_shop_items(updated)
-    _ = await enqueue(SHOP_REBUILD_STOREFRONT, slug=updated.slug)
+    await di.aggregate_service.refresh_storefront(updated, scope="snapshot")
     return {
         "shop_id": updated.shop_id,
         "description": updated.description or "",
@@ -581,10 +570,7 @@ async def shop_ai_describe_batch(
                 {"status": "parked", "updated": updated, "failed": failed}
             )
         if updated:
-            await di.storefront_service.invalidate_snapshot(shop_id)
-            _ = await di.aggregate_service.sync_shop_items(shop)
-            await publish_shop_catalog_changed(shop_id, shop.slug, company_id)
-            _ = await enqueue(SHOP_REBUILD_STOREFRONT, slug=shop.slug)
+            await di.aggregate_service.refresh_storefront(shop, scope="catalog")
         return JsonObject(
             {"updated": updated, "failed": failed, "total": len(products)}
         )

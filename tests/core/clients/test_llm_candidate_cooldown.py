@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import httpx2
 import pytest
 from pydantic import ValidationError
@@ -14,6 +12,7 @@ from core.ai.provider_error import (
     AIProviderErrorClass,
     classify_ai_provider_error,
     classify_ai_provider_http,
+    model_request_refused,
 )
 from core.clients.llm.candidate_cooldown import (
     CandidateCooldownStore,
@@ -24,12 +23,8 @@ from core.clients.llm.candidates import candidate_key
 from core.clients.llm.errors import LLMStreamIdleTimeoutError
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
-
-
-def _http_status_error(status: int, body: str) -> httpx2.HTTPStatusError:
-    request = httpx2.Request("POST", "https://example.test/v1/chat/completions")
-    response = httpx2.Response(status, text=body, request=request)
-    return httpx2.HTTPStatusError(f"HTTP {status}", request=request, response=response)
+from core.types import parse_json_object
+from tests.fixtures.llm_runtime import llm_http_error
 
 
 def _candidate(unique_id: str) -> LLMCallConfig:
@@ -42,18 +37,18 @@ def _candidate(unique_id: str) -> LLMCallConfig:
 
 
 def test_classify_429_is_rate_limited() -> None:
-    record = classify_ai_provider_error("openrouter", _http_status_error(429, "too many"))
+    record = classify_ai_provider_error("openrouter", llm_http_error(429, "too many"))
     assert record.error_class == AIProviderErrorClass.RATE_LIMITED
     assert record.http_status == 429
     assert "too many" in record.error_text
 
 
 def test_classify_402_and_billing_text_is_payment_required() -> None:
-    by_status = classify_ai_provider_error("groq", _http_status_error(402, "pay up"))
+    by_status = classify_ai_provider_error("groq", llm_http_error(402, "pay up"))
     assert by_status.error_class == AIProviderErrorClass.PAYMENT_REQUIRED
     by_text = classify_ai_provider_error(
         "openrouter",
-        _http_status_error(400, "Balance is below zero"),
+        llm_http_error(400, "Balance is below zero"),
     )
     assert by_text.error_class == AIProviderErrorClass.PAYMENT_REQUIRED
 
@@ -61,7 +56,7 @@ def test_classify_402_and_billing_text_is_payment_required() -> None:
 def test_classify_content_filter() -> None:
     record = classify_ai_provider_error(
         "openai",
-        _http_status_error(400, "content_filter: ResponsibleAIPolicyViolation"),
+        llm_http_error(400, "content_filter: ResponsibleAIPolicyViolation"),
     )
     assert record.error_class == AIProviderErrorClass.CONTENT_FILTER
     assert (
@@ -83,7 +78,7 @@ def test_classify_timeout_classes() -> None:
 def test_classify_openrouter_missing_auth_header_is_rate_limited() -> None:
     record = classify_ai_provider_error(
         "openrouter",
-        _http_status_error(401, "Missing Authentication header"),
+        llm_http_error(401, "Missing Authentication header"),
     )
     assert record.error_class == AIProviderErrorClass.RATE_LIMITED
 
@@ -93,7 +88,7 @@ def test_classify_redacts_api_key_and_truncates() -> None:
     long_body = "x" * (ERROR_TEXT_MAX_CHARS + 40)
     record = classify_ai_provider_error(
         "openrouter",
-        _http_status_error(500, f"{secret} {long_body}"),
+        llm_http_error(500, f"{secret} {long_body}"),
         api_key=secret,
     )
     assert secret not in record.error_text
@@ -103,12 +98,12 @@ def test_classify_redacts_api_key_and_truncates() -> None:
 
 def test_parse_legacy_cooldown_value_raises() -> None:
     with pytest.raises(ValidationError):
-        parse_candidate_cooldown_payload("1")
+        _ = parse_candidate_cooldown_payload("1")
 
 
 def test_parse_broken_cooldown_json_raises() -> None:
     with pytest.raises(ValidationError):
-        parse_candidate_cooldown_payload("{not-json")
+        _ = parse_candidate_cooldown_payload("{not-json")
 
 
 @pytest.mark.asyncio
@@ -119,7 +114,7 @@ async def test_candidate_cooldown_json_roundtrip(unique_id: str) -> None:
         await CandidateCooldownStore(redis).set_cooldown(
             candidate,
             35,
-            error=_http_status_error(429, "slow down"),
+            error=llm_http_error(429, "slow down"),
         )
         states = await CandidateCooldownStore(redis).state_map([candidate])
         state = states[candidate_key(candidate)]
@@ -129,7 +124,7 @@ async def test_candidate_cooldown_json_roundtrip(unique_id: str) -> None:
         assert state.ttl_seconds > 0
         raw = await redis.get(cooldown_redis_key(candidate))
         assert raw is not None
-        payload = json.loads(raw)
+        payload = parse_json_object(raw)
         assert payload["error_class"] == "rate_limited"
         assert payload["http_status"] == 429
     finally:
@@ -145,7 +140,7 @@ async def test_candidate_cooldown_legacy_redis_value_raises(unique_id: str) -> N
         wrote = await redis.set(key, "1", ttl=20)
         assert wrote is True
         with pytest.raises(ValidationError):
-            await CandidateCooldownStore(redis).state_map([candidate])
+            _ = await CandidateCooldownStore(redis).state_map([candidate])
     finally:
         _ = await redis.delete(key)
 
@@ -159,6 +154,33 @@ async def test_candidate_cooldown_broken_redis_json_raises(unique_id: str) -> No
         wrote = await redis.set(key, "{broken", ttl=20)
         assert wrote is True
         with pytest.raises(ValidationError):
-            await CandidateCooldownStore(redis).state_map([candidate])
+            _ = await CandidateCooldownStore(redis).state_map([candidate])
     finally:
         _ = await redis.delete(key)
+
+
+@pytest.mark.parametrize(("error", "safe"), [
+    (httpx2.ConnectTimeout("connect"), True), (httpx2.ConnectError("connect"), True),
+    (httpx2.PoolTimeout("pool"), True), (httpx2.ReadTimeout("read"), False),
+    (httpx2.WriteTimeout("write"), False), (httpx2.ReadError("read"), False),
+    (TimeoutError("waiting for first token"), False), (ValueError("invalid response"), False),
+])
+def test_model_fallback_requires_known_outcome(error: BaseException, safe: bool) -> None:
+    assert model_request_refused(error) is safe
+
+
+def test_no_retry_directive_and_content_filter_block_fallback() -> None:
+    failure = llm_http_error(429, "too many")
+    assert model_request_refused(failure)
+    failure.response.headers["x-should-retry"] = "false"
+    assert not model_request_refused(failure)
+    assert not model_request_refused(llm_http_error(403, "content_filter"))
+
+
+def test_redaction_precedes_clipping() -> None:
+    secret = "synthetic-sensitive-marker"
+    message = "a" * (ERROR_TEXT_MAX_CHARS - 20) + secret
+    for error in (llm_http_error(401, message), TimeoutError(message), ValueError(message)):
+        summary = classify_ai_provider_error("openai", error, api_key=secret)
+        assert "synthetic" not in summary.error_text
+        assert "***" in summary.error_text

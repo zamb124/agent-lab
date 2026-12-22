@@ -13,10 +13,10 @@ describe('platform-calendar-modal', () => {
     let modal: TestEl;
     let api: ReturnType<typeof installFetchMock>;
 
-    function loadMeetings(count: number) {
+    function loadMeetings(count: number, day = '2026-12-16') {
         const items = Array.from({ length: count }, (_, index) => ({
             event_id: String(index), title: 'Встреча', source: 'platform', kind: 'meeting',
-            timezone: 'UTC', start_at: '2026-12-16T10:00:00Z', end_at: '2026-12-16T11:00:00Z',
+            timezone: 'UTC', start_at: new Date(day + 'T10:00:00').toISOString(), end_at: new Date(day + 'T11:00:00').toISOString(),
         }));
         getPlatformBus().dispatch(CALENDAR_EVENTS.EVENTS_LOADED, { items });
     }
@@ -153,9 +153,7 @@ describe('platform-calendar-modal', () => {
     });
 
     it('positions overlapping meetings side by side after async load and reuses the week', async () => {
-        modal._anchorDate = '2026-12-16';
-        await elementUpdated(modal);
-        loadMeetings(2);
+        loadMeetings(2, modal._anchorDate);
         await elementUpdated(modal);
         const root = shadow(modal);
         const bounds = Array.from(root.querySelectorAll('.day-event-block'), el => el.getBoundingClientRect());
@@ -179,7 +177,7 @@ describe('platform-calendar-modal', () => {
         pointer('pointercancel', 55);
         await elementUpdated(modal);
         expect(root.querySelector('.drag-ghost')).to.equal(null);
-        qs(root, '.strip-day').click();
+        qs(root, '.strip-day:not(.has-events)').click();
         await elementUpdated(modal);
         expect(qs(root, '.day-empty')).to.exist;
         qs(root, '.strip-day.has-events').click();

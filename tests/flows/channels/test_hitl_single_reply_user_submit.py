@@ -12,7 +12,6 @@ from apps.flows.src.durable_execution import (
     UserInputAppliedPayload,
     WorkflowEventType,
 )
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import (
     HandoffMode,
     InterruptData,
@@ -20,6 +19,7 @@ from apps.flows.src.state.interrupt import (
     OperatorTaskInterrupt,
 )
 from core.ui_document.protocol import FlowUIActionMessage
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch]
 
@@ -47,12 +47,8 @@ async def _park_single_reply_session(
     context_id = f"ctx-{unique_id}"
     task_id = f"task-{unique_id}"
     session_id = f"{flow_id}:{context_id}"
-    state = ExecutionState(
-        task_id=task_id,
-        context_id=context_id,
-        user_id="user_hitl",
-        session_id=session_id,
-        content="wait",
+    state = workflow_state(
+        flow_id=flow_id, task_id=task_id, context_id=context_id, user_id="user_hitl", content="wait"
     )
     parked = state.model_copy(
         update={

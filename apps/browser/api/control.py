@@ -8,7 +8,7 @@ import asyncio
 import random
 import time
 import uuid
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable
 from contextlib import asynccontextmanager
 from typing import Annotated, ClassVar, Literal, TypedDict
 
@@ -61,6 +61,16 @@ router = APIRouter(prefix="/control", tags=["browser-control"])
 
 AGENT_CONTROL_TAKEOVER_WAIT_SEC = 300.0
 AGENT_CONTROL_TAKEOVER_POLL_SEC = 0.25
+
+
+async def _lease_result[T](operation: Awaitable[T]) -> T:
+    """Translate only lease lookup failures, preserving errors raised by browser actions."""
+    try:
+        return await operation
+    except KeyError as exc:
+        raise_not_found(exc)
+    except RuntimeError as exc:
+        raise_conflict(exc)
 
 
 async def _require_company_view_when_user_context(di: Di) -> None:
@@ -419,19 +429,9 @@ async def control_navigate(
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
         if body.fresh_page:
-            try:
-                page = await runtime.lease_manager.swap_active_page_for_session(session_id)
-            except KeyError as exc:
-                raise_not_found(exc)
-            except RuntimeError as exc:
-                raise_conflict(exc)
+            page = await _lease_result(runtime.lease_manager.swap_active_page_for_session(session_id))
         else:
-            try:
-                page = await runtime.lease_manager.get_page_for_session(session_id)
-            except KeyError as exc:
-                raise_not_found(exc)
-            except RuntimeError as exc:
-                raise_conflict(exc)
+            page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         runtime.observe_store.clear_refs(session_id)
         req = BrowserFetchRequest(
             url=body.url,
@@ -494,12 +494,7 @@ async def control_observe(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         payload: ControlObserveResponse = {
             "session_id": session_id,
             "url": page.url,
@@ -555,12 +550,7 @@ async def control_action(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         try:
             out = await runtime.control_adapter.run_action(
                 page,
@@ -628,12 +618,7 @@ async def control_click(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         try:
             refs = runtime.observe_store.get_refs(session_id)
         except KeyError as exc:
@@ -693,12 +678,7 @@ async def control_pointer_click(
 ) -> ControlPointerClickResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     try:
         viewport_width, viewport_height = await _viewport_size(
             page,
@@ -744,15 +724,10 @@ async def control_human_takeover(
 ) -> ControlHumanTakeoverResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     if page.is_closed():
         raise WsCommandError("gone", "browser page is closed", error_code="gone")
-    record = await runtime.lease_manager.begin_human_takeover(session_id, owner=body.owner)
+    record = await _lease_result(runtime.lease_manager.begin_human_takeover(session_id, owner=body.owner))
     out = ControlHumanTakeoverResponse(ok=True, human_takeover=True, owner=record.owner)
     _log_control_event(
         op="control.human_takeover.begin",
@@ -769,7 +744,7 @@ async def control_human_takeover_release(
 ) -> ControlHumanTakeoverResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    record = await runtime.lease_manager.end_human_takeover(session_id)
+    record = await _lease_result(runtime.lease_manager.end_human_takeover(session_id))
     out = ControlHumanTakeoverResponse(
         ok=True,
         human_takeover=False,
@@ -791,12 +766,7 @@ async def control_pointer_key(
 ) -> ControlOkResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     try:
         await page.keyboard.press(body.key)
     except PlaywrightError as exc:
@@ -822,12 +792,7 @@ async def control_pointer_text(
 ) -> ControlOkResponse:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     try:
         await page.keyboard.type(body.text)
     except PlaywrightError as exc:
@@ -854,12 +819,7 @@ async def control_fill(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         try:
             refs = runtime.observe_store.get_refs(session_id)
         except KeyError as exc:
@@ -897,12 +857,7 @@ async def control_press(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         inter, profile, rnd = _interaction_for_session(runtime, session_id)
         await inter.press(page, body.key, profile=profile, rnd=rnd)
         out = ControlOkResponse(ok=True)
@@ -923,12 +878,7 @@ async def control_wait(
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
-        try:
-            page = await runtime.lease_manager.get_page_for_session(session_id)
-        except KeyError as exc:
-            raise_not_found(exc)
-        except RuntimeError as exc:
-            raise_conflict(exc)
+        page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
         try:
             if body.load_state is not None:
                 await page.wait_for_load_state(body.load_state, timeout=body.timeout_ms)
@@ -1002,12 +952,7 @@ async def control_session_screenshot(
 ) -> Response:
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     if page.is_closed():
         raise WsCommandError("gone", "browser page is closed", error_code="gone")
 
@@ -1087,12 +1032,7 @@ async def save_control_session_state(
     """
     await _require_company_view_when_user_context(di)
     runtime = di.browser_runtime
-    try:
-        page = await runtime.lease_manager.get_page_for_session(session_id)
-    except KeyError as exc:
-        raise_not_found(exc)
-    except RuntimeError as exc:
-        raise_conflict(exc)
+    page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
     state_key = await runtime.interactor.save_state(page.context, body.shared_storage_key)
     _log_control_event(
         op="control.save_state",

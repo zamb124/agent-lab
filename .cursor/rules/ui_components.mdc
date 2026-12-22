@@ -88,7 +88,7 @@ alwaysApply: false
 - Доска, строка и инспектор используют одну проекцию задачи и её ожидания. Цель переноса → `worktracker.mdc` § Инварианты. Корреляция → `ui_factories.mdc` § Намерение и исход. `[без гейта]`
 
 - Задача вне `apps/worktracker/ui/**` — только core `<platform-work-item-badge|preview|row|board|detail>` → `worktracker.mdc`; `.item` без HTTP — форма `WorkItem`, иначе ленивая загрузка `worktracker/work_item_get`.
-- Из редактируемой карточки CRM открывай задачу через `renderLinkedTask`. Инспектор `platform-work-item-detail[layout="embed"]` проверяет доступ при открытии. Совмещать можно только одновременные запросы одной задачи в рамках шины, пользователя и компании. При возврате проверь фокус и сохранность черновика. `[без гейта]`
+- Из редактируемой карточки NetWorkle открывай задачу через `renderLinkedTask`. Инспектор `platform-work-item-detail[layout="embed"]` проверяет доступ при открытии. Совмещать можно только одновременные запросы одной задачи в рамках шины, пользователя и компании. При возврате проверь фокус и сохранность черновика. `[без гейта]`
 - Ссылка на задачу — `buildWorkItemUrl` (`core/frontend/static/lib/utils/work-item-deeplink.ts`) → `/worktracker/tasks/{work_item_id}`. Цвет статуса — только по `WorkItem.state` (`--work-item-state-*`); приоритет — вторичный `--work-item-priority-*`, в meta только для `high` и `urgent`. `[без гейта]`
 
 ### Sidebar, breadcrumbs, namespace
@@ -111,7 +111,7 @@ alwaysApply: false
 - Вложенность внутри одного маршрута (дерево wiki, папки) — prop `.trail` из `{ label, routeKey, params }` между маршрутами и текущей подписью; неполный элемент — `throw`.
 - Клик по неактивной крошке — `ROUTER_NAVIGATE_REQUESTED` с path-params текущего маршрута, пересечёнными с `:param` целевого; `{}` — только без пересечения.
 - Выбор пространства — `setPlatformNamespaceSelection(companyId, name)` → `UI_NAMESPACE_SELECT_REQUESTED`; `core/frontend/static/lib/events/effects/ui.effect.ts` сохраняет выбор и шлёт `UI_NAMESPACE_CHANGED` и `UI_DOCUMENTS_RELOAD_REQUESTED`; подписка — `useEvent(UI_DOCUMENTS_RELOAD_REQUESTED)`.
-- Переключатель рабочего пространства в CRM, Office и Wiki — `<platform-sidebar-namespace-select>` (`core/frontend/static/lib/components/layout/platform-sidebar-namespace-select.ts`). В шапке видны название и стрелка. Нижняя панель использует тот же поиск и список через `WorkspacePickerSheet` (`core/frontend/static/lib/components/layout/workspace-picker-sheet.ts`). Выбор требует явного подтверждения доступного пункта. Смена компании сбрасывает поиск. Свободный ввод и смена пространства при потере фокуса запрещены. `[без гейта]`
+- Переключатель рабочего пространства в NetWorkle, Office и Wiki — `<platform-sidebar-namespace-select>` (`core/frontend/static/lib/components/layout/platform-sidebar-namespace-select.ts`). В шапке видны название и стрелка. Нижняя панель использует тот же поиск и список через `WorkspacePickerSheet` (`core/frontend/static/lib/components/layout/workspace-picker-sheet.ts`). Выбор требует явного подтверждения доступного пункта. Смена компании сбрасывает поиск. Свободный ввод и смена пространства при потере фокуса запрещены. `[без гейта]`
 
 ### Плавающие слои
 
@@ -185,7 +185,7 @@ alwaysApply: false
 
 Поведенческое покрытие и подтверждение варианта → `testing.mdc` § UI-тесты.
 
-- Каждый `platform-*` с `customElements.define` в `core/frontend/static/lib/components/**` имеет `tests/ui/design-system/components/<tag>/` с `README.md`, `README.en.md`, `manifest.yaml`, `contract.spec.ts` (WTR), `playwright.spec.py`; реестр — `tests/ui/design-system/catalog.yaml`.
+- Каждый `platform-*` с `customElements.define` в `core/frontend/static/lib/components/**` имеет `tests/ui/design-system/components/<tag>/` с `README.md`, `README.en.md`, `manifest.yaml`, `playwright.spec.py`; реестр — `tests/ui/design-system/catalog.yaml`. Поле `contracts` перечисляет локальный `contract.spec.ts` или прямые пути к спекам в `tests/frontend_core/browser/`.
 - Документация генерируется в `docs/scenarios/platform/ui-kit/<tag>/` (`scripts/docs/ui_kit_docs.py`, `make doc-ui-kit`); playground — `GET /frontend/design-system/preview?component=<tag>&variant=<id>` только для компонентов каталога; страница грузит модуль карточки (`import` манифеста) из `/static/core/lib/`, его собирает `scripts/build/ui.ts` (`buildPageModules`).
 
 ## Исключения
@@ -208,4 +208,4 @@ alwaysApply: false
 - `scripts/gates/frontend/core_frontend_canon.py` (`make check-core-frontend-canon`) — база core-компонентов, `modalKind` + `registerModalKind`, `bottomSheetKind` + `registerBottomSheetKind`.
 - `scripts/gates/frontend/ui_kit_docs.py` (`make lint-ts`) сверяет каталог UIKDS с файлами компонентов. Для всех статусов проверяет L1, включая локальные импорты, `skip/only` и признаки контракта, ограниченного регистрацией. Для `production` дополнительно проверяет наличие L2 с обзором и рамкой компонента. Реальный сценарий и доступность проверяй в браузере.
 - `tests/frontend_core/unit/utils/ui-icon-assets.spec.ts` — у каждого `name` иконки в `core/frontend/static/lib/**` и `apps/**` есть ассет.
-- `make ui` (`lint-ts` + `test-frontend-core`, WTR с UIKDS L1), `make ui-doc` (Playwright L2 + генерация доков).
+- `make ui` (`make test ONLY=web`, WTR с UIKDS L1), `make ui-doc` (Playwright L2 + генерация доков).

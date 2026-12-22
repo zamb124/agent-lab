@@ -15,28 +15,20 @@ from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.geo_address_enrich import GeoAddressEnrich
-from apps.geo.models.geo_import_state import GeoImportState
-from apps.geo.models.geo_region import GeoRegion, GeoRegionKind
 from apps.geo.models.geo_source import GeoSource, GeoSourceKind
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services.datamos_import_service import DataMosImportService
+from tests.geo.generation import use_generation, worker_generation
+from tests.geo.sources import clear_enrichment, reset_source, seed_moscow_addresses
 
 _EMULATOR = "http://127.0.0.1:18103"
-_GEN = 990_000_020
+_GEN = worker_generation(20)
 _REGION = "moscow"
 
-pytestmark = pytest.mark.xdist_group("geo")
 
-
-@pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-
-    async def _gen(cls) -> int:  # noqa: ANN001 — сигнатуру диктует classmethod
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
+pytestmark = pytest.mark.geo_import
+_test_generation = use_generation(_GEN)
 
 
 @pytest.fixture(autouse=True)
@@ -47,43 +39,8 @@ async def _clean():
         [_GEN],
         using="geo",
     )
-    _ = await execute_raw("DELETE FROM geo_address_enrich", using="geo")
-    _ = await execute_raw(
-        "DELETE FROM geo_source_cursors WHERE source = 'data_mos_ru'",
-        using="geo",
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_stats WHERE source = 'data_mos_ru'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_sources WHERE name = 'data_mos_ru'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
-
-
-@pytest.fixture
-async def _region() -> None:
-    """Регион moscow — delete+create: одноимённые регионы других файлов сьюта."""
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
-    now = datetime.now(UTC)
-    _ = await GeoRegion.objects.create(
-        instance=GeoRegion(
-            name=_REGION,
-            title="data.mos.ru e2e",
-            kind=GeoRegionKind.CITY,
-            bbox_south=55.3,
-            bbox_west=37.3,
-            bbox_north=56.0,
-            bbox_east=37.9,
-            enabled=True,
-            created_at=now,
-            updated_at=now,
-        )
-    )
+    await clear_enrichment(9201, 9205)
+    await reset_source("data_mos_ru", region=_REGION)
 
 
 @pytest.fixture
@@ -104,32 +61,11 @@ def service(settings: GeoSettings) -> DataMosImportService:
 
 @pytest.fixture
 async def _seed_addresses() -> None:
-    """Пять домов Москвы тестового поколения — кандидаты матча."""
-    rows = [
-        (9201, "Тверская улица, 1", "Тверская улица", "1"),
-        (9202, "Тверская улица, 3", "Тверская улица", "3"),
-        (9203, "Никольская улица, 10", "Никольская улица", "10"),
-        (9204, "Арбат, 5", "Арбат", "5"),
-        (9205, "Большая Садовая улица, 7", "Большая Садовая улица", "7"),
-    ]
-    now = datetime.now(UTC)
-    for osm_id, display, street, housenum in rows:
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_addresses
-                (osm_type, osm_id, display_name, city, street, housenumber,
-                 postcode, lat, lng, region, generation, source, gar_guid,
-                 canonical_name, cadastral_number, created_at)
-            VALUES ('node', $1, $2, 'Москва', $3, $4,
-                    '', 55.76, 37.61, $5, $6, 'osm', '', '', '', $7)
-            """,
-            [osm_id, display, street, housenum, _REGION, _GEN, now],
-            using="geo",
-        )
+    await seed_moscow_addresses(_GEN, 9201)
 
 
 async def test_datamos_sync_pages_resume_and_match(
-    service: DataMosImportService, _region: None, _seed_addresses: None
+    service: DataMosImportService, moscow_region: None, _seed_addresses: None
 ) -> None:
     # Тик 1: page_size=2, tick_pages=2 → 4 строки, курсор «4» RUNNING.
     first = await service.run_sync()
@@ -155,7 +91,7 @@ async def test_datamos_sync_pages_resume_and_match(
 
 
 async def test_datamos_full_pass_matched_count_and_stats(
-    _region: None, _seed_addresses: None,
+    moscow_region: None, _seed_addresses: None,
 ) -> None:
     service = DataMosImportService(
         GeoSettings(
@@ -178,7 +114,7 @@ async def test_datamos_full_pass_matched_count_and_stats(
 
 
 async def test_datamos_done_cursor_is_current(
-    _region: None, _seed_addresses: None,
+    moscow_region: None, _seed_addresses: None,
 ) -> None:
     service = DataMosImportService(
         GeoSettings(
@@ -192,7 +128,7 @@ async def test_datamos_done_cursor_is_current(
     assert second.datasets[f"{_REGION}:60562"]["status"] == "current"
 
 
-async def test_datamos_no_api_key_skips(_region: None) -> None:
+async def test_datamos_no_api_key_skips(moscow_region: None) -> None:
     service = DataMosImportService(
         GeoSettings(data_mos_base_url=_EMULATOR, data_mos_api_key="")
     )

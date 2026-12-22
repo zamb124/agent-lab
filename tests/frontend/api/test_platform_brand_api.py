@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
+from core.identity.mcp_clients import PLUGIN_REPOSITORY
 from core.types import parse_json_object, require_json_array, require_json_object
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.asyncio]
@@ -36,7 +37,7 @@ async def test_brand_bootstrap_cache_scope(
     assert payload["support_email"] == support
     assert payload["apex_origin"] == f"https://{host}/"
     assert host in require_json_array(payload["supported_domains"])
-    assert payload["models_product_name"] == "Linnex Models"
+    assert payload["models_product_name"] == "Linnex Local Models"
     assert payload["voice_product_name"] == "Linnex Voice"
     assert payload["llms_display_label"] == "Linnex LLMs"
     assert payload["flows_product_label"] == "Linnex Flows"
@@ -166,6 +167,12 @@ async def test_llms_txt_host_aware(
     assert "products/agents" in body
     assert "documentation/llms.txt" in body
     assert "documentation/en/llms.txt" in body
+    assert f"{platform_name} {platform_name} Desktop" not in body
+    if host == "linnex.io":
+        assert f"({PLUGIN_REPOSITORY}#readme)" in body
+        assert f"({PLUGIN_REPOSITORY}/releases)" in body
+    else:
+        assert PLUGIN_REPOSITORY not in body
 
 
 @pytest.mark.parametrize(

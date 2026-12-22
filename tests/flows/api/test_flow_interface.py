@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 import pytest
 from httpx2 import AsyncClient
 
@@ -11,15 +14,13 @@ from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.enums import MergeMode
 from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
-from core.context import clear_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
-from core.types import JsonObject
 from core.ui_document.document import (
     FlowUIAgentIdentity,
     FlowUIConversation,
     FlowUIDocument,
 )
+from tests.fixtures.embed_e2e import EmbedFactory, EmbedFlow, embed_headers
+from tests.flows._flow_versions import save_flow_version
 
 INTERFACE_KEYS = {
     "flow_id",
@@ -33,69 +34,13 @@ INTERFACE_KEYS = {
 }
 
 
-async def _create_embed(
-    frontend_client: AsyncClient,
-    auth_headers: dict[str, str],
-    flow_id: str,
-    *,
-    assistant_title: str | None = None,
-    conversation: JsonObject | None = None,
-    start_page_id: str | None = None,
-) -> str:
-    body: JsonObject = {
-        "name": "Embed interface",
-        "flow_id": flow_id,
-        "allowed_origins": ["https://larashved.ru"],
-    }
-    if assistant_title is not None:
-        body["assistant_title"] = assistant_title
-    if conversation is not None:
-        body["conversation"] = conversation
-    if start_page_id is not None:
-        body["start_page_id"] = start_page_id
-    response = await frontend_client.post(
-        "/frontend/api/embed/configs", headers=auth_headers, json=body
-    )
-    assert response.status_code == 200, response.text
-    return response.json()["embed_id"]
-
-
-async def _embed_session_token(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], embed_id: str
-) -> str:
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "https://larashved.ru", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200, token_response.text
-    return token_response.json()["token"]
-
-
-def _embed_headers(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}", "Origin": "https://larashved.ru"}
-
-
-async def _set_interface(
-    *, flow_id: str, company_id: str, user_id: str, document: FlowUIDocument,
-    di,
-) -> None:
-
-    set_context(
-        Context(
-            user=User(user_id=user_id, name="Test"),
-            active_company=Company(company_id=company_id, name="Test Company"),
-            session_id="test",
-            channel="test",
-        )
-    )
-    try:
-        config = await FlowConfig.current_for_flow(flow_id)
+@asynccontextmanager
+async def _edit_flow(auth: EmbedFlow) -> AsyncIterator[FlowConfig]:
+    async with auth.actor.context():
+        config = await FlowConfig.current_for_flow(auth.flow_id)
         assert config is not None
-        config.interface = document
-        await FlowConfig.create_version(config)
-    finally:
-        clear_context()
+        yield config
+        await save_flow_version(config)
 
 
 def _chat_document(
@@ -139,8 +84,8 @@ def _conversation(document: FlowUIDocument) -> FlowUIConversation:
 
 
 @pytest.mark.asyncio
-async def test_flow_interface_session_auth_defaults(flows_client: AsyncClient, embed_test_auth):
-    auth_headers, flow_id, _, _ = embed_test_auth
+async def test_flow_interface_session_auth_defaults(flows_client: AsyncClient, embed_flow: EmbedFlow):
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
     response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -163,15 +108,11 @@ async def test_flow_interface_session_auth_defaults(flows_client: AsyncClient, e
 
 @pytest.mark.asyncio
 async def test_flow_interface_capabilities_follow_conversation_settings(
-    flows_client: AsyncClient, embed_test_auth, di
+    flows_client: AsyncClient, embed_flow: EmbedFlow
 ):
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    await _set_interface(
-        flow_id=flow_id,
-        company_id=company_id,
-        user_id=user_id,
-        document=_chat_document(greeting="Привет", allow_cancel=False),
-    di=di)
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
+    async with _edit_flow(embed_flow) as config:
+        config.interface = _chat_document(greeting="Привет", allow_cancel=False)
     response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -182,9 +123,9 @@ async def test_flow_interface_capabilities_follow_conversation_settings(
 
 @pytest.mark.asyncio
 async def test_flow_interface_unknown_flow_403(
-    flows_client: AsyncClient, embed_test_auth, unique_id
+    flows_client: AsyncClient, embed_flow: EmbedFlow, unique_id
 ):
-    auth_headers, _, _, _ = embed_test_auth
+    auth_headers = embed_flow.actor.headers
     response = await flows_client.get(
         f"/flows/api/v1/missing_flow_{unique_id}/interface", headers=auth_headers
     )
@@ -194,23 +135,13 @@ async def test_flow_interface_unknown_flow_403(
 @pytest.mark.asyncio
 async def test_flow_interface_branch_document_and_unknown_branch_404(
     flows_client: AsyncClient,
-    embed_test_auth: tuple[dict[str, str], str, str, str],
+    embed_flow: EmbedFlow,
     unique_id: str,
 ) -> None:
     from apps.flows.src.models.flow_config import BranchConfig
 
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    set_context(
-        Context(
-            user=User(user_id=user_id, name="Test"),
-            active_company=Company(company_id=company_id, name="Test Company"),
-            session_id="test",
-            channel="test",
-        )
-    )
-    try:
-        config = await FlowConfig.current_for_flow(flow_id)
-        assert config is not None
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
+    async with _edit_flow(embed_flow) as config:
         config.nodes = {"main": {
             "node_type": "llm_node", "prompt": "Help", "llm": {"allow_model_selection": True},
         }}
@@ -243,9 +174,6 @@ async def test_flow_interface_branch_document_and_unknown_branch_404(
                 }},
             ),
         }
-        await FlowConfig.create_version(config)
-    finally:
-        clear_context()
 
     own_document = await flows_client.get(
         f"/flows/api/v1/{flow_id}/interface", headers=auth_headers, params={"branch_id": "support"}
@@ -280,14 +208,13 @@ async def test_flow_interface_branch_document_and_unknown_branch_404(
 
 @pytest.mark.asyncio
 async def test_embed_interface_with_embed_session_token(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embeds: EmbedFactory
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id, assistant_title="Лара")
-    embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
+    flow_id = embeds.flow.flow_id
+    embed_id, embed_token = await embeds.session(assistant_title="Лара")
 
     response = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", params={"include_skills": "true"}, headers=_embed_headers(embed_token)
+        f"/flows/api/v1/embed/{embed_id}/interface", params={"include_skills": "true"}, headers=embed_headers(embed_token)
     )
     assert response.status_code == 200, response.text
     payload = response.json()
@@ -301,7 +228,7 @@ async def test_embed_interface_with_embed_session_token(
     }
     assert payload["capabilities"]["model_selection"] is False
     denied = await flows_client.post(
-        f"/flows/api/v1/embed/{embed_id}", headers=_embed_headers(embed_token),
+        f"/flows/api/v1/embed/{embed_id}", headers=embed_headers(embed_token),
         json={
             "jsonrpc": "2.0", "id": "selection", "method": "SendMessage",
             "params": {"metadata": {"llm_selection": {"provider": "mock", "model": "mock-gpt-4"}}},
@@ -315,34 +242,24 @@ async def test_embed_interface_with_embed_session_token(
     assert look["show_launcher"] is True
     assert FlowUIDocument.model_validate(payload["document"]) == default_chat_document()
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_interface_applies_conversation_override(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth, di
+    flows_client: AsyncClient, embeds: EmbedFactory
 ):
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    await _set_interface(
-        flow_id=flow_id,
-        company_id=company_id,
-        user_id=user_id,
-        document=_chat_document(greeting="Flow greeting", allow_cancel=True),
-    di=di)
-    embed_id = await _create_embed(
-        frontend_client,
-        auth_headers,
-        flow_id,
+    flow_id = embeds.flow.flow_id
+    async with _edit_flow(embeds.flow) as config:
+        config.interface = _chat_document(greeting="Flow greeting", allow_cancel=True)
+    embed_id, embed_token = await embeds.session(
         conversation={
             "greeting": "Embed greeting",
             "allow_cancel": False,
             "show_files_panel": False,
         },
     )
-    embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
 
     embed_interface = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", headers=_embed_headers(embed_token)
+        f"/flows/api/v1/embed/{embed_id}/interface", headers=embed_headers(embed_token)
     )
     assert embed_interface.status_code == 200, embed_interface.text
     # voice для embed дополнительно ограничен look.voice_enabled (по умолчанию выключен).
@@ -356,7 +273,7 @@ async def test_embed_interface_applies_conversation_override(
     assert _conversation(embed_document).settings.greeting == "Embed greeting"
 
     session_interface = await flows_client.get(
-        f"/flows/api/v1/{flow_id}/interface", headers=auth_headers
+        f"/flows/api/v1/{flow_id}/interface", headers=embeds.flow.actor.headers
     )
     assert session_interface.status_code == 200, session_interface.text
     assert session_interface.json()["capabilities"] == {
@@ -368,16 +285,24 @@ async def test_embed_interface_applies_conversation_override(
     session_document = FlowUIDocument.model_validate(session_interface.json()["document"])
     assert _conversation(session_document).settings.greeting == "Flow greeting"
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
+
+@pytest.mark.asyncio
+async def test_embed_interface_rejects_company_override(
+    flows_client: AsyncClient, embeds: EmbedFactory,
+) -> None:
+    embed_id, token = await embeds.session()
+    response = await flows_client.get(
+        f"/flows/api/v1/embed/{embed_id}/interface",
+        headers={**embed_headers(token), "X-Company-Id": "system"},
+    )
+    assert response.status_code == 403, response.text
 
 
 @pytest.mark.asyncio
 async def test_embed_interface_rejects_wrong_origin(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embeds: EmbedFactory
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
+    embed_id, embed_token = await embeds.session()
 
     response = await flows_client.get(
         f"/flows/api/v1/embed/{embed_id}/interface",
@@ -385,29 +310,14 @@ async def test_embed_interface_rejects_wrong_origin(
     )
     assert response.status_code == 403
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_interface_same_origin_get_without_origin_header(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embeds: EmbedFactory
 ):
     """Same-origin GET браузер шлёт без Origin: origin запроса — сам сервис (Host)."""
-    auth_headers, flow_id, _, _ = embed_test_auth
-    response = await frontend_client.post(
-        "/frontend/api/embed/configs",
-        headers=auth_headers,
-        json={"name": "Same-origin embed", "flow_id": flow_id, "allowed_origins": []},
-    )
-    assert response.status_code == 200, response.text
-    embed_id = response.json()["embed_id"]
-    token_response = await frontend_client.post(
-        f"/frontend/api/embed/configs/{embed_id}/session-token",
-        headers=auth_headers,
-        json={"origin": "http://linnex.io", "expires_in_seconds": 300},
-    )
-    assert token_response.status_code == 200, token_response.text
-    embed_token = token_response.json()["token"]
+    embed_id = await embeds.create(same_origin=True)
+    embed_token = await embeds.token(embed_id, origin="http://linnex.io")
 
     same_origin = await flows_client.get(
         f"/flows/api/v1/embed/{embed_id}/interface",
@@ -420,42 +330,32 @@ async def test_embed_interface_same_origin_get_without_origin_header(
     )
     assert foreign.status_code == 403
 
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
-
 
 @pytest.mark.asyncio
 async def test_embed_interface_rejects_foreign_embed_token(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embeds: EmbedFactory
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    other_embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    other_token = await _embed_session_token(frontend_client, auth_headers, other_embed_id)
+    embed_id = await embeds.create()
+    other_embed_id = await embeds.create()
+    other_token = await embeds.token(other_embed_id)
 
     response = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", headers=_embed_headers(other_token)
+        f"/flows/api/v1/embed/{embed_id}/interface", headers=embed_headers(other_token)
     )
     assert response.status_code == 403
-
-    for eid in (embed_id, other_embed_id):
-        await frontend_client.delete(f"/frontend/api/embed/configs/{eid}", headers=auth_headers)
 
 
 @pytest.mark.asyncio
 async def test_embed_interface_unknown_embed_404(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth, unique_id
+    flows_client: AsyncClient, embeds: EmbedFactory, unique_id
 ):
-    auth_headers, flow_id, _, _ = embed_test_auth
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
+    embed_id, embed_token = await embeds.session()
 
     response = await flows_client.get(
         f"/flows/api/v1/embed/missing_embed_{unique_id}/interface",
-        headers=_embed_headers(embed_token),
+        headers=embed_headers(embed_token),
     )
     assert response.status_code == 404
-
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
 
 
 def test_embed_config_has_no_interface_behavior_fields():
@@ -470,39 +370,21 @@ def test_embed_config_has_no_interface_behavior_fields():
 
 @pytest.mark.asyncio
 async def test_flow_identity_image_url_comes_from_agent_identity_block(
-    flows_client: AsyncClient, frontend_client: AsyncClient, embed_test_auth,
-    di,
+    flows_client: AsyncClient, embeds: EmbedFactory,
 ):
 
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    set_context(
-        Context(
-            user=User(user_id=user_id, name="Test"),
-            active_company=Company(company_id=company_id, name="Test Company"),
-            session_id="test",
-            channel="test",
-        )
-    )
-    try:
-        config = await FlowConfig.current_for_flow(flow_id)
-        assert config is not None
+    flow_id = embeds.flow.flow_id
+    async with _edit_flow(embeds.flow) as config:
         config.store_card_image_url = "https://cdn.example/store-card.png"
-        await FlowConfig.create_version(config)
-    finally:
-        clear_context()
-    store_only = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
+    store_only = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=embeds.flow.actor.headers)
     assert store_only.status_code == 200, store_only.text
     assert store_only.json()["flow_identity"]["image_url"] is None
 
     image_url = "/flows/api/v1/files/download/agent-identity"
-    await _set_interface(
-        flow_id=flow_id,
-        company_id=company_id,
-        user_id=user_id,
-        document=_chat_document(image_url=image_url),
-    di=di)
+    async with _edit_flow(embeds.flow) as config:
+        config.interface = _chat_document(image_url=image_url)
     session_interface = await flows_client.get(
-        f"/flows/api/v1/{flow_id}/interface", headers=auth_headers
+        f"/flows/api/v1/{flow_id}/interface", headers=embeds.flow.actor.headers
     )
     assert session_interface.status_code == 200, session_interface.text
     assert session_interface.json()["flow_identity"]["image_url"] == image_url
@@ -513,19 +395,17 @@ async def test_flow_identity_image_url_comes_from_agent_identity_block(
     )
     assert identity.image_url == image_url
 
-    embed_id = await _create_embed(frontend_client, auth_headers, flow_id)
-    embed_token = await _embed_session_token(frontend_client, auth_headers, embed_id)
+    embed_id, embed_token = await embeds.session()
     embed_interface = await flows_client.get(
-        f"/flows/api/v1/embed/{embed_id}/interface", headers=_embed_headers(embed_token)
+        f"/flows/api/v1/embed/{embed_id}/interface", headers=embed_headers(embed_token)
     )
     assert embed_interface.status_code == 200, embed_interface.text
     assert embed_interface.json()["flow_identity"]["image_url"] == image_url
-    await frontend_client.delete(f"/frontend/api/embed/configs/{embed_id}", headers=auth_headers)
 
 
 @pytest.mark.asyncio
-async def test_flow_ui_schema_and_templates(flows_client: AsyncClient, embed_test_auth):
-    auth_headers, _, _, _ = embed_test_auth
+async def test_flow_ui_schema_and_templates(flows_client: AsyncClient, embed_flow: EmbedFlow):
+    auth_headers = embed_flow.actor.headers
     schema = await flows_client.get("/flows/api/v1/flow-ui/schema", headers=auth_headers)
     assert schema.status_code == 200, schema.text
     assert schema.json() == flow_ui_schema()
@@ -542,23 +422,12 @@ async def test_flow_ui_schema_and_templates(flows_client: AsyncClient, embed_tes
         _ = FlowUIDocument.model_validate(item["document"])
 @pytest.mark.asyncio
 async def test_flow_interface_memory_banks_from_node_resources(
-    flows_client: AsyncClient, embed_test_auth, unique_id: str
+    flows_client: AsyncClient, embed_flow: EmbedFlow, unique_id: str
 ):
     """Банки памяти едут в interface из ресурсов нод базового графа — мозг чата."""
-    from apps.flows.src.models import FlowConfig
 
-    auth_headers, flow_id, company_id, user_id = embed_test_auth
-    set_context(
-        Context(
-            user=User(user_id=user_id, name="Test"),
-            active_company=Company(company_id=company_id, name="Test Company"),
-            session_id="test",
-            channel="test",
-        )
-    )
-    try:
-        config = await FlowConfig.current_for_flow(flow_id)
-        assert config is not None
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
+    async with _edit_flow(embed_flow) as config:
         assert config.nodes is not None
         nodes = dict(config.nodes)
         nodes["main"]["resources"] = {
@@ -569,9 +438,6 @@ async def test_flow_interface_memory_banks_from_node_resources(
             },
         }
         config.nodes = nodes
-        await FlowConfig.create_version(config)
-    finally:
-        clear_context()
 
     response = await flows_client.get(f"/flows/api/v1/{flow_id}/interface", headers=auth_headers)
     assert response.status_code == 200, response.text

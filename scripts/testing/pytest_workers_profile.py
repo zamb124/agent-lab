@@ -1,11 +1,11 @@
 """
-Отчёт о параллелизме pytest-xdist после phase 1 make test.
+Отчёт о параллелизме pytest-xdist после pytest make test.
 
 Subcommands:
-  collect — snapshot phase 1 (workers, failures, stack, junit)
+  collect — snapshot pytest (workers, failures, stack, junit)
   report  — summary.json + report.html + terminal summary
 
-Opt-out: PYTEST_WORKERS_PROFILE=0 make test
+PROFILE=1 make test
 HTML: reports/pytest_workers_profile/latest/report.html
 """
 
@@ -15,25 +15,24 @@ import argparse
 import html
 import json
 import os
-import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Literal, TypedDict, cast
 
 from core.types import JsonObject, parse_json_object
 from core.utils.time import utcnow_iso
+from scripts.testing.inventory import Receipt
+from scripts.testing.paths import RUN_DIR
+from scripts.testing.stack import BASELINE_PYTEST_WORKERS, stack_scale_factor
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _REPORTS_ROOT = _REPO_ROOT / "reports" / "pytest_workers_profile"
-_LASTFAILED_PATH = _REPO_ROOT / ".pytest_cache" / "v" / "cache" / "lastfailed"
-_TESTS_ROOT = _REPO_ROOT / "tests"
-_HANG_GUARD_DIR = Path("/tmp")
+_HANG_GUARD_DIR = RUN_DIR
 _HANG_GUARD_EVENTS = _HANG_GUARD_DIR / "platform_test_hang_guard_events.jsonl"
 _HANG_GUARD_KILLS = _HANG_GUARD_DIR / "platform_test_hang_guard_kills.jsonl"
 _HANG_GUARD_HEARTBEAT_GLOB = "platform_test_hang_guard_*.json"
-_COLLECTED_NODEIDS_GLOB = "platform_test_collected_nodeids_*.json"
 
-_BASELINE_PYTEST_WORKERS = 10
+
 
 _PARALLELISM_FAILURE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("TaskiqResultTimeout", "taskiq_timeout"),
@@ -59,15 +58,6 @@ _SANDBOX_PREFIXES = (
     "tests/flows/e2e/test_tool_node_e2e.py",
     "tests/flows/e2e/test_full_flow_api.py",
 )
-
-_PHASE1_IGNORE_PREFIXES = (
-    "tests/ui/",
-)
-
-_REAL_TASKIQ_MARKER = re.compile(
-    r"@pytest\.mark\.real_taskiq|pytestmark\s*=\s*pytest\.mark\.real_taskiq"
-)
-
 
 class IssueRow(TypedDict):
     severity: Literal["warn", "error"]
@@ -125,7 +115,6 @@ class CollectPayload(TypedDict):
     failed_nodeids: list[str]
     junit_failures: list[FailureRow]
     stack_manifest: dict[str, object] | None
-    xdist_counts: dict[str, int]
     hang_guard: HangGuardSnapshot | None
     tests_collected: int | None
     tests_executed: int
@@ -156,15 +145,6 @@ def _parse_pytest_workers(raw: str) -> tuple[str, int | None]:
     return stripped, int(stripped)
 
 
-def _load_lastfailed() -> list[str]:
-    if not _LASTFAILED_PATH.is_file():
-        return []
-    payload = json.loads(_LASTFAILED_PATH.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict):
-        raise RuntimeError(f"invalid lastfailed cache: {_LASTFAILED_PATH}")
-    return sorted(str(key) for key in payload)
-
-
 def _load_stack_manifest() -> dict[str, object] | None:
     from scripts.testing.stack import STACK_MANIFEST_PATH
 
@@ -174,18 +154,6 @@ def _load_stack_manifest() -> dict[str, object] | None:
     if not isinstance(payload, dict):
         raise RuntimeError(f"invalid stack manifest: {STACK_MANIFEST_PATH}")
     return payload
-
-
-def _is_phase1_test_file(path: Path) -> bool:
-    rel = path.relative_to(_REPO_ROOT).as_posix()
-    if not rel.startswith("tests/") or not rel.endswith(".py"):
-        return False
-    if "/test_" not in rel and not rel.endswith("_test.py"):
-        return False
-    for prefix in _PHASE1_IGNORE_PREFIXES:
-        if rel.startswith(prefix):
-            return False
-    return True
 
 
 def _is_sandbox_nodeid(nodeid: str) -> bool:
@@ -199,33 +167,6 @@ def _is_sandbox_nodeid(nodeid: str) -> bool:
     return any(file_part.startswith(prefix) for prefix in _SANDBOX_PREFIXES)
 
 
-def _count_xdist_groups() -> dict[str, int]:
-    code_sandbox = 0
-    real_taskiq = 0
-    parallelizable = 0
-    for path in _TESTS_ROOT.rglob("test_*.py"):
-        if not _is_phase1_test_file(path):
-            continue
-        rel = path.relative_to(_REPO_ROOT).as_posix()
-        content = path.read_text(encoding="utf-8")
-        test_count = len(re.findall(r"^\s*def test_", content, flags=re.MULTILINE))
-        if test_count == 0:
-            continue
-        if _REAL_TASKIQ_MARKER.search(content):
-            real_taskiq += test_count
-        elif _is_sandbox_nodeid(rel):
-            code_sandbox += test_count
-        else:
-            parallelizable += test_count
-    total = code_sandbox + real_taskiq + parallelizable
-    return {
-        "total_phase1_estimate": total,
-        "code_sandbox_estimate": code_sandbox,
-        "real_taskiq_estimate": real_taskiq,
-        "parallelizable_estimate": parallelizable,
-    }
-
-
 def _classify_failure_message(message: str) -> tuple[bool, str | None]:
     lowered = message.lower()
     for needle, pattern_code in _PARALLELISM_FAILURE_PATTERNS:
@@ -234,33 +175,19 @@ def _classify_failure_message(message: str) -> tuple[bool, str | None]:
     return False, None
 
 
-def _junit_nodeid(classname: str, name: str) -> str:
-    parts = classname.split(".")
-    idx = len(parts)
-    while idx > 0 and parts[idx - 1][:1].isupper():
-        idx -= 1
-    nodeid = "/".join(parts[:idx]) + ".py"
-    class_chain = "::".join(parts[idx:])
-    if class_chain:
-        return f"{nodeid}::{class_chain}::{name}"
-    return f"{nodeid}::{name}"
-
-
 def _parse_junit(
     path: Path,
-) -> tuple[float | None, float | None, list[FailureRow], set[str]]:
+) -> tuple[float | None, float | None, list[FailureRow]]:
     if not path.is_file():
-        return None, None, [], set()
+        return None, None, []
     root = ET.parse(path).getroot()
     wall_time_raw = root.attrib.get("time")
     wall_time = float(wall_time_raw) if wall_time_raw else None
     time_sum = 0.0
-    executed: set[str] = set()
     failures: list[FailureRow] = []
     for testcase in root.iter("testcase"):
         classname = testcase.attrib.get("classname", "")
         name = testcase.attrib.get("name", "")
-        executed.add(_junit_nodeid(classname, name))
         time_raw = testcase.attrib.get("time")
         if time_raw:
             time_sum += float(time_raw)
@@ -278,41 +205,7 @@ def _parse_junit(
                     suspect_pattern=pattern,
                 )
             )
-    return wall_time, time_sum, failures, executed
-
-
-def junit_executed_nodeids(path: Path) -> set[str]:
-    """Nodeid всех testcase из junit — вместе с упавшими и пропущенными."""
-    return _parse_junit(path)[3]
-
-
-def load_collected_nodeids(*, junit_mtime: float) -> list[str] | None:
-    """Nodeid, собранные фазой 1; ``None``, если снимок устарел или отсутствует.
-
-    Под xdist коллекцию делает каждый воркер — файл ``*_gwN.json`` берётся
-    самый свежий по ``collected_at`` (списки идентичны). ``collected_at``
-    новее mtime junit означает, что файл перезаписала более поздняя сессия.
-    """
-    best: list[str] | None = None
-    best_at = 0.0
-    for path in _HANG_GUARD_DIR.glob(_COLLECTED_NODEIDS_GLOB):
-        try:
-            payload = parse_json_object(
-                path.read_text(encoding="utf-8"),
-                path.name,
-            )
-        except (OSError, ValueError):
-            continue
-        collected_at = payload.get("collected_at")
-        nodeids_raw = payload.get("nodeids")
-        if not isinstance(collected_at, int | float) or collected_at > junit_mtime:
-            continue
-        if not isinstance(nodeids_raw, list):
-            continue
-        if collected_at > best_at:
-            best_at = float(collected_at)
-            best = [nodeid for nodeid in nodeids_raw if isinstance(nodeid, str)]
-    return best
+    return wall_time, time_sum, failures
 
 
 def _read_jsonl(path: Path) -> list[JsonObject]:
@@ -426,18 +319,10 @@ def cmd_collect(
     raw_dir = run_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     workers_label, workers_numeric = _parse_pytest_workers(workers)
-    junit_path = run_dir / "junit.xml"
-    junit_wall_time, junit_time_sum, junit_failures, executed_nodeids = _parse_junit(junit_path)
-    collected_nodeids = (
-        load_collected_nodeids(junit_mtime=junit_path.stat().st_mtime)
-        if junit_path.is_file()
-        else None
-    )
-    missing_nodeids = (
-        sorted(set(collected_nodeids) - executed_nodeids)
-        if collected_nodeids is not None
-        else []
-    )
+    evidence_dir = _REPO_ROOT / "reports" / "tests" / run_id
+    junit_wall_time, junit_time_sum, junit_failures = _parse_junit(evidence_dir / "junit.xml")
+    evidence = Receipt.model_validate_json((evidence_dir / "results.json").read_bytes(), strict=True)
+    missing_nodeids = evidence.missing
     hang_guard = _collect_hang_guard()
     wall_time = (
         hang_guard["wall_time_seconds"]
@@ -453,15 +338,12 @@ def cmd_collect(
         "max_worker_restart": max_worker_restart,
         "phase1_wall_time_seconds": wall_time,
         "junit_time_sum_seconds": junit_time_sum,
-        "failed_nodeids": _load_lastfailed(),
+        "failed_nodeids": evidence.failed,
         "junit_failures": junit_failures,
         "stack_manifest": _load_stack_manifest(),
-        "xdist_counts": _count_xdist_groups(),
         "hang_guard": hang_guard,
-        "tests_collected": (
-            len(collected_nodeids) if collected_nodeids is not None else None
-        ),
-        "tests_executed": len(executed_nodeids),
+        "tests_collected": evidence.collected,
+        "tests_executed": evidence.executed,
         "tests_missing": len(missing_nodeids),
         "missing_nodeids": missing_nodeids,
     }
@@ -480,12 +362,6 @@ def _load_collect_payload(run_dir: Path) -> CollectPayload:
     return cast(CollectPayload, cast(object, payload))
 
 
-def _expected_scale_factor(workers_numeric: int | None) -> float:
-    if workers_numeric is None or workers_numeric <= _BASELINE_PYTEST_WORKERS:
-        return 1.0
-    return workers_numeric / _BASELINE_PYTEST_WORKERS
-
-
 def _stack_scale_from_manifest(manifest: dict[str, object] | None) -> float | None:
     if manifest is None:
         return None
@@ -498,9 +374,9 @@ def _stack_scale_from_manifest(manifest: dict[str, object] | None) -> float | No
 def _build_issues(payload: CollectPayload) -> list[IssueRow]:
     issues: list[IssueRow] = []
     workers_numeric = payload["pytest_workers_numeric"]
-    expected_scale = _expected_scale_factor(workers_numeric)
+    expected_scale = stack_scale_factor(workers_numeric or BASELINE_PYTEST_WORKERS)
     actual_scale = _stack_scale_from_manifest(payload["stack_manifest"])
-    if workers_numeric is not None and workers_numeric > _BASELINE_PYTEST_WORKERS:
+    if workers_numeric is not None and workers_numeric > BASELINE_PYTEST_WORKERS:
         if actual_scale is None:
             issues.append(
                 IssueRow(
@@ -581,7 +457,7 @@ def _build_issues(payload: CollectPayload) -> list[IssueRow]:
                 message=(
                     f"сессия оборвалась досрочно: {tests_missing} из "
                     f"{payload.get('tests_collected')} собранных тестов не сыграны "
-                    "(INTERNALERROR/краш воркера — lastfailed их не догоняет)"
+                    "(INTERNALERROR/краш воркера — проверьте журнал фаз)"
                 ),
                 nodeid=None,
                 pattern=None,
@@ -592,23 +468,7 @@ def _build_issues(payload: CollectPayload) -> list[IssueRow]:
             IssueRow(
                 severity="error",
                 code="phase1_failed",
-                message=f"pytest phase 1 завершился с exit_code={payload['phase1_exit_code']}",
-                nodeid=None,
-                pattern=None,
-            )
-        )
-    xdist = payload["xdist_counts"]
-    total = xdist.get("total_phase1_estimate", 0)
-    serial = xdist.get("code_sandbox_estimate", 0) + xdist.get("real_taskiq_estimate", 0)
-    if total > 0 and serial / total > 0.35:
-        issues.append(
-            IssueRow(
-                severity="warn",
-                code="xdist_bottleneck",
-                message=(
-                    f"~{serial}/{total} тестов phase 1 в serial xdist_group "
-                    "(code_sandbox/real_taskiq) — рост WORKERS даст ограниченный выигрыш"
-                ),
+                message=f"pytest завершился с exit_code={payload['phase1_exit_code']}",
                 nodeid=None,
                 pattern=None,
             )
@@ -665,10 +525,10 @@ def _build_recommendations(payload: CollectPayload, issues: list[IssueRow]) -> l
         recs.append(f"make test-down && WORKERS={workers_numeric} make test-up")
     if "phase1_failed" in codes:
         recs.append("Дождитесь phase 2 retry или запустите: make test с меньшим WORKERS")
-    if "likely_parallelism_failure" in codes and workers_numeric is not None and workers_numeric > _BASELINE_PYTEST_WORKERS:
-        recs.append(f"Попробуйте WORKERS={_BASELINE_PYTEST_WORKERS} или снизьте на 1–2 воркера")
+    if "likely_parallelism_failure" in codes and workers_numeric is not None and workers_numeric > BASELINE_PYTEST_WORKERS:
+        recs.append(f"Попробуйте WORKERS={BASELINE_PYTEST_WORKERS} или снизьте на 1–2 воркера")
     if not issues:
-        recs.append("Параллелизм phase 1 в норме; сравните delta с прошлым прогоном")
+        recs.append("Параллелизм pytest в норме; сравните delta с прошлым прогоном")
     return recs
 
 
@@ -710,7 +570,6 @@ def _build_summary(payload: CollectPayload) -> dict[str, object]:
             if payload["stack_manifest"] is not None
             else None
         ),
-        "xdist_counts": payload["xdist_counts"],
         "junit_time_sum_seconds": payload.get("junit_time_sum_seconds"),
         "worker_utilization": _worker_utilization(payload),
         "hang_guard": payload.get("hang_guard"),
@@ -776,7 +635,7 @@ def _render_terminal(summary: dict[str, object]) -> str:
         top = "+" + "-" * (width - 2) + "+"
         mid = "+" + "-" * (width - 2) + "+"
         bottom = "+" + "-" * (width - 2) + "+"
-    lines = [top, _box_line("Pytest workers profile (phase 1)", width, unicode_box=unicode_box), mid]
+    lines = [top, _box_line("Pytest workers profile (pytest)", width, unicode_box=unicode_box), mid]
     workers = summary.get("pytest_workers", "?")
     passed = summary.get("phase1_passed")
     failed = _require_int(summary.get("failed_count", 0))
@@ -788,11 +647,6 @@ def _render_terminal(summary: dict[str, object]) -> str:
     scale = summary.get("stack_scale_factor")
     if isinstance(scale, (int, float)):
         lines.append(_box_line(f"stack_scale_factor={float(scale):.2f}", width, unicode_box=unicode_box))
-    xdist = summary.get("xdist_counts")
-    if isinstance(xdist, dict):
-        parallel = xdist.get("parallelizable_estimate", 0)
-        serial = xdist.get("code_sandbox_estimate", 0) + xdist.get("real_taskiq_estimate", 0)
-        lines.append(_box_line(f"xdist: parallel~{parallel} serial~{serial}", width, unicode_box=unicode_box))
     utilization = summary.get("worker_utilization")
     if isinstance(utilization, (int, float)):
         lines.append(_box_line(f"worker_utilization={float(utilization):.0%}", width, unicode_box=unicode_box))
@@ -849,7 +703,7 @@ def _render_terminal(summary: dict[str, object]) -> str:
         for rec in recs[:4]:
             lines.append(_box_line(f"  - {rec}", width, unicode_box=unicode_box))
     lines.append(bottom)
-    lines.append("Scope: pytest phase 1 only.")
+    lines.append("Scope: pytest only.")
     lines.append("HTML: reports/pytest_workers_profile/latest/report.html")
     return "\n".join(lines)
 
@@ -861,7 +715,7 @@ def _render_html(summary: dict[str, object], run_id: str) -> str:
     sections = [
         "<h1>Pytest workers profile</h1>",
         f"<p>Run: <code>{esc(run_id)}</code></p>",
-        "<p><em>Snapshot scope: pytest phase 1 only (not integration/network/agent E2E).</em></p>",
+        "<p><em>Snapshot scope: pytest only.</em></p>",
         "<h2>Summary</h2><ul>",
         f"<li>pytest_workers: {esc(summary.get('pytest_workers'))}</li>",
         f"<li>phase1_passed: {esc(summary.get('phase1_passed'))}</li>",
@@ -992,10 +846,10 @@ def cmd_report(run_id: str | None) -> Path:
 
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Pytest-xdist parallelism profile for make test phase 1"
+        description="Pytest-xdist parallelism profile for make test pytest"
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
-    collect_parser = subparsers.add_parser("collect", help="Collect phase 1 snapshot")
+    collect_parser = subparsers.add_parser("collect", help="Collect pytest snapshot")
     collect_parser.add_argument("--run-id", required=True)
     collect_parser.add_argument("--workers", required=True)
     collect_parser.add_argument("--exit-code", type=int, required=True)

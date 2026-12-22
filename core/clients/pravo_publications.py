@@ -10,7 +10,6 @@ from core.http import get_httpx_client
 from core.http.client import ProxyStrategy
 from core.models import StrictBaseModel
 from core.platform_brand.resolver import BrandResolver
-from core.utils.time import Instant
 
 _ORIGIN = "http://publication.pravo.gov.ru"
 _PAGE_SIZE = 200
@@ -22,8 +21,9 @@ class PravoCard(BaseModel):
 
     identifier: str = Field(alias="id", min_length=1)
     eo_number: str = Field(alias="eoNumber", pattern=r"^[0-9]{16}$")
-    published: Instant = Field(alias="publishDateShort")
-    issued: Instant = Field(alias="documentDate")
+    # The portal encodes civil dates as midnight without a UTC offset.
+    published: date = Field(alias="publishDateShort")
+    issued: date = Field(alias="documentDate")
     number: str | None
     kind: str = Field(alias="documentTypeId", min_length=1)
     authority: str = Field(alias="signatoryAuthorityId", min_length=1)
@@ -64,7 +64,7 @@ class PravoPage(BaseModel):
             or self.size != _PAGE_SIZE
             or self.pages != (total + _PAGE_SIZE - 1) // _PAGE_SIZE
             or len(self.items) != min(_PAGE_SIZE, total - (index - 1) * _PAGE_SIZE)
-            or any(card.published.date() != day for card in self.items)
+            or any(card.published != day for card in self.items)
         ):
             raise PravoClientError(f"Inconsistent publication page {day}/{index}")
 

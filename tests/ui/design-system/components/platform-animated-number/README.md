@@ -1,6 +1,6 @@
 # Animated Number
 
-`platform-animated-number` импортируется из `@platform/lib/components/platform-animated-number.js`. Источник контракта: `core/frontend/static/lib/components/platform-animated-number.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-animated-number` импортируется из `@platform/lib/components/platform-animated-number.js`. Источник контракта: `core/frontend/static/lib/components/platform-animated-number.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/progress.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-animated-number/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/progress.spec.ts
 uv run pytest tests/ui/design-system/components/platform-animated-number/playwright.spec.py -v
 ```

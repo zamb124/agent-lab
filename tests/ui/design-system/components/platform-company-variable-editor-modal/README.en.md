@@ -1,6 +1,6 @@
 # Company Variable Editor Modal
 
-`platform-company-variable-editor-modal` is imported from `@platform/lib/components/variables/platform-company-variable-editor-modal.js`. Contract sources: `core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-company-variable-editor-modal` is imported from `@platform/lib/components/variables/platform-company-variable-editor-modal.js`. Contract sources: `core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-company-variable-editor-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-company-variable-editor-modal/playwright.spec.py -v
 ```

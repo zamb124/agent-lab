@@ -3,7 +3,7 @@
 PYTHON_CHECK_PATHS ?= apps core
 RUFF_CHECK_ARGS ?= $(PYTHON_CHECK_PATHS)
 BASEDPYRIGHT_CHECK_ARGS ?= --level warning --warnings $(PYTHON_CHECK_PATHS)
-LINT_PATH_GOALS := $(filter-out lint lint-ts,$(filter %/%,$(MAKECMDGOALS)) $(filter %.py,$(MAKECMDGOALS)) $(filter %.js,$(MAKECMDGOALS)) $(filter %.ts,$(MAKECMDGOALS)))
+LINT_PATH_GOALS := $(filter %.py %.js %.ts %.rs %Cargo.toml %Cargo.lock %rust-toolchain.toml,$(MAKECMDGOALS))
 
 lint:
 	@set -e; \
@@ -12,23 +12,30 @@ lint:
 			$(MAKE) --no-print-directory lint-file FILE="$$lint_target"; \
 		done; \
 	else \
-		$(MAKE) --no-print-directory _lint-py lint-ts lint-sandbox; \
+		$(MAKE) --no-print-directory _lint-py lint-ts lint-sandbox lint-router; \
 		echo "lint: OK"; \
 	fi
 
-.PHONY: lint-sandbox
-lint-sandbox:
-	@cd apps/sandbox && cargo fmt --all --check && cargo clippy --locked --workspace --all-targets -- -D warnings
+.PHONY: lint-sandbox lint-router
+lint-sandbox lint-router:
+	@cd apps/$(patsubst lint-%,%,$@) && cargo fmt --all --check && cargo clippy --target-dir target/clippy --locked --workspace --all-targets -- -D warnings
 
 lint-ts: ui-typecheck
 	@echo "=== lint-ts: gates ==="
 	uv run python -m scripts.gates --suite lint_ts
 
-_lint-py:
+.PHONY: _lint-ruff _lint-python-gates _lint-types
+_lint-py: _lint-ruff _lint-python-gates _lint-types
+
+_lint-ruff:
 	@echo "=== lint: ruff ==="
 	uv run ruff check $(RUFF_CHECK_ARGS)
+
+_lint-python-gates:
 	@echo "=== lint: gates ==="
 	uv run python -m scripts.gates --suite lint
+
+_lint-types:
 	@echo "=== lint: basedpyright ==="
 	uv run basedpyright $(BASEDPYRIGHT_CHECK_ARGS)
 
@@ -42,15 +49,15 @@ lint-file:
 			echo "=== lint-file: basedpyright ==="; \
 			uv run basedpyright --level warning --warnings "$(FILE)"; \
 			;; \
-		apps/sandbox/*.rs|apps/sandbox/*Cargo.toml|apps/sandbox/Cargo.lock) \
-			$(MAKE) --no-print-directory lint-sandbox; \
+		apps/router/*.rs|apps/router/Cargo.toml|apps/router/Cargo.lock|apps/router/rust-toolchain.toml|apps/sandbox/*.rs|apps/sandbox/*Cargo.toml|apps/sandbox/Cargo.lock) \
+			$(MAKE) --no-print-directory lint-$(word 2,$(subst /, ,$(FILE))); \
 			;; \
 		*.js|*.ts) \
 			$(MAKE) --no-print-directory lint-ts; \
 			;; \
 		*) \
 			echo "lint: unsupported file type: $(FILE)" >&2; \
-			echo "lint: поддерживаются .py, .js, .ts и Rust Sandbox; полная проверка — make lint" >&2; \
+			echo "lint: поддерживаются .py, .js, .ts и Rust (Sandbox, Router); полная проверка — make lint" >&2; \
 			exit 1; \
 			;; \
 	esac

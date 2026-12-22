@@ -329,7 +329,7 @@
           "this": {}
         }
       },
-      "type": "crm_namespace"
+      "type": "networkle_namespace"
     },
     {
       "metadata": {
@@ -359,7 +359,7 @@
           "namespace": {
             "directly_related_user_types": [
               {
-                "type": "crm_namespace"
+                "type": "networkle_namespace"
               }
             ]
           },
@@ -504,7 +504,7 @@
           }
         }
       },
-      "type": "crm_entity"
+      "type": "networkle_entity"
     },
     {
       "metadata": {
@@ -711,7 +711,7 @@
                 "type": "sync_channel"
               },
               {
-                "type": "crm_entity"
+                "type": "networkle_entity"
               },
               {
                 "type": "flow"
@@ -924,7 +924,7 @@
                 "type": "sync_channel"
               },
               {
-                "type": "crm_entity"
+                "type": "networkle_entity"
               },
               {
                 "type": "flow"

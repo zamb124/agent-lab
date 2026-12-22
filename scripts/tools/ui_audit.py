@@ -226,7 +226,7 @@ def stack_builds_ui(target: str, stack: str) -> bool:
     if not re.search(r"^\s*[^#\n]*\bscripts\.testing\.stack up --infra\b", target, re.M):
         return False
     functions = {node.name: node for node in ast.parse(stack).body if isinstance(node, ast.FunctionDef)}
-    if "main" not in functions or "cmd_up" not in functions:
+    if not {"main", "cmd_up", "_build_ui"} <= functions.keys():
         return False
     def branch_calls(function: str, condition: str, expression: str) -> bool:
         return any(
@@ -238,8 +238,13 @@ def stack_builds_ui(target: str, stack: str) -> bool:
             if isinstance(call, ast.Call)
         )
 
-    return branch_calls("main", "args.command == 'up'", "cmd_up(infra=args.infra)") and branch_calls(
-        "cmd_up", "infra", "subprocess.run(['make', '--no-print-directory', 'ui-build'], check=True)"
+    return (
+        branch_calls("main", "args.command == 'up'", "cmd_up(infra=args.infra)")
+        and branch_calls("cmd_up", "infra", "parallel_setup(build_sandbox, _prepare_database, _build_ui)")
+        and any(
+            ast.unparse(call) == "subprocess.run(['make', '--no-print-directory', 'ui-build'], check=True)"
+            for call in ast.walk(functions["_build_ui"]) if isinstance(call, ast.Call)
+        )
     )
 
 

@@ -4,18 +4,14 @@ from __future__ import annotations
 
 import uuid
 
-import aioboto3
 import pytest
 
-from core.context import set_context
 from core.files.company_storage_service import CompanyStorageService
 from core.files.create_spec import FileCreateSpec
 from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID, ObjectStorage
 from core.files.object_store.ssrf import assert_company_endpoint
-from core.models.context_models import Context
-from core.models.identity_models import User
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.files.object_storage import bind_company, ensure_bucket
 
 
 def _spec(kind: str) -> FileCreateSpec:
@@ -34,37 +30,10 @@ def _spec(kind: str) -> FileCreateSpec:
     )
 
 
-async def _ensure_bucket(endpoint: str, access_key: str, secret: str, bucket: str) -> None:
-    session = aioboto3.Session()
-    async with session.client(
-        "s3",
-        endpoint_url=endpoint,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret,
-        region_name="us-east-1",
-    ) as client:
-        try:
-            await client.head_bucket(Bucket=bucket)
-        except Exception:
-            await client.create_bucket(Bucket=bucket)
-
-
-def _bind_company(company_id: str):
-    return set_context(
-        Context(
-            user=User(user_id=f"user_{company_id}", name="Storage Test"),
-            active_company=make_test_company(company_id=company_id, name=company_id),
-            session_id="storage-test",
-            channel="test",
-            metadata={},
-        )
-    )
-
-
 @pytest.mark.asyncio
 async def test_company_without_route_writes_platform_s3(frontend_di):
     company_id = f"co_{uuid.uuid4().hex[:10]}"
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         record = await frontend_di.files_service.create(
             _spec("generated_ephemeral"),
@@ -84,11 +53,11 @@ async def test_company_route_writes_external_s3_and_kind_split(frontend_di):
     endpoint = "http://127.0.0.1:19003"
     access_key = "extadmin"
     secret = "extadminsecret"
-    await _ensure_bucket(endpoint, access_key, secret, "ext-a")
-    await _ensure_bucket(endpoint, access_key, secret, "ext-b")
+    await ensure_bucket(endpoint, access_key, secret, "ext-a")
+    await ensure_bucket(endpoint, access_key, secret, "ext-b")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         default_storage = await service.create(
             company_id,
@@ -156,8 +125,8 @@ async def test_delete_storage_with_files_conflicts(frontend_di):
     endpoint = "http://127.0.0.1:19003"
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    await _ensure_bucket(endpoint, "extadmin", "extadminsecret", "ext-a")
-    token = _bind_company(company_id)
+    await ensure_bucket(endpoint, "extadmin", "extadminsecret", "ext-a")
+    token = bind_company(company_id)
     try:
         storage = await service.create(
             company_id,

@@ -28,4 +28,4 @@ The clock inherits its font size. Allow space for an hour digit on long calls.
 The gallery shows the start of a call and a call lasting over one hour.
 
 ## Run tests
-`npm run test:ui-components -- --files tests/ui/design-system/components/platform-elapsed-time/contract.spec.ts`
+`npm run test:core-browser -- --files tests/ui/design-system/components/platform-elapsed-time/contract.spec.ts`

@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from core.ai.models.contracts import AICostOrigin
 from core.ai.providers import (
     PROVIDER_LITSERVE,
     AICapability,
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
 class RagEmbeddingRuntime:
     """Поля из ``rag.embedding`` + вычисленный корень OpenAI-совместимого API (``…/v1``)."""
 
+    cost_origin: AICostOrigin
     provider: str
     model: str
     dimension: int
@@ -31,6 +33,14 @@ class RagEmbeddingRuntime:
     mrl_output_dimension: int | None = None
     extra_request_headers: dict[str, str] | None = None
     query_instruction: str | None = None
+
+
+def default_embedding_base_url(provider: str, llm: "LLMConfig", litserve_v1_base_url: str) -> str:
+    """Только адрес выбранного провайдера. Для custom явный адрес обязателен."""
+    slug = validate_platform_provider_for_capability(provider, AICapability.EMBEDDING)
+    if slug == PROVIDER_LITSERVE:
+        return litserve_v1_base_url
+    return resolve_provider_openai_v1_base_url(llm, slug)
 
 
 def resolve_rag_embedding_runtime(
@@ -48,20 +58,14 @@ def resolve_rag_embedding_runtime(
     api = embedding.api
     provider = validate_platform_provider_for_capability(embedding.provider, AICapability.EMBEDDING)
 
-    if provider == PROVIDER_LITSERVE:
-        explicit = api.base_url
-        if explicit is not None and str(explicit).strip():
-            bu = normalize_openai_v1_base_url(str(explicit).strip())
-        else:
-            bu = litserve_v1_base_url
+    explicit = api.base_url
+    if explicit is not None and str(explicit).strip():
+        bu = normalize_openai_v1_base_url(str(explicit).strip())
     else:
-        explicit = api.base_url
-        if explicit is not None and str(explicit).strip():
-            bu = normalize_openai_v1_base_url(str(explicit).strip())
-        else:
-            bu = resolve_provider_openai_v1_base_url(llm, provider)
+        bu = default_embedding_base_url(provider, llm, litserve_v1_base_url)
 
     return RagEmbeddingRuntime(
+        cost_origin="platform",
         provider=provider,
         model=api.model,
         dimension=api.dimension,

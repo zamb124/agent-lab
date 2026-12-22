@@ -1,7 +1,7 @@
 {
   "name": "Linnex - AI-агенты для бизнеса",
   "short_name": "Linnex",
-  "description": "Платформа для автоматизации бизнеса: AI-агенты, умная база знаний и CRM",
+  "description": "Платформа для автоматизации бизнеса: AI-агенты, умная база знаний и NETWORKLE",
   "start_url": "/",
   "scope": "/",
   "id": "/",
@@ -95,13 +95,13 @@
       ]
     },
     {
-      "name": "CRM",
-      "short_name": "CRM",
+      "name": "NETWORKLE",
+      "short_name": "NETWORKLE",
       "description": "Управление контактами и сделками",
-      "url": "/crm",
+      "url": "/networkle",
       "icons": [
         {
-          "src": "/static/core/pwa/icons/shortcut-crm.png",
+          "src": "/static/core/pwa/icons/shortcut-networkle.png",
           "sizes": "96x96",
           "type": "image/png"
         }

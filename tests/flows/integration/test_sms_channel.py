@@ -24,8 +24,9 @@ from apps.flows.src.models.channel_config import ChannelNodeConfig
 from apps.flows.src.models.enums import ChannelType
 from apps.flows.src.runtime.nodes import create_node
 from core.types import JsonObject, require_json_object
-from tests.flows.durable_runtime_harness import run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_node
 from tests.flows.fixtures.sms_http.main import sms_http_app
+from tests.flows.fixtures.state import workflow_state
 
 
 def _bind_ephemeral_port() -> int:

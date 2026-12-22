@@ -13,14 +13,14 @@ import pytest
 
 from apps.flows.config import get_settings
 from apps.flows.src.durable_execution import WorkflowEventType
-from tests.flows.api.test_a2a import _validate_jsonrpc_response
-from tests.flows.api.test_handoff_a2a import (
-    _handoff_parent_child_configs,
-    _interrupt_kind_value,
-    _save_flow,
-    _send_message,
+from tests.flows._a2a_v1 import validate_jsonrpc_response
+from tests.flows._flow_versions import save_accessible_flow
+from tests.flows.fixtures.handoff import (
+    handoff_parent_child_configs,
+    interrupt_kind_value,
+    send_message,
 )
-from tests.flows.durable_runtime_harness import workflow_state
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.timeout(120, func_only=True)]
 
@@ -83,9 +83,9 @@ class TestHandoffMultiCycleA2A:
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
         """Два полных цикла handoff→child→handback→parent→handoff в одну child-сессию."""
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-l1-{unique_id}"
@@ -120,21 +120,21 @@ class TestHandoffMultiCycleA2A:
             "parent after two cycles",
         ])
 
-        first = await _send_message(client, parent_fid, context_id, "start cycle 1")
+        first = await send_message(client, parent_fid, context_id, "start cycle 1")
         first_data = first.json()
         assert first_data["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         child_before = await di.workflow_runtime.get_state(child_session)
         assert child_before is not None
 
-        second = await _send_message(
+        second = await send_message(
             client,
             parent_fid,
             context_id,
             "continue both cycles",
             task_id=first_data["result"]["task"]["id"],
         )
-        _validate_jsonrpc_response(second.json())
+        validate_jsonrpc_response(second.json())
 
         parent_final = await di.workflow_runtime.get_state(parent_session)
         child_final = await di.workflow_runtime.get_state(child_session)
@@ -147,7 +147,7 @@ class TestHandoffMultiCycleA2A:
             assert parent_final.variables.get("from") == "child"
         else:
             assert parent_final.interrupt is not None
-            assert _interrupt_kind_value(parent_final.interrupt.body) == "handoff"
+            assert interrupt_kind_value(parent_final.interrupt.body) == "handoff"
         assert await _count_workflow_events(
             di, parent_session, WorkflowEventType.handoff_initiated
         ) >= 1
@@ -160,9 +160,9 @@ class TestHandoffMultiCycleA2A:
         child_a = f"ht-multi-a-{unique_id}"
         child_b = f"ht-multi-b-{unique_id}"
         parent_cfg = _router_parent_two_children(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, _child_flow(child_a))
-        await _save_flow(di, _child_flow(child_b))
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, _child_flow(child_a))
+        await save_accessible_flow(di, _child_flow(child_b))
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-l2-{unique_id}"
         session_a = f"{child_a}:{context_id}:handoff:{child_a}"
@@ -195,14 +195,14 @@ class TestHandoffMultiCycleA2A:
             "parent after both handbacks",
         ])
 
-        first = await _send_message(client, parent_fid, context_id, "route to a")
+        first = await send_message(client, parent_fid, context_id, "route to a")
         task_id = first.json()["result"]["task"]["id"]
         assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
-        second = await _send_message(
+        second = await send_message(
             client, parent_fid, context_id, "complete a then b", task_id=task_id
         )
-        _validate_jsonrpc_response(second.json())
+        validate_jsonrpc_response(second.json())
 
         parent_final = await di.workflow_runtime.get_state(parent_session)
         child_b_state = await di.workflow_runtime.get_state(session_b)
@@ -220,9 +220,9 @@ class TestHandoffMultiCycleA2A:
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
         """Три последовательных handoff→handback в одного субагента."""
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-l3-{unique_id}"
@@ -248,17 +248,17 @@ class TestHandoffMultiCycleA2A:
         queue.append("parent finished after 3 cycles")
         mock_llm_with_queue(queue)
 
-        first = await _send_message(client, parent_fid, context_id, "cycle 1 start")
+        first = await send_message(client, parent_fid, context_id, "cycle 1 start")
         task_id = first.json()["result"]["task"]["id"]
         assert first.json()["result"]["task"]["status"]["state"] == "TASK_STATE_INPUT_REQUIRED"
 
         child_before = await di.workflow_runtime.get_state(child_session)
         assert child_before is not None
 
-        second = await _send_message(
+        second = await send_message(
             client, parent_fid, context_id, "run all three cycles", task_id=task_id
         )
-        _validate_jsonrpc_response(second.json())
+        validate_jsonrpc_response(second.json())
 
         parent_state = await di.workflow_runtime.get_state(parent_session)
         child_state = await di.workflow_runtime.get_state(child_session)
@@ -274,9 +274,9 @@ class TestHandoffMultiCycleA2A:
         self, client, di, mock_llm_with_queue, sync_tools, unique_id
     ):
         """handoff_depth parent возвращается к 0 после handback, второй цикл снова depth=1."""
-        parent_cfg, child_cfg = _handoff_parent_child_configs(unique_id)
-        await _save_flow(di, parent_cfg)
-        await _save_flow(di, child_cfg)
+        parent_cfg, child_cfg = handoff_parent_child_configs(unique_id)
+        await save_accessible_flow(di, parent_cfg)
+        await save_accessible_flow(di, child_cfg)
         child_fid = child_cfg["flow_id"]
         parent_fid = parent_cfg["flow_id"]
         context_id = f"ctx-l4-{unique_id}"
@@ -304,23 +304,23 @@ class TestHandoffMultiCycleA2A:
             "child reply 2",
         ])
 
-        first = await _send_message(client, parent_fid, context_id, "depth check 1")
+        first = await send_message(client, parent_fid, context_id, "depth check 1")
         task_id = first.json()["result"]["task"]["id"]
 
         parent_after_first = await di.workflow_runtime.get_state(parent_session)
         assert parent_after_first is not None
         assert parent_after_first.handoff_depth == 1
 
-        second = await _send_message(
+        second = await send_message(
             client, parent_fid, context_id, "handback and re-handoff", task_id=task_id
         )
-        _validate_jsonrpc_response(second.json())
+        validate_jsonrpc_response(second.json())
 
         parent_after_handback = await di.workflow_runtime.get_state(parent_session)
         assert parent_after_handback is not None
         assert parent_after_handback.handoff_depth in (0, 1)
         if parent_after_handback.interrupt is not None:
-            assert _interrupt_kind_value(parent_after_handback.interrupt.body) == "handoff"
+            assert interrupt_kind_value(parent_after_handback.interrupt.body) == "handoff"
             assert parent_after_handback.handoff_depth == 1
 
         child_session = f"{child_fid}:{context_id}:handoff:{child_fid}"

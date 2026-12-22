@@ -1,1 +1,0 @@
-"""TaskIQ задачи CRM Worker."""

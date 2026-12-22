@@ -330,6 +330,7 @@ class HitlConversationService:
                 ref,
                 clean,
                 artifact_name="user_message",
+                source_message_id=source_message_id,
                 company_id=company_id,
             )
             await self._publish_realtime(
@@ -480,9 +481,13 @@ class HitlConversationService:
         *,
         artifact_name: str,
         company_id: str,
+        source_message_id: str | None = None,
     ) -> None:
         emitter = await self._stream_emitter(ref, company_id=company_id, content=text)
-        await emitter.emit_text(text, append=False, last_chunk=True, artifact_name=artifact_name)
+        await emitter.emit_text(
+            text, append=False, last_chunk=True, artifact_name=artifact_name,
+            source_message_id=source_message_id,
+        )
 
     async def _stream_operator_files(
         self,

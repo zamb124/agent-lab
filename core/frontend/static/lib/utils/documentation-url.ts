@@ -3,7 +3,7 @@
  * Статика из documentation-dist/ монтируется на /documentation/; у frontend дубль на /frontend/documentation/.
  */
 
-const SCENARIO_SERVICES = new Set(['sync', 'flows', 'crm', 'rag', 'frontend', 'platform', 'office']);
+const SCENARIO_SERVICES = new Set(['sync', 'flows', 'networkle', 'rag', 'frontend', 'platform', 'office']);
 
 function normalizeDocumentationLocale(locale: unknown): string {
     if (typeof locale !== 'string') {

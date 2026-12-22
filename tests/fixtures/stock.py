@@ -13,30 +13,26 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 
 import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
+from fastapi import FastAPI
+from httpx2 import AsyncClient
 
 from apps.stock.di import StockDi
-from apps.stock.models import StockLocationUsage
 from core.di import require_di
+from tests.fixtures.clients import asgi_client
+from tests.fixtures.service_processes import ServiceProcesses
 
 API_PREFIX = "/stock/api/v1"
-_PLATFORM_ASGI_BASE_URL = "http://linnex.io"
-_PLATFORM_ASGI_HOST_HEADERS = {"Host": "linnex.io"}
 
 
-@pytest_asyncio.fixture
-async def stock_app():
-    """ASGI-приложение сервиса."""
-    from apps.stock.main import app
-
-    return app
-
-
-@pytest_asyncio.fixture
-async def stock_di(stock_app, setup_database_before_tests: None) -> AsyncIterator[StockDi]:
+@pytest_asyncio.fixture(scope="session")
+async def stock_app(service_processes: ServiceProcesses, setup_database_before_tests: None) -> FastAPI:
     _ = setup_database_before_tests
-    async with stock_app.router.lifespan_context(stock_app):
-        yield require_di(stock_app, StockDi)
+    return await service_processes.app("stock")
+
+
+@pytest_asyncio.fixture(scope="session")
+async def stock_di(stock_app: FastAPI) -> StockDi:
+    return require_di(stock_app, StockDi)
 
 
 @pytest_asyncio.fixture
@@ -52,11 +48,7 @@ async def stock_client(
 ) -> AsyncIterator[AsyncClient]:
     """HTTP клиент для Stock API (ASGI transport, владелец system)."""
     _ = stock_di
-    async with AsyncClient(
-        transport=ASGITransport(app=stock_app),
-        base_url=_PLATFORM_ASGI_BASE_URL,
-        headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers_system},
-    ) as client:
+    async with asgi_client(stock_app, auth_headers_system) as client:
         yield client
 
 
@@ -66,24 +58,5 @@ async def stock_client_company2(
 ) -> AsyncIterator[AsyncClient]:
     """Пользователь другой компании: данные `system` ему недоступны."""
     _ = stock_di
-    async with AsyncClient(
-        transport=ASGITransport(app=stock_app),
-        base_url=_PLATFORM_ASGI_BASE_URL,
-        headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers_company2},
-    ) as client:
+    async with asgi_client(stock_app, auth_headers_company2) as client:
         yield client
-
-
-def supplier_location_id(company_id: str) -> str:
-    return f"{company_id}:{StockLocationUsage.SUPPLIER.value}"
-
-
-def customer_location_id(company_id: str) -> str:
-    return f"{company_id}:{StockLocationUsage.CUSTOMER.value}"
-
-
-__all__ = [
-    "API_PREFIX",
-    "customer_location_id",
-    "supplier_location_id",
-]

@@ -10,22 +10,10 @@ from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import Edge
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode, create_node
-from apps.flows.src.state import ExecutionState
-from tests.flows.durable_runtime_harness import run_flow, run_node, workflow_state
+from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.state import workflow_state
 
-
-def make_state(**kwargs) -> ExecutionState:
-    """Создаёт ExecutionState с минимальными обязательными полями."""
-    defaults = {
-        "task_id": "test-task",
-        "context_id": "test-context",
-        "user_id": "test-user",
-        "session_id": "test-agent:test-context",
-    }
-    defaults.update(kwargs)
-    if "context_id" in kwargs and "session_id" not in kwargs:
-        defaults["session_id"] = f"test-agent:{kwargs['context_id']}"
-    return ExecutionState(**defaults)
+pytestmark = pytest.mark.sandbox_vm
 
 
 class TestCodeNodeInAgent:
@@ -272,11 +260,15 @@ class TestCodeNodeWithSkillVariables:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = workflow_state(flow_id=flow.flow_id, unique_id=f"{unique_id}-order", entity_id="12345")
+        state = workflow_state(
+            flow_id=flow.flow_id, unique_id=f"{unique_id}-order", entity_id="12345"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.formatted_id == "ORDER-12345"
         flow.variables = {"prefix": "TICKET-"}
-        state2 = workflow_state(flow_id=flow.flow_id, unique_id=f"{unique_id}-ticket", entity_id="67890")
+        state2 = workflow_state(
+            flow_id=flow.flow_id, unique_id=f"{unique_id}-ticket", entity_id="67890"
+        )
         result2 = await run_flow(di=di, flow=flow, state=state2)
         assert result2.formatted_id == "TICKET-67890"
 
@@ -527,7 +519,9 @@ class TestCodeNodeDynamicDataAgent:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, raw_input="apple, banana, cherry")
+        state = workflow_state(
+            flow_id=flow.flow_id, unique_id=unique_id, raw_input="apple, banana, cherry"
+        )
         result = await run_flow(di=di, flow=flow, state=state)
         assert result["extracted_data"]["count"] == 3
         assert result["transformed_data"] == ["APPLE", "BANANA", "CHERRY"]

@@ -3,6 +3,7 @@ import { chromium, webkit, type Page } from 'playwright';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { productIcon } from '../../scripts/build/mobile-links.ts';
 import type { listings } from './aso.ts';
 import type { PlatformFlowUI } from '../../core/frontend/static/lib/flow-ui/components/platform-flow-ui.js';
 import type { mount } from './aso-chat.ts';
@@ -21,8 +22,7 @@ const devices = [
 
 async function playArt(page: Page, out: string, { key, name }: Row) {
     const dir = join(out, key, 'play');
-    const source = key === 'linnex' ? 'mobile/screens' : join('mobile/config', key);
-    copyFileSync(join(source, 'play_icon_512.png'), join(dir, 'icon.png'));
+    copyFileSync(productIcon(key), join(dir, 'icon.png'));
     const logo = readFileSync(join(out, key, 'icon.svg')).toString('base64');
     await page.setContent(`<!doctype html><style>
         body{margin:0;height:100vh;display:flex;align-items:center;justify-content:center;gap:34px;

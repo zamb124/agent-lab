@@ -75,7 +75,7 @@ export const callInviteOp = createAsyncOp({
 | поиск с debounce | фильтр `useEvent` по `op.lastRequestId` |
 
 ```ts
-private _createEntity(payload: CrmEntityCreate): Promise<CrmEntity> {
+private _createEntity(payload: NetworkleEntityCreate): Promise<NetworkleEntity> {
     const requested = this._entities.create(payload);
     if (!requested) throw new Error('createEntity: create already in flight');
     const requestId = requested.id;
@@ -291,7 +291,7 @@ registerBottomSheetKind(WidgetFilterSheet.bottomSheetKind, '<svc>-widget-filter-
 
 ## 11. Push с backend → мерж в фабрике
 
-1. Backend: `register_platform_event` в `apps/<svc>/events.py`, публикация `publish_event_to_user(s)` в сервисе; имя push — другое entity, чем у команды (`crm/note/updated` при команде `crm/notes/update_requested`) → `events.mdc`.
+1. Backend: `register_platform_event` в `apps/<svc>/events.py`, публикация `publish_event_to_user(s)` в сервисе; имя push — другое entity, чем у команды (`networkle/note/updated` при команде `networkle/notes/update_requested`) → `events.mdc`.
 2. Тип push — константа в `apps/<svc>/ui/events/types.ts`; payload — из `PlatformEventMap` (`@platform/lib/events/wire/index.js`).
 3. Мерж — `extraReducer` фабрики-владельца данных:
 
@@ -342,10 +342,10 @@ export function create<Svc>PersistEffect(): (event: PlatformEvent, ctx: EffectCt
 ## 15. Core-компонент UI Kit и тесты
 
 1. Файл `core/frontend/static/lib/components/platform-<name>.ts`: `extends PlatformElement`; presentational — только `t()` и `this.emit(...)`; container — `select`/`use*`; прямой `dispatch(CoreEvents.*)` — только здесь. Тип каждого события компонента экспортируется из его файла.
-2. UIKDS-карточка `tests/ui/design-system/components/platform-<name>/`: `README.md`, `README.en.md`, `manifest.yaml`, `contract.spec.ts`, `playwright.spec.py`; запись в `tests/ui/design-system/catalog.yaml`.
+2. UIKDS-карточка `tests/ui/design-system/components/platform-<name>/`: `README.md`, `README.en.md`, `manifest.yaml`, `playwright.spec.py`; запись с путями к WTR в `contracts` реестра `tests/ui/design-system/catalog.yaml`.
 3. i18n компонента — namespace `platform` (`core/i18n/translations/{ru,en}/platform.json`).
 4. Тест фабрики: reducer — `(state, event) => state` без bus; effect — фейковый `ctx = { dispatch, getState }`; контроллер — WTR на настоящей фабрике, перед каждым тестом `clearFactoryRegistry()`, `_resetResourceRegistryForTests()`, `resetPlatformBusForTests()`, затем `registerFactory(factory)`.
-5. Прогон: `make ui`; сценарии и доки UIKDS — `make ui-doc`; компонентные тесты — `make test-ui-components`.
+5. Прогон: `make ui`; сценарии и доки UIKDS — `make ui-doc`; компонентные тесты — `make test ONLY=web`.
 
 ## 16. Конверсия файла `.js` → `.ts`
 

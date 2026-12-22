@@ -77,7 +77,7 @@ class WikiMentionKind(StrEnum):
     """
 
     USER = "user"
-    CRM_ENTITY = "crm_entity"
+    NETWORKLE_ENTITY = "networkle_entity"
     WIKI_PAGE = "wiki_page"
     FILE = "file"
 

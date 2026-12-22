@@ -1,6 +1,6 @@
 # Icon
 
-`platform-icon` is imported from `@platform/lib/components/platform-icon.js`. Contract sources: `core/frontend/static/lib/components/platform-icon.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-icon` is imported from `@platform/lib/components/platform-icon.js`. Contract sources: `core/frontend/static/lib/components/platform-icon.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-icon.spec.ts`.
 
 ## Purpose
 
@@ -54,6 +54,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-icon/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-icon.spec.ts
 uv run pytest tests/ui/design-system/components/platform-icon/playwright.spec.py -v
 ```

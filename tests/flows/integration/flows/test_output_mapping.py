@@ -18,18 +18,8 @@ from apps.flows.src.runtime.nodes import (
 )
 from apps.flows.src.state import ExecutionState
 from core.config import get_settings
-from tests.flows.durable_runtime_harness import run_node, workflow_state
-
-
-def make_state(unique_id: str, *, flow_id: str, **kwargs) -> ExecutionState:
-    """Создаёт ExecutionState с минимальными обязательными полями."""
-    return workflow_state(
-        flow_id=flow_id,
-        unique_id=unique_id,
-        messages=[],
-        variables={},
-        **kwargs,
-    )
+from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.state import workflow_state
 
 
 def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
@@ -67,7 +57,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="test_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.status == "ok"
@@ -90,7 +80,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="test_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.tool_status == "success"
@@ -111,7 +101,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="test_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.result == "Tool executed successfully"
@@ -131,7 +121,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="test_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.result == 42
@@ -151,7 +141,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="test_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.result == [1, 2, 3, 4, 5]
@@ -172,7 +162,7 @@ class TestLlmNodeOutputMapping:
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -185,7 +175,9 @@ class TestLlmNodeOutputMapping:
             image_gen=get_settings().image_gen,
         )
 
-        state = make_state(unique_id, flow_id="test_agent_output_mapping", content="Hello")
+        state = workflow_state(
+            unique_id=unique_id, flow_id="test_agent_output_mapping", content="Hello"
+        )
         result = await run_single_node(di, node, state)
 
         assert result.response is not None
@@ -207,7 +199,7 @@ class TestLlmNodeOutputMapping:
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -220,7 +212,9 @@ class TestLlmNodeOutputMapping:
             image_gen=get_settings().image_gen,
         )
 
-        state = make_state(unique_id, flow_id="test_agent_output_mapping", content="Hello")
+        state = workflow_state(
+            unique_id=unique_id, flow_id="test_agent_output_mapping", content="Hello"
+        )
         result = await run_single_node(di, node, state)
 
         assert result.agent_answer is not None
@@ -252,7 +246,7 @@ class TestLlmNodeStructuredOutput:
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -265,8 +259,8 @@ class TestLlmNodeStructuredOutput:
             image_gen=get_settings().image_gen,
         )
 
-        state = make_state(
-            unique_id,
+        state = workflow_state(
+            unique_id=unique_id,
             flow_id="test_agent_structured_output",
             content="My name is John and I am 25 years old",
         )
@@ -299,7 +293,7 @@ class TestLlmNodeStructuredOutput:
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -312,8 +306,10 @@ class TestLlmNodeStructuredOutput:
             image_gen=get_settings().image_gen,
         )
 
-        state = make_state(
-            unique_id, flow_id="test_agent_structured_output", content="Extract info"
+        state = workflow_state(
+            unique_id=unique_id,
+            flow_id="test_agent_structured_output",
+            content="Extract info",
         )
         result = await run_single_node(di, node, state)
 
@@ -333,7 +329,9 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping", existing="value")
+        state = workflow_state(
+            unique_id=unique_id, flow_id="test_func_output_mapping", existing="value"
+        )
         result = await run_single_node(di, node, state)
 
         assert result.existing == "value"
@@ -351,7 +349,7 @@ async def run(args, state):
             config={"code": code, "output_mapping": {"field1": "mapped1", "field2": "mapped2"}},
         )
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
         result = await run_single_node(di, node, state)
 
         # field1 замаплен
@@ -371,7 +369,7 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.user == {"name": "John", "profile": {"age": 25}}
@@ -390,7 +388,7 @@ async def run(args, state):
             config={"code": code, "output_mapping": {"data": "response_data"}},
         )
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.response_data == {"items": [1, 2, 3], "count": 3}
@@ -404,7 +402,9 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping", field="old_value")
+        state = workflow_state(
+            unique_id=unique_id, flow_id="test_func_output_mapping", field="old_value"
+        )
         result = await run_single_node(di, node, state)
 
         assert result.field == "new_value"
@@ -418,7 +418,7 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(unique_id, flow_id="test_func_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
         result = await run_single_node(di, node, state)
 
         assert result.result is True
@@ -455,7 +455,7 @@ async def run(args, state):
         )
 
         # Выполняем цепочку
-        state = make_state(unique_id, flow_id="function_to_tool_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="function_to_tool_output_mapping")
         state = await run_single_node(di, func_node, state)
 
         # Проверяем что маппинг сработал
@@ -491,7 +491,7 @@ async def run(args, state):
             },
         )
 
-        state = make_state(unique_id, flow_id="tool_chain_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="tool_chain_output_mapping")
         state = await run_single_node(di, node1, state)
 
         assert state.step1_result == 20
@@ -515,8 +515,10 @@ async def run(args, state):
 """
         node = code_node(di, node_id="test_func", config={"code": code})
 
-        state = make_state(
-            unique_id, flow_id="execution_state_return_output_mapping", existing="value"
+        state = workflow_state(
+            unique_id=unique_id,
+            flow_id="execution_state_return_output_mapping",
+            existing="value",
         )
         result = await run_single_node(di, node, state)
 
@@ -539,7 +541,7 @@ async def run(args, state):
             config={"code": code, "output_mapping": {"field1": "mapped_field1"}},
         )
 
-        state = make_state(unique_id, flow_id="execution_state_return_output_mapping")
+        state = workflow_state(unique_id=unique_id, flow_id="execution_state_return_output_mapping")
         result = await run_single_node(di, node, state)
 
         # При возврате ExecutionState маппинг не применяется

@@ -25,12 +25,12 @@
  * их `core/app/spa.py::mount_core_frontend` по тем же URL.
  *
  * Использование:
- *   node scripts/build/ui.ts [--dev] [--watch] [--apps=flows,crm]
+ *   node scripts/build/ui.ts [--dev] [--watch] [--apps=flows,networkle]
  */
 /// <reference types="node" />
 import * as esbuild from 'esbuild';
 import { writeUiRelease } from './ui-release.ts';
-import { publishUi } from './publish-ui.ts';
+import { publishBatch, publishUi } from './publish-ui.ts';
 import { associations, mobileProducts } from './mobile-links.ts';
 import { flowTheme } from './flow-theme.ts';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -239,6 +239,27 @@ async function buildApp(app: UiApp): Promise<void> {
  * путь в lib/: granian (`--static-path-route /static/core/lib`) и spa.py отдают
  * embed-dist по стабильным URL `/static/core/lib/...`.
  */
+async function buildLibrary(outDir: string, entries: string[], splitting: boolean) {
+    await esbuild.build({
+        entryPoints: entries,
+        outbase: LIB_DIR,
+        outdir: outDir,
+        bundle: true,
+        splitting,
+        format: 'esm',
+        platform: 'browser',
+        target: 'es2022',
+        chunkNames: '_chunks/[name]-[hash]',
+        minify: !DEV,
+        sourcemap: DEV ? 'inline' : 'linked',
+        logLevel: 'warning',
+        alias: {
+            '@platform/lib': LIB_DIR,
+        },
+        plugins: [urlExternalPlugin],
+    });
+}
+
 async function buildEmbed(outDir: string) {
     const entries = EMBED_ENTRYPOINTS.map((rel) => {
         const abs = path.join(LIB_DIR, rel);
@@ -247,26 +268,7 @@ async function buildEmbed(outDir: string) {
         }
         return abs;
     });
-    for (const entry of entries) {
-        const rel = path.relative(LIB_DIR, entry).replace(/\.ts$/, '.js');
-        await esbuild.build({
-            entryPoints: [entry],
-            bundle: true,
-            splitting: false,
-            format: 'esm',
-            platform: 'browser',
-            target: 'es2022',
-            outfile: path.join(outDir, rel),
-            minify: !DEV,
-            sourcemap: DEV ? 'inline' : 'linked',
-            logLevel: 'warning',
-            alias: {
-                '@platform/lib': LIB_DIR,
-            },
-            plugins: [urlExternalPlugin],
-        });
-        console.log(`[build-ui] embed: ${rel}`);
-    }
+    await buildLibrary(outDir, entries, false);
     for (const [name, file] of Object.entries(associations())) {
         writeFileSync(path.join(outDir, 'pwa', name), JSON.stringify(file));
     }
@@ -309,24 +311,7 @@ async function buildPageModules(outDir: string) {
         }),
         ...designSystemEntries(),
     ];
-    await esbuild.build({
-        entryPoints: entries,
-        outbase: LIB_DIR,
-        outdir: outDir,
-        bundle: true,
-        splitting: true,
-        format: 'esm',
-        platform: 'browser',
-        target: 'es2022',
-        chunkNames: '_chunks/[name]-[hash]',
-        minify: !DEV,
-        sourcemap: DEV ? 'inline' : 'linked',
-        logLevel: 'warning',
-        alias: {
-            '@platform/lib': LIB_DIR,
-        },
-        plugins: [urlExternalPlugin],
-    });
+    await buildLibrary(outDir, entries, true);
     console.log(`[build-ui] page modules: ${entries.length}`);
 }
 
@@ -408,10 +393,11 @@ async function main(): Promise<void> {
         console.log('[build-ui] watching desktop');
         return;
     }
-    for (const app of apps) {
-        await publishUi(ROOT, app.outDir, outDir => buildApp({ ...app, outDir }));
-    }
-    await publishUi(ROOT, DESKTOP_DIST, buildDesktop);
+    const slots = Math.min(3, Number(process.env.WORKERS) || 3);
+    await publishBatch([
+        ...apps.map(app => () => publishUi(ROOT, app.outDir, outDir => buildApp({ ...app, outDir }))),
+        () => publishUi(ROOT, DESKTOP_DIST, buildDesktop),
+    ], slots);
     console.log(`[build-ui] OK: ${apps.length} apps + desktop`);
 }
 

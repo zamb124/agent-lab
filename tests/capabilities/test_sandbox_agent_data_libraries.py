@@ -20,7 +20,8 @@ from core.capabilities import (
     locked_down_code_sandbox_policy,
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
-from core.types import JsonObject, JsonValue, model_json_object, require_json_object
+from core.types import JsonObject, model_json_object, require_json_object
+from tests.fixtures.json_fields import integer_value
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.sandbox.publication import publish_function
 
@@ -66,13 +67,6 @@ def _execution(response: Response) -> CodeExecutionResponse:
 
 def _result(body: CodeExecutionResponse) -> JsonObject:
     return require_json_object(body.result, "result")
-
-
-def _positive_int(value: JsonValue, field_name: str) -> int:
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise AssertionError(f"{field_name} must be an int")
-    return value
-
 
 
 async def _payload(language: CapabilityLanguage, code: str, *, memory_limit_mb: int = 512) -> dict[str, object]:
@@ -195,7 +189,7 @@ async def test_python_agent_data_libraries(sandbox_services: dict[str, str]) -> 
     assert result["qty_a"] == 3
     assert result["year"] == 2026
     assert result["xml"] == "ok"
-    assert _positive_int(result["xlsx"], "xlsx") > 1000
+    assert integer_value(result["xlsx"], "xlsx") > 1000
 
 
 @pytest.mark.asyncio

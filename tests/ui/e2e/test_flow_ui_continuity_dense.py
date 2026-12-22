@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -29,26 +28,18 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
-
-@pytest.fixture
-def flows_dense_browser_stack_ready(flows_service, frontend_service, taskiq_worker):
-    _ = flows_service, frontend_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker", "frontend_service")
 
 
 @pytest.mark.timeout(300)
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_composer_typing_does_not_invoke_flow(
-    flows_dense_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_dense_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     draft = f"nosubmit-{unique_id}"
@@ -73,14 +64,12 @@ async def test_flow_ui_composer_typing_does_not_invoke_flow(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_share_viewer_has_no_composer(
-    flows_dense_browser_stack_ready,
     flows_ui: AppUI,
     frontend_ui: AppUI,
     ui_page_system: Page,
     flows_chat_test_agent: str,
     unique_id: str,
 ) -> None:
-    _ = flows_dense_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     user_line = f"view-block-{unique_id}"
@@ -116,13 +105,11 @@ async def test_flow_ui_share_viewer_has_no_composer(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_interface_multi_page_survives_publish_and_reopen(
-    flows_dense_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_dense_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_pages", unique_id)
@@ -147,13 +134,11 @@ async def test_flow_ui_interface_multi_page_survives_publish_and_reopen(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 async def test_flow_ui_runtime_multi_page_nav_after_publish(
-    flows_dense_browser_stack_ready,
     flows_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    _ = flows_dense_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     flow_id = flows_doc_flow_id("iface_nav", unique_id)

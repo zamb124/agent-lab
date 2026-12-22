@@ -15,7 +15,6 @@ from apps.flows.src.observability.hitl_timing import (
     maybe_record_hitl_operator_response,
     record_hitl_interrupt,
 )
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
 from core.logging.attributes import (
     LOG_HANDOFF_TARGET_FLOW_ID,
@@ -29,6 +28,7 @@ from tests.fixtures.observability_log_capture import (
     require_log_fields,
     require_numeric_field,
 )
+from tests.flows.fixtures.state import workflow_state
 from tests.observability.contracts import HANDOFF_WALL_TIME, HITL_OPERATOR_RESPONDED
 
 pytestmark = pytest.mark.timeout(60)
@@ -83,12 +83,8 @@ async def test_hitl_operator_responded_emitted_on_resume(
     )
     flow_id = f"hitl_flow_{unique_id}"
     ctx = f"ctx-{unique_id}"
-    state = ExecutionState(
-        task_id=f"a2a-{unique_id}",
-        context_id=ctx,
-        user_id="test_user",
-        session_id=f"{flow_id}:{ctx}",
-        branch_id="default",
+    state = workflow_state(
+        flow_id=flow_id, task_id=f"a2a-{unique_id}", context_id=ctx, user_id="test_user"
     )
     command = HitlHandoffCommand(
         correlation_id=uuid.uuid5(uuid.NAMESPACE_URL, f"hitl:test:{unique_id}"),

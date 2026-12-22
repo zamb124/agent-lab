@@ -17,8 +17,6 @@ from tests.sync.conftest import require_sync_di
 pytestmark = [pytest.mark.timeout(120)]
 
 
-
-
 async def _deny_matrix(
     sync_client,
     headers: dict[str, str],
@@ -93,7 +91,7 @@ async def test_cross_company_stranger_denied_everywhere(
     sync_client,
     sync_auth_headers: dict[str, str],
     stranger_headers: tuple[str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -115,7 +113,7 @@ async def test_cross_company_channel_invisible_in_inbox(
     sync_client,
     sync_auth_headers: dict[str, str],
     stranger_headers: tuple[str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -139,7 +137,7 @@ async def test_cross_company_direct_member_grant_opens_channel(
     sync_client,
     sync_auth_headers: dict[str, str],
     stranger_headers: tuple[str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

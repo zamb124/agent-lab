@@ -4,18 +4,18 @@
  * Канон:
  *   `platform:<scope>:<key>`
  *
- * `<scope>` — `frontend`, `crm`, `sync`, `office`, `rag`, `flows`, `voice`,
+ * `<scope>` — `frontend`, `networkle`, `sync`, `office`, `rag`, `flows`, `voice`,
  * `litserve`, `worktracker`, `wiki`, `stock` или `core`. Для общеплатформенных
  * вещей (тема, локаль) — `core`.
  *
- * Запрещены свободные префиксы вроде `linnex.sync.*`, `crm:*`,
+ * Запрещены свободные префиксы вроде `linnex.sync.*`, `networkle:*`,
  * `sync.chat.*` — это устаревший канон и должен быть удалён.
  */
 
 export type PlatformStorageScope =
     | 'core'
     | 'frontend'
-    | 'crm'
+    | 'networkle'
     | 'sync'
     | 'office'
     | 'rag'
@@ -29,7 +29,7 @@ export type PlatformStorageScope =
 const _ALLOWED_SCOPES: ReadonlySet<string> = new Set<PlatformStorageScope>([
     'core',
     'frontend',
-    'crm',
+    'networkle',
     'sync',
     'office',
     'rag',

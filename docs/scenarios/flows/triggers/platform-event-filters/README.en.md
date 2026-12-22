@@ -14,7 +14,7 @@ In the editor menu choose Triggers. A platform event connects the agent to actio
 
 ## Step 2. Choose Platform event and set the name
 
-This type listens to the event catalog (CRM, tasks, mail, and more). Set an id and a name such as Operator comment. Next pick the exact event type.
+This type listens to the event catalog (NetWorkle, tasks, mail, and more). Set an id and a name such as Operator comment. Next pick the exact event type.
 
 ![Choose Platform event and set the name](platform-event-filters--02-platform-event-type-selected.png)
 

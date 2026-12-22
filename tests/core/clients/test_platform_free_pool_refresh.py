@@ -1,18 +1,17 @@
 from __future__ import annotations
 
-import asyncio
-import json
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
 
 import pytest
+from fastapi import FastAPI
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     compute_platform_free_record_scores,
-    fetch_platform_free_model_records,
+    fetch_platform_free_pool,
     parse_platform_free_models,
     serialize_platform_free_models,
 )
@@ -34,58 +33,7 @@ from core.config.models import (
     SambaNovaProviderConfig,
     ZAIProviderConfig,
 )
-
-
-class _JsonGetServer:
-    def __init__(self, *, status: int, payload: Mapping[str, Any] | None = None) -> None:
-        self.status = status
-        self.payload = dict(payload) if payload is not None else None
-        self._server: asyncio.AbstractServer | None = None
-
-    @property
-    def url(self) -> str:
-        if self._server is None:
-            raise RuntimeError("server is not started")
-        host, port = self._server.sockets[0].getsockname()[:2]
-        return f"http://{host}:{port}"
-
-    async def start(self) -> None:
-        self._server = await asyncio.start_server(self._handle, "127.0.0.1", 0)
-
-    async def close(self) -> None:
-        if self._server is None:
-            return
-        self._server.close()
-        await self._server.wait_closed()
-        self._server = None
-
-    async def _handle(
-        self,
-        reader: asyncio.StreamReader,
-        writer: asyncio.StreamWriter,
-    ) -> None:
-        try:
-            _ = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), timeout=1.0)
-            body = b"{}" if self.payload is None else json.dumps(self.payload).encode("utf-8")
-            writer.write(
-                (
-                    f"HTTP/1.1 {self.status} Error\r\n"
-                    "Content-Type: application/json\r\n"
-                    f"Content-Length: {len(body)}\r\n"
-                    "Connection: close\r\n"
-                    "\r\n"
-                ).encode("ascii")
-                + body
-            )
-            await writer.drain()
-        except (asyncio.IncompleteReadError, ConnectionError, BrokenPipeError):
-            return
-        finally:
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except (ConnectionError, BrokenPipeError):
-                pass
+from tests.fixtures.emulators import EmulatorServer
 
 
 def _free_record(*, unique_id: str) -> PlatformFreeModelRecord:
@@ -126,42 +74,54 @@ def _settings_without_free_pool_keys():
     )
 
 
+@dataclass(frozen=True, slots=True)
+class SeededPool:
+    client: RedisClient
+    key: str
+    snapshot: str
+
+    async def assert_unchanged(self) -> None:
+        assert await self.client.get(self.key) == self.snapshot
+
+
 @pytest.fixture
-def platform_free_cache_key(unique_id: str, monkeypatch: pytest.MonkeyPatch) -> str:
+async def seeded_pool(
+    unique_id: str, monkeypatch: pytest.MonkeyPatch, platform_redis_client: RedisClient,
+) -> AsyncIterator[SeededPool]:
     key = f"llm:platform:free_models:test:{unique_id}"
     monkeypatch.setattr("core.ai.free_pool.PLATFORM_FREE_MODELS_CACHE_KEY", key)
-    return key
+    snapshot = serialize_platform_free_models([_free_record(unique_id=unique_id)])
+    assert await platform_redis_client.set(key, snapshot, ttl=120) is True
+    try:
+        yield SeededPool(platform_redis_client, key, snapshot)
+    finally:
+        _ = await platform_redis_client.delete(key)
 
 
 @pytest.mark.asyncio
 async def test_refresh_empty_records_keeps_existing_redis(
-    platform_free_cache_key: str,
+    seeded_pool: SeededPool,
     unique_id: str,
 ) -> None:
-    redis_client = RedisClient(get_settings().database.redis_url)
-    snapshot = serialize_platform_free_models([_free_record(unique_id=unique_id)])
-    wrote = await redis_client.set(platform_free_cache_key, snapshot, ttl=120)
-    assert wrote is True
     with pytest.raises(RuntimeError, match="empty records"):
-        await PlatformFreeModelsCache(redis_client, _settings_without_free_pool_keys()).refresh()
-    stored = await redis_client.get(platform_free_cache_key)
-    assert stored == snapshot
-    parsed = parse_platform_free_models(stored)
+        await PlatformFreeModelsCache(seeded_pool.client, _settings_without_free_pool_keys()).refresh()
+    await seeded_pool.assert_unchanged()
+    parsed = parse_platform_free_models(seeded_pool.snapshot)
     assert parsed[0].id == f"keep-{unique_id}"
 
 
 @pytest.mark.asyncio
 async def test_refresh_aa_http_500_does_not_change_redis(
-    platform_free_cache_key: str,
-    unique_id: str,
+    seeded_pool: SeededPool,
+    emulator_server: EmulatorServer,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    server = _JsonGetServer(status=500, payload={"error": "aa fail"})
-    await server.start()
-    redis_client = RedisClient(get_settings().database.redis_url)
-    snapshot = serialize_platform_free_models([_free_record(unique_id=unique_id)])
-    wrote = await redis_client.set(platform_free_cache_key, snapshot, ttl=120)
-    assert wrote is True
+    app = FastAPI()
+
+    @app.get("/benchmarks", status_code=500)
+    async def failed_benchmarks() -> dict[str, str]:
+        return {"error": "aa fail"}
+
     live = get_settings()
     settings = live.model_copy(
         update={
@@ -176,17 +136,13 @@ async def test_refresh_aa_http_500_does_not_change_redis(
             )
         }
     )
-    monkeypatch.setattr(
-        "core.ai.adapters.openrouter._OPENROUTER_BENCHMARKS_URL",
-        f"{server.url}/benchmarks",
-    )
-    try:
+    with emulator_server.serve(app) as url:
+        monkeypatch.setattr(
+            "core.ai.adapters.openrouter._OPENROUTER_BENCHMARKS_URL", f"{url}/benchmarks",
+        )
         with pytest.raises(AIProviderAdapterError):
-            await PlatformFreeModelsCache(redis_client, settings).refresh()
-        stored = await redis_client.get(platform_free_cache_key)
-        assert stored == snapshot
-    finally:
-        await server.close()
+            await PlatformFreeModelsCache(seeded_pool.client, settings).refresh()
+        await seeded_pool.assert_unchanged()
 
 
 def test_rescore_pool_record_without_catalog_raises() -> None:
@@ -210,13 +166,9 @@ def test_rescore_pool_record_without_catalog_raises() -> None:
 
 @pytest.mark.asyncio
 async def test_rescore_empty_records_does_not_write_redis(
-    platform_free_cache_key: str,
+    seeded_pool: SeededPool,
     unique_id: str,
 ) -> None:
-    redis_client = RedisClient(get_settings().database.redis_url)
-    snapshot = serialize_platform_free_models([_free_record(unique_id=unique_id)])
-    wrote = await redis_client.set(platform_free_cache_key, snapshot, ttl=120)
-    assert wrote is True
     groq_model = AIModelRecord(
         provider="groq",
         model_id=f"disabled-{unique_id}",
@@ -249,9 +201,8 @@ async def test_rescore_empty_records_does_not_write_redis(
     }
     try:
         with pytest.raises(RuntimeError, match="empty records"):
-            await PlatformFreeModelsCache(redis_client, settings).rescore(overlays=overlays)
-        stored = await redis_client.get(platform_free_cache_key)
-        assert stored == snapshot
+            await PlatformFreeModelsCache(seeded_pool.client, settings).rescore(overlays=overlays)
+        await seeded_pool.assert_unchanged()
     finally:
         stored_row = await AIModelRecord.by_provider_and_model_id("groq", groq_model.model_id)
         if stored_row is not None:
@@ -294,8 +245,10 @@ async def test_fetch_skips_unconfigured_provider_and_keeps_configured(
         }
     )
     try:
-        records = await fetch_platform_free_model_records(settings)
-        ids = [(row.provider, row.id) for row in records]
+        snapshot = await fetch_platform_free_pool(settings)
+        ids = [(row.provider, row.id) for row in snapshot.records]
+        assert set(ids) <= snapshot.catalog.keys()
+        assert ("openrouter", openrouter_model.model_id) not in snapshot.catalog
         assert ("groq", groq_model.model_id) in ids
         assert ("openrouter", openrouter_model.model_id) not in ids
     finally:

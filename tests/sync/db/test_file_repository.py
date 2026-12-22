@@ -11,11 +11,10 @@ from apps.sync.models.files import SyncFile
 
 @pytest.mark.asyncio
 async def test_file_create_and_get(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     f_test_1 = f"{unique_id}_f_test_1"
     entity = SyncFile(
         file_id=f_test_1,
@@ -37,11 +36,10 @@ async def test_file_create_and_get(
 
 @pytest.mark.asyncio
 async def test_file_list_all_company_isolation(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     f_a = f"{unique_id}_f_a"
     f_b = f"{unique_id}_f_b"
     other_company = f"{unique_id}_other_company"

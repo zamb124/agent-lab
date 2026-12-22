@@ -21,7 +21,7 @@ class DashboardStats(StrictBaseModel):
     """Счётчики витрины /dashboard: одна команда вместо запросов в каждый сервис."""
 
     flows_total: int = Field(ge=0)
-    namespaces_total: int = Field(ge=0, description="Platform Namespace компании — пространства CRM и Sync")
+    namespaces_total: int = Field(ge=0, description="Platform Namespace компании — пространства NETWORKLE и Sync")
     rag_namespaces_total: int = Field(ge=0)
     documents_files_total: int = Field(ge=0)
     litserve_models_total: int | None = Field(default=None, description="Только для компании system")

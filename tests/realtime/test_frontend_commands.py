@@ -10,20 +10,21 @@ Hop как у SPA: SESSION JWT → Centrifugo :19000 `platform.event` → bus :9
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import hashlib
 import re
 import secrets
 import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Literal
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.frontend.di import FrontendDi
+from apps.frontend.models.account_deletion_request import AccountDeletionRequest
 from apps.frontend.realtime.command_router import FRONTEND_OPERATIONS
 from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability
@@ -31,13 +32,20 @@ from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
 from core.models.api_key import ApiKeyRecord
-from core.models.identity_models import Company, User, UserBadge
-from core.types import JsonObject, JsonValue, require_json_object
+from core.models.identity_models import Company, UserBadge
+from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.utils.time import format_instant
-from core.utils.tokens import get_token_service
 from tests.fixtures.ai_provider_defaults import make_test_company
-from tests.fixtures.auth import set_test_company_member_roles
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from tests.fixtures.auth import Principal, seed_principal
+from tests.fixtures.flow_graphs import dialog_graph
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    empty_payload,
+    event_payload,
+    expect_json,
+    row_by_marker,
+)
 
 _API = "/frontend/api"
 _FLOWS_API = "/flows/api/v1"
@@ -65,14 +73,6 @@ PrincipalKind = Literal["system", "throwaway"]
 
 
 @dataclass
-class Principal:
-    token: str
-    headers: dict[str, str]
-    user_id: str
-    company_id: str
-
-
-@dataclass
 class LiveCtx:
     frontend: AsyncClient
     flows: AsyncClient
@@ -80,6 +80,7 @@ class LiveCtx:
     principal: Principal
     unique_id: str
     suffix: str
+    cleanup: AsyncExitStack
     marker: str | None = None
 
     @property
@@ -100,6 +101,7 @@ class RestMirror:
     strategy: PayloadStrategy
     body_key: str | None = None
     drop: frozenset[str] = field(default_factory=frozenset)
+    statuses: tuple[int, ...] = (200, 201, 202)
 
 
 @dataclass(frozen=True)
@@ -114,16 +116,6 @@ class OpCase:
     expect: Literal["succeeded", "failed"] = "succeeded"
 
 
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    return require_json_object(response.json(), label)
-
-
-async def _empty(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
-
-
 def _payload(**values: JsonValue) -> SetupFn:
     async def setup(ctx: LiveCtx) -> JsonObject:
         _ = ctx
@@ -135,51 +127,11 @@ def _payload(**values: JsonValue) -> SetupFn:
 # --- seeding -------------------------------------------------------------------------
 
 
-async def seed_principal(frontend_di, *, unique_id: str) -> Principal:
-    """Отдельная компания + admin для мутаций, которые нельзя делать на `system`."""
-    user_id = f"live-frontend-user-{unique_id}"
-    company_id = f"live-frontend-co-{unique_id}"
-    roles = ["owner", "admin"]
-    user = User(
-        user_id=user_id,
-        name=f"Live frontend {unique_id}",
-        emails=[f"{user_id}@test.local"],
-        companies={company_id: roles},
-        active_company_id=company_id,
-    )
-    _ = await User.set(user)
-    company = make_test_company(
-        company_id=company_id,
-        name=f"Live frontend company {unique_id}",
-        owner_user_id=user_id,
-        members={user_id: roles},
-    )
-    company.subdomain = company_id
-    _ = await Company.set(company)
-    await set_test_company_member_roles(
-        frontend_di.authz_service, company_id=company_id, user_id=user_id, roles=roles
-    )
-    token = get_token_service().create_token(user_id, company_id=company_id, roles=roles)
-    return Principal(token=token, headers={"Authorization": f"Bearer {token}"}, user_id=user_id, company_id=company_id)
-
-
 async def _seed_member(ctx: LiveCtx, *, roles: list[str]) -> str:
-    user_id = f"live-member-{ctx.token()}"
-    member = User(
-        user_id=user_id,
-        name=f"Live member {ctx.token()}",
-        emails=[f"{user_id}@test.local"],
-        companies={ctx.principal.company_id: roles},
-        active_company_id=ctx.principal.company_id,
+    member = await seed_principal(
+        ctx.frontend_di, unique_id=ctx.token(), company_id=ctx.principal.company_id, roles=roles
     )
-    _ = await User.set(member)
-    await set_test_company_member_roles(
-        ctx.frontend_di.authz_service,
-        company_id=ctx.principal.company_id,
-        user_id=user_id,
-        roles=roles,
-    )
-    return user_id
+    return member.user_id
 
 
 async def _seed_target_company(ctx: LiveCtx) -> Company:
@@ -197,20 +149,9 @@ async def _seed_target_company(ctx: LiveCtx) -> Company:
 
 async def _create_flow(ctx: LiveCtx) -> str:
     flow_id = f"live-frontend-flow-{ctx.token()}"
-    body: JsonObject = {
-        "flow_id": flow_id,
-        "name": f"Live frontend flow {ctx.token()}",
-        "entry": "echo",
-        "nodes": {
-            "echo": {
-                "node_type": "code",
-                "code": "async def run(args, state):\n    state['answer'] = '42'\n    return state\n",
-            }
-        },
-        "edges": [{"from_node": "echo", "to_node": None}],
-    }
+    body = dialog_graph(name=f"Live frontend flow {ctx.token()}", flow_id=flow_id)
     response = await ctx.flows.post(f"{_FLOWS_API}/flows/", headers=ctx.headers, json=body)
-    _ = await _expect_json(response, ok=(200, 201), label="flow_create")
+    _ = expect_json(response, ok=(200, 201), label="flow_create")
     return flow_id
 
 
@@ -226,7 +167,7 @@ def _embed_body(ctx: LiveCtx, flow_id: str) -> JsonObject:
 async def _create_embed(ctx: LiveCtx) -> JsonObject:
     flow_id = await _create_flow(ctx)
     response = await ctx.frontend.post(f"{_API}/embed/configs", headers=ctx.headers, json=_embed_body(ctx, flow_id))
-    created = await _expect_json(response, ok=(200,), label="embed_create")
+    created = expect_json(response, ok=(200,), label="embed_create")
     ctx.marker = str(created["embed_id"])
     return created
 
@@ -235,7 +176,7 @@ async def _create_api_key(ctx: LiveCtx) -> str:
     response = await ctx.frontend.post(
         f"{_API}/api-keys", headers=ctx.headers, json={"name": f"Live key {ctx.token()}", "scopes": ["agents:read"]}
     )
-    created = await _expect_json(response, ok=(200,), label="api_key_create")
+    created = expect_json(response, ok=(200,), label="api_key_create")
     key_id = str(created["key_id"])
     ctx.marker = key_id
     return key_id
@@ -246,7 +187,7 @@ async def _create_namespace(ctx: LiveCtx, *, name: str | None = None) -> str:
     response = await ctx.frontend.post(
         f"{_API}/namespaces", headers=ctx.headers, json={"name": resolved_name, "description": "identity"}
     )
-    _ = await _expect_json(response, ok=(200, 201), label="namespace_create")
+    _ = expect_json(response, ok=(200, 201), label="namespace_create")
     ctx.marker = resolved_name
     return resolved_name
 
@@ -266,13 +207,13 @@ async def _custom_provider_body(ctx: LiveCtx) -> JsonObject:
 async def _create_custom_provider(ctx: LiveCtx) -> str:
     body = await _custom_provider_body(ctx)
     response = await ctx.frontend.post(f"{_API}/settings/ai-providers/custom", headers=ctx.headers, json=body)
-    _ = await _expect_json(response, ok=(200,), label="custom_provider_create")
+    _ = expect_json(response, ok=(200,), label="custom_provider_create")
     return str(body["id"])
 
 
 async def _get(ctx: LiveCtx, path: str) -> JsonObject:
     response = await ctx.frontend.get(f"{_API}{path}", headers=ctx.headers)
-    return await _expect_json(response, ok=(200,), label=f"GET {path}")
+    return expect_json(response, ok=(200,), label=f"GET {path}")
 
 
 # --- setups ----------------------------------------------------------------------------
@@ -327,6 +268,21 @@ async def _setup_team_remove(ctx: LiveCtx) -> JsonObject:
     return {"user_id": await _seed_member(ctx, roles=["viewer"])}
 
 
+async def _setup_router_limits(ctx: LiveCtx) -> JsonObject:
+    return {
+        "project_id": f"project-{ctx.token()}", "revision": 0,
+        "managed_daily_limit_rub": "1.00000001", "byok_daily_requests": None,
+    }
+
+
+async def _setup_router_projects(ctx: LiveCtx) -> JsonObject:
+    response = await ctx.frontend.put(
+        f"{_API}/api-keys/project-limits", headers=ctx.headers, json=await _setup_router_limits(ctx),
+    )
+    ctx.marker = str(expect_json(response, ok=(200,), label="router_limits")["project_id"])
+    return {"limit": 200, "offset": 0}
+
+
 async def _setup_api_keys_list(ctx: LiveCtx) -> JsonObject:
     _ = await _create_api_key(ctx)
     return {"limit": 200, "offset": 0}
@@ -370,7 +326,7 @@ async def _setup_desktop_auth_exchange(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.post(
         f"{_API}/desktop-auth/approve", headers=ctx.headers, json=_desktop_auth_approve_body(ctx, challenge)
     )
-    approved = await _expect_json(response, ok=(200,), label="desktop_auth_approve")
+    approved = expect_json(response, ok=(200,), label="desktop_auth_approve")
     return {"handoff_code": approved["handoff_code"], "code_verifier": verifier}
 
 
@@ -402,7 +358,7 @@ async def _setup_system_access_revoke(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.post(
         f"{_API}/companies/{company.company_id}/system-access", headers=ctx.headers, json={"role": "viewer"}
     )
-    _ = await _expect_json(response, ok=(200,), label="system_access_grant")
+    _ = expect_json(response, ok=(200,), label="system_access_grant")
     return {"company_id": company.company_id}
 
 
@@ -495,7 +451,7 @@ async def _setup_trace_tree(ctx: LiveCtx) -> JsonObject:
 
 async def _seed_catalog_model(ctx: LiveCtx) -> str:
     model_id = f"live/identity-{ctx.unique_id}"
-    await AIModelRecord.set(
+    _ = await AIModelRecord.set(
         AIModelRecord(
             provider="openrouter",
             model_id=model_id,
@@ -526,7 +482,7 @@ async def _setup_score_upsert(ctx: LiveCtx) -> JsonObject:
 async def _setup_score_delete(ctx: LiveCtx) -> JsonObject:
     payload = await _setup_score_upsert(ctx)
     response = await ctx.frontend.put(f"{_API}/platform/llm-model-scores", headers=ctx.headers, json=payload)
-    _ = await _expect_json(response, ok=(200,), label="score_upsert")
+    _ = expect_json(response, ok=(200,), label="score_upsert")
     return {"capability": payload["capability"], "provider": payload["provider"], "model_id": payload["model_id"]}
 
 
@@ -537,13 +493,13 @@ async def _setup_capability_remove(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.put(
         f"{_API}/settings/ai-providers/voice_tts", headers=ctx.headers, json={"provider": "litserve"}
     )
-    _ = await _expect_json(response, ok=(200,), label="capability_put")
+    _ = expect_json(response, ok=(200,), label="capability_put")
     return {"capability": "voice_tts"}
 
 
 async def _setup_llm_context_remove(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.put(f"{_API}/settings/ai-providers/llm-context", headers=ctx.headers, json={"mode": "window"})
-    _ = await _expect_json(response, ok=(200,), label="llm_context_put")
+    _ = expect_json(response, ok=(200,), label="llm_context_put")
     return {}
 
 
@@ -579,6 +535,21 @@ async def _setup_embed_code(ctx: LiveCtx) -> JsonObject:
     return {"embed_id": created["embed_id"], "public_origin": _PUBLIC_ORIGIN}
 
 
+async def _seed_deletion_request(ctx: LiveCtx) -> JsonObject:
+    email = f"delete-{ctx.token()}@example.test"
+    await AccountDeletionRequest.submit(email)
+    row = await AccountDeletionRequest.objects.filter(email=email).get_or_none()
+    assert row is not None
+    ctx.marker = row.request_id
+    _ = ctx.cleanup.push_async_callback(AccountDeletionRequest.delete_by_id, row.request_id)
+    return {"request_id": row.request_id}
+
+
+async def _setup_deletion_queue(ctx: LiveCtx) -> JsonObject:
+    _ = await _seed_deletion_request(ctx)
+    return {"limit": 200}
+
+
 async def _setup_lead_requests(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.post(
         f"{_API}/leads",
@@ -589,7 +560,7 @@ async def _setup_lead_requests(ctx: LiveCtx) -> JsonObject:
             "interested_products": ["agents"],
         },
     )
-    created = await _expect_json(response, ok=(200,), label="lead_create")
+    created = expect_json(response, ok=(200,), label="lead_create")
     ctx.marker = str(created["lead_request_id"])
     return {"limit": 200}
 
@@ -633,7 +604,7 @@ async def _setup_storage_probe(ctx: LiveCtx) -> JsonObject:
     _ = ctx
     await _ensure_ext_bucket("ext-a")
     body = _storage_body(name="probe", bucket="ext-a")
-    body.pop("name")
+    del body["name"]
     return body
 
 
@@ -696,10 +667,10 @@ async def _setup_storage_migration_get(ctx: LiveCtx) -> JsonObject:
 
 _CASES: dict[str, OpCase] = {
     "frontend/dashboard/stats_requested": OpCase(
-        RestMirror("GET", f"{_API}/dashboard/stats", "none"), _empty, True, "succeeded_only"
+        RestMirror("GET", f"{_API}/dashboard/stats", "none"), empty_payload, True, "succeeded_only"
     ),
     "frontend/company_settings/get_requested": OpCase(
-        RestMirror("GET", f"{_API}/settings/company", "none"), _empty, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/settings/company", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/company_settings/update_requested": OpCase(
         RestMirror("PATCH", f"{_API}/settings/company", "body"),
@@ -725,6 +696,25 @@ _CASES: dict[str, OpCase] = {
     ),
     "frontend/invites/generate_requested": OpCase(
         RestMirror("POST", f"{_API}/invites/generate", "body"), _payload(role="developer"), True, "succeeded_only"
+    ),
+    "frontend/router_project_models/list_requested": OpCase(
+        RestMirror("GET", f"{_API}/api-keys/project-models", "query"),
+        _payload(limit=200, offset=0), True, principal="throwaway",
+    ),
+    "frontend/router_project_limits/list_requested": OpCase(
+        RestMirror("GET", f"{_API}/api-keys/project-limits", "query"),
+        _setup_router_projects,
+        True,
+        "marker_row",
+        principal="throwaway",
+        marker_key="project_id",
+    ),
+    "frontend/router_project_limits/update_requested": OpCase(
+        RestMirror("PUT", f"{_API}/api-keys/project-limits", "body"),
+        _setup_router_limits,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"project_id"}),
     ),
     "frontend/api_keys/list_requested": OpCase(
         RestMirror("GET", f"{_API}/api-keys", "query"),
@@ -775,7 +765,7 @@ _CASES: dict[str, OpCase] = {
         RestMirror("POST", f"{_API}/namespaces", "body"), _setup_namespace_create, False
     ),
     "frontend/namespaces/personal_requested": OpCase(
-        RestMirror("GET", f"{_API}/namespaces/me/personal", "none"), _empty, True
+        RestMirror("GET", f"{_API}/namespaces/me/personal", "none"), empty_payload, True
     ),
     "frontend/companies/slug_check_requested": OpCase(
         RestMirror("POST", f"{_API}/companies/check-slug", "body"), _setup_slug_check, True
@@ -817,10 +807,10 @@ _CASES: dict[str, OpCase] = {
         RestMirror("POST", f"{_API}/authz/explorer/revoke", "body"), _setup_explorer_revoke, False
     ),
     "frontend/billing/subscription_requested": OpCase(
-        RestMirror("GET", f"{_API}/billing/subscription", "none"), _empty, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/billing/subscription", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/billing/usage_requested": OpCase(
-        RestMirror("GET", f"{_API}/billing/usage", "none"), _empty, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/billing/usage", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/billing/plan_change_requested": OpCase(
         RestMirror("PATCH", f"{_API}/billing/plan", "body"),
@@ -838,7 +828,7 @@ _CASES: dict[str, OpCase] = {
         expect="failed",
     ),
     "frontend/billing/payment_history_requested": OpCase(
-        RestMirror("GET", f"{_API}/billing/history", "none"), _empty, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/billing/history", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/platform_billing/companies_overview_requested": OpCase(
         RestMirror("GET", f"{_API}/platform-billing/companies-billing-overview", "query"),
@@ -862,7 +852,7 @@ _CASES: dict[str, OpCase] = {
         "succeeded_only",
     ),
     "frontend/platform_billing/prices_requested": OpCase(
-        RestMirror("GET", f"{_API}/platform-billing/prices", "none"), _empty, True
+        RestMirror("GET", f"{_API}/platform-billing/prices", "none"), empty_payload, True
     ),
     "frontend/platform_billing/prices_update_requested": OpCase(
         RestMirror("PUT", f"{_API}/platform-billing/prices", "body_key", body_key="catalog"),
@@ -870,7 +860,7 @@ _CASES: dict[str, OpCase] = {
         True,
     ),
     "frontend/platform_billing/default_settlement_rules_requested": OpCase(
-        RestMirror("GET", f"{_API}/platform-billing/default-settlement-rules", "none"), _empty, True
+        RestMirror("GET", f"{_API}/platform-billing/default-settlement-rules", "none"), empty_payload, True
     ),
     "frontend/platform_billing/settlement_rules_requested": OpCase(
         RestMirror("GET", f"{_API}/platform-billing/settlement-rules/{{company_id}}", "none"), _setup_company_id, True
@@ -936,7 +926,7 @@ _CASES: dict[str, OpCase] = {
         RestMirror("GET", f"{_API}/platform-tracing/traces/{{trace_id}}", "none"), _setup_trace_tree, True
     ),
     "frontend/llm_model_scores/list_requested": OpCase(
-        RestMirror("GET", f"{_API}/platform/llm-model-scores", "none"), _empty, True, "succeeded_only"
+        RestMirror("GET", f"{_API}/platform/llm-model-scores", "none"), empty_payload, True, "succeeded_only"
     ),
     "frontend/llm_model_scores/upsert_requested": OpCase(
         RestMirror("PUT", f"{_API}/platform/llm-model-scores", "body"),
@@ -953,14 +943,14 @@ _CASES: dict[str, OpCase] = {
     # Обход внешних провайдеров зависит от сети: сверяем границу — не-system компания получает `forbidden`.
     "frontend/llm_model_scores/refresh_cache_requested": OpCase(
         RestMirror("POST", f"{_API}/platform/llm-model-scores/refresh-cache", "none"),
-        _empty,
+        empty_payload,
         True,
         principal="throwaway",
         expect="failed",
     ),
     "frontend/llm_model_scores/probe_providers_requested": OpCase(
         RestMirror("POST", f"{_API}/platform/llm-model-scores/probe-providers", "none"),
-        _empty,
+        empty_payload,
         True,
         principal="throwaway",
         expect="failed",
@@ -1008,7 +998,7 @@ _CASES: dict[str, OpCase] = {
         principal="throwaway",
     ),
     "frontend/ai_providers/resolved_requested": OpCase(
-        RestMirror("GET", f"{_API}/settings/ai-providers/resolved", "none"), _empty, True, principal="throwaway"
+        RestMirror("GET", f"{_API}/settings/ai-providers/resolved", "none"), empty_payload, True, principal="throwaway"
     ),
     "frontend/embed_configs/create_requested": OpCase(
         RestMirror("POST", f"{_API}/embed/configs", "body"),
@@ -1045,7 +1035,7 @@ _CASES: dict[str, OpCase] = {
     ),
     "frontend/company_storages/list_requested": OpCase(
         RestMirror("GET", f"{_API}/company-storages", "none"),
-        _empty,
+        empty_payload,
         True,
         "succeeded_only",
         principal="throwaway",
@@ -1121,6 +1111,14 @@ _CASES: dict[str, OpCase] = {
         principal="throwaway",
         volatile=frozenset({"badge_id"}),
     ),
+    "frontend/deletion_requests/list_requested": OpCase(
+        RestMirror("GET", f"{_API}/deletion-requests", "query", statuses=(200,)),
+        _setup_deletion_queue, True, "marker_row", marker_key="request_id",
+    ),
+    "frontend/deletion_requests/close_requested": OpCase(
+        RestMirror("POST", f"{_API}/deletion-requests/close", "body", statuses=(204,)),
+        _seed_deletion_request, False,
+    ),
     "frontend/lead_requests/list_requested": OpCase(
         RestMirror("GET", f"{_API}/lead-requests", "query"),
         _setup_lead_requests,
@@ -1134,74 +1132,7 @@ _CASES: dict[str, OpCase] = {
 # --- runner -----------------------------------------------------------------------------
 
 
-def _normalize(value: JsonValue, volatile: frozenset[str]) -> JsonValue:
-    if isinstance(value, dict):
-        return {k: _normalize(v, volatile) for k, v in value.items() if k not in _VOLATILE_KEYS and k not in volatile}
-    if isinstance(value, list):
-        return [_normalize(item, volatile) for item in value]
-    if isinstance(value, str):
-        return _TRANSPORT_MARKER.sub("-x-", value)
-    return value
-
-
-def _row_by_marker(payload: JsonObject, *, marker_key: str, marker: str) -> JsonObject:
-    items = payload.get("items")
-    if not isinstance(items, list):
-        raise AssertionError("list payload must have items[]")
-    matched = [item for item in items if isinstance(item, dict) and item.get(marker_key) == marker]
-    if len(matched) != 1:
-        raise AssertionError(f"expected one row {marker_key}={marker!r}, got {len(matched)}")
-    return require_json_object(matched[0], "list.row")
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _ws_command(
-    *,
-    principal: Principal,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 60.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(principal.token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(principal.token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            if event.get("type") not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    async with AsyncClient(base_url="http://localhost:9025", headers=principal.headers, timeout=30.0) as realtime:
-        terminal_http = await realtime.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    assert require_json_object(terminal_http.json(), "terminal")["type"] == terminal_ws["type"]
-    return terminal_ws
+_normalize = CommandResult(_VOLATILE_KEYS, _TRANSPORT_MARKER, "-x-").normalize
 
 
 def _query_value(value: JsonValue) -> str:
@@ -1219,7 +1150,7 @@ def _error_identity(payload: JsonObject) -> tuple[JsonValue, JsonValue]:
 async def _rest_command(
     *, client: AsyncClient, principal: Principal, rest: RestMirror, payload: JsonObject, expect_error: bool = False
 ) -> JsonObject:
-    path_params = {key: _query_value(payload[key]) for key in _PATH_PLACEHOLDER.findall(rest.url)}
+    path_params = {key: _query_value(payload[key]) for m in _PATH_PLACEHOLDER.finditer(rest.url) if (key := m.group(1))}
     url = rest.url.format(**path_params)
     json_body: JsonValue | None = None
     query: dict[str, str] | None = None
@@ -1236,8 +1167,8 @@ async def _rest_command(
     response = await client.request(rest.method, url, headers=principal.headers, json=json_body, params=query)
     if expect_error:
         assert response.status_code >= 400, f"REST {rest.method} {url} ожидал ошибку, получил {response.status_code}"
-        return require_json_object(response.json(), f"REST error {rest.method} {url}")
-    return await _expect_json(response, ok=(200, 201, 202), label=f"REST {rest.method} {url}")
+        return parse_json_object(response.content)
+    return expect_json(response, ok=rest.statuses, label=f"REST {rest.method} {url}")
 
 
 def test_every_frontend_operation_has_live_case() -> None:
@@ -1252,23 +1183,23 @@ def test_every_frontend_operation_has_live_case() -> None:
 @pytest.mark.parametrize("canonical_type", sorted(_CASES))
 async def test_frontend_op_ws_rest_identical(
     canonical_type: str,
+    command_cleanup: AsyncExitStack,
+    system_commands: CommandSession,
     frontend_service: None,
     flows_service: None,
     realtime_service: None,
     frontend_client_http: AsyncClient,
     flows_client_http: AsyncClient,
-    frontend_di,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
-    system_user_id: str,
+    frontend_di: FrontendDi,
     unique_id: str,
 ) -> None:
     _ = frontend_service, flows_service, realtime_service
     case = _CASES[canonical_type]
-    if case.principal == "system":
-        principal = Principal(token=auth_token_system, headers=auth_headers_system, user_id=system_user_id, company_id="system")
-    else:
-        principal = await seed_principal(frontend_di, unique_id=unique_id)
+    session = system_commands
+    if case.principal == "throwaway":
+        owner = await seed_principal(frontend_di, unique_id=unique_id)
+        session = CommandSession(owner, system_commands.clients)
+    principal = session.principal
 
     def make_ctx(suffix: str) -> LiveCtx:
         return LiveCtx(
@@ -1278,12 +1209,13 @@ async def test_frontend_op_ws_rest_identical(
             principal=principal,
             unique_id=unique_id,
             suffix=suffix,
+            cleanup=command_cleanup,
         )
 
     ws_ctx = make_ctx("ws")
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(principal=principal, canonical_type=canonical_type, payload=ws_payload)
-    ws_result = _event_payload(ws_event)
+    ws_event = await session.send(canonical_type=canonical_type, payload=ws_payload, timeout_sec=60.0)
+    ws_result = event_payload(ws_event)
     if case.expect == "failed":
         assert str(ws_event["type"]).endswith("_failed"), f"WS {canonical_type} ожидал _failed, получил {ws_event['type']}"
         rest_error = await _rest_command(
@@ -1306,13 +1238,16 @@ async def test_frontend_op_ws_rest_identical(
     rest_result = await _rest_command(
         client=frontend_client_http, principal=principal, rest=case.rest, payload=rest_payload
     )
+    if canonical_type == "frontend/deletion_requests/close_requested":
+        for marker in (ws_ctx.marker, rest_marker):
+            assert marker and await AccountDeletionRequest.get(marker) is None
     if case.compare == "succeeded_only":
         return
     if case.compare == "marker_row":
         if rest_marker is None:
             raise AssertionError("marker_row compare requires marker")
-        ws_result = _row_by_marker(ws_result, marker_key=case.marker_key, marker=rest_marker)
-        rest_result = _row_by_marker(rest_result, marker_key=case.marker_key, marker=rest_marker)
+        ws_result = row_by_marker(ws_result, case.marker_key, rest_marker)
+        rest_result = row_by_marker(rest_result, case.marker_key, rest_marker)
     if canonical_type in {
         "frontend/api_keys/create_requested",
         "frontend/api_keys/update_requested",

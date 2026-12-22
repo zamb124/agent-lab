@@ -22,8 +22,8 @@ describe('hrefForDeepLinkNavigation', () => {
     });
 
     it('другой origin — полный href', () => {
-        const opened = new URL('https://acme.linnex.io/crm/');
-        expect(hrefForDeepLinkNavigation(opened, 'https://linnex.io')).toBe('https://acme.linnex.io/crm/');
+        const opened = new URL('https://acme.linnex.io/networkle/');
+        expect(hrefForDeepLinkNavigation(opened, 'https://linnex.io')).toBe('https://acme.linnex.io/networkle/');
     });
 
     it('на корне без search/hash — просто /', () => {

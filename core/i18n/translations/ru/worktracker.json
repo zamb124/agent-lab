@@ -183,7 +183,7 @@
     "generic": "Задача",
     "operator_handoff": "Оператору",
     "agent_job": "Агенту",
-    "crm_activity": "CRM"
+    "networkle_activity": "NetWorkle"
   },
   "state": {
     "open": "Открыта",

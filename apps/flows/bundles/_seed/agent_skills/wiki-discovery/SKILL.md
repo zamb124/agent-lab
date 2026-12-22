@@ -14,7 +14,7 @@ Find pages and reverse links without inventing ids.
 
 1. Search — `wiki_search(query, mode=auto|semantic|lexical, root_page_id?, published_only?, limit?)`. Prefer `auto`.
 2. Open hit — load `wiki-pages` → `wiki_get_markdown(wiki_page_id)`.
-3. Backlinks — `wiki_list_backlinks(target_kind, target_id)` for `wiki_page` / `crm_entity` / `file` / `work_item` / `sync_message` / `url`.
+3. Backlinks — `wiki_list_backlinks(target_kind, target_id)` for `wiki_page` / `networkle_entity` / `file` / `work_item` / `sync_message` / `url`.
 
 ## Rules
 

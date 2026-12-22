@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-import json
-
 import httpx2
 import pytest
+from openai import DefaultHttpx2Client, OpenAI
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.llm_proxy.proxy import (
-    _build_usage_payload,
-    _finish_llm_proxy_sse,
-    _is_rate_limit_error,
-    _llm_proxy_error_message,
-    _LlmProxyCallState,
-    _resolve_llm_proxy_model,
-    _validate_requested_llm_proxy_model,
+from apps.flows.src.llm_proxy.catalog import (
     read_llm_proxy_model_ids,
+    resolve_chat_model,
+    validate_requested_model,
+)
+from apps.flows.src.llm_proxy.completion import (
+    ProxyCallState,
+    call_error,
+    finish_sse,
+    is_rate_limit_error,
 )
 from core.ai.models import AIModelRecord, ResolvedAIModel
 from core.ai.providers import (
@@ -24,30 +24,31 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     AICapability,
 )
+from core.clients.llm.openai_api_codec import build_chat_completion_chunk, sse_data_line
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.websocket import WsCommandError
-from tests.flows.llm_proxy._helpers import company_id_from_auth_token, ensure_company_public_flows
 
 
 def test_validate_requested_agent_model_rejects_unknown_model() -> None:
     allowed = {LINNEX_LLM_AUTO_MODEL, "openrouter:qwen/qwen3-coder:free"}
     with pytest.raises(WsCommandError) as exc_info:
-        _ = _validate_requested_llm_proxy_model("anthropic:claude-3.5-sonnet", allowed)
+        _ = validate_requested_model("anthropic:claude-3.5-sonnet", allowed)
     assert exc_info.value.code == "ws_invalid_payload"
     assert exc_info.value.error_code == "llm_proxy_model_not_allowed"
 
 
 def test_validate_requested_agent_model_accepts_auto() -> None:
     allowed = {LINNEX_LLM_AUTO_MODEL}
-    assert _validate_requested_llm_proxy_model("auto", allowed) == LINNEX_LLM_AUTO_MODEL
+    assert validate_requested_model("auto", allowed) == LINNEX_LLM_AUTO_MODEL
 
 
 @pytest.mark.asyncio
 async def test_read_llm_proxy_model_ids_uses_catalog_and_llm_models_service(
     di: FlowsDi,
-    auth_token: str,
+    seed_public_flows: None,
     unique_id: str,
 ) -> None:
-    await ensure_company_public_flows(company_id_from_auth_token(auth_token), di)
+    _ = seed_public_flows
     model_id = f"qwen-{unique_id}:free"
     catalog_record = AIModelRecord(
         provider="openrouter",
@@ -84,7 +85,7 @@ async def test_read_llm_proxy_model_ids_uses_catalog_and_llm_models_service(
 def test_llm_proxy_resolves_exact_selection(
     requested: str, use_mock_auto: bool, provider: str, model: str,
 ) -> None:
-    resolved = _resolve_llm_proxy_model(requested, use_mock_auto=use_mock_auto)
+    resolved = resolve_chat_model(requested, use_mock_auto=use_mock_auto)
     assert resolved == ResolvedAIModel(
         capability=AICapability.LLM_CHAT,
         provider=provider,
@@ -103,72 +104,199 @@ def test_llm_proxy_resolves_exact_selection(
 )
 def test_other_endpoints_never_resolve_as_chat_models(requested: str, error_code: str) -> None:
     with pytest.raises(WsCommandError) as failure:
-        _ = _resolve_llm_proxy_model(requested, use_mock_auto=True)
+        _ = resolve_chat_model(requested, use_mock_auto=True)
     assert failure.value.error_code == error_code
 
 
 def test_is_rate_limit_error_detects_429_and_cooldown() -> None:
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     response = httpx2.Response(429, request=request)
-    assert _is_rate_limit_error(
+    assert is_rate_limit_error(
         httpx2.HTTPStatusError("429", request=request, response=response),
         provider="openrouter",
     )
-    assert _is_rate_limit_error(
+    assert is_rate_limit_error(
         RuntimeError("LLM stream: нет доступных model candidates"),
         provider="openrouter",
     )
-    assert not _is_rate_limit_error(ValueError("weird"), provider="openrouter")
+    assert not is_rate_limit_error(ValueError("weird"), provider="openrouter")
     ok_response = httpx2.Response(500, request=request)
-    assert not _is_rate_limit_error(
+    assert not is_rate_limit_error(
         httpx2.HTTPStatusError("500", request=request, response=ok_response),
         provider="openrouter",
     )
 
 
-def test_llm_proxy_error_message_rate_limit_and_generic() -> None:
+def test_llm_proxy_call_error_rate_limit_and_generic() -> None:
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
     response = httpx2.Response(429, request=request)
-    rate_limited = _llm_proxy_error_message(
+    rate_limited = call_error(
         httpx2.HTTPStatusError("429", request=request, response=response),
         "openrouter:qwen/qwen3-coder:free",
         provider="openrouter",
     )
-    assert "Превышен лимит запросов" in rate_limited
-    assert "openrouter:qwen/qwen3-coder:free" in rate_limited
-    generic = _llm_proxy_error_message(ValueError("weird"), "auto", provider="openrouter")
-    assert "временно недоступна" in generic
+    assert "Превышен лимит запросов" in rate_limited.detail
+    assert "openrouter:qwen/qwen3-coder:free" in rate_limited.detail
+    generic = call_error(ValueError("weird"), "auto", provider="openrouter")
+    assert "временно недоступна" in generic.detail
 
 
-def test_build_usage_payload_platform_includes_zero_cost() -> None:
-    usage = _build_usage_payload(input_tokens=3, output_tokens=5, cost_origin="platform")
-    assert usage == {
-        "prompt_tokens": 3,
-        "completion_tokens": 5,
-        "total_tokens": 8,
-        "cost": 0.0,
-    }
-    company_usage = _build_usage_payload(input_tokens=1, output_tokens=2, cost_origin="company")
-    assert "cost" not in company_usage
-    assert company_usage["total_tokens"] == 3
+@pytest.mark.parametrize("evidence", [
+    {"input_tokens": -1, "output_tokens": 2}, {"input_tokens": 0, "output_tokens": False},
+    {"input_tokens": 7, "prompt_tokens": 5, "output_tokens": 2},
+    {"input_tokens": 7, "completion_tokens": 3, "output_tokens": 2},
+    {"input_tokens": 7, "output_tokens": 2, "total_tokens": 10},
+    {}, {"input_tokens": 2}, {"input_tokens": 2, "output_tokens": 0, "usage_unconfirmed": True},
+    {"input_tokens": 2, "output_tokens": 1, "prompt_tokens_details": {"cached_tokens": 3}},
+])
+def test_uncertain_usage_never_becomes_an_empty_invoice(evidence: JsonObject) -> None:
+    state = ProxyCallState(content_parts=["ok"])
+    assert state.usage() is None
+    state.apply_invoke_usage(evidence)
+    assert state.usage() is None
+    finish, done = finish_sse(state, completion_id="c1", response_model_id="auto", provider="openai")
+    assert b'"usage"' not in finish and done.strip() == b"data: [DONE]"
+
+
+def test_confirmed_zero_tokens_are_not_a_price() -> None:
+    state = ProxyCallState()
+    state.apply_invoke_usage({
+        "prompt_tokens": 0, "completion_tokens": 0, "provider_reported_cost": 0.001,
+        "provider_upstream_inference_cost": 0.0008,
+    })
+    assert state.usage() == {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
 
 
 def test_stream_llm_proxy_sse_emits_rate_limit_error() -> None:
     request = httpx2.Request("POST", "https://openrouter.ai/api/v1/chat/completions")
-    state = _LlmProxyCallState(
+    state = ProxyCallState(
         input_tokens=7,
         output_tokens=3,
         stream_error=httpx2.HTTPStatusError(
             "429 Too Many Requests", request=request, response=httpx2.Response(429, request=request),
         ),
     )
-    error, usage, finish, done = _finish_llm_proxy_sse(
+    error, = finish_sse(
         state, completion_id="c1", response_model_id="openrouter:qwen/qwen3-coder:free",
-        provider="openrouter", cost_origin="platform",
+        provider="openrouter",
     )
-    assert "Превышен лимит запросов" in error.decode()
-    assert json.loads(usage.removeprefix(b"data: "))["usage"] == {
-        "prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10, "cost": 0.0,
+    payload = parse_json_object(error.removeprefix(b"data: "))
+    assert set(payload) == {"error"}
+    issue = require_json_object(payload["error"])
+    assert issue["type"] == "rate_limit_error"
+    assert issue["code"] == "llm_proxy_rate_limited"
+    assert isinstance(issue["message"], str) and "Превышен лимит запросов" in issue["message"]
+
+
+def test_stream_error_after_content_does_not_emit_success_or_provider_details() -> None:
+    state = ProxyCallState(content_parts=["partial"], stream_error=ValueError("private detail"))
+    error, = finish_sse(
+        state, completion_id="c1", response_model_id="auto", provider="openrouter",
+    )
+    assert b"private detail" not in error
+    payload = parse_json_object(error.removeprefix(b"data: "))
+    assert set(payload) == {"error"}
+    issue = require_json_object(payload["error"])
+    assert issue["type"] == "api_error"
+    assert issue["code"] == "llm_proxy_upstream"
+
+
+def test_successful_stream_reports_usage_and_finishes_once() -> None:
+    state = ProxyCallState(content_parts=["ok"])
+    state.apply_invoke_usage({"input_tokens": 7, "output_tokens": 3, "provider_reported_cost": 0.002})
+    finish, usage, done = finish_sse(
+        state,
+        completion_id="c1", response_model_id="auto", provider="openrouter",
+    )
+    assert parse_json_object(usage.removeprefix(b"data: "))["usage"] == {
+        "prompt_tokens": 7, "completion_tokens": 3, "total_tokens": 10,
     }
-    assert json.loads(finish.removeprefix(b"data: "))["choices"][0]["finish_reason"] == "stop"
+    choices = require_json_array(parse_json_object(finish.removeprefix(b"data: "))["choices"])
+    assert require_json_object(choices[0])["finish_reason"] == "stop"
     assert done.strip() == b"data: [DONE]"
+
+
+
+@pytest.mark.parametrize("details", [
+    {"cached_tokens": 80, "cache_write_tokens": 0},
+    {"cached_tokens": 80, "cache_write_tokens": 5, "cache_write_5m_tokens": 3, "cache_write_1h_tokens": 2},
+    {"cached_tokens": 80, "cache_write_tokens": 5, "cache_write_tokens_details": {"ttl_30m_tokens": 3, "ttl_12h_tokens": 2}},
+])
+def test_response_and_stream_keep_cache_usage_without_adding_to_total(details: JsonObject) -> None:
+    state = ProxyCallState(content_parts=["ok"])
+    state.apply_invoke_usage({
+        "input_tokens": 100, "output_tokens": 2,
+        "prompt_tokens_details": details,
+    })
+    expected = {
+        "prompt_tokens": 100, "completion_tokens": 2, "total_tokens": 102,
+        "prompt_tokens_details": details,
+    }
+    assert state.usage() == expected
+    _, usage, _ = finish_sse(
+        state, completion_id="c1", response_model_id="auto", provider="openrouter",
+    )
+    assert parse_json_object(usage.removeprefix(b"data: "))["usage"] == expected
+
+
+@pytest.mark.parametrize("invalid", [True, False])
+def test_invalid_result_never_emits_success(invalid: bool) -> None:
+    state = ProxyCallState(tool_calls=[{"id": "internal-only"}] if invalid else [])
+    code = "llm_proxy_invalid_tool_calls" if invalid else "llm_proxy_empty_response"
+    with pytest.raises(WsCommandError) as failure:
+        _ = state.result_tools(stream=False)
+    assert failure.value.error_code == code
+    event, = finish_sse(state, completion_id="c1", response_model_id="auto", provider="openrouter")
+    assert b"internal-only" not in event
+    payload = parse_json_object(event.removeprefix(b"data: "))
+    assert set(payload) == {"error"}
+    assert require_json_object(payload["error"])["code"] == code
+
+
+def test_tool_call_preserves_original_provider_arguments() -> None:
+    raw = '{ "id": 12345678901234567890 }'
+    state = ProxyCallState(tool_calls=[{
+        "id": "one", "name": "read", "function": {"name": "read", "arguments": raw},
+        "arguments": {"id": 1.2345678901234567e19},
+    }])
+    assert state.result_tools(stream=False) == [{
+        "id": "one", "type": "function", "function": {"name": "read", "arguments": raw},
+    }]
+
+
+def test_sdk_accumulates_parallel_calls_and_cache_details() -> None:
+    arguments = ['{ "n":12345678901234567890 }', '{"text":"пример"}']
+    state = ProxyCallState(tool_calls=[
+        {"id": f"id{i}", "name": "lookup", "function": {"name": "lookup", "arguments": raw}}
+        for i, raw in enumerate(arguments)
+    ])
+    split: JsonObject = {"ttl_30m_tokens": 3, "ttl_12h_tokens": 2}
+    state.apply_invoke_usage({
+        "input_tokens": 40, "output_tokens": 15,
+        "prompt_tokens_details": {"cached_tokens": 32, "cache_write_tokens": 5, "cache_write_tokens_details": split},
+    })
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.host == "test.invalid"
+        role = build_chat_completion_chunk(
+            completion_id="c1", model_id="auto", delta={"role": "assistant", "content": ""},
+        )
+        events = finish_sse(state, completion_id="c1", response_model_id="auto", provider="openai")
+        return httpx2.Response(
+            200, headers={"content-type": "text/event-stream"}, content=sse_data_line(role) + b"".join(events),
+        )
+
+    with OpenAI(
+        api_key="offline", base_url="https://test.invalid/v1", max_retries=0,
+        http_client=DefaultHttpx2Client(transport=httpx2.MockTransport(respond), trust_env=False),
+    ) as client, client.chat.completions.stream(model="auto", messages=[{"role": "user", "content": "test"}]) as stream:
+        result = stream.get_final_completion()
+    choice, = result.choices
+    assert choice.finish_reason == "tool_calls"
+    tools = choice.message.tool_calls
+    assert tools and [tool.id for tool in tools] == ["id0", "id1"]
+    assert [tool.function.arguments for tool in tools if tool.type == "function"] == arguments
+    assert result.usage and result.usage.total_tokens == 55
+    details = result.usage.prompt_tokens_details
+    assert details and details.cached_tokens == 32
+    assert details.to_dict()["cache_write_tokens_details"] == split

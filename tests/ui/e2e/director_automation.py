@@ -26,6 +26,7 @@ from core.models.identity_models import Company, User
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import utcnow
 from tests.flows._flow_ui import conversation_blocks
+from tests.flows.fixtures.state import workflow_state
 from tests.ui.e2e.flows_e2e_helpers import flows_chat_wait_ready, flows_open_chat_page
 from tests.ui.harness import AppUI
 from tests.ui.personas import UiTestUser
@@ -71,9 +72,11 @@ async def prepare_review(
     try:
         original, edited = await _report_edit(page, url)
         client = _lara_client(di)
-        state = ExecutionState(
-            task_id=f"edit-{flow_id}", context_id=context_id,
-            user_id=context.user.user_id, session_id=f"lara:{context_id}",
+        state = workflow_state(
+            flow_id="lara",
+            task_id=f"edit-{flow_id}",
+            context_id=context_id,
+            user_id=context.user.user_id,
         )
         for _index in range(2):
             result = await client.propose_node_patch(
@@ -136,9 +139,8 @@ async def _edit_report(
 ) -> None:
     original, edited = await _report_edit(page, url)
     client = _lara_client(di)
-    state = ExecutionState(
-        task_id=f"edit-{flow_id}", context_id=f"review-{flow_id}",
-        user_id=user_id, session_id=f"lara:review-{flow_id}",
+    state = workflow_state(
+        flow_id="lara", task_id=f"edit-{flow_id}", context_id=f"review-{flow_id}", user_id=user_id
     )
     declined = await client.propose_node_patch(
         flow_id=flow_id, node_id="weekly_sales", patch_json=json.dumps({"code": edited}), state=state,

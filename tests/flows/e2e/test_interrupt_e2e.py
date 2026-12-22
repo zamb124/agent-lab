@@ -16,9 +16,9 @@ import pytest
 import pytest_asyncio
 
 from apps.flows.src.models import FlowConfig
-from apps.flows.src.state import ExecutionState
 from core.authz.company_sync import sync_company_member_roles
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 _INTERRUPT_E2E_USER_ID = "test-user"
 _MOCK_LLM = {"provider": "mock", "model": "mock-gpt-4"}
@@ -65,11 +65,11 @@ class TestInterruptE2E:
             ]
         )
         context_id = f"e2e-context-1-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=agent_flow.flow_id,
             task_id=f"e2e-test-1-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{agent_flow.flow_id}:{context_id}",
             content="Привет",
         )
         result = await run_flow(di=di, flow=agent_flow, state=state)
@@ -108,11 +108,11 @@ class TestInterruptE2E:
             ]
         )
         context_id = f"e2e-context-2-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=agent_flow.flow_id,
             task_id=f"e2e-test-2-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{agent_flow.flow_id}:{context_id}",
             content="где купить цветы",
         )
         result = await run_flow(di=di, flow=agent_flow, state=state)
@@ -160,11 +160,11 @@ class TestInterruptE2E:
             ]
         )
         context_id = f"e2e-context-3-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=agent_flow.flow_id,
             task_id=f"e2e-test-3-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{agent_flow.flow_id}:{context_id}",
             content="найти цветочный магазин",
         )
         result1 = await run_flow(di=di, flow=agent_flow, state=state)
@@ -205,11 +205,11 @@ class TestInterruptE2E:
             ]
         )
         context_id = f"e2e-context-4-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=agent_flow.flow_id,
             task_id=f"e2e-test-4-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{agent_flow.flow_id}:{context_id}",
             content="test",
         )
         result = await run_flow(di=di, flow=agent_flow, state=state)
@@ -242,11 +242,11 @@ class TestInterruptE2E:
             ]
         )
         context_id = f"e2e-context-5-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=agent_flow.flow_id,
             task_id=f"e2e-test-5-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{agent_flow.flow_id}:{context_id}",
             content="тест",
         )
         result = await run_flow(di=di, flow=agent_flow, state=state)
@@ -330,11 +330,11 @@ class TestSubflowInterruptE2E:
         """
         flow = await di.flow_factory.get_flow(parent_agent_with_subflow, tool_registry=di.tool_registry)
         context_id = f"subflow-context-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=parent_agent_with_subflow,
             task_id=f"subflow-code-test-1-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{parent_agent_with_subflow}:{context_id}",
             content="start",
         )
         result = await run_flow(di=di, flow=flow, state=state)
@@ -362,11 +362,11 @@ class TestSubflowInterruptE2E:
         """
         flow = await di.flow_factory.get_flow(parent_agent_with_subflow, tool_registry=di.tool_registry)
         context_id = f"subflow-context-2-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=parent_agent_with_subflow,
             task_id=f"subflow-code-test-2-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{parent_agent_with_subflow}:{context_id}",
             content="start",
         )
         result = await run_flow(di=di, flow=flow, state=state)
@@ -505,11 +505,11 @@ class TestSubflowInterruptE2E:
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
         context_id = f"subflow-react-context-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=parent_agent_with_react_subflow,
             task_id=f"subflow-react-test-1-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{parent_agent_with_react_subflow}:{context_id}",
             content="Привет",
         )
         result = await run_flow(di=di, flow=flow, state=state)
@@ -550,11 +550,11 @@ class TestSubflowInterruptE2E:
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
         context_id = f"subflow-react-context-2-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=parent_agent_with_react_subflow,
             task_id=f"subflow-react-test-2-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{parent_agent_with_react_subflow}:{context_id}",
             content="Привет",
         )
         result = await run_flow(di=di, flow=flow, state=state)
@@ -605,11 +605,11 @@ class TestSubflowInterruptE2E:
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
         context_id = f"subflow-multi-context-{unique_id}"
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=parent_agent_with_react_subflow,
             task_id=f"subflow-multi-interrupt-{unique_id}",
             context_id=context_id,
             user_id=_INTERRUPT_E2E_USER_ID,
-            session_id=f"{parent_agent_with_react_subflow}:{context_id}",
             content="Регистрация",
         )
         result1 = await run_flow(di=di, flow=flow, state=state)

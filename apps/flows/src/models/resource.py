@@ -18,7 +18,7 @@ from core.ai.llm_config import (
     ReasoningEffort,
     validate_fallback_model_configs,
 )
-from core.clients.crm_models import MemoryQueryBudget, MemoryReadScope
+from core.clients.networkle_models import MemoryQueryBudget, MemoryReadScope
 from core.context.context import get_context
 from core.llm_context.models import LLMContextPatch
 from core.models import StrictBaseModel
@@ -193,7 +193,7 @@ class AgentMemoryResourceConfig(MemoryReadSettings):
     )
     reflect_enabled: bool = Field(
         default=True,
-        description="Дать агенту tool crm_memory_reflect — рассуждение над памятью с цитатами",
+        description="Дать агенту tool networkle_memory_reflect — рассуждение над памятью с цитатами",
     )
 
     @property

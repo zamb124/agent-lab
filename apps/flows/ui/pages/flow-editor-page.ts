@@ -266,7 +266,6 @@ export class FlowEditorPage extends PlatformPage {
         this.useEvent(CoreEvents.WS_CONNECTED, () => {
             if (this._dataflowError) this._retryDataflow();
         });
-        this.useEvent(CoreEvents.ROUTER_ROUTE_CHANGED, () => this._loadFlowIfNeeded());
         this.useEvent('flows/flows/item_loaded', (e) => {
             const payload = isPlainObject(e.payload) ? e.payload : null;
             const item = payload !== null && isPlainObject(payload.item) ? payload.item : null;
@@ -280,7 +279,9 @@ export class FlowEditorPage extends PlatformPage {
         super.connectedCallback();
         this.useDomEvent(window, 'pagehide', this._cacheGraph);
         this.classList.toggle('flow-settings-panel-open', Boolean(this._flowSettingsOpen));
-        this._loadFlowIfNeeded();
+        // Lit delivers the initial route and later changes to updated().
+        // Only an unchanged, reattached page needs an explicit refresh.
+        if (this.hasUpdated && !this.isUpdatePending) this._loadFlowIfNeeded();
     }
 
     override disconnectedCallback(): void {

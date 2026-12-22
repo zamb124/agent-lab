@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from apps.flows.di import Di
 from apps.flows.src.llm_proxy.auth import LlmProxyAuthResult, require_llm_proxy_auth
+from apps.flows.src.llm_proxy.catalog import read_llm_proxy_model_ids
 from apps.flows.src.llm_proxy.proxy import (
     OnlyOfficeLlmProxyEnvelope,
     OpenAIChatCompletionsRequest,
@@ -16,7 +17,6 @@ from apps.flows.src.llm_proxy.proxy import (
     dispatch_chat_completions,
     dispatch_images_generations,
     proxy_target_path,
-    read_llm_proxy_model_ids,
 )
 from core.context import require_context
 from core.logging import get_logger

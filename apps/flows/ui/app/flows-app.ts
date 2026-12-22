@@ -39,17 +39,17 @@ import {
     agentSkillsEnsureSeedOp,
 } from '../events/resources/agent-skills.resource.js';
 import { resourcesBundleResource } from '../events/resources/resources-bundle.resource.js';
-import { namespaceEnsureOp, namespacesResource as crmNamespacesResource } from '../../../crm/ui/events/resources/namespaces.resource.js';
-import { memoryRecallOp, memoryCatalogOp, memoryPolicyOp, memoryPublishOp, memoryWithdrawOp, memoryReadOp } from '../../../crm/ui/events/resources/memory.resource.js';
+import { namespaceEnsureOp, namespacesResource as networkleNamespacesResource } from '../../../networkle/ui/events/resources/namespaces.resource.js';
+import { memoryCatalogOp, memoryPolicyOp, memoryPublishOp, memoryWithdrawOp, memoryReadOp, memoryRecallOp } from '../../../networkle/ui/events/resources/memory.resource.js';
 import {
-    entitiesResource as crmEntitiesResource,
+    entitiesResource as networkleEntitiesResource,
     entitySearchOp,
     entityAggregateOp,
     entityUpdateOp,
-} from '../../../crm/ui/events/resources/entities.resource.js';
-import { overviewGraphOp, influenceGraphOp } from '../../../crm/ui/events/resources/graph.resource.js';
-import { entityTypesResource as crmEntityTypesResource } from '../../../crm/ui/events/resources/entity-types.resource.js';
-import { relationshipTypesResource as crmRelationshipTypesResource } from '../../../crm/ui/events/resources/relationship-types.resource.js';
+} from '../../../networkle/ui/events/resources/entities.resource.js';
+import { overviewGraphOp, influenceGraphOp } from '../../../networkle/ui/events/resources/graph.resource.js';
+import { entityTypesResource as networkleEntityTypesResource } from '../../../networkle/ui/events/resources/entity-types.resource.js';
+import { relationshipTypesResource as networkleRelationshipTypesResource } from '../../../networkle/ui/events/resources/relationship-types.resource.js';
 import { mcpServersResource, mcpServersListOp, mcpServerSyncOp, mcpServerTestOp, mcpServerResetCatalogDefaultsOp, mcpBrandingLoadOp, mcpBrandingSlugSuggestOp, mcpBrandingUpsertOp, mcpBrandingRemoveOp, mcpCatalogStoreLoadOp, mcpCatalogInstallOp, mcpCatalogUninstallOp } from '../events/resources/mcp.resource.js';
 import {
     datasourcesResource,
@@ -270,21 +270,21 @@ export class FlowsApp extends PlatformApp {
         toolsResource,
         toolsAllOp,
         namespaceEnsureOp,
-        memoryRecallOp,
         memoryCatalogOp,
         memoryPolicyOp,
         memoryPublishOp,
         memoryWithdrawOp,
         memoryReadOp,
-        crmNamespacesResource,
-        crmEntitiesResource,
+        memoryRecallOp,
+        networkleNamespacesResource,
+        networkleEntitiesResource,
         entitySearchOp,
         entityAggregateOp,
         entityUpdateOp,
         overviewGraphOp,
         influenceGraphOp,
-        crmEntityTypesResource,
-        crmRelationshipTypesResource,
+        networkleEntityTypesResource,
+        networkleRelationshipTypesResource,
         toolTagGroupsOp,
         workQueuesResource,
         agentSkillsResource,

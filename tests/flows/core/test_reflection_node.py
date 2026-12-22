@@ -10,12 +10,11 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.reflection import CriticSeverity, ReflectionTargetKind
 from apps.flows.src.runtime.nodes import ReflectionNode, create_node
-from apps.flows.src.state import ExecutionState
 from core.clients.llm.mock import MockLLM
-from core.types import JsonObject
+from core.types import JsonObject, require_json_array, require_json_object
 from core.ui_document.document import FlowUIReflection
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUIRender
-from tests.flows.durable_runtime_harness import ensure_workflow_started, run_node, workflow_state
+from tests.flows.durable_runtime_harness import ensure_workflow_started, run_node
 from tests.flows.fixtures.reflection import (
     critique_issue,
     mock_critique_queue_item,
@@ -23,6 +22,7 @@ from tests.flows.fixtures.reflection import (
     reflection_node_config,
     reflection_policy,
 )
+from tests.flows.fixtures.state import workflow_state
 
 MockLLMQueue = Callable[[list[Any]], MockLLM]
 MockLLMCapture = Callable[[], Awaitable[list[JsonObject]]]
@@ -69,10 +69,10 @@ async def test_reflection_blocks_and_records_typed_result(
     assert out.validation is not None
     assert out.validation["approved"] is False
     assert out.validation["gate"] == "final_answer"
-    assert out.validation["critique"]["decision"] == "blocked"
+    assert require_json_object(out.validation["critique"], "critique")["decision"] == "blocked"
     assert out.reflection_history[0].result.approved is False
     assert out.reflection_history[0].node_id == "critic"
-    assert "issue:critical:safety" in out.validation["blocked_reasons"]
+    assert "issue:critical:safety" in require_json_array(out.validation["blocked_reasons"], "blocked_reasons")
     events = out.drain_ui_events()
     assert len(events) == 1
     render = events[0]
@@ -133,13 +133,13 @@ async def test_reflection_resolves_targets(
         di,
         config=reflection_node_config(policy=policy),
     )
-    state = workflow_state(flow_id=flow_id, unique_id=unique_id, **extra_state)
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id, state_fields=extra_state)
 
     out = await run_node(di=di, node=node, state=state)
 
     assert out.validation is not None
     assert out.validation["approved"] is True
-    assert out.validation["target"]["kind"] == target_kind
+    assert require_json_object(out.validation["target"], "target")["kind"] == target_kind
 
 
 @pytest.mark.asyncio
@@ -175,27 +175,15 @@ async def test_reflection_activity_replays_without_second_llm_call(
     flow_id = f"refl-replay-{unique_id}"
     mock_llm_with_queue([mock_critique_queue_item(reflection_critique())])
     node = await _reflection_node(di)
-    first_state = workflow_state(
-        flow_id=flow_id,
-        unique_id=unique_id,
-        response="Use staged migration.",
+    first_state, replay_state = (
+        workflow_state(flow_id=flow_id, unique_id=unique_id, response="Use staged migration.")
+        for _ in range(2)
     )
     first = await run_node(di=di, node=node, state=first_state)
     record = first.reflection_history[0]
-
-    replay_state = workflow_state(
-        flow_id=flow_id,
-        unique_id=unique_id,
-        response="Use staged migration.",
-    )
-    replay_state = ExecutionState.model_validate(
-        {
-            **replay_state.model_dump(mode="python"),
-            "session_id": first.session_id,
-            "task_id": first.task_id,
-            "context_id": first.context_id,
-        }
-    )
+    assert replay_state.session_id == first.session_id
+    assert replay_state.task_id == first.task_id
+    assert replay_state.context_id == first.context_id
     await ensure_workflow_started(
         di=di,
         state=replay_state,
@@ -261,4 +249,4 @@ async def test_reflection_blocks_on_configured_severity(
     )
     assert out.validation is not None
     assert out.validation["approved"] is False
-    assert f"issue:{severity}:c1" in out.validation["blocked_reasons"]
+    assert f"issue:{severity}:c1" in require_json_array(out.validation["blocked_reasons"], "blocked_reasons")

@@ -86,7 +86,7 @@ FILE_TYPES_MODULE = "core.files.types"
 
 # Сервисы с UI-потребителями wire-моделей: (имя, import_path приложения)
 SERVICES: dict[str, str] = {
-    "crm": "apps.crm.main:app",
+    "networkle": "apps.networkle.main:app",
     "flows": "apps.flows.main:app",
     "frontend": "apps.frontend.main:app",
     "geo": "apps.geo.main:app",

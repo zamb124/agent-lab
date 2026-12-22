@@ -3,6 +3,8 @@
     "current_plan": {
         "title": "Текущий тариф",
         "balance": "Баланс",
+        "available": "Доступно на счёте",
+        "router_held": "Резерв AI Router",
         "monthly_limit": "Месячный лимит",
         "no_limit": "Без лимита"
     },
@@ -71,9 +73,9 @@
     "toast_payment_fail": "Оплата не прошла. Средства не зачислены.",
     "frontend_console": {
         "page_title": "Биллинг",
-        "balance_available": "Доступно на счете",
+        "summary": "Тариф, расходы и пополнения",
         "top_up": "Пополнить баланс",
-        "currency_rub": "Р"
+        "currency_rub": "₽"
     },
     "notifications": {
         "balance_blocked_title": "Баланс исчерпан",

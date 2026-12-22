@@ -61,7 +61,7 @@ http://demo.lvh.me:8002/api-keys
 Нажмите кнопку `+ Создать ключ`. В модальном окне укажите понятное имя. Хорошие имена помогают потом понять, где используется ключ:
 
 - `Production backend - Flows A2A`
-- `CRM integration - support_agent`
+- `NetWorkle integration - support_agent`
 - `Staging - flow tests`
 
 Выберите scopes:
@@ -1356,7 +1356,7 @@ Variables позволяют передать flow данные без изме�
 {
   "metadata": {
     "variables": {
-      "crm_token": "@var:crm_token",
+      "networkle_token": "@var:networkle_token",
       "public_city": "Москва"
     }
   }
@@ -1405,10 +1405,10 @@ Variables позволяют передать flow данные без изме�
       "description": "Название компании для ответов",
       "value": "ACME"
     },
-    "crm_base_url": {
-      "title": "CRM Base URL",
+    "networkle_base_url": {
+      "title": "NetWorkle Base URL",
       "type": "reference",
-      "key": "crm_base_url"
+      "key": "networkle_base_url"
     }
   }
 }

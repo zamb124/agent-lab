@@ -191,7 +191,7 @@
     "x": 0,
     "y": 13
    },
-   "description": "Пульс продукта: события шины по типу (заказы, сообщения, flow, CRM). Эмиттер realtime ingest — загорается после деплоя.",
+   "description": "Пульс продукта: события шины по типу (заказы, сообщения, flow, NETWORKLE). Эмиттер realtime ingest — загорается после деплоя.",
    "targets": [
     {
      "expr": "sum by (platform_event_type) (rate({service=~\"$service\"} | json | message=\"platform_event_published\" [$__interval])) * 60",

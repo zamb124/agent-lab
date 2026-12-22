@@ -16,11 +16,9 @@ CI default — emulator suites: test_google_docs_emulator*.py
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
-from a2a.helpers.proto_helpers import get_message_text
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.state import ExecutionState
@@ -34,13 +32,14 @@ from apps.flows.tools.google_docs.google_docs import (
     gdocs_share_document,
 )
 from core.clients.google_docs_client import GoogleDocsClient
-from core.types import JsonObject, require_json_object
 from tests.fixtures.google_sheets_live import (
     google_sheets_live_auth_material,
-    require_google_sheets_live_credentials,
     sheets_execution_variables,
 )
+from tests.fixtures.google_sheets_live import require_live_google as require_live_google
+from tests.flows.core.tools.tool_messages import tool_payloads
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 
@@ -55,11 +54,6 @@ _ALL_GDOCS_TOOLS = [
 ]
 
 
-@pytest.fixture(autouse=True)
-def _require_live_docs() -> None:
-    require_google_sheets_live_credentials()
-
-
 @pytest.fixture()
 def gdocs_client() -> GoogleDocsClient:
     material = google_sheets_live_auth_material()
@@ -68,68 +62,6 @@ def gdocs_client() -> GoogleDocsClient:
         access_token=material.access_token,
         subject=material.subject,
     )
-
-
-def _make_state(unique_id: str, flow_id: str) -> ExecutionState:
-    context_id = f"ctx-gdocs-{unique_id}"
-    return ExecutionState(
-        task_id=f"task-gdocs-{unique_id}",
-        context_id=context_id,
-        user_id="system",
-        session_id=f"{flow_id}:{context_id}",
-        content="Выполни",
-        variables=sheets_execution_variables(),
-    )
-
-
-def _parse_tool_payload(content: object) -> JsonObject:
-    if isinstance(content, dict):
-        return require_json_object(content, "gdocs.tool_message")
-    if isinstance(content, str):
-        return require_json_object(json.loads(content), "gdocs.tool_message")
-    raise TypeError(f"unexpected tool content type: {type(content).__name__}")
-
-
-def _metadata_tool_call_id(metadata: object) -> object | None:
-    """tool_call_id из dict или protobuf Struct (A2A Message.metadata)."""
-    if metadata is None:
-        return None
-    if isinstance(metadata, dict):
-        return metadata.get("tool_call_id")
-    try:
-        if "tool_call_id" not in metadata:
-            return None
-        return metadata["tool_call_id"]
-    except TypeError:
-        return None
-
-
-def _message_is_tool(message: object) -> bool:
-    # A2A Message: и tool-result, и финальный assistant text могут иметь один role —
-    # отличить можно только по metadata.tool_call_id.
-    if isinstance(message, dict):
-        if _metadata_tool_call_id(message.get("metadata")):
-            return True
-        return message.get("role") == "tool"
-    return _metadata_tool_call_id(getattr(message, "metadata", None)) is not None
-
-
-
-def _message_text(message: object) -> str:
-    if isinstance(message, dict):
-        content = message.get("content")
-        if isinstance(content, str):
-            return content
-        return ""
-    return get_message_text(message)
-
-
-def _tool_payloads_from_state(state: ExecutionState) -> list[JsonObject]:
-    return [
-        _parse_tool_payload(_message_text(message))
-        for message in state.messages
-        if _message_is_tool(message)
-    ]
 
 
 async def _run_single_tool_flow(
@@ -167,7 +99,13 @@ async def _run_single_tool_flow(
     )
 
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-    state = _make_state(unique_id, flow_id)
+    state = workflow_state(
+        user_id="system",
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="Выполни",
+        variables=sheets_execution_variables(),
+    )
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -208,7 +146,7 @@ async def test_create_document_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert isinstance(payload["document_id"], str)
 
 
@@ -235,7 +173,7 @@ async def test_read_document_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    assert "Контент для чтения" in str(_tool_payloads_from_state(state)[0]["text"])
+    assert "Контент для чтения" in str(tool_payloads(state)[0]["text"])
 
 
 @pytest.mark.asyncio
@@ -326,7 +264,7 @@ async def test_find_replace_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    assert "occurrences_changed" in _tool_payloads_from_state(state)[0]
+    assert "occurrences_changed" in tool_payloads(state)[0]
     text = await gdocs_client.read_as_text(doc_id)
     assert "Новая версия" in text
     assert "Старая" not in text
@@ -389,4 +327,4 @@ async def test_share_anyone_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    assert _tool_payloads_from_state(state)[0]["document_id"] == doc_id
+    assert tool_payloads(state)[0]["document_id"] == doc_id

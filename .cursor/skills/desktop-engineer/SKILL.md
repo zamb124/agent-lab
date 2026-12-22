@@ -19,7 +19,7 @@ description: "Сборка, локальный запуск, e2e и релиз L
 
 - `make desktop-dev` — окно с hot-reload.
 - `make desktop-lint` — `cargo fmt --check` и `cargo clippy --workspace --all-targets -D warnings`.
-- `make desktop-test` — `cargo test --workspace --locked`.
+- `make test ONLY=desktop-rust` — все цели Cargo, doctest и регистрация в изолированном профиле. Нужны Codex, Claude Code, OpenCode и Copilot в `PATH`.
 - `make desktop-build` — релизный установщик текущей ОС. Подпись обновлений читает `TAURI_SIGNING_PRIVATE_KEY`; ключ лежит в `~/.tauri/linnex-agent-updater.key` и в git не входит.
 - `npm run build:desktop-ui` — только бандл окна в `desktop/ui-dist`.
 - `uv run python -m scripts.build.wire_types --client` — перегенерация контракта после правки моделей платформы; `--check` сверяет без записи.

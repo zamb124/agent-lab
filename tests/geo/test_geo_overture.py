@@ -20,19 +20,17 @@ from oxyde import execute_raw
 
 from apps.geo.config import GeoSettings
 from apps.geo.models.geo_building import GeoBuilding
-from apps.geo.models.geo_import_state import GeoImportState
-from apps.geo.models.geo_region import GeoRegion, GeoRegionKind
 from apps.geo.models.geo_source import GeoSource, GeoSourceKind
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services.overture_import_service import OvertureImportService
 from core.types import SqlParameterValue
+from tests.geo.generation import use_generation, worker_generation
+from tests.geo.sources import reset_source
 
-_GEN = 990_000_030
+_GEN = worker_generation(30)
 _REGION = "moscow"
 _RELEASE = "2025-11-19.0"
-
-pytestmark = pytest.mark.xdist_group("geo")
 
 
 def _wkb_point(lng: float, lat: float) -> bytes:
@@ -160,14 +158,8 @@ def _write_fixture(root: Path) -> None:
     pq.write_table(buildings, bld_dir / "part-0.parquet")
 
 
-@pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-
-    async def _gen(cls) -> int:  # noqa: ANN001 — сигнатуру диктует classmethod
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
+pytestmark = pytest.mark.geo_import
+_test_generation = use_generation(_GEN)
 
 
 @pytest.fixture(autouse=True)
@@ -175,25 +167,14 @@ async def _clean():
     """Адреса/здания-фикстуры, курсор, статистика и реестр overture — чисты."""
     _ = await execute_raw(
         "DELETE FROM geo_addresses WHERE (generation = $1 AND osm_id >= 9300)"
-        " OR source = 'overture'",
-        [_GEN],
+        " OR (source = 'overture' AND region = $2)",
+        [_GEN, _REGION],
         using="geo",
     )
     _ = await execute_raw(
         "DELETE FROM geo_buildings WHERE source = 'overture'", using="geo"
     )
-    _ = await execute_raw(
-        "DELETE FROM geo_source_cursors WHERE source = 'overture'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_stats WHERE source = 'overture'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_sources WHERE name = 'overture'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
+    await reset_source("overture", region=_REGION)
 
 
 @pytest.fixture
@@ -218,29 +199,6 @@ def service(settings: GeoSettings) -> OvertureImportService:
 
 
 @pytest.fixture
-async def _region() -> None:
-    """Регион moscow — delete+create: одноимённые регионы других файлов сьюта."""
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
-    now = datetime.now(UTC)
-    _ = await GeoRegion.objects.create(
-        instance=GeoRegion(
-            name=_REGION,
-            title="Overture e2e",
-            kind=GeoRegionKind.CITY,
-            bbox_south=55.3,
-            bbox_west=37.3,
-            bbox_north=56.0,
-            bbox_east=37.9,
-            enabled=True,
-            created_at=now,
-            updated_at=now,
-        )
-    )
-
-
-@pytest.fixture
 async def _seed_addresses() -> None:
     """Существующий адрес-фикстура — дубль для gap-fill дедупа."""
     now = datetime.now(UTC)
@@ -259,7 +217,7 @@ async def _seed_addresses() -> None:
 
 
 async def test_overture_gap_fill_and_buildings(
-    service: OvertureImportService, _region: None, _seed_addresses: None
+    service: OvertureImportService, moscow_region: None, _seed_addresses: None
 ) -> None:
     result = await service.run_sync()
     region = result.regions[_REGION]
@@ -269,8 +227,8 @@ async def test_overture_gap_fill_and_buildings(
     assert region["inserted"] == 2
     rows: list[dict[str, SqlParameterValue]] = await execute_raw(
         "SELECT osm_type, osm_id, street, housenumber, source, generation"
-        " FROM geo_addresses WHERE source = 'overture'",
-        using="geo",
+        " FROM geo_addresses WHERE source = 'overture' AND region = $1",
+        [_REGION], using="geo",
     )
     assert len(rows) == 1
     assert rows[0]["osm_type"] == "overture"
@@ -292,7 +250,7 @@ async def test_overture_gap_fill_and_buildings(
 
 
 async def test_overture_resume_across_ticks(
-    _region: None, _seed_addresses: None, fixture_root: Path
+    moscow_region: None, _seed_addresses: None, fixture_root: Path
 ) -> None:
     service = OvertureImportService(
         GeoSettings(
@@ -316,7 +274,7 @@ async def test_overture_resume_across_ticks(
 
 
 async def test_overture_release_change_resets_cursor(
-    service: OvertureImportService, _region: None
+    service: OvertureImportService, moscow_region: None
 ) -> None:
     _ = await GeoSourceCursor.upsert_progress(
         source="overture",

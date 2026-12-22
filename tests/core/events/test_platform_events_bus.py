@@ -7,7 +7,7 @@ import asyncio
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from apps.crm import events as _crm_events
+from apps.networkle import events as _networkle_events
 from core.config import get_settings
 from core.events import (
     PLATFORM_EVENT_CATALOG_KEY,
@@ -29,7 +29,7 @@ from core.types import JsonValue
 from core.worktracker import events as _worktracker_events
 from tests.fixtures.platform_events import initial_platform_events_cursor, platform_events_listener
 
-_ = (_crm_events, _worktracker_events)
+_ = (_networkle_events, _worktracker_events)
 
 class _ProbePayload(BaseModel):
     probe_id: str
@@ -114,12 +114,12 @@ async def test_domain_event_has_no_delivery(unique_id: str) -> None:
     marker = f"domain-{unique_id}"
     async with platform_events_listener() as receive:
         await publish_domain_event(
-            "crm/entity/created",
+            "networkle/entity/created",
             {"entity_id": marker},
             company_id="system",
             actor_user_id=f"actor_{unique_id}",
         )
-        events = await receive("crm/entity/created", None, 3.0)
+        events = await receive("networkle/entity/created", None, 3.0)
         matched = [
             e for e in events
             if (payload := _payload(e)) is not None and payload.get("entity_id") == marker

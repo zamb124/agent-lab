@@ -343,6 +343,10 @@ class CompanyCustomOpenAICompatibleProvider(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    supported_capabilities: ClassVar[tuple[str, ...]] = tuple(
+        cap.value for cap in AICapability if cap != AICapability.VOICE_VAD
+    )
+
     id: Annotated[str, Field(min_length=1, max_length=32)]
     label: Annotated[str, Field(min_length=1, max_length=128)]
     base_url: str
@@ -380,6 +384,17 @@ class CompanyCustomOpenAICompatibleProvider(BaseModel):
         if not s.startswith("/"):
             raise ValueError('rerank_path must start with /')
         return s
+
+    def validate_connection(self) -> None:
+        """Проверки нового подключения и правок без блокировки чтения метаданных компании."""
+        if not self.capabilities or not set(self.capabilities).issubset(self.supported_capabilities):
+            raise ValueError("Select supported custom provider capabilities")
+        if len(set(self.capabilities)) != len(self.capabilities):
+            raise ValueError("Duplicate provider capabilities")
+        if not self.model_by_capability.keys() <= set(self.capabilities):
+            raise ValueError("Models must belong to selected capabilities")
+        if any(not value.strip() for value in self.model_by_capability.values()):
+            raise ValueError("Model ID cannot be blank")
 
     @model_validator(mode="after")
     def _v_consistency(self) -> "CompanyCustomOpenAICompatibleProvider":

@@ -16,7 +16,7 @@ from apps.flows.src.state import ExecutionState
 from core.clients.llm.mock import MockLLM
 from core.errors import FlowPrematureCompletionError
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.reflection import (
     critique_issue,
     mock_critique_queue_item,
@@ -24,6 +24,7 @@ from tests.flows.fixtures.reflection import (
     reflection_node_config,
     reflection_policy,
 )
+from tests.flows.fixtures.state import workflow_state
 
 MockLLMQueue = Callable[[list[Any]], MockLLM]
 MockLLMCapture = Callable[[], Awaitable[list[JsonObject]]]

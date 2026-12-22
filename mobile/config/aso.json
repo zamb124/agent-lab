@@ -3,10 +3,10 @@
     "ru": {
       "title": "Linnex — AI для команд",
       "subtitle": "Чаты, задачи и база знаний",
-      "keywords": "ассистент,CRM,документы,видеозвонки,поиск,проекты",
+      "keywords": "ассистент,NETWORKLE,документы,видеозвонки,поиск,проекты",
       "short": "Спросите ИИ о правилах компании, обсудите ответ в чате и назначьте задачу.",
       "description": "Поставщик прислал договор со своими правками. Кому его показать перед подписанием?\n\nСпросите об этом ИИ-агента в Linnex. Если у него есть доступ к вашим правилам закупок, он найдёт нужный раздел и подскажет, кто должен согласовать договор.\n\nДальше можно обсудить правки с коллегами в чате или созвониться в Sync. Когда договоритесь, создайте задачу, укажите, кто отправит ответ поставщику и к какому сроку.\n\nДля работы нужен аккаунт Linnex. Ваша компания выбирает, каких агентов подключить и с какими документами они могут работать.",
-      "queries": ["AI для команд", "корпоративный чат с ИИ", "поиск по базе знаний", "CRM и задачи"],
+      "queries": ["AI для команд", "корпоративный чат с ИИ", "поиск по базе знаний", "NETWORKLE и задачи"],
       "rustore": { "title": "Linnex — AI для команд, чаты и задачи" },
       "shots": [
         ["Юрист компании", "Кто согласует договор с новым поставщиком? Найди наш регламент.", "**По регламенту закупок нужны три согласования.**\n\n1. Руководитель отдела проверяет объём и сроки.\n2. Бухгалтерия сверяет реквизиты и сумму.\n3. Юрист проверяет правки поставщика.\n\nЕсли поставщик менял наш шаблон, приложите версию с правками.\n\nИсточник — «Закупки», раздел 3."],
@@ -17,10 +17,10 @@
     "en": {
       "title": "Linnex — AI Workspace",
       "subtitle": "Team chat, tasks and documents",
-      "keywords": "assistant,knowledge base,search,CRM,meetings,projects,video calls",
+      "keywords": "assistant,knowledge base,search,NETWORKLE,meetings,projects,video calls",
       "short": "Chat with your team, assign tasks and ask AI to look up company policies.",
       "description": "A supplier just sent back a contract with a few changes. Who needs to sign off before you can go ahead?\n\nAsk an AI agent in Linnex. If your team has shared its purchasing policy with the agent, it can find the relevant section and tell you whose approval you need.\n\nTalk through the changes in team chat or hop on a Sync call. Once you agree on a response, assign someone to get back to the supplier and set a due date.\n\nYou’ll need a Linnex account. Your company chooses which agents to set up and which documents they can use.",
-      "queries": ["AI workspace", "team chat with AI", "knowledge base search", "CRM and tasks"],
+      "queries": ["AI workspace", "team chat with AI", "knowledge base search", "NETWORKLE and tasks"],
       "shots": [
         ["Company Lawyer", "Who needs to approve a new supplier contract? Check our policy.", "**The purchasing policy calls for three approvals.**\n\n1. The department head checks scope and deadlines.\n2. Accounting checks bank details and totals.\n3. Legal reviews the supplier’s edits.\n\nIf the supplier changed our template, attach a copy with tracked changes.\n\nSource — Purchasing Policy, section 3."],
         ["Company Accountant", "What should I attach to a service payment request? Check our purchasing guide.", "**Attach two files**\n\n- The supplier’s invoice\n- The signed service report for the month\n\nInclude the contract number and the project to charge in the request itself.\n\nSource — Paying for Services, section 2."],

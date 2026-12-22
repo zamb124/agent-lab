@@ -434,7 +434,7 @@ class PgVectorProvider(BaseRAGProvider):
 
         embedding_extra_headers = dict(embedding_runtime.extra_request_headers or {})
         root_for_yandex_check = (embedding_base_url or "").strip()
-        if (
+        if embedding_runtime.cost_origin == "platform" and (
             embedding_runtime.provider == "yandex"
             or "llm.api.cloud.yandex.net" in root_for_yandex_check
         ):
@@ -453,6 +453,7 @@ class PgVectorProvider(BaseRAGProvider):
         self._embedding_client: AIEmbeddingClient = create_embedding_client_from_runtime(
             billing_service=billing_service,
             provider=embedding_runtime.provider,
+            cost_origin=embedding_runtime.cost_origin,
             model=model,
             base_url=embedding_base_url or None,
             api_key=api_key,
@@ -880,22 +881,27 @@ class PgVectorProvider(BaseRAGProvider):
         *,
         limit: int,
         target_embedding_model: str,
+        company_models: dict[str, str] | None = None,
     ) -> list[tuple[str, str, str]]:
         """Кандидаты на перевекторизацию: (id, content, company_id)."""
         return await VectorDocument.stale_id_content_company_rows_by_company_rank_asc(
             limit=limit,
             target_embedding_model=target_embedding_model,
+            company_models=company_models or {},
         )
 
     async def write_reembed_chunk_embeddings(
         self,
-        doc_embeddings: list[tuple[str, list[float]]],
+        doc_embeddings: list[tuple[str, str, list[float]]],
         target_embedding_model: str,
+        *,
+        company_id: str,
     ) -> int:
-        """Записывает векторы для списка (chunk_id, embedding)."""
+        """Обновляет векторы неизменённых фрагментов одной компании."""
         return await VectorDocument.update_embedding_and_model(
             doc_embeddings,
             target_embedding_model,
+            company_id=company_id,
         )
 
     @override

@@ -1,11 +1,11 @@
 import pytest
-from httpx2 import ASGITransport, AsyncClient
+from httpx2 import AsyncClient
 
 from apps.search.api.mcp import _tools
 from apps.search.config import SearchIntegrationConfig
-from apps.search.main import app
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
 from core.search import MetaSearchRequest
+from tests.fixtures.clients import asgi_client
 
 
 def test_search_mcp_exposes_search_tools() -> None:
@@ -46,11 +46,8 @@ async def _post_mcp(client: AsyncClient, payload: dict[str, object], *, protocol
 
 
 @pytest.mark.asyncio
-async def test_search_mcp_jsonrpc_endpoint_contract() -> None:
-    transport = ASGITransport(app=app)
-    async with app.router.lifespan_context(app), AsyncClient(
-        transport=transport, base_url="http://search"
-    ) as client:
+async def test_search_mcp_jsonrpc_endpoint_contract(search_app) -> None:
+    async with asgi_client(search_app, origin="http://search") as client:
         initialize = await client.post(
             "/search/api/v1/mcp",
             json={"jsonrpc": "2.0", "id": 1, "method": "initialize"},

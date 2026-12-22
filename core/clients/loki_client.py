@@ -27,7 +27,7 @@ _FLOWS_SELECTOR = 'service=~"(agents|flows|.*flows.*|sandbox)"'
 
 # По trace_id — те же процессы; agents обязателен: иначе логи flows-сервиса на проде не попадают в выборку.
 _PLATFORM_TRACE_SELECTOR = (
-    'service=~"(agents|frontend|flows|flows_worker|crm|crm_worker|rag|rag_worker|'
+    'service=~"(agents|frontend|flows|flows_worker|networkle|networkle_worker|rag|rag_worker|'
     'sync|sync_worker|office|voice|scheduler|browser|idle_worker|provider_litserve|'
     'sandbox|.*flows.*)"'
 )

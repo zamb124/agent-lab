@@ -6,25 +6,21 @@ code runner. Моков и monkeypatch здесь нет; flow детермин�
 
 from __future__ import annotations
 
-import asyncio
-import json
 import uuid
 from typing import Any
 
 import pytest
 
-from tests.flows._a2a_v1 import A2A_HEADERS, a2a_headers
+from tests.flows._a2a_v1 import (
+    A2A_HEADERS,
+    a2a_headers,
+    a2a_text_message,
+    a2a_wait_task_by_id,
+    parse_sse,
+)
+from tests.flows._flow_ui_session import task_from_json_rpc
 
 pytestmark = [pytest.mark.e2e, pytest.mark.real_taskiq, pytest.mark.timeout(90, func_only=True)]
-
-
-def _message(text: str, context_id: str) -> dict[str, Any]:
-    return {
-        "messageId": str(uuid.uuid4()),
-        "role": "ROLE_USER",
-        "parts": [{"text": text}],
-        "contextId": context_id,
-    }
 
 
 def _metadata(unique_id: str) -> dict[str, Any]:
@@ -46,7 +42,7 @@ def _rpc_body(
     return_immediately: bool = False,
 ) -> dict[str, Any]:
     params: dict[str, Any] = {
-        "message": _message(f"run {method}", context_id),
+        "message": a2a_text_message(f'run {method}', context_id=context_id),
         "metadata": _metadata(unique_id),
     }
     if return_immediately:
@@ -57,20 +53,6 @@ def _rpc_body(
         "method": method,
         "params": params,
     }
-
-
-def _parse_sse(text: str) -> list[dict[str, Any]]:
-    frames: list[dict[str, Any]] = []
-    for line in text.splitlines():
-        if not line.startswith("data: "):
-            continue
-        payload = line[6:]
-        if payload == "[DONE]":
-            continue
-        frame = json.loads(payload)
-        assert isinstance(frame, dict)
-        frames.append(frame)
-    return frames
 
 
 def _parts_text(parts: Any) -> str:
@@ -152,13 +134,6 @@ def _stream_terminal_state(frames: list[dict[str, Any]]) -> str:
     return state
 
 
-def _task_from_json_rpc(data: dict[str, Any]) -> dict[str, Any]:
-    assert "error" not in data, data.get("error")
-    task = data["result"]["task"]
-    assert isinstance(task, dict)
-    return task
-
-
 async def _create_modes_flow(client: Any, flow_id: str) -> None:
     response = await client.post(
         "/flows/api/v1/flows/",
@@ -194,34 +169,6 @@ async def _create_modes_flow(client: Any, flow_id: str) -> None:
     )
     assert response.status_code == 200, response.text
 
-async def _poll_task(client: Any, flow_id: str, task_id: str) -> dict[str, Any]:
-    for _ in range(40):
-        response = await client.post(
-            f"/flows/api/v1/{flow_id}",
-            headers=A2A_HEADERS,
-            json={
-                "jsonrpc": "2.0",
-                "id": f"get-{uuid.uuid4().hex}",
-                "method": "GetTask",
-                "params": {"id": task_id, "historyLength": 20},
-            },
-        )
-        assert response.status_code == 200, response.text
-        data = response.json()
-        assert isinstance(data, dict)
-        task = data.get("result")
-        if isinstance(task, dict):
-            status = task.get("status")
-            if isinstance(status, dict) and status.get("state") in {
-                "TASK_STATE_COMPLETED",
-                "TASK_STATE_FAILED",
-                "TASK_STATE_INPUT_REQUIRED",
-            }:
-                return task
-        await asyncio.sleep(0.25)
-    raise AssertionError(f"Task {task_id} did not reach terminal state")
-
-
 @pytest.mark.asyncio
 async def test_a2a_standard_stream_sync_and_async_modes(client: Any, unique_id: str) -> None:
     flow_id = f"e2e_a2a_modes_{unique_id}"
@@ -241,7 +188,7 @@ async def test_a2a_standard_stream_sync_and_async_modes(client: Any, unique_id: 
         )
         assert stream_response.status_code == 200, stream_response.text
         assert "text/event-stream" in stream_response.headers.get("content-type", "")
-        frames = _parse_sse(stream_response.text)
+        frames = parse_sse(stream_response.text)
         assert frames
         assert _stream_terminal_state(frames) == "TASK_STATE_COMPLETED", stream_response.text
         assert expected in _stream_text(frames)
@@ -260,7 +207,7 @@ async def test_a2a_standard_stream_sync_and_async_modes(client: Any, unique_id: 
         assert sync_response.status_code == 200, sync_response.text
         sync_data = sync_response.json()
         assert isinstance(sync_data, dict)
-        sync_task = _task_from_json_rpc(sync_data)
+        sync_task = task_from_json_rpc(sync_data)
         assert sync_task["status"]["state"] == "TASK_STATE_COMPLETED"
         assert sync_task["contextId"] == sync_context_id
         assert expected in _task_text(sync_task)
@@ -280,14 +227,16 @@ async def test_a2a_standard_stream_sync_and_async_modes(client: Any, unique_id: 
         assert async_response.status_code == 200, async_response.text
         async_data = async_response.json()
         assert isinstance(async_data, dict)
-        submitted_task = _task_from_json_rpc(async_data)
+        submitted_task = task_from_json_rpc(async_data)
         assert submitted_task["status"]["state"] == "TASK_STATE_SUBMITTED"
         assert submitted_task["contextId"] == async_context_id
         task_id = submitted_task["id"]
         assert isinstance(task_id, str)
         assert task_id
 
-        final_task = await _poll_task(client, flow_id, task_id)
+        final_task = await a2a_wait_task_by_id(
+            client, A2A_HEADERS, flow_id=flow_id, task_id=task_id, history_length=20
+        )
         assert final_task["status"]["state"] == "TASK_STATE_COMPLETED"
         assert final_task["contextId"] == async_context_id
         assert expected in _task_text(final_task)

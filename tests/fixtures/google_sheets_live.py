@@ -124,3 +124,13 @@ def google_sheets_service_account_client_email() -> str:
     if not isinstance(email, str) or email == "":
         raise ValueError("service account JSON missing client_email")
     return email
+
+
+@pytest.fixture(autouse=True)
+def require_live_google() -> None:
+    require_google_sheets_live_credentials()
+
+
+@pytest.fixture()
+def sheets_client() -> GoogleSheetsClient:
+    return make_google_sheets_client()

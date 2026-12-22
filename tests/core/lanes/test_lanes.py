@@ -8,8 +8,8 @@ replay по ``idempotency_key``, ``lane_busy`` по ``lock_timeout``, захва
 from __future__ import annotations
 
 import asyncio
-import time
 import uuid
+from collections.abc import Awaitable, Callable
 
 import pytest
 from oxyde import atomic, execute_raw
@@ -63,18 +63,19 @@ async def _run(
     tick: int,
     key: str | None = None,
     command_type: str = "lanes/test/command",
-    body_delay: float = 0.0,
+    inside: Callable[[], Awaitable[object]] | None = None,
+    additional: tuple[str, ...] = (),
     with_event: bool = False,
 ) -> tuple[_PingResult, LaneCommit, bool]:
     async def body(scope: LaneScope) -> LaneOutcome[_PingResult]:
-        if body_delay:
-            await asyncio.sleep(body_delay)
+        if inside is not None:
+            _ = await inside()
         seq = scope.seq(lane_id)
         events = [_ping_event(company_id, seq)] if with_event else []
         return LaneOutcome(result=_PingResult(tick=tick, seq=seq), events=events)
 
     run = await run_in_lanes(
-        [lane_id],
+        [lane_id, *additional],
         company_id=company_id,
         using=_DB,
         idempotency_key=key or uuid.uuid7().hex,
@@ -91,57 +92,39 @@ async def test_same_lane_serializes_in_order() -> None:
     """Параллельные команды одной полосы коммитятся по одной, seq строго растёт."""
     company_id = f"co-{uuid.uuid7().hex[:12]}"
     lane = lane_id_for("test", company_id, "serialize")
-    intervals: list[tuple[float, float]] = []
-    lock = asyncio.Lock()
+    active = False
+    start = asyncio.Barrier(6)
 
-    async def timed_body(scope: LaneScope) -> LaneOutcome[_PingResult]:
-        start = time.perf_counter()
-        await asyncio.sleep(0.01)
-        seq = scope.seq(lane)
-        end = time.perf_counter()
-        async with lock:
-            intervals.append((start, end))
-        return LaneOutcome(result=_PingResult(tick=0, seq=seq), events=[])
+    async def check_exclusive() -> None:
+        nonlocal active
+        assert not active, "lane bodies must not overlap"
+        active = True
+        try:
+            _ = await execute_raw("SELECT 1", using=_DB)
+        finally:
+            active = False
 
-    async def one() -> int:
-        run = await run_in_lanes(
-            [lane],
-            company_id=company_id,
-            using=_DB,
-            idempotency_key=uuid.uuid7().hex,
-            command_type="lanes/test/command",
-            actor_user_id="tester",
-            result_type=_PingResult,
-            body=timed_body,
-        )
-        return run.result.seq
+    async def one(tick: int) -> int:
+        _ = await start.wait()
+        result, _, _ = await _run(lane, company_id=company_id, tick=tick, inside=check_exclusive)
+        return result.seq
 
-    seqs = await asyncio.gather(*[one() for _ in range(6)])
+    seqs = await asyncio.gather(*(one(i) for i in range(start.parties)))
     assert sorted(seqs) == list(range(1, 7)), "lane seq must be gap-free 1..6"
-    ordered = sorted(intervals)
-    for (prev_start, prev_end), (next_start, _next_end) in zip(ordered, ordered[1:]):
-        _ = prev_start
-        assert next_start >= prev_end - 0.0005, "lane bodies must not overlap"
 
 
 @pytest.mark.asyncio
 async def test_different_lanes_run_in_parallel() -> None:
-    """Разные полосы не сериализуются друг под друга.
-
-    4 полосы × 0.12s: сериальный режим дал бы ≥0.48s, параллельный — ~0.12s.
-    Порог 0.4s отделяет их и под нагруженной машиной."""
+    """Все четыре транзакции одновременно внутри body после захвата своих полос."""
     company_id = f"co-{uuid.uuid7().hex[:12]}"
     lanes = [lane_id_for("test", company_id, f"par-{i}") for i in range(4)]
-    start = time.perf_counter()
-    results = await asyncio.gather(
-        *[
-            _run(lane, company_id=company_id, tick=i, body_delay=0.12)
+    inside = asyncio.Barrier(len(lanes))
+    async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+        runs = [
+            group.create_task(_run(lane, company_id=company_id, tick=i, inside=inside.wait))
             for i, lane in enumerate(lanes)
         ]
-    )
-    elapsed = time.perf_counter() - start
-    assert elapsed < 0.4, f"independent lanes serialized: {elapsed:.3f}s"
-    assert [result.seq for result, _commit, _ in results] == [1, 1, 1, 1]
+    assert [run.result()[0].seq for run in runs] == [1, 1, 1, 1]
 
 
 @pytest.mark.asyncio
@@ -188,39 +171,17 @@ async def test_multi_lane_lock_order_no_deadlock() -> None:
     lane_a = lane_id_for("test", company_id, "m-a")
     lane_b = lane_id_for("test", company_id, "m-b")
 
-    async def body_ab(scope: LaneScope) -> LaneOutcome[_PingResult]:
-        await asyncio.sleep(0.02)
-        return LaneOutcome(result=_PingResult(tick=1, seq=scope.seq(lane_a)), events=[])
+    start = asyncio.Barrier(2)
 
-    async def body_ba(scope: LaneScope) -> LaneOutcome[_PingResult]:
-        await asyncio.sleep(0.02)
-        return LaneOutcome(result=_PingResult(tick=2, seq=scope.seq(lane_b)), events=[])
+    async def commit(first: str, second: str, tick: int) -> int:
+        _ = await start.wait()
+        result, _, _ = await _run(first, company_id=company_id, tick=tick, additional=(second,))
+        return result.seq
 
-    async def run_ab() -> None:
-        await run_in_lanes(
-            [lane_a, lane_b],
-            company_id=company_id,
-            using=_DB,
-            idempotency_key=uuid.uuid7().hex,
-            command_type="lanes/test/command",
-            actor_user_id="tester",
-            result_type=_PingResult,
-            body=body_ab,
-        )
-
-    async def run_ba() -> None:
-        await run_in_lanes(
-            [lane_b, lane_a],
-            company_id=company_id,
-            using=_DB,
-            idempotency_key=uuid.uuid7().hex,
-            command_type="lanes/test/command",
-            actor_user_id="tester",
-            result_type=_PingResult,
-            body=body_ba,
-        )
-
-    await asyncio.wait_for(asyncio.gather(run_ab(), run_ba()), timeout=10)
+    async with asyncio.timeout(10), asyncio.TaskGroup() as group:
+        ab = group.create_task(commit(lane_a, lane_b, 1))
+        ba = group.create_task(commit(lane_b, lane_a, 2))
+    assert sorted([ab.result(), ba.result()]) == [1, 2]
 
 
 @pytest.mark.asyncio

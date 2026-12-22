@@ -85,9 +85,9 @@ describe('taskActivity', () => {
     });
 
     it('labels skill loads by agent_skill_id and honours show_skill_loads / tool_calls / show_activity', () => {
-        const skill = dataArtifact('tool_call', { tool: 'load_agent_skill', tool_call_id: 's1', args: { agent_skill_id: 'crm-entities' } });
+        const skill = dataArtifact('tool_call', { tool: 'load_agent_skill', tool_call_id: 's1', args: { agent_skill_id: 'networkle-entities' } });
         const artifacts = [skill, dataArtifact('tool_call', toolCall)];
-        expect(taskActivity(task({ artifacts }), DEFAULT_SETTINGS, 'en').map((item) => [item.kind, item.label])).toEqual([['skill', 'crm-entities'], ['tool', 'web_search']]);
+        expect(taskActivity(task({ artifacts }), DEFAULT_SETTINGS, 'en').map((item) => [item.kind, item.label])).toEqual([['skill', 'networkle-entities'], ['tool', 'web_search']]);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, show_skill_loads: false }, 'en').map((item) => item.kind)).toEqual(['tool']);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, tool_calls: 'hidden' }, 'en').map((item) => item.kind)).toEqual(['skill']);
         expect(taskActivity(task({ artifacts }), { ...DEFAULT_SETTINGS, show_activity: false }, 'en').map((item) => item.kind)).toEqual(['skill']);
@@ -127,6 +127,19 @@ describe('cards, text, dialogue and error text', () => {
         expect(taskCards(withUi).map((block) => [block.block_id, block.text])).toEqual([['a', 'A2'], ['b', 'B']]);
         expect(taskCards(task())).toEqual([]);
         expect(taskCards(task({ artifactsById: {} }))).toEqual([]);
+    });
+
+    it('renders the acknowledged takeover turn once and keeps a different turn with identical text', () => {
+        const snapshot = task({
+            history: ['first', 'followup'].map(messageId => ({
+                role: 'ROLE_USER', messageId, parts: [{ text: 'Hello' }],
+            })),
+            artifacts: [textArtifact('user_message', 'Hello', {
+                artifactId: 'reply', metadata: { source_message_id: 'followup' },
+            })],
+        });
+        expect(conversationLog(snapshot).map(entry => entry.id)).toEqual(['first']);
+        expect(taskDialogue(snapshot).map(entry => entry.id)).toEqual(['reply']);
     });
 
     it('joins text artifacts by name and orders HITL replies with operator authors', () => {
@@ -211,14 +224,14 @@ describe('conversationTurn', () => {
     it('drops an interrupt question that only echoes the response text, keeping kind and actions', () => {
         const handoffStatus = (question: string) => ({
             state: 'TASK_STATE_INPUT_REQUIRED',
-            message: { role: 'ROLE_AGENT', parts: [{ text: question }], metadata: { platform_interrupt: { question, body: { kind: 'handoff', target_flow_id: 'crm' } } } },
+            message: { role: 'ROLE_AGENT', parts: [{ text: question }], metadata: { platform_interrupt: { question, body: { kind: 'handoff', target_flow_id: 'networkle' } } } },
         });
-        const echoed = conversationTurn(task({ status: handoffStatus('Передаю управление агенту «CRM»'), artifacts: [textArtifact('response', 'Передаю управление агенту «CRM»\n')] }), DEFAULT_SETTINGS, 'ru');
-        expect(echoed.text).toBe('Передаю управление агенту «CRM»\n');
+        const echoed = conversationTurn(task({ status: handoffStatus('Передаю управление агенту «NETWORKLE»'), artifacts: [textArtifact('response', 'Передаю управление агенту «NETWORKLE»\n')] }), DEFAULT_SETTINGS, 'ru');
+        expect(echoed.text).toBe('Передаю управление агенту «NETWORKLE»\n');
         expect(echoed.interrupt).toMatchObject({ kind: 'handoff', question: '', continues: true });
 
-        const distinct = conversationTurn(task({ status: handoffStatus('Подключаю CRM'), artifacts: [textArtifact('response', 'Секунду')] }), DEFAULT_SETTINGS, 'ru');
-        expect(distinct.interrupt).toMatchObject({ kind: 'handoff', question: 'Подключаю CRM' });
+        const distinct = conversationTurn(task({ status: handoffStatus('Подключаю NETWORKLE'), artifacts: [textArtifact('response', 'Секунду')] }), DEFAULT_SETTINGS, 'ru');
+        expect(distinct.interrupt).toMatchObject({ kind: 'handoff', question: 'Подключаю NETWORKLE' });
 
         const oauth = { state: 'TASK_STATE_INPUT_REQUIRED', message: { role: 'ROLE_AGENT', parts: [{ text: 'Authorize Google' }], metadata: { platform_interrupt: { question: 'Authorize Google', body: { kind: 'oauth_required', auth_url: 'https://auth' } } } } };
         const oauthTurn = conversationTurn(task({ status: oauth, artifacts: [textArtifact('response', 'Authorize Google')] }), DEFAULT_SETTINGS, 'en');

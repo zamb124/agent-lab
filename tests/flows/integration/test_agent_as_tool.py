@@ -17,7 +17,8 @@ from apps.flows.src.tools.code_tool import CodeTool
 from apps.flows.src.tools.node_wrapper import NodeAsToolWrapper
 from core.clients.llm import setup_mock_responses
 from core.types import JsonObject
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {
     "type": "object",
@@ -46,8 +47,6 @@ QUESTION_PARAMETERS_SCHEMA: JsonObject = {
     },
     "required": ["question"],
 }
-
-
 
 
 @pytest.fixture(autouse=True)

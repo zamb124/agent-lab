@@ -20,10 +20,7 @@
     "test:core-browser:watch": "web-test-runner --config web-test-runner.config.ts --watch",
     "test:core-unit": "vitest run --config vitest.config.ts --coverage",
     "test:core-unit:fast": "vitest run --config vitest.config.ts",
-    "test:core-unit:watch": "vitest --config vitest.config.ts",
-    "test:ui-components": "web-test-runner --config web-test-runner.config.ts",
-    "test:ui-components:watch": "web-test-runner --config web-test-runner.config.ts --watch",
-    "test:ui-kit": "web-test-runner --config web-test-runner.config.ts --files tests/ui/design-system/components/**/contract.spec.ts"
+    "test:core-unit:watch": "vitest --config vitest.config.ts"
   },
   "devDependencies": {
     "@capacitor/app": "8.1.2",

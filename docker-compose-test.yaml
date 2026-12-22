@@ -276,7 +276,7 @@ services:
     networks:
       - test-net
 
-  # TaskIQ воркеры (flows_worker, rag_worker, scheduler, sync_worker, crm_worker,
+  # TaskIQ воркеры (flows_worker, rag_worker, scheduler, sync_worker, networkle_worker,
   # idle_worker) и pytest запускаются ТОЛЬКО host-local процессами через
   # scripts/testing/stack.py и tests/fixtures/workers.py. Контейнеры в test-compose
   # «запекают» код в образ и приводят к double-consumer гонке на общей

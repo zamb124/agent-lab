@@ -11,7 +11,8 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import ResourceNode
 from core.a2a import get_part_data
 from core.context import require_active_company
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 

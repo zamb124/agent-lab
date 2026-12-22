@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
@@ -11,18 +10,15 @@ import pytest
 from playwright.async_api import Locator, Page
 
 from tests.ui.scenario_doc import (
+    GuideRecorder,
     await_screenshot_ready,
     build_screenshot_filename,
-    hide_focus_overlay,
     normalize_segment,
-    prepare_flat_screenshot_output,
-    show_focus_overlay,
     strip_optional,
 )
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DOCS_ROOT = _REPO_ROOT / "docs" / "scenarios" / "platform" / "ui-kit"
-_ENV_DISABLE = "UI_KIT_DOCS"
 
 
 class ComponentPreview(Protocol):
@@ -40,28 +36,13 @@ class ComponentPreview(Protocol):
 
 
 @dataclass
-class _StepRecord:
-    label: str
-    label_en: str | None
-    details: str | None
-    details_en: str | None
-    image_rel: str | None
+class ComponentDocRecorder(GuideRecorder):
+    """Публикует инструкцию по варианту компонента UI Kit."""
 
-
-@dataclass
-class ComponentDocRecorder:
-    """Пишет docs/scenarios/platform/ui-kit/<doc_slug>/ из Playwright ui_component тестов."""
-
-    title: str
-    description: str
+    docs_setting = "UI_KIT_DOCS"
+    default_full_page = True
     component: str
     variant: str
-    slug: str
-    out_dir: Path
-    title_en: str | None = None
-    description_en: str | None = None
-    steps: list[_StepRecord] = field(default_factory=list)
-    _screenshots_prepared: bool = field(default=False, init=False, repr=False)
 
     @classmethod
     def from_pytest_node(cls, node: pytest.Function) -> ComponentDocRecorder:
@@ -97,61 +78,6 @@ class ComponentDocRecorder:
             description_en=strip_optional(marker.kwargs.get("description_en")),
         )
 
-    def disabled(self) -> bool:
-        value = os.environ.get(_ENV_DISABLE, "").strip().lower()
-        return value in ("0", "false", "no", "off")
-
-    def _prepare_screenshot_output(self) -> Path:
-        if not self._screenshots_prepared:
-            self._screenshots_prepared = True
-            return prepare_flat_screenshot_output(self.out_dir, self.slug)
-        self.out_dir.mkdir(parents=True, exist_ok=True)
-        return self.out_dir
-
-    async def step(
-        self,
-        label: str,
-        page: Page | None = None,
-        *,
-        full_page: bool = True,
-        label_en: str | None = None,
-        screenshot_name: str | None = None,
-        details: str | None = None,
-        details_en: str | None = None,
-        focus: Locator | None = None,
-    ) -> None:
-        if focus is not None and full_page:
-            raise ValueError("component_doc.step: focus несовместим с full_page")
-        rel: str | None = None
-        if page is not None and not self.disabled():
-            step_no = len(self.steps) + 1
-            shot_dir = self._prepare_screenshot_output()
-            fname = build_screenshot_filename(
-                self.slug,
-                step_no,
-                label,
-                label_en=label_en,
-                screenshot_name=screenshot_name,
-            )
-            await await_screenshot_ready(page)
-            if focus is not None:
-                await show_focus_overlay(page, focus, step_no)
-            try:
-                _ = await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
-            finally:
-                if focus is not None:
-                    await hide_focus_overlay(page)
-            rel = fname
-        self.steps.append(
-            _StepRecord(
-                label=label,
-                label_en=label_en,
-                details=details,
-                details_en=details_en,
-                image_rel=rel,
-            )
-        )
-
     async def screenshot(
         self,
         page: Page,
@@ -181,14 +107,7 @@ class ComponentDocRecorder:
         )
         await await_screenshot_ready(page)
         _ = await page.screenshot(path=str(shot_dir / fname), full_page=full_page)
-        if last.image_rel is None:
-            self.steps[-1] = _StepRecord(
-                label=last.label,
-                label_en=last.label_en,
-                details=last.details,
-                details_en=last.details_en,
-                image_rel=fname,
-            )
+        last.image_rel = fname
 
     def _render_readme(self, *, lang: str) -> str:
         if lang == "en":

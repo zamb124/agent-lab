@@ -1,6 +1,6 @@
 # Work Item Preview
 
-`platform-work-item-preview` is imported from `@platform/lib/components/platform-work-item-preview.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-preview.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-work-item-preview` is imported from `@platform/lib/components/platform-work-item-preview.js`. Contract sources: `core/frontend/static/lib/components/platform-work-item-preview.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-preview/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-work-item-preview/playwright.spec.py -v
 ```

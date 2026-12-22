@@ -2,28 +2,24 @@
 
 from __future__ import annotations
 
-import hashlib
-
 import pytest
 import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
+from httpx2 import AsyncClient
 
 from apps.frontend.api.public_session_security import (
     PUBLIC_SEARCH_ANONYMOUS_DAILY_LIMIT,
     PUBLIC_SEARCH_QUOTA_EXHAUSTED_DETAIL,
     PUBLIC_SEARCH_RESEARCH_QUOTA_COST,
 )
+from apps.frontend.di import FrontendDi
+from core.models.identity_models import SYSTEM_COMPANY_ID, User
 from core.search import PUBLIC_SEARCH_SESSION_ISSUER
 from core.utils.tokens import TokenType, get_token_service
+from tests.fixtures.auth import seed_principal
 
 # Квота считается по client host (request.client.host). Для параллельной изоляции
 # каждый тест получает уникальный client IP через ASGITransport(client=...):
 # redis-ключ квоты становится тестовым, воркеры xdist не делят счётчик.
-
-
-def _unique_client_ip(unique_id: str) -> str:
-    digest = hashlib.sha256(unique_id.encode("utf-8")).digest()
-    return f"10.{digest[0]}.{digest[1]}.{digest[2]}"
 
 
 def _public_search_session_headers() -> dict[str, str]:
@@ -45,28 +41,9 @@ def _public_search_session_body(**overrides: object) -> dict[str, object]:
 
 
 @pytest_asyncio.fixture
-async def public_search_client(frontend_app, unique_id):
-    """Анонимный клиент с уникальным client IP — свой redis-ключ квоты."""
-    transport = ASGITransport(app=frontend_app, client=(_unique_client_ip(unique_id), 12345))
-    async with AsyncClient(
-        transport=transport,
-        base_url="http://testserver",
-        follow_redirects=True,
-    ) as client:
-        yield client
-
-
-@pytest_asyncio.fixture
-async def public_search_client_with_auth(frontend_app, unique_id, auth_token):
-    """Залогиненный клиент с уникальным client IP."""
-    transport = ASGITransport(app=frontend_app, client=(_unique_client_ip(unique_id), 12345))
-    async with AsyncClient(
-        transport=transport,
-        base_url="http://testserver",
-        cookies={"auth_token": auth_token},
-        follow_redirects=True,
-    ) as client:
-        yield client
+async def public_search_client_with_auth(public_search_client: AsyncClient, auth_token: str):
+    public_search_client.cookies.set("auth_token", auth_token)
+    yield public_search_client
 
 
 @pytest.mark.asyncio
@@ -236,3 +213,26 @@ async def test_serp_click_accepts_platform_session_user(
     )
     if response.status_code == 403:
         assert response.json()["detail"] != "Недопустимый тип сессии для SERP"
+
+
+@pytest.mark.asyncio
+async def test_public_search_preserves_workspace_and_limits_owner_to_guest(
+    public_search_client: AsyncClient, frontend_di: FrontendDi, unique_id: str,
+) -> None:
+    owner = await seed_principal(frontend_di, unique_id=unique_id, roles=["owner"])
+    public_search_client.cookies.set("auth_token", owner.token)
+    response = await public_search_client.post(
+        "/frontend/api/public/search/session",
+        headers=_public_search_session_headers(),
+        json=_public_search_session_body(),
+    )
+    assert response.status_code == 200, response.text
+    token = get_token_service().validate_token(response.json()["token"])
+    assert token is not None and token.token_type == TokenType.EMBED_SESSION
+    assert token.company_id == SYSTEM_COMPANY_ID
+    assert token.user_id == owner.user_id
+    assert token.roles == ["guest"]
+    persisted = await User.get(owner.user_id)
+    assert persisted is not None
+    assert persisted.active_company_id == owner.company_id
+    assert persisted.companies[SYSTEM_COMPANY_ID] == ["guest"]

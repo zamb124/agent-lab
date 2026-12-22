@@ -13,6 +13,7 @@ from tests.fixtures.platform_events import (
     wait_platform_event_payload,
 )
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX
+from tests.shop.builders import create_image_file, shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
 
@@ -30,46 +31,6 @@ async def _await_ai_finished(
         timeout=_AI_FINISHED_TIMEOUT,
         match=lambda payload: payload.get("call_id") == call_id,
     )
-
-# Минимальный валидный PNG 1x1 — реальные байты через FilesService → A2A Part.raw.
-_PNG_BYTES = bytes.fromhex(
-    "89504e470d0a1a0a0000000d494844520000000100000001080600000"
-    "01f15c4890000000d49444154789c626001000000ffff030000060005"
-    "57bfabd40000000049454e44ae426082"
-)
-
-
-async def _create_image_file(shop_di, name: str) -> str:
-    """Реальный FileRecord с PNG-байтами через FilesService (company=system)."""
-    from core.context import clear_context, set_context
-    from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
-    from core.files.registry import default_retention_for_source
-    from core.models.context_models import Context
-    from core.models.identity_models import User
-    from tests.fixtures.ai_provider_defaults import make_test_company
-
-    spec = FileCreateSpec.model_validate(
-        {
-            "source_kind": FileSourceKind.PLATFORM_AUXILIARY.value,
-            "source_ref": FileSourceRef.model_validate({}).model_dump(),
-            "retention": default_retention_for_source(FileSourceKind.PLATFORM_AUXILIARY),
-        }
-    )
-    set_context(
-        Context(
-            user=User(user_id="test_user", name="Test User"),
-            active_company=make_test_company(company_id="system", name="System"),
-            session_id="test_session",
-            channel="test",
-        )
-    )
-    try:
-        record = await shop_di.files_service.create(
-            spec, _PNG_BYTES, original_name=name, content_type="image/png"
-        )
-    finally:
-        clear_context()
-    return record.file_id
 
 
 async def _reset_shop_flow() -> None:
@@ -95,27 +56,12 @@ async def _reset_shop_flow() -> None:
         clear_context()
 
 
-async def _published_shop(client: AsyncClient, slug: str) -> dict[str, object]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Shop {slug}", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Маргарита", "price_minor": 50000},
-    )
-    resp = await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    assert resp.status_code == 200, resp.text
-    return shop
-
-
 class TestStorefrontQr:
     async def test_qr_svg_and_etag(
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"qr-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        _ = await shop_with_product(shop_client, slug)
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}/qr.svg")
         assert resp.status_code == 200
         assert resp.headers["content-type"].startswith("image/svg")
@@ -145,7 +91,7 @@ class TestSitemap:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         pub = f"sm-{unique_id[:8]}"
-        await _published_shop(shop_client, pub)
+        _ = await shop_with_product(shop_client, pub)
         draft = f"smd-{unique_id[:8]}"
         await shop_client.post(_SHOPS, json={"slug": draft, "name": "Draft", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184})
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/sitemap.xml")
@@ -157,7 +103,7 @@ class TestSitemap:
 
 class TestTelegramWebhook:
     async def _shop_with_bot(self, client: AsyncClient, slug: str) -> tuple[dict[str, object], str]:
-        shop = await _published_shop(client, slug)
+        shop, _ = await shop_with_product(client, slug)
         row = await Shop.get_by_id(str(shop["shop_id"]))
         assert row is not None
         row.telegram_bot_token = "test-bot-token"
@@ -218,13 +164,12 @@ class TestSnapshotInvalidation:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"inv-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         snapshot = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}")
         assert snapshot.status_code == 200
         assert "Маргарита" in snapshot.text
-        products = (await shop_client.get(f"{_SHOPS}/{shop['shop_id']}/products")).json()["items"]
         resp = await shop_client.patch(
-            f"{_SHOPS}/{shop['shop_id']}/products/{products[0]['product_id']}",
+            f"{_SHOPS}/{shop['shop_id']}/products/{product['product_id']}",
             json={"name": "Наполеон"},
         )
         assert resp.status_code == 200
@@ -237,7 +182,7 @@ class TestSnapshotInvalidation:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sus-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop, _ = await shop_with_product(shop_client, slug)
         warm = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}")
         assert warm.status_code == 200
         resp = await shop_client.post(f"{_SHOPS}/{shop['shop_id']}/suspend")
@@ -246,13 +191,25 @@ class TestSnapshotInvalidation:
         assert gone.status_code == 404
 
 
+    async def test_delete_hides_cached_storefront_immediately(
+        self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
+    ) -> None:
+        slug = f"deleted-{unique_id[:8]}"
+        shop, _ = await shop_with_product(shop_client, slug)
+        storefront = f"{PUBLIC_PREFIX}/storefront/{slug}"
+        assert (await shop_public_client.get(storefront)).status_code == 200
+        deleted = await shop_client.delete(f"{_SHOPS}/{shop['shop_id']}")
+        assert deleted.status_code == 200, deleted.text
+        assert (await shop_public_client.get(storefront)).status_code == 404
+
+
 class TestAiOperations:
     async def test_ai_describe_returns_text_or_clean_error(
         self, shop_client: AsyncClient, shop_di, unique_id: str
     ) -> None:
         """AI-описание: op → call_id, терминал — ``shop/ai_call/finished`` событием."""
         slug = f"ai-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop, _ = await shop_with_product(shop_client, slug)
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/describe",
@@ -308,8 +265,8 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """describe по фото: A2A → ветка describe_photo (llm_vision), файл → state.files → vision-сообщение."""
-        shop = await _published_shop(shop_client, f"aiv-{unique_id[:8]}")
-        file_id = await _create_image_file(shop_di, "dish.png")
+        shop, _ = await shop_with_product(shop_client, f"aiv-{unique_id[:8]}")
+        file_id = await create_image_file(shop_di, "dish.png")
         await mock_llm_redis([{"type": "text", "content": "Сочная маргарита на тонком тесте"}])
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -335,7 +292,7 @@ class TestAiOperations:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """describe по несуществующему фото — fail-closed file_not_found в событии."""
-        shop = await _published_shop(shop_client, f"aix-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aix-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/describe",
@@ -354,9 +311,9 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """enhance: Part.raw → state.files → image_gen (is_editing) → {"file_ids": [...]} → file_id."""
-        shop = await _published_shop(shop_client, f"aie-{unique_id[:8]}")
-        source_id = await _create_image_file(shop_di, "raw.png")
-        generated_id = await _create_image_file(shop_di, "enhanced.png")
+        shop, _ = await shop_with_product(shop_client, f"aie-{unique_id[:8]}")
+        source_id = await create_image_file(shop_di, "raw.png")
+        generated_id = await create_image_file(shop_di, "enhanced.png")
         await mock_llm_redis(
             [
                 {
@@ -383,8 +340,8 @@ class TestAiOperations:
         unique_id: str,
     ) -> None:
         """generate: без референсов image_gen → {"file_ids": [...]} → file_id."""
-        shop = await _published_shop(shop_client, f"aig-{unique_id[:8]}")
-        generated_id = await _create_image_file(shop_di, "generated.png")
+        shop, _ = await shop_with_product(shop_client, f"aig-{unique_id[:8]}")
+        generated_id = await create_image_file(shop_di, "generated.png")
         await mock_llm_redis([{"type": "text", "content": f"new image stored: {generated_id}"}])
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -400,7 +357,7 @@ class TestAiOperations:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """image_gen без file_id в ответе LLM — fail-closed, выдумок нет."""
-        shop = await _published_shop(shop_client, f"aif-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aif-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/generate-photo",
@@ -415,7 +372,7 @@ class TestAiOperations:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """enhance несуществующего файла — file_not_found до обращения к LLM."""
-        shop = await _published_shop(shop_client, f"aiu-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aiu-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/enhance-photo",
@@ -435,7 +392,7 @@ class TestAiOperations:
     ) -> None:
         """describe-shop: ветка describe_shop flow — промпт магазина с variables доходит до LLM."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aid-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aid-{unique_id[:8]}")
         await mock_llm_redis([{"type": "text", "content": "Уютная пиццерия у парка"}])
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -465,7 +422,7 @@ class TestAiOperations:
     ) -> None:
         """parse-menu: ветка parse_menu flow — structured output разбирается в позиции."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aip-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aip-{unique_id[:8]}")
         await mock_llm_redis(
             [
                 {
@@ -498,7 +455,7 @@ class TestAiOperations:
     ) -> None:
         """parse-menu без позиций в ответе LLM — честный ai_empty_result."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aiq-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aiq-{unique_id[:8]}")
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
                 f"{_SHOPS}/{shop['shop_id']}/ai/parse-menu",
@@ -518,8 +475,8 @@ class TestAiOperations:
     ) -> None:
         """generate-cover: ветка generate_cover flow (image_gen) → file_id обложки."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aic-{unique_id[:8]}")
-        generated_id = await _create_image_file(shop_di, "cover.png")
+        shop, _ = await shop_with_product(shop_client, f"aic-{unique_id[:8]}")
+        generated_id = await create_image_file(shop_di, "cover.png")
         await mock_llm_redis([{"type": "text", "content": f"cover stored: {generated_id}"}])
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -540,8 +497,8 @@ class TestAiOperations:
     ) -> None:
         """generate-logo: ветка generate_logo flow (image_gen) → file_id логотипа."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"ail-{unique_id[:8]}")
-        generated_id = await _create_image_file(shop_di, "logo.png")
+        shop, _ = await shop_with_product(shop_client, f"ail-{unique_id[:8]}")
+        generated_id = await create_image_file(shop_di, "logo.png")
         await mock_llm_redis([{"type": "text", "content": f"logo stored: {generated_id}"}])
         async with platform_events_listener() as receive:
             resp = await shop_client.post(
@@ -562,8 +519,8 @@ class TestAiOperations:
     ) -> None:
         """autofill: одной командой — describe_shop в описание и generate_cover в обложку."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aif-{unique_id[:8]}")
-        generated_id = await _create_image_file(shop_di, "cover.png")
+        shop, _ = await shop_with_product(shop_client, f"aif-{unique_id[:8]}")
+        generated_id = await create_image_file(shop_di, "cover.png")
         await mock_llm_redis(
             [
                 {"type": "text", "content": "Уютная пиццерия у парка"},
@@ -588,12 +545,12 @@ class TestAiOperations:
     ) -> None:
         """autofill не перетирает заполненное вручную: генерируется только обложка."""
         await _reset_shop_flow()
-        shop = await _published_shop(shop_client, f"aik-{unique_id[:8]}")
+        shop, _ = await shop_with_product(shop_client, f"aik-{unique_id[:8]}")
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}", json={"description": "Наш текст"}
         )
         assert resp.status_code == 200
-        generated_id = await _create_image_file(shop_di, "cover.png")
+        generated_id = await create_image_file(shop_di, "cover.png")
         await mock_llm_redis(
             [{"type": "text", "content": f"cover stored: {generated_id}"}]
         )

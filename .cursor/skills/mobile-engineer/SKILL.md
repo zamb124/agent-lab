@@ -1,6 +1,6 @@
 ---
 name: mobile-engineer
-description: "Разработка и выпуск Linnex и Linnex Agents на iOS и Android. Использовать для mobile/**, Capacitor, продуктовых вариантов, подписей, TestFlight, App Store Connect, Google Play Console, RuStore и автоматизации публикации."
+description: "Разработка и выпуск Linnex и Linnex Agents на iOS, Android и ОС Аврора. Использовать для mobile/**, Capacitor, продуктовых вариантов, подписей, TestFlight, App Store Connect, Google Play Console, RuStore и автоматизации публикации."
 ---
 
 # Мобильные приложения
@@ -9,12 +9,16 @@ description: "Разработка и выпуск Linnex и Linnex Agents на 
 
 При работе со временем → `database.mdc` § Время и часовые пояса. Сверь срок уведомления до и после смены зоны устройства и перезапуска, включая единицы нативного таймера.
 
-Одна оболочка Capacitor 8, профили в `mobile/config/products.json`. Правила → `mobile.mdc`. UI живёт в `core/frontend` и `apps/*/ui`.
+Для iOS и Android используется Capacitor 8, для Авроры — Qt и Chromium WebView. Общие профили в `mobile/config/products.json`. Правила → `mobile.mdc`. UI живёт в `core/frontend` и `apps/*/ui`.
 
-| Профиль | Вход | TestFlight | Google Play | RuStore |
+| Профиль | Вход | TestFlight | Google Play | RuStore Android |
 |---|---|---|---|---|
 | `linnex` · Linnex | `/` → рабочее пространство | [io.linnex.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6847119056/testflight/groups/8a0e95e1-72ae-47a0-93bd-04d71ad4eb63/builds) | [io.linnex.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974306467321407544/tracks/4700949289510764442) | [Версии](https://console.rustore.ru/apps/2063809249/versions) |
 | `agents` · Linnex Agents | вход → `/flows/` | [io.linnex.agents.app](https://appstoreconnect.apple.com/teams/f48c7aa0-6623-45d1-8434-50d0266c565b/apps/6849604780/testflight/groups/94da7b68-7d31-46ec-b99c-502f8d3351a2/builds) | [io.linnex.agents.app](https://play.google.com/console/u/0/developers/6151848180592736650/app/4974227128740244377/tracks/4701146552546527998) | [Версии](https://console.rustore.ru/apps/2063809252/versions) |
+
+## Аврора
+
+[План выпуска и проверки](../../../mobile/docs/AURORA.md) · [Консоль](https://console.rustore.ru/aurora-apps). Для каждой новой версии проверь фактический статус обеих карточек. Собирай через `mobile-build` с `PLATFORM=aurora`. Для эмулятора добавь `AURORA_TEST=1`. Не отправляй тестовую подпись в магазин. Для выпуска нужны сертификат компании и оба проверенных RPM. Карточка Авроры имеет UUID `auroraStoreId`. У Android числовой `ruStoreId`. Путь Android для подписи в Play и `ASO_DRAFT` к Авроре не применяются. Общие сценарии ниже проверяй на эмуляторе с учётом доступных возможностей. Явно указывай, какие проверки прошли в браузере вне эмулятора.
 
 ## Быстрый запуск
 

@@ -21,7 +21,8 @@ from apps.flows.src.services.flows_loader import (
 )
 from core.clients.llm import setup_mock_responses
 from core.types import JsonObject, JsonValue, require_json_object
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 # Базовая директория агентов
 AGENTS_DIR = Path(__file__).parent.parent.parent.parent / "apps" / "flows" / "bundles"
@@ -29,7 +30,7 @@ AGENTS_DIR = Path(__file__).parent.parent.parent.parent / "apps" / "flows" / "bu
 SIDE_EFFECT_NODE_TYPES = {"channel", "external_api", "flow", "mcp", "datasource", "remote_flow", "code_agent"}
 EXTERNAL_TOOL_PREFIXES = (
     "browser_",
-    "crm_",
+    "networkle_",
     "gdocs_",
     "mcp:",
     "pravo_",
@@ -42,7 +43,7 @@ EXTERNAL_CODE_TOKENS = (
     "tools.rag_",
     "tools.pravo_",
     "tools.gdocs_",
-    "tools.crm_",
+    "tools.networkle_",
     "tools.schedule_",
     "platform.request",
     "http.request",

@@ -14,7 +14,7 @@ from core.types import JsonObject
 
 
 class FileSourceKind(StrEnum):
-    CRM_ENTITY = "crm_entity"
+    NETWORKLE_ENTITY = "networkle_entity"
     FLOW_SESSION = "flow_session"
     FLOW_ASSET = "flow_asset"
     WORK_ITEM = "work_item"
@@ -93,7 +93,7 @@ class FileCreateSpec(StrictBaseModel):
     def _validate_source_ref(self) -> FileCreateSpec:
         ref = self.source_ref
         kind = self.source_kind
-        if kind in {FileSourceKind.CRM_ENTITY, FileSourceKind.STOCK_ENTITY} and not ref.entity_id:
+        if kind in {FileSourceKind.NETWORKLE_ENTITY, FileSourceKind.STOCK_ENTITY} and not ref.entity_id:
             raise ValueError(f"source_ref.entity_id required for {kind}")
         if kind == FileSourceKind.OFFICE_DOCUMENT and self.placement is None:
             raise ValueError("placement is required for office_document")

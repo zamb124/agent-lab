@@ -35,7 +35,8 @@ from tests.fixtures.observability_log_capture import (
     require_numeric_field,
     wait_for_caplog_event,
 )
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 from tests.observability.contracts import (
     FLOW_FIRST_CONTENT_CHUNK,
     FLOW_REACT_COMPLETED,

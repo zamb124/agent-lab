@@ -29,19 +29,11 @@ from core.ui_document.document import (
     FlowUISkillActivity,
 )
 from core.ui_document.protocol import CONVERSATION_SLOT_ID, FlowUIRender
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.no_test_doubles]
 
 BLOCK_ID_ADAPTER: TypeAdapter[str] = TypeAdapter(FlowUIBlockId)
-
-
-def _state(unique_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"task-cards-{unique_id}",
-        context_id=f"ctx-cards-{unique_id}",
-        user_id="u1",
-        session_id=f"cards:{unique_id}",
-    )
 
 
 class TestCardBlockId:
@@ -49,8 +41,8 @@ class TestCardBlockId:
         ("prefix", "raw", "expected"),
         [
             ("file", "abc123", "file-abc123"),
-            ("skill", "CRM Entities", "skill-crm-entities"),
-            ("skill", "crm/entities.v2", "skill-crm-entities-v2"),
+            ("skill", "NETWORKLE Entities", "skill-networkle-entities"),
+            ("skill", "networkle/entities.v2", "skill-networkle-entities-v2"),
             ("browser", "--session--", "browser-session"),
             ("plan", "", "plan"),
             ("plan", "///", "plan"),
@@ -87,56 +79,56 @@ def _only_render(state: ExecutionState) -> FlowUIRender:
 
 
 def test_action_preview_has_apply_button_with_payload(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="cards", unique_id=unique_id, user_id="u1")
     render = show_action_preview(
         state,
-        card_id="crm-create",
+        card_id="networkle-create",
         title="Create contact",
         summary="Ann, ann@example.com",
         parameters={"name": "Ann", "patch": "{not a template}"},
-        apply_action="crm_apply",
+        apply_action="networkle_apply",
         apply_payload={"pending_action_id": "d1"},
         apply_label="Apply",
     )
     assert render == _only_render(state)
     preview, button, reject = render.blocks
     assert isinstance(preview, FlowUIActionPreview) and isinstance(button, FlowUIButton)
-    assert preview.block_id == "crm-create"
+    assert preview.block_id == "networkle-create"
     assert preview.parameters == {"name": "Ann", "patch": "{not a template}", "pending_action_id": "d1"}
-    assert isinstance(reject, FlowUIButton) and reject.block_id == "crm-create-reject"
+    assert isinstance(reject, FlowUIButton) and reject.block_id == "networkle-create-reject"
     assert reject.action is not None and reject.action.name == "reject_pending_action"
     assert reject.action.payload == {"pending_action_id": "d1"}
-    assert button.block_id == "crm-create-apply"
+    assert button.block_id == "networkle-create-apply"
     assert button.action is not None
-    assert button.action.name == "crm_apply" and button.action.payload == {"pending_action_id": "d1"}
+    assert button.action.name == "networkle_apply" and button.action.payload == {"pending_action_id": "d1"}
     assert state.ui_slots == {}
 
 
 def test_result_activity_browser_reflection_cards(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="cards", unique_id=unique_id, user_id="u1")
     result = show_action_result(state, card_id="r", title="Created", status="success", summary="ok")
-    activity = show_activity(state, card_id="a", title="Searching", status="running", detail="crm")
+    activity = show_activity(state, card_id="a", title="Searching", status="running", detail="networkle")
     browser = show_browser_preview(
         state, card_id="b", url="https://x", title="Site", screenshot_url="https://x/s.png", status="finished"
     )
     reflection = show_reflection(state, card_id="ref", text="Let me reconsider")
     assert state.pending_ui_events() == [result, activity, browser, reflection]
     assert isinstance(result.blocks[0], FlowUIActionResult) and result.blocks[0].status == "success"
-    assert isinstance(activity.blocks[0], FlowUIActivity) and activity.blocks[0].detail == "crm"
+    assert isinstance(activity.blocks[0], FlowUIActivity) and activity.blocks[0].detail == "networkle"
     assert isinstance(browser.blocks[0], FlowUIBrowserPreview) and browser.blocks[0].screenshot_url == "https://x/s.png"
     assert isinstance(reflection.blocks[0], FlowUIReflection) and reflection.blocks[0].text == "Let me reconsider"
 
 
 def test_skill_activity_id_derives_from_agent_skill_id(unique_id: str) -> None:
-    state = _state(unique_id)
-    render = show_skill_activity(state, agent_skill_id="CRM Entities", title="CRM", status="loaded")
+    state = workflow_state(flow_id="cards", unique_id=unique_id, user_id="u1")
+    render = show_skill_activity(state, agent_skill_id="NETWORKLE Entities", title="NETWORKLE", status="loaded")
     block = render.blocks[0]
     assert isinstance(block, FlowUISkillActivity)
-    assert block.block_id == "skill-crm-entities" and block.agent_skill_id == "CRM Entities"
+    assert block.block_id == "skill-networkle-entities" and block.agent_skill_id == "NETWORKLE Entities"
 
 
 def test_show_files_renders_one_card_per_file_and_requires_file_id(unique_id: str) -> None:
-    state = _state(unique_id)
+    state = workflow_state(flow_id="cards", unique_id=unique_id, user_id="u1")
     files = [
         FileRef(file_id="F1", original_name="a.pdf", content_type="application/pdf", file_size=1),
         FileRef(file_id="f-2", original_name="b.png", content_type="image/png", file_size=2),

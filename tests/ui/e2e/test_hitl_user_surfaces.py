@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import os
-
 import pytest
 from playwright.async_api import Page, expect
 
+from tests.fixtures.emulators import EmulatorServer
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_chat_send_message,
     flows_execution_send_message,
@@ -40,8 +39,6 @@ from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
-
 
 @pytest.mark.scenario(
     service="flows",
@@ -68,6 +65,7 @@ _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
+@pytest.mark.sandbox_vm
 async def test_hitl_user_takeover_append(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -182,6 +180,7 @@ async def test_hitl_user_takeover_append(
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
 async def test_hitl_embed_single_reply_wait(
+    emulator_server: EmulatorServer,
     scenario: ScenarioRecorder,
     page: Page,
     embed_browser_http_stack_ready,
@@ -204,6 +203,7 @@ async def test_hitl_embed_single_reply_wait(
         title=f"HITL embed {unique_id}",
     )
     async with hitl_embed_opened(
+        emulator_server,
         page,
         frontend_ui=frontend_ui,
         flows_ui=flows_ui,
@@ -262,7 +262,7 @@ async def test_hitl_embed_single_reply_wait(
             ),
             focus=host.get_by_text(GREEN_GARDEN_HITL_MESSAGE).first,
         )
-        await hitl_wait_host_input_required(host)
+        await hitl_wait_host_input_required(host, embedded=True)
         await hitl_assert_composer_readonly(host)
         await scenario.step(
             "Дождитесь плашки ожидания — поле ввода заблокировано",
@@ -295,6 +295,7 @@ async def test_hitl_embed_single_reply_wait(
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
 async def test_hitl_embed_takeover_user_and_operator(
+    emulator_server: EmulatorServer,
     page: Page,
     ui_page_system: Page,
     embed_browser_http_stack_ready,
@@ -326,6 +327,7 @@ async def test_hitl_embed_takeover_user_and_operator(
         title=f"HITL embed takeover {unique_id}",
     )
     async with hitl_embed_opened(
+        emulator_server,
         page,
         frontend_ui=frontend_ui,
         flows_ui=flows_ui,
@@ -335,7 +337,7 @@ async def test_hitl_embed_takeover_user_and_operator(
         flow_id=flow_id,
     ) as host:
         await hitl_host_send(host, GREEN_GARDEN_TAKEOVER_MESSAGE)
-        work_item_id = await hitl_wait_host_input_required(host)
+        work_item_id = await hitl_wait_host_input_required(host, embedded=True)
         await hitl_assert_composer_editable(host)
         await hitl_host_send(host, followup)
         await hitl_api_assert_turn_role(
@@ -386,6 +388,7 @@ async def test_hitl_embed_takeover_user_and_operator(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
+@pytest.mark.sandbox_vm
 async def test_hitl_test_run_single_reply_wait(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -472,6 +475,7 @@ async def test_hitl_test_run_single_reply_wait(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
+@pytest.mark.sandbox_vm
 async def test_hitl_test_run_takeover_user_send(
     flows_ui: AppUI,
     ui_page_system: Page,

@@ -14,21 +14,26 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Literal
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient, Response
+from httpx2 import AsyncClient, Response
 
 from apps.shop.di import ShopDi
-from core.config import get_settings
 from core.customers.challenge import PhoneChallenge
+from core.customers.contracts import AuthStartView
+from core.types import JsonObject, require_json_array, require_json_object
+from tests.fixtures.clients import asgi_client
 from tests.fixtures.phone_verification_emulator.handle import (
     MAX_ACCESS_TOKEN,
     MAX_WEBHOOK_SECRET,
     TG_WEBHOOK_SECRET,
     PhoneVerificationEmulatorHandle,
 )
+from tests.fixtures.shared_setup import exclusive_slot
 
 _AUTH = "/shop/api/v1/public/customer-auth"
 _COMPANY = "cmp_auth_e2e"
@@ -39,12 +44,12 @@ def _phone(unique_id: str, tag: int = 0) -> str:
     return f"+7999{(int(unique_id[:7], 16) + tag) % 10**7:07d}"
 
 
-async def _start(client: AsyncClient, company_id: str, phone: str) -> dict:
+async def _start(client: AsyncClient, company_id: str, phone: str) -> AuthStartView:
     resp = await client.post(
         f"{_AUTH}/start", json={"company_id": company_id, "phone": phone}
     )
     assert resp.status_code == 200, resp.text
-    return resp.json()  # type: ignore[no-any-return]
+    return AuthStartView.model_validate(resp.json())
 
 
 async def _choose(
@@ -103,10 +108,7 @@ async def emu_client(
     Уникальный source IP на тест — лимиты по IP не пересекаются между тестами.
     """
     _ = shop_di, phone_verification_emulator
-    n = int(unique_id[:8], 16)
-    ip = f"198.51.100.{n % 254 + 1}"
-    transport = ASGITransport(app=shop_app, client=(ip, 1234))
-    async with AsyncClient(transport=transport, base_url="http://linnex.io") as c:
+    async with asgi_client(shop_app, peer_id=unique_id) as c:
         yield c
 
 
@@ -114,10 +116,7 @@ async def emu_client(
 async def lvh_client(shop_app, shop_di, unique_id: str) -> AsyncIterator[AsyncClient]:
     """Клиент в apex ``lvh.me`` — бренд не сконфигурирован (только эмулятор)."""
     _ = shop_di
-    n = int(unique_id[:8], 16)
-    ip = f"198.52.100.{n % 254 + 1}"
-    transport = ASGITransport(app=shop_app, client=(ip, 1234))
-    async with AsyncClient(transport=transport, base_url="http://e2e.lvh.me") as c:
+    async with asgi_client(shop_app, peer_id=unique_id, origin="http://e2e.lvh.me") as c:
         yield c
 
 
@@ -129,9 +128,9 @@ class TestStart:
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        assert start["challenge_id"].startswith("phc_")
-        assert start["phone_masked"] and "+7" in start["phone_masked"]
-        kinds = [m["kind"] for m in start["methods"]]
+        assert start.challenge_id.startswith("phc_")
+        assert start.phone_masked and "+7" in start.phone_masked
+        kinds = [m.kind for m in start.methods]
         assert kinds == [
             "telegram_contact",
             "max_contact",
@@ -141,7 +140,7 @@ class TestStart:
             "sms_code",
             "emulator",
         ]
-        ui = {m["kind"]: m["ui"] for m in start["methods"]}
+        ui = {str(m.kind): m.ui for m in start.methods}
         assert ui["telegram_contact"] == "contact_share"
         assert ui["yandex_id"] == "oauth"
         assert ui["sms_code"] == "code_input"
@@ -152,7 +151,7 @@ class TestStart:
     ) -> None:
         raw = f"8 (999) {(int(unique_id[:7], 16)) % 10**7:07d}"
         start = await _start(emu_client, _COMPANY, raw)
-        assert "+7" in start["phone_masked"]
+        assert start.phone_masked and "+7" in start.phone_masked
 
     async def test_invalid_phone(self, emu_client: AsyncClient) -> None:
         resp = await emu_client.post(
@@ -180,34 +179,26 @@ class TestStart:
         assert resp.status_code == 429
         assert resp.json()["detail"] == "rate_limited"
 
-    async def test_rate_limit_per_ip(
-        self, shop_app, shop_di, unique_id: str, phone_verification_emulator
-    ) -> None:
+    async def test_rate_limit_per_ip(self, emu_client: AsyncClient, unique_id: str) -> None:
         """30 стартов с разных номеров с одного IP → 31-й 429."""
-        _ = shop_di, phone_verification_emulator
-        # IP уникален на вызов: rate-счётчики живут в Redis 1ч между прогонами.
-        n = int(unique_id[:8], 16)
-        ip = f"{n % 200 + 10}.{(n >> 8) % 254 + 1}.{(n >> 16) % 254 + 1}.77"
-        transport = ASGITransport(app=shop_app, client=(ip, 5555))
-        async with AsyncClient(transport=transport, base_url="http://linnex.io") as c:
-            for i in range(30):
-                resp = await c.post(
-                    f"{_AUTH}/start",
-                    json={"company_id": _COMPANY, "phone": _phone(unique_id, i + 1)},
-                )
-                assert resp.status_code == 200, f"#{i}: {resp.text}"
-            resp = await c.post(
+        for i in range(30):
+            resp = await emu_client.post(
                 f"{_AUTH}/start",
-                json={"company_id": _COMPANY, "phone": _phone(unique_id, 99)},
+                json={"company_id": _COMPANY, "phone": _phone(unique_id, i + 1)},
             )
-            assert resp.status_code == 429
+            assert resp.status_code == 200, f"#{i}: {resp.text}"
+        resp = await emu_client.post(
+            f"{_AUTH}/start",
+            json={"company_id": _COMPANY, "phone": _phone(unique_id, 99)},
+        )
+        assert resp.status_code == 429
 
     async def test_unconfigured_brand_only_emulator(
         self, lvh_client: AsyncClient, unique_id: str
     ) -> None:
         """Бренд без провайдеров: доступны sms_code (эмулятор-sender) и emulator."""
         start = await _start(lvh_client, _COMPANY, _phone(unique_id))
-        kinds = {m["kind"] for m in start["methods"]}
+        kinds = {m.kind for m in start.methods}
         assert kinds == {"sms_code", "emulator"}
 
     async def test_provider_not_configured(
@@ -215,7 +206,7 @@ class TestStart:
     ) -> None:
         start = await _start(lvh_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            lvh_client, start["challenge_id"], _COMPANY, "telegram_contact"
+            lvh_client, start.challenge_id, _COMPANY, "telegram_contact"
         )
         assert resp.status_code == 503
         assert resp.json()["detail"] == "provider_not_configured"
@@ -234,7 +225,7 @@ class TestSmsCode:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200, resp.text
         view = resp.json()
@@ -258,12 +249,12 @@ class TestSmsCode:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200, resp.text
         code = _sent_code(phone_verification_emulator.store.sms_requests)
         resp = await _verify(
-            emu_client, start["challenge_id"], _COMPANY, code=code
+            emu_client, start.challenge_id, _COMPANY, code=code
         )
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -283,27 +274,27 @@ class TestSmsCode:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200
         real_code = _sent_code(phone_verification_emulator.store.sms_requests)
         wrong = "000000" if real_code != "000000" else "111111"
         for attempt in range(4):
             resp = await _verify(
-                emu_client, start["challenge_id"], _COMPANY, code=wrong
+                emu_client, start.challenge_id, _COMPANY, code=wrong
             )
             assert resp.status_code == 400, f"attempt {attempt}: {resp.text}"
             assert resp.json()["detail"] == "code_invalid"
-        resp = await _verify(emu_client, start["challenge_id"], _COMPANY, code=wrong)
+        resp = await _verify(emu_client, start.challenge_id, _COMPANY, code=wrong)
         assert resp.status_code == 429
         assert resp.json()["detail"] == "attempts_exceeded"
         # Следующий вызов помечает challenge failed — верный код не принимается.
         resp = await _verify(
-            emu_client, start["challenge_id"], _COMPANY, code=real_code
+            emu_client, start.challenge_id, _COMPANY, code=real_code
         )
         assert resp.status_code == 429
         resp = await _verify(
-            emu_client, start["challenge_id"], _COMPANY, code=real_code
+            emu_client, start.challenge_id, _COMPANY, code=real_code
         )
         assert resp.status_code == 410
         assert resp.json()["detail"] == "challenge_expired"
@@ -317,7 +308,7 @@ class TestSmsCode:
         phone_verification_emulator.store.sms_inner_status_code = 207
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 422
         assert resp.json()["detail"] == "not_deliverable"
@@ -333,14 +324,14 @@ class TestSmsCode:
         phone_verification_emulator.store.sms_top_status_code = 500
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200, resp.text
-        challenge = await _challenge(shop_di, start["challenge_id"])
+        challenge = await _challenge(shop_di, start.challenge_id)
         assert challenge.provider_data.get("sender") == "emulator"
         code = _emu_code(challenge)
         resp = await _verify(
-            emu_client, start["challenge_id"], _COMPANY, code=code
+            emu_client, start.challenge_id, _COMPANY, code=code
         )
         assert resp.status_code == 200, resp.text
 
@@ -352,7 +343,7 @@ class TestSmsCode:
         unique_id: str,
     ) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        cid = start["challenge_id"]
+        cid = start.challenge_id
         resp = await _choose(emu_client, cid, _COMPANY, "sms_code")
         assert resp.status_code == 200
         first = _sent_code(phone_verification_emulator.store.sms_requests, 0)
@@ -373,7 +364,7 @@ class TestSmsCode:
     ) -> None:
         """sends_per_phone_day=20: повторный method на одном challenge → 21-й 429."""
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        cid = start["challenge_id"]
+        cid = start.challenge_id
         for i in range(20):
             resp = await _choose(emu_client, cid, _COMPANY, "sms_code")
             assert resp.status_code == 200, f"#{i}: {resp.text}"
@@ -389,11 +380,10 @@ class TestSmsCode:
         unique_id: str,
     ) -> None:
         """Стоимость SMS списывается из дневного бюджета платформы."""
-        import time
 
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200
         day = time.strftime("%Y%m%d", time.gmtime())
@@ -404,14 +394,15 @@ class TestSmsCode:
         self,
         emu_client: AsyncClient,
         unique_id: str,
+        shop_di: ShopDi,
     ) -> None:
-        cfg = get_settings().customer_auth
+        cfg = shop_di.settings.customer_auth
         prev = cfg.daily_budget_rub
         cfg.daily_budget_rub = 0
         try:
             start = await _start(emu_client, _COMPANY, _phone(unique_id))
             resp = await _choose(
-                emu_client, start["challenge_id"], _COMPANY, "sms_code"
+                emu_client, start.challenge_id, _COMPANY, "sms_code"
             )
             assert resp.status_code == 503
             assert resp.json()["detail"] == "provider_unavailable"
@@ -426,12 +417,12 @@ class TestSmsCode:
     ) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "sms_code"
+            emu_client, start.challenge_id, _COMPANY, "sms_code"
         )
         assert resp.status_code == 200
         code = _sent_code(phone_verification_emulator.store.sms_requests)
         resp = await _verify(
-            emu_client, start["challenge_id"], "cmp_other", code=code
+            emu_client, start.challenge_id, "cmp_other", code=code
         )
         assert resp.status_code == 403
         assert resp.json()["detail"] == "forbidden_scope"
@@ -442,92 +433,206 @@ class TestSmsCode:
 
     async def test_verify_no_proof(self, emu_client: AsyncClient, unique_id: str) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        resp = await _verify(emu_client, start["challenge_id"], _COMPANY)
+        resp = await _verify(emu_client, start.challenge_id, _COMPANY)
         assert resp.status_code == 400
 
 
 # --- Telegram webhook ---------------------------------------------------------
 
 
-def _tg_update_start(token: str, *, chat_id: int = 777001, update_id: int = 100) -> dict:
-    """Официальный Update Bot API: `message.text = "/start <token>"`."""
-    return {
-        "update_id": update_id,
-        "message": {
-            "message_id": 1,
-            "from": {"id": chat_id, "is_bot": False, "first_name": "Иван"},
-            "chat": {"id": chat_id, "first_name": "Иван", "type": "private"},
-            "date": 1700000000,
-            "text": f"/start {token}",
-        },
-    }
+@dataclass(frozen=True, slots=True)
+class ContactUpdates:
+    token: str
+    user_id: int
 
-
-def _tg_update_contact(phone: str, *, user_id: int = 777001, contact_user_id: int | None = None, update_id: int = 101) -> dict:
-    """Официальный Update Bot API с `message.contact` (shared contact)."""
-    return {
-        "update_id": update_id,
-        "message": {
-            "message_id": 2,
-            "from": {"id": user_id, "is_bot": False, "first_name": "Иван"},
-            "chat": {"id": user_id, "first_name": "Иван", "type": "private"},
-            "date": 1700000001,
-            "contact": {
-                "phone_number": phone,
-                "first_name": "Иван",
-                "user_id": contact_user_id if contact_user_id is not None else user_id,
+    def telegram_start(self, *, update_id: int = 100) -> JsonObject:
+        """Официальный Update Bot API: `message.text = "/start <token>"`."""
+        return {
+            "update_id": update_id,
+            "message": {
+                "message_id": 1,
+                "from": {"id": self.user_id, "is_bot": False, "first_name": "Иван"},
+                "chat": {"id": self.user_id, "first_name": "Иван", "type": "private"},
+                "date": 1700000000,
+                "text": f"/start {self.token}",
             },
-        },
-    }
+        }
+
+    def telegram_contact(self, phone: str, *, contact_user_id: int | None = None, update_id: int = 101) -> JsonObject:
+        """Официальный Update Bot API с `message.contact` (shared contact)."""
+        return {
+            "update_id": update_id,
+            "message": {
+                "message_id": 2,
+                "from": {"id": self.user_id, "is_bot": False, "first_name": "Иван"},
+                "chat": {"id": self.user_id, "first_name": "Иван", "type": "private"},
+                "date": 1700000001,
+                "contact": {
+                    "phone_number": phone,
+                    "first_name": "Иван",
+                    "user_id": contact_user_id if contact_user_id is not None else self.user_id,
+                },
+            },
+        }
+
+    def max_start(self) -> JsonObject:
+        """Официальный MAX update: update_type=message_created, body.text=/start."""
+        return {
+            "update_type": "message_created",
+            "timestamp": 1700000000000,
+            "message": {
+                "sender": {"user_id": self.user_id, "first_name": "Иван", "is_bot": False},
+                "recipient": {"chat_id": self.user_id, "chat_type": "dialog", "user_id": self.user_id},
+                "timestamp": 1700000000000,
+                "body": {"mid": "mid.1", "seq": 1, "text": f"/start {self.token}", "attachments": []},
+            },
+        }
+
+    def max_bot_started(self) -> JsonObject:
+        """Официальный MAX update `bot_started`: deep link `?start=<token>`.
+
+        Токен приезжает в поле `payload`, `chat_id` — на верхнем уровне update;
+        `message.body.text` при этом пуст (команды /start в ленте нет).
+        """
+        return {
+            "update_type": "bot_started",
+            "timestamp": 1700000000000,
+            "chat_id": self.user_id,
+            "user": {"user_id": self.user_id, "first_name": "Иван", "is_bot": False},
+            "payload": self.token,
+        }
+
+    def max_contact(self, phone: str, *, with_binding: bool = True) -> JsonObject:
+        """MAX update с вложением contact: vcf_info + hash (owner binding, офиц. контракт)."""
+        payload: JsonObject = {
+            "name": "Иван",
+            "vcf_info": (
+                "BEGIN:VCARD\r\nVERSION:3.0\r\nTEL;TYPE=cell:"
+                + phone.lstrip("+")
+                + "\r\nFN:Иван\r\nEND:VCARD\r\n"
+            ),
+        }
+        if with_binding:
+            payload["hash"] = "emu-hash-" + str(self.user_id)
+        return {
+            "update_type": "message_created",
+            "timestamp": 1700000000001,
+            "message": {
+                "sender": {"user_id": self.user_id, "first_name": "Иван", "is_bot": False},
+                "recipient": {"chat_id": self.user_id, "chat_type": "dialog", "user_id": self.user_id},
+                "timestamp": 1700000000001,
+                "body": {
+                    "mid": "mid.2",
+                    "seq": 2,
+                    "text": "",
+                    "attachments": [{"type": "contact", "payload": payload}],
+                },
+            },
+        }
+
+
+async def _begin_contact(
+    client: AsyncClient, unique_id: str, method: str,
+) -> tuple[AuthStartView, str, ContactUpdates]:
+    prefix = {
+        "telegram_contact": "https://t.me/linnex_emulator_bot?start=",
+        "max_contact": "https://max.ru/linnex_emu_bot?start=",
+    }[method]
+    phone = _phone(unique_id)
+    start = await _start(client, _COMPANY, phone)
+    resp = await _choose(client, start.challenge_id, _COMPANY, method)
+    assert resp.status_code == 200, resp.text
+    view = resp.json()
+    assert view["status"] == "awaiting_contact"
+    link = view["deep_link"]
+    assert link.startswith(prefix)
+    return start, phone, ContactUpdates(link.removeprefix(prefix), 1_000_000 + int(unique_id, 16))
+
+
+def _first_button(rows: object) -> JsonObject:
+    row = require_json_array(rows)[0]
+    return require_json_object(require_json_array(row)[0])
+
+
+def _max_button(body: JsonObject) -> JsonObject:
+    attachment = require_json_object(require_json_array(body["attachments"])[0])
+    return _first_button(require_json_object(attachment["payload"])["buttons"])
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramPoll:
+    client: AsyncClient
+    shop: ShopDi
+    emulator: PhoneVerificationEmulatorHandle
+    unique_id: str
+
+    async def run(self, case: Literal["normal", "foreign-contact", "transient"]) -> list[int | None]:
+        start, phone, updates = await _begin_contact(self.client, self.unique_id, "telegram_contact")
+        store = self.emulator.store
+        # The poll lock and offset belong to the cluster. Prepare the challenge and
+        # read its final status outside the single-consumer section.
+        async with exclusive_slot("telegram-poll"):
+            base = int(time.time() * 1000)
+            batch = [updates.telegram_start(update_id=base)]
+            if case == "foreign-contact":
+                batch.append(updates.telegram_contact(phone, contact_user_id=999999, update_id=base + 1))
+            batch.append(updates.telegram_contact(phone, update_id=base + len(batch)))
+            store.telegram_updates.extend(batch)
+            failures = int(case == "transient")
+            store.telegram_get_updates_fail = failures
+            counts = [
+                await self.shop.customer_auth_service.poll_telegram_updates(budget_seconds=0.5)
+                for _ in range(1 + failures)
+            ]
+        response = await self.client.get(
+            f"{_AUTH}/status",
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["status"] == "confirmed"
+        return counts
+
+
+@pytest.fixture
+def telegram_poll(
+    emu_client: AsyncClient, shop_di: ShopDi,
+    phone_verification_emulator: PhoneVerificationEmulatorHandle, unique_id: str,
+) -> TelegramPoll:
+    return TelegramPoll(emu_client, shop_di, phone_verification_emulator, unique_id)
 
 
 class TestTelegramContact:
-    async def _begin(
-        self, client: AsyncClient, unique_id: str
-    ) -> tuple[dict, str, str]:
-        phone = _phone(unique_id)
-        start = await _start(client, _COMPANY, phone)
-        resp = await _choose(
-            client, start["challenge_id"], _COMPANY, "telegram_contact"
-        )
-        assert resp.status_code == 200, resp.text
-        view = resp.json()
-        assert view["status"] == "awaiting_contact"
-        link = view["deep_link"]
-        assert link.startswith("https://t.me/linnex_emulator_bot?start=")
-        return start, phone, link.rsplit("=", 1)[1]
-
     async def test_full_contact_share_flow(
         self,
         emu_client: AsyncClient,
         phone_verification_emulator: PhoneVerificationEmulatorHandle,
         unique_id: str,
     ) -> None:
-        start, phone, token = await self._begin(emu_client, unique_id)
+        start, phone, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         # Пользователь открыл бота: /start <token> с правильным secret header.
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_start(token),
+            json=updates.telegram_start(),
             headers={"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET},
         )
         assert resp.status_code == 200, resp.text
         # Бот прислал кнопку request_contact — вызов зафиксирован эмулятором.
         sent = phone_verification_emulator.store.telegram_messages
         assert len(sent) == 1
-        kb = sent[0]["reply_markup"]["keyboard"][0][0]
+        kb = _first_button(require_json_object(sent[0]["reply_markup"])["keyboard"])
         assert kb["request_contact"] is True
-        assert sent[0]["chat_id"] == "777001"
+        assert sent[0]["chat_id"] == str(updates.user_id)
         # Пользователь поделился своим контактом.
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_contact(phone),
+            json=updates.telegram_contact(phone),
             headers={"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET},
         )
         assert resp.status_code == 200, resp.text
         # Polling видит подтверждение и ставит cookie.
         resp = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert resp.status_code == 200
         body = resp.json()
@@ -540,10 +645,10 @@ class TestTelegramContact:
     async def test_wrong_secret_rejected(
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_start(token),
+            json=updates.telegram_start(),
             headers={"x-telegram-bot-api-secret-token": "wrong"},
         )
         assert resp.status_code == 409
@@ -551,9 +656,9 @@ class TestTelegramContact:
     async def test_missing_secret_rejected(
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         resp = await emu_client.post(
-            f"{_AUTH}/webhooks/telegram", json=_tg_update_start(token)
+            f"{_AUTH}/webhooks/telegram", json=updates.telegram_start()
         )
         assert resp.status_code == 409
 
@@ -561,15 +666,15 @@ class TestTelegramContact:
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
         """contact.user_id != message.from.id → чужой контакт отклонён."""
-        start, phone, token = await self._begin(emu_client, unique_id)
+        start, phone, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         headers = {"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET}
         resp = await emu_client.post(
-            f"{_AUTH}/webhooks/telegram", json=_tg_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/telegram", json=updates.telegram_start(), headers=headers
         )
         assert resp.status_code == 200
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_contact(phone, contact_user_id=999999),
+            json=updates.telegram_contact(phone, contact_user_id=999999),
             headers=headers,
         )
         assert resp.status_code == 409
@@ -579,14 +684,14 @@ class TestTelegramContact:
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
         """Номер контакта не совпал с номером challenge → provider_mismatch."""
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         headers = {"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET}
         _ = await emu_client.post(
-            f"{_AUTH}/webhooks/telegram", json=_tg_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/telegram", json=updates.telegram_start(), headers=headers
         )
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_contact("+79990000001"),
+            json=updates.telegram_contact("+79990000001"),
             headers=headers,
         )
         assert resp.status_code == 409
@@ -595,14 +700,14 @@ class TestTelegramContact:
     async def test_contact_invalid_phone(
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "telegram_contact")
         headers = {"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET}
         _ = await emu_client.post(
-            f"{_AUTH}/webhooks/telegram", json=_tg_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/telegram", json=updates.telegram_start(), headers=headers
         )
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_contact("not-a-phone"),
+            json=updates.telegram_contact("not-a-phone"),
             headers=headers,
         )
         assert resp.status_code == 400
@@ -613,113 +718,24 @@ class TestTelegramContact:
     ) -> None:
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_start("unknown-token"),
+            json=ContactUpdates("unknown-token", 555).telegram_start(),
             headers={"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET},
         )
         assert resp.status_code == 200
         assert phone_verification_emulator.store.telegram_messages == []
 
-    async def test_polling_updates_flow(
-        self,
-        emu_client: AsyncClient,
-        shop_di,
-        phone_verification_emulator: PhoneVerificationEmulatorHandle,
-        unique_id: str,
-    ) -> None:
-        """getUpdates-поллинг: контракт тот же, что webhook.
+    async def test_polling_updates_flow(self, telegram_poll: TelegramPoll) -> None:
+        """Long polling removes the webhook before accepting /start and contact."""
+        assert await telegram_poll.run("normal") == [2]
+        assert telegram_poll.emulator.store.telegram_webhook_deleted == 1
 
-        Продуктовый сценарий: хост без входящего доступа от api.telegram.org
-        (`polling_enabled`) — таска `customer_auth_tg_poll` тянет updates
-        long-poll'ом; webhook при этом снимается (иначе 409 Conflict).
-        """
-        start, phone, token = await self._begin(emu_client, unique_id)
-        store = phone_verification_emulator.store
-        # offset живёт в Redis между прогонами — id монотонны по wall-clock.
-        base_id = int(time.time() * 1000)
-        store.telegram_updates.extend(
-            [
-                _tg_update_start(token, update_id=base_id),
-                _tg_update_contact(phone, update_id=base_id + 1),
-            ]
-        )
-        processed = await shop_di.customer_auth_service.poll_telegram_updates(
-            budget_seconds=0.5
-        )
-        assert processed == 2
-        assert store.telegram_webhook_deleted == 1
-        resp = await emu_client.get(
-            f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
-        )
-        assert resp.json()["status"] == "confirmed"
+    async def test_polling_skips_rejected_update(self, telegram_poll: TelegramPoll) -> None:
+        """A foreign contact advances the offset without losing the next valid update."""
+        assert await telegram_poll.run("foreign-contact") == [3]
 
-    async def test_polling_skips_rejected_update(
-        self,
-        emu_client: AsyncClient,
-        shop_di,
-        phone_verification_emulator: PhoneVerificationEmulatorHandle,
-        unique_id: str,
-    ) -> None:
-        """Отклонённый доменом update потребляется и не останавливает поллинг.
-
-        Чужой контакт (contact.user_id != from.id) — терминальный reject:
-        offset фиксируется, соседние валидные updates обрабатываются.
-        """
-        start, phone, token = await self._begin(emu_client, unique_id)
-        store = phone_verification_emulator.store
-        base_id = int(time.time() * 1000)
-        store.telegram_updates.extend(
-            [
-                _tg_update_start(token, update_id=base_id),
-                _tg_update_contact(phone, contact_user_id=999999, update_id=base_id + 1),
-                _tg_update_contact(phone, update_id=base_id + 2),
-            ]
-        )
-        processed = await shop_di.customer_auth_service.poll_telegram_updates(
-            budget_seconds=0.5
-        )
-        assert processed == 3
-        resp = await emu_client.get(
-            f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
-        )
-        assert resp.json()["status"] == "confirmed"
-
-    async def test_polling_brand_transient_failure_recovers(
-        self,
-        emu_client: AsyncClient,
-        shop_di,
-        phone_verification_emulator: PhoneVerificationEmulatorHandle,
-        unique_id: str,
-    ) -> None:
-        """Транзиент getUpdates (ok:false) изолируется брендом, цепочка жива.
-
-        Первый тик: бренд падает с retryable ProviderError → processed=0 без
-        исключения. Следующий тик: бренд восстановлен и updates обработаны.
-        """
-        start, phone, token = await self._begin(emu_client, unique_id)
-        store = phone_verification_emulator.store
-        base_id = int(time.time() * 1000)
-        store.telegram_updates.extend(
-            [
-                _tg_update_start(token, update_id=base_id),
-                _tg_update_contact(phone, update_id=base_id + 1),
-            ]
-        )
-        store.telegram_get_updates_fail = 1
-        processed = await shop_di.customer_auth_service.poll_telegram_updates(
-            budget_seconds=0.5
-        )
-        assert processed == 0
-        processed = await shop_di.customer_auth_service.poll_telegram_updates(
-            budget_seconds=0.5
-        )
-        assert processed == 2
-        resp = await emu_client.get(
-            f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
-        )
-        assert resp.json()["status"] == "confirmed"
+    async def test_polling_brand_transient_failure_recovers(self, telegram_poll: TelegramPoll) -> None:
+        """The second tick processes the original updates after a retryable error."""
+        assert await telegram_poll.run("transient") == [0, 2]
 
     async def test_contact_without_start_ignored(
         self, emu_client: AsyncClient
@@ -727,7 +743,7 @@ class TestTelegramContact:
         """Контакт от пользователя без /start — молча игнорируется (200)."""
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/telegram",
-            json=_tg_update_contact("+79990001122", user_id=555),
+            json=ContactUpdates("", 555).telegram_contact("+79990001122"),
             headers={"x-telegram-bot-api-secret-token": TG_WEBHOOK_SECRET},
         )
         assert resp.status_code == 200
@@ -742,106 +758,35 @@ class TestTelegramContact:
 # --- MAX webhook --------------------------------------------------------------
 
 
-def _max_update_start(token: str, *, user_id: int = 888001) -> dict:
-    """Официальный MAX update: update_type=message_created, body.text=/start."""
-    return {
-        "update_type": "message_created",
-        "timestamp": 1700000000000,
-        "message": {
-            "sender": {"user_id": user_id, "first_name": "Иван", "is_bot": False},
-            "recipient": {"chat_id": user_id, "chat_type": "dialog", "user_id": user_id},
-            "timestamp": 1700000000000,
-            "body": {"mid": "mid.1", "seq": 1, "text": f"/start {token}", "attachments": []},
-        },
-    }
-
-
-def _max_update_bot_started(token: str, *, user_id: int = 888001) -> dict:
-    """Официальный MAX update `bot_started`: deep link `?start=<token>`.
-
-    Токен приезжает в поле `payload`, `chat_id` — на верхнем уровне update;
-    `message.body.text` при этом пуст (команды /start в ленте нет).
-    """
-    return {
-        "update_type": "bot_started",
-        "timestamp": 1700000000000,
-        "chat_id": user_id,
-        "user": {"user_id": user_id, "first_name": "Иван", "is_bot": False},
-        "payload": token,
-    }
-
-
-def _max_update_contact(phone: str, *, user_id: int = 888001, with_binding: bool = True) -> dict:
-    """MAX update с вложением contact: vcf_info + hash (owner binding, офиц. контракт)."""
-    payload: dict = {
-        "name": "Иван",
-        "vcf_info": (
-            "BEGIN:VCARD\r\nVERSION:3.0\r\nTEL;TYPE=cell:"
-            + phone.lstrip("+")
-            + "\r\nFN:Иван\r\nEND:VCARD\r\n"
-        ),
-    }
-    if with_binding:
-        payload["hash"] = "emu-hash-" + str(user_id)
-    return {
-        "update_type": "message_created",
-        "timestamp": 1700000000001,
-        "message": {
-            "sender": {"user_id": user_id, "first_name": "Иван", "is_bot": False},
-            "recipient": {"chat_id": user_id, "chat_type": "dialog", "user_id": user_id},
-            "timestamp": 1700000000001,
-            "body": {
-                "mid": "mid.2",
-                "seq": 2,
-                "text": "",
-                "attachments": [{"type": "contact", "payload": payload}],
-            },
-        },
-    }
-
-
 class TestMaxContact:
-    async def _begin(
-        self, client: AsyncClient, unique_id: str
-    ) -> tuple[dict, str, str]:
-        phone = _phone(unique_id)
-        start = await _start(client, _COMPANY, phone)
-        resp = await _choose(client, start["challenge_id"], _COMPANY, "max_contact")
-        assert resp.status_code == 200, resp.text
-        view = resp.json()
-        assert view["status"] == "awaiting_contact"
-        link = view["deep_link"]
-        assert link.startswith("https://max.ru/linnex_emu_bot?start=")
-        return start, phone, link.rsplit("=", 1)[1]
-
     async def test_full_contact_share_flow(
         self,
         emu_client: AsyncClient,
         phone_verification_emulator: PhoneVerificationEmulatorHandle,
         unique_id: str,
     ) -> None:
-        start, phone, token = await self._begin(emu_client, unique_id)
+        start, phone, updates = await _begin_contact(emu_client, unique_id, "max_contact")
         headers = {"x-max-bot-api-secret": MAX_WEBHOOK_SECRET}
         resp = await emu_client.post(
-            f"{_AUTH}/webhooks/max", json=_max_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/max", json=updates.max_start(), headers=headers
         )
         assert resp.status_code == 200, resp.text
         sent = phone_verification_emulator.store.max_messages
         assert len(sent) == 1
         params, body = sent[0]
-        assert params["chat_id"] == "888001"
+        assert params["chat_id"] == str(updates.user_id)
         # Официальный контракт: токен в Authorization header, не в query.
         assert "access_token" not in params
         assert phone_verification_emulator.store.max_authorization == [MAX_ACCESS_TOKEN]
-        kb = body["attachments"][0]["payload"]["buttons"][0][0]
+        kb = _max_button(body)
         assert kb["type"] == "request_contact"
         resp = await emu_client.post(
-            f"{_AUTH}/webhooks/max", json=_max_update_contact(phone), headers=headers
+            f"{_AUTH}/webhooks/max", json=updates.max_contact(phone), headers=headers
         )
         assert resp.status_code == 200, resp.text
         resp = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert resp.json()["status"] == "confirmed"
 
@@ -856,37 +801,37 @@ class TestMaxContact:
         Именно этот update приходит на проде при переходе по QR/deep link —
         `message.body.text` у него пуст, парсер обязан читать `payload`.
         """
-        start, phone, token = await self._begin(emu_client, unique_id)
+        start, phone, updates = await _begin_contact(emu_client, unique_id, "max_contact")
         headers = {"x-max-bot-api-secret": MAX_WEBHOOK_SECRET}
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/max",
-            json=_max_update_bot_started(token),
+            json=updates.max_bot_started(),
             headers=headers,
         )
         assert resp.status_code == 200, resp.text
         sent = phone_verification_emulator.store.max_messages
         assert len(sent) == 1
         params, body = sent[0]
-        assert params["chat_id"] == "888001"
-        kb = body["attachments"][0]["payload"]["buttons"][0][0]
+        assert params["chat_id"] == str(updates.user_id)
+        kb = _max_button(body)
         assert kb["type"] == "request_contact"
         resp = await emu_client.post(
-            f"{_AUTH}/webhooks/max", json=_max_update_contact(phone), headers=headers
+            f"{_AUTH}/webhooks/max", json=updates.max_contact(phone), headers=headers
         )
         assert resp.status_code == 200, resp.text
         resp = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert resp.json()["status"] == "confirmed"
 
     async def test_wrong_secret_rejected(
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "max_contact")
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/max",
-            json=_max_update_start(token),
+            json=updates.max_start(),
             headers={"x-max-bot-api-secret": "wrong"},
         )
         assert resp.status_code == 409
@@ -895,14 +840,14 @@ class TestMaxContact:
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
         """Контакт без hash — номер не привязан к аккаунту (контакт «из книги»)."""
-        start, phone, token = await self._begin(emu_client, unique_id)
+        start, phone, updates = await _begin_contact(emu_client, unique_id, "max_contact")
         headers = {"x-max-bot-api-secret": MAX_WEBHOOK_SECRET}
         _ = await emu_client.post(
-            f"{_AUTH}/webhooks/max", json=_max_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/max", json=updates.max_start(), headers=headers
         )
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/max",
-            json=_max_update_contact(phone, with_binding=False),
+            json=updates.max_contact(phone, with_binding=False),
             headers=headers,
         )
         assert resp.status_code == 409
@@ -910,14 +855,14 @@ class TestMaxContact:
     async def test_contact_phone_mismatch(
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
-        start, _, token = await self._begin(emu_client, unique_id)
+        start, _, updates = await _begin_contact(emu_client, unique_id, "max_contact")
         headers = {"x-max-bot-api-secret": MAX_WEBHOOK_SECRET}
         _ = await emu_client.post(
-            f"{_AUTH}/webhooks/max", json=_max_update_start(token), headers=headers
+            f"{_AUTH}/webhooks/max", json=updates.max_start(), headers=headers
         )
         resp = await emu_client.post(
             f"{_AUTH}/webhooks/max",
-            json=_max_update_contact("+79990000002"),
+            json=updates.max_contact("+79990000002"),
             headers=headers,
         )
         assert resp.status_code == 409
@@ -964,7 +909,7 @@ class TestOAuth:
         )
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, method,
+            emu_client, start.challenge_id, _COMPANY, method,
             return_url="https://linnex.io/back",
         )
         assert resp.status_code == 200, resp.text
@@ -1002,7 +947,7 @@ class TestOAuth:
     ) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "yandex_id"
+            emu_client, start.challenge_id, _COMPANY, "yandex_id"
         )
         assert resp.status_code == 200
         resp = await emu_client.get(
@@ -1033,7 +978,7 @@ class TestOAuth:
         )
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "yandex_id"
+            emu_client, start.challenge_id, _COMPANY, "yandex_id"
         )
         url = resp.json()["oauth_url"]
         resp = await self._callback_from_oauth_url(emu_client, url)
@@ -1050,7 +995,7 @@ class TestOAuth:
             "sber", phone="+79990000003", user_id="u_other"
         )
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        resp = await _choose(emu_client, start["challenge_id"], _COMPANY, "sber_id")
+        resp = await _choose(emu_client, start.challenge_id, _COMPANY, "sber_id")
         resp = await self._callback_from_oauth_url(emu_client, resp.json()["oauth_url"])
         assert resp.status_code == 409
 
@@ -1066,7 +1011,7 @@ class TestOAuth:
         phone_verification_emulator.store.oauth_token_fail["yandex"] = 500
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "yandex_id"
+            emu_client, start.challenge_id, _COMPANY, "yandex_id"
         )
         resp = await self._callback_from_oauth_url(emu_client, resp.json()["oauth_url"])
         assert resp.status_code == 503
@@ -1080,7 +1025,7 @@ class TestOAuth:
         """Провайдер отказал в доступе: authorize → error=access_denied."""
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "vk_id"
+            emu_client, start.challenge_id, _COMPANY, "vk_id"
         )
         url = resp.json()["oauth_url"]
         parsed = urlparse(url)
@@ -1097,7 +1042,7 @@ class TestOAuth:
         """Контракт: запрашиваем только `login:default_phone` (право «номер телефона»)."""
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "yandex_id"
+            emu_client, start.challenge_id, _COMPANY, "yandex_id"
         )
         url = resp.json()["oauth_url"]
         q = parse_qs(urlparse(url).query)
@@ -1116,7 +1061,7 @@ class TestOAuth:
         phone_verification_emulator.store.allowed_scopes["yandex"] = {"login:info"}
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await _choose(
-            emu_client, start["challenge_id"], _COMPANY, "yandex_id"
+            emu_client, start.challenge_id, _COMPANY, "yandex_id"
         )
         url = resp.json()["oauth_url"]
         parsed = urlparse(url)
@@ -1140,11 +1085,11 @@ class TestEmulatorAndSession:
     ) -> None:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
-        resp = await _choose(emu_client, start["challenge_id"], _COMPANY, "emulator")
+        resp = await _choose(emu_client, start.challenge_id, _COMPANY, "emulator")
         assert resp.status_code == 200
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1161,10 +1106,10 @@ class TestEmulatorAndSession:
         self, emu_client: AsyncClient, unique_id: str
     ) -> None:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
-        _ = await _choose(emu_client, start["challenge_id"], _COMPANY, "emulator")
+        _ = await _choose(emu_client, start.challenge_id, _COMPANY, "emulator")
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1190,10 +1135,10 @@ class TestEmulatorAndSession:
     ) -> None:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
-        _ = await _choose(emu_client, start["challenge_id"], _COMPANY, "emulator")
+        _ = await _choose(emu_client, start.challenge_id, _COMPANY, "emulator")
         _ = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1222,7 +1167,7 @@ class TestEmulatorAndSession:
         start = await _start(emu_client, _COMPANY, _phone(unique_id))
         resp = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": "cmp_other"},
+            params={"challenge_id": start.challenge_id, "company_id": "cmp_other"},
         )
         assert resp.status_code == 403
 
@@ -1238,7 +1183,7 @@ class TestForgedDirectProof:
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1251,7 +1196,7 @@ class TestForgedDirectProof:
         assert resp.status_code == 503
         status = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert status.json()["status"] == "pending"
 
@@ -1262,7 +1207,7 @@ class TestForgedDirectProof:
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1275,7 +1220,7 @@ class TestForgedDirectProof:
         assert resp.status_code == 503
         status = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert status.json()["status"] == "pending"
 
@@ -1286,7 +1231,7 @@ class TestForgedDirectProof:
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "oauth",
@@ -1299,7 +1244,7 @@ class TestForgedDirectProof:
         assert resp.status_code == 503
         status = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert status.json()["status"] == "pending"
 
@@ -1310,7 +1255,7 @@ class TestForgedDirectProof:
         start = await _start(emu_client, _COMPANY, phone)
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",
@@ -1321,7 +1266,7 @@ class TestForgedDirectProof:
         assert resp.status_code == 409
         status = await emu_client.get(
             f"{_AUTH}/status",
-            params={"challenge_id": start["challenge_id"], "company_id": _COMPANY},
+            params={"challenge_id": start.challenge_id, "company_id": _COMPANY},
         )
         assert status.json()["status"] == "pending"
 
@@ -1330,11 +1275,11 @@ class TestForgedDirectProof:
     ) -> None:
         phone = _phone(unique_id)
         start = await _start(emu_client, _COMPANY, phone)
-        resp = await _choose(emu_client, start["challenge_id"], _COMPANY, "telegram_contact")
+        resp = await _choose(emu_client, start.challenge_id, _COMPANY, "telegram_contact")
         assert resp.status_code == 200, resp.text
         resp = await _verify(
             emu_client,
-            start["challenge_id"],
+            start.challenge_id,
             _COMPANY,
             direct={
                 "kind": "contact_share",

@@ -45,13 +45,13 @@ describe('i18nReducer', () => {
     });
 
     it('I18N_NAMESPACE_SET_REQUESTED обновляет defaultNamespace', () => {
-        const next = i18nReducer(initialI18nState, ev(I18N_NAMESPACE_SET_REQUESTED, { namespace: 'crm' }));
-        expect(next.defaultNamespace).toBe('crm');
+        const next = i18nReducer(initialI18nState, ev(I18N_NAMESPACE_SET_REQUESTED, { namespace: 'networkle' }));
+        expect(next.defaultNamespace).toBe('networkle');
     });
 
     it('тот же namespace → no-op', () => {
-        const seeded = { ...initialI18nState, defaultNamespace: 'crm' };
-        expect(i18nReducer(seeded, ev(I18N_NAMESPACE_SET_REQUESTED, { namespace: 'crm' }))).toBe(seeded);
+        const seeded = { ...initialI18nState, defaultNamespace: 'networkle' };
+        expect(i18nReducer(seeded, ev(I18N_NAMESPACE_SET_REQUESTED, { namespace: 'networkle' }))).toBe(seeded);
     });
 });
 

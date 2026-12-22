@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ssl
-from collections.abc import Awaitable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Final, Protocol, final
@@ -55,7 +55,9 @@ class _ImapCommandResponse(Protocol):
     lines: list[ImapResponseLine]
 
 
-class _ImapProtocolCapabilities(Protocol):
+class _ImapProtocol(Protocol):
+    transport: asyncio.BaseTransport
+    conn_lost_cb: Callable[[Exception | None], None] | None
     capabilities: set[str] | frozenset[str] | list[str] | tuple[str, ...]
 
 
@@ -67,7 +69,7 @@ class _ImapSdk(Protocol):
     def has_capability(self, capability: str) -> bool: ...
 
     @property
-    def protocol(self) -> _ImapProtocolCapabilities: ...
+    def protocol(self) -> _ImapProtocol: ...
 
     def namespace(self) -> Awaitable[_ImapCommandResponse]: ...
 
@@ -97,21 +99,44 @@ _logger = get_logger(__name__)
 _LOGOUT_TIMEOUT_SECONDS = 2.0
 
 
-async def _imap_logout_quietly(client: aioimaplib.IMAP4_SSL) -> None:
+async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
     """LOGOUT после уже завершённой IMAP-операции.
 
     GreenMail и часть серверов не отвечают на LOGOUT или закрывают сокет
     первыми. Таймаут и обрыв — конец сессии, не ошибка уже выполненной
     операции. Любая другая ошибка протокола всплывает.
     """
+    protocol = _imap_sdk(client).protocol
+    if protocol.transport.is_closing():
+        return
+    previous = protocol.conn_lost_cb
+    deadline = asyncio.timeout(_LOGOUT_TIMEOUT_SECONDS)
+    disconnected = False
+
+    def on_close(error: Exception | None) -> None:
+        # aioimaplib не завершает ожидание команды при connection_lost.
+        nonlocal disconnected
+        disconnected = True
+        if not deadline.expired():
+            deadline.reschedule(0)
+        if previous is not None:
+            previous(error)
+
     try:
-        _ = await asyncio.wait_for(client.logout(), timeout=_LOGOUT_TIMEOUT_SECONDS)
+        async with deadline:
+            protocol.conn_lost_cb = on_close
+            _ = await client.logout()
     except (TimeoutError, OSError) as exc:
+        if disconnected:
+            return
         _logger.info(
             "imap.logout_closed",
             error_type=type(exc).__name__,
             detail=_io_error_detail(exc),
         )
+    finally:
+        protocol.conn_lost_cb = previous
+        protocol.transport.close()
 
 
 def _io_error_detail(exc: Exception) -> str:
@@ -479,7 +504,7 @@ class ImapSmtpTransport:
                 f"IMAP login failed for {binding_secret.email_address}: {_io_error_detail(exc)}"
             ) from exc
         if login_response.result != "OK":
-            await _imap_logout_quietly(client)
+            await close_imap(client)
             raise MailTransportError(
                 f"IMAP login failed for {binding_secret.email_address}: {login_response}"
             )
@@ -487,7 +512,7 @@ class ImapSmtpTransport:
 
     async def check_imap_hello(self) -> None:
         client = await self._connect_imap(timeout=15.0)
-        await _imap_logout_quietly(client)
+        await close_imap(client)
 
     async def check_smtp_connect(self) -> None:
         smtp = await self._connect_smtp(timeout=15.0)
@@ -495,7 +520,7 @@ class ImapSmtpTransport:
 
     async def check_imap_login(self, secret: MailboxSecret) -> None:
         client = await self._login_imap(secret)
-        await _imap_logout_quietly(client)
+        await close_imap(client)
 
     async def check_smtp(self, secret: MailboxSecret) -> None:
         smtp = await self._connect_smtp()
@@ -597,7 +622,7 @@ class ImapSmtpTransport:
                     f"IMAP APPEND to Sent failed for mailbox={sent_name!r}: {append_response}"
                 )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def _select_exact(
         self,
@@ -707,7 +732,7 @@ class ImapSmtpTransport:
         try:
             return await self._list_folders_on_client(client)
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def create_imap_folder(
         self,
@@ -722,7 +747,7 @@ class ImapSmtpTransport:
         try:
             await self._create_folder_on_client(client, name=name, role=role)
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def ensure_standard_imap_folders(
         self,
@@ -746,7 +771,7 @@ class ImapSmtpTransport:
                 existing_names.add(folder_name)
             return await self._list_folders_on_client(client)
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def fetch_messages(
         self,
@@ -816,7 +841,7 @@ class ImapSmtpTransport:
             newest_first = list(reversed(messages[-query.limit :]))
             return newest_first
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def fetch_message_by_uid(
         self,
@@ -842,7 +867,7 @@ class ImapSmtpTransport:
             inbound = _apply_flags_to_inbound(inbound, flags)
             return inbound
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def search_messages_by_thread_ids(
         self,
@@ -904,7 +929,7 @@ class ImapSmtpTransport:
                     break
             return messages
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def mark_message_seen(
         self,
@@ -924,7 +949,7 @@ class ImapSmtpTransport:
                     f"IMAP UID STORE +FLAGS (\\Seen) failed for uid={uid}: {store_response}"
                 )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def mark_message_unseen(
         self,
@@ -944,7 +969,7 @@ class ImapSmtpTransport:
                     f"IMAP UID STORE -FLAGS (\\Seen) failed for uid={uid}: {store_response}"
                 )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def fetch_uids_since(
         self,
@@ -1007,7 +1032,7 @@ class ImapSmtpTransport:
                 messages=messages,
             )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def uid_store_flags(
         self,
@@ -1042,7 +1067,7 @@ class ImapSmtpTransport:
                         f"IMAP UID STORE -FLAGS failed for uid={uid}: {store_response}"
                     )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def uid_move(
         self,
@@ -1102,7 +1127,7 @@ class ImapSmtpTransport:
                 destination_uid=destination_uid,
             )
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def uid_expunge(
         self,
@@ -1134,7 +1159,7 @@ class ImapSmtpTransport:
             if expunge_all.result != "OK":
                 raise MailTransportError(f"IMAP EXPUNGE failed: {expunge_all}")
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def append_message(
         self,
@@ -1176,7 +1201,7 @@ class ImapSmtpTransport:
                         uid = found[-1]
             return MailAppendResult(folder=mailbox, uid=uid, message_id=message_id)
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def uid_search(
         self,
@@ -1196,7 +1221,7 @@ class ImapSmtpTransport:
                 )
             return _parse_uid_list(list(search_response.lines))
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def fetch_flags_for_uids(
         self,
@@ -1250,7 +1275,7 @@ class ImapSmtpTransport:
                             result[uid] = _extract_message_flags_from_fetch(list(one.lines))
             return result
         finally:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
 
     async def open_idle_session(
         self,
@@ -1264,6 +1289,6 @@ class ImapSmtpTransport:
         try:
             _ = await self._select_exact(client, mailbox)
         except Exception:
-            await _imap_logout_quietly(client)
+            await close_imap(client)
             raise
         return MailIdleSession(client, mailbox=mailbox)

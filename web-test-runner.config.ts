@@ -1,10 +1,10 @@
 /// <reference types="node" />
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { importMapsPlugin } from '@web/dev-server-import-maps';
 import { esbuildPlugin } from '@web/dev-server-esbuild';
 import { nodeResolvePlugin } from '@web/dev-server';
 import type { Middleware } from '@web/dev-server-core';
-import type { TestRunnerPlugin } from '@web/test-runner-core';
+import type { Reporter, TestRunnerPlugin } from '@web/test-runner-core';
 import { playwrightLauncher, PlaywrightLauncher } from '@web/test-runner-playwright';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -79,23 +79,20 @@ tsNodeResolvePlugin.resolveImport = async (args) => {
     return resolved;
 };
 
-// В полном наборе specs из frontend_core уже выбраны первым glob. Запускаем
-// самостоятельно только контракты со своим кодом. Явный --files работает и для обёрток.
-function forwardedContracts(): string[] {
-    const components = 'tests/ui/design-system/components';
-    const pattern = /^import ['"](\.\.\/\.\.\/\.\.\/\.\.\/frontend_core\/browser\/[\w/-]+\.spec)\.js['"];$/;
-    return readdirSync(path.join(rootDir, components)).flatMap(name => {
-        const file = `${components}/${name}/contract.spec.ts`;
-        const absolute = path.join(rootDir, file);
-        if (!existsSync(absolute)) return [];
-        const lines = readFileSync(absolute, 'utf8').split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-        const forwarded = lines.length > 0 && lines.every(line => {
-            const target = pattern.exec(line)?.[1];
-            return target && existsSync(path.resolve(path.dirname(absolute), target + '.ts'));
-        });
-        return forwarded ? ['!' + file] : [];
-    });
-}
+const receipt = process.env.WTR_RECEIPT;
+const report: Reporter = {
+    onTestRunFinished({ sessions }) {
+        if (!receipt) return;
+        const results = sessions.map(({ testFile, browser, passed, errors, testResults }) => ({
+            file: path.relative(rootDir, path.resolve(rootDir, testFile)),
+            browser: browser.name.toLowerCase(),
+            passed,
+            errors,
+            results: testResults,
+        }));
+        writeFileSync(receipt, JSON.stringify(results), { flag: 'wx' });
+    },
+};
 
 export function launchUiBrowser(product: 'chromium' | 'webkit', touchScale?: number) {
     return playwrightLauncher({
@@ -119,8 +116,8 @@ export default {
         'tests/frontend_core/browser/**/*.spec.ts',
         'tests/ui/design-system/components/**/contract.spec.ts',
         'tests/ui/design-system/flows/**/*.spec.ts',
-        ...forwardedContracts(),
     ],
+    ...(receipt ? { reporters: [report] } : {}),
     hostname: '127.0.0.1',
     concurrentBrowsers: 1,
     // Test files run in isolated pages. A single-page queue no longer fits the

@@ -8,63 +8,21 @@ E2E: полный цикл Browser Control HTTP API в двух сессиях.
 - артефакты по шагам в JSON.
 """
 
-import importlib
-import json
-import os
 import uuid
 from pathlib import Path
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 
+from tests.browser._runtime import browser_cdp_url, build_browser_app
+from tests.browser.e2e_step_metrics import two_sessions_enabled, write_json
+
 URL = "https://duckduckgo.com/"
 ACTION_TIMEOUT_MS = 10_000
 WAIT_TIMEOUT_MS = 30_000
 
 
-def _enabled() -> bool:
-    if os.environ.get("BROWSER_E2E", "").strip() == "1":
-        return True
-    return os.environ.get("BROWSER__E2E_LIGHTPANDA", "").strip() == "1"
-
-
-def _cdp_url() -> str:
-    cdp = os.environ.get("BROWSER_E2E_CDP_URL", "").strip()
-    if cdp:
-        return cdp
-    cdp = os.environ.get("BROWSER__E2E_CDP_URL", "").strip()
-    if cdp:
-        return cdp
-    cdp = os.environ.get("BROWSER__CDP_URL", "").strip()
-    if not cdp:
-        raise RuntimeError(
-            "Не задан CDP URL: BROWSER_E2E_CDP_URL (рекомендуется) или BROWSER__CDP_URL"
-        )
-    return cdp
-
-
-def _build_browser_app(*, cdp_url: str) -> object:
-    os.environ.pop("BROWSER__E2E_CDP_URL", None)
-    os.environ.pop("BROWSER__E2E_LIGHTPANDA", None)
-    os.environ.pop("BROWSER__E2E_LIGHTPANDA_CDP_URL", None)
-
-    os.environ["BROWSER__CDP_URL"] = cdp_url
-
-    from apps.browser.config import reset_browser_settings
-
-    reset_browser_settings()
-
-    import apps.browser.main as browser_main
-
-    return importlib.reload(browser_main).app
-
-
-def _write_json(path: Path, obj: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(obj, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-async def _step_observe(ac: AsyncClient, *, session_id: str, step_dir: Path, step: str) -> dict:
+async def _step_observe(ac: AsyncClient, *, session_id: str, step_dir: Path, step: str) -> dict[str, object]:
     response = await ac.post(
         f"/browser/api/v1/control/sessions/{session_id}/observe",
         json={
@@ -74,11 +32,11 @@ async def _step_observe(ac: AsyncClient, *, session_id: str, step_dir: Path, ste
     )
     assert response.status_code == 200, response.text
     payload = response.json()
-    _write_json(step_dir / f"{step}.observe.json", payload)
+    write_json(step_dir / f"{step}.observe.json", payload)
     return payload
 
 
-def _pick_searchbox_ref(payload: dict) -> dict:
+def _pick_searchbox_ref(payload: dict[str, object]) -> dict[str, object]:
     snap = payload.get("snapshot")
     if not isinstance(snap, dict):
         raise AssertionError("observe: snapshot отсутствует или не dict")
@@ -122,7 +80,7 @@ def _pick_searchbox_ref(payload: dict) -> dict:
     if not isinstance(chosen_meta, dict):
         raise AssertionError("observe: snapshot.refs[chosen_ref] отсутствует или не dict")
 
-    candidates_out: list[dict] = []
+    candidates_out: list[dict[str, object]] = []
     for score, ref in candidates:
         meta = refs.get(ref)
         if not isinstance(meta, dict):
@@ -157,14 +115,14 @@ def _pick_searchbox_ref(payload: dict) -> dict:
 @pytest.mark.asyncio
 @pytest.mark.timeout(360, func_only=True)
 async def test_browser_control_http_two_sessions_google_search_artifacts() -> None:
-    if not _enabled():
+    if not two_sessions_enabled():
         pytest.skip("Включите BROWSER_E2E=1 (или BROWSER__E2E_LIGHTPANDA=1) для e2e прогона")
 
     uid = uuid.uuid4().hex
     artifacts_dir = f"artifacts/browser_e2e_two_sessions_google_{uid}"
     step_root = Path(artifacts_dir) / "steps"
 
-    app = _build_browser_app(cdp_url=_cdp_url())
+    app = build_browser_app(reset_e2e=True, cdp_url=browser_cdp_url())
 
     async with app.router.lifespan_context(app):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as ac:
@@ -190,7 +148,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                     },
                 )
                 assert create_res.status_code == 200, create_res.text
-                _write_json(step_dir / "S00_create_session.json", create_res.json())
+                write_json(step_dir / "S00_create_session.json", create_res.json())
 
                 nav_res = await ac.post(
                     f"/browser/api/v1/control/sessions/{sid}/navigate",
@@ -204,7 +162,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                 )
                 assert nav_res.status_code == 200, nav_res.text
                 nav = nav_res.json()
-                _write_json(step_dir / "S01_navigate.json", nav)
+                write_json(step_dir / "S01_navigate.json", nav)
                 assert isinstance(nav.get("snapshot_ref"), str) and nav["snapshot_ref"]
 
                 obs1 = await _step_observe(
@@ -216,7 +174,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                 pick = _pick_searchbox_ref(obs1)
                 pick["source_observe_step"] = "S02_observe_landing.observe.json"
                 pick["input_text"] = query
-                _write_json(step_dir / "S02a_pick_search_ref.json", pick)
+                write_json(step_dir / "S02a_pick_search_ref.json", pick)
                 search_ref = pick["search_ref"]
 
                 fill_req = {"ref": search_ref, "text": query, "timeout_ms": ACTION_TIMEOUT_MS}
@@ -225,7 +183,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                     json=fill_req,
                 )
                 assert fill_res.status_code == 200, fill_res.text
-                _write_json(
+                write_json(
                     step_dir / "S03_fill_search.json",
                     {"request": fill_req, "response": fill_res.json()},
                 )
@@ -236,7 +194,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                     json=press_req,
                 )
                 assert press_res.status_code == 200, press_res.text
-                _write_json(
+                write_json(
                     step_dir / "S04_press_enter.json",
                     {"request": press_req, "response": press_res.json()},
                 )
@@ -251,7 +209,7 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
                     json=wait_req,
                 )
                 assert wait_res.status_code == 200, wait_res.text
-                _write_json(
+                write_json(
                     step_dir / "S05_wait_results.json",
                     {"request": wait_req, "response": wait_res.json()},
                 )
@@ -260,4 +218,4 @@ async def test_browser_control_http_two_sessions_google_search_artifacts() -> No
 
                 close_res = await ac.delete(f"/browser/api/v1/control/sessions/{sid}")
                 assert close_res.status_code == 200, close_res.text
-                _write_json(step_dir / "S99_close.json", close_res.json())
+                write_json(step_dir / "S99_close.json", close_res.json())

@@ -9,7 +9,6 @@ from apps.shop.events import (
     SHOP_SHOP_CREATED,
     SHOP_SHOP_PUBLISHED,
     SHOP_SHOP_UPDATED,
-    publish_shop_catalog_changed,
     publish_shop_event,
 )
 from apps.shop.models import (
@@ -106,7 +105,6 @@ from apps.shop.tasks.task_names import (
     SHOP_AI_DESCRIBE_BATCH,
     SHOP_NOTIFY_BACK_IN_STOCK,
     SHOP_PROVISION_DOMAIN,
-    SHOP_REBUILD_STOREFRONT,
 )
 from core.catalog.events import publish_catalog_product_facet_changed
 from core.errors.boundary import (
@@ -575,24 +573,6 @@ def _banner_response(banner: ShopBanner) -> ShopBannerResponse:
     )
 
 
-async def _enqueue_rebuild(
-    di: Di, shop_id: str, slug: str, *, catalog_changed: bool = False
-) -> None:
-    """Инвалидация витрины после мутации: ключ удаляется синхронно
-    (suspend/unavailable скрываются немедленно), воркер прогревает кэш.
-    Поисковая проекция `shop_market_items` переписывается здесь же —
-    листинговая мутация видна в поиске сразу, без ожидания событий.
-    Каталожные мутации дополнительно публикуют `shop/catalog/changed` —
-    по этому событию flows-триггеры реагируют на обновление меню."""
-    await di.storefront_service.invalidate_snapshot(shop_id)
-    shop = await Shop.get_by_id(shop_id)
-    if shop is not None:
-        _ = await di.aggregate_service.sync_shop_items(shop)
-        if catalog_changed:
-            await publish_shop_catalog_changed(shop_id, slug, str(shop.company_id))
-    _ = await enqueue(SHOP_REBUILD_STOREFRONT, slug=slug)
-
-
 logger = get_logger(__name__)
 
 
@@ -671,7 +651,7 @@ async def op_shops_update(payload: ShopUpdatePayload, *, user: User, di: Di) -> 
     await publish_shop_event(
         SHOP_SHOP_UPDATED, shop.shop_id, shop.slug, shop.status, scope.company_id
     )
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return await _shop_response(shop, di)
 
 
@@ -687,7 +667,7 @@ async def op_shops_publish(payload: ShopIdPayload, *, user: User, di: Di) -> Sho
     await publish_shop_event(
         SHOP_SHOP_PUBLISHED, shop.shop_id, shop.slug, shop.status, scope.company_id
     )
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="index")
     return await _shop_response(shop, di)
 
 
@@ -701,7 +681,7 @@ async def op_shops_suspend(payload: ShopIdPayload, *, user: User, di: Di) -> Sho
     await publish_shop_event(
         SHOP_SHOP_UPDATED, shop.shop_id, shop.slug, shop.status, scope.company_id
     )
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return await _shop_response(shop, di)
 
 
@@ -712,7 +692,7 @@ async def op_shops_remove(payload: ShopIdPayload, *, user: User, di: Di) -> Empt
         shop = await di.shop_service.delete_shop(scope.company_id, payload.shop_id)
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -741,7 +721,7 @@ async def op_categories_create(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return _category_response(category)
 
 
@@ -757,7 +737,7 @@ async def op_categories_update(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return _category_response(category)
 
 
@@ -773,7 +753,7 @@ async def op_categories_remove(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return EmptyPayload()
 
 
@@ -792,7 +772,7 @@ async def op_categories_reorder(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return EmptyPayload()
 
 
@@ -829,7 +809,7 @@ async def op_products_create(
         instance_id=payload.shop_id,
     )
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return product
 
 
@@ -860,7 +840,7 @@ async def op_products_update(
         instance_id=payload.shop_id,
     )
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return product
 
 
@@ -877,7 +857,7 @@ async def op_products_reorder(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return EmptyPayload()
 
 
@@ -901,7 +881,7 @@ async def op_products_import(
             instance_id=payload.shop_id,
         )
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return ShopProductsImportResponse(created=len(created_ids))
 
 
@@ -925,7 +905,7 @@ async def op_products_remove(payload: ShopProductIdPayload, *, user: User, di: D
         instance_id=payload.shop_id,
     )
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return EmptyPayload()
 
 
@@ -958,7 +938,7 @@ async def op_shelves_create(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _shelf_response(shelf)
 
 
@@ -976,7 +956,7 @@ async def op_shelves_update(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _shelf_response(shelf)
 
 
@@ -994,7 +974,7 @@ async def op_shelves_reorder(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -1008,7 +988,7 @@ async def op_shelves_remove(payload: ShopShelfIdPayload, *, user: User, di: Di) 
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -1041,7 +1021,7 @@ async def op_banners_create(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _banner_response(banner)
 
 
@@ -1062,7 +1042,7 @@ async def op_banners_update(
     if before is not None and banner.image_file_id != before.image_file_id:
         await _delete_orphaned_file(di, before.image_file_id)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _banner_response(banner)
 
 
@@ -1080,7 +1060,7 @@ async def op_banners_reorder(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -1095,7 +1075,7 @@ async def op_banners_remove(payload: ShopBannerIdPayload, *, user: User, di: Di)
         raise_not_found(exc)
     await _delete_orphaned_file(di, banner.image_file_id)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -1168,7 +1148,7 @@ async def op_public_feedback_set(
     except PlatformConflictError as exc:
         raise_conflict(exc)
     # Рейтинг витрины живёт в снапшоте — ребилд обновляет бейдж.
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return feedback_response(feedback)
 
 
@@ -1211,7 +1191,7 @@ async def op_tables_create(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _table_response(table)
 
 
@@ -1227,7 +1207,7 @@ async def op_tables_update(
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return _table_response(table)
 
 
@@ -1241,7 +1221,7 @@ async def op_tables_remove(payload: ShopTableIdPayload, *, user: User, di: Di) -
     except PlatformNotFoundError as exc:
         raise_not_found(exc)
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug)
+    await di.aggregate_service.refresh_storefront(shop, scope="snapshot")
     return EmptyPayload()
 
 
@@ -1743,7 +1723,7 @@ async def op_menu_import_publish(
             instance_id=payload.shop_id,
         )
     shop = await di.shop_service.get_shop(scope.company_id, payload.shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
     return draft
 
 
@@ -1886,7 +1866,7 @@ def _modifier_group_response(
 
 async def _rebuild_for_shop(di: Di, company_id: str, shop_id: str) -> None:
     shop = await di.shop_service.get_shop(company_id, shop_id)
-    await _enqueue_rebuild(di, shop.shop_id, shop.slug, catalog_changed=True)
+    await di.aggregate_service.refresh_storefront(shop, scope="catalog")
 
 
 async def op_modifier_groups_list(

@@ -24,6 +24,7 @@ export type ProductLandingSection = 'hero' | 'download' | 'gallery' | 'features'
 export interface ProductLandingDownloadTarget {
     os: 'macos' | 'windows-x64' | 'windows-arm64' | 'linux-x64' | 'linux-arm64' | 'linux-x64-deb' | 'linux-arm64-deb';
     url: string;
+    command?: string;
 }
 
 export interface ProductLandingHeroImage {
@@ -36,7 +37,7 @@ export interface ProductLandingGalleryImage {
     altKey: string;
 }
 
-export type ProductLandingServiceEntry = 'flows' | 'crm' | 'sync' | 'documents' | 'frontend' | 'geo' | 'wiki' | 'shop' | 'worktracker' | 'stock';
+export type ProductLandingServiceEntry = 'flows' | 'networkle' | 'sync' | 'documents' | 'frontend' | 'geo' | 'wiki' | 'shop' | 'worktracker' | 'stock';
 export type ProductLandingAccent = 'accent' | 'success' | 'accent-secondary';
 
 export class ProductLandingPage extends PlatformPage {
@@ -44,6 +45,7 @@ export class ProductLandingPage extends PlatformPage {
     static productKey: string = '';
     static sections: ProductLandingSection[] = [];
     static serviceEntry: ProductLandingServiceEntry = 'flows';
+    static entrySuffix = '';
     static productAccent: ProductLandingAccent = 'accent';
     static faqCount: number = 3;
     static reading = false;
@@ -60,6 +62,8 @@ export class ProductLandingPage extends PlatformPage {
         new PublicDocumentMetaSyncController(this, () => this._syncProductDocumentMeta());
     }
     private _authStatusSel: SelectController<AuthStatus>;
+    private readonly _checkingSession = this.select(state => state.auth.silentProbePending);
+    private _pendingDestination: string | null = null;
     protected _localeSel: SelectController<string>;
 
 
@@ -115,13 +119,14 @@ export class ProductLandingPage extends PlatformPage {
         }
         const origin = window.location.origin;
         const brand = getPlatformBrandBootstrap();
-        const platformSuffix = brand ? ` | ${brand.platformName}` : '';
+        const title = this._t('meta_title');
+        const platformSuffix = brand && !title.startsWith(brand.platformName + ' ') ? ` | ${brand.platformName}` : '';
         const images: Record<string, string> = previews;
         const preview = images[ctor.marketingPath.slice(1)];
         if (!preview) throw new Error(`Missing preview for ${ctor.marketingPath}`);
         const filename = preview.replace('{locale}', this._localeSel.value);
         applyPublicDocumentMeta({
-            title: `${this._t('meta_title')}${platformSuffix}`,
+            title: title + platformSuffix,
             description: this._t('meta_description'),
             canonicalUrl: `${origin}${window.location.pathname.startsWith('/en/') ? '/en' : ''}${ctor.marketingPath}`,
             ogImageUrl: `${origin}/static/frontend/assets/images/land/optimized/${filename}`,
@@ -138,13 +143,40 @@ export class ProductLandingPage extends PlatformPage {
             });
             return;
         }
-        const serviceEntry = ctor.serviceEntry;
-        if (this._authStatusSel.value === 'authenticated') {
-            window.location.href = buildServiceEntryUrl(serviceEntry);
+        this._openService(ctor.entrySuffix);
+    };
+
+    protected _openService(suffix: string) {
+        const ctor = this.constructor as typeof ProductLandingPage;
+        this._openDestination(buildServiceEntryUrl(ctor.serviceEntry) + suffix);
+    }
+
+    override disconnectedCallback(): void {
+        this._pendingDestination = null;
+        super.disconnectedCallback();
+    }
+
+    override updated(changed: Map<string, unknown>): void {
+        super.updated(changed);
+        if (this._pendingDestination && !this._checkingSession.value && this.isConnected) {
+            const destination = this._pendingDestination;
+            this._pendingDestination = null;
+            this._openDestination(destination);
+        }
+    }
+
+    protected _openDestination(destination: string) {
+        // Public pages render while the shared session probe is still in flight.
+        if (this._checkingSession.value) {
+            this._pendingDestination = destination;
             return;
         }
-        this.openModal('auth.login', { returnPath: buildServiceEntryUrl(serviceEntry) });
-    };
+        if (this._authStatusSel.value === 'authenticated') {
+            window.location.href = destination;
+            return;
+        }
+        this.openModal('auth.login', { returnPath: destination });
+    }
 
     protected _renderHeroVisual() {
         return html`
@@ -217,6 +249,25 @@ export class ProductLandingPage extends PlatformPage {
         }
     }
 
+    private _installCommand({ os, command }: ProductLandingDownloadTarget) {
+        if (!command) return html``;
+        const label = this._t('dl_copy');
+        const namespace = (this.constructor as typeof ProductLandingPage).i18nNamespace;
+        return html`
+            <figure class="marketing-download-command">
+                <figcaption>${this._t(`dl_command_${os}`)}</figcaption>
+                <div>
+                    <code dir="ltr">${command}</code>
+                    <platform-button icon="copy" icon-only variant="ghost" aria-label=${label} title=${label}
+                        @click=${() => this.copyToClipboard(command, {
+                            success_i18n_key: `${namespace}:${this._translationKey('dl_copied')}`,
+                            error_i18n_key: `${namespace}:${this._translationKey('dl_copy_failed')}`,
+                        })}></platform-button>
+                </div>
+            </figure>
+        `;
+    }
+
     _renderDownload() {
         const targets = (this.constructor as typeof ProductLandingPage).downloadTargets;
         if (targets.length === 0) {
@@ -243,6 +294,7 @@ export class ProductLandingPage extends PlatformPage {
                             ${this._t('dl_action')} — ${this._t(`dl_os_${primary.os}`)}
                         </a>
                     </div>
+                    ${this._installCommand(primary)}
                 ` : html``}
                 <div class="marketing-download-other">
                     <span class="marketing-download-other-label">${this._t('dl_other')}</span>
@@ -254,6 +306,7 @@ export class ProductLandingPage extends PlatformPage {
                             `,
                         )}
                     </div>
+                    ${secondary.map((target) => this._installCommand(target))}
                 </div>
                 <div class="marketing-download-quickstart">
                     <h3 class="marketing-download-quickstart-title">${this._t('dl_quickstart_title')}</h3>

@@ -2,31 +2,37 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
-from pathlib import Path
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from itertools import count
 
 from pydantic import TypeAdapter
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.models.agent_skill import AgentSkill
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.flows.src.models.resource import ResourceReference
+from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.services.flows_loader import FlowsLoader
+from apps.flows.src.runtime.nodes import LlmNode
+from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
     PLATFORM_ASSISTANT_SEED_SKILL_IDS,
     seed_platform_assistant_skills,
 )
 from apps.flows.src.state import ExecutionState
-from core.clients.llm.mock import MockLLMQueuedResponse
-from core.context import reset_context, set_context
+from apps.flows.src.streaming import InMemoryEmitter
+from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
+from core.context import require_active_company, reset_context, set_context
+from core.context.job_context import build_job_context
 from core.identity.company_membership import remove_company_membership, set_company_member_roles
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
-
-_BUNDLES_DIR = Path(__file__).resolve().parents[2] / "apps" / "flows" / "bundles"
-_REGISTRY_PATH = Path(__file__).resolve().parents[2] / "apps" / "flows" / "registry.yaml"
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import lara_state, workflow_state
 
 
 def company_context(company_id: str, unique_id: str) -> Context:
@@ -44,7 +50,7 @@ def company_context(company_id: str, unique_id: str) -> Context:
 
 
 @asynccontextmanager
-async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIterator[None]:
+async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIterator[User]:
     ctx = company_context(company_id, unique_id)
     company = await Company.get(company_id)
     if company is None:
@@ -56,11 +62,36 @@ async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIt
     )
     token = set_context(ctx.model_copy(update={"active_company": company}))
     try:
-        yield
+        yield ctx.user
     finally:
         reset_context(token)
         await remove_company_membership(
             authz=di.authz_service, company=company, user=ctx.user, allow_empty_companies=True,
+        )
+
+
+@asynccontextmanager
+async def skill_execution(
+    di: FlowsDi, unique_id: str, *, flow_id: str | None = None,
+) -> AsyncIterator[ExecutionState]:
+    """Bind the execution to the user whose membership this scope owns."""
+    async with company_scope(f"company_{unique_id}", unique_id, di=di) as actor:
+        yield workflow_state(
+            flow_id=flow_id if flow_id is not None else f"flow_{unique_id}",
+            unique_id=unique_id, user_id=actor.user_id, content="run",
+        )
+
+
+@asynccontextmanager
+async def lara_skill_session(
+    di: FlowsDi, unique_id: str,
+) -> AsyncIterator[tuple[ExecutionState, AgentSkillRuntimeHost]]:
+    async with skill_execution(di, unique_id, flow_id="lara") as state:
+        await seed_lara_skills(di, require_active_company().company_id)
+        roots = LARA_PLATFORM_SKILL_ROOTS
+        yield state, AgentSkillRuntimeHost(
+            attached_ids=frozenset(roots),
+            index_entries=tuple(await AgentSkill.resolve_index(list(roots))),
         )
 
 
@@ -76,15 +107,16 @@ async def load_skill(di: FlowsDi, state: ExecutionState, skill_id: str) -> JsonO
     return await call_skill_tool(di, "load_agent_skill", {"agent_skill_id": skill_id}, state)
 
 
-def make_skill_state(*, flow_id: str, unique_id: str, content: str = "run") -> ExecutionState:
-    context_id = f"ctx_{unique_id}"
-    return ExecutionState(
-        task_id=f"task_{unique_id}",
-        context_id=context_id,
-        user_id=f"user_{unique_id}",
-        session_id=f"{flow_id}:{context_id}",
-        content=content,
-    )
+def memory_resource(namespace: str) -> ResourceReference:
+    return ResourceReference.model_validate({
+        "resource_type": "agent_memory",
+        "config": {"namespace": namespace},
+    })
+
+
+async def consume_runner(runner: LlmNodeRunner, state: ExecutionState, content: str = "run") -> None:
+    async for _ in runner.run({"content": content}, state, InMemoryEmitter(state)):
+        pass
 
 
 def mock_load_skill_then_calculator(
@@ -142,27 +174,6 @@ def node_tool_ids(main_node: JsonObject | object) -> list[str]:
     return ids
 
 
-async def prepare_lara_runtime(di: FlowsDi, company_id: str) -> FlowConfig:
-    """Полная конфигурация исполнения Lara после инициализации компании CRM."""
-    flow = await ensure_lara_flow(di)
-    await seed_lara_skills(di, company_id)
-    return flow
-
-
-async def ensure_lara_flow(di: FlowsDi) -> FlowConfig:
-    loader = FlowsLoader(
-        bundles_dir=_BUNDLES_DIR,
-        registry_path=_REGISTRY_PATH,
-        flow_access_service=di.flow_access_service,
-        agent_memory_provisioner=di.agent_memory_provisioner,
-    )
-    flow_id = await loader.reload_flow_bundle("lara")
-    loaded = await FlowConfig.current_for_flow(flow_id)
-    if loaded is None:
-        raise AssertionError(f"{flow_id} missing after bundle load")
-    return loaded
-
-
 def assert_lara_attach(flow: FlowConfig) -> None:
     assert flow.flow_id == "lara"
     assert flow.nodes is not None
@@ -188,7 +199,7 @@ def assert_lara_attach(flow: FlowConfig) -> None:
 _JSON_OBJECT_ADAPTER: TypeAdapter[JsonObject] = TypeAdapter(JsonObject)
 
 
-async def seed_lara_skills(di: FlowsDi, company_id: str = "system") -> None:
+async def seed_lara_skills(di: FlowsDi, company_id: str) -> None:
     seeded = await seed_platform_assistant_skills(
         di.files_service,
         company_id,
@@ -221,41 +232,82 @@ def tool_call(tool: str, **args: JsonValue) -> MockLLMQueuedResponse:
     return {"type": "tool_call", "tool": tool, "args": dict(args)}
 
 
-def captured_tool_names(call: JsonObject) -> set[str]:
-    raw_tools = call.get("tools")
-    names: set[str] = set()
-    if not isinstance(raw_tools, list):
-        return names
-    for tool in raw_tools:
-        if not isinstance(tool, dict):
-            continue
-        direct_name = tool.get("name")
-        if isinstance(direct_name, str) and direct_name.strip():
-            names.add(direct_name)
-            continue
-        function = tool.get("function")
-        if isinstance(function, dict):
-            function_name = function.get("name")
-            if isinstance(function_name, str) and function_name.strip():
-                names.add(function_name)
-    return names
+@contextmanager
+def employee_context(user: User, company: Company, *, namespace: str = "default") -> Iterator[None]:
+    context = build_job_context(
+        company=company, user=user, host="", channel="a2a",
+        trace_id=f"lara-{user.user_id}", session_id=f"skills-{user.user_id}",
+    )
+    previous = set_context(context.model_copy(update={"active_namespace": namespace}))
+    try:
+        yield
+    finally:
+        reset_context(previous)
 
 
-async def require_lara_flow(
-    di: FlowsDi,
-    *,
-    branch_id: str,
-) -> Flow:
-    _ = await ensure_lara_flow(di)
-    flow = await di.flow_factory.get_flow("lara", branch_id=branch_id, tool_registry=di.tool_registry)
+def tool_rows(value: JsonValue) -> list[JsonObject]:
+    return [require_json_object(row) for row in require_json_array(value)]
+
+
+def tool_count(result: JsonObject) -> int:
+    count = result["count"]
+    assert type(count) is int, result
+    return count
+
+
+MockLLMQueue = Callable[[list[MockLLMQueuedResponse]], MockLLM]
+
+
+@dataclass(frozen=True, slots=True)
+class LaraTurn:
+    """One actor per test. Each turn owns a fresh state and restores the caller's context."""
+
+    di: FlowsDi
+    enqueue: MockLLMQueue
+    unique_id: str
+    user_id: str
+    context: Callable[[], AbstractContextManager[None]]
+    namespace: str = "default"
+    _turns: Iterator[int] = field(default_factory=count, init=False, repr=False)
+
+    async def __call__(
+        self, branch: str, queue: list[MockLLMQueuedResponse], *,
+        expect_interrupt: bool = False,
+    ) -> ExecutionState:
+        state = lara_state(
+            branch_id=branch, unique_id=self.unique_id, user_id=self.user_id, suffix=f"-{next(self._turns)}",
+        )
+        _ = self.enqueue(queue)
+        with self.context():
+            result = await _run_lara(self.di, state)
+        assert (result.interrupt is not None) == expect_interrupt, result.interrupt
+        return result
+
+
+async def _run_lara(di: FlowsDi, state: ExecutionState) -> ExecutionState:
+    flow = await di.flow_factory.get_flow(
+        state.session_flow_id, branch_id=state.branch_id, tool_registry=di.tool_registry,
+    )
     assert isinstance(flow, Flow)
-    return flow
+    main = flow.nodes["main"]
+    assert isinstance(main, LlmNode)
+    assert main.agent_skill_ids == list(LARA_PLATFORM_SKILL_ROOTS)
+    names = {tool.name for tool in await main.get_tools(state)}
+    assert "load_agent_skill" in names
+    assert names.isdisjoint({
+        "networkle_search_entities", "documents_list_catalog", "sync_list_messages",
+        "wiki_list_tree", "work_item_list_mine",
+    })
+    return await run_flow(di=di, flow=flow, state=state)
 
 
 __all__ = [
-    "captured_tool_names",
     "load_skills",
-    "require_lara_flow",
+    "LaraTurn",
+    "MockLLMQueue",
+    "employee_context",
+    "tool_rows",
+    "tool_count",
     "seed_lara_skills",
     "text_response",
     "tool_call",
@@ -265,9 +317,6 @@ __all__ = [
     "call_skill_tool",
     "company_scope",
     "load_skill",
-    "prepare_lara_runtime",
-    "ensure_lara_flow",
-    "make_skill_state",
     "mock_load_skill_then_calculator",
     "node_agent_skills",
     "node_tool_ids",

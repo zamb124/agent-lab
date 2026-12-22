@@ -11,7 +11,6 @@ from pydantic import (
         BaseModel,
     ConfigDict,
     Field,
-    PrivateAttr,
     field_validator,
     model_validator,
 )
@@ -105,7 +104,7 @@ class DatabaseConfig(BaseModel):
     checkpointer_url: str = "postgresql://agent_user:agent_password@localhost:5432/agent_platform"
     shared_url: str | None = None
     flows_url: str | None = None
-    crm_url: str | None = None
+    networkle_url: str | None = None
     sync_url: str | None = None
     rag_url: str | None = None
     office_url: str | None = None
@@ -333,7 +332,7 @@ class ServerConfig(BaseModel):
             "канона ingress). Если пусто — {platform_public_base_url}/flows, иначе flows_service_url."
         ),
     )
-    crm_service_url: str | None = None
+    networkle_service_url: str | None = None
     frontend_service_url: str | None = None
     rag_service_url: str | None = None
     sync_service_url: str | None = None
@@ -351,6 +350,7 @@ class ServerConfig(BaseModel):
     provider_litserve_service_url: str | None = None
     voice_service_url: str | None = None
     sandbox_service_url: str | None = None
+    router_service_url: str | None = None
     platform_public_base_url: str | None = Field(
         default="https://linnex.io",
         description=(
@@ -371,7 +371,7 @@ class ServerConfig(BaseModel):
     _default_ports: ClassVar[dict[str, int]] = {
         "flows": 8001,
         "frontend": 8002,
-        "crm": 8003,
+        "networkle": 8003,
         "rag": 8004,
         "sync": 8005,
         "scheduler": 8006,
@@ -388,6 +388,7 @@ class ServerConfig(BaseModel):
         "shop": 8027,
         "geo": 8028,
         "sandbox": 8029,
+        "router": 8030,
     }
 
     def get_service_url(self, service: str | None = None) -> str:
@@ -395,7 +396,7 @@ class ServerConfig(BaseModel):
         Возвращает URL сервиса.
 
         Аргументы:
-            service: Имя сервиса (flows, crm, office, …). Если None — URL текущего сервиса.
+            service: Имя сервиса (flows, networkle, office, …). Если None — URL текущего сервиса.
         """
         if service is None:
             return f"http://localhost:{self.port}"
@@ -415,8 +416,8 @@ class ServerConfig(BaseModel):
                 return self.flows_service_url
             case "frontend":
                 return self.frontend_service_url
-            case "crm":
-                return self.crm_service_url
+            case "networkle":
+                return self.networkle_service_url
             case "rag":
                 return self.rag_service_url
             case "sync":
@@ -449,6 +450,8 @@ class ServerConfig(BaseModel):
                 return self.voice_service_url
             case "sandbox":
                 return self.sandbox_service_url
+            case "router":
+                return self.router_service_url
             case _:
                 raise ValueError(f"Unknown service: {service}")
 
@@ -509,7 +512,7 @@ class CloudRuSTTConfig(BaseModel):
 # ---------------------------------------------------------------------------
 # Унифицированные настройки провайдеров речи (STT/TTS/VAD).
 #
-# Один источник правды для voice/flows/eval/sync/CRM. Доступен в любом
+# Один источник правды для voice/flows/eval/sync/NETWORKLE. Доступен в любом
 # сервисе через `get_settings().voice`. Конкретный клиент достаётся
 # через `core.clients.voice_resolver` с tier-резолвом
 # tier-резолв (override -> company -> deployment-default).
@@ -864,7 +867,7 @@ class ImageGenConfig(BaseModel):
 
 
 class ProxyConfig(BaseModel):
-    """Конфигурация прокси с умной ротацией - проблемные прокси уходят в конец"""
+    """Допустимые прокси и параметры соединения. Рейтинг принадлежит core.http."""
 
     enabled: bool = False
     proxies: list[str] = Field(
@@ -875,6 +878,12 @@ class ProxyConfig(BaseModel):
         default=4.0,
         description="Таймаут подключения к прокси (секунды)",
     )
+    preference_timeout_seconds: float = Field(
+        default=1.0,
+        gt=0,
+        allow_inf_nan=False,
+        description="Предельное ожидание одной операции с предпочтением сетевого пути в Redis",
+    )
     prefer_proxy_ttl_seconds: int = Field(
         default=86400,
         ge=60,
@@ -884,32 +893,6 @@ class ProxyConfig(BaseModel):
         default=False,
         description="В SMART при 401 повторять запрос через egress proxy (может маскировать неверный токен)",
     )
-
-    _current_index: int = PrivateAttr(default=0)
-    _last_used_proxy: str | None = PrivateAttr(default=None)
-
-    def get_next_proxy(self) -> str | None:
-        """Возвращает следующий прокси по round-robin"""
-        if not self.enabled or not self.proxies:
-            return None
-
-        proxy = self.proxies[self._current_index % len(self.proxies)]
-        self._current_index = (self._current_index + 1) % len(self.proxies)
-        self._last_used_proxy = proxy
-        return proxy
-
-    def mark_last_proxy_failed(self) -> None:
-        """
-        Перемещает последний использованный прокси в конец списка.
-        Следующий запрос пойдёт через другой прокси.
-        """
-        if not self._last_used_proxy or len(self.proxies) <= 1:
-            return
-
-        if self._last_used_proxy in self.proxies:
-            self.proxies.remove(self._last_used_proxy)
-            self.proxies.append(self._last_used_proxy)
-            self._current_index = 0
 
 
 class PaymentProviderConfigEntry(BaseModel):
@@ -1591,8 +1574,8 @@ def _default_stream_maxlen_by_queue() -> dict[str, int]:
         "search": 50_000,
         "idle": 20_000,
         "a2a_push": 20_000,
-        "crm": 20_000,
-        "crm_summary": 20_000,
+        "networkle": 20_000,
+        "networkle_summary": 20_000,
         "rag": 20_000,
         "flows_worker": 10_000,
     }
@@ -2702,7 +2685,7 @@ def _default_linnex_platform_brand() -> PlatformBrandConfig:
     return PlatformBrandConfig(
         platform_name="Linnex",
         support_email="info@linnex.io",
-        models_product_name="Linnex Models",
+        models_product_name="Linnex Local Models",
         voice_product_name="Linnex Voice",
         llms_display_label="Linnex LLMs",
         flows_product_label="Linnex Flows",
@@ -2738,10 +2721,10 @@ def default_billing_resource_base_prices() -> dict[str, dict[str, float]]:
     Внутри категории: имя ресурса или "*" для цены по умолчанию.
 
     - llm: модели (трейсы llm.*, flows.llm_resource.*, flows.llm.*). "*" — типично руб/токен.
+    - Для USD-расхода действует коэффициент tariff_prices[plan]["billing"]["rub"] или ["*"].
     - embedding: RAG эмбеддинги (rag.embed.*).
     - rerank: реранк RAG за токен (spans rerank.{model}, resource из атрибута span; byok — 0).
     - stt / tts: секунды аудио / символы синтеза per-provider (spans stt.{provider}, tts.{provider}).
-    - billing:rub — единица = 1 ₽; quantity из platform.billing.settlement_quantity_rub (OpenRouter USD×курс ЦБ).
     - livekit: поминутное списание — room_minute, egress_composite_minute, egress_segmented_minute
       (см. apps/sync/services/livekit_usage_spans.py); "*" — прочие livekit:*.
     - search: внешние Search provider calls из search.provider.* spans.
@@ -2753,7 +2736,6 @@ def default_billing_resource_base_prices() -> dict[str, dict[str, float]]:
         "llm": {"*": 0.0001},
         "embedding": {"*": 0.00005},
         "rerank": {"*": 0.0000055, "byok": 0.0},
-        "billing": {"rub": 1.0},
         "voice": {"session_minute": 0.01, "*": 0.0},
         "search": {
             "tinyfish": 0.005,
@@ -2796,7 +2778,10 @@ class BillingSpanSettlementConfig(BaseModel):
 
 def default_billing_tariff_prices() -> dict[str, dict[str, dict[str, float]]]:
     """Базовый каталог тарифных множителей: TariffPlan → category → resource → multiplier."""
-    return {plan.value: tree for plan, tree in DEFAULT_TARIFF_PRICES.items()}
+    return {
+        plan.value: {category: dict(prices) for category, prices in tree.items()}
+        for plan, tree in DEFAULT_TARIFF_PRICES.items()
+    }
 
 
 class BillingConfig(BaseModel):
@@ -2818,10 +2803,25 @@ class BillingConfig(BaseModel):
         default_factory=default_billing_tariff_prices,
         description=(
             "TariffPlan (str-значение) → category → resource → множитель. "
-            "Перебивает дефолт из DEFAULT_TARIFF_PRICES; должен быть явно задан в проде "
-            "(прайс одной компании ≠ прайс другой)."
+            "Заменяет только указанные множители. Для цен в USD задайте billing.rub на тарифе."
         ),
     )
+    @field_validator("tariff_prices")
+    @classmethod
+    def _merge_tariff_prices(
+        cls, tree: dict[str, dict[str, dict[str, float]]],
+    ) -> dict[str, dict[str, dict[str, float]]]:
+        prices = default_billing_tariff_prices()
+        for plan, categories in tree.items():
+            if plan not in prices:
+                raise ValueError(f"Unknown billing plan: {plan}")
+            for category, resources in categories.items():
+                for name, factor in resources.items():
+                    if not 0 <= factor < float("inf"):
+                        raise ValueError(f"Invalid multiplier for {plan}.{category}.{name}")
+                prices[plan].setdefault(category, {}).update(resources)
+        return prices
+
     cbr_refresh_cron: str = Field(
         default="*/5 * * * *",
         description="Cron съёма курса USD/RUB с ЦБ задачей idle cbr_rate_refresh.",
@@ -2831,7 +2831,7 @@ class BillingConfig(BaseModel):
         ge=1,
         description=(
             "Старше этого возраста последний съём USD/RUB не используется:"
-            " settlement OpenRouter падает, пока cbr_rate_refresh не запишет новый курс."
+            " платный вызов в USD отклоняется до обновления курса."
         ),
     )
     span_settlement: BillingSpanSettlementConfig = Field(

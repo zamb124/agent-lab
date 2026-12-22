@@ -7,7 +7,8 @@ import uuid
 import pytest
 from taskiq import InMemoryBroker
 
-from apps.worker_manifest import all_queues, wire_all, wire_brokers, wire_worker
+from apps.worker_manifest import all_queues
+from apps.worker_manifest.runtime import wire_all, wire_brokers, wire_worker
 from core.tasks import (
     TaskPriority,
     TaskSpec,

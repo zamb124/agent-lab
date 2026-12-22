@@ -11,16 +11,16 @@ from zoneinfo import ZoneInfo
 from docx import Document
 from openpyxl import Workbook
 
-from apps.crm.models.api import DailySummaryRequest, EntityUpdate
-from apps.crm.models.crm_entity import CRMEntity
-from apps.crm.services.entity_service import EntityService
+from apps.networkle.models.api import DailySummaryRequest, EntityUpdate
+from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.services.entity_service import EntityService
 from apps.flows.src.flow_ui.action import validate_flow_ui_action
 from apps.flows.src.models import CronTriggerConfig
 from apps.flows.src.triggers.handlers.cron import cron_trigger_payload
 from apps.geo.models.api import GeoCursorItem
 from apps.search.models.contracts import CrawlStructuralSignals
 from apps.stock.models.api import StockScanLotPayload
-from core.clients.crm_models import CrmListNotesArgs
+from core.clients.networkle_models import NetworkleListNotesArgs
 from core.data_tables.import_tabular import parse_tabular_bytes
 from core.files.docx_template import DocxTemplateContextError, render_docx_template_bytes
 from core.ui_document.document import FlowUIDocument
@@ -34,7 +34,7 @@ class TestInstantBoundaries(unittest.TestCase):
             (CrawlStructuralSignals, "date_published"),
             (EntityUpdate, "note_date"),
             (DailySummaryRequest, "date"),
-            (CrmListNotesArgs, "date_from"),
+            (NetworkleListNotesArgs, "date_from"),
         ):
             valid = model.model_validate({field: "2028-02-29"})
             self.assertEqual(valid.model_dump(mode="json")[field], "2028-02-29")
@@ -58,7 +58,7 @@ class TestInstantBoundaries(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             _ = StockScanLotPayload.model_validate(data)
 
-    def test_crm_calendar_days_and_utc_filters(self) -> None:
+    def test_networkle_calendar_days_and_utc_filters(self) -> None:
         day = date(2028, 2, 29)
         self.assertIs(parse_calendar_day(day), day)
         self.assertEqual(parse_calendar_day("2028-02-29"), day)
@@ -74,9 +74,9 @@ class TestInstantBoundaries(unittest.TestCase):
             with self.subTest(stamp=invalid), self.assertRaises(ValueError):
                 validate("datetime", "$eq", invalid)
 
-    def test_crm_latest_note_is_an_instant(self) -> None:
-        def note(key: str, at: str) -> CRMEntity:
-            return CRMEntity(
+    def test_networkle_latest_note_is_an_instant(self) -> None:
+        def note(key: str, at: str) -> NetworkleEntity:
+            return NetworkleEntity(
                 entity_id=key,
                 company_id="qa",
                 user_id="owner",

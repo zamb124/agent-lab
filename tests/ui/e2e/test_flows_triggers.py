@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -39,8 +38,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(
@@ -548,14 +545,14 @@ async def test_flows_telegram_auto_reply(
     title="Запускаем агента по HTTP webhook",
     description=(
         "**Для чего:** Создайте вебхук и отправьте пробный запрос для запуска агента.\n\n"
-        "**Какие проблемы решает:** события склада или CRM приходят не из Telegram и не по расписанию "
+        "**Какие проблемы решает:** события склада или NetWorkle приходят не из Telegram и не по расписанию "
         "— нужен защищённый URL с секретом.\n\n"
         "**Результат:** webhook с секретом, заголовком, IP-фильтром и mapping сохранён."
     ),
     title_en="Run the agent from an HTTP webhook",
     description_en=(
         "**What for:** Create a webhook and send a test request to start the agent.\n\n"
-        "**Problems it solves:** warehouse or CRM events arrive neither from Telegram nor on a "
+        "**Problems it solves:** warehouse or NetWorkle events arrive neither from Telegram nor on a "
         "schedule — you need a protected URL with a secret.\n\n"
         "**Result:** a webhook with secret, header, IP filter, and mapping is saved."
     ),
@@ -983,11 +980,11 @@ async def test_flows_platform_event_filters(
         screenshot_name="platform-event-type-selected",
         label_en="Choose Platform event and set the name",
         details=(
-            "Этот тип слушает каталог событий (CRM, задачи, почта и др.). Укажите id и "
+            "Этот тип слушает каталог событий (NetWorkle, задачи, почта и др.). Укажите id и "
             "название вроде «Комментарий оператора». Дальше выберите точный тип события."
         ),
         details_en=(
-            "This type listens to the event catalog (CRM, tasks, mail, and more). Set an "
+            "This type listens to the event catalog (NetWorkle, tasks, mail, and more). Set an "
             "id and a name such as Operator comment. Next pick the exact event type."
         ),
         focus=None,

@@ -49,7 +49,7 @@ _oauth_credential_saved_hook: CredentialSavedHook | None = None
 def set_oauth_credential_saved_hook(hook: CredentialSavedHook) -> None:
     """
     Опциональный async-callback после успешного upsert credential в complete_oauth.
-    Сервисы (например CRM) диспатчат сохранение в реестр интеграций.
+    Сервисы (например NETWORKLE) диспатчат сохранение в реестр интеграций.
     """
     global _oauth_credential_saved_hook
     _oauth_credential_saved_hook = hook

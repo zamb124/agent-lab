@@ -1,6 +1,6 @@
 # Mail Calendar Rail
 
-`platform-mail-calendar-rail` is imported from `@platform/lib/components/platform-mail-calendar-rail.js`. Contract sources: `core/frontend/static/lib/components/platform-mail-calendar-rail.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-mail-calendar-rail` is imported from `@platform/lib/components/platform-mail-calendar-rail.js`. Contract sources: `core/frontend/static/lib/components/platform-mail-calendar-rail.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-mail-navigation.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mail-calendar-rail/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-mail-navigation.spec.ts
 uv run pytest tests/ui/design-system/components/platform-mail-calendar-rail/playwright.spec.py -v
 ```

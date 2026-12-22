@@ -29,9 +29,9 @@ def build_queue_payload(unique_id: str, *, name: str | None = None) -> dict[str,
     }
 
 
-def build_board_payload(unique_id: str, *, namespace: str | None = None) -> dict[str, Any]:
+def build_board_payload(unique_id: str, *, namespace: str | None = None, name: str | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {
-        "name": f"Board {unique_id}",
+        "name": name if name is not None else f"Board {unique_id}",
         "columns": [
             {
                 "board_column_id": "todo",

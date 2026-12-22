@@ -25,7 +25,7 @@ FORBIDDEN_IMPORT_MODULES: frozenset[str] = frozenset(
         "apps.flows.src.services.platform_facades",
         "apps.flows.src.services.worktracker_ports",
         "apps.flows.src.services.flows_editor_port",
-        "apps.flows.src.clients.crm_client",
+        "apps.flows.src.clients.networkle_client",
         "apps.flows.src.clients.files_client",
         "apps.flows.src.clients.runtime_deps",
     }

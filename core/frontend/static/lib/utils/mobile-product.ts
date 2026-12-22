@@ -14,7 +14,7 @@ export function mobileBrowser(ua: string, touches: number): MobileBrowser {
     return 'desktop';
 }
 
-function ownsHost(profile: MobileProduct, url: URL): boolean {
+export function ownsMobileHost(profile: MobileProduct, url: URL): boolean {
     return url.protocol === 'https:' && !url.username && !url.password && !url.port
         && profile.domains.some(host => url.hostname === host || url.hostname.endsWith('.' + host));
 }
@@ -29,9 +29,17 @@ export function isMobilePaymentPath(pathname: string): boolean {
     }
 }
 
+export function shellProductKey(agent: string): string | undefined {
+    return agent.match(/\bLinnexProduct\/([a-z0-9_-]+)/)?.[1];
+}
+
+export function mobileProfile(key: string | undefined) {
+    return Object.entries(catalog).find(([id]) => id === key)?.[1];
+}
+
 export function ownsMobileLink(key: string, url: URL): boolean {
-    const profile = Object.entries(catalog).find(([id]) => id === key)?.[1];
-    return !!profile && ownsHost(profile, url) && !isMobilePaymentPath(url.pathname) && profile.links.some(root =>
+    const profile = mobileProfile(key);
+    return !!profile && ownsMobileHost(profile, url) && !isMobilePaymentPath(url.pathname) && profile.links.some(root =>
         url.pathname === root || (root !== '/' && url.pathname.startsWith(root + '/')));
 }
 
@@ -41,7 +49,7 @@ export function mobilePage(url: URL): MobileProduct | undefined {
     const landing = path.replace(/^\/en(?=\/|$)/, '') || '/';
     if (isMobilePaymentPath(path)) return;
     if (/\/(?:api|auth|embed|login|join|invite|share|oauth|preview)(?:\/|$)/.test(path)) return;
-    return Object.values(catalog).find(profile => ownsHost(profile, url) && (
+    return Object.values(catalog).find(profile => ownsMobileHost(profile, url) && (
         profile.landing.includes(landing) || profile.services.some(root => path === root || path.startsWith(root + '/'))
     ));
 }

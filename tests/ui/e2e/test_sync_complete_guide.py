@@ -17,12 +17,11 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_platform_button,
     sync_e2e_dismiss_pwa_install_banner,
     sync_e2e_expect_company_member_loaded,
-    sync_e2e_expect_ws_open,
     sync_e2e_open_sync_defaults,
     sync_sidebar_channel_nav,
     sync_sidebar_channel_settings_gear,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
 
 _STRICT_STRING = TypeAdapter(str, config=ConfigDict(strict=True))
@@ -102,14 +101,14 @@ async def test_sync_complete_service_guide(
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await expect(ui_page_system.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")
     ).to_have_count(
         0
     )
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     namespace_modal = await sync_e2e_open_sync_defaults(ui_page_system)
     for index in range(2):
         switch = namespace_modal.locator("platform-switch").nth(index)
@@ -259,7 +258,7 @@ async def test_sync_complete_service_guide(
     )
     _ = await ui_page_system.reload(wait_until="domcontentloaded")
     await sync_ui.expect_shell(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await sync_sidebar_channel_nav(ui_page_system, channel_name).click()
     await expect(
         ui_page_system.locator("sync-message-bubble").get_by_text(

@@ -46,7 +46,7 @@ import { applyCompanyHostRedirectIfNeeded, companyListEntries } from '@platform/
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 
-import { apiKeysResource } from '../events/resources/api-keys.resource.js';
+import { apiKeysResource, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../events/resources/api-keys.resource.js';
 import { secretsVariablesResource } from '@platform/lib/events/resources/secrets-variables.resource.js';
 import { secretsVariablesResolveOp } from '@platform/lib/events/resources/secrets-variables-resolve.resource.js';
 import { secretsVariableVersionsLoadOp } from '@platform/lib/events/resources/secrets-variable-versions.resource.js';
@@ -263,6 +263,9 @@ export class FrontendApp extends PlatformApp {
 
     static factories = [
         apiKeysResource,
+        routerCatalogResource,
+        routerProjectsResource,
+        updateRouterLimitsOp,
         secretsVariablesResource,
         secretsVariablesResolveOp,
         secretsVariableVersionsLoadOp,
@@ -692,8 +695,10 @@ export class FrontendApp extends PlatformApp {
             case 'product-worktracker': page = html`<product-worktracker-page></product-worktracker-page>`; break;
             case 'product-stock':      page = html`<product-stock-page></product-stock-page>`; break;
             case 'product-agents':     page = html`<product-agents-page></product-agents-page>`; break;
+            case 'product-ai-router':     page = html`<product-ai-router-page></product-ai-router-page>`; break;
+            case 'product-memory':     page = html`<product-memory-page></product-memory-page>`; break;
             case 'product-linnex-agent': page = html`<product-linnex-agent-page></product-linnex-agent-page>`; break;
-            case 'product-crm':        page = html`<product-crm-page></product-crm-page>`; break;
+            case 'product-networkle':        page = html`<product-networkle-page></product-networkle-page>`; break;
             case 'product-sync':       page = html`<product-sync-page></product-sync-page>`; break;
             case 'product-documents':  page = html`<product-documents-page></product-documents-page>`; break;
             case 'product-geo':        page = html`<product-geo-page></product-geo-page>`; break;
@@ -731,6 +736,7 @@ export class FrontendApp extends PlatformApp {
             case 'team':              content = html`<frontend-team-page></frontend-team-page>`; break;
             case 'access':            content = html`<frontend-access-page></frontend-access-page>`; break;
             case 'namespaces':        content = html`<frontend-namespaces-page></frontend-namespaces-page>`; break;
+            case 'ai-router':         content = html`<frontend-api-keys-page router-only></frontend-api-keys-page>`; break;
             case 'api-keys':          content = html`<frontend-api-keys-page></frontend-api-keys-page>`; break;
             case 'company-variables': content = html`<frontend-company-variables-page></frontend-company-variables-page>`; break;
             case 'company-voice-providers': content = html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`; break;

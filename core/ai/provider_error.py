@@ -47,6 +47,20 @@ AI_PROVIDER_IO_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
+def model_request_refused(error: BaseException) -> bool:
+    """A new generation is safe only before transmission or after a definite refusal."""
+    if isinstance(error, (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)):
+        return True
+    if not isinstance(error, httpx2.HTTPStatusError):
+        return False
+    response = error.response
+    if response.status_code not in (*AUTH_HTTP_STATUSES, PAYMENT_HTTP_STATUS, 404, RATE_LIMIT_HTTP_STATUS):
+        return False
+    if any(v.strip().lower() == "false" for v in response.headers.get("x-should-retry", "").split(",")):
+        return False
+    return not response_is_content_filter(response.text)
+
+
 class AIProviderErrorClass(StrEnum):
     RATE_LIMITED = "rate_limited"
     PAYMENT_REQUIRED = "payment_required"
@@ -111,76 +125,34 @@ def classify_ai_provider_http(
     return AIProviderErrorClass.HTTP_ERROR
 
 
-def _http_error_text(exc: httpx2.HTTPStatusError) -> str:
-    return truncate_llm_provider_error_text(
-        f"HTTP {exc.response.status_code}: {exc.response.text}"
-    )
-
-
 def classify_ai_provider_error(
     provider: str,
     error: BaseException | None,
     *,
     api_key: str | None = None,
 ) -> AIProviderErrorRecord:
-    set_at = utcnow()
+    status = None
+    error_class = AIProviderErrorClass.UNSPECIFIED
     if error is None:
-        return AIProviderErrorRecord(
-            error_class=AIProviderErrorClass.UNSPECIFIED,
-            http_status=None,
-            error_text="",
-            set_at=set_at,
-        )
-    if isinstance(error, httpx2.HTTPStatusError):
-        error_class = classify_ai_provider_http(
-            provider,
-            error.response.status_code,
-            error.response.text,
-        )
-        return AIProviderErrorRecord(
-            error_class=error_class,
-            http_status=error.response.status_code,
-            error_text=redact_secret_from_text(_http_error_text(error), api_key),
-            set_at=set_at,
-        )
-    if isinstance(error, (TimeoutError, httpx2.TimeoutException)):
-        return AIProviderErrorRecord(
-            error_class=AIProviderErrorClass.TIMEOUT,
-            http_status=None,
-            error_text=redact_secret_from_text(
-                truncate_llm_provider_error_text(str(error)),
-                api_key,
-            ),
-            set_at=set_at,
-        )
-    if isinstance(error, (httpx2.HTTPError, OSError)):
-        return AIProviderErrorRecord(
-            error_class=AIProviderErrorClass.TRANSPORT,
-            http_status=None,
-            error_text=redact_secret_from_text(
-                truncate_llm_provider_error_text(f"{type(error).__name__}: {error}"),
-                api_key,
-            ),
-            set_at=set_at,
-        )
-    if isinstance(error, (json.JSONDecodeError, ValueError)):
-        return AIProviderErrorRecord(
-            error_class=AIProviderErrorClass.HTTP_ERROR,
-            http_status=None,
-            error_text=redact_secret_from_text(
-                truncate_llm_provider_error_text(f"{type(error).__name__}: {error}"),
-                api_key,
-            ),
-            set_at=set_at,
-        )
+        detail = ""
+    elif isinstance(error, httpx2.HTTPStatusError):
+        status = error.response.status_code
+        error_class = classify_ai_provider_http(provider, status, error.response.text)
+        detail = f"HTTP {status}: {error.response.text}"
+    elif isinstance(error, (TimeoutError, httpx2.TimeoutException)):
+        error_class = AIProviderErrorClass.TIMEOUT
+        detail = str(error)
+    else:
+        if isinstance(error, (httpx2.HTTPError, OSError)):
+            error_class = AIProviderErrorClass.TRANSPORT
+        elif isinstance(error, ValueError):
+            error_class = AIProviderErrorClass.HTTP_ERROR
+        detail = f"{type(error).__name__}: {error}"
     return AIProviderErrorRecord(
-        error_class=AIProviderErrorClass.UNSPECIFIED,
-        http_status=None,
-        error_text=redact_secret_from_text(
-            truncate_llm_provider_error_text(f"{type(error).__name__}: {error}"),
-            api_key,
-        ),
-        set_at=set_at,
+        error_class=error_class,
+        http_status=status,
+        error_text=truncate_llm_provider_error_text(redact_secret_from_text(detail, api_key)),
+        set_at=utcnow(),
     )
 
 
@@ -198,6 +170,7 @@ __all__ = [
     "TRANSIENT_HTTP_STATUSES",
     "classify_ai_provider_error",
     "classify_ai_provider_http",
+    "model_request_refused",
     "redact_secret_from_text",
     "response_is_billing_error",
     "response_is_content_filter",

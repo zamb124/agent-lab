@@ -54,7 +54,8 @@ async def verify(url: str) -> None:
         updated = ApiKeyRenamed.model_validate(renamed, from_attributes=True).model_dump(
             mode="json"
         )
-        (listed,) = await ApiKeyRecord.list_active_by_created_at_desc("qa")
+        (listed,), total = await ApiKeyRecord.page_active_by_created_at_desc("qa")
+        assert total == 1
         item = ApiKeyListItem.model_validate(listed, from_attributes=True).model_dump(mode="json")
         actual = await conn.fetchrow(
             "SELECT created_at,last_used FROM api_keys WHERE key_id=$1", row.key_id
@@ -65,7 +66,7 @@ async def verify(url: str) -> None:
         assert "secret" not in item and "key_hash" not in item
         assert await ApiKeyRecord.revoke(row.key_id, "qa")
         assert await ApiKeyRecord.update_name_by_key_id(row.key_id, "qa", "Late") is None
-        assert not await ApiKeyRecord.list_active_by_created_at_desc("qa")
+        assert await ApiKeyRecord.page_active_by_created_at_desc("qa") == ([], 0)
         print("OK PostgreSQL, create/list/rename DTO, last_used, revoked key")
         stamp = "2026-10-25T01:30:00.123450Z"
         saved = {"file_id": "doc", "company_id": "qa", "updated_at": stamp}

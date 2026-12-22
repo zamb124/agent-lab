@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import cast
-from uuid import uuid4
 
 import pytest
 from httpx2 import AsyncClient
@@ -14,31 +13,23 @@ from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
-    CapabilityExecutionContext,
-    CapabilityExecutionTokenClaims,
     CapabilityLanguage,
     CapabilityManifest,
     CodeExecutionKind,
     CodeValidationRequest,
-    execution_token_exp,
-    issue_execution_token,
-    locked_down_code_sandbox_policy,
 )
 from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.types import JsonObject
-from tests.sandbox.publication import publish_function, validate_function
+from tests.capabilities.capability_language_helpers import (
+    documented_tool_names,
+    required_sdk_names,
+)
+from tests.fixtures.sandbox import sandbox_policy
+from tests.flows.fixtures.editor import EditorCode
+from tests.sandbox.publication import SandboxActor, publish_function, validate_function
 
-# Сценарий последовательно публикует программы нескольких SDK в отдельных VM.
 pytestmark = pytest.mark.timeout(600)
 BUNDLES_ROOT = Path(__file__).resolve().parents[2] / "apps" / "flows" / "bundles"
-
-def _documented_builtin_tool_ids() -> set[str]:
-    tool_ids: set[str] = set()
-    for tool in builtin_tools().values():
-        if tool.listed_in_platform_tool_docs:
-            tool_ids.add(tool.name)
-    return tool_ids
-
 
 @pytest.mark.no_test_doubles
 @pytest.mark.no_service_client_patch
@@ -46,108 +37,8 @@ def test_builtin_ids_match_the_executable_catalog() -> None:
     assert builtin_tool_ids() == builtin_tools().keys()
 
 
-def _stable_capability_names() -> set[str]:
-    return {
-        "files.create",
-        "files.get_bytes",
-        "http.request",
-        "text.summarize",
-        "text.format_markdown",
-        "voice.transcribe_audio",
-        "voice.synthesize_speech",
-        "tools.calculator",
-    } | {f"tools.{tool_id}" for tool_id in _documented_builtin_tool_ids()}
-
-
-def _sdk_presence_code(language: str, pairs: list[tuple[str, str]]) -> str:
-    if language == "python":
-        lines = ["async def inspect_sdk(args, state):", "    checks = []"]
-        for namespace, method in pairs:
-            lines.append(f"    _ = {namespace}.{method}")
-            lines.append(f"    checks.append({namespace + '.' + method!r})")
-        lines.append("    return {'sdk_method_count': len(checks)}")
-        return "\n".join(lines) + "\n"
-
-    if language in {"javascript", "typescript"}:
-        lines = ["async function inspectSdk(args, state) {", "  const checks = [];"]
-        for namespace, method in pairs:
-            label = namespace + "." + method
-            lines.append(
-                f"  if (typeof globalThis[{namespace!r}][{method!r}] !== 'function') "
-                f"throw new Error('missing SDK method: {label}');"
-            )
-            lines.append(f"  checks.push({label!r});")
-        lines.append("  return {sdk_method_count: checks.length};")
-        lines.append("}")
-        return "\n".join(lines) + "\n"
-
-    if language == "go":
-        lines = [
-            "package main",
-            "",
-            "func InspectSDK(args map[string]any, state map[string]any) (any, error) {",
-            "    checks := 0",
-        ]
-        for namespace, method in pairs:
-            lines.append(f"    _ = {namespace}.{method}")
-            lines.append("    checks++")
-        lines.append('    return map[string]any{"sdk_method_count": checks}, nil')
-        lines.append("}")
-        return "\n".join(lines) + "\n"
-
-    if language == "csharp":
-        lines = [
-            "using System.Collections.Generic;",
-            "using System;",
-            "using System.Threading.Tasks;",
-            "",
-            "async Task<object?> InspectSDK(Dictionary<string, object?> args, Dictionary<string, object?> state)",
-            "{",
-            "    var checks = 0;",
-        ]
-        for index, (namespace, method) in enumerate(pairs):
-            lines.append(
-                "    Func<Dictionary<string, object?>, Task<object?>> "
-                f"methodRef{index} = {namespace}.{method};"
-            )
-            lines.append(f"    _ = methodRef{index};")
-            lines.append("    checks++;")
-        lines.append('    return new Dictionary<string, object?> { ["sdk_method_count"] = checks };')
-        lines.append("}")
-        return "\n".join(lines) + "\n"
-
-    raise AssertionError(f"Unsupported language: {language}")
-
-
-def _execution_context() -> CapabilityExecutionContext:
-    claims = CapabilityExecutionTokenClaims(
-        company_id="system",
-        user_id="test_user",
-        flow_id="test_flow",
-        branch_id="main",
-        session_id="test_flow:test_context",
-        task_id="test_task",
-        context_id="test_context",
-        channel="a2a",
-        request_id="test-request-id",
-        exp=execution_token_exp(300),
-    )
-    return CapabilityExecutionContext(
-        execution_token=issue_execution_token(claims),
-        company_id=claims.company_id,
-        user_id=claims.user_id,
-        flow_id=claims.flow_id,
-        branch_id=claims.branch_id,
-        session_id=claims.session_id,
-        task_id=claims.task_id,
-        context_id=claims.context_id,
-        channel=claims.channel,
-        request_id=claims.request_id,
-        trace_id="test-trace-id",
-    )
-
-
 async def _request(
+    actor: SandboxActor,
     language: CapabilityLanguage,
     code: str,
     *,
@@ -156,12 +47,13 @@ async def _request(
     args: JsonObject | None = None,
     state: JsonObject | None = None,
 ) -> dict[str, object]:
-    source = _validation_request(language, code, entrypoint=entrypoint, kind=kind)
-    request = await publish_function(source, args=args or {"x": 41}, state=state or {})
+    source = _validation_request(actor, language, code, entrypoint=entrypoint, kind=kind)
+    request = await publish_function(source, args=args or {"x": 41}, state=state or {}, actor=actor)
     return request.model_dump(mode="json")
 
 
 def _validation_request(
+    actor: SandboxActor,
     language: CapabilityLanguage,
     code: str,
     *,
@@ -175,14 +67,8 @@ def _validation_request(
         code=code,
         entrypoint=entrypoint,
         wall_time_limit_seconds=wall_time_limit_seconds,
-        sandbox=locked_down_code_sandbox_policy(
-            wall_time_limit_seconds=wall_time_limit_seconds,
-            cpu_time_limit_seconds=wall_time_limit_seconds,
-            memory_limit_mb=256,
-            filesystem_limit_mb=64,
-            stdout_stderr_limit_bytes=1_048_576,
-        ),
-        context=_execution_context(),
+        sandbox=sandbox_policy(wall_time_limit_seconds),
+        context=actor.context(),
         capability_manifest=CapabilityManifest(version="test", capabilities=[]),
     )
 
@@ -248,13 +134,11 @@ async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_servic
         tool_capability_names = {
             item["name"] for item in tool_manifest_response.json()["capabilities"]
         }
-        builtin_tool_capability_names = {
-            f"tools.{tool_id}" for tool_id in _documented_builtin_tool_ids()
-        }
+        builtin_tool_capability_names = documented_tool_names()
         # Parallel-safe контракт: manifest и docs — два снапшота в разные моменты
-        # времени; эфемерные тулы параллельных тестов (cross_language_tool_ids и др.)
+        # времени; эфемерные тулы параллельных тестов
         # появляются/исчезают между запросами. Сравниваем только стабильный набор.
-        stable_capability_names = _stable_capability_names()
+        stable_capability_names = required_sdk_names()
         assert capability_names >= stable_capability_names
         assert tool_capability_names >= builtin_tool_capability_names
         by_name = {cap["name"]: cap for cap in manifest["capabilities"]}
@@ -337,133 +221,90 @@ async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_servic
                 assert "await files.create({" in files_create["insert_text"]
 
 
+def _increment_program(language: CapabilityLanguage, name: str, key: str) -> str:
+    """Each SDK writes to state and reads back a value, including typed TypeScript."""
+    if language == "python":
+        return f"""async def {name}(args, state):
+    state['{key}'] = args['x'] + 1
+    return {{'ok': state['{key}']}}
+"""
+    if language in {"javascript", "typescript"}:
+        args = "args: {x: number}, state: Record<string, unknown>" if language == "typescript" else "args, state"
+        return f"""async function {name}({args}) {{
+  state.{key} = args.x + 1;
+  return {{ok: state.{key}}};
+}}
+"""
+    if language == "go":
+        return f"""package main
+
+func {name}(args map[string]any, state map[string]any) (any, error) {{
+    state["{key}"] = args["x"].(float64) + 1
+    return map[string]any{{"ok": state["{key}"]}}, nil
+}}
+"""
+    if language == "csharp":
+        return f"""using System.Collections.Generic;
+using System.Threading.Tasks;
+
+Task<object?> {name}(Dictionary<string, object?> args, Dictionary<string, object?> state)
+{{
+    state["{key}"] = System.Convert.ToInt64(args["x"]) + 1;
+    return Task.FromResult<object?>(new Dictionary<string, object?> {{ ["ok"] = state["{key}"] }});
+}}
+"""
+    raise AssertionError(language)
+
+
 @pytest.mark.asyncio
-@pytest.mark.no_test_doubles
-@pytest.mark.no_service_client_patch
-async def test_all_manifest_capabilities_have_sdk_methods_in_every_language(
-    sandbox_client,
-    flows_client_http,
-    auth_headers_system,
+@pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
+@pytest.mark.parametrize("entrypoint", [None, "calculate"], ids=["default", "custom"])
+async def test_runner_executes_real_code(
+    sdk_actor: SandboxActor, sandbox_services, language: CapabilityLanguage, entrypoint: str | None,
 ) -> None:
-    names = _stable_capability_names()
-    assert names <= {item.name for item in (await sandbox_client.manifest()).capabilities}
-    for language in CAPABILITY_LANGUAGES:
-        docs = await sandbox_client.get_documentation(language)
-        methods = [m for m in docs.capabilities if m.capability_name in names]
-        assert {m.capability_name for m in methods} == names
-        pairs = [(m.namespace, m.method) for m in methods]
-        response = await flows_client_http.post(
-            "/flows/api/v1/code/execute",
-            json={
-                "node_type": "code",
-                "node_config": {
-                    "node_type": "code",
-                    "language": language,
-                    "code": _sdk_presence_code(language, pairs),
-                },
-                "state": {},
-            },
-            headers=auth_headers_system,
-            timeout=180.0,
-        )
-        response.raise_for_status()
-        body = response.json()
-        assert body["success"] is True, body
-        assert body["output_state"]["sdk_method_count"] == len(pairs)
-
-
-@pytest.mark.asyncio
-async def test_python_node_typescript_and_go_runners_execute_real_code(sandbox_services) -> None:
-    cases = [
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "python",
-                "async def run(args, state):\n"
-                "    state['x'] = args['x'] + 1\n"
-                "    return {'ok': state['x']}\n",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "typescript",
-                "async function run(args: {x: number}, state: Record<string, unknown>) {\n"
-                "  state.x = args.x + 1;\n"
-                "  return {ok: state.x};\n"
-                "}\n",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "go",
-                "package main\n\n"
-                "func Run(args map[string]any, state map[string]any) (any, error) {\n"
-                "    state[\"x\"] = args[\"x\"].(float64) + 1\n"
-                "    return map[string]any{\"ok\": state[\"x\"]}, nil\n"
-                "}\n",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "csharp",
-                "using System.Collections.Generic;\n"
-                "using System.Threading.Tasks;\n\n"
-                "Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-                "{\n"
-                "    state[\"x\"] = System.Convert.ToInt64(args[\"x\"]) + 1;\n"
-                "    return Task.FromResult<object?>(new Dictionary<string, object?> { [\"ok\"] = state[\"x\"] });\n"
-                "}\n",
-            ),
-        ),
-    ]
+    key = "value" if entrypoint else "x"
+    name = entrypoint or "run"
+    if language in {"go", "csharp"}:
+        name = name.capitalize()
+    code = _increment_program(language, name, key)
+    payload = await _request(sdk_actor, language, code, entrypoint=name if entrypoint else None)
     async with AsyncClient(timeout=60.0) as client:
-        for service_name, path, payload in cases:
-            response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
-                json=payload,
-                headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
-            )
-            response.raise_for_status()
-            body = response.json()
-            assert body["status"] == "completed"
-            assert body["result"] == {"ok": 42}
-            assert body["state"] == {"x": 42}
+        response = await client.post(
+            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
+            json=payload,
+            headers=sdk_actor.correlation_headers,
+        )
+    response.raise_for_status()
+    body = response.json()
+    assert body["status"] == "completed", body.get("error")
+    assert body["result"] == {"ok": 42}
+    assert body["state"] == {key: 42}
 
 
-@pytest.mark.asyncio
-@pytest.mark.usefixtures("sandbox_service")
-async def test_runners_validate_code_without_user_execution() -> None:
-    valid_cases: list[tuple[CapabilityLanguage, str]] = [
-        ("python", """raise RuntimeError('must not run during validation')
+_VALIDATION_CASES = [
+    ("python", """raise RuntimeError('must not run during validation')
 
 async def run(args, state):
     return {'ok': True}
 """),
-        ("javascript", """throw new Error('must not run during validation');
+    ("javascript", """throw new Error('must not run during validation');
 
 async function run(args, state) {
   return {ok: true};
 }
 """),
-        ("typescript", """type Args = { ok: boolean };
+    ("typescript", """type Args = { ok: boolean };
 async function run(args: Args, state: Record<string, unknown>) {
   return {ok: args.ok};
 }
 """),
-        ("go", """package main
+    ("go", """package main
 
 func Run(args map[string]any, state map[string]any) (any, error) {
     return map[string]any{"ok": true}, nil
 }
 """),
-        ("csharp", """using System.Collections.Generic;
+    ("csharp", """using System.Collections.Generic;
 using System.Threading.Tasks;
 
 Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> state)
@@ -471,13 +312,22 @@ Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, object?> 
     return Task.FromResult<object?>(new Dictionary<string, object?> { ["ok"] = true });
 }
 """),
-    ]
-    for language, code in valid_cases:
-        publication = await validate_function(_validation_request(language, code))
-        assert publication.valid and publication.error is None, (language, publication.error)
-        assert publication.program_id is not None
+]
 
-    rejected = await validate_function(_validation_request("typescript", "async function run(args: {x: number}) {\n"))
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("sandbox_service")
+@pytest.mark.parametrize(("language", "code"), _VALIDATION_CASES, ids=[case[0] for case in _VALIDATION_CASES])
+async def test_runners_validate_code_without_user_execution(sdk_actor: SandboxActor, language: CapabilityLanguage, code: str) -> None:
+    publication = await validate_function(_validation_request(sdk_actor, language, code))
+    assert publication.valid and publication.error is None, (language, publication.error)
+    assert publication.program_id is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("sandbox_service")
+async def test_invalid_typescript_is_rejected_at_build_time(sdk_actor: SandboxActor) -> None:
+    rejected = await validate_function(_validation_request(sdk_actor, "typescript", "async function run(args: {x: number}) {\n"))
     assert not rejected.valid and rejected.program_id is None
     assert rejected.error is not None
     assert rejected.error.service == "sandbox"
@@ -523,9 +373,9 @@ async def test_flows_code_validate_go_uses_sandbox_runner(
 
 
 @pytest.mark.asyncio
-async def test_python_runner_does_not_evaluate_annotations_at_load(sandbox_services) -> None:
+async def test_python_runner_does_not_evaluate_annotations_at_load(sdk_actor: SandboxActor, sandbox_services) -> None:
     payload = await _request(
-        "python",
+        sdk_actor, "python",
         "async def calculate(args: MissingArgsAlias, state) -> JsonDict:\n"
         "    state['value'] = args['x'] + 1\n"
         "    return {'ok': state['value']}\n",
@@ -534,7 +384,7 @@ async def test_python_runner_does_not_evaluate_annotations_at_load(sandbox_servi
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=payload,
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+            headers=sdk_actor.correlation_headers,
         )
     response.raise_for_status()
     body = response.json()
@@ -544,9 +394,9 @@ async def test_python_runner_does_not_evaluate_annotations_at_load(sandbox_servi
 
 
 @pytest.mark.asyncio
-async def test_python_runner_accepts_future_annotations_import(sandbox_services) -> None:
+async def test_python_runner_accepts_future_annotations_import(sdk_actor: SandboxActor, sandbox_services) -> None:
     payload = await _request(
-        "python",
+        sdk_actor, "python",
         "from __future__ import annotations\n\n"
         "from typing import Any\n\n"
         "async def run(args: dict[str, Any], state: Any):\n"
@@ -557,7 +407,7 @@ async def test_python_runner_accepts_future_annotations_import(sandbox_services)
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=payload,
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+            headers=sdk_actor.correlation_headers,
         )
     response.raise_for_status()
     body = response.json()
@@ -567,49 +417,49 @@ async def test_python_runner_accepts_future_annotations_import(sandbox_services)
 
 
 @pytest.mark.asyncio
-async def test_python_state_supports_attribute_access_and_dict_protocol(sandbox_services) -> None:
+async def test_python_state_supports_attribute_access_and_dict_protocol(sdk_actor: SandboxActor, sandbox_services) -> None:
     """Контракт state в Python sandbox: state.session_id (чтение), state.new_field = ... (запись
     произвольного поля) и dict-протокол (state["key"], state.get) работают на одном объекте."""
     payload = await _request(
-        "python",
+        sdk_actor, "python",
         "async def run(args, state):\n"
         "    sid = state.session_id\n"
         "    state.reply_text = 'sid: ' + sid\n"
         "    state['bracket_written'] = state.get('session_id')\n"
         "    return {'sid': sid, 'same_object': state['reply_text'] == state.reply_text}\n",
-        state={"session_id": "test_flow:test_context"},
+        state={"session_id": sdk_actor.unique_id},
     )
     async with AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=payload,
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+            headers=sdk_actor.correlation_headers,
         )
     response.raise_for_status()
     body = response.json()
     assert body["status"] == "completed", body
-    assert body["result"] == {"sid": "test_flow:test_context", "same_object": True}
+    assert body["result"] == {"sid": sdk_actor.unique_id, "same_object": True}
     assert body["state"] == {
-        "session_id": "test_flow:test_context",
-        "reply_text": "sid: test_flow:test_context",
-        "bracket_written": "test_flow:test_context",
+        "session_id": sdk_actor.unique_id,
+        "reply_text": f"sid: {sdk_actor.unique_id}",
+        "bracket_written": sdk_actor.unique_id,
     }
 
 
 @pytest.mark.asyncio
-async def test_python_state_missing_attribute_raises_attribute_error(sandbox_services) -> None:
+async def test_python_state_missing_attribute_raises_attribute_error(sdk_actor: SandboxActor, sandbox_services) -> None:
     """Чтение отсутствующего поля state — AttributeError на stage user (Zero-Guess, без тихого None)."""
     payload = await _request(
-        "python",
+        sdk_actor, "python",
         "async def run(args, state):\n"
         "    return state.absent_field\n",
-        state={"session_id": "test_flow:test_context"},
+        state={"session_id": sdk_actor.unique_id},
     )
     async with AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=payload,
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+            headers=sdk_actor.correlation_headers,
         )
     response.raise_for_status()
     body = response.json()
@@ -621,7 +471,7 @@ async def test_python_state_missing_attribute_raises_attribute_error(sandbox_ser
 
 @pytest.mark.asyncio
 async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
-    sandbox_services,
+    sdk_actor: SandboxActor, sandbox_services,
 ) -> None:
     expected_tool_ids = {
         "format_greeting",
@@ -650,7 +500,7 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
             assert isinstance(code, str)
             capability_language = cast(CapabilityLanguage, language)
             payload = await _request(
-                capability_language,
+                sdk_actor, capability_language,
                 code,
                 kind="tool",
                 args=_bundle_tool_args(tool_id),
@@ -662,7 +512,7 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
             response = await client.post(
                 f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
                 json=payload,
-                headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+                headers=sdk_actor.correlation_headers,
             )
             response.raise_for_status()
             body = response.json()
@@ -686,178 +536,94 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
     ),
 ])
 async def test_runner_failure_contains_traceback_and_correlation_ids(
-    sandbox_services, language: CapabilityLanguage, code: str, frame: str,
+    sdk_actor: SandboxActor, sandbox_services, language: CapabilityLanguage, code: str, frame: str,
 ) -> None:
-    payload = await _request(language, code)
+    payload = await _request(sdk_actor, language, code)
     async with AsyncClient(timeout=30.0) as client:
         response = await client.post(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
             json=payload,
-            headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
+            headers=sdk_actor.correlation_headers,
         )
     response.raise_for_status()
     body = response.json()
     assert body["status"] == "failed"
     assert body["error"]["stage"] == "user"
     assert body["error"]["message"] == "boom from sdk"
-    assert body["error"]["request_id"] == "test-request-id"
-    assert body["error"]["trace_id"] == "test-trace-id"
+    assert body["error"]["request_id"] == sdk_actor.request_id
+    assert body["error"]["trace_id"] == sdk_actor.trace_id
     assert frame in body["error"]["traceback"]
 
 
-@pytest.mark.asyncio
-async def test_runners_execute_custom_entrypoint_names(sandbox_services) -> None:
-    cases = [
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "python",
-                "async def calculate(args, state):\n"
-                "    state['value'] = args['x'] + 1\n"
-                "    return {'ok': state['value']}\n",
-                entrypoint="calculate",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "javascript",
-                "async function calculate(args, state) {\n"
-                "  state.value = args.x + 1;\n"
-                "  return {ok: state.value};\n"
-                "}\n",
-                entrypoint="calculate",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "go",
-                "package main\n\n"
-                "func Calculate(args map[string]any, state map[string]any) (any, error) {\n"
-                "    state[\"value\"] = args[\"x\"].(float64) + 1\n"
-                "    return map[string]any{\"ok\": state[\"value\"]}, nil\n"
-                "}\n",
-                entrypoint="Calculate",
-            ),
-        ),
-        (
-            "sandbox",
-            "/sandbox/api/v1/exec",
-            await _request(
-                "csharp",
-                "using System.Collections.Generic;\n"
-                "using System.Threading.Tasks;\n\n"
-                "Task<object?> Calculate(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-                "{\n"
-                "    state[\"value\"] = System.Convert.ToInt64(args[\"x\"]) + 1;\n"
-                "    return Task.FromResult<object?>(new Dictionary<string, object?> { [\"ok\"] = state[\"value\"] });\n"
-                "}\n",
-                entrypoint="Calculate",
-            ),
-        ),
-    ]
-    async with AsyncClient(timeout=60.0) as client:
-        for service_name, path, payload in cases:
-            response = await client.post(
-                f"{sandbox_services[service_name]}{path}",
-                json=payload,
-                headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
-            )
-            response.raise_for_status()
-            body = response.json()
-            assert body["status"] == "completed"
-            assert body["result"] == {"ok": 42}
-            assert body["state"] == {"value": 42}
+_CALCULATOR_CASES = [
+    (
+        "python",
+        "async def compute(args, state):\n"
+        "    result = await tools.calculator(expression=\"6*7\")\n"
+        "    state[\"calc\"] = result\n"
+        "    return {\"calc\": result}\n",
+    ),
+    (
+        "javascript",
+        "async function compute(args, state) {\n"
+        "  const result = await tools.calculator({expression: \"6*7\"});\n"
+        "  state.calc = result;\n"
+        "  return {calc: result};\n"
+        "}\n",
+    ),
+    (
+        "typescript",
+        "async function compute(args: Record<string, unknown>, state: Record<string, unknown>) {\n"
+        "  const result = await tools.calculator({expression: \"6*7\"});\n"
+        "  state.calc = result;\n"
+        "  return {calc: result};\n"
+        "}\n",
+    ),
+    (
+        "go",
+        "package main\n\n"
+        "func Compute(args map[string]any, state map[string]any) (any, error) {\n"
+        "    result, err := tools.Calculator(map[string]any{\"expression\": \"6*7\"})\n"
+        "    if err != nil {\n"
+        "        return nil, err\n"
+        "    }\n"
+        "    state[\"calc\"] = result\n"
+        "    return map[string]any{\"calc\": result}, nil\n"
+        "}\n",
+    ),
+    (
+        "csharp",
+        "using System.Collections.Generic;\n"
+        "using System.Threading.Tasks;\n\n"
+        "async Task<object?> Compute(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
+        "{\n"
+        "    var result = await tools.Calculator(new Dictionary<string, object?> { [\"expression\"] = \"6*7\" });\n"
+        "    state[\"calc\"] = result;\n"
+        "    return new Dictionary<string, object?> { [\"calc\"] = result };\n"
+        "}\n",
+    ),
+]
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("language", "code"), _CALCULATOR_CASES, ids=[case[0] for case in _CALCULATOR_CASES])
 async def test_all_languages_call_platform_tool_capability_through_public_sdk(
-    flows_client_http,
-    auth_headers_system,
+    editor_code: EditorCode, language: CapabilityLanguage, code: str,
 ) -> None:
-    cases = [
-        (
-            "python",
-            "async def compute(args, state):\n"
-            "    result = await tools.calculator(expression=\"6*7\")\n"
-            "    state[\"calc\"] = result\n"
-            "    return {\"calc\": result}\n",
-        ),
-        (
-            "javascript",
-            "async function compute(args, state) {\n"
-            "  const result = await tools.calculator({expression: \"6*7\"});\n"
-            "  state.calc = result;\n"
-            "  return {calc: result};\n"
-            "}\n",
-        ),
-        (
-            "typescript",
-            "async function compute(args: Record<string, unknown>, state: Record<string, unknown>) {\n"
-            "  const result = await tools.calculator({expression: \"6*7\"});\n"
-            "  state.calc = result;\n"
-            "  return {calc: result};\n"
-            "}\n",
-        ),
-        (
-            "go",
-            "package main\n\n"
-            "func Compute(args map[string]any, state map[string]any) (any, error) {\n"
-            "    result, err := tools.Calculator(map[string]any{\"expression\": \"6*7\"})\n"
-            "    if err != nil {\n"
-            "        return nil, err\n"
-            "    }\n"
-            "    state[\"calc\"] = result\n"
-            "    return map[string]any{\"calc\": result}, nil\n"
-            "}\n",
-        ),
-        (
-            "csharp",
-            "using System.Collections.Generic;\n"
-            "using System.Threading.Tasks;\n\n"
-            "async Task<object?> Compute(Dictionary<string, object?> args, Dictionary<string, object?> state)\n"
-            "{\n"
-            "    var result = await tools.Calculator(new Dictionary<string, object?> { [\"expression\"] = \"6*7\" });\n"
-            "    state[\"calc\"] = result;\n"
-            "    return new Dictionary<string, object?> { [\"calc\"] = result };\n"
-            "}\n",
-        ),
-    ]
-
-    for language, code in cases:
-        response = await flows_client_http.post(
-            "/flows/api/v1/code/execute",
-            json={
-                "node_type": "code",
-                "node_config": {
-                    "node_type": "code",
-                    "language": language,
-                    "code": code,
-                },
-                "state": {},
-            },
-            headers=auth_headers_system,
-            timeout=180.0,
-        )
-        response.raise_for_status()
-        body = response.json()
-        assert body["success"] is True, body
-        assert "42" in body["output_state"]["calc"]
+    state = await editor_code.run(code)
+    result = state["calc"]
+    assert isinstance(result, str) and "42" in result
 
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm(slots=2)
 async def test_go_code_node_calls_python_and_javascript_tools(
-    flows_client_http,
-    auth_headers_system,
-    unique_id,
+    flows_client_http, frontend_di, unique_id: str,
 ) -> None:
-    python_tool_id = f"{unique_id}_py_tool_{uuid4().hex[:8]}"
-    javascript_tool_id = f"{unique_id}_js_tool_{uuid4().hex[:8]}"
-    tool_payloads = [
+    editor = await EditorCode.isolated(flows_client_http, frontend_di, "go", unique_id=unique_id)
+    python_tool_id = f"py_tool_{unique_id}"
+    javascript_tool_id = f"js_tool_{unique_id}"
+    tool_payloads: list[dict[str, object]] = [
         {
             "tool_id": python_tool_id,
             "title": "Python multiplier",
@@ -895,16 +661,8 @@ async def test_go_code_node_calls_python_and_javascript_tools(
         },
     ]
 
-    try:
-        for payload in tool_payloads:
-            response = await flows_client_http.post(
-                "/flows/api/v1/tools/",
-                json=payload,
-                headers=auth_headers_system,
-            )
-            response.raise_for_status()
-
-        go_code = f'''
+    await editor.register_tools(tool_payloads)
+    go_code = f'''
 package main
 
 func Combine(args map[string]any, state map[string]any) (any, error) {{
@@ -922,32 +680,9 @@ func Combine(args map[string]any, state map[string]any) (any, error) {{
 }}
 '''
 
-        response = await flows_client_http.post(
-            "/flows/api/v1/code/execute",
-            json={
-                "node_type": "code",
-                "node_config": {
-                    "node_type": "code",
-                    "language": "go",
-                    "code": go_code,
-                },
-                "state": {"base": 7},
-            },
-            headers=auth_headers_system,
-            timeout=180.0,
-        )
-        response.raise_for_status()
-        body = response.json()
-        assert body["success"] is True, body
-        output_state = body["output_state"]
-        assert output_state["go_node_done"] is True
-        assert output_state["python_tool_value"] == 7
-        assert output_state["javascript_tool_value"] == 7
-        assert output_state["python_result"] == {"language": "python", "value": 14}
-        assert output_state["javascript_result"] == {"language": "javascript", "value": 12}
-    finally:
-        for tool_id in (python_tool_id, javascript_tool_id):
-            await flows_client_http.delete(
-                f"/flows/api/v1/tools/{tool_id}",
-                headers=auth_headers_system,
-            )
+    output_state = await editor.run(go_code, state={"base": 7})
+    assert output_state["go_node_done"] is True
+    assert output_state["python_tool_value"] == 7
+    assert output_state["javascript_tool_value"] == 7
+    assert output_state["python_result"] == {"language": "python", "value": 14}
+    assert output_state["javascript_result"] == {"language": "javascript", "value": 12}

@@ -3,6 +3,7 @@
  * выбранный родитель остаётся, причина — текст транспорта.
  */
 
+import { wikiSummary } from '../helpers/records.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { syncSupportResolveOp } from '@platform/lib/events/resources/sync-support.resource.js';
@@ -85,8 +86,8 @@ describe('wiki page move failure', function () {
             if (opts.type === 'wiki/pages/list_requested') {
                 return Promise.resolve({
                     items: [
-                        { wiki_page_id: PAGE_ID, title: 'Срок поставки', parent_page_id: null, namespace: 'docs', icon: '' },
-                        { wiki_page_id: PARENT_ID, title: 'Раздел', parent_page_id: null, namespace: 'docs', icon: '' },
+                        wikiSummary(PAGE_ID, 'Срок поставки'),
+                        wikiSummary(PARENT_ID, 'Раздел'),
                     ],
                     total: 2,
                 });

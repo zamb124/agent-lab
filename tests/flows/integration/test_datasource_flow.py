@@ -10,7 +10,8 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import DatasourceNode
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.datasources import CustomerDatasource
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 

@@ -115,7 +115,7 @@ from core.websocket import (
 logger = get_logger(__name__)
 
 _EMPTY_DOCX = Path(__file__).resolve().parent.parent / "templates" / "empty.docx"
-_CRM_API_V1_PREFIX = "/crm/api/v1"
+_NETWORKLE_API_V1_PREFIX = "/networkle/api/v1"
 _LOCK_POLL_SECONDS = 2.0
 OfficeDocumentSortKey = Literal["created_at", "title", "file_size", "updated_at"]
 OfficeDocumentSortOrder = Literal["asc", "desc"]
@@ -879,25 +879,25 @@ async def op_namespaces_templates(
 ) -> OffsetPage[OfficeNamespaceTemplateItem]:
     _ = payload, user
     _ = _company_scope()
-    path = f"{_CRM_API_V1_PREFIX}/namespaces/templates"
+    path = f"{_NETWORKLE_API_V1_PREFIX}/namespaces/templates"
     try:
-        raw = await di.service_client.get("crm", path)
+        raw = await di.service_client.get("networkle", path)
     except ServiceClientError as exc:
-        raise_from_service_client("crm", exc)
+        raise_from_service_client("networkle", exc)
     raw_items_value = raw.get("items") if isinstance(raw, dict) else None
     if not isinstance(raw_items_value, list):
-        raise WsCommandError("internal", "CRM: invalid namespace template list format", error_code='internal')
-    raw_items = require_json_array(raw_items_value, "crm.namespace_templates.items")
+        raise WsCommandError("internal", "NETWORKLE: invalid namespace template list format", error_code='internal')
+    raw_items = require_json_array(raw_items_value, "networkle.namespace_templates.items")
     out: list[OfficeNamespaceTemplateItem] = []
     for item in raw_items:
         if not isinstance(item, dict):
-            raise WsCommandError("internal", "CRM: namespace template item is not an object", error_code='internal')
+            raise WsCommandError("internal", "NETWORKLE: namespace template item is not an object", error_code='internal')
         template_id = item.get("template_id")
         if not isinstance(template_id, str) or not template_id.strip():
-            raise WsCommandError("internal", "CRM: template has no template_id", error_code='internal')
+            raise WsCommandError("internal", "NETWORKLE: template has no template_id", error_code='internal')
         name = item.get("name")
         if not isinstance(name, str) or not name.strip():
-            raise WsCommandError("internal", "CRM: template has no name", error_code='internal')
+            raise WsCommandError("internal", "NETWORKLE: template has no name", error_code='internal')
         description = item.get("description")
         icon = item.get("icon")
         entity_types = item.get("entity_type_ids")
@@ -927,24 +927,24 @@ async def op_namespaces_create(
 ) -> OfficeNamespaceCreateResponse:
     _ = user
     _ = _company_scope()
-    path = f"{_CRM_API_V1_PREFIX}/namespaces"
+    path = f"{_NETWORKLE_API_V1_PREFIX}/namespaces"
     body = {
         "name": payload.name.strip(),
         "description": payload.description.strip() if payload.description else None,
         "template_id": payload.template_id.strip(),
     }
     try:
-        raw = await di.service_client.post("crm", path, json=body)
+        raw = await di.service_client.post("networkle", path, json=body)
     except ServiceClientError as exc:
-        raise_from_service_client("crm", exc)
+        raise_from_service_client("networkle", exc)
     if not isinstance(raw, dict):
-        raise WsCommandError("internal", "CRM: invalid response when creating namespace", error_code='internal')
+        raise WsCommandError("internal", "NETWORKLE: invalid response when creating namespace", error_code='internal')
     name = raw.get("name")
     company_id = raw.get("company_id")
     if not isinstance(name, str) or not name.strip():
-        raise WsCommandError("internal", "CRM: response has no name", error_code='internal')
+        raise WsCommandError("internal", "NETWORKLE: response has no name", error_code='internal')
     if not isinstance(company_id, str) or not company_id.strip():
-        raise WsCommandError("internal", "CRM: response has no company_id", error_code='internal')
+        raise WsCommandError("internal", "NETWORKLE: response has no company_id", error_code='internal')
     description = raw.get("description")
     return OfficeNamespaceCreateResponse(
         name=name.strip(),

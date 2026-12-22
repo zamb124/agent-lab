@@ -38,6 +38,7 @@ class RuntimeFlowProtocol(Protocol):
     flow_id: str
     entry: str
     variables: JsonObject
+    bound_variable_keys: tuple[str, ...]
     config: JsonObject
     interface: FlowUIDocument
 
@@ -46,6 +47,8 @@ class RuntimeFlowProtocol(Protocol):
 
 class ToolRegistryProtocol(Protocol):
     def get(self, name: str) -> BaseTool | None: ...
+
+    def require_builtin(self, tool_id: str) -> BaseTool: ...
 
     def register_builtin_tools(self) -> None: ...
 

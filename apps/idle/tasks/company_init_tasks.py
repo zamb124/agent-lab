@@ -24,7 +24,7 @@ from apps.idle.tasks.task_names import (
     TASK_INIT_NEW_COMPANY,
     TASK_INIT_SYSTEM_COMPANY,
 )
-from core.clients.service_client import NAMESPACE_HEADER, ServiceClientError
+from core.clients.service_client import NAMESPACE_HEADER, ServiceClient, ServiceClientError
 from core.internal_context_headers import build_internal_context_headers
 from core.logging import get_logger
 from core.models.identity_models import Company
@@ -38,6 +38,19 @@ _SYSTEM_COMPANY_ID = "system"
 _SYSTEM_COMPANY_NAME = "System"
 _SYSTEM_COMPANY_SUBDOMAIN = "system"
 _SYSTEM_USER_ID = "system"
+
+
+async def initialize_company_stock(
+    client: ServiceClient, *, company_id: str, owner_user_id: str,
+) -> JsonObject:
+    """Provision virtual locations and units for the owner of a new company."""
+    response = await client.post(
+        "stock",
+        "/stock/api/v1/internal/company/init",
+        json={"company_id": company_id},
+        headers=build_internal_context_headers(company_id=company_id, user_id=owner_user_id),
+    )
+    return require_json_object(response, "stock /stock/api/v1/internal/company/init response")
 
 
 async def _set_company_initialization_status(
@@ -87,7 +100,7 @@ async def initialize_new_company_task(
 
     Шаги:
     1. flows: `/flows/api/v1/internal/company/init` — заводит дефолтных агентов / тулы.
-    2. crm: `/crm/api/v1/internal/company/init` — системные типы, шаблоны, personal namespace.
+    2. networkle: `/networkle/api/v1/internal/company/init` — системные типы, шаблоны, personal namespace.
     3. sync: `/sync/api/v1/internal/company/init` — создаёт дефолтный topic-канал.
     4. wiki: стартовая страница и примеры в общем пространстве.
     5. stock: `/stock/api/v1/internal/company/init` — виртуальные локации и ЕИ.
@@ -123,22 +136,22 @@ async def initialize_new_company_task(
             flows_task_id=flows_init_payload.get("task_id"),
         )
 
-        crm_response = await service_client.post(
-            "crm",
-            "/crm/api/v1/internal/company/init",
+        networkle_response = await service_client.post(
+            "networkle",
+            "/networkle/api/v1/internal/company/init",
             json={"company_id": company_id},
             headers=build_internal_context_headers(
                 company_id=company_id,
                 user_id=owner_user_id,
             ),
         )
-        crm_init_payload = require_json_object(
-            crm_response, "crm /crm/api/v1/internal/company/init response"
+        networkle_init_payload = require_json_object(
+            networkle_response, "networkle /networkle/api/v1/internal/company/init response"
         )
         logger.info(
-            "company_init.crm_init_done",
+            "company_init.networkle_init_done",
             company_id=company_id,
-            result=crm_init_payload.get("result"),
+            result=networkle_init_payload.get("result"),
         )
 
         channel_response = await service_client.post(
@@ -174,17 +187,8 @@ async def initialize_new_company_task(
         )
         logger.info("company_init.wiki_init_done", company_id=company_id)
 
-        stock_response = await service_client.post(
-            "stock",
-            "/stock/api/v1/internal/company/init",
-            json={"company_id": company_id},
-            headers=build_internal_context_headers(
-                company_id=company_id,
-                user_id=owner_user_id,
-            ),
-        )
-        stock_init_payload = require_json_object(
-            stock_response, "stock /stock/api/v1/internal/company/init response"
+        stock_init_payload = await initialize_company_stock(
+            service_client, company_id=company_id, owner_user_id=owner_user_id,
         )
         logger.info(
             "company_init.stock_init_done",

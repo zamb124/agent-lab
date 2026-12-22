@@ -1,11 +1,4 @@
-/**
- * Модалка добавления Custom OpenAI-compatible провайдера компании.
- *
- * Открывается из settings-page (вкладка AI providers, блок Custom providers).
- * При submit: create → aiCustomProviderCreateOp, редактирование → aiCustomProviderUpdateOp.
- * Открытие: openModal(kind, { initialProvider: null }) или { initialProvider: {...} }.
- * resource перезагружает aiProvidersLoadOp по onSuccess.
- */
+import { repeat } from 'lit/directives/repeat.js';
 import { html, css } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
@@ -19,20 +12,6 @@ function thrownMessage(error: unknown): string {
     if (!(error instanceof Error)) throw error;
     return error.message;
 }
-
-const ALL_CAPABILITIES = Object.freeze([
-    'llm_chat',
-    'llm_summarize',
-    'llm_format_markdown',
-    'llm_codegen',
-    'llm_vision',
-    'embedding',
-    'rerank',
-    'image_gen',
-    'image_edit',
-    'voice_stt',
-    'voice_tts',
-]);
 
 export class FrontendAiCustomProviderModal extends PlatformFormModal {
     static modalKind = 'frontend.ai_custom_provider_create';
@@ -50,12 +29,14 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
             }
             .form-row-2 {
                 display: grid;
-                grid-template-columns: 1fr 1fr;
+                grid-template-columns: repeat(2, minmax(0, 1fr));
                 gap: var(--space-3);
             }
             @media (max-width: 600px) {
                 .form-row-2 { grid-template-columns: 1fr; }
             }
+            summary { cursor: pointer; color: var(--text-secondary); }
+            details[open] summary { margin-bottom: var(--space-3); }
             .caps-grid {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
@@ -86,36 +67,29 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         _apiKey: { state: true },
         _rerankPath: { state: true },
         _capabilities: { state: true },
-        _modelByCapJson: { state: true },
+        availableCapabilities: { attribute: false },
+        _models: { state: true },
         _headersJson: { state: true },
         _extraBodyJson: { state: true },
     }
     declare initialProvider: Record<string, unknown> | null;
-    declare _editingId: any;
+    declare _editingId: string | null;
     declare _id: string;
     declare _label: string;
     declare _baseUrl: string;
     declare _apiKey: string;
     declare _rerankPath: string;
-    declare _capabilities: any[];
-    declare _modelByCapJson: string;
+    declare availableCapabilities: string[];
+    declare _capabilities: string[];
+    declare _models: Record<string, string>;
     declare _headersJson: string;
     declare _extraBodyJson: string;
-;
 
     constructor() {
         super();
         this.initialProvider = null;
-        this._editingId = null;
-        this._id = '';
-        this._label = '';
-        this._baseUrl = '';
-        this._apiKey = '';
-        this._rerankPath = '';
-        this._capabilities = [];
-        this._modelByCapJson = '';
-        this._headersJson = '';
-        this._extraBodyJson = '';
+        this.availableCapabilities = [];
+        this._resetForm();
         this.size = 'lg';
         this._create = this.useOp('frontend/ai_custom_provider_create');
         this._update = this.useOp('frontend/ai_custom_provider_update');
@@ -132,7 +106,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         this._apiKey = '';
         this._rerankPath = '';
         this._capabilities = [];
-        this._modelByCapJson = '';
+        this._models = {};
         this._headersJson = '';
         this._extraBodyJson = '';
     }
@@ -154,10 +128,12 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
             : (p.rerankPath != null ? String(p.rerankPath) : '');
         const caps = Array.isArray(p.capabilities) ? p.capabilities.map((c) => String(c)) : [];
         this._capabilities = caps;
-        const mbc = p.model_by_capability && typeof p.model_by_capability === 'object' && !Array.isArray(p.model_by_capability)
-            ? p.model_by_capability
-            : {};
-        this._modelByCapJson = Object.keys(mbc).length ? JSON.stringify(mbc, null, 2) : '';
+        this._models = {};
+        if (isPlainRecord(p.model_by_capability)) {
+            for (const [cap, model] of Object.entries(p.model_by_capability)) {
+                if (typeof model === 'string') this._models[cap] = model;
+            }
+        }
         const hdr = p.extra_request_headers && typeof p.extra_request_headers === 'object' && !Array.isArray(p.extra_request_headers)
             ? p.extra_request_headers
             : {};
@@ -228,7 +204,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         if (!url || !(url.startsWith('http://') || url.startsWith('https://'))) {
             errors.base_url = this.t('settings_page.ai_providers.custom_modal_base_url_invalid');
         }
-        if (!this._editingId && !this._apiKey.trim()) {
+        if ((!this._editingId || url !== this.initialProvider?.base_url) && !this._apiKey.trim()) {
             errors.api_key = this.t('settings_page.ai_providers.custom_modal_api_key_required');
         }
         if (!this._capabilities.length) {
@@ -236,11 +212,6 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         }
         if (this._capabilities.includes('rerank') && !this._rerankPath.trim()) {
             errors.rerank_path = this.t('settings_page.ai_providers.custom_modal_rerank_path_required');
-        }
-        try {
-            this._parseJsonObject(this._modelByCapJson, 'model_by_capability');
-        } catch (error) {
-            errors.model_by_capability = thrownMessage(error);
         }
         try {
             this._parseJsonObject(this._headersJson, 'extra_request_headers');
@@ -256,41 +227,27 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
     }
 
     override async handleSubmit() {
-        if (this._editingId) {
-            const body: Record<string, unknown> = {
-                provider_id: this._editingId,
-                label: this._label.trim(),
-                base_url: this._baseUrl.trim(),
-                capabilities: [...this._capabilities],
-            };
-            const keyTrim = this._apiKey.trim();
-            if (keyTrim) body.api_key = keyTrim;
-            const rerankPath = this._rerankPath.trim();
-            if (rerankPath) body.rerank_path = rerankPath;
-            const modelByCap = this._parseJsonObject(this._modelByCapJson, 'model_by_capability');
-            if (modelByCap) body.model_by_capability = modelByCap;
-            const headers = this._parseJsonObject(this._headersJson, 'extra_request_headers');
-            if (headers) body.extra_request_headers = headers;
-            const extraBody = this._parseJsonObject(this._extraBodyJson, 'extra_request_body');
-            if (extraBody) body.extra_request_body = extraBody;
-            this._update.run(body);
-        } else {
-            const body: Record<string, unknown> = {
-                id: this._id.trim(),
-                label: this._label.trim(),
-                base_url: this._baseUrl.trim(),
-                api_key: this._apiKey.trim(),
-                capabilities: [...this._capabilities],
-            };
-            const rerankPath = this._rerankPath.trim();
-            if (rerankPath) body.rerank_path = rerankPath;
-            const modelByCap = this._parseJsonObject(this._modelByCapJson, 'model_by_capability');
-            if (modelByCap) body.model_by_capability = modelByCap;
-            const headers = this._parseJsonObject(this._headersJson, 'extra_request_headers');
-            if (headers) body.extra_request_headers = headers;
-            const extraBody = this._parseJsonObject(this._extraBodyJson, 'extra_request_body');
-            if (extraBody) body.extra_request_body = extraBody;
-            this._create.run(body);
+        const models: Record<string, string> = {};
+        for (const cap of this._capabilities) {
+            const model = this._models[cap]?.trim();
+            if (model) models[cap] = model;
+        }
+        const key = this._apiKey.trim();
+        const op = this._editingId ? this._update : this._create;
+        const result = await op.run({
+            ...(this._editingId ? { provider_id: this._editingId } : { id: this._id.trim() }),
+            ...(key ? { api_key: key } : {}),
+            label: this._label.trim(),
+            base_url: this._baseUrl.trim(),
+            capabilities: [...this._capabilities],
+            rerank_path: this._capabilities.includes('rerank') ? this._rerankPath.trim() : '',
+            model_by_capability: models,
+            extra_request_headers: this._parseJsonObject(this._headersJson, 'extra_request_headers') ?? {},
+            extra_request_body: this._parseJsonObject(this._extraBodyJson, 'extra_request_body') ?? {},
+        });
+        if (result === null) {
+            if (op.error) this.formErrors = { provider: op.error };
+            return;
         }
         this.closeAfterSave();
     }
@@ -298,6 +255,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
     override renderBody() {
         return html`
             <div class="form-grid">
+                ${Object.values(this.formErrors).map(error => html`<div role="alert" class="form-error">${error}</div>`)}
                 <p class="help">${this.t('settings_page.ai_providers.custom_modal_help')}</p>
                 <div class="form-row-2">
                     <platform-field
@@ -336,7 +294,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                 <div class="caps-block">
                     <div class="help">${this.t('settings_page.ai_providers.custom_modal_caps_label')}</div>
                     <div class="caps-grid">
-                        ${ALL_CAPABILITIES.map((cap) => html`
+                        ${this.availableCapabilities.map((cap) => html`
                             <label class="cap-row">
                                 <platform-switch aria-label=${this.t(`settings_page.ai_providers.cap_${cap}`)}
                                     size="sm"
@@ -357,17 +315,26 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                         @change=${(e: CustomEvent) => { this._rerankPath = this._fieldString(e, 'rerank_path'); this.isDirty = true; }}
                     ></platform-field>
                 ` : ''}
-                <div class="caps-block">
-                    <platform-field
-                        type="text"
-                        mode="edit"
-                        .label=${this.t('settings_page.ai_providers.custom_modal_model_by_cap_label')}
-                        .value=${this._modelByCapJson}
-                        .placeholder=${'{\n  "llm_chat": "llama-3.1-70b",\n  "embedding": "bge-m3"\n}'}
-                        @change=${(e: CustomEvent) => { this._modelByCapJson = this._fieldString(e, 'model_by_capability'); this.isDirty = true; }}
-                    ></platform-field>
-                    <small class="help">${this.t('settings_page.ai_providers.custom_modal_model_by_cap_help')}</small>
-                </div>
+                ${this._capabilities.length ? html`
+                    <div class="caps-block">
+                        <strong>${this.t('settings_page.ai_providers.custom_modal_model_by_cap_label')}</strong>
+                        <small class="help">${this.t('settings_page.ai_providers.custom_modal_model_by_cap_help')}</small>
+                    </div>
+                    <div class="form-row-2">
+                        ${repeat(this._capabilities, cap => cap, cap => html`
+                            <platform-field type="string" mode="edit"
+                                .label=${this.t(`settings_page.ai_providers.cap_${cap}`)}
+                                .value=${this._models[cap] ?? ''}
+                                @change=${(event: CustomEvent) => {
+                                    this._models = { ...this._models, [cap]: this._fieldString(event, cap) };
+                                    this.isDirty = true;
+                                }}
+                            ></platform-field>
+                        `)}
+                    </div>
+                ` : ''}
+                <details>
+                    <summary>${this.t('settings_page.ai_providers.custom_modal_advanced')}</summary>
                 <div class="caps-block">
                     <platform-field
                         type="text"
@@ -390,6 +357,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                     ></platform-field>
                     <small class="help">${this.t('settings_page.ai_providers.custom_modal_extra_body_help')}</small>
                 </div>
+                </details>
             </div>
         `;
     }

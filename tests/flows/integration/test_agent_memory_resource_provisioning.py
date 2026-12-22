@@ -36,11 +36,11 @@ def _code_node(*, namespace: str | None = None) -> JsonObject:
 
 
 async def _memory_namespaces(
-    crm_client: AsyncClient,
+    networkle_client: AsyncClient,
     headers: dict[str, str],
 ) -> dict[str, JsonObject]:
-    response = await crm_client.get(
-        "/crm/api/v1/namespaces",
+    response = await networkle_client.get(
+        "/networkle/api/v1/namespaces",
         params={"limit": 500, "offset": 0},
         headers=headers,
     )
@@ -61,7 +61,7 @@ async def _memory_namespaces(
 
 async def test_agent_memory_resources_provision_namespaces_on_flow_write(
     flows_client_http: AsyncClient,
-    crm_client_http: AsyncClient,
+    networkle_client_http: AsyncClient,
     auth_headers_system: dict[str, str],
     unique_id: str,
 ) -> None:
@@ -97,11 +97,11 @@ async def test_agent_memory_resources_provision_namespaces_on_flow_write(
     )
     assert response.status_code == 200, response.text
 
-    namespaces = await _memory_namespaces(crm_client_http, auth_headers_system)
+    namespaces = await _memory_namespaces(networkle_client_http, auth_headers_system)
     for namespace in (flow_namespace, branch_namespace, node_namespace, branch_node_namespace):
         item = namespaces.get(namespace)
         assert item is not None, namespace
-        settings = require_json_object(item["crm_settings"], "crm_settings")
+        settings = require_json_object(item["networkle_settings"], "networkle_settings")
         assert settings["agent_memory_bank"] is True
 
     _ = await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=auth_headers_system)
@@ -130,7 +130,7 @@ async def test_agent_memory_resource_empty_namespace_is_invalid(
 async def test_loader_path_provisions_memory_namespaces_on_bundle_copy(
     tmp_path,
     di,
-    crm_di,
+    networkle_di,
     unique_id: str,
 ) -> None:
     """Loader-path (bundle copy при init компании) обязан provision'ить банки памяти.
@@ -192,19 +192,19 @@ async def test_loader_path_provisions_memory_namespaces_on_bundle_copy(
     flow_id = await loader._load_flow_bundle(bundle_id)
     assert flow_id == f"memload{unique_id}"
 
-    # strict: namespace обязан существовать в CRM как банк памяти — не после
+    # strict: namespace обязан существовать в NETWORKLE как банк памяти — не после
     # первого runtime-запроса, а в момент копирования бандла в компанию
     from core.models.identity_models import Namespace
 
     ns = await Namespace.by_name(namespace)
     assert ns is not None, f"namespace {namespace} не создан loader-path provisioning"
     assert ns.company_id == company_id
-    settings = ns.crm_settings
+    settings = ns.networkle_settings
     assert settings is not None
     assert settings.agent_memory_bank is True, "namespace не является agent_memory bank"
 
     # типы памяти на месте — банк пригоден для retain/recall сразу
-    from apps.crm.models.entity_type import EntityType
+    from apps.networkle.models.entity_type import EntityType
 
     types = await EntityType.objects.filter(namespace=namespace).all()
     type_ids = {t.type_id for t in types}

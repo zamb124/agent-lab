@@ -88,10 +88,10 @@ flows:
     public: true
     description: "Multi-agent handoff: родитель передаёт управление дочернему flow через handoff_to_flow и получает structured handback"
 
-  # CRM агенты
-  - id: crm
+  # NETWORKLE агенты
+  - id: networkle
     public: true
-    description: "AI анализатор текста CRM заметок для извлечения entities/relationships"
+    description: "AI анализатор текста NETWORKLE заметок для извлечения entities/relationships"
 
   # Shop агенты
   - id: shop
@@ -104,7 +104,7 @@ flows:
 
   - id: shop_outreach
     public: true
-    description: "B2B outreach: поиск предприятий общепита, извлечение email, CRM-дедупликация, продающее HTML-письмо через mail_send (dry-run по умолчанию)"
+    description: "B2B outreach: поиск предприятий общепита, извлечение email, NETWORKLE-дедупликация, продающее HTML-письмо через mail_send (dry-run по умолчанию)"
 
   # Telegram Demo
   - id: telegram_demo
@@ -113,7 +113,7 @@ flows:
 
   - id: lara
     public: true
-    description: "Lara: единый ассистент платформы на Agent Skills (CRM, Flows, docs, workspace)"
+    description: "Lara: единый ассистент платформы на Agent Skills (NETWORKLE, Flows, docs, workspace)"
 
   - id: workspace_agent
     public: true

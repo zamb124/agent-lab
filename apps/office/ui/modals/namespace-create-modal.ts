@@ -1,7 +1,7 @@
 /**
  * OfficeNamespaceCreateModal — создание workspace через BFF documents.
  *
- * BFF проксирует запрос в CRM (`POST /documents/api/v1/namespaces`).
+ * BFF проксирует запрос в NETWORKLE (`POST /documents/api/v1/namespaces`).
  * Шаблоны загружаются через `useOp('office/namespace_templates')` — base-класс
  * `PlatformNamespaceCreateModal` рендерит секцию выбора шаблона и сидит
  * `template_id`. Отправка идёт в `namespacesResource.events.CREATE_REQUESTED`

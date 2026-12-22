@@ -8,7 +8,7 @@ service_order:
   - office
   - wiki
   - rag
-  - crm
+  - networkle
   - worktracker
   - shop
   - stock
@@ -300,12 +300,12 @@ services:
         label_en: General
         order: 1
 
-  crm:
+  networkle:
     label_ru: NetWorkle
     label_en: NetWorkle
-    intro_ru: Контакты, заметки и связи в CRM
-    intro_en: CRM contacts, notes and relationships
-    featured_slug: crm-first-entity
+    intro_ru: Контакты, заметки и связи в NETWORKLE
+    intro_en: NETWORKLE contacts, notes and relationships
+    featured_slug: networkle-first-entity
     tags:
       getting-started:
         label_ru: С чего начать

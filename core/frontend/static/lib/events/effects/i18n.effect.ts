@@ -25,6 +25,9 @@ function _writeLocaleCookie(locale: string): void {
 export function createI18nEffect({ baseUrl, platformApexOrigin }: { baseUrl?: string; platformApexOrigin?: string } = {}) {
     const defaultNamespace = i18nDefaultNamespaceForBaseUrl(baseUrl === undefined ? '' : baseUrl);
     const apex = typeof platformApexOrigin === 'string' ? platformApexOrigin.trim() : '';
+    // A later request, language selection or same-language bundle wins even if
+    // the bootstrap HTTP response arrives last.
+    let pending: { locale: string } | null = null;
     return async function i18nEffect(event: PlatformEvent, ctx: EffectCtx): Promise<void> {
         switch (event.type) {
             case CoreEvents.APP_BOOTSTRAP_STARTED: {
@@ -32,12 +35,24 @@ export function createI18nEffect({ baseUrl, platformApexOrigin }: { baseUrl?: st
                 ctx.dispatch(CoreEvents.I18N_LOCALE_REQUESTED, { locale }, { causation_id: event.id });
                 return;
             }
+            case CoreEvents.I18N_LOCALE_LOADED: {
+                const payload = event.payload;
+                if (pending && isPlainRecord(payload) && payload.locale === pending.locale && isPlainRecord(payload.bundle)) {
+                    pending = null;
+                }
+                return;
+            }
+            case CoreEvents.I18N_LOCALE_CHANGED:
+                pending = null;
+                return;
             case CoreEvents.I18N_LOCALE_REQUESTED: {
                 const payload = event.payload;
                 if (!isPlainRecord(payload) || typeof payload.locale !== 'string' || payload.locale.length === 0) {
                     throw new Error('i18n.effect: locale required');
                 }
                 const locale = payload.locale;
+                const request = { locale };
+                pending = request;
                 try {
                     const bundleUrl = platformAbsoluteUrl(
                         `/api/i18n/${encodeURIComponent(locale)}`,
@@ -48,6 +63,7 @@ export function createI18nEffect({ baseUrl, platformApexOrigin }: { baseUrl?: st
                         url: bundleUrl,
                         credentials: embedSafeFetchCredentials(bundleUrl),
                     });
+                    if (pending !== request) return;
                     ctx.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale, bundle }, { causation_id: event.id, source: 'http' });
                     storageSet(PLATFORM_LOCALE_STORAGE_KEY, locale);
                     _writeLocaleCookie(locale);
@@ -57,11 +73,14 @@ export function createI18nEffect({ baseUrl, platformApexOrigin }: { baseUrl?: st
                         { causation_id: event.id },
                     );
                 } catch (err) {
+                    if (pending !== request) return;
                     ctx.dispatch(
                         CoreEvents.I18N_LOCALE_FAILED,
                         { locale, message: String(err instanceof Error ? err.message : err) },
                         { causation_id: event.id, source: 'http' },
                     );
+                } finally {
+                    if (pending === request) pending = null;
                 }
                 return;
             }

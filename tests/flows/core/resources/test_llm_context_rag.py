@@ -20,6 +20,7 @@ from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
+from tests.flows.fixtures.state import workflow_state
 
 
 async def _company_visible_rag_state(di, unique_id: str) -> ExecutionState:
@@ -39,11 +40,10 @@ async def _company_visible_rag_state(di, unique_id: str) -> ExecutionState:
             channel="api",
         )
     )
-    return ExecutionState(
-        task_id=f"task-rag-{unique_id}",
-        context_id=f"ctx-rag-{unique_id}",
+    return workflow_state(
+        flow_id=f"flow-rag-{unique_id}",
+        unique_id=unique_id,
         user_id=user_id,
-        session_id=f"flow-rag-{unique_id}:ctx-rag-{unique_id}",
         variables={},
         user_groups=[],
     )
@@ -73,11 +73,11 @@ async def test_resolves_inline_rag_resource_with_state_templates(
     unique_id,
 ) -> None:
     base = await _company_visible_rag_state(di, unique_id)
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id=base.session_flow_id,
         task_id=base.task_id,
         context_id=base.context_id,
         user_id=base.user_id,
-        session_id=base.session_id,
         variables={},
         user_groups=[],
         rag_namespace_id="session-kb",
@@ -233,11 +233,11 @@ async def test_inline_rag_resource_without_config_is_rejected() -> None:
 
 
 def test_runtime_template_helpers_cover_object_state_and_invalid_variables() -> None:
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow-rag-template",
         task_id="task-rag-template",
         context_id="ctx-rag-template",
         user_id="user-rag-template",
-        session_id="flow-rag-template:ctx-rag-template",
         variables={"namespace": "object-kb"},
     )
 
@@ -247,11 +247,11 @@ def test_runtime_template_helpers_cover_object_state_and_invalid_variables() -> 
     ) == {"namespace": "object-kb"}
 
     with pytest.raises(ValidationError, match="variables"):
-        ExecutionState(
+        workflow_state(
+            flow_id="flow-rag-template",
             task_id="task-rag-template-bad",
             context_id="ctx-rag-template-bad",
             user_id="user-rag-template",
-            session_id="flow-rag-template:ctx-rag-template-bad",
             variables=["bad"],
         )
 
@@ -347,11 +347,11 @@ async def test_inline_rag_permission_denied_when_groups_missing(
             channel="api",
         )
     )
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow-rag-perm",
         task_id="task-rag-perm",
         context_id="ctx-rag-perm",
         user_id=user_id,
-        session_id="flow-rag-perm:ctx-rag-perm",
         variables={},
         user_groups=["users"],
     )
@@ -395,11 +395,11 @@ async def test_shared_rag_permission_allows_matching_group(
             channel="api",
         )
     )
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow-rag-perm",
         task_id="task-rag-perm-ok",
         context_id="ctx-rag-perm-ok",
         user_id=user_id,
-        session_id="flow-rag-perm:ctx-rag-perm-ok",
         variables={},
         user_groups=["managers"],
     )
@@ -439,11 +439,11 @@ async def test_empty_permission_requires_company_member(
             channel="api",
         )
     )
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow-rag-perm",
         task_id="task-rag-perm-empty",
         context_id="ctx-rag-perm-empty",
         user_id=user_id,
-        session_id="flow-rag-perm:ctx-rag-perm-empty",
         variables={},
         user_groups=[],
     )

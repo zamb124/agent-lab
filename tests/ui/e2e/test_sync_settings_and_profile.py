@@ -14,11 +14,10 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_platform_button,
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_dismiss_pwa_install_banner,
-    sync_e2e_expect_ws_open,
     sync_sidebar_channel_nav,
     sync_sidebar_channel_settings_gear,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 
 
 @pytest.mark.asyncio
@@ -34,7 +33,7 @@ async def test_user_mutes_channel_notifications(
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await expect(ui_page_system.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")
@@ -76,7 +75,7 @@ async def test_owner_opens_peer_profile_from_message_bubble(
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await expect(ui_page_system.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")
@@ -95,7 +94,7 @@ async def test_owner_opens_peer_profile_from_message_bubble(
         system_user2_id,
     )
     await sync_sidebar_channel_nav(ui_page_system, channel_name).click()
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await sync_api_post_plain_message(
         sync_ui.origin,
         auth_token_system_user2,
@@ -104,7 +103,7 @@ async def test_owner_opens_peer_profile_from_message_bubble(
     )
     _ = await ui_page_system.reload(wait_until="domcontentloaded")
     await sync_ui.expect_shell(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await sync_sidebar_channel_nav(ui_page_system, channel_name).click()
     await expect(
         ui_page_system.locator("sync-message-bubble").get_by_text(msg_text, exact=True)

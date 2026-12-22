@@ -16,18 +16,8 @@ from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.retention import FileRetentionKind, FileRetentionSpec
 from core.files.service import GeneratedContent
+from tests.files.chunked_upload_helpers import platform_auxiliary_spec
 from tests.fixtures.s3 import require_s3_configured
-
-
-def _platform_auxiliary_spec(*, is_public: bool = False) -> FileCreateSpec:
-    return FileCreateSpec.model_validate(
-        {
-            "source_kind": "platform_auxiliary",
-            "source_ref": {},
-            "retention": {"kind": "platform_default"},
-            "post_create": {"is_public": is_public},
-        }
-    )
 
 
 def _flow_session_spec(*, session_id: str, flow_id: str = "flow_test") -> FileCreateSpec:
@@ -48,7 +38,7 @@ async def test_files_service_create_persists_record(app, frontend_di):
 
     data = b"files service create payload"
     record = await frontend_di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         data,
         original_name="svc.txt",
         content_type="text/plain",
@@ -92,7 +82,7 @@ async def test_files_service_register_s3(app, s3_client, unique_id: str, fronten
     _ = await s3_client.upload_bytes(payload, s3_key, content_type="application/octet-stream")
 
     record = await frontend_di.files_service.register_s3(
-        _platform_auxiliary_spec(),
+        platform_auxiliary_spec(),
         s3_key=s3_key,
         storage_id=PLATFORM_STORAGE_ID,
         original_name=f"{unique_id}.bin",

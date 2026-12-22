@@ -39,7 +39,7 @@ describe('Company code time', () => {
                 expect(text).to.include('10').and.include(price).and.include(date);
                 expect(text.includes(empty)).to.equal(remaining_ms === 0);
                 if (remaining_ms === 50) expect(text).to.include(locale === 'ru' ? '0,05' : '0.05');
-                expect(root.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow'))
+                expect(root.querySelector('[role=meter]')?.getAttribute('aria-valuenow'))
                     .to.equal(String(100 * remaining_ms / 600000));
                 expect(root.scrollWidth).to.equal(root.clientWidth);
             }

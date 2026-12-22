@@ -10,29 +10,15 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_api_channel_id_by_name,
     sync_api_post_plain_message,
+    sync_e2e_click_message_context_item,
     sync_e2e_click_platform_button,
+    sync_e2e_create_topic_channel,
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_create_topic_channel_in_current_space,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
+    sync_e2e_open_message_context_menu,
     sync_sidebar_channel_nav,
 )
 from tests.ui.harness import AppUI
-
-
-async def _open_message_context_menu(page: Page, bubble) -> None:
-    await bubble.click(button="right")
-    # Меню рендерится внутри <platform-popover open> — атрибут open ставится
-    # на поповер, а не на хост sync-message-context-menu.
-    await expect(
-        page.locator("sync-message-context-menu platform-popover .menu")
-    ).to_be_visible(timeout=10_000)
-
-
-async def _click_context_item(page: Page, *labels: str) -> None:
-    pattern = re.compile("|".join(re.escape(label) for label in labels))
-    item = page.locator("sync-message-context-menu").locator(".item").filter(has_text=pattern).first
-    await expect(item).to_be_visible(timeout=10_000)
-    await item.click()
 
 
 @pytest.mark.asyncio
@@ -44,7 +30,7 @@ async def test_user_forwards_message_to_second_channel(
     unique_id: str,
     auth_token_system: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="forward")
+    await sync_e2e_open(sync_ui, ui_page_system)
 
     channel_a = await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
@@ -95,15 +81,15 @@ async def test_user_forwards_message_to_second_channel(
         timeout=15_000,
     )
 
-    channel_b = await sync_e2e_create_topic_channel_in_current_space(
+    channel_b, _ = await sync_e2e_create_topic_channel(
         ui_page_system, unique_id, channel_prefix="Канал B"
     )
 
     await sync_sidebar_channel_nav(ui_page_system, channel_a).click()
     await expect(ui_page_system.locator("sync-channel-page")).to_be_visible()
     bubble = ui_page_system.locator("sync-message-bubble").filter(has_text=body)
-    await _open_message_context_menu(ui_page_system, bubble)
-    await _click_context_item(ui_page_system, "Переслать", "Forward")
+    await sync_e2e_open_message_context_menu(ui_page_system, bubble)
+    await sync_e2e_click_message_context_item(ui_page_system, "Переслать", "Forward")
 
     fwd = ui_page_system.locator("sync-forward-modal")
     await expect(fwd).to_be_visible()
@@ -140,7 +126,7 @@ async def test_user_pins_message_shows_pin_strip(
     ui_page_system: Page,
     unique_id: str,
 ) -> None:
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="pin")
+    await sync_e2e_open(sync_ui, ui_page_system)
 
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
@@ -179,8 +165,8 @@ async def test_user_pins_message_shows_pin_strip(
         timeout=10_000,
     )
     bubble = ui_page_system.locator("sync-message-bubble").filter(has_text=body)
-    await _open_message_context_menu(ui_page_system, bubble)
-    await _click_context_item(ui_page_system, "Закрепить", "Pin")
+    await sync_e2e_open_message_context_menu(ui_page_system, bubble)
+    await sync_e2e_click_message_context_item(ui_page_system, "Закрепить", "Pin")
 
     pin_strip = ui_page_system.locator("sync-pin-strip")
     await expect(pin_strip.locator(".row")).to_be_visible(timeout=10_000)

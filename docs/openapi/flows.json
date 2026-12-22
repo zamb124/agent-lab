@@ -748,6 +748,31 @@
         ],
         "title": "ActAsResponse"
       },
+      "ActionOwner": {
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "title": "Company Id"
+          },
+          "user_id": {
+            "type": "string",
+            "title": "User Id"
+          },
+          "context_id": {
+            "type": "string",
+            "title": "Context Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "company_id",
+          "user_id",
+          "context_id"
+        ],
+        "title": "ActionOwner",
+        "description": "Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject."
+      },
       "ActivityLifecyclePayload": {
         "properties": {
           "activity_id": {
@@ -820,7 +845,9 @@
           "lease_until": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
               },
               {
                 "type": "null"
@@ -1007,7 +1034,7 @@
         ],
         "title": "AgentPlanStepStatus"
       },
-      "AgentSkill": {
+      "AgentSkill-Input": {
         "properties": {
           "company_id": {
             "type": "string",
@@ -1063,7 +1090,7 @@
           },
           "references": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "References",
@@ -1071,7 +1098,89 @@
           },
           "assets": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
+            },
+            "type": "array",
+            "title": "Assets",
+            "description": "Templates and other assets"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent_skill_id",
+          "name",
+          "description",
+          "body_markdown"
+        ],
+        "title": "AgentSkill",
+        "description": "Catalog skill. Таблица ``agent_skills`` в базе flows."
+      },
+      "AgentSkill-Output": {
+        "properties": {
+          "company_id": {
+            "type": "string",
+            "title": "Company Id",
+            "default": ""
+          },
+          "agent_skill_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Agent Skill Id",
+            "description": "Стабильный id (slug)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "description": "agentskills name"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Description",
+            "description": "Tier-1: what the skill does and when to use it"
+          },
+          "body_markdown": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Body Markdown",
+            "description": "Tier-2 procedure markdown"
+          },
+          "agent_skill_row_id": {
+            "type": "string",
+            "title": "Agent Skill Row Id",
+            "default": ""
+          },
+          "tool_refs": {
+            "items": {
+              "$ref": "#/components/schemas/ToolReference"
+            },
+            "type": "array",
+            "title": "Tool Refs",
+            "description": "Tools materialized into llm_node on load_agent_skill"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Depends On",
+            "description": "agent_skill_id children loadable after this skill; arbitrary depth; cycles allowed; reload idempotent"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/FileRef-Output"
+            },
+            "type": "array",
+            "title": "References",
+            "description": "Tier-3 reference docs"
+          },
+          "assets": {
+            "items": {
+              "$ref": "#/components/schemas/FileRef-Output"
             },
             "type": "array",
             "title": "Assets",
@@ -1185,7 +1294,7 @@
           },
           "references": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "References",
@@ -1193,7 +1302,7 @@
           },
           "assets": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "Assets",
@@ -1241,16 +1350,144 @@
       },
       "AssistantCreateRequest": {
         "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name"
-          },
           "instructions": {
             "type": "string",
             "maxLength": 8000,
             "minLength": 1,
+            "title": "Instructions",
+            "description": "Complete role instructions. The first 240 characters are visible in the catalog."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "description": "Name shown in the company catalog."
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instructions",
+          "name"
+        ],
+        "title": "AssistantCreateRequest"
+      },
+      "AssistantRevisionRequest": {
+        "properties": {
+          "instructions": {
+            "type": "string",
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Instructions",
+            "description": "Complete role instructions. The first 240 characters are visible in the catalog."
+          },
+          "flow_id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{32}$",
+            "title": "Flow Id",
+            "description": "ID returned after flows.create_assistant approval."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "preview": {
+            "type": "boolean",
+            "title": "Preview"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "instructions",
+          "flow_id",
+          "version",
+          "preview"
+        ],
+        "title": "AssistantRevisionRequest"
+      },
+      "AssistantRevisionResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "previous_instructions": {
+            "type": "string",
+            "title": "Previous Instructions"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "previous_instructions"
+        ],
+        "title": "AssistantRevisionResult"
+      },
+      "AssistantTask": {
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{32}$",
+            "title": "Flow Id",
+            "description": "ID returned after flows.create_assistant approval."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "context_id": {
+            "type": "string",
+            "title": "Context Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_id",
+          "version",
+          "task_id",
+          "context_id"
+        ],
+        "title": "AssistantTask"
+      },
+      "AssistantTrialPreview": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "instructions": {
+            "type": "string",
             "title": "Instructions"
           }
         },
@@ -1260,8 +1497,52 @@
           "name",
           "instructions"
         ],
-        "title": "AssistantCreateRequest",
-        "description": "A company member supplies the role. The platform owns graph, skills and memory IDs."
+        "title": "AssistantTrialPreview"
+      },
+      "AssistantTrialRequest": {
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{32}$",
+            "title": "Flow Id",
+            "description": "ID returned after flows.create_assistant approval."
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Version",
+            "description": "Current version from flows.inspect. Stale versions fail."
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Message",
+            "description": "One message for the assistant."
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id",
+            "description": "Omit to preview without starting a task."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "flow_id",
+          "version",
+          "message"
+        ],
+        "title": "AssistantTrialRequest"
       },
       "AudioTranscriptionStatus": {
         "type": "string",
@@ -1515,6 +1796,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -2394,6 +2676,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -2566,6 +2849,18 @@
             "format": "date-time",
             "title": "End At"
           },
+          "sync_join_reminder_sent_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Join Reminder Sent At"
+          },
           "attendees": {
             "items": {
               "$ref": "#/components/schemas/CalendarAttendee"
@@ -2700,7 +2995,7 @@
         "type": "string",
         "enum": [
           "platform",
-          "crm",
+          "networkle",
           "sync",
           "flows",
           "google",
@@ -2747,6 +3042,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2798,11 +3094,13 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Updated At"
           }
@@ -2851,6 +3149,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -2942,11 +3241,13 @@
         "properties": {
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -2963,6 +3264,11 @@
               }
             ],
             "title": "Include Sources"
+          },
+          "scheduled_meetings_only": {
+            "type": "boolean",
+            "title": "Scheduled Meetings Only",
+            "default": false
           },
           "limit": {
             "type": "integer",
@@ -3022,11 +3328,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           }
@@ -3104,8 +3412,7 @@
           },
           "timezone": {
             "type": "string",
-            "title": "Timezone",
-            "default": "UTC"
+            "title": "Timezone"
           },
           "all_day": {
             "type": "boolean",
@@ -3114,11 +3421,13 @@
           },
           "start_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "Start At"
           },
           "end_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
             "format": "date-time",
             "title": "End At"
           },
@@ -3190,12 +3499,38 @@
               }
             ],
             "title": "Mailbox Binding Id"
+          },
+          "zone_offsets_seconds": {
+            "anyOf": [
+              {
+                "prefixItems": [
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  },
+                  {
+                    "type": "integer",
+                    "exclusiveMaximum": 86400.0,
+                    "exclusiveMinimum": -86400.0
+                  }
+                ],
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 2
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Offsets Seconds"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "title",
+          "timezone",
           "start_at",
           "end_at"
         ],
@@ -3338,6 +3673,18 @@
               }
             ],
             "title": "Sdk Method"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
           }
         },
         "additionalProperties": false,
@@ -3709,6 +4056,7 @@
           },
           "last_activity": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Last Activity"
           },
@@ -4338,7 +4686,8 @@
           },
           "created_at": {
             "type": "string",
-            "minLength": 1,
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Created At"
           }
         },
@@ -4385,7 +4734,7 @@
         ],
         "title": "ClientToolReleaseResponse"
       },
-      "ClientToolResultItem": {
+      "ClientToolResultItem-Input": {
         "properties": {
           "tool_call_id": {
             "type": "string",
@@ -4403,7 +4752,41 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
+            },
+            "type": "array",
+            "title": "Files",
+            "description": "Файлы, которые клиент поднял в платформенный Files API (local_upload_file)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool_call_id",
+          "outcome"
+        ],
+        "title": "ClientToolResultItem",
+        "description": "Результат одного вызова: исход, вывод инструмента и файлы, поднятые клиентом в платформу."
+      },
+      "ClientToolResultItem-Output": {
+        "properties": {
+          "tool_call_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tool Call Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ClientToolOutcome"
+          },
+          "output": {
+            "type": "string",
+            "title": "Output",
+            "description": "Вывод инструмента при ok, описание ошибки при error; пусто при rejected и cancelled",
+            "default": ""
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileRef-Output"
             },
             "type": "array",
             "title": "Files",
@@ -4823,6 +5206,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Code",
             "description": "Исходный код condition activity"
           },
@@ -4956,6 +5340,17 @@
           "id": {
             "type": "string",
             "title": "Id"
+          },
+          "tool_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tool Id"
           },
           "name": {
             "type": "string",
@@ -5574,6 +5969,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -7344,6 +7740,130 @@
           "latency_ms"
         ],
         "title": "DatasourceTestResult"
+      },
+      "DebugAction": {
+        "type": "string",
+        "enum": [
+          "into",
+          "over",
+          "out",
+          "continue",
+          "stop"
+        ]
+      },
+      "DebugCommand": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "pause_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pause Id"
+          },
+          "action": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebugAction"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "DebugCommand"
+      },
+      "DebugPause": {
+        "properties": {
+          "line": {
+            "$ref": "#/components/schemas/Line"
+          },
+          "stack": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 64,
+            "minItems": 1,
+            "title": "Stack"
+          },
+          "variables": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Variables"
+          },
+          "pause_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Pause Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "line",
+          "stack",
+          "variables",
+          "pause_id"
+        ],
+        "title": "DebugPause"
+      },
+      "DebugSession": {
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "breakpoints": {
+            "items": {
+              "$ref": "#/components/schemas/Line"
+            },
+            "type": "array",
+            "maxItems": 128,
+            "title": "Breakpoints"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "session_id"
+        ],
+        "title": "DebugSession"
+      },
+      "DebugStatus": {
+        "properties": {
+          "pause": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebugPause"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DebugStatus"
       },
       "DemoLoginRequest": {
         "properties": {
@@ -9356,6 +9876,7 @@
           "source": {
             "type": "string",
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Source"
           },
           "entrypoint": {
@@ -10399,6 +10920,7 @@
           "source": {
             "type": "string",
             "minLength": 1,
+            "pattern": "\\S",
             "title": "Source"
           },
           "entrypoint": {
@@ -10632,6 +11154,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           },
@@ -10639,6 +11162,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -10725,7 +11249,7 @@
             "default": ""
           },
           "filter": {
-            "$ref": "#/components/schemas/EvaluationMonitorFilter"
+            "$ref": "#/components/schemas/EvaluationMonitorFilter-Output"
           },
           "gate_policy_id": {
             "anyOf": [
@@ -10790,7 +11314,7 @@
             "default": 100
           },
           "filter": {
-            "$ref": "#/components/schemas/EvaluationMonitorFilter"
+            "$ref": "#/components/schemas/EvaluationMonitorFilter-Input"
           },
           "gate_policy_id": {
             "anyOf": [
@@ -10895,7 +11419,7 @@
         ],
         "title": "EvaluationMonitorCycleResult"
       },
-      "EvaluationMonitorFilter": {
+      "EvaluationMonitorFilter-Input": {
         "properties": {
           "user_id": {
             "anyOf": [
@@ -10923,6 +11447,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
                 "format": "date-time"
               },
               {
@@ -10935,6 +11460,62 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Time"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "EvaluationMonitorFilter"
+      },
+      "EvaluationMonitorFilter-Output": {
+        "properties": {
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "from_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Time"
+          },
+          "to_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -11262,7 +11843,7 @@
             "title": "Max Traces Per Sample"
           },
           "filter": {
-            "$ref": "#/components/schemas/EvaluationMonitorFilter"
+            "$ref": "#/components/schemas/EvaluationMonitorFilter-Input"
           },
           "gate_policy_id": {
             "anyOf": [
@@ -12726,6 +13307,7 @@
           },
           "start_time": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Start Time"
           },
@@ -12733,6 +13315,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -12950,6 +13533,8 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Created At"
           }
         },
@@ -13117,6 +13702,16 @@
       },
       "ExecuteRequest": {
         "properties": {
+          "debug": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DebugSession"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "node_type": {
             "type": "string",
             "title": "Node Type",
@@ -13520,7 +14115,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "Files",
@@ -13834,7 +14429,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ClientToolResultItem"
+                  "$ref": "#/components/schemas/ClientToolResultItem-Input"
                 },
                 "type": "array"
               },
@@ -14018,6 +14613,12 @@
                     "$ref": "#/components/schemas/FlowUIFileList"
                   },
                   {
+                    "$ref": "#/components/schemas/FlowUIWorkItemCard-Input"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                  },
+                  {
                     "$ref": "#/components/schemas/FlowUIConversation"
                   },
                   {
@@ -14113,7 +14714,9 @@
                     "text_input": "#/components/schemas/FlowUITextInput",
                     "tool_activity": "#/components/schemas/FlowUIToolActivity",
                     "video": "#/components/schemas/FlowUIVideo",
-                    "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                    "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                    "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Input",
+                    "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                   }
                 }
               },
@@ -14324,7 +14927,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Output"
             },
             "type": "array",
             "title": "Files",
@@ -14638,7 +15241,7 @@
             "anyOf": [
               {
                 "items": {
-                  "$ref": "#/components/schemas/ClientToolResultItem"
+                  "$ref": "#/components/schemas/ClientToolResultItem-Output"
                 },
                 "type": "array"
               },
@@ -14822,6 +15425,12 @@
                     "$ref": "#/components/schemas/FlowUIFileList"
                   },
                   {
+                    "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                  },
+                  {
+                    "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                  },
+                  {
                     "$ref": "#/components/schemas/FlowUIConversation"
                   },
                   {
@@ -14917,7 +15526,9 @@
                     "text_input": "#/components/schemas/FlowUITextInput",
                     "tool_activity": "#/components/schemas/FlowUIToolActivity",
                     "video": "#/components/schemas/FlowUIVideo",
-                    "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                    "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                    "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                    "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                   }
                 }
               },
@@ -15235,8 +15846,49 @@
         "type": "object",
         "title": "FilePostCreate"
       },
+      "FilePreviewPage": {
+        "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Start"
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "End"
+          },
+          "full_length": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Full Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ref",
+          "start",
+          "end",
+          "full_length"
+        ],
+        "title": "FilePreviewPage",
+        "description": "Visible half-open interval in preview text, in Unicode code points."
+      },
       "FileReadPreviewResponse": {
         "properties": {
+          "ref": {
+            "$ref": "#/components/schemas/FileSelection"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/FilePreviewPage"
+            },
+            "type": "array",
+            "title": "Pages"
+          },
           "text": {
             "type": "string",
             "title": "Text",
@@ -15293,6 +15945,7 @@
         },
         "type": "object",
         "required": [
+          "ref",
           "text",
           "truncated",
           "detected_kind"
@@ -15306,7 +15959,7 @@
         },
         "type": "object"
       },
-      "FileRef": {
+      "FileRef-Input": {
         "properties": {
           "file_id": {
             "anyOf": [
@@ -15374,6 +16027,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
                 "format": "date-time"
               },
               {
@@ -15384,6 +16038,111 @@
           },
           "capabilities": {
             "$ref": "#/components/schemas/FileCapabilities"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "original_name",
+          "content_type",
+          "file_size"
+        ],
+        "title": "FileRef",
+        "description": "Канонический элемент `ExecutionState.files`."
+      },
+      "FileRef-Output": {
+        "properties": {
+          "file_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Id"
+          },
+          "original_name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Original Name"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url"
+          },
+          "content_type": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Content Type"
+          },
+          "file_size": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "File Size"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "is_public": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Public"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/FileCapabilities"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
           }
         },
         "additionalProperties": false,
@@ -15402,8 +16161,8 @@
           "permanent",
           "flow_session",
           "flow_asset",
-          "crm_entity",
-          "crm_knowledge_import",
+          "networkle_entity",
+          "networkle_knowledge_import",
           "work_item",
           "sync_message_attachment",
           "sync_channel_asset",
@@ -15445,10 +16204,70 @@
         ],
         "title": "FileRetentionSpec"
       },
+      "FileSelection": {
+        "properties": {
+          "file_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "File Id"
+          },
+          "checksum": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checksum"
+          },
+          "ocr_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ocr Id",
+            "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику."
+          },
+          "path": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Path"
+          },
+          "page_start": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Page Start",
+            "default": 0
+          },
+          "page_end": {
+            "type": "integer",
+            "minimum": -1.0,
+            "title": "Page End",
+            "default": -1
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "file_id"
+        ],
+        "title": "FileSelection",
+        "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля."
+      },
       "FileSourceKind": {
         "type": "string",
         "enum": [
-          "crm_entity",
+          "networkle_entity",
           "flow_session",
           "flow_asset",
           "work_item",
@@ -15459,6 +16278,7 @@
           "browser_artifact",
           "rag_document",
           "office_document",
+          "document_revision",
           "calendar_event",
           "mail_message",
           "wiki_page",
@@ -15472,6 +16292,17 @@
       },
       "FileSourceRef": {
         "properties": {
+          "parent_file_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent File Id"
+          },
           "entity_id": {
             "anyOf": [
               {
@@ -15526,6 +16357,17 @@
               }
             ],
             "title": "Flow Slug"
+          },
+          "branch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branch Id"
           },
           "session_id": {
             "anyOf": [
@@ -15592,6 +16434,19 @@
               }
             ],
             "title": "Message Id"
+          },
+          "delivery_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Id"
           },
           "call_id": {
             "anyOf": [
@@ -17377,7 +18232,7 @@
         ],
         "title": "FlowStoreBundleResponse"
       },
-      "FlowToolReference": {
+      "FlowToolReference-Input": {
         "properties": {
           "tool_id": {
             "type": "string",
@@ -17487,7 +18342,207 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
+            },
+            "type": "array",
+            "title": "Files"
+          },
+          "local_variables": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Local Variables"
+          },
+          "store": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Store"
+          },
+          "incoming_policy": {
+            "type": "string",
+            "enum": [
+              "any",
+              "all"
+            ],
+            "title": "Incoming Policy",
+            "default": "any"
+          },
+          "save_to_messages": {
+            "type": "boolean",
+            "title": "Save To Messages",
+            "default": false
+          },
+          "message_field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Field"
+          },
+          "exception_as_response": {
+            "type": "boolean",
+            "title": "Exception As Response",
+            "default": false
+          },
+          "exception_allow_types": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptionAbsorbAllowName"
+            },
+            "type": "array",
+            "title": "Exception Allow Types"
+          },
+          "node_timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Timeout Seconds"
+          },
+          "max_visits_per_run": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Visits Per Run"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool_id",
+          "flow_id"
+        ],
+        "title": "FlowToolReference",
+        "description": "Настройка конкретного подключения внутреннего flow как LLM tool."
+      },
+      "FlowToolReference-Output": {
+        "properties": {
+          "tool_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Tool Id"
+          },
+          "node_type": {
+            "type": "string",
+            "const": "flow",
+            "title": "Node Type",
+            "default": "flow"
+          },
+          "flow_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Flow Id"
+          },
+          "branch_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Branch Id",
+            "default": "default"
+          },
+          "call_type": {
+            "$ref": "#/components/schemas/NodeToolCallType",
+            "default": "call"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "parameters_schema": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Parameters Schema"
+          },
+          "input_mapping": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Input Mapping"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Schema"
+          },
+          "output_mapping": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Mapping"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "resources": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ResourceReference"
+            },
+            "type": "object",
+            "title": "Resources"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileRef-Output"
             },
             "type": "array",
             "title": "Files"
@@ -18963,6 +20018,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -19058,7 +20119,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Input",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -19184,6 +20247,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -19279,7 +20348,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -20023,6 +21094,29 @@
             "minLength": 1,
             "pattern": "^[a-z][a-z0-9_-]*$",
             "title": "Start Page Id"
+          },
+          "translations": {
+            "additionalProperties": {
+              "patternProperties": {
+                "^[^{}]+$": {
+                  "type": "string",
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[^{}]+$"
+                }
+              },
+              "propertyNames": {
+                "maxLength": 4096,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Language"
+            },
+            "type": "object",
+            "title": "Translations",
+            "description": "Переводы статических заголовков, подписей выбора задачи и текста диалога по исходной строке."
           }
         },
         "additionalProperties": false,
@@ -20051,6 +21145,29 @@
             "minLength": 1,
             "pattern": "^[a-z][a-z0-9_-]*$",
             "title": "Start Page Id"
+          },
+          "translations": {
+            "additionalProperties": {
+              "patternProperties": {
+                "^[^{}]+$": {
+                  "type": "string",
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^[^{}]+$"
+                }
+              },
+              "propertyNames": {
+                "maxLength": 4096,
+                "minLength": 1
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "$ref": "#/components/schemas/Language"
+            },
+            "type": "object",
+            "title": "Translations",
+            "description": "Переводы статических заголовков, подписей выбора задачи и текста диалога по исходной строке."
           }
         },
         "additionalProperties": false,
@@ -21281,6 +22398,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -21376,7 +22499,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Input",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -21519,6 +22644,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -21614,7 +22745,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -21916,6 +23049,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -22011,7 +23150,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -22254,6 +23395,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -22349,7 +23496,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Input",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -22529,6 +23678,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -22624,7 +23779,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -22898,6 +24055,7 @@
           },
           "expires_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Expires At"
           },
@@ -23687,6 +24845,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -23782,7 +24946,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Input",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -23907,6 +25073,12 @@
                   "$ref": "#/components/schemas/FlowUIFileList"
                 },
                 {
+                  "$ref": "#/components/schemas/FlowUIWorkItemCard-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/FlowUIWorkItemPicker"
+                },
+                {
                   "$ref": "#/components/schemas/FlowUIConversation"
                 },
                 {
@@ -24002,7 +25174,9 @@
                   "text_input": "#/components/schemas/FlowUITextInput",
                   "tool_activity": "#/components/schemas/FlowUIToolActivity",
                   "video": "#/components/schemas/FlowUIVideo",
-                  "voice_input": "#/components/schemas/FlowUIVoiceInput"
+                  "voice_input": "#/components/schemas/FlowUIVoiceInput",
+                  "work_item_card": "#/components/schemas/FlowUIWorkItemCard-Output",
+                  "work_item_picker": "#/components/schemas/FlowUIWorkItemPicker"
                 }
               }
             },
@@ -24606,6 +25780,265 @@
           "icon": "mic"
         }
       },
+      "FlowUIWorkItemCard-Input": {
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "title": "Block Id"
+          },
+          "visible_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowUICondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Span",
+            "default": 12
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Align",
+            "default": "start"
+          },
+          "valign": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Valign",
+            "default": "start"
+          },
+          "type": {
+            "type": "string",
+            "const": "work_item_card",
+            "title": "Type",
+            "default": "work_item_card"
+          },
+          "work_item_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Work Item Id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title"
+          },
+          "state": {
+            "$ref": "#/components/schemas/WorkItemState"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "block_id",
+          "work_item_id",
+          "title",
+          "state",
+          "created_at"
+        ],
+        "title": "FlowUIWorkItemCard",
+        "description": "Снимок выбранной задачи. Заголовок — данные, не шаблон и не Markdown.",
+        "x-flow-ui-block": {
+          "group": "platform",
+          "icon": "list-check"
+        }
+      },
+      "FlowUIWorkItemCard-Output": {
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "title": "Block Id"
+          },
+          "visible_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowUICondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Span",
+            "default": 12
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Align",
+            "default": "start"
+          },
+          "valign": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Valign",
+            "default": "start"
+          },
+          "type": {
+            "type": "string",
+            "const": "work_item_card",
+            "title": "Type",
+            "default": "work_item_card"
+          },
+          "work_item_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Work Item Id"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Title"
+          },
+          "state": {
+            "$ref": "#/components/schemas/WorkItemState"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "block_id",
+          "work_item_id",
+          "title",
+          "state",
+          "created_at"
+        ],
+        "title": "FlowUIWorkItemCard",
+        "description": "Снимок выбранной задачи. Заголовок — данные, не шаблон и не Markdown.",
+        "x-flow-ui-block": {
+          "group": "platform",
+          "icon": "list-check"
+        }
+      },
+      "FlowUIWorkItemPicker": {
+        "properties": {
+          "block_id": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[a-z][a-z0-9_-]*$",
+            "title": "Block Id"
+          },
+          "visible_when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FlowUICondition"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "span": {
+            "type": "integer",
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Span",
+            "default": 12
+          },
+          "align": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Align",
+            "default": "start"
+          },
+          "valign": {
+            "type": "string",
+            "enum": [
+              "start",
+              "center",
+              "end"
+            ],
+            "title": "Valign",
+            "default": "start"
+          },
+          "type": {
+            "type": "string",
+            "const": "work_item_picker",
+            "title": "Type",
+            "default": "work_item_picker"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "x-flow-ui": "template"
+          },
+          "hint": {
+            "type": "string",
+            "title": "Hint",
+            "default": "",
+            "x-flow-ui": "template"
+          },
+          "action": {
+            "$ref": "#/components/schemas/FlowUIActionSpec"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "block_id",
+          "label",
+          "action"
+        ],
+        "title": "FlowUIWorkItemPicker",
+        "description": "Выбор задачи автора в клиенте. Во flow уходит только ключ выбранной задачи.",
+        "x-flow-ui-block": {
+          "group": "platform",
+          "icon": "list-check"
+        }
+      },
       "FlowValidateRequest": {
         "properties": {
           "nodes": {
@@ -24692,6 +26125,7 @@
         "properties": {
           "value": {
             "$ref": "#/components/schemas/JsonValue",
+            "title": "Value",
             "description": "Значение переменной"
           },
           "secret": {
@@ -24852,6 +26286,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -24864,6 +26299,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -24995,7 +26431,7 @@
             "items": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/FlowToolReference"
+                  "$ref": "#/components/schemas/FlowToolReference-Input"
                 },
                 {
                   "$ref": "#/components/schemas/ToolReference"
@@ -25617,7 +27053,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "Files"
@@ -25793,6 +27229,7 @@
         "properties": {
           "ts": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Ts"
           },
@@ -26371,6 +27808,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -27556,30 +28994,14 @@
         "title": "LLMToolCallFunction",
         "description": "OpenAI-compatible function payload preserved in assistant history."
       },
-      "LaraActionOwner": {
-        "properties": {
-          "company_id": {
-            "type": "string",
-            "title": "Company Id"
-          },
-          "user_id": {
-            "type": "string",
-            "title": "User Id"
-          },
-          "context_id": {
-            "type": "string",
-            "title": "Context Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "company_id",
-          "user_id",
-          "context_id"
+      "Language": {
+        "type": "string",
+        "enum": [
+          "ru",
+          "en"
         ],
-        "title": "LaraActionOwner",
-        "description": "Владелец pending-action: ровно тот runtime-контекст, которому разрешён apply/reject."
+        "title": "Language",
+        "description": "Поддерживаемые языки"
       },
       "LaraDecisionPayload": {
         "properties": {
@@ -27601,154 +29023,6 @@
           "context_id"
         ],
         "title": "LaraDecisionPayload"
-      },
-      "LaraPendingAction": {
-        "properties": {
-          "schema_version": {
-            "type": "string",
-            "title": "Schema Version",
-            "default": "1.0.0"
-          },
-          "action_id": {
-            "type": "string",
-            "title": "Action Id"
-          },
-          "pending_action_id": {
-            "type": "string",
-            "title": "Pending Action Id"
-          },
-          "action_kind": {
-            "type": "string",
-            "const": "apply",
-            "title": "Action Kind",
-            "default": "apply"
-          },
-          "idempotency_key": {
-            "type": "string",
-            "title": "Idempotency Key"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "previewed",
-              "applied",
-              "rejected"
-            ],
-            "title": "Status"
-          },
-          "requires_confirmation": {
-            "type": "boolean",
-            "title": "Requires Confirmation"
-          },
-          "capability": {
-            "type": "string",
-            "title": "Capability"
-          },
-          "operation": {
-            "type": "string",
-            "title": "Operation"
-          },
-          "target": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Target"
-          },
-          "payload": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Payload"
-          },
-          "preview": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Preview"
-          },
-          "risk": {
-            "type": "string",
-            "title": "Risk"
-          },
-          "owner": {
-            "$ref": "#/components/schemas/LaraActionOwner"
-          },
-          "created_at": {
-            "type": "string",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "title": "Updated At"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result"
-          },
-          "applied_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Applied At"
-          },
-          "rejected_at": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Rejected At"
-          },
-          "reject_reason": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reject Reason"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "action_id",
-          "pending_action_id",
-          "idempotency_key",
-          "status",
-          "requires_confirmation",
-          "capability",
-          "operation",
-          "risk",
-          "owner",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "LaraPendingAction",
-        "description": "Канонический контракт confirm-first действия Lara, сохраняемый в Redis."
       },
       "LaraPendingActionApplyPayload": {
         "properties": {
@@ -27933,6 +29207,11 @@
         "type": "object",
         "title": "LegalConfig",
         "description": "Публичные реквизиты оператора платформы (ООО «ЛАЙНЕКС»)."
+      },
+      "Line": {
+        "type": "integer",
+        "maximum": 1000000.0,
+        "exclusiveMinimum": 0.0
       },
       "ListResponse_CalendarIntegration_": {
         "properties": {
@@ -28805,6 +30084,55 @@
         "title": "MCPDiscoveredTool",
         "description": "Внутренний платформенный контракт для обнаруженного MCP tool."
       },
+      "MCPJsonRpcRequest": {
+        "properties": {
+          "jsonrpc": {
+            "type": "string",
+            "const": "2.0",
+            "title": "Jsonrpc",
+            "default": "2.0"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "params": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Params"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "title": "MCPJsonRpcRequest",
+        "description": "JSON-RPC 2.0 запрос MCP."
+      },
       "MCPServerBrandingDeletedResponse": {
         "properties": {
           "status": {
@@ -28841,6 +30169,7 @@
           },
           "updated_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Updated At"
           },
@@ -29788,6 +31117,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -30467,6 +31797,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -30785,6 +32116,7 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Created At"
           }
@@ -31423,7 +32755,7 @@
             "items": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/FlowToolReference"
+                  "$ref": "#/components/schemas/FlowToolReference-Input"
                 },
                 {
                   "$ref": "#/components/schemas/ToolReference"
@@ -32044,7 +33376,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Input"
             },
             "type": "array",
             "title": "Files",
@@ -32318,7 +33650,7 @@
             "items": {
               "anyOf": [
                 {
-                  "$ref": "#/components/schemas/FlowToolReference"
+                  "$ref": "#/components/schemas/FlowToolReference-Output"
                 },
                 {
                   "$ref": "#/components/schemas/ToolReference"
@@ -32934,7 +34266,7 @@
           },
           "files": {
             "items": {
-              "$ref": "#/components/schemas/FileRef"
+              "$ref": "#/components/schemas/FileRef-Output"
             },
             "type": "array",
             "title": "Files",
@@ -33949,7 +35281,7 @@
         "properties": {
           "items": {
             "items": {
-              "$ref": "#/components/schemas/AgentSkill"
+              "$ref": "#/components/schemas/AgentSkill-Output"
             },
             "type": "array",
             "title": "Items"
@@ -35071,6 +36403,162 @@
         ],
         "title": "ParseSignatureResponse"
       },
+      "PendingAction": {
+        "properties": {
+          "schema_version": {
+            "type": "string",
+            "title": "Schema Version",
+            "default": "1.0.0"
+          },
+          "action_id": {
+            "type": "string",
+            "title": "Action Id"
+          },
+          "pending_action_id": {
+            "type": "string",
+            "title": "Pending Action Id"
+          },
+          "action_kind": {
+            "type": "string",
+            "const": "apply",
+            "title": "Action Kind",
+            "default": "apply"
+          },
+          "idempotency_key": {
+            "type": "string",
+            "title": "Idempotency Key"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "previewed",
+              "applied",
+              "rejected"
+            ],
+            "title": "Status"
+          },
+          "requires_confirmation": {
+            "type": "boolean",
+            "title": "Requires Confirmation"
+          },
+          "capability": {
+            "type": "string",
+            "title": "Capability"
+          },
+          "operation": {
+            "type": "string",
+            "title": "Operation"
+          },
+          "target": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Target"
+          },
+          "payload": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Payload"
+          },
+          "preview": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Preview"
+          },
+          "risk": {
+            "type": "string",
+            "title": "Risk"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/ActionOwner"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "applied_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action_id",
+          "pending_action_id",
+          "idempotency_key",
+          "status",
+          "requires_confirmation",
+          "capability",
+          "operation",
+          "risk",
+          "owner",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "PendingAction",
+        "description": "Канонический контракт confirm-first действия Lara, сохраняемый в Redis."
+      },
       "PersonalMailboxConnectPayload": {
         "properties": {
           "email_address": {
@@ -35324,6 +36812,7 @@
           },
           "issued_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
             "format": "date-time",
             "title": "Issued At"
           },
@@ -35807,6 +37296,71 @@
         "title": "PublicSiteConfig",
         "description": "Публичные настройки маркетингового слоя сайта (виджеты, аналитика, комьюнити)."
       },
+      "PushPresentation": {
+        "properties": {
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 256,
+                "pattern": "^https://linnex\\.io/static/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+\\.(?:png|jpg|jpeg)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url"
+          },
+          "countdown_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Countdown Until"
+          },
+          "timer_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_.:-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Id"
+          },
+          "timer_revision": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+]00:00)$",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timer Revision"
+          },
+          "end_timer": {
+            "type": "boolean",
+            "title": "End Timer",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PushPresentation",
+        "description": "Данные для общедоступного баннера. Переход всегда берётся из action_url."
+      },
       "PushSuccessResponse": {
         "properties": {
           "success": {
@@ -35823,6 +37377,15 @@
       },
       "ReactConfig": {
         "properties": {
+          "initial_agent_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Initial Agent Skills",
+            "description": "Порядок активации доступных навыков до первого запроса модели"
+          },
           "loop_mode": {
             "$ref": "#/components/schemas/ReactLoopMode",
             "description": "Режим выхода: auto (текст = финал) или explicit (только через exit_tool)",
@@ -36847,6 +38410,37 @@
         ],
         "title": "RunTerminalPayload"
       },
+      "SandboxAllowance": {
+        "properties": {
+          "included_ms": {
+            "type": "integer",
+            "title": "Included Ms"
+          },
+          "remaining_ms": {
+            "type": "integer",
+            "title": "Remaining Ms"
+          },
+          "price_per_second": {
+            "type": "number",
+            "title": "Price Per Second"
+          },
+          "renews_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Renews At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "included_ms",
+          "remaining_ms",
+          "price_per_second",
+          "renews_at"
+        ],
+        "title": "SandboxAllowance"
+      },
       "SandboxGuestLogsResponse": {
         "properties": {
           "items": {
@@ -36936,6 +38530,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -36949,6 +38544,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -37593,6 +39189,7 @@
             "anyOf": [
               {
                 "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
                 "format": "date-time"
               },
               {
@@ -37701,6 +39298,16 @@
             "type": "string",
             "title": "Message",
             "default": "Это тестовое push-уведомление"
+          },
+          "presentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushPresentation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -40139,6 +41746,19 @@
         "title": "WorkItemInteractionPolicy",
         "description": "Вычисляемая политика композера для карточки задачи (проекция, не персист)."
       },
+      "WorkItemState": {
+        "type": "string",
+        "enum": [
+          "open",
+          "in_progress",
+          "blocked",
+          "done",
+          "cancelled",
+          "failed"
+        ],
+        "title": "WorkItemState",
+        "description": "Движковое состояние задачи (стейт-машина ядра)."
+      },
       "WorkflowBranchRecord": {
         "properties": {
           "execution_branch_id": {
@@ -40176,6 +41796,8 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Created At"
           },
           "is_active": {
@@ -40424,6 +42046,8 @@
           },
           "created_at": {
             "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
             "title": "Created At"
           }
         },

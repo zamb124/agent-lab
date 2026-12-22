@@ -1,7 +1,7 @@
 """
 Интеграционные тесты MCP.
 
-HTTP-сессии идут в локальный stub (`tests.fixtures.mcp_http_stub`): тот же JSON-RPC
+HTTP-сессии идут в локальный stub (`tests.fixtures.mcp_modes_stub`): тот же JSON-RPC
 поток (initialize, tools/list, tools/call), без внешней сети и без длинных таймаутов.
 """
 

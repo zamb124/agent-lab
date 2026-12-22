@@ -22,12 +22,9 @@ from core.files.reader.models import ReadFileEnvelope
 from core.files.selection import FileSelection
 from core.rag.models import DocumentProcessingStatus, VectorDocument
 from core.types import JsonObject
-from tests.core.files.corpus.e2e_helpers import (
-    capability_files_read_request,
-    execution_state_for_files,
-    file_caller,
-)
+from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.flows.fixtures.state import workflow_state
 from tests.office.access_helpers import (
     create_private_catalog,
     patch_access_members,
@@ -118,7 +115,9 @@ async def test_three_versions_before_top_k_in_thousand(
     with service_client_asgi_auth_context(headers):
         http = ServiceClient()
         client = RagClient(http)
-        state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
+        state = workflow_state(
+            flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
+        )
         args: JsonObject = {
             "namespace_id": ns, "query": query, "refs": [refs[1]],
             "channels": {"semantic": True, "lexical": False}, "rerank": False,
@@ -197,7 +196,9 @@ async def test_search_opens_only_cited_page_in_read_file(
     citation = hits[0]["ref"]
     assert FileSelection.model_validate(citation) == FileSelection.model_validate(selected)
     with service_client_asgi_auth_context(headers):
-        state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
+        state = workflow_state(
+            flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
+        )
         opened = ReadFileEnvelope.model_validate(await read_file.with_dependencies([SandboxClient(ServiceClient())]).run(
             {"refs": [citation], "allow_models": False}, state
         ))

@@ -29,7 +29,7 @@ from tests.core.clients.live_llm_provider_helpers import (
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.golden.bytes import png_with_text
 from tests.core.files.live.model import live_file_model
-from tests.crm.memory_test_helpers import (
+from tests.networkle.memory_test_helpers import (
     SUBJECT,
     commit_evidence,
     ensure_memory_namespace,
@@ -52,12 +52,12 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("file_reader_billing_
 @pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["local", "live"])
 async def test_archive_scan_memory_proof_reopens_and_revokes(
     live: bool, mock_llm_with_queue,
-    sandbox_client: SandboxClient, crm_client, office_client, auth_headers_system, auth_headers_system_user2,
+    sandbox_client: SandboxClient, networkle_client, office_client, auth_headers_system, auth_headers_system_user2,
     system_user_id: str, system_user2_id: str, unique_id: str,
 ) -> None:
     owner, peer = auth_headers_system, auth_headers_system_user2
     namespace = f"scan-{unique_id}"
-    await ensure_memory_namespace(crm_client, owner, namespace)
+    await ensure_memory_namespace(networkle_client, owner, namespace)
     catalog = await create_private_catalog(office_client, owner, unique_id)
     marker = "PAYMENT 314"
     buffer = BytesIO()
@@ -96,7 +96,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     address = page.ocr_ref.model_dump(mode="json")
     offset = page.result.index(marker)
     passage = {"ref": address, "start": offset, "end": offset + len(marker), "subject": SUBJECT}
-    packet, preview = await preview_evidence(crm_client, owner, namespace, [passage])
+    packet, preview = await preview_evidence(networkle_client, owner, namespace, [passage])
     assert preview[0]["excerpt"] == marker
     editable = FileRef.model_validate(await call("create", {
         "parts": [address], "original_name": f"editable-{unique_id}.docx",
@@ -105,7 +105,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     assert isinstance(encoded, str)
     word = Document(BytesIO(b64decode(encoded)))
     assert any(marker in paragraph.text for paragraph in word.paragraphs) and not word.inline_shapes
-    proof, = await commit_evidence(crm_client, owner, packet)
+    proof, = await commit_evidence(networkle_client, owner, packet)
     assert proof["evidence"]["ref"] == address
     path = f"/documents/api/v1/documents/{fid}/access"
     await patch_access_members(
@@ -114,7 +114,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     read_as_peer = file_caller(sandbox_client.call, capability_files_read_request(
         user_id=system_user2_id, file_ids=[fid], context_id=unique_id,
     ))
-    visible = await recall_evidence(crm_client, peer, namespace)
+    visible = await recall_evidence(networkle_client, peer, namespace)
     assert visible[proof["fact_id"]]["content"] == marker
     params: JsonObject = {"refs": [address], "allow_models": False}
     reopened = ReadFileEnvelope.model_validate(await read_as_peer("read", params))
@@ -124,10 +124,10 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     }))
     assert not swapped.files[0].success and not swapped.files[0].results
     await patch_access_members(office_client, owner, resource_path=path, members=[])
-    assert proof["fact_id"] not in await recall_evidence(crm_client, peer, namespace)
+    assert proof["fact_id"] not in await recall_evidence(networkle_client, peer, namespace)
     with pytest.raises(PlatformAccessDeniedError):
         await read_as_peer("read", params)
-    assert proof["fact_id"] in await recall_evidence(crm_client, owner, namespace)
+    assert proof["fact_id"] in await recall_evidence(networkle_client, owner, namespace)
 
 
 @pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["local", "live"])

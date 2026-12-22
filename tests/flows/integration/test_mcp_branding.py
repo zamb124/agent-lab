@@ -8,22 +8,11 @@ import pytest
 
 from apps.flows.src.models.mcp import MCPServerConfig, MCPServerSource, MCPTransportType
 from apps.flows.src.models.mcp_catalog import MCPCatalogEntry
-from core.files.create_spec import FileCreateSpec
+from tests.files.chunked_upload_helpers import platform_auxiliary_spec
 from tests.flows.integration.mcp_catalog_helpers import (
     build_verified_catalog_entry,
     persist_catalog_entry,
 )
-
-
-def _platform_auxiliary_spec(*, is_public: bool) -> FileCreateSpec:
-    return FileCreateSpec.model_validate(
-        {
-            "source_kind": "platform_auxiliary",
-            "source_ref": {},
-            "retention": {"kind": "platform_default"},
-            "post_create": {"is_public": is_public},
-        }
-    )
 
 
 @pytest.mark.asyncio
@@ -36,7 +25,7 @@ async def test_mcp_branding_non_system_put_forbidden(
 ):
     _ = app
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         b"icon",
         original_name="icon.png",
         content_type="image/png",
@@ -54,7 +43,7 @@ async def test_mcp_branding_non_system_put_forbidden(
 async def test_mcp_branding_private_file_rejected(client, unique_id: str, app, di):
     _ = app
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=False),
+        platform_auxiliary_spec(is_public=False),
         b"icon",
         original_name="private.png",
         content_type="image/png",
@@ -71,7 +60,7 @@ async def test_mcp_branding_private_file_rejected(client, unique_id: str, app, d
 async def test_mcp_branding_upsert_list_servers_and_delete(client, unique_id: str, app, di):
     _ = app
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         b"icon-payload",
         original_name="mcp-icon.png",
         content_type="image/png",
@@ -147,7 +136,7 @@ async def test_mcp_branding_slug_suggest_searches_catalog(client, local_mcp_http
 async def test_mcp_branding_list_pagination_offset(client, unique_id: str, app, di) -> None:
     _ = app
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         b"icon-payload",
         original_name="mcp-icon.png",
         content_type="image/png",
@@ -183,7 +172,7 @@ async def test_mcp_branding_list_pagination_offset(client, unique_id: str, app, 
 async def test_mcp_branding_put_invalid_server_id(client, unique_id: str, app, di) -> None:
     _ = app
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         b"icon-payload",
         original_name="mcp-icon.png",
         content_type="image/png",
@@ -226,7 +215,7 @@ async def test_mcp_servers_list_includes_branding_icon_via_alias(
     _ = app
     _ = unique_id
     record = await di.files_service.create(
-        _platform_auxiliary_spec(is_public=True),
+        platform_auxiliary_spec(is_public=True),
         b"icon-payload",
         original_name="mcp-icon.png",
         content_type="image/png",

@@ -9,7 +9,7 @@ from apps.flows.src.runtime.llm_config_params import (
     split_llm_config_for_client,
     stream_kwargs_from_llm_config,
 )
-from apps.flows.src.state import ExecutionState
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_split_llm_config_for_client_none():
@@ -79,11 +79,11 @@ def test_node_llm_config_no_split_vendor_slash():
 
 
 def test_resolve_config_stream_kwargs_extra_headers_and_var():
-    state = ExecutionState(
+    state = workflow_state(
+        flow_id="flow-a",
         task_id="t1",
         context_id="c1",
         user_id="u1",
-        session_id="flow-a:c1",
         variables={"tok": "Bearer zz"},
     )
     ov = NodeLLMConfig(

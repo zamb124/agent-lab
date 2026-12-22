@@ -7,35 +7,10 @@ from typing import Any
 from httpx2 import ASGITransport, AsyncClient
 
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import order_body, shop_with_product
 
 _SHOPS = f"{API_PREFIX}/shops"
 _HOST = {"Host": "linnex.io"}
-
-
-async def _shop_with_product(
-    client: AsyncClient, slug: str
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Shop {slug}", "kind": "restaurant", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    resp = await client.post(
-        f"{_SHOPS}/{shop['shop_id']}/products",
-        json={"name": "Маргарита", "price_minor": 50000},
-    )
-    assert resp.status_code == 200, resp.text
-    return shop, resp.json()
-
-
-def _order_body(product_id: str, **overrides: Any) -> dict[str, Any]:
-    return {
-        "items": [{"product_id": product_id, "qty": 2}],
-        "customer_name": "Иван",
-        "delivery_type": "pickup",
-        **overrides,
-    }
 
 
 async def _order(
@@ -43,7 +18,7 @@ async def _order(
 ) -> dict[str, Any]:
     resp = await client.post(
         f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
-        json=_order_body(product_id, **overrides),
+        json=order_body(product_id, **overrides),
     )
     assert resp.status_code == 200, resp.text
     return resp.json()
@@ -59,8 +34,8 @@ class TestMyOrders:
     ) -> None:
         """Один покупатель, заказы в двух витринах разных компаний — в одной ленте."""
         slug_a, slug_b = f"acc-a-{unique_id[:6]}", f"acc-b-{unique_id[:6]}"
-        _, product_a = await _shop_with_product(shop_client, slug_a)
-        _, product_b = await _shop_with_product(shop_client_company2, slug_b)
+        _, product_a = await shop_with_product(shop_client, slug_a)
+        _, product_b = await shop_with_product(shop_client_company2, slug_b)
         phone = f"+7999{int(unique_id[:7], 16) % 10**7:07d}"
 
         async with AsyncClient(
@@ -97,7 +72,7 @@ class TestMyOrders:
         unique_id: str,
     ) -> None:
         slug = f"det-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         created = await _order(
             shop_public_client, slug, product["product_id"]
         )
@@ -138,7 +113,7 @@ class TestMyOrders:
     ) -> None:
         """Лейбл чипа зависит от способа выдачи: у самовывоза нет «в доставке»."""
         slug = f"lbl-{unique_id[:8]}"
-        shop, product = await _shop_with_product(shop_client, slug)
+        shop, product = await shop_with_product(shop_client, slug)
         await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}",
             json={"delivery_fee_minor": 10000},
@@ -172,7 +147,7 @@ class TestMyOrders:
     ) -> None:
         """Чужой public_code для детали и отмены — not-found, а не access-denied."""
         slug = f"own-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         created = await _order(shop_public_client, slug, product["product_id"])
 
         async with AsyncClient(
@@ -196,7 +171,7 @@ class TestMyOrders:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"cnc-{unique_id[:8]}"
-        _, product = await _shop_with_product(shop_client, slug)
+        _, product = await shop_with_product(shop_client, slug)
         created = await _order(shop_public_client, slug, product["product_id"])
         code = created["public_code"]
 
@@ -229,7 +204,7 @@ class TestCustomerMe:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"me-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        await shop_with_product(shop_client, slug)
         customer = await auth_customer(shop_public_client, slug)
 
         me = await shop_public_client.get(f"{PUBLIC_PREFIX}/customer-auth/me")
@@ -251,7 +226,7 @@ class TestStorefrontGeoAndPwa:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"geo-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        await shop_with_product(shop_client, slug)
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}/geo")
         assert resp.status_code == 200, resp.text
         body = resp.json()
@@ -269,7 +244,7 @@ class TestStorefrontGeoAndPwa:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"pwa-{unique_id[:8]}"
-        await _shop_with_product(shop_client, slug)
+        await shop_with_product(shop_client, slug)
         manifest = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/storefront/{slug}/manifest.webmanifest"
         )

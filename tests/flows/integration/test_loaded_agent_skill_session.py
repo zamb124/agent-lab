@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import pytest
 from a2a.types import Task
@@ -19,16 +17,17 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind
 from core.a2a.codec import get_part_data, part_has_data
-from core.authz.company_sync import sync_company_member_roles
-from core.authz.models import AuthzObject
 from core.clients.llm import setup_mock_responses
-from core.context import get_context
+from core.context import require_active_company, require_context
 from core.errors import ToolExecutionError
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
 from core.types import JsonObject, JsonValue
 from core.ui_document.protocol import UI_ARTIFACT_ID
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.agent_skills_harness import company_scope
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.tools import captured_tool_names
 
 _CALC_SCHEMA: JsonObject = {
     "type": "object",
@@ -38,11 +37,13 @@ _CALC_SCHEMA: JsonObject = {
 }
 
 
-def _company_id() -> str:
-    context = get_context()
-    if context is None or context.active_company is None:
-        raise RuntimeError("test context with active_company is required")
-    return context.active_company.company_id
+pytestmark = pytest.mark.usefixtures("skill_actor")
+
+
+@pytest.fixture
+async def skill_actor(di: FlowsDi, unique_id: str) -> AsyncIterator[None]:
+    async with company_scope(f"skills_{unique_id}", unique_id, di):
+        yield
 
 
 def _llm_node(
@@ -76,44 +77,6 @@ async def _open_flow(di: FlowsDi, flow_id: str) -> Flow:
     if not isinstance(loaded, Flow):
         raise RuntimeError(f"{flow_id} did not build a Flow")
     return loaded
-
-
-async def _viewer(di: FlowsDi, unique_id: str) -> str:
-    user_id = f"user-{unique_id}"
-    company_id = _company_id()
-    await sync_company_member_roles(
-        di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=["owner", "admin"],
-    )
-    company = AuthzObject.company(company_id)
-    deadline = time.monotonic() + 10.0
-    while not await di.authz_service.can_view(company, user_id=user_id):
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"can_view timeout for {user_id} on {company_id}")
-        await asyncio.sleep(0.05)
-    return user_id
-
-
-def _captured_tool_names(call: JsonObject) -> set[str]:
-    names: set[str] = set()
-    raw_tools = call.get("tools")
-    if not isinstance(raw_tools, list):
-        return names
-    for tool in raw_tools:
-        if not isinstance(tool, dict):
-            continue
-        direct = tool.get("name")
-        if isinstance(direct, str) and direct.strip():
-            names.add(direct)
-            continue
-        function = tool.get("function")
-        if isinstance(function, dict):
-            function_name = function.get("name")
-            if isinstance(function_name, str) and function_name.strip():
-                names.add(function_name)
-    return names
 
 
 async def _save_flow(
@@ -223,7 +186,6 @@ async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str
     skill_id = f"resume-skill-{unique_id}"
     flow_id = f"resume_flow_{unique_id}"
     node_id = f"main_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="Use calculator.", tool_id="calculator", depends_on=[])
     await _save_flow(
         flow_id,
@@ -250,7 +212,10 @@ async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, flow_id)
     parked = await run_flow(di=di, flow=flow, state=state)
@@ -270,7 +235,7 @@ async def test_ask_user_resume_keeps_skill_and_records_the_answer(unique_id: str
     assert resumed.response == "eight"
     assert resumed.loaded_agent_skill_ids[node_id] == [skill_id]
     task = await A2ATaskProjection.any_task_in_company(
-        company_id=_company_id(),
+        company_id=require_active_company().company_id,
         task_id=parked.task_id,
     )
     assert task is not None
@@ -291,7 +256,6 @@ async def test_other_node_and_depends_on_do_not_receive_unloaded_tools(
     flow_id = f"scope_flow_{unique_id}"
     node_id = f"owner_{unique_id}"
     other_id = f"other_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(child_id, body="Child body", tool_id="calculator", depends_on=[])
     await _skill(parent_id, body="Parent body", tool_id=None, depends_on=[child_id])
     await _save_flow(
@@ -317,7 +281,7 @@ async def test_other_node_and_depends_on_do_not_receive_unloaded_tools(
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     flow = await _open_flow(di, flow_id)
     done = await run_flow(di=di, flow=flow, state=state)
@@ -326,7 +290,7 @@ async def test_other_node_and_depends_on_do_not_receive_unloaded_tools(
     calls = await mock_llm_capture()
     assert calls
     for call in calls:
-        assert "calculator" not in _captured_tool_names(call)
+        assert "calculator" not in captured_tool_names(call)
 
 
 @pytest.mark.asyncio
@@ -339,7 +303,6 @@ async def test_catalog_edit_is_visible_on_the_next_run_without_reload(
     skill_id = f"edit-skill-{unique_id}"
     flow_id = f"edit_flow_{unique_id}"
     node_id = f"edit_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="OLD BODY", tool_id="calculator", depends_on=[])
     await _save_flow(
         flow_id,
@@ -363,14 +326,14 @@ async def test_catalog_edit_is_visible_on_the_next_run_without_reload(
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     flow = await _open_flow(di, flow_id)
     loaded = await run_flow(di=di, flow=flow, state=state)
     assert loaded.loaded_agent_skill_ids[node_id] == [skill_id]
     loaded_calls = await mock_llm_capture()
     assert loaded_calls
-    assert "calculator" in _captured_tool_names(loaded_calls[-1])
+    assert "calculator" in captured_tool_names(loaded_calls[-1])
     assert "OLD BODY" in json.dumps(loaded_calls[-1], ensure_ascii=False)
     _ = await AgentSkill.update(
         AgentSkillUpdatePayload(
@@ -393,7 +356,7 @@ async def test_catalog_edit_is_visible_on_the_next_run_without_reload(
     edited_calls = await mock_llm_capture()
     fresh = edited_calls[len(loaded_calls) :]
     assert fresh
-    assert "calculator" not in _captured_tool_names(fresh[-1])
+    assert "calculator" not in captured_tool_names(fresh[-1])
     assert "NEW BODY" in json.dumps(fresh[-1], ensure_ascii=False)
 
 
@@ -406,7 +369,6 @@ async def test_child_flow_starts_without_parent_skills(unique_id: str, di: Flows
     child_fid = f"child_flow_{unique_id}"
     parent_node = f"parent_{unique_id}"
     child_node = f"child_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(parent_skill, body="PARENT", tool_id=None, depends_on=[])
     await _skill(child_skill, body="CHILD", tool_id=None, depends_on=[])
     await _save_flow(
@@ -454,7 +416,10 @@ async def test_child_flow_starts_without_parent_skills(unique_id: str, di: Flows
         ]
     )
     state = workflow_state(
-        flow_id=parent_fid, unique_id=unique_id, content="go", user_id=user_id
+        flow_id=parent_fid,
+        unique_id=unique_id,
+        content="go",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, parent_fid)
     result = await run_flow(di=di, flow=flow, state=state)
@@ -471,7 +436,6 @@ async def test_deleted_skill_fails_the_next_run(unique_id: str, di: FlowsDi) -> 
     skill_id = f"gone-skill-{unique_id}"
     flow_id = f"gone_flow_{unique_id}"
     node_id = f"gone_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="TEMP", tool_id=None, depends_on=[])
     await _save_flow(
         flow_id,
@@ -488,7 +452,7 @@ async def test_deleted_skill_fails_the_next_run(unique_id: str, di: FlowsDi) -> 
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     flow = await _open_flow(di, flow_id)
     loaded = await run_flow(di=di, flow=flow, state=state)
@@ -507,7 +471,6 @@ async def test_parallel_load_and_ask_user_keeps_skill(unique_id: str, di: FlowsD
     skill_id = f"wave-skill-{unique_id}"
     flow_id = f"wave_flow_{unique_id}"
     node_id = f"wave_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="Use calculator.", tool_id="calculator", depends_on=[])
     await _save_flow(
         flow_id,
@@ -533,7 +496,10 @@ async def test_parallel_load_and_ask_user_keeps_skill(unique_id: str, di: FlowsD
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, flow_id)
     parked = await run_flow(di=di, flow=flow, state=state)
@@ -561,7 +527,6 @@ async def test_handoff_child_does_not_inherit_or_return_parent_skills(unique_id:
     child_fid = f"handoff_child_{unique_id}"
     parent_node = f"parent_{unique_id}"
     child_node = f"child_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(parent_skill, body="PARENT", tool_id=None, depends_on=[])
     await _skill(child_skill, body="CHILD", tool_id=None, depends_on=[])
     await _save_flow(
@@ -609,7 +574,10 @@ async def test_handoff_child_does_not_inherit_or_return_parent_skills(unique_id:
         ]
     )
     state = workflow_state(
-        flow_id=parent_fid, unique_id=unique_id, content="go", user_id=user_id
+        flow_id=parent_fid,
+        unique_id=unique_id,
+        content="go",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, parent_fid)
     result = await run_flow(di=di, flow=flow, state=state)
@@ -627,7 +595,6 @@ async def test_nested_llm_tool_keeps_skills_off_the_parent(unique_id: str, di: F
     flow_id = f"nested_flow_{unique_id}"
     node_id = f"main_{unique_id}"
     sub_id = f"sub_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="NESTED", tool_id=None, depends_on=[])
     await _save_flow(
         flow_id,
@@ -669,7 +636,10 @@ async def test_nested_llm_tool_keeps_skills_off_the_parent(unique_id: str, di: F
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, flow_id)
     result = await run_flow(di=di, flow=flow, state=state)
@@ -687,7 +657,6 @@ async def test_parallel_superstep_unions_skill_lists(unique_id: str, di: FlowsDi
     flow_id = f"union_flow_{unique_id}"
     left_node = f"left_{unique_id}"
     right_node = f"right_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(left_id, body="LEFT BODY", tool_id=None, depends_on=[])
     await _skill(right_id, body="RIGHT BODY", tool_id=None, depends_on=[])
     await _save_flow(
@@ -728,7 +697,9 @@ async def test_parallel_superstep_unions_skill_lists(unique_id: str, di: FlowsDi
         },
         responses={left_id: "left done", right_id: "right done"},
     )
-    state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="", user_id=user_id)
+    state = workflow_state(
+        flow_id=flow_id, unique_id=unique_id, content="", user_id=require_context().user.user_id
+    )
     flow = await _open_flow(di, flow_id)
     done = await run_flow(di=di, flow=flow, state=state)
     assert done.loaded_agent_skill_ids == {left_node: [left_id], right_node: [right_id]}
@@ -745,7 +716,6 @@ async def test_two_loads_keep_order_and_do_not_dump_bodies_before_load(
     second_id = f"order-b-{unique_id}"
     flow_id = f"order_flow_{unique_id}"
     node_id = f"order_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(first_id, body=f"BODY-A-{unique_id}", tool_id=None, depends_on=[])
     await _skill(second_id, body=f"BODY-B-{unique_id}", tool_id=None, depends_on=[])
     await _save_flow(
@@ -769,7 +739,10 @@ async def test_two_loads_keep_order_and_do_not_dump_bodies_before_load(
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     flow = await _open_flow(di, flow_id)
     parked = await run_flow(di=di, flow=flow, state=state)
@@ -797,7 +770,6 @@ async def test_parallel_loads_record_both_ids_once(unique_id: str, di: FlowsDi) 
     second_id = f"wave-b-{unique_id}"
     flow_id = f"wave_ids_{unique_id}"
     node_id = f"wave_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(first_id, body="A", tool_id=None, depends_on=[])
     await _skill(second_id, body="B", tool_id=None, depends_on=[])
     await _save_flow(
@@ -818,7 +790,7 @@ async def test_parallel_loads_record_both_ids_once(unique_id: str, di: FlowsDi) 
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     recorded = done.loaded_agent_skill_ids[node_id]
@@ -836,7 +808,6 @@ async def test_repeat_load_is_idempotent_until_the_next_run(
     skill_id = f"idem-skill-{unique_id}"
     flow_id = f"idem_flow_{unique_id}"
     node_id = f"idem_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="OLD BODY", tool_id="calculator", depends_on=[])
     await _save_flow(
         flow_id,
@@ -854,14 +825,14 @@ async def test_repeat_load_is_idempotent_until_the_next_run(
         response_queue=[_load_call(skill_id), _load_call(skill_id), {"type": "text", "content": "once"}]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     loaded = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert loaded.response == "once"
     assert loaded.loaded_agent_skill_ids[node_id] == [skill_id]
     assert any("already_loaded" in text and "true" in text.lower() for text in _message_texts(loaded))
     task = await A2ATaskProjection.any_task_in_company(
-        company_id=_company_id(), task_id=loaded.task_id
+        company_id=require_active_company().company_id, task_id=loaded.task_id
     )
     assert task is not None
     assert _skill_activity_ids(task) == [skill_id]
@@ -883,7 +854,7 @@ async def test_repeat_load_is_idempotent_until_the_next_run(
     assert edited.response == "edited"
     fresh = json.dumps((await mock_llm_capture())[-1], ensure_ascii=False)
     assert "NEW BODY" in fresh
-    assert "calculator" not in _captured_tool_names((await mock_llm_capture())[-1])
+    assert "calculator" not in captured_tool_names((await mock_llm_capture())[-1])
 
 
 @pytest.mark.asyncio
@@ -893,7 +864,6 @@ async def test_cycle_reload_does_not_duplicate_the_id(unique_id: str, di: FlowsD
     second_id = f"cycle-b-{unique_id}"
     flow_id = f"cycle_flow_{unique_id}"
     node_id = f"cycle_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(first_id, body="A", tool_id=None, depends_on=[])
     await _skill(second_id, body="B", tool_id=None, depends_on=[first_id])
     _ = await AgentSkill.update(
@@ -922,7 +892,7 @@ async def test_cycle_reload_does_not_duplicate_the_id(unique_id: str, di: FlowsD
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert done.response == "cycled"
@@ -936,7 +906,6 @@ async def test_unattached_skill_load_fails(unique_id: str, di: FlowsDi) -> None:
     foreign_id = f"foreign-{unique_id}"
     flow_id = f"foreign_flow_{unique_id}"
     node_id = f"foreign_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(attached_id, body="ATTACHED", tool_id=None, depends_on=[])
     await _skill(foreign_id, body="FOREIGN", tool_id=None, depends_on=[])
     await _save_flow(
@@ -946,7 +915,7 @@ async def test_unattached_skill_load_fails(unique_id: str, di: FlowsDi) -> None:
     )
     _ = setup_mock_responses(response_queue=[_load_call(foreign_id)])
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     with pytest.raises(ToolExecutionError, match="not attached"):
         _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
@@ -961,7 +930,6 @@ async def test_load_depth_safety_stop_persists_the_accepted_prefix(
     skill_ids = [f"depth-{index}-{unique_id}" for index in range(65)]
     flow_id = f"depth_flow_{unique_id}"
     node_id = f"depth_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     for index in range(len(skill_ids) - 1, -1, -1):
         child = [skill_ids[index + 1]] if index + 1 < len(skill_ids) else []
         await _skill(skill_ids[index], body=skill_ids[index], tool_id=None, depends_on=child)
@@ -970,7 +938,7 @@ async def test_load_depth_safety_stop_persists_the_accepted_prefix(
     await _save_flow(flow_id, {node_id: depth_node}, node_id)
     _ = setup_mock_responses(response_queue=[_load_call(skill_id) for skill_id in skill_ids])
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="load", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="load", user_id=require_context().user.user_id
     )
     with pytest.raises(ToolExecutionError, match="safety stop"):
         _ = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
@@ -991,7 +959,6 @@ async def _park_child(
     child_fid = f"{call_type}_child_{unique_id}"
     parent_node = f"parent_{unique_id}"
     child_node = f"child_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(parent_skill, body="PARENT", tool_id=None, depends_on=[])
     await _skill(child_skill, body="CHILD", tool_id="calculator", depends_on=[])
     await _save_flow(
@@ -1040,7 +1007,10 @@ async def _park_child(
         ]
     )
     state = workflow_state(
-        flow_id=parent_fid, unique_id=unique_id, content="go", user_id=user_id
+        flow_id=parent_fid,
+        unique_id=unique_id,
+        content="go",
+        user_id=require_context().user.user_id,
     )
     parked = await run_flow(di=di, flow=await _open_flow(di, parent_fid), state=state)
     assert parked.interrupt is not None
@@ -1122,7 +1092,6 @@ async def test_nested_ask_user_resume_restores_only_the_nested_skill(
     flow_id = f"nested_ask_{unique_id}"
     node_id = f"main_{unique_id}"
     sub_id = f"sub_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body="NESTED", tool_id="calculator", depends_on=[])
     await _save_flow(
         flow_id,
@@ -1160,7 +1129,10 @@ async def test_nested_ask_user_resume_restores_only_the_nested_skill(
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert parked.interrupt is not None
@@ -1186,7 +1158,6 @@ async def test_reference_stays_readable_after_ask_user_resume(unique_id: str, di
     skill_id = f"ref-live-{unique_id}"
     flow_id = f"ref_flow_{unique_id}"
     node_id = f"ref_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     record = await di.files_service.create(
         FileCreateSpec.model_validate(
             {
@@ -1234,7 +1205,10 @@ async def test_reference_stays_readable_after_ask_user_resume(unique_id: str, di
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="start", user_id=user_id
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="start",
+        user_id=require_context().user.user_id,
     )
     parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert parked.loaded_agent_skill_ids[node_id] == [skill_id]
@@ -1267,7 +1241,6 @@ async def test_user_code_cannot_assign_loaded_skill_ids(unique_id: str, di: Flow
     flow_id = f"frozen_flow_{unique_id}"
     node_id = f"frozen_{unique_id}"
     tool_id = f"forge_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _save_flow(
         flow_id,
         {
@@ -1303,7 +1276,7 @@ async def test_user_code_cannot_assign_loaded_skill_ids(unique_id: str, di: Flow
         ]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="go", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="go", user_id=require_context().user.user_id
     )
     done = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert done.response == "kept"
@@ -1318,7 +1291,6 @@ async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
     skill_id = f"remote-skill-{unique_id}"
     flow_id = f"remote_flow_{unique_id}"
     node_id = f"main_{unique_id}"
-    user_id = await _viewer(di, unique_id)
     await _skill(skill_id, body=f"REMOTE-BODY-{unique_id}", tool_id=None, depends_on=[])
     received = remote_flow_server["received"]
     base_url = remote_flow_server["url"]
@@ -1343,7 +1315,7 @@ async def test_remote_flow_does_not_receive_or_clear_loaded_skills(
         response_queue=[_load_call(skill_id), {"type": "text", "content": "ready"}]
     )
     state = workflow_state(
-        flow_id=flow_id, unique_id=unique_id, content="go", user_id=user_id
+        flow_id=flow_id, unique_id=unique_id, content="go", user_id=require_context().user.user_id
     )
     parked = await run_flow(di=di, flow=await _open_flow(di, flow_id), state=state)
     assert parked.remote_wait is not None

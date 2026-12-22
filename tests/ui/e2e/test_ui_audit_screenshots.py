@@ -1,7 +1,7 @@
 """Проверка загрузки и геометрии сервисов на трёх размерах экрана.
 
-После make test-up запустить в окружении make test-ui
-    UI_E2E_USE_LVH_ME=1 uv run pytest -n 2 --maxschedchunk=2 -q \
+Запуск через make test ONLY=ui
+    uv run pytest -n 2 --maxschedchunk=2 -q \
         tests/ui/e2e/test_mobile_navigation.py tests/ui/e2e/test_ui_audit_screenshots.py \
         tests/ui/e2e/test_ui_page_gallery.py tests/ui/e2e/test_ui_dialog_gallery.py tests/ui/e2e/test_sync_mobile.py
 
@@ -20,8 +20,7 @@ from pathlib import Path
 import pytest
 from playwright.async_api import Page, Route, expect
 
-from tests.fixtures import auth
-from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.e2e.ui_gallery import (
     APEX,
@@ -35,7 +34,6 @@ from tests.ui.e2e.ui_gallery import (
     route_slug,
 )
 
-system_admin_page_token = auth.auth_token_system
 # (svc, url, shell_selector) — авторизованные маршруты компании текущего воркера.
 ROUTES: list[tuple[str, str, str]] = [
     ("frontend", f"{CO}:9004/dashboard", "frontend-app"),
@@ -45,12 +43,12 @@ ROUTES: list[tuple[str, str, str]] = [
     ("frontend", f"{CO}:9004/team", "frontend-app"),
     ("frontend", f"{CO}:9004/billing", "frontend-app"),
     ("frontend", f"{CO}:9004/settings", "frontend-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/notes", "crm-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/entities", "crm-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/graph", "crm-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/tasks", "crm-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/namespaces", "crm-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/settings", "crm-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/notes", "networkle-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/entities", "networkle-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/graph", "networkle-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/tasks", "networkle-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/namespaces", "networkle-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/settings", "networkle-app"),
     ("flows", f"{CO}:9001/flows/example_react", "flows-app"),
     ("flows", f"{CO}:9001/flows/example_react/editor", "flows-app"),
     ("flows", f"{CO}:9001/flows/skills", "flows-app"),
@@ -78,7 +76,7 @@ ROUTES: list[tuple[str, str, str]] = [
     *[("frontend", f"{CO}:9004/{path}", "frontend-app") for path in (
         "access", "api-keys", "company-variables", "company-voice-providers", "embed-configs", "scheduler-tasks",
     )],
-    *[("crm", f"{CO}:{TEST_CRM_PORT}/crm/{path}", "crm-app") for path in (
+    *[("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/{path}", "networkle-app") for path in (
         "entities/new", "suggests", "access-requests", "templates", "relationship_types", "namespace_imports", "services",
     )],
     ("flows", f"{CO}:9001/flows/", "flows-app"),
@@ -105,7 +103,7 @@ PUBLIC_ROUTES: list[tuple[str, str, str]] = [
 
 DARK_SPOT_CHECK = [
     ("frontend", f"{CO}:9004/dashboard", "frontend-app"),
-    ("crm", f"{CO}:{TEST_CRM_PORT}/crm/notes", "crm-app"),
+    ("networkle", f"{CO}:{TEST_NETWORKLE_PORT}/networkle/notes", "networkle-app"),
     ("flows", f"{CO}:9001/flows/example_react/editor", "flows-app"),
     ("sync", f"{CO}:9005/sync/", "sync-app"),
 ]

@@ -10,7 +10,7 @@ import pytest
 from httpx2 import ASGITransport, AsyncClient
 
 from apps.flows.src.models import ExternalAgentStatus, FlowConfig, FlowType
-from tests.flows.conftest import persist_owned_flow
+from tests.flows._flow_versions import persist_owned_flow
 from tests.flows.fixtures.external_agent.main import external_agent_app
 
 

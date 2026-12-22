@@ -138,7 +138,7 @@ def _assemble(
     special = _special_vertices(
         mode, vertex_ids, barriers, signal_delay, signals, restrictions
     )
-    full_time, arr_node, dep_node, n_nodes = _expand_gadgets(
+    full_time, arr_node, dep_node, finish_node, n_nodes = _expand_gadgets(
         d_ui,
         d_vi,
         d_e,
@@ -164,6 +164,7 @@ def _assemble(
         n_nodes=n_nodes,
         arr_node=arr_node,
         dep_node=dep_node,
+        finish_node=finish_node,
     )
 
 
@@ -237,7 +238,7 @@ def _expand_gadgets(
     signals: set[int],
     vertex_ids: _i64,
     restrictions: list[tuple[int, int, int, str]],
-) -> tuple[CsrGraph, dict[tuple[int, int], int], dict[tuple[int, int], int], int]:
+) -> tuple[CsrGraph, dict[tuple[int, int], int], dict[tuple[int, int], int], dict[int, int], int]:
     """Развёртка special-вершин в vin/vout-полуузлы с переходами-штрафами.
 
     ``vin`` — «приехал в вершину по конкретному ребру», ``vout`` — «стою
@@ -246,7 +247,7 @@ def _expand_gadgets(
     ребру разрешён, как в TRSP), светофор — ``signal_delay``.
     """
     if len(special) == 0:
-        return _to_csr(d_ui, d_vi, d_w, d_e, d_back, n_base), {}, {}, n_base
+        return _to_csr(d_ui, d_vi, d_w, d_e, d_back, n_base), {}, {}, {}, n_base
 
     in_pos: npt.NDArray[np.intp] = np.flatnonzero(np.isin(d_vi, special))
     out_pos: npt.NDArray[np.intp] = np.flatnonzero(np.isin(d_ui, special))
@@ -270,6 +271,13 @@ def _expand_gadgets(
     tr_w: list[float] = []
     arr_node: dict[tuple[int, int], int] = {}
     dep_node: dict[tuple[int, int], int] = {}
+    finish_node: dict[int, int] = {}
+
+    def transition(src: int, dst: int, cost: float = 0.0) -> None:
+        tr_u.append(src)
+        tr_v.append(dst)
+        tr_w.append(cost)
+
     next_idx = n_base
     for v in special_v:
         vid = vertex_ids_v[v]
@@ -278,22 +286,25 @@ def _expand_gadgets(
         vin = {i: next_idx + j for j, i in enumerate(vi_in)}
         base_out = next_idx + len(vi_in)
         vout = {i: base_out + j for j, i in enumerate(vo_out)}
-        next_idx = base_out + len(vo_out)
+        finish = base_out + len(vo_out)
+        finish_node[v] = finish
+        next_idx = finish + 1
+        transition(v, finish)
         delay = signal_delay if vid in signals else 0.0
         blocked = vid in barriers
         forbid = _forbidden_pairs(restr_by_via.get(vid), vi_in, vo_out, d_way_v)
         for i, ni in vin.items():
             arr_node[(v, d_e_v[i])] = ni
+            transition(ni, finish)
             for j, nj in vout.items():
                 same = d_e_v[i] == d_e_v[j]
                 pen = 0.0 if same else delay + (FORBIDDEN if blocked else 0.0)
                 if (i, j) in forbid:
                     pen += FORBIDDEN
-                tr_u.append(ni)
-                tr_v.append(nj)
-                tr_w.append(pen)
+                transition(ni, nj, pen)
         for i, nj in vout.items():
             dep_node[(v, d_e_v[i])] = nj
+            transition(v, nj)
         for i, ni in vin.items():
             d_vi_v[i] = ni
         for i, nj in vout.items():
@@ -306,7 +317,7 @@ def _expand_gadgets(
     ae: _i64 = np.concatenate([d_e, np.full(len(tr_u), -1, dtype=np.int64)])
     ab: _bool = np.concatenate([d_back, np.zeros(len(tr_u), dtype=bool)])
     g = _to_csr(au, av, aw, ae, ab, n_nodes)
-    return g, arr_node, dep_node, n_nodes
+    return g, arr_node, dep_node, finish_node, n_nodes
 
 
 def _group_by_vertex(

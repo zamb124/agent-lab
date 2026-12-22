@@ -12,6 +12,7 @@ import shlex
 import subprocess
 import sys
 
+from scripts.dev.process_env import child_environment
 from scripts.gates.kit import REPO_ROOT
 from scripts.gates.registry import GATES, Gate, by_name, select_suite
 
@@ -24,11 +25,10 @@ def _split_extra(argv: list[str]) -> tuple[list[str], list[str]]:
 
 
 def _run(gate: Gate, extra: list[str]) -> int:
-    argv = [*gate.argv, *extra]
-    if argv[0] == "python":
-        argv[0] = sys.executable
     print(f"=== {gate.name} ===", flush=True)
-    completed = subprocess.run(argv, cwd=REPO_ROOT, check=False)
+    completed = subprocess.run(
+        [*gate.command, *extra], cwd=REPO_ROOT, env=child_environment(), check=False
+    )
     return completed.returncode
 
 

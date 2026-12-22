@@ -9,6 +9,16 @@ import type { PlatformEvent } from '../../../../core/frontend/static/lib/events/
 const ev = (type: string, payload: unknown = null, ts = 1000): PlatformEvent => ({ id: `id_${type}`, type, payload, meta: { ts, source: 'local', causation_id: null, correlation_id: null, trace_id: null } });
 
 describe('authReducer: initialAuthState', () => {
+    it('keeps the public page visible and releases navigation on every probe outcome', () => {
+        const guest = authReducer(initialAuthState, ev(CoreEvents.AUTH_ASSUMED_ANONYMOUS));
+        const checking = authReducer(guest, ev(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED));
+        expect(checking).toEqual({ ...guest, silentProbePending: true });
+        expect(authReducer(checking, ev(CoreAuthEvents.USER_SILENT_PROBE_FAILED))).toEqual(guest);
+        expect(authReducer(checking, ev(CoreEvents.AUTH_ASSUMED_ANONYMOUS))).toEqual(guest);
+        expect(authReducer(checking, ev(CoreEvents.AUTH_USER_LOADED, { user: { user_id: 'x' } })))
+            .toMatchObject({ status: 'authenticated', silentProbePending: false });
+    });
+
     it('заморожен и имеет ожидаемые поля', () => {
         expect(Object.isFrozen(initialAuthState)).toBe(true);
         expect(initialAuthState.status).toBe('unknown');

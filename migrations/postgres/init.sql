@@ -3,7 +3,7 @@
 -- База platform_shared создаётся через POSTGRES_DB образа Postgres; здесь — остальные сервисные БД.
 
 CREATE DATABASE platform_agents;
-CREATE DATABASE platform_crm;
+CREATE DATABASE platform_networkle;
 CREATE DATABASE platform_sync;
 CREATE DATABASE platform_rag;
 CREATE DATABASE platform_office;
@@ -22,7 +22,7 @@ CREATE DATABASE platform_datasource_customer;
 
 GRANT ALL PRIVILEGES ON DATABASE platform_shared TO platform_user;
 GRANT ALL PRIVILEGES ON DATABASE platform_agents TO platform_user;
-GRANT ALL PRIVILEGES ON DATABASE platform_crm TO platform_user;
+GRANT ALL PRIVILEGES ON DATABASE platform_networkle TO platform_user;
 GRANT ALL PRIVILEGES ON DATABASE platform_sync TO platform_user;
 GRANT ALL PRIVILEGES ON DATABASE platform_rag TO platform_user;
 GRANT ALL PRIVILEGES ON DATABASE platform_office TO platform_user;
@@ -45,7 +45,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 \connect platform_agents
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 
-\connect platform_crm
+\connect platform_networkle
 CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
 CREATE EXTENSION IF NOT EXISTS vector;
 

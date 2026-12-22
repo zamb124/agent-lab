@@ -9,14 +9,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import cast
 
 import pytest
 from fastapi import FastAPI
 
-from apps.crm.models.api import MemoryRecallRequest
-from apps.crm.models.crm_entity import CRMEntity
 from apps.flows.src.durable_execution import (
     NodeScheduledPayload,
     SuperstepStartedPayload,
@@ -25,96 +22,50 @@ from apps.flows.src.durable_execution import (
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.nodes import LlmNode
-from apps.flows.src.services.flows_loader import FlowsLoader
+from apps.networkle.models.api import MemoryRecallRequest
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.config import get_settings
-from core.context import clear_context, set_context
-from core.identity.company_membership import set_company_member_roles
-from core.models.context_models import Context
-from core.models.identity_models import Company, User
 from core.types import JsonObject
-from tests.flows.agent_skills_harness import make_skill_state
+from tests.fixtures.auth import Principal, seed_principal
+from tests.flows.agent_skills_harness import consume_runner
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-from tests.flows.integration.test_agent_skills_runtime import (
-    _consume_runner,
-    _persist_runner_state,
-)
+from tests.flows.fixtures.durable import persist_runner_state
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
-
-
-def _ctx(company_id: str, user_id: str, tag: str) -> Context:
-    return Context(
-        user=User(user_id=user_id, name=f"User {user_id}"),
-        active_company=Company(company_id=company_id, name=f"Company {company_id}", subdomain=""),
-        session_id=f"e2e_{tag}",
-        channel="test",
-        metadata={},
-    )
 
 
 async def test_lara_memory_end_to_end_user1_writes_user2_reads(
     app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
+    frontend_di,
+    lara_owner: Principal,
     di,
-    crm_di,
+    networkle_di,
 ) -> None:
-    company_id = f"e2eco-{unique_id}"
-    user1 = f"e2eu1-{unique_id}"
-    user2 = f"e2eu2-{unique_id}"
+    from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
 
-    company = Company(
-        company_id=company_id,
-        name=f"Company {company_id}",
-        subdomain=f"e2e-{unique_id}",
-        owner_user_id=user1,
-        members={},
+    company_id = lara_owner.company_id
+    reader = await seed_principal(
+        frontend_di, company_id=company_id, unique_id=f"reader-{unique_id}", roles=["member"],
     )
-    _ = await Company.set(company)
-    for uid, roles in ((user1, ["owner"]), (user2, ["member"])):
-        user = User(user_id=uid, name=f"User {uid}")
-        _ = await User.set(user)
-        _ = await set_company_member_roles(
-            authz=di.authz_service, company=company, user=user, roles=roles
-        )
-
-    set_context(_ctx(company_id, user1, f"init_{unique_id}"))
-    try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        from apps.flows.src.services.flows_loader import load_tools_to_db
-
-        _ = await load_tools_to_db(
-            flow_access_service=di.flow_access_service,
-            company_id=company_id,
-        )
-        from apps.flows.src.services.platform_assistant_skills import seed_platform_assistant_skills
-
+    async with lara_owner.context():
         _ = await seed_platform_assistant_skills(di.files_service, company_id)
-        loader = FlowsLoader(
-            bundles_dir=Path("apps/flows/bundles"),
-            registry_path=Path("apps/flows/registry.yaml"),
-            flow_access_service=di.flow_access_service,
-            files_service=di.files_service,
-            agent_memory_provisioner=di.agent_memory_provisioner,
-        )
-        _ = await loader._load_flow_bundle("lara")
-    finally:
-        clear_context()
-
-    # живой ход user1: main-нода lara, memory резолвится из flow-level ресурсов
-    set_context(_ctx(company_id, user1, f"u1_{unique_id}"))
-    try:
         flow = await FlowConfig.current_for_flow("lara")
         assert flow is not None
         assert "memory" in flow.resources, "memory resource потерян в копии lara"
+        assert flow.nodes is not None
         main_raw = flow.nodes.get("main")
         assert main_raw is not None
         main_payload = dict(main_raw)
         main_payload["node_id"] = "main"
         node_config = NodeConfig.model_validate(main_payload)
 
-        state = make_skill_state(flow_id="lara", unique_id=unique_id, content="запомни: наш главный поставщик Ромашка")
-        di = await _persist_runner_state(app, state)
+        state = workflow_state(
+            flow_id="lara", unique_id=unique_id, content="запомни: наш главный поставщик Ромашка"
+        )
+        di = await persist_runner_state(app, state)
         await ensure_workflow_started(
             di=di,
             state=state,
@@ -128,7 +79,7 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
             execution=di.node_constructor.execution_context,
             redis_client=di.node_constructor.redis_client,
             flow_factory=di.flow_factory,
-            crm_client=di.node_constructor.crm_client,
+            networkle_client=di.node_constructor.networkle_client,
             rag_client=di.node_constructor.rag_client,
             namespace_service=di.node_constructor.namespace_service,
             authz_service=di.node_constructor.authz_service,
@@ -172,12 +123,10 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
             node_schedule_sequence=scheduled_event.sequence,
             superstep_sequence=superstep_event.sequence,
         )
-        await _consume_runner(runner, state, content="запомни: наш главный поставщик Ромашка")
-    finally:
-        clear_context()
+        await consume_runner(runner, state, content="запомни: наш главный поставщик Ромашка")
 
     # experience-факт записан именно в банк lara-memory компании
-    rows = await CRMEntity.objects.filter(namespace="lara-memory", entity_type="fact", company_id=company_id).all()
+    rows = await NetworkleEntity.objects.filter(namespace="lara-memory", entity_type="fact", company_id=company_id).all()
     items = [row.model_dump(mode="json") for row in rows]
     experience = [
         item
@@ -187,20 +136,15 @@ async def test_lara_memory_end_to_end_user1_writes_user2_reads(
     assert len(experience) == 1, f"experience-факт не записан в lara-memory: {items}"
 
     # ФИНАЛЬНОЕ ДОКАЗАТЕЛЬСТВО: user2 той же компании — recall видит факт user1
-    set_context(_ctx(company_id, user2, f"u2_{unique_id}"))
-    try:
-        response = await crm_di.entity_service.recall_memory(
+    async with reader.context():
+        response = await networkle_di.entity_service.recall_memory(
             MemoryRecallRequest(namespace="lara-memory", query="поставщик опыт работа", budget="wide", max_tokens=4096)
         )
         names = [item.name for item in response.items]
         assert len(response.items) >= 1, f"user2 не видит память user1 — sharing сломан: {names}"
-    finally:
-        clear_context()
-async def test_lara_interface_exposes_memory_bank_for_chat_brain(
-    unique_id: str,
-    di,
-    crm_di,
-) -> None:
+
+
+async def test_lara_interface_exposes_memory_bank_for_chat_brain(lara_owner: Principal) -> None:
     """Банк lara-memory виден в interface-ответе — мозг в шапке чата с первого экрана.
 
     scan_flow_memory_banks — честный скан конфига копии lara: flow-level ресурс
@@ -208,40 +152,7 @@ async def test_lara_interface_exposes_memory_bank_for_chat_brain(
     """
     from apps.flows.src.services.flow_memory_banks import scan_flow_memory_banks
 
-    company_id = f"ifco-{unique_id}"
-    owner_id = f"ifow-{unique_id}"
-    company = Company(
-        company_id=company_id,
-        name=f"Company {company_id}",
-        subdomain=f"if-{unique_id}",
-        owner_user_id=owner_id,
-        members={},
-    )
-    _ = await Company.set(company)
-    owner = User(user_id=owner_id, name=f"User {owner_id}")
-    _ = await User.set(owner)
-    _ = await set_company_member_roles(
-        authz=di.authz_service, company=company, user=owner, roles=["owner"]
-    )
-
-    set_context(_ctx(company_id, owner_id, f"if_{unique_id}"))
-    try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        from apps.flows.src.services.flows_loader import load_tools_to_db
-
-        _ = await load_tools_to_db(
-            flow_access_service=di.flow_access_service,
-            company_id=company_id,
-        )
-        loader = FlowsLoader(
-            bundles_dir=Path("apps/flows/bundles"),
-            registry_path=Path("apps/flows/registry.yaml"),
-            flow_access_service=di.flow_access_service,
-            files_service=di.files_service,
-            agent_memory_provisioner=di.agent_memory_provisioner,
-        )
-        _ = await loader._load_flow_bundle("lara")
-
+    async with lara_owner.context():
         flow = await FlowConfig.current_for_flow("lara")
         assert flow is not None
         banks = await scan_flow_memory_banks(flow, "console")
@@ -249,5 +160,3 @@ async def test_lara_interface_exposes_memory_bank_for_chat_brain(
         assert "lara-memory" in namespaces, (
             f"мозг lara-memory не виден в interface — банки: {namespaces}"
         )
-    finally:
-        clear_context()

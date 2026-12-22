@@ -1,46 +1,14 @@
 """Strict integration tests for platform index search (real Postgres, Redis, RAG, HTTP)."""
 
-import asyncio
-import time
 
 import pytest
 
 from scripts.tools.eval_search_quality import GoldenQuery, GoldenRelevantUrl, _run_query
+from tests.search.builders import ingest_runet_document, poll_index_search
 from tests.search.conftest import make_search_index_slug
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
 pytestmark = pytest.mark.timeout(120, func_only=True)
-
-
-async def _poll_index_search(
-    search_client,
-    *,
-    search_index_id: str,
-    query: str,
-    timeout_seconds: float = 90.0,
-) -> dict:
-    deadline = time.monotonic() + timeout_seconds
-    last_status = None
-    while time.monotonic() < deadline:
-        response = await search_client.post(
-            "/search/api/v1/search",
-            json={
-                "query": query,
-                "limit": 5,
-                "providers": ["index"],
-                "index_ids": [search_index_id],
-            },
-        )
-        last_status = response.status_code
-        if response.status_code == 200:
-            payload = response.json()
-            index_status = payload.get("providers", {}).get("index", {})
-            if index_status.get("ok") is True and payload.get("results"):
-                return payload
-        await asyncio.sleep(1.0)
-    raise AssertionError(
-        f"index search timeout for index={search_index_id!r}, last_status={last_status}"
-    )
 
 
 @pytest.mark.asyncio
@@ -141,18 +109,18 @@ async def test_index_search_finds_rag_content_with_source_url(
     assert rag_results
     assert marker in " ".join(item.get("content", "") for item in rag_results)
 
-    search_payload = await _poll_index_search(
+    search_payload = await poll_index_search(
         search_client,
         search_index_id=search_index_id,
         query=doc_text,
     )
-    assert search_payload["providers"]["index"]["ok"] is True
-    assert search_payload["results"]
-    top = search_payload["results"][0]
-    assert top["search_index_id"] == search_index_id
-    assert top["source_type"] == "platform_index"
-    assert top["url"] == source_url
-    assert marker in strip_snippet_highlight(top.get("snippet", ""))
+    assert search_payload.providers["index"].ok is True
+    assert search_payload.results
+    top = search_payload.results[0]
+    assert top.search_index_id == search_index_id
+    assert top.source_type == "platform_index"
+    assert top.url == source_url
+    assert marker in strip_snippet_highlight(top.snippet)
 
     # Тот же изолированный индекс должен находить эталон через публичные стадии поиска.
     target = GoldenRelevantUrl(url_substring=source_url.removeprefix("https://"), grade=3)
@@ -194,28 +162,19 @@ async def test_meta_search_runet_alias_resolves_to_index_provider(
     marker = f"runet_alias_marker_{unique_id}"
     doc_text = f"Runet alias test document with marker {marker} for index provider resolution."
 
-    ingest = await rag_client.post(
-        "/rag/api/v1/namespaces/runet:platform/ingest-text",
-        json={
-            "text": doc_text,
-            "document_name": f"runet-alias-{unique_id}.md",
-            "metadata": {
-                "source_url": f"https://runet-alias.test/{unique_id}",
-                "collection_id": "runet",
-            },
-        },
-        headers=auth_headers_system,
+    await ingest_runet_document(
+        rag_client, auth_headers_system, text=doc_text,
+        name=f"runet-alias-{unique_id}.md", url=f"https://runet-alias.test/{unique_id}",
     )
-    assert ingest.status_code == 200
 
-    payload = await _poll_index_search(
+    payload = await poll_index_search(
         search_client,
         search_index_id="runet",
         query=doc_text,
     )
-    assert payload["providers"]["index"]["ok"] is True
+    assert payload.providers["index"].ok is True
     assert any(
-        marker in strip_snippet_highlight(item.get("snippet", "")) for item in payload["results"]
+        marker in strip_snippet_highlight(item.snippet) for item in payload.results
     )
 
     alias_response = await search_client.post(

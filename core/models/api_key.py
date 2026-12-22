@@ -10,7 +10,8 @@ from pydantic import SerializerFunctionWrapHandler, model_serializer
 
 from core.context import require_active_company
 from core.models.platform_model import PlatformModel, instant_field
-from core.types import JsonObject, require_serializer_json_object
+from core.models.router_key import ROUTER_KEY_PREFIX, ROUTER_SCOPE, RouterKeyPolicy
+from core.types import JsonObject, model_json_object, require_serializer_json_object
 from core.utils.time import utcnow
 
 
@@ -31,6 +32,7 @@ class ApiKeyRecord(PlatformModel):
     key_hash: str = DbField(db_unique=True)
     key_prefix: str = DbField()
     scopes: list[str] = DbField(default_factory=list, db_type="JSONB")
+    router_policy: JsonObject | None = DbField(default=None, db_type="JSONB")
     created_by: str = DbField(db_index=True)
     revoked: bool = DbField(default=False, db_index=True)
     created_at: datetime = instant_field(default_factory=utcnow, db_index=True)
@@ -45,10 +47,19 @@ class ApiKeyRecord(PlatformModel):
 
     @classmethod
     async def issue(
-        cls, *, company_id: str, name: str, scopes: list[str], created_by: str
+        cls, *, company_id: str, name: str, scopes: list[str], created_by: str,
+        router_policy: RouterKeyPolicy | None = None,
     ) -> tuple[Self, str]:
         """Единственная вставка. В открытом виде секрет доступен только вызывающему."""
-        secret = f"hum_{secrets.token_urlsafe(32)}"
+        if router_policy is None:
+            if ROUTER_SCOPE in scopes:
+                raise ValueError("Router policy required")
+            prefix = "hum_"
+        else:
+            if scopes != [ROUTER_SCOPE] or router_policy.expires_at <= utcnow():
+                raise ValueError("Invalid Router scope or expiry")
+            prefix = ROUTER_KEY_PREFIX
+        secret = prefix + secrets.token_urlsafe(32)
         record = await cls.objects.create(
             instance=cls(
                 key_id=f"key_{secrets.token_urlsafe(16)}",
@@ -57,6 +68,7 @@ class ApiKeyRecord(PlatformModel):
                 key_hash=hashlib.sha256(secret.encode()).hexdigest(),
                 key_prefix=secret[:12],
                 scopes=scopes,
+                router_policy=model_json_object(router_policy) if router_policy else None,
                 created_by=created_by,
             )
         )
@@ -70,26 +82,43 @@ class ApiKeyRecord(PlatformModel):
         return company_id
 
     @classmethod
-    async def list_active_by_created_at_desc(
+    async def page_active_by_created_at_desc(
         cls,
         company_id: str,
         *,
         limit: int = 200,
         offset: int = 0,
-    ) -> list[Self]:
+        include_router: bool = False,
+    ) -> tuple[list[Self], int]:
         """Окно не отозванных ключей компании, ORDER BY created_at DESC. limit по умолчанию 200, offset по умолчанию 0. company_id не активной компании — ValueError."""
         scoped_company_id = cls._require_company(company_id)
-        return await (
-            cls.objects.filter(company_id=scoped_company_id, revoked=False)
-            .order_by("-created_at")
+        query = cls.objects.filter(company_id=scoped_company_id, revoked=False)
+        if not include_router:
+            query = query.filter(router_policy__isnull=True)
+        total = await query.count()
+        rows = await (
+            query.order_by("-created_at", "key_id")
             .limit(limit)
             .offset(offset)
             .all()
         )
+        return rows, total
 
     @classmethod
     async def active_by_hash(cls, key_hash: str) -> Self | None:
-        return await cls.objects.filter(key_hash=key_hash, revoked=False).get_or_none()
+        return await cls.objects.filter(key_hash=key_hash, revoked=False, router_policy__isnull=True).get_or_none()
+
+    @classmethod
+    async def active_router_key(cls, token: str, *, mark_used: bool = False) -> Self | None:
+        if not token.startswith(ROUTER_KEY_PREFIX):
+            return None
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        query = cls.objects.filter(key_hash=digest, revoked=False, router_policy__isnull=False)
+        if mark_used:
+            # UPDATE takes the row lock. The admission transaction rolls this timestamp back on denial.
+            rows = await query.update(last_used=utcnow(), returning=True)
+            return rows[0] if rows else None
+        return await query.get_or_none()
 
     @classmethod
     async def touch_last_used(cls, key_id: str, company_id: str) -> None:

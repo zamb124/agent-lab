@@ -10,8 +10,9 @@ from pydantic import TypeAdapter
 
 from core.db.migration_manifest import load_migration_manifest
 from core.db.migrations import registered_migration_tables
+from core.db.parallel import across_databases
 from core.db.postgres_service_databases import open_postgres_connection
-from core.db.service_registry import get_all_services
+from core.db.service_registry import get_unique_db_urls
 
 
 class ColumnType(TypedDict):
@@ -36,8 +37,9 @@ type Inventory = dict[tuple[str, str, str], str]
 async def check_databases() -> int:
     """Сверить фактические типы до первого запуска сервисов, даже если цепочка уже применена."""
     actual: Inventory = {}
-    for service in get_all_services():
-        connection = await open_postgres_connection(service.get_db_url(), command_timeout=30)
+
+    async def read(url: str) -> None:
+        connection = await open_postgres_connection(url, command_timeout=30)
         try:
             for row in await connection.fetch(QUERY):
                 key = (str(row["database_name"]), str(row["table_name"]), str(row["column_name"]))
@@ -46,6 +48,8 @@ async def check_databases() -> int:
                 actual[key] = str(row["sql_type"])
         finally:
             await connection.close()
+
+    _ = await across_databases(get_unique_db_urls(), read)
     return verify_schema(actual)
 
 

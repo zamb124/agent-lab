@@ -386,9 +386,7 @@ class PageLeaseManager:
             raise ValueError("session_id is required")
         takeover_owner = owner.strip() if owner.strip() else "human"
         async with self._lock:
-            pids = self._session_pages.get(session_id)
-            if pids is None or len(pids) == 0:
-                raise KeyError(f"No active page for session_id={session_id}")
+            _ = self._control_page_locked(session_id)
             record = HumanTakeoverRecord(
                 session_id=session_id,
                 owner=takeover_owner,
@@ -401,6 +399,8 @@ class PageLeaseManager:
         if not session_id:
             raise ValueError("session_id is required")
         async with self._lock:
+            # A repeated release is idempotent only while this session owns a page.
+            _ = self._control_page_locked(session_id)
             return self._human_takeovers.pop(session_id, None)
 
     async def human_takeover_for_session(self, session_id: str) -> HumanTakeoverRecord | None:
@@ -767,16 +767,19 @@ class PageLeaseManager:
         При нуле или нескольких страницах — ошибка (zero-guess).
         """
         async with self._lock:
-            pids = self._session_pages.get(session_id)
-            if pids is None or len(pids) == 0:
-                raise KeyError(f"No active page for session_id={session_id}")
-            if len(pids) > 1:
-                raise RuntimeError(
-                    f"Expected one page for session_id={session_id}, "
-                    + f"active {len(pids)} (control API does not pick implicitly)",
-                )
-            pid = next(iter(pids))
-            rec = self._leases.get(pid)
-            if rec is None:
-                raise RuntimeError(f"Lease record is missing for page id={pid}")
-            return rec.page
+            return self._control_page_locked(session_id)
+
+    def _control_page_locked(self, session_id: str) -> BrowserPage:
+        pids = self._session_pages.get(session_id)
+        if pids is None or len(pids) == 0:
+            raise KeyError(f"No active page for session_id={session_id}")
+        if len(pids) > 1:
+            raise RuntimeError(
+                f"Expected one page for session_id={session_id}, "
+                + f"active {len(pids)} (control API does not pick implicitly)",
+            )
+        pid = next(iter(pids))
+        rec = self._leases.get(pid)
+        if rec is None:
+            raise RuntimeError(f"Lease record is missing for page id={pid}")
+        return rec.page

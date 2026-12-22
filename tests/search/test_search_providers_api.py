@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pytest
-from httpx2 import ASGITransport, AsyncClient
 
 from apps.search.services.company_search_schema import (
     COMPANY_SEARCH_METADATA_KEY,
@@ -12,7 +11,7 @@ from apps.search.services.company_search_schema import (
 from core.ai.company_settings import decrypt_secret
 from core.models.identity_models import Company
 from core.utils.tokens import get_token_service
-from tests.fixtures.clients import _PLATFORM_ASGI_BASE_URL, _PLATFORM_ASGI_HOST_HEADERS
+from tests.fixtures.clients import asgi_client
 
 pytestmark = pytest.mark.timeout(60, func_only=True)
 
@@ -23,13 +22,8 @@ PROVIDERS_URL = "/search/api/v1/providers/company"
 async def search_company_client(search_app, setup_database_before_tests, auth_headers):
     """Клиент Search API от имени админа обычной компании (не system)."""
     _ = setup_database_before_tests
-    async with search_app.router.lifespan_context(search_app):
-        async with AsyncClient(
-            transport=ASGITransport(app=search_app),
-            base_url=_PLATFORM_ASGI_BASE_URL,
-            headers={**_PLATFORM_ASGI_HOST_HEADERS, **auth_headers},
-        ) as client:
-            yield client
+    async with asgi_client(search_app, auth_headers) as client:
+        yield client
 
 
 def _company_id(auth_headers: dict[str, str]) -> str:

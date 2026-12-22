@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from urllib.parse import urlparse
+
 import pytest
 import pytest_asyncio
-from urllib.parse import urlparse
 from httpx2 import ASGITransport, AsyncClient
 
 from apps.sync.models.channel_invite import SyncChannelInvite
@@ -16,13 +17,11 @@ pytestmark = [pytest.mark.timeout(120)]
 
 @pytest_asyncio.fixture()
 async def guest(sync_database: None, unique_id: str) -> tuple[str, str, dict[str, str]]:
-    _ = sync_database
     return await make_company_user(unique_id, "guest")
 
 
 @pytest_asyncio.fixture()
 async def other(sync_database: None, unique_id: str) -> tuple[str, str, dict[str, str]]:
-    _ = sync_database
     return await make_company_user(unique_id, "other")
 
 
@@ -56,7 +55,7 @@ async def _join_link_token(channel_id: str) -> str:
 async def test_invite_settings_flow(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -92,7 +91,7 @@ async def test_invite_join_cross_company_opens_channel(
     sync_client,
     sync_auth_headers: dict[str, str],
     guest: tuple[str, str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -155,7 +154,7 @@ async def test_invite_whitelist_denies_foreign_company(
     sync_auth_headers: dict[str, str],
     guest: tuple[str, str, dict[str, str]],
     other: tuple[str, str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -189,7 +188,7 @@ async def test_invite_rotate_invalidates_rotated_out_token(
     sync_client,
     sync_auth_headers: dict[str, str],
     guest: tuple[str, str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -225,7 +224,7 @@ async def test_invite_disabled_rejects_join(
     sync_client,
     sync_auth_headers: dict[str, str],
     guest: tuple[str, str, dict[str, str]],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -253,7 +252,7 @@ async def test_invite_disabled_rejects_join(
 async def test_support_channel_invites_forbidden(
     sync_client,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
 ) -> None:
     """Support-канал заморожен провижинингом: invite-настройки недоступны."""
     r = await sync_client.post("/sync/api/v1/support/resolve", headers=sync_auth_headers)
@@ -273,7 +272,7 @@ async def test_channel_invite_short_url_redirects_to_join_channel(
     sync_client,
     frontend_app,
     sync_auth_headers: dict[str, str],
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

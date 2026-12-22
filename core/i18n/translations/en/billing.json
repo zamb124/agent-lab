@@ -3,6 +3,8 @@
     "current_plan": {
         "title": "Current Plan",
         "balance": "Balance",
+        "available": "Available balance",
+        "router_held": "Reserved by AI Router",
         "monthly_limit": "Monthly Limit",
         "no_limit": "No Limit"
     },
@@ -71,7 +73,7 @@
     "toast_payment_fail": "Payment failed. Funds were not added.",
     "frontend_console": {
         "page_title": "Billing",
-        "balance_available": "Available on account",
+        "summary": "Plan, spending and payments",
         "top_up": "Top up balance",
         "currency_rub": "RUB"
     },

@@ -16,11 +16,11 @@ from apps.flows.src.runtime.nodes import (
     LlmNode,
     RemoteFlowNode,
 )
-from apps.flows.src.state import ExecutionState
 from core.clients.llm import LLMToolCall
 from core.config import get_settings
 from core.types import JsonObject
 from core.variables import VariableResolver
+from tests.flows.fixtures.state import workflow_state
 
 
 def _typed_config(node_type: NodeType, config: JsonObject) -> JsonObject:
@@ -36,7 +36,7 @@ def llm_node(di: FlowsDi, *, node_id: str, config: JsonObject) -> LlmNode:
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -95,11 +95,9 @@ class TestBaseNodeInputMapping:
         node = llm_node(
             di, node_id="test_agent", config={"prompt": "Test prompt", "input_mapping": None}
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="Hello",
             messages=[],
             variables={"x": 1},
@@ -119,11 +117,9 @@ class TestBaseNodeInputMapping:
                 "input_mapping": {"content": "@state:user_query", "name": "@state:user_name"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user_query="Привет!",
             user_name="Иван",
             other_field="should_not_be_in_inputs",
@@ -150,11 +146,9 @@ class TestBaseNodeInputMapping:
                 "input_mapping": {"topic": "@state:upstream_topic"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             upstream_topic="mapped topic",
             variables={"topic": "old topic", "company": "ACME"},
         )
@@ -179,11 +173,9 @@ class TestBaseNodeInputMapping:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user={
                 "profile": {"name": "Иван", "age": 30},
                 "address": {"city": "Москва", "street": "Ленина"},
@@ -210,11 +202,9 @@ class TestBaseNodeInputMapping:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             query="Hello!",
             variables={"company_name": "ACME Corp", "config": {"api_key": "secret123"}},
         )
@@ -240,13 +230,8 @@ class TestBaseNodeInputMapping:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            query="Hello!",
-            variables={},
+        state = workflow_state(
+            unique_id=unique_id, user_id="test-user", query="Hello!", variables={}
         )
 
         inputs = node._resolve_inputs(state)
@@ -266,13 +251,8 @@ class TestBaseNodeInputMapping:
                 "input_mapping": {"existing": "@state:existing", "missing": "@state:missing.path"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            existing="value",
-            variables={},
+        state = workflow_state(
+            unique_id=unique_id, user_id="test-user", existing="value", variables={}
         )
 
         inputs = node._resolve_inputs(state)
@@ -291,13 +271,12 @@ class TestPrepareState:
             node_id="test_agent",
             config={"prompt": "Test prompt", "input_mapping": {"content": "@state:query"}},
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             context_id=f"test-context-{unique_id}",
             user_id="123",
             query="Hello!",
             variables={"x": 1},
-            session_id=f"test-agent:test-context-{unique_id}",
         )
 
         inputs = node._resolve_inputs(state)
@@ -319,11 +298,9 @@ class TestAgentNodeInputMapping:
             node_id="test_subflow",
             config={"flow_id": "inner_flow", "input_mapping": None},
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="Hello",
             variables={"x": 1},
         )
@@ -344,11 +321,9 @@ class TestAgentNodeInputMapping:
                 "input_mapping": {"content": "@state:user_query", "context": "@state:ctx"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user_query="Привет!",
             ctx={"key": "value"},
             other="not_mapped",
@@ -375,11 +350,9 @@ class TestAgentNodeInputMapping:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user={"profile": {"name": "Иван"}},
             delivery={"address": {"city": "Москва"}},
             variables={},
@@ -401,11 +374,9 @@ class TestAgentNodeInputMapping:
                 "input_mapping": {"content": "@state:query", "api_url": "@var:config.api_url"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             query="Hello!",
             variables={"config": {"api_url": "https://api.example.com"}},
         )
@@ -427,11 +398,9 @@ class TestRemoteFlowNodeInputMapping:
             node_id="test_remote",
             config={"url": "http://agent:8080", "input_mapping": {"content": "@state:user_query"}},
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user_query="Привет, агент!",
             variables={},
         )
@@ -450,11 +419,9 @@ class TestRemoteFlowNodeInputMapping:
                 "input_mapping": {"content": "@state:request.body.text"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             request={"body": {"text": "Nested query"}},
             variables={},
         )
@@ -473,11 +440,9 @@ class TestRemoteFlowNodeInputMapping:
                 "input_mapping": {"content": "@var:default_prompt"},
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"default_prompt": "Default message"},
         )
 
@@ -488,11 +453,9 @@ class TestRemoteFlowNodeInputMapping:
     def test_no_mapping_uses_state_content(self, di: FlowsDi, unique_id):
         """Без input_mapping используется state.content"""
         node = remote_flow_node(di, node_id="test_remote", config={"url": "http://agent:8080"})
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             content="Default content",
             variables={},
         )
@@ -509,12 +472,8 @@ class TestHeadersWithNestedVars:
         """Простой @var: в строке заголовка через MappingResolver."""
         from apps.flows.src.mapping import MappingResolver
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            variables={"token": "abc123"},
+        state = workflow_state(
+            unique_id=unique_id, user_id="test-user", variables={"token": "abc123"}
         )
 
         result = MappingResolver.resolve_http_header_value(
@@ -529,11 +488,9 @@ class TestHeadersWithNestedVars:
         """Строковый заголовок/URL с вложенным @var: через MappingResolver."""
         from apps.flows.src.mapping import MappingResolver
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"auth": {"bearer": "eyJhbGciOiJIUzI1NiJ9.test"}},
         )
 
@@ -558,11 +515,9 @@ class TestHeadersWithNestedVars:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "auth": {"token": "jwt_token_123"},
                 "api": {"keys": {"primary": "pk_live_abc"}},
@@ -578,11 +533,9 @@ class TestHeadersWithNestedVars:
         """URL с вложенным @var:"""
         from apps.flows.src.mapping import MappingResolver
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"config": {"api": {"host": "api.example.com"}}},
         )
 
@@ -598,21 +551,12 @@ class TestHeadersWithNestedVars:
 class TestExternalAPIClientHeaders:
     """Тесты для ExternalAPIClient и MappingResolver (@var:@state: в url/headers)."""
 
-    def _state(self, variables, unique_id: str = "headers"):
-        return ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            variables=variables,
-        )
-
     def test_resolve_string_template_simple_var(self):
         """Строковый шаблон: простой @var:"""
         from apps.flows.src.mapping import MappingResolver
 
         variables = {"api_key": "secret123"}
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         assert (
             MappingResolver.resolve_http_header_value("@var:api_key", state, variables)
@@ -630,7 +574,7 @@ class TestExternalAPIClientHeaders:
                 },
             },
         }
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         assert (
             MappingResolver.resolve_http_header_value(
@@ -652,7 +596,7 @@ class TestExternalAPIClientHeaders:
                 },
             },
         }
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         assert (
             MappingResolver.resolve_http_header_value(
@@ -682,7 +626,7 @@ class TestExternalAPIClientHeaders:
             "auth": {"access_token": "jwt_123"},
             "credentials": {"api": {"key": "api_key_456"}},
         }
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         headers = client._build_headers(config, state.variables, state)
 
@@ -702,7 +646,7 @@ class TestExternalAPIClientHeaders:
             },
         }
         args = {}
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         result = client._resolve_url(
             "https://@var:api.host/@var:api.version/forecast",
@@ -722,7 +666,7 @@ class TestExternalAPIClientHeaders:
             "config": {"base_url": "https://api.example.com"},
         }
         args = {"user_id": "123"}
-        state = self._state(variables)
+        state = workflow_state(variables=variables, user_id="test-user")
 
         result = client._resolve_url(
             "@var:config.base_url/users/{user_id}",
@@ -753,11 +697,9 @@ class TestRealWorldScenarios:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             order={
                 "id": "ORD-12345",
                 "customer": {"name": "Иван Петров", "email": "ivan@example.com"},
@@ -781,11 +723,9 @@ class TestRealWorldScenarios:
         from apps.flows.src.mapping import MappingResolver
 
         auth_mapping = {"Authorization": "@var:auth.bearer_token", "X-API-Key": "@var:auth.api_key"}
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"auth": {"bearer_token": "Bearer eyJ...", "api_key": "pk_live_abc123"}},
         )
 
@@ -808,11 +748,9 @@ class TestRealWorldScenarios:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             document={
                 "id": "doc-123",
                 "text": "Document content here",
@@ -844,11 +782,9 @@ class TestRealWorldScenarios:
                 },
             },
         )
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
             user_message="Какая погода в Москве?",
             session={"user": {"name": "Иван", "lang": "ru"}},
             variables={"agent": {"system_prompt": "Ты помощник по погоде"}},
@@ -892,11 +828,11 @@ class TestMessagesFilter:
                 metadata={"node_id": "another_node"},
             ),
         ]
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test",
             task_id="test",
             context_id="ctx",
             user_id="u",
-            session_id="test:ctx",
             messages=messages,
             variables={},
         )
@@ -940,11 +876,11 @@ class TestMessagesFilter:
                 metadata={"node_id": "other_node"},
             ),
         ]
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test",
             task_id="test",
             context_id="ctx",
             user_id="u",
-            session_id="test:ctx",
             messages=messages,
             variables={},
         )
@@ -999,11 +935,11 @@ class TestMessagesFilter:
                 metadata={"node_id": "node3"},
             ),
         ]
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test",
             task_id="test",
             context_id="ctx",
             user_id="u",
-            session_id="test:ctx",
             messages=messages,
             variables={},
         )
@@ -1043,13 +979,8 @@ class TestMessagesFilter:
                 metadata={"node_id": "other"},
             ),
         ]
-        state = ExecutionState(
-            task_id="t",
-            context_id="c",
-            user_id="u",
-            session_id="x:c",
-            messages=messages,
-            variables={},
+        state = workflow_state(
+            flow_id="x", task_id="t", context_id="c", user_id="u", messages=messages, variables={}
         )
         full_before = len(state.messages)
         filtered = node.get_filtered_messages(state)
@@ -1084,11 +1015,11 @@ class TestSaveToMessages:
     def test_append_to_messages_adds_message_with_node_id(self, di: FlowsDi, unique_id):
         """_append_to_messages добавляет сообщение с node_id в metadata"""
         node = llm_node(di, node_id="my_node", config={"prompt": "Test", "save_to_messages": True})
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test",
             task_id=f"test-task-{unique_id}",
             context_id="ctx",
             user_id="u",
-            session_id="test:ctx",
             messages=[],
             variables={},
         )
@@ -1125,11 +1056,11 @@ class TestCodeNodeInputMapping:
                 "input_mapping": {"name": "@state:user_name"},
             },
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test",
             task_id="test",
             context_id="ctx",
             user_id="u",
-            session_id="test:ctx",
             user_name="Иван",
             variables={},
         )

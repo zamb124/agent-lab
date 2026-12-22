@@ -74,10 +74,11 @@ export function installFetchMock() {
 }
 
 /** Keep the real theme and SVG assets in browser fixtures while stubbing data. */
-export function mockApiFetch(reply: () => Promise<Response>): () => void {
+export function mockApiFetch(reply: () => Promise<Response>, endpoint?: string): () => void {
     const previous = window.fetch;
     window.fetch = (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+        if (endpoint && !url.pathname.endsWith(endpoint)) return previous(input, init);
         if (url.pathname.startsWith('/static/core/')) return previous(url.pathname + url.search, init);
         return reply();
     };

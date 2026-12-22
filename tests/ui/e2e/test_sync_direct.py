@@ -8,10 +8,9 @@ from playwright.async_api import Page, expect
 from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_dismiss_pwa_install_banner,
     sync_e2e_expect_company_member_loaded,
-    sync_e2e_expect_ws_open,
 )
 from tests.ui.e2e_worker import ui_e2e_worker_id
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -109,13 +108,13 @@ async def test_user_opens_direct_dm_from_member_list(
     # DM-список и start-DM rows видны только при выборе «Все пространства».
     await ui_page_system.add_init_script(
         """() => {
-            localStorage.removeItem('platform:crm:last_namespace_by_company');
+            localStorage.removeItem('platform:networkle:last_namespace_by_company');
             localStorage.setItem('platform:core:pwa_banner_dismissed', 'true');
         }"""
     )
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
     await sync_e2e_expect_company_member_loaded(ui_page_system, peer_uid)
     await scenario.step(

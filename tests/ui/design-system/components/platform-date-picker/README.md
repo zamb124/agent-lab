@@ -1,6 +1,6 @@
 # Date Picker
 
-`platform-date-picker` импортируется из `@platform/lib/components/platform-date-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-date-picker.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-date-picker` импортируется из `@platform/lib/components/platform-date-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-date-picker.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/date-picker-dialog.spec.ts`.
 
 ## Назначение
 
@@ -57,6 +57,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-date-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/date-picker-dialog.spec.ts
 uv run pytest tests/ui/design-system/components/platform-date-picker/playwright.spec.py -v
 ```

@@ -11,57 +11,23 @@ micro.osm (PostGIS + pgRouting). Без моков.
 
 from __future__ import annotations
 
-import asyncio
 import time
 from typing import cast
 
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from apps.geo.models.geo_import_state import GeoImportState, GeoImportStatus
-from apps.geo.models.geo_road_edge import GeoRoadEdge
-from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
-from core.tasks import enqueue
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 from tests.ui.shots.conftest import click_geo_map_at, wait_geo_map_ready
 
+pytestmark = pytest.mark.usefixtures("geo_directory_ready")
+
 _GEO_UI = AppUI(SERVICE_UI_REGISTRY["geo"])
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 _CENTER = (37.6178, 55.7503)
-
-
-@pytest.fixture(scope="module", autouse=True)
-async def _geo_graph_imported(geo_worker: None) -> None:
-    """Маршрут и изохроны map-lab строятся по графу micro.osm."""
-    _ = geo_worker
-    state = await GeoImportState.get_state()
-    edges = (
-        await GeoRoadEdge.objects.filter(generation=state.current_generation).count()
-        if state is not None and state.current_generation > 0
-        else 0
-    )
-    if edges == 0 and state is not None:
-        state.current_generation = 0
-        state.source_modified_at = None
-        state.status = GeoImportStatus.IDLE
-        _ = await state.save()
-    if state is None or edges == 0:
-        _ = await enqueue(GEO_OSM_SYNC_TICK, background_kind="background")
-        deadline = time.monotonic() + 120.0
-        while time.monotonic() < deadline:
-            state = await GeoImportState.get_state()
-            if state is None:
-                await asyncio.sleep(0.5)
-                continue
-            if state.status == GeoImportStatus.FAILED:
-                pytest.fail(f"geo импорт упал: {state.last_error}", pytrace=False)
-            if state.current_generation > 0 and state.status == GeoImportStatus.IDLE:
-                return
-            await asyncio.sleep(0.5)
-        pytest.fail("geo импорт не опубликовал поколение за 120s", pytrace=False)
 
 
 async def _open_map_lab(page: Page) -> None:

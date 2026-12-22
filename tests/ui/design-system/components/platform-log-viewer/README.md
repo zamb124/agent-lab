@@ -1,6 +1,6 @@
 # Log Viewer
 
-`platform-log-viewer` импортируется из `@platform/lib/components/platform-log-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-log-viewer.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-log-viewer` импортируется из `@platform/lib/components/platform-log-viewer.js`. Источник контракта: `core/frontend/static/lib/components/platform-log-viewer.ts`, `manifest.yaml` и `tests/frontend_core/browser/flows/observability-modals-polling.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-log-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/flows/observability-modals-polling.spec.ts
 uv run pytest tests/ui/design-system/components/platform-log-viewer/playwright.spec.py -v
 ```

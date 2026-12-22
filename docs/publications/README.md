@@ -27,13 +27,14 @@
 | 1 | форма заполнена, ждёт скриншот | [AIDive](aidive/README.md) | https://aidive.org/ru/submit |
 | 1 | отправлено 2026-11-30, на рассмотрении | [NeyroForge](neyroforge/README.md) | https://neyroforge.store/account/listings/ |
 | 1 | опубликовано 2026-11-30 | [Запустились](zapustilis/README.md) | https://zapustilis.ru/p/linnex |
-| 1 | на модерации 2026-11-30 | [pickTech](picktech/README.md) | https://picktech.ru/partner-page/products/edit/n/188406/ |
+| 1 | опубликовано, проверено 2026-12-21 | [pickTech](picktech/README.md) | https://picktech.ru/product/linnex/ |
 | 1 | опубликовано 2026-11-30 | [Spark](spark/README.md) | https://spark.ru/startup/linnex |
-| 1 | на утверждении 2026-11-30 | [Startpack](startpack/README.md) | https://startpack.ru/account/developer |
+| 1 | опубликовано, проверено 2026-12-21 | [Startpack](startpack/README.md) | https://startpack.ru/application/linnex |
 | 1 | закрыто 2026-11-30, не платим | [Soware](soware/README.md) | mailto:info@soware.ru |
 | 1 | приглашение запрошено 2026-11-30 | [platforms.su](platforms-su/README.md) | https://platforms.su/registration/vendor |
 | 1 | пропущено 2026-11-30 | [Хабр Карьера](habr-career/README.md) | https://career.habr.com/ |
-| 1 | pull request 823, 2026-11-30 | [ACP Registry](acp-registry/README.md) | https://github.com/agentclientprotocol/registry/pull/823 |
+| 1 | обновлено до 0.4.0, ждёт ревью 2026-12-21 | [ACP Registry](acp-registry/README.md) | https://github.com/agentclientprotocol/registry/pull/823 |
+| 1 | пройдена автоматическая проверка, ждёт ревью 2026-12-21 | [Awesome Copilot](awesome-copilot/README.md) | https://github.com/github/awesome-copilot/issues/7388 |
 | 1 | история на GitVerse, push в оба | [GitVerse](gitverse/README.md) | https://gitverse.ru/zambas/agent-lab |
 | 2 | не начато | [Реестр российского ПО](reestr-po/README.md) | https://reestr.digital.gov.ru/ |
 | 2 | не начато | [Аккредитация ИТ-компании](it-accreditation/README.md) | https://www.gosuslugi.ru/ |

@@ -35,7 +35,7 @@ class CalendarProvider(StrEnum):
 
 class CalendarEventSource(StrEnum):
     PLATFORM = "platform"
-    CRM = "crm"
+    NETWORKLE = "networkle"
     SYNC = "sync"
     FLOWS = "flows"
     GOOGLE = "google"

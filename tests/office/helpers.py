@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from httpx2 import AsyncClient
+from httpx2 import AsyncClient, Response
 
 from apps.office.services.catalog_rag_index_service import OFFICE_CATALOG_RAG_NAMESPACE_PREFIX
 from core.documents.placement import DocumentPlacement
@@ -70,3 +70,27 @@ async def enable_catalog_rag_index(office_client, catalog_id: str, headers: dict
     payload = response.json()
     assert payload["rag_namespace_id"] == catalog_rag_namespace_id(catalog_id)
     return payload
+
+
+async def export_bytes(
+    client: AsyncClient,
+    headers: dict[str, str],
+    file_id: str,
+    table_name: str,
+    *,
+    source_format: str,
+) -> tuple[Response, bytes]:
+    """Экспорт отдаёт ephemeral FileRecord; байты — по его `download_url` через Files API."""
+    exported = await client.get(
+        f"/documents/api/v1/data-tables/{file_id}/tables/{table_name}/export",
+        headers=headers,
+        params={"source_format": source_format},
+    )
+    assert exported.status_code == 200, exported.text
+    record = exported.json()
+    assert record["original_name"] == f"{table_name}.{source_format}"
+    download_url = record["download_url"]
+    assert isinstance(download_url, str) and download_url
+    downloaded = await client.get(download_url, headers=headers)
+    assert downloaded.status_code == 200, downloaded.text
+    return downloaded, downloaded.content

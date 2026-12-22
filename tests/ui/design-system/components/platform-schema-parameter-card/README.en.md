@@ -1,6 +1,6 @@
 # Schema Parameter Card
 
-`platform-schema-parameter-card` is imported from `@platform/lib/components/schema/platform-schema-parameter-card.js`. Contract sources: `core/frontend/static/lib/components/schema/platform-schema-parameter-card.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-schema-parameter-card` is imported from `@platform/lib/components/schema/platform-schema-parameter-card.js`. Contract sources: `core/frontend/static/lib/components/schema/platform-schema-parameter-card.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-parameter-editing.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-schema-parameter-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-parameter-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-schema-parameter-card/playwright.spec.py -v
 ```

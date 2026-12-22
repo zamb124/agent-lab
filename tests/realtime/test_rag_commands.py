@@ -9,24 +9,35 @@ from __future__ import annotations
 
 import asyncio
 import re
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
 import pytest
-from httpx2 import AsyncClient, Response
+from httpx2 import AsyncClient
 
 from apps.rag.realtime.command_router import RAG_OPERATIONS
-from core.types import JsonObject, JsonValue, require_json_object
-from core.utils.tokens import get_token_service
+from core.types import JsonObject
 from tests.files.chunked_upload_helpers import chunked_upload_file
-from tests.rag.helpers import RAG_FILES_API_PREFIX, rag_document_upload_spec_json, wait_rag_document_status
-from tests.realtime.centrifugo_ws import connect_centrifugo, rpc_platform_event
+from tests.rag.helpers import (
+    RAG_FILES_API_PREFIX,
+    rag_document_upload_spec_json,
+    wait_rag_document_status,
+)
+from tests.realtime.contracts import (
+    CommandResult,
+    CommandSession,
+    RestMirror,
+    empty_payload,
+    event_payload,
+    expect_json,
+    query_params,
+    response_json,
+    str_field,
+)
 
 _API = "/rag/api/v1"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
-_TRANSPORT_MARKER = re.compile(r"-(?:ws|rest)(?=$|\W)")
 _VOLATILE_KEYS = frozenset(
     {
         "document_id",
@@ -50,15 +61,8 @@ SetupFn = Callable[["LiveCtx"], Awaitable[JsonObject]]
 
 
 @dataclass(frozen=True)
-class RestMirror:
-    method: str
-    url: str
-    strategy: PayloadStrategy
-
-
-@dataclass(frozen=True)
 class OpCase:
-    rest: RestMirror
+    rest: RestMirror[PayloadStrategy]
     setup: SetupFn
     same_resource: bool
     compare: CompareMode
@@ -75,43 +79,7 @@ class LiveCtx:
     suffix: str
 
 
-def _json(response: Response, label: str) -> JsonObject:
-    return require_json_object(response.json(), label)
-
-
-def _str_field(payload: JsonObject, key: str) -> str:
-    value = payload.get(key)
-    if not isinstance(value, str) or not value:
-        raise AssertionError(f"{key} is required, got {value!r}")
-    return value
-
-
-def _strip_transport_marker(text: str) -> str:
-    return _TRANSPORT_MARKER.sub("", text)
-
-
-def _normalize(value: JsonValue | None) -> JsonValue | None:
-    if isinstance(value, dict):
-        return {k: _normalize(v) for k, v in value.items() if k not in _VOLATILE_KEYS}
-    if isinstance(value, list):
-        return [_normalize(item) for item in value]
-    if isinstance(value, str):
-        return _strip_transport_marker(text=value)
-    return value
-
-
-def _event_payload(event: JsonObject) -> JsonObject:
-    raw = event.get("payload")
-    if raw is None:
-        return {}
-    return require_json_object(raw, "event.payload")
-
-
-async def _expect_json(response: Response, *, ok: tuple[int, ...], label: str) -> JsonObject:
-    assert response.status_code in ok, f"{label} {response.status_code}: {response.text}"
-    if response.status_code == 204:
-        return {}
-    return _json(response, label)
+_normalize = CommandResult(_VOLATILE_KEYS).normalize
 
 
 def _ns_name(ctx: LiveCtx, kind: str) -> str:
@@ -125,8 +93,8 @@ async def _create_namespace(ctx: LiveCtx, kind: str) -> str:
         headers=ctx.headers,
         json={"name": name, "description": f"live-{kind}-{ctx.suffix}"},
     )
-    body = await _expect_json(response, ok=(201,), label="create_namespace")
-    return _str_field(body, "name")
+    body = expect_json(response, ok=(201,), label="create_namespace")
+    return str_field(body, "name")
 
 
 async def _ingest_text(ctx: LiveCtx, namespace_id: str, kind: str) -> JsonObject:
@@ -139,7 +107,7 @@ async def _ingest_text(ctx: LiveCtx, namespace_id: str, kind: str) -> JsonObject
             "document_name": f"live-{kind}-{ctx.suffix}.txt",
         },
     )
-    return await _expect_json(response, ok=(200,), label="ingest_text")
+    return expect_json(response, ok=(200,), label="ingest_text")
 
 
 async def _upload_file(ctx: LiveCtx, namespace_id: str, kind: str) -> str:
@@ -155,7 +123,7 @@ async def _upload_file(ctx: LiveCtx, namespace_id: str, kind: str) -> str:
     )
     if upload.status_code != 200:
         raise AssertionError(f"RAG file upload failed: {upload.status_code} {upload.text}")
-    return _str_field(_json(upload, "file_upload"), "file_id")
+    return str_field(response_json(upload, "file_upload"), "file_id")
 
 
 async def _index_file(ctx: LiveCtx, namespace_id: str, file_id: str) -> JsonObject:
@@ -164,7 +132,7 @@ async def _index_file(ctx: LiveCtx, namespace_id: str, file_id: str) -> JsonObje
         headers=ctx.headers,
         json={"file_id": file_id, "document_name": f"indexed-{ctx.suffix}.txt"},
     )
-    return await _expect_json(response, ok=(202,), label="index_file")
+    return expect_json(response, ok=(202,), label="index_file")
 
 
 async def _setup_namespaces_list(ctx: LiveCtx) -> JsonObject:
@@ -211,7 +179,7 @@ async def _setup_documents_remove(ctx: LiveCtx) -> JsonObject:
     ingested = await _ingest_text(ctx, namespace_id, "rmdoc")
     return {
         "namespace_id": namespace_id,
-        "document_id": _str_field(ingested, "document_id"),
+        "document_id": str_field(ingested, "document_id"),
     }
 
 
@@ -220,7 +188,7 @@ async def _setup_documents_index_remove(ctx: LiveCtx) -> JsonObject:
     ingested = await _ingest_text(ctx, namespace_id, "rmidx")
     return {
         "namespace_id": namespace_id,
-        "document_id": _str_field(ingested, "document_id"),
+        "document_id": str_field(ingested, "document_id"),
     }
 
 
@@ -229,7 +197,7 @@ async def _setup_documents_content(ctx: LiveCtx) -> JsonObject:
     ingested = await _ingest_text(ctx, namespace_id, "cnt")
     return {
         "namespace_id": namespace_id,
-        "document_id": _str_field(ingested, "document_id"),
+        "document_id": str_field(ingested, "document_id"),
     }
 
 
@@ -237,7 +205,7 @@ async def _setup_documents_status(ctx: LiveCtx) -> JsonObject:
     namespace_id = await _create_namespace(ctx, "st")
     file_id = await _upload_file(ctx, namespace_id, "st")
     indexed = await _index_file(ctx, namespace_id, file_id)
-    document_id = _str_field(indexed, "document_id")
+    document_id = str_field(indexed, "document_id")
     await wait_rag_document_status(ctx.client, namespace_id, document_id, ctx.headers)
     return {"namespace_id": namespace_id, "document_id": document_id}
 
@@ -246,14 +214,9 @@ async def _setup_documents_statuses(ctx: LiveCtx) -> JsonObject:
     namespace_id = await _create_namespace(ctx, "sts")
     file_id = await _upload_file(ctx, namespace_id, "sts")
     indexed = await _index_file(ctx, namespace_id, file_id)
-    document_id = _str_field(indexed, "document_id")
+    document_id = str_field(indexed, "document_id")
     await wait_rag_document_status(ctx.client, namespace_id, document_id, ctx.headers)
     return {"namespace_id": namespace_id, "document_ids": [document_id]}
-
-
-async def _setup_search_defaults(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
 
 
 async def _setup_search_namespace(ctx: LiveCtx) -> JsonObject:
@@ -274,11 +237,6 @@ async def _setup_search_global(ctx: LiveCtx) -> JsonObject:
         "query": f"Live rag gsrch {ctx.unique_id} retrieval",
         "limit": 5,
     }
-
-
-async def _setup_providers_list(ctx: LiveCtx) -> JsonObject:
-    _ = ctx
-    return {}
 
 
 _CASES: dict[str, OpCase] = {
@@ -367,7 +325,7 @@ _CASES: dict[str, OpCase] = {
     ),
     "rag/search/defaults_requested": OpCase(
         RestMirror("GET", f"{_API}/search-defaults", "none"),
-        _setup_search_defaults,
+        empty_payload,
         True,
         "normalized",
     ),
@@ -385,84 +343,34 @@ _CASES: dict[str, OpCase] = {
     ),
     "rag/providers/list_requested": OpCase(
         RestMirror("GET", f"{_API}/providers", "none"),
-        _setup_providers_list,
+        empty_payload,
         True,
         "normalized",
     ),
 }
 
 
-async def _ws_command(
-    *,
-    auth_token: str,
-    realtime_session_client: AsyncClient,
-    canonical_type: str,
-    payload: JsonObject,
-    timeout_sec: float = 20.0,
-) -> JsonObject:
-    token_data = get_token_service().validate_token(auth_token)
-    if token_data is None:
-        raise AssertionError("SESSION JWT is required")
-    event_id = uuid.uuid4().hex
-    succeeded = canonical_type[: -len("_requested")] + "_succeeded"
-    failed = canonical_type[: -len("_requested")] + "_failed"
-    async with connect_centrifugo(auth_token) as ws:
-        accepted = await rpc_platform_event(
-            ws,
-            event_type=canonical_type,
-            payload=payload,
-            company_id=token_data.company_id,
-            event_id=event_id,
-        )
-        assert accepted.get("accepted") is True
-        assert accepted.get("event_id") == event_id
-        deadline = asyncio.get_running_loop().time() + timeout_sec
-        terminal_ws: JsonObject | None = None
-        while asyncio.get_running_loop().time() < deadline:
-            remaining = deadline - asyncio.get_running_loop().time()
-            event = await ws.recv_platform_event(timeout=remaining)
-            event_type = event.get("type")
-            if event_type not in (succeeded, failed):
-                continue
-            meta = event.get("meta")
-            if not isinstance(meta, dict) or meta.get("causation_id") != event_id:
-                continue
-            terminal_ws = event
-            break
-    if terminal_ws is None:
-        raise AssertionError(f"WS reply для {canonical_type!r} event_id={event_id} не получен")
-    stored = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}")
-    assert stored.status_code == 200, stored.text
-    assert stored.json()["type"] == canonical_type
-    terminal_http = await realtime_session_client.get(f"/realtime/api/v1/events/{event_id}/terminal")
-    assert terminal_http.status_code == 200, terminal_http.text
-    terminal = require_json_object(terminal_http.json(), "terminal")
-    assert terminal["type"] == terminal_ws["type"]
-    assert terminal["meta"]["causation_id"] == event_id
-    return terminal_ws
-
-
 async def _rest_command(
     *,
     client: AsyncClient,
     headers: dict[str, str],
-    rest: RestMirror,
+    rest: RestMirror[PayloadStrategy],
     payload: JsonObject,
 ) -> JsonObject:
     path_params: dict[str, str] = {}
     for key in _PATH_PLACEHOLDER.findall(rest.url):
         if key == "namespace_id" and "namespace_id" not in payload:
-            path_params[key] = _str_field(payload, "name")
+            path_params[key] = str_field(payload, "name")
         else:
-            path_params[key] = _str_field(payload, key)
+            path_params[key] = str_field(payload, key)
     url = rest.url.format(**path_params)
     json_body: JsonObject | None = None
-    query: dict[str, JsonValue] | None = None
+    query = None
     if rest.strategy == "body_minus_path":
-        body = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        body: JsonObject = {k: v for k, v in payload.items() if k not in path_params and v is not None}
         json_body = body if body else None
     elif rest.strategy == "query":
-        query = {k: v for k, v in payload.items() if k not in path_params and v is not None}
+        query = query_params(payload, path_params)
     elif rest.strategy == "none":
         pass
     else:
@@ -474,7 +382,7 @@ async def _rest_command(
         json=json_body,
         params=query,
     )
-    return await _expect_json(
+    return expect_json(
         response,
         ok=(200, 201, 202, 204),
         label=f"REST {rest.method} {url}",
@@ -496,43 +404,39 @@ async def test_rag_op_ws_rest_identical(
     rag_service: None,
     realtime_service: None,
     rag_client_http: AsyncClient,
-    realtime_session_client: AsyncClient,
-    auth_headers_system: dict[str, str],
-    auth_token_system: str,
+    system_commands: CommandSession,
     unique_id: str,
 ) -> None:
     _ = rag_service, realtime_service
     case = _CASES[canonical_type]
     ws_ctx = LiveCtx(
         client=rag_client_http,
-        headers=auth_headers_system,
+        headers=system_commands.principal.headers,
         unique_id=unique_id,
         suffix="ws",
     )
     ws_payload = await case.setup(ws_ctx)
-    ws_event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    ws_event = await system_commands.send(
         canonical_type=canonical_type,
         payload=ws_payload,
     )
     assert str(ws_event["type"]).endswith("_succeeded"), (
         f"WS {canonical_type} вернул {ws_event['type']}: {ws_event.get('payload')}"
     )
-    ws_result = _event_payload(ws_event)
+    ws_result = event_payload(ws_event)
     if case.same_resource:
         rest_payload = ws_payload
     else:
         rest_ctx = LiveCtx(
             client=rag_client_http,
-            headers=auth_headers_system,
+            headers=system_commands.principal.headers,
             unique_id=unique_id,
             suffix="rest",
         )
         rest_payload = await case.setup(rest_ctx)
     rest_result = await _rest_command(
         client=rag_client_http,
-        headers=auth_headers_system,
+        headers=system_commands.principal.headers,
         rest=case.rest,
         payload=rest_payload,
     )
@@ -541,17 +445,15 @@ async def test_rag_op_ws_rest_identical(
         while _normalize(ws_result) != _normalize(rest_result) and attempts < 5:
             attempts += 1
             await asyncio.sleep(0.25)
-            ws_event = await _ws_command(
-                auth_token=auth_token_system,
-                realtime_session_client=realtime_session_client,
+            ws_event = await system_commands.send(
                 canonical_type=canonical_type,
                 payload=ws_payload,
             )
             assert str(ws_event["type"]).endswith("_succeeded")
-            ws_result = _event_payload(ws_event)
+            ws_result = event_payload(ws_event)
             rest_result = await _rest_command(
                 client=rag_client_http,
-                headers=auth_headers_system,
+                headers=system_commands.principal.headers,
                 rest=case.rest,
                 payload=rest_payload,
             )
@@ -565,17 +467,14 @@ async def test_rag_op_ws_rest_identical(
 async def test_rag_get_missing_failed_terminal(
     rag_service: None,
     realtime_service: None,
-    realtime_session_client: AsyncClient,
-    auth_token_system: str,
+    system_commands: CommandSession,
     unique_id: str,
 ) -> None:
     _ = rag_service, realtime_service
-    event = await _ws_command(
-        auth_token=auth_token_system,
-        realtime_session_client=realtime_session_client,
+    event = await system_commands.send(
         canonical_type="rag/documents/status_requested",
         payload={"namespace_id": "default", "document_id": f"missing_{unique_id}"},
     )
     assert event["type"] == "rag/documents/status_failed"
-    payload = _event_payload(event)
+    payload = event_payload(event)
     assert payload["error_code"] == "not_found"

@@ -7,9 +7,9 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.durable_execution import WorkflowEventType
 from apps.flows.src.durable_execution.hashing import projection_json
-from apps.flows.src.state import ExecutionState
 from core.files.file_ref import stored_file_ref
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.mark.asyncio
@@ -25,8 +25,8 @@ async def test_file_projection_survives_cache_eviction(di: FlowsDi) -> None:
         content_type="text/csv", is_public=False,
     )
     try:
-        state = ExecutionState(
-            task_id=uuid4().hex, context_id=context_id, user_id="test-user", session_id=session_id,
+        state = workflow_state(
+            flow_id=flow_id, task_id=uuid4().hex, context_id=context_id, user_id="test-user"
         )
         ref = stored_file_ref(file, route_segment="flows")
         state["files"] = [{

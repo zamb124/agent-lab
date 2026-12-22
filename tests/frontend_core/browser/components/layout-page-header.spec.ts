@@ -31,6 +31,7 @@ describe('page-header', function () {
                 const content = qs(island, '[data-content]').getBoundingClientRect();
                 const title = qs(header, '.title').getBoundingClientRect();
                 const subtitle = qs(header, '.subtitle').getBoundingClientRect();
+                if (width < 768) expect(getComputedStyle(qs(header, '.title')).fontSize).to.equal('20px');
                 expect(title.left).to.be.closeTo(content.left, 1);
                 expect(subtitle.left).to.be.closeTo(content.left, 1);
                 expect(subtitle.height).to.be.greaterThan(0);

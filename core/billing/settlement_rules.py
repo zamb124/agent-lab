@@ -10,6 +10,7 @@ from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+import core.tracing.attributes as trace_attr
 from core.models.billing_models import UsageType
 from core.tracing.models import Span
 from core.types import JsonObject, JsonValue, parse_json_value, require_json_object
@@ -175,9 +176,35 @@ def rule_matches_span(rule: SettlementRule, span: Span) -> bool:
 
 
 def resolve_matched_rules_by_priority_asc(doc: SettlementRulesDocument, span: Span) -> list[SettlementRule]:
+    if trace_attr.ATTR_BILLING_RECONCILIATION_REASON in span.attributes:
+        return []
     matched = [r for r in doc.rules if r.enabled and rule_matches_span(r, span)]
     if not matched:
         return []
+    # Итог поставщика уже включает токены. Общее число токенов включает ввод, кеш и вывод.
+    rub = f"attr:{trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB}"
+    total = f"attr:{trace_attr.ATTR_LLM_TOTAL_TOKENS}"
+    if span.operation_name.startswith("llm.") and trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB in span.attributes:
+        # A stored company ruleset may predate monetary settlement. Never reprice that call by tokens.
+        quotes = [rule for rule in matched if rule.quantity_from == rub]
+        return sorted(quotes, key=lambda rule: rule.priority)[:1]
+    aggregate = [rule for rule in matched if rule.quantity_from in {rub, total}]
+    if aggregate:
+        winner = min(aggregate, key=lambda rule: (rule.quantity_from != rub, rule.priority))
+        covered = {
+            rub, total,
+            f"attr:{trace_attr.ATTR_LLM_INPUT_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_OUTPUT_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_READ_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_WRITE_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS}",
+            f"attr:{trace_attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS}",
+        }
+        if span.operation_name.startswith("llm."):
+            covered.add(f"attr:{trace_attr.ATTR_BILLING_QUANTITY}")
+        matched = [rule for rule in matched if rule is winner or rule.quantity_from not in covered]
 
     by_group: dict[str | None, list[SettlementRule]] = {}
     standalone: list[SettlementRule] = []

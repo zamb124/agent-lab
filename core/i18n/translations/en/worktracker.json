@@ -183,7 +183,7 @@
     "generic": "Task",
     "operator_handoff": "Operator",
     "agent_job": "Agent",
-    "crm_activity": "CRM"
+    "networkle_activity": "NetWorkle"
   },
   "state": {
     "open": "Open",

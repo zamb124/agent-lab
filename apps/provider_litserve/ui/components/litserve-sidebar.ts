@@ -1,5 +1,5 @@
 /**
- * LinnexModelsSidebar — навигация реестра системных моделей Linnex.
+ * LinnexLocalModelsSidebar — навигация реестра системных моделей Linnex.
  *
  * Активный маршрут берётся из `state.router.routeKey`. Переходы — через
  * `this.navigate(routeKey)`. У сервиса один экран — реестр моделей.
@@ -11,7 +11,7 @@ const NAV_ITEMS = [
     { route: 'models', icon: 'database', label_key: 'sidebar.models' },
 ];
 
-export class LinnexModelsSidebar extends PlatformServiceNavigation {
+export class LinnexLocalModelsSidebar extends PlatformServiceNavigation {
     static i18nNamespace = 'litserve';
 
     private readonly routeKey = this.select(s => s.router.routeKey);
@@ -25,4 +25,4 @@ export class LinnexModelsSidebar extends PlatformServiceNavigation {
     }
 }
 
-customElements.define('litserve-sidebar', LinnexModelsSidebar);
+customElements.define('litserve-sidebar', LinnexLocalModelsSidebar);

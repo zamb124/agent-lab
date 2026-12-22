@@ -25,7 +25,7 @@ def test_kiq_allowlist_covers_enqueue_and_scheduler() -> None:
 def test_create_broker_allowlist_is_thin_brokers_only() -> None:
     allow = canon.CREATE_BROKER_ALLOWLIST
     assert "core/tasks/broker.py" in allow
-    assert "apps/worker_manifest.py" in allow
+    assert "apps/worker_manifest/runtime.py" in allow
     assert "apps/rag/broker.py" not in allow
     assert "apps/sync/realtime/broker.py" not in allow
     # HTTP/services не создают брокеры

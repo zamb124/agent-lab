@@ -29,9 +29,8 @@ from tests.ui.e2e.stock_e2e_helpers import (
     tsd_seed_stock,
     tsd_seed_warehouse,
     tsd_set_platform_field,
-    tsd_wait_ws_open,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.scenario_doc import ScenarioRecorder
 
 
@@ -852,7 +851,7 @@ async def test_stock_doc_fefo_pick(
     # --- Выбор FEFO-склада: код `F-`, общий хелпер смотрит `0-` ---
     await page.reload(wait_until="domcontentloaded")
     await expect(page.locator("stock-tsd-home-page")).to_be_visible(timeout=30_000)
-    await tsd_wait_ws_open(page)
+    await ui_wait_ws_open(page)
     card = page.locator(
         "stock-tsd-home-page .warehouse-card",
         has_text=f"F-{unique_id[:8].upper()}",

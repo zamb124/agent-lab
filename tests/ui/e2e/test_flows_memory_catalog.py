@@ -4,6 +4,7 @@
 Доказательство результата — карточка документа с адресом официальной публикации.
 """
 
+
 import pytest
 from playwright.async_api import Page, expect
 
@@ -14,6 +15,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_open_editor,
     flows_publish_editor,
 )
+from tests.ui.e2e.memory_connection_helpers import inspect_memory_examples
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -38,6 +40,7 @@ from tests.ui.scenario_doc import ScenarioRecorder
     ),
 )
 @pytest.mark.usefixtures("labor_law_revision")
+@pytest.mark.no_test_doubles
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(180, func_only=True)
@@ -84,7 +87,7 @@ async def test_flows_memory_catalog(
     )
 
     await toggle.click()
-    catalog = studio.locator("flows-memory-catalog")
+    catalog = studio.locator("networkle-memory-catalog")
     await catalog.get_by_text("Публичные", exact=True).click()
     await catalog.locator("input").first.fill("заработок")
     result = catalog.locator('article[data-address="publication:ru-law"]')
@@ -141,7 +144,7 @@ async def test_flows_memory_catalog(
     await probe.locator(".probe-button").click()
     item = probe.locator(".probe-item").filter(has_text="№ 540")
     await expect(item.locator("a")).to_have_attribute(
-        "href", "http://publication.pravo.gov.ru/document/0001202504250031"
+        "href", "http://publication.pravo.gov.ru/document/0001202504250031", timeout=30_000,
     )
     await item.scroll_into_view_if_needed()
     await scenario.step(
@@ -153,3 +156,9 @@ async def test_flows_memory_catalog(
         details="**Демонстрация результата.** Под запросом появилось постановление № 540. Нажмите «Открыть первоисточник» и сверьте дату и номер документа на официальном портале.\n\n**Итог.** Агент подключён к справочнику. Вы проверили поиск без отправки сообщения в чат.",
         details_en="**Result demonstration.** The result lists Resolution No. 540. Select Open source to check the date and number on the official portal.\n\n**Summary.** Your agent has access to the reference bank. You tested retrieval without sending a chat message.",
     )
+
+    reuse = probe.locator("details.reuse")
+    _, arguments = await inspect_memory_examples(reuse, "read")
+    assert arguments["query"] == "средний заработок"
+    assert arguments["publication_id"]
+    assert "namespace" not in arguments

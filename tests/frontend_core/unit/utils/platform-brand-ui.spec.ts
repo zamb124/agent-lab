@@ -16,7 +16,7 @@ const LINNEX_BRAND = {
     logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
     apexOrigin: 'https://linnex.io/',
     supportedDomains: ['linnex.io', 'linnex.io'],
-    modelsProductName: 'Linnex Models',
+    modelsProductName: 'Linnex Local Models',
     voiceProductName: 'Linnex Voice',
     llmsDisplayLabel: 'Linnex LLMs',
     flowsProductLabel: 'Linnex Flows',
@@ -38,10 +38,10 @@ describe('platform brand UI vars (linnex.io)', () => {
         expect(vars.platformName).toBe('Linnex');
         expect(vars.supportEmail).toBe('support@linnex.io');
         expect(vars.platformName.toUpperCase()).toBe('LINNEX');
-        expect(vars.modelsProductName).toBe('Linnex Models');
+        expect(vars.modelsProductName).toBe('Linnex Local Models');
     });
 
-    it('litserve sidebar title resolves to Linnex Models', () => {
+    it('litserve sidebar title resolves to Linnex Local Models', () => {
         const i18nState = {
             locale: 'en',
             defaultNamespace: 'litserve',
@@ -59,7 +59,7 @@ describe('platform brand UI vars (linnex.io)', () => {
         const vars = mergePlatformI18nVars(undefined);
         expect(
             translate(i18nState, 'sidebar.title', vars, 'litserve'),
-        ).toBe('Linnex Models');
+        ).toBe('Linnex Local Models');
         expect(
             translate(i18nState, 'models.subtitle', vars, 'litserve'),
         ).toBe('Linnex system models for embeddings and rerank');
@@ -85,7 +85,7 @@ describe('platform brand UI vars (linnex.io)', () => {
             mergePlatformI18nVars(undefined),
             'platform',
         );
-        expect(label).toBe('Linnex Models');
+        expect(label).toBe('Linnex Local Models');
         expect(label.includes('Humanitec')).toBe(false);
     });
 });

@@ -31,14 +31,14 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_create_channel,
     sync_e2e_click_message_context_item,
     sync_e2e_click_platform_button,
+    sync_e2e_create_topic_channel,
     sync_e2e_dismiss_pwa_install_banner,
-    sync_e2e_expect_ws_open,
+    sync_e2e_open,
     sync_e2e_open_message_context_menu,
-    sync_e2e_open_with_namespace,
     sync_sidebar_channel_nav,
 )
 from tests.ui.e2e_worker import ui_e2e_subdomain_company2
-from tests.ui.harness import AppUI, ui_e2e_use_lvh_me
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -74,18 +74,17 @@ def _visible_png(width: int = 320, height: int = 180) -> bytes:
     )
 
 
-async def _open_sync_on_system_company_host(sync_ui: AppUI, page: Page) -> None:
+async def _open_support_channel(sync_ui: AppUI, page: Page, channel_id: str) -> None:
     """Sync shell на host системной компании (system.<base>) — для команды платформы.
 
     Участник компании system чужой на subdomain-хостах клиентских компаний;
     его родной host — subdomain системной компании, как в проде.
     """
-    spec = SERVICE_UI_REGISTRY["sync"]
-    host = "system.lvh.me" if ui_e2e_use_lvh_me() else "localhost"
-    _ = await page.goto(f"http://{host}:{spec.port}{spec.spa_path}", wait_until="domcontentloaded")
+    origin = sync_ui.company_origin("system")
+    await page.goto(f"{origin}/sync/c/{channel_id}", wait_until="domcontentloaded")
     await sync_ui.expect_shell(page)
     await sync_e2e_dismiss_pwa_install_banner(page)
-    await sync_e2e_expect_ws_open(page)
+    await ui_wait_ws_open(page)
     await expect(page.locator("sync-chat-list")).to_be_visible(timeout=30_000)
 
 
@@ -231,7 +230,7 @@ async def test_cross_company_invite_join_bidirectional_messaging(
     guest_subdomain = ui_e2e_subdomain_company2()
 
     # ── Сторона A: канал + приглашение с whitelist ──
-    _ = await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="xcinv")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await _create_channel_and_open(ui_page_system, channel_name)
     await scenario.step(
         "Канал создан в вашей компании",
@@ -387,7 +386,7 @@ async def test_cascade_grant_cross_company_inbox_messaging(
     channel_name = f"Общий канал компаний {unique_id}"
 
     # ── Сторона A: канал, грант компании B через реальный REST ──
-    _ = await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="xccasc")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await _create_channel_and_open(ui_page_system, channel_name)
     channel_id = _channel_id_from_url(ui_page_system)
 
@@ -407,7 +406,7 @@ async def test_cascade_grant_cross_company_inbox_messaging(
     )
 
     # ── Сторона B: канал уже в инбоксе без вступления ──
-    _ = await sync_e2e_open_with_namespace(SYNC_UI_COMPANY2, ui_page_company2, unique_id, suffix="xccasc")
+    await sync_e2e_open(SYNC_UI_COMPANY2, ui_page_company2)
     await expect(sync_sidebar_channel_nav(ui_page_company2, channel_name)).to_be_visible(timeout=30_000)
     await scenario.step(
         "Канал виден в списке чатов партнёрской компании",
@@ -495,7 +494,7 @@ async def test_support_channel_system_agent_replies(
     unique_id: str,
 ) -> None:
     # ── Пользователь: меню → Поддержка → новая вкладка с каналом ──
-    _ = await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="xcsup")
+    await sync_e2e_open(sync_ui, ui_page_system)
     # Канон user-menu (test_frontend_doc_console): внутренняя button.user-button,
     # пункт — точный data-menu-action, а не текстовый поиск по label.
     user_btn = ui_page_system.locator("sync-sidebar platform-user button.user-button").first
@@ -535,14 +534,7 @@ async def test_support_channel_system_agent_replies(
     # ── Агент system: deep-link в канал клиента, читает и отвечает ──
     # Deep-link — реальный пользовательский путь (ссылка на канал из уведомления);
     # инбокс-клик неоднозначен: «Поддержка» — канал с одним именем у каждой компании.
-    await _open_sync_on_system_company_host(sync_ui, system_agent_page)
-    support_channel_id = _channel_id_from_url(support_page)
-    spec = SERVICE_UI_REGISTRY["sync"]
-    agent_host = "system.lvh.me" if ui_e2e_use_lvh_me() else "localhost"
-    _ = await system_agent_page.goto(
-        f"http://{agent_host}:{spec.port}/sync/c/{support_channel_id}",
-        wait_until="domcontentloaded",
-    )
+    await _open_support_channel(sync_ui, system_agent_page, _channel_id_from_url(support_page))
     await expect(system_agent_page.locator("sync-message-composer")).to_be_visible(timeout=45_000)
     await _expect_message(system_agent_page, question)
     await scenario.step(
@@ -602,25 +594,24 @@ async def test_cross_company_channel_invisible_and_inaccessible_without_grant(
     """Без гранта и приглашения канал компании A не существует для компании B:
     ни в инбоксе, ни по прямой ссылке — изоляция tenant на UI-границе."""
     channel_name = f"Закрытый канал {unique_id}"
-    _ = await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="xcdeny")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await _create_channel_and_open(ui_page_system, channel_name)
     channel_id = _channel_id_from_url(ui_page_system)
+    async with asyncio.TaskGroup() as pages:
+        _ = pages.create_task(_send_message(ui_page_system, f"Для компании A {unique_id}"))
+        _ = pages.create_task(sync_e2e_open(SYNC_UI_COMPANY2, ui_page_company2))
 
-    _ = await sync_e2e_open_with_namespace(SYNC_UI_COMPANY2, ui_page_company2, unique_id, suffix="xcdeny")
-    # Инбокс посторонней компании канала не содержит.
-    await ui_page_company2.wait_for_timeout(2_000)
-    assert await sync_sidebar_channel_nav(ui_page_company2, channel_name).count() == 0, (
-        "чужой канал обязан быть невидим в инбоксе без гранта"
-    )
+    # Дождаться своего канала в загруженном списке второй компании.
+    _ = await sync_e2e_create_topic_channel(ui_page_company2, unique_id, channel_prefix="Свой канал")
+    await expect(sync_sidebar_channel_nav(ui_page_company2, channel_name)).to_have_count(0)
 
-    # Прямая навигация по id не открывает чат: композитор не появляется.
+    # На своём хосте B проходит авторизацию. Отказ должен прийти именно от чата.
     _ = await ui_page_company2.goto(
-        f"{sync_ui.origin}/sync/c/{channel_id}", wait_until="domcontentloaded"
+        f"{SYNC_UI_COMPANY2.origin}/sync/c/{channel_id}", wait_until="domcontentloaded"
     )
-    await ui_page_company2.wait_for_load_state("networkidle")
-    assert await ui_page_company2.locator("sync-message-bubble").count() == 0, (
-        "чужой канал не должен отдавать сообщения постороннему"
-    )
+    await expect(ui_page_company2.locator("sync-message-list").get_by_role("alert")).to_be_visible()
+    await expect(ui_page_company2.locator("sync-message-bubble")).to_have_count(0)
+    await expect(ui_page_company2.locator(".body-main sync-message-composer")).to_have_count(0)
 
 
 # ---------------------------------------------------------------------------
@@ -631,9 +622,6 @@ async def test_cross_company_channel_invisible_and_inaccessible_without_grant(
 async def _seed_shared_channel(
     sync_ui: AppUI,
     ui_page_system: Page,
-    unique_id: str,
-    *,
-    suffix: str,
     channel_name: str,
 ) -> str:
     """Канал компании A с грантом компании B, открытый в браузере A.
@@ -641,7 +629,7 @@ async def _seed_shared_channel(
     Сетап компактный: A создаёт канал через модалку, грант — реальный REST.
     Сторону B открывает `_open_shared_channel_company2`. Возвращает channel_id.
     """
-    _ = await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix=suffix)
+    await sync_e2e_open(sync_ui, ui_page_system)
     await _create_channel_and_open(ui_page_system, channel_name)
     channel_id = _channel_id_from_url(ui_page_system)
     grant = await ui_page_system.context.request.put(
@@ -653,9 +641,9 @@ async def _seed_shared_channel(
 
 
 async def _open_shared_channel_company2(
-    ui_page_company2: Page, channel_name: str, unique_id: str, *, suffix: str
+    ui_page_company2: Page, channel_name: str
 ) -> None:
-    _ = await sync_e2e_open_with_namespace(SYNC_UI_COMPANY2, ui_page_company2, unique_id, suffix=suffix)
+    await sync_e2e_open(SYNC_UI_COMPANY2, ui_page_company2)
     await sync_sidebar_channel_nav(ui_page_company2, channel_name).click()
     await expect(ui_page_company2.locator("sync-message-composer")).to_be_visible(timeout=30_000)
 
@@ -693,7 +681,7 @@ async def test_cross_company_attachments_and_reactions(
 ) -> None:
     channel_name = f"Файлы с партнёрами {unique_id}"
     channel_id = await _seed_shared_channel(
-        sync_ui, ui_page_system, unique_id, suffix="xcfil", channel_name=channel_name
+        sync_ui, ui_page_system, channel_name
     )
 
     # ── A: сообщение с изображением ──
@@ -731,7 +719,7 @@ async def test_cross_company_attachments_and_reactions(
     )
 
     # ── B: видит превью изображения в ленте ──
-    await _open_shared_channel_company2(ui_page_company2, channel_name, unique_id, suffix="xcfil")
+    await _open_shared_channel_company2(ui_page_company2, channel_name)
     await expect(
         ui_page_company2.locator("sync-message-bubble").locator(".image-wrap img").first
     ).to_be_visible(timeout=30_000)
@@ -802,7 +790,7 @@ async def test_cross_company_threads_and_editing(
 ) -> None:
     channel_name = f"Треды с партнёрами {unique_id}"
     _ = await _seed_shared_channel(
-        sync_ui, ui_page_system, unique_id, suffix="xcthr", channel_name=channel_name
+        sync_ui, ui_page_system, channel_name
     )
 
     # ── A: корневое сообщение для треда ──
@@ -810,7 +798,7 @@ async def test_cross_company_threads_and_editing(
     await _send_message(ui_page_system, root_text)
 
     # ── B: открывает канал, открывает тред на сообщении A, отвечает ──
-    await _open_shared_channel_company2(ui_page_company2, channel_name, unique_id, suffix="xcthr")
+    await _open_shared_channel_company2(ui_page_company2, channel_name)
     root_bubble_b = ui_page_company2.locator("sync-message-bubble").filter(has_text=root_text)
     await expect(root_bubble_b).to_be_visible(timeout=45_000)
     await scenario.step(

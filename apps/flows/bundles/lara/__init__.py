@@ -1,1 +1,1 @@
-"""Bundle Lara: мультисервисный ассистент; skill crm — CRM REST, файлы, UI blocks."""
+"""Bundle Lara: мультисервисный ассистент; skill networkle — NETWORKLE REST, файлы, UI blocks."""

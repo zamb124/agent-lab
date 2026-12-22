@@ -56,12 +56,8 @@ from core.config.testing import is_testing
 from core.di.kit import ProcessIdentity, Recipe, ServiceDi
 from core.di.platform import PlatformDi
 from core.di.platform import redis_client as redis_client_recipe
-from core.di.platform_ai import bind_ai_platform
-from core.di.platform_brand import bind_brand_resolver
-from core.di.platform_push import bind_push_channels
-from core.di.platform_redis import bind_mock_llm_redis, bind_platform_redis_stores
-from core.di.platform_tokens import bind_membership_revocation_registry, bind_token_services
-from core.di.platform_voice import bind_voice_resolver
+from core.di.platform_lifecycle import PLATFORM_LIFECYCLE
+from core.di.platform_redis import bind_mock_llm_redis
 from core.di.process import open_di
 from core.di.state import reset_app_di, set_app_di
 from core.errors.boundary import (
@@ -252,7 +248,7 @@ def create_service_app(
         docs_url, redoc_url, openapi_url: Пути для документации
         include_auth_middleware: Включать ли AuthMiddleware
         include_tracing_lifecycle: Включать ли tracing startup hooks. None — вместе с include_platform_lifecycle.
-        include_platform_lifecycle: Включать ли каталог событий/курс ЦБ/push startup hooks
+        include_platform_lifecycle: Включать ли каталог событий/push startup hooks
         include_platform_routers: Включать ли общие платформенные роутеры (files/auth/calendar/ws/i18n)
         mount_repo_documentation: Смонтировать статическую документацию (Zensical) из корня репозитория ``documentation-dist/`` на ``/documentation/``.
         documentation_gateway_prefix: Если задан (например ``documents`` для office), первый сегмент публичных путей HTTP API и платформенных роутеров (team, files, auth, …); плюс дублирование документации на ``/{prefix}/documentation/`` за ingress. Internal command hop всегда ``/{service_name}/api/internal/realtime/command``.
@@ -296,16 +292,7 @@ def create_service_app(
                 )
                 process_lifecycle = lifecycle
                 if _di_provides_redis_client(di_class):
-                    process_lifecycle = (
-                        bind_platform_redis_stores,
-                        bind_voice_resolver,
-                        bind_brand_resolver,
-                        bind_ai_platform,
-                        bind_token_services,
-                        bind_membership_revocation_registry,
-                        bind_push_channels,
-                        *lifecycle,
-                    )
+                    process_lifecycle = (*PLATFORM_LIFECYCLE, *lifecycle)
                 # MockLLM+Redis — каждому сервису в TESTING, независимо от redis-графа.
                 process_lifecycle = (bind_mock_llm_redis, *process_lifecycle)
                 di = await stack.enter_async_context(

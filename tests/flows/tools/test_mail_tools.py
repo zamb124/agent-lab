@@ -10,8 +10,8 @@ import asyncio
 
 import pytest
 import pytest_asyncio
+from fastapi import HTTPException
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.tools.decorator import FunctionTool
 from apps.flows.tools.builtin_catalog import builtin_tools
 from core.authz.models import AuthzObject
@@ -21,6 +21,7 @@ from core.config import get_settings
 from core.config.models import MailConfig
 from core.context import set_context
 from core.mail.exceptions import MailBindingNotFoundError, MailPermissionError
+from core.mail.http_errors import raise_http_for_mail_error
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
     InboundMailMessage,
@@ -32,9 +33,10 @@ from core.mail.service import MailService
 from core.models.context_models import Context
 from core.models.identity_models import Company, User, UserStatus
 from core.types import JsonObject, require_json_array, require_json_object
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 from tests.core.mail.fakes import RecordingMailServerPort
 from tests.fixtures.auth import set_test_company_member_roles
+from tests.flows.fixtures.state import workflow_state
 
 
 def _as_object(raw: object, label: str) -> JsonObject:
@@ -63,15 +65,6 @@ def test_mail_tools_metadata() -> None:
     )
     for field in ("mailbox_binding_id", "from_local_part", "sender_display_name", "body_html"):
         assert field in send_props
-
-
-def _state(unique_id: str, user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"mail-tool-{unique_id}",
-        context_id=f"ctx-{unique_id}",
-        user_id=user_id,
-        session_id=f"mail:ctx-{unique_id}",
-    )
 
 
 @pytest_asyncio.fixture()
@@ -133,7 +126,7 @@ async def test_mail_list_bindings_returns_accessible(
     out = _as_object(
         await builtin_tools()["mail_list_bindings"]
         .with_dependencies([sandbox_client])
-        .run({}, _state(unique_id, uid)),
+        .run({}, workflow_state(flow_id="mail", unique_id=unique_id, user_id=uid)),
         "list_bindings",
     )
     items = require_json_array(out.get("items"), "list_bindings.items")
@@ -195,10 +188,10 @@ async def test_mail_send_resolves_local_part(mail_env, unique_id: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_mail_send_denies_unknown_binding(mail_env, unique_id: str) -> None:
-    client, _port, _binding, _cid, uid, _svc = mail_env
+async def test_mail_send_denies_unknown_binding(mail_env) -> None:
+    client, port, _binding, _cid, _uid, _svc = mail_env
 
-    with pytest.raises(MailPermissionError):
+    with pytest.raises(MailPermissionError) as denied:
         await MAIL["send"].call(
             client,
             {
@@ -208,6 +201,12 @@ async def test_mail_send_denies_unknown_binding(mail_env, unique_id: str) -> Non
                 "body_text": "B",
             },
         )
+
+    with pytest.raises(HTTPException) as response:
+        raise_http_for_mail_error(denied.value)
+    assert response.value.status_code == 403
+    assert response.value.detail == "Sender mailbox is unavailable"
+    assert not port.sent
 
 
 @pytest.mark.asyncio
@@ -506,7 +505,7 @@ async def test_cross_tenant_list_bindings_excludes_other_company(
     out = _as_object(
         await builtin_tools()["mail_list_bindings"]
         .with_dependencies([sandbox_client])
-        .run({}, _state(unique_id, uid_b)),
+        .run({}, workflow_state(flow_id="mail", unique_id=unique_id, user_id=uid_b)),
         "list_bindings.B",
     )
     items = require_json_array(out.get("items"), "items")

@@ -67,8 +67,8 @@ def database_url_for_migration_key(
             return database.shared_url
         case "flows_url":
             return database.flows_url
-        case "crm_url":
-            return database.crm_url
+        case "networkle_url":
+            return database.networkle_url
         case "sync_url":
             return database.sync_url
         case "rag_url":

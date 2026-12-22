@@ -1,6 +1,6 @@
 # User Chip
 
-`platform-user-chip` is imported from `@platform/lib/components/platform-user-chip.js`. Contract sources: `core/frontend/static/lib/components/platform-user-chip.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-user-chip` is imported from `@platform/lib/components/platform-user-chip.js`. Contract sources: `core/frontend/static/lib/components/platform-user-chip.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-user-chip.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-user-chip/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-user-chip.spec.ts
 uv run pytest tests/ui/design-system/components/platform-user-chip/playwright.spec.py -v
 ```

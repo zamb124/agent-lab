@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Strict-цепь reflect-tool: agent_memory ресурс → crm_memory_reflect в tools ноды.
+"""Strict-цепь reflect-tool: agent_memory ресурс → networkle_memory_reflect в tools ноды.
 
 Без моков вовсе: инъекция — детерминированная резолюция ресурсов, LLM не нужен.
 (1) банк с reflect_enabled по умолчанию обязан дать tool в ноде;
 (2) reflect_enabled=false обязан убрать tool;
 (3) нода без memory-ресурса tool не получает;
-(4) tool исполняется против реального CRM и доходит до reflect endpoint.
+(4) tool исполняется против реального NETWORKLE и доходит до reflect endpoint.
 """
 
 from __future__ import annotations
@@ -20,7 +20,8 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.nodes import LlmNode
 from core.config import get_settings
 from core.types import JsonObject
-from tests.flows.agent_skills_harness import company_scope, make_skill_state
+from tests.flows.agent_skills_harness import company_scope
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
@@ -32,7 +33,7 @@ def _build_node(node_config: NodeConfig, di) -> LlmNode:
         execution=di.node_constructor.execution_context,
         redis_client=di.node_constructor.redis_client,
         flow_factory=di.flow_factory,
-        crm_client=di.node_constructor.crm_client,
+        networkle_client=di.node_constructor.networkle_client,
         rag_client=di.node_constructor.rag_client,
         namespace_service=di.node_constructor.namespace_service,
         authz_service=di.node_constructor.authz_service,
@@ -71,32 +72,32 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
     app: FastAPI,
     unique_id: str,
     di,
-    crm_di,
+    networkle_di,
 ) -> None:
     company_id = "system"
     flow_id = f"reflect_flow_{unique_id}"
     namespace = f"reflect-mem-{unique_id}"
 
     async with company_scope(company_id, unique_id, di=di):
-        _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+        _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
         )
-        state = make_skill_state(flow_id=flow_id, unique_id=unique_id, content="привет")
+        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="привет")
 
         # (1) дефолт: reflect_enabled не задан — tool обязан быть
         node_default = _build_node(_config_with_memory(unique_id, namespace, reflect_enabled=None), di)
         tools_default = await node_default.get_tools(state)
         names_default = {tool.name for tool in tools_default}
-        assert "crm_memory_reflect" in names_default, (
-            f"crm_memory_reflect отсутствует при дефолтном reflect_enabled; tools={sorted(names_default)}"
+        assert "networkle_memory_reflect" in names_default, (
+            f"networkle_memory_reflect отсутствует при дефолтном reflect_enabled; tools={sorted(names_default)}"
         )
 
         # (2) reflect_enabled=false — tool обязан исчезнуть
         node_off = _build_node(_config_with_memory(unique_id, namespace, reflect_enabled=False), di)
         tools_off = await node_off.get_tools(state)
         names_off = {tool.name for tool in tools_off}
-        assert "crm_memory_reflect" not in names_off, (
-            f"crm_memory_reflect НЕ исчез при reflect_enabled=false; tools={sorted(names_off)}"
+        assert "networkle_memory_reflect" not in names_off, (
+            f"networkle_memory_reflect НЕ исчез при reflect_enabled=false; tools={sorted(names_off)}"
         )
 
         # (3) нода без memory-ресурса — tool отсутствует
@@ -112,24 +113,24 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
         node_bare = _build_node(bare_config, di)
         tools_bare = await node_bare.get_tools(state)
         names_bare = {tool.name for tool in tools_bare}
-        assert "crm_memory_reflect" not in names_bare, (
-            f"crm_memory_reflect протёк в ноду без memory-ресурса; tools={sorted(names_bare)}"
+        assert "networkle_memory_reflect" not in names_bare, (
+            f"networkle_memory_reflect протёк в ноду без memory-ресурса; tools={sorted(names_bare)}"
         )
 
-        # (4) strict исполнение: tool доходит до реального CRM reflect endpoint —
+        # (4) strict исполнение: tool доходит до реального NETWORKLE reflect endpoint —
         # перехват метода класса клиента доказывает связку wrapper→client→REST
-        from core.clients.crm_client import CrmClient
+        from core.clients.networkle_client import NetworkleClient
 
         reflect_calls: list[dict] = []
-        original_reflect = CrmClient.reflect_namespace
+        original_reflect = NetworkleClient.reflect_namespace
 
         async def spy_reflect(self, payload):
             reflect_calls.append(payload if isinstance(payload, dict) else payload.model_dump(mode="json"))
             raise RuntimeError("probe-stop-before-real-a2a")
 
-        CrmClient.reflect_namespace = spy_reflect  # type: ignore[assignment]
+        NetworkleClient.reflect_namespace = spy_reflect  # type: ignore[assignment]
         try:
-            tool = next(t for t in tools_default if t.name == "crm_memory_reflect")
+            tool = next(t for t in tools_default if t.name == "networkle_memory_reflect")
             try:
                 await tool.run(
                     {"namespace": namespace, "query": "что известно о регламенте?"},
@@ -138,7 +139,7 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
             except RuntimeError as exc:
                 assert "probe-stop-before-real-a2a" in str(exc), f"неожиданная ошибка tool: {exc}"
         finally:
-            CrmClient.reflect_namespace = original_reflect  # type: ignore[assignment]
+            NetworkleClient.reflect_namespace = original_reflect  # type: ignore[assignment]
 
         assert len(reflect_calls) == 1, f"reflect не дошёл до клиента; calls={len(reflect_calls)}"
         assert reflect_calls[0]["namespace"] == namespace
@@ -161,4 +162,4 @@ async def test_read_only_publication_does_not_enable_reflect(di) -> None:
         },
     )
     node = _build_node(config, di)
-    assert "crm_memory_reflect" not in {tool.name for tool in await node.get_tools()}
+    assert "networkle_memory_reflect" not in {tool.name for tool in await node.get_tools()}

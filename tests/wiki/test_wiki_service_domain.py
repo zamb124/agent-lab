@@ -227,7 +227,7 @@ async def test_links_are_rewritten_on_each_save(
         source_page_id=page.wiki_page_id,
     ).all()
     assert [(link.target_kind, link.target_id) for link in links] == [
-        (WikiLinkTargetKind.CRM_ENTITY, entity_id)
+        (WikiLinkTargetKind.NETWORKLE_ENTITY, entity_id)
     ]
 
     _ = await wiki_service.update_page_content(

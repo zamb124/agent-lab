@@ -26,15 +26,10 @@ from tests.fixtures.observability_log_capture import (
     require_log_fields,
     require_numeric_field,
 )
-from tests.flows.durable_runtime_harness import workflow_state
+from tests.flows.fixtures.state import workflow_state
 from tests.observability.contracts import FLOW_TERMINAL, TASK_STARTED_PICKUP
 
-pytestmark = [pytest.mark.real_taskiq, pytest.mark.timeout(180, func_only=False)]
-
-
-@pytest.fixture(autouse=True)
-def _requires_taskiq_worker(taskiq_worker):
-    _ = taskiq_worker
+pytestmark = [pytest.mark.usefixtures("taskiq_worker"), pytest.mark.real_taskiq, pytest.mark.timeout(180, func_only=False)]
 
 
 @pytest.mark.asyncio

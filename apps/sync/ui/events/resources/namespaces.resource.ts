@@ -3,7 +3,7 @@
  *
  * Список — общий op реестра (`sync/namespaces/list_requested` → `op_namespaces_list`),
  * запись — только секция `Namespace.sync_settings` (`sync/namespace/sync_settings_update_requested`).
- * Создание/удаление пространства — CRM.
+ * Создание/удаление пространства — NETWORKLE.
  */
 
 import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';

@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
 from playwright.async_api import Page, expect
 
 from tests.ui.harness import AppUI
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.fixture

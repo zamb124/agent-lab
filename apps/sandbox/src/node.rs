@@ -118,14 +118,28 @@ impl Worker {
         Ok(stream)
     }
     pub async fn install(&self, digest: &str) -> Result<()> {
+        ensure!(
+            self.install_if_available(digest).await?,
+            "missing published image"
+        );
+        Ok(())
+    }
+
+    // Only a missing local pin after an explicit controller miss is recoverable.
+    // A failed transfer or invalid manifest must still fail the request.
+    pub async fn install_if_available(&self, digest: &str) -> Result<bool> {
         let mut stream = self.open(digest, Operation::Install).await?;
         match event(&mut stream).await? {
-            Event::Installed => return Ok(()),
+            Event::Installed => return Ok(true),
             Event::Missing => (),
             _ => bail!("expected installation request"),
         }
         let path = self.store.pin(digest)?;
-        let meta = fs::symlink_metadata(&path).await?;
+        let meta = match fs::symlink_metadata(&path).await {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error.into()),
+        };
         ensure!(meta.is_file() && meta.len() <= 4 << 20, "invalid manifest");
         let raw = fs::read(&path).await?;
         ensure!(hash(&raw) == digest, "invalid pin");
@@ -135,7 +149,7 @@ impl Worker {
         let mut next = 0;
         loop {
             match event(&mut stream).await? {
-                Event::Installed => return Ok(()),
+                Event::Installed => return Ok(true),
                 Event::Blob(i) if i >= next => {
                     let d = manifest
                         .blobs()
@@ -157,12 +171,19 @@ impl Worker {
         }
     }
     pub async fn warm(&self, id: &str) -> Result<()> {
-        let mut stream = self.open(id, Operation::Warm).await?;
-        ensure!(
-            matches!(event(&mut stream).await?, Event::Installed),
-            "standby unavailable"
-        );
+        ensure!(self.try_warm(id).await?, "standby unavailable");
         Ok(())
+    }
+    // Only a capacity rejection can be retried. Disconnects and guest failures
+    // must reach the caller even if the controller may have started a guest.
+    pub(crate) async fn try_warm(&self, id: &str) -> Result<bool> {
+        let mut stream = self.open(id, Operation::Warm).await?;
+        match receive(&mut stream).await? {
+            Event::Installed => Ok(true),
+            Event::Rejected(_) => Ok(false),
+            Event::Error(message) => bail!("{message}"),
+            _ => bail!("invalid standby response"),
+        }
     }
     pub async fn reserve(&self, digest: &str, build: bool) -> Result<Attempt> {
         let op = if build {
@@ -281,11 +302,23 @@ mod tests {
             tokio::try_join!(worker.install(&id), receive_image)
         })
         .await??;
+
+        let missing = async || -> Result<()> {
+            let (mut peer, _) = listener.accept().await?;
+            let _: Request = receive(&mut peer).await?;
+            send(&mut peer, &Event::Missing).await
+        };
+        let pin = worker.store.pin(&id)?;
+        fs::remove_file(&pin).await?;
+        let (available, ()) = tokio::try_join!(worker.install_if_available(&id), missing())?;
+        assert!(!available);
+        fs::write(pin, b"corrupt").await?;
+        let error = tokio::try_join!(worker.install_if_available(&id), missing()).unwrap_err();
+        assert_eq!(error.to_string(), "invalid pin");
         Ok(())
     }
 
-    #[tokio::test]
-    async fn concurrent_refills_share_one_request_and_release_on_disconnect() -> Result<()> {
+    fn standby_node() -> Result<(tempfile::TempDir, Worker, tokio::net::UnixListener)> {
         let dir = tempfile::tempdir()?;
         let worker = Worker {
             socket: dir.path().join("controller"),
@@ -293,6 +326,37 @@ mod tests {
             seconds: 5,
         };
         let listener = tokio::net::UnixListener::bind(&worker.socket)?;
+        Ok((dir, worker, listener))
+    }
+
+    #[tokio::test]
+    async fn standby_only_retries_rejected_admission() -> Result<()> {
+        let (_dir, worker, listener) = standby_node()?;
+        let digest = hash(b"published");
+        let attempt = async |response| -> Result<bool> {
+            let controller = async {
+                let (mut peer, _) = listener.accept().await?;
+                let request: Request = receive(&mut peer).await?;
+                assert!(matches!(request.operation, Operation::Warm));
+                assert_eq!(request.image, worker.store.image(&digest)?);
+                send(&mut peer, &response).await
+            };
+            let (admitted, ()) = tokio::try_join!(worker.try_warm(&digest), controller)?;
+            Ok(admitted)
+        };
+        assert!(!attempt(Event::Rejected("busy".into())).await?);
+        assert!(attempt(Event::Installed).await?);
+        assert!(attempt(Event::Missing).await.is_err());
+        let failure = attempt(Event::Error("boot failed".into()))
+            .await
+            .unwrap_err();
+        assert_eq!(failure.to_string(), "boot failed");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn concurrent_refills_share_one_request_and_release_on_disconnect() -> Result<()> {
+        let (_dir, worker, listener) = standby_node()?;
         let pool = Warmups::default();
         let digest = hash(b"published");
         for disconnect in [true, false] {

@@ -8,10 +8,8 @@ Schema validate против OpenRouter ChatRequest/ChatResult/ChatStreamChunk.
 from __future__ import annotations
 
 import json
-from collections.abc import AsyncIterator
 
 import pytest
-import pytest_asyncio
 from httpx2 import AsyncClient
 
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
@@ -19,28 +17,20 @@ from core.ai.providers import LINNEX_LLM_AUTO_MODEL
 from core.context import reset_context, set_context
 from core.office.ai_settings import IMAGE_AUTO_MODEL_ID, LARA_DOCUMENTS_MODEL_ID
 from core.types import JsonObject, require_json_object
-from tests.flows.agent_skills_harness import prepare_lara_runtime
+from tests.flows.agent_skills_harness import seed_lara_skills
 from tests.flows.llm_proxy._helpers import (
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_IMAGES_GENERATIONS_PATH,
     LLM_MODELS_PATH,
     LLM_ONLYOFFICE_PROXY_PATH,
     company_id_from_auth_token,
-    ensure_company_public_flows,
     public_flow_context,
     user_id_from_auth_token,
 )
 from tests.flows.llm_proxy.contract.conftest import office_editor_bearer
 from tests.flows.llm_proxy.contract.openrouter_schemas import validate_against_openrouter_schema
 
-pytestmark = pytest.mark.asyncio
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def _seed_public_flows_for_contract_company(auth_token: str, di) -> AsyncIterator[None]:
-    """Public flows (lara) в company токена — без чтения/фолбека на system."""
-    await ensure_company_public_flows(company_id_from_auth_token(auth_token), di)
-    yield
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("seed_public_flows")]
 
 
 def _openai_error_type(status_code: int) -> str:
@@ -355,13 +345,11 @@ async def test_office_lara_creates_one_a2a_task(
     flows_service: None,
     unique_id: str,
     di,
-    crm_di,
 ) -> None:
     company_id = company_id_from_auth_token(auth_token)
     token = set_context(await public_flow_context(company_id))
     try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        _ = await prepare_lara_runtime(di, company_id)
+        await seed_lara_skills(di, company_id)
     finally:
         reset_context(token)
 

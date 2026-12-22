@@ -1,0 +1,370 @@
+"""Contract for xdist's two positions per worker and shared resource limits."""
+
+from itertools import product
+from pathlib import Path
+
+import pytest
+
+from tests.scheduling import GuestPool, dispatch
+from tests.scripts.pytest_probe import run_pytest_probe
+
+
+@pytest.mark.parametrize(
+    ("mark", "reason"),
+    [
+        ("sandbox_vm(slots=0)", "Invalid sandbox_vm reservation"),
+        ("sandbox_vm(slots=2, exclusive=True)", "Invalid sandbox_vm reservation"),
+        ("usefixtures('queued_flows')", "queued_flows requires real_taskiq"),
+    ],
+)
+def test_invalid_reservation_fails_before_dispatch(tmp_path: Path, mark: str, reason: str) -> None:
+    probe = tmp_path / "test_invalid.py"
+    _ = probe.write_text(f"""import pytest
+
+@pytest.fixture
+def queued_flows():
+    raise AssertionError("unexpected setup")
+
+@pytest.mark.{mark}
+def test_invalid():
+    raise AssertionError("unexpected dispatch")
+""")
+    output = run_pytest_probe(probe, "tests.scheduling", expected_exit=4)
+    assert reason in output
+
+
+def test_nested_virtualization_caps_dispatch_without_resizing_the_pool(tmp_path: Path) -> None:
+    from scripts.testing.sandbox_kata import local_guest_budget
+    from tests.scheduling import _limits
+
+    profile = tmp_path / "lima.yaml"
+    assert local_guest_budget(profile) is None
+    physical = _limits()
+    for cpus, expected in ((2, 2), (4, 2), (6, 3), (16, 8)):
+        _ = profile.write_text(f"nestedVirtualization: true\ncpus: {cpus}\n")
+        limits = _limits(local_guest_budget(profile))
+        assert limits["sandbox"] == min(physical["sandbox"], expected)
+        assert limits["sandbox_pair"] == limits["sandbox"] // 2
+        assert limits["sandbox_exclusive"] == 1
+    _ = profile.write_text("nestedVirtualization: false\ncpus: 4\n")
+    assert _limits(local_guest_budget(profile)) == physical
+
+
+def test_free_slot_goes_to_an_idle_worker() -> None:
+    pending = [0, 1, 2, 3]
+    resources = bytes([1, 1, 0, 0])
+    first = dispatch(pending, [], [[]], resources, (0, 2))
+    assert first == [0, 2]
+    assert dispatch(pending, [], [first], resources, (0, 2)) == [1, 3]
+    assert not pending
+
+
+def test_blocked_work_stays_in_queue() -> None:
+    pending = [1, 2, 3]
+    resources = bytes([1, 1, 0, 0])
+    assert dispatch(pending, [], [[0]], resources, (0, 1)) == [2, 3]
+    assert pending == [1]
+    assert dispatch(pending, [0], [], resources, (0, 1)) == [1]
+
+
+def test_short_queues_keep_every_item_and_never_overbook() -> None:
+    limits = (0, 2, 1)
+    for size in range(1, 7):
+        for layout in product(range(len(limits)), repeat=size):
+            resources = bytes(layout)
+            pending = list(range(size))
+            queues: list[list[int]] = [[], [], []]
+            completed: list[int] = []
+
+            def send(queue: list[int]) -> None:
+                others = [q for q in queues if q is not queue]
+                queue.extend(dispatch(pending, queue, others, resources, limits))
+                assert len(queue) <= 2
+                for resource, limit in enumerate(limits):
+                    if resource:
+                        owners = sum(any(layout[i] == resource for i in q) for q in queues)
+                        assert owners <= limit
+
+            for queue in queues:
+                send(queue)
+            while any(queues):
+                for queue in queues:
+                    if queue:
+                        completed.append(queue.pop(0))
+                        if queue and pending:
+                            send(queue)
+            assert sorted(completed) == list(range(size))
+            assert not pending
+
+
+def test_parallel_scenario_needs_the_whole_guest_pool() -> None:
+    resources = bytes([1, 2, 1, 0, 0])
+    limits = (0, 3, 1, 1)
+    pending = [1, 2, 3, 4]
+    assert dispatch(pending, [], [[0]], resources, limits, guests=GuestPool(1, 3, 2)) == [2, 3]
+    assert pending == [1, 4]
+    pending = [0, 2, 3, 4]
+    assert dispatch(pending, [], [[1]], resources, limits, guests=GuestPool(1, 3, 2)) == [3, 4]
+    assert pending == [0, 2]
+    # If each idle worker took one item, both would shut down before the
+    # queued exclusive request could be sent. One worker must receive both.
+    pending = [0, 1]
+    assert dispatch(pending, [], [[]], resources, limits, guests=GuestPool(1, 3, 2)) == [1, 0]
+    assert not pending
+
+
+def test_nested_guests_leave_room_for_child_calls() -> None:
+    pool = GuestPool(single=1, pair=2, exclusive=3)
+    resources = bytes([1, 1, 2, 2, 3, 0, 0])
+    limits = (0, 3, 1, 1)
+    # One parent and its child leave a real slot for an unrelated browser.
+    assert dispatch([3, 4, 1, 5], [], [[2, 0]], resources, limits, guests=pool) == [1, 5]
+    assert dispatch([3, 4, 1, 5], [], [[2], [0]], resources, limits, guests=pool) == [5]
+    assert dispatch([3, 4, 5, 6], [], [[0], [1]], resources, limits, guests=pool) == [5, 6]
+    # Two parents cannot consume the last slot while waiting on their children.
+    assert dispatch([2, 3], [], [[]], resources, limits, guests=pool) == [2, 3]
+    assert dispatch([2, 3, 5], [], [[0]], resources, limits, guests=pool) == [2, 3]
+
+
+def test_live_directory_is_published_before_parallel_ui_readers() -> None:
+    # Readers may arrive first. The final writer may hold the next reader, but
+    # a second worker must never open a map while its rows can still be deleted.
+    resources = bytes([2, 1, 2, 0, 1, 2])
+    pending = list(range(len(resources)))
+
+    def send(assigned: list[int], other: list[int]) -> list[int]:
+        return dispatch(pending, assigned, [other], resources, (0, 1, 3), publication=(1, 2))
+
+    writer = send([], [])
+    assert writer == [1, 4]
+    assert send([], writer) == [3]
+    assert send([], writer) == []
+    assert send([4], []) == [0]
+    assert send([], [4, 0]) == []
+    assert send([], [0]) == [2, 5]
+    assert not pending
+
+
+def test_busy_map_readers_leave_ordinary_work_dispatchable() -> None:
+    pending = [1, 2, 3, 4, 5]
+    queues = [[0], [1], [2]]
+    resources = bytes([2, 2, 2, 2, 0, 0])
+    # Two slots are free, but the first reader is still preparing the directory.
+    cold = [frozenset({0, 1, 2, 3})]
+    assert dispatch(pending, [], [[0]], resources, (0, 1, 3), publication=(1, 2), cold=cold) == [4, 5]
+    assert dispatch(pending, [], [[0]], resources, (0, 1, 3), publication=(1, 2)) == [1, 2]
+    assert pending == [3]
+    assert dispatch(pending, [], queues, resources, (0, 1, 3), publication=(1, 2)) == []
+    assert dispatch(pending, [], queues[1:], resources, (0, 1, 3), publication=(1, 2)) == [3]
+
+
+def test_last_publisher_with_one_reader_keeps_a_worker_alive() -> None:
+    pending = [0, 1]
+    batch = dispatch(pending, [], [[]], bytes([2, 1]), (0, 1, 3), publication=(1, 2))
+    assert batch == [1, 0]
+    assert not pending
+
+
+@pytest.mark.parametrize(
+    ("producer", "consumer", "workers", "ordinary"),
+    [
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 0),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 3),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7),
+        ("geo_import", "usefixtures('geo_directory_ready')", 3, 0),
+    ],
+)
+def test_idle_workers_rejoin_after_exclusive_setup(
+    tmp_path: Path, producer: str, consumer: str, workers: int, ordinary: int,
+) -> None:
+    """Retain the last ordinary index even between consecutive whole-pool reservations."""
+    probe = tmp_path / "test_release.py"
+    # Two positions per peer except one singleton. Only two peers are
+    # needed to join the producer when its three VM slots become available.
+    work = f"""
+@pytest.mark.parametrize("case", range({ordinary}))
+def test_ordinary(case):
+    (root / f"ordinary-{{case}}").touch()
+""" if ordinary else ""
+    _ = probe.write_text(f"""import asyncio
+from pathlib import Path
+import pytest
+from scripts.testing.resources import startup
+
+root = Path(__file__).parent
+
+@pytest.fixture
+def geo_directory_ready():
+    return (root / "ready").read_text()
+
+@pytest.mark.{producer}
+@pytest.mark.parametrize("batch", range({2 if ordinary else 1}))
+def test_exclusive(batch):
+    async def peers_started():
+        async with asyncio.timeout(5):
+            while len(list(root.glob("ordinary-*"))) < {ordinary - 2}:
+                await asyncio.sleep(0.01)
+    assert not list(root.glob("worker-*"))
+    if {ordinary} and batch == 0:
+        asyncio.run(peers_started())
+        return
+    with startup(root, "geo" if "{producer}" == "geo_import" else "sandbox"):
+        (root / "ready").touch()
+
+{work}
+@pytest.mark.{consumer}
+@pytest.mark.parametrize("case", range(3))
+def test_consumer(case, worker_id):
+    assert (root / "ready").exists()
+    (root / f"worker-{{case}}").write_text(worker_id)
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=workers)
+    assert len({(tmp_path / f"worker-{i}").read_text() for i in range(3)}) == 3
+
+
+def test_embed_publication_leaves_other_kata_slots_available() -> None:
+    resources = bytes([1, 1, 1, 1, 0])
+    pending = [1, 2, 3, 4]
+    # Worker 0 publishes for 0, 1 and 2. Worker 1 can run independent VM 3,
+    # then ordinary work 4, without sitting in the shared setup fixture.
+    assert dispatch(pending, [], [[0]], resources, (0, 2), cold=[frozenset({0, 1, 2})]) == [3, 4]
+    assert dispatch(pending, [], [[0]], resources, (0, 2)) == [1, 2]
+    assert not pending
+
+
+def test_ordinary_lookahead_respects_only_pending_preparations() -> None:
+    # Worker 0 initializes Networkle. Search has no publisher and is runnable.
+    pending = [1, 2, 3]
+    cold = [frozenset({0, 1}), frozenset({2})]
+    assert dispatch(pending, [], [[0], []], bytes(4), (0,), cold=cold) == [2, 3]
+    assert pending == [1]
+
+
+@pytest.mark.parametrize("succeeds", [True, False])
+def test_collection_overlaps_service_probes_but_dispatch_waits(tmp_path: Path, succeeds: bool) -> None:
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from contextlib import nullcontext
+
+    from scripts.testing.resources import startup, startup_status
+
+    path = tmp_path / "test_readiness.py"
+    _ = path.write_text(
+        "from pathlib import Path\n"
+        "from scripts.testing.resources import startup_status\n"
+        "def test_after_manifest():\n"
+        "    root = Path(__file__).parent\n"
+        "    (root / 'ran').touch()\n"
+        "    assert startup_status(root, 'readiness').status == 'ready'\n"
+    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        probe = None
+        failure = nullcontext() if succeeds else pytest.raises(ConnectionError, match="service failed")
+        with failure, startup(tmp_path, "readiness"):
+            probe = pool.submit(
+                run_pytest_probe, path, "tests.scheduling", workers=2, expected_exit=0 if succeeds else 4,
+            )
+            deadline = time.monotonic() + 30
+            while not (dispatching := startup_status(tmp_path, "pytest-dispatch")):
+                if probe.done():
+                    pytest.fail(probe.result())
+                assert time.monotonic() < deadline, "xdist never completed collection"
+                time.sleep(0.02)
+            assert dispatching.status == "starting"
+            assert not (tmp_path / "ran").exists()
+            if not succeeds:
+                raise ConnectionError("service failed")
+        assert probe is not None
+        output = probe.result()
+    assert (tmp_path / "ran").exists() is succeeds
+    if not succeeds:
+        assert "Stack unavailable before dispatch" in output
+
+
+def test_waiting_readers_start_before_the_publisher_finishes(tmp_path: Path) -> None:
+    """A ready directory lets all three readers proceed during the first test's call."""
+    probe = tmp_path / "test_readers.py"
+    _ = probe.write_text("""import socket
+from pathlib import Path
+
+import pytest
+from scripts.testing.resources import startup, startup_status
+
+root = Path(__file__).parent
+
+@pytest.fixture(scope="session")
+def geo_directory_ready():
+    with socket.socket() as listener:
+        with startup(root, "geo", join=True) as owner:
+            if owner:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                listener.settimeout(5)
+                (root / "port").write_text(str(listener.getsockname()[1]))
+        assert startup_status(root, "geo").status == "ready"
+        yield listener if owner else None
+
+@pytest.mark.parametrize("case", range(3))
+def test_reader(case, geo_directory_ready, worker_id):
+    (root / f"worker-{case}").write_text(worker_id)
+    if geo_directory_ready is not None:
+        for _ in range(2):
+            peer, _ = geo_directory_ready.accept()
+            peer.close()
+    else:
+        port = int((root / "port").read_text())
+        with socket.create_connection(("127.0.0.1", port), timeout=5):
+            pass
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=3)
+    assert len({(tmp_path / f"worker-{i}").read_text() for i in range(3)}) == 3
+
+
+def test_last_worker_keeps_blocked_lookahead(tmp_path: Path) -> None:
+    """One worker drains two exclusive jobs while its peer publishes the third job's prerequisite."""
+    probe = tmp_path / "test_tail.py"
+    _ = probe.write_text("""import asyncio
+from pathlib import Path
+
+import pytest
+from scripts.testing.resources import startup
+
+root = Path(__file__).parent
+exclusive = pytest.mark.sandbox_vm(exclusive=True)
+
+@exclusive
+@pytest.mark.parametrize("index", range(2))
+def test_exclusive(index):
+    if index == 0:
+        (root / "started").touch()
+
+@pytest.fixture
+def storefront_loopback():
+    async def prepare():
+        with startup(root, "storefront-loopback", join=True) as owner:
+            if owner:
+                async with asyncio.timeout(5):
+                    while not (root / "started").exists():
+                        await asyncio.sleep(0.01)
+    asyncio.run(prepare())
+
+@exclusive
+def test_last(storefront_loopback):
+    pass
+
+def test_publisher(storefront_loopback):
+    pass
+""")
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=2)
+
+
+def test_first_build_reserves_only_its_own_language() -> None:
+    go = frozenset({0, 1})
+    csharp = frozenset({2, 3})
+    pending = [1, 2, 3, 4]
+    resources = bytes([1, 1, 1, 1, 0])
+    assert dispatch(pending, [], [[0]], resources, (0, 3), cold=[go, csharp]) == [2, 4]
+    assert pending == [1, 3]
+    assert dispatch(pending, [], [[0], [2, 4]], resources, (0, 3), cold=[go, csharp]) == []
+    assert dispatch(pending, [], [[2, 4]], resources, (0, 3), cold=[csharp]) == [1]
+    assert pending == [3]

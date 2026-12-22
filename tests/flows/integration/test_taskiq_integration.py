@@ -1,48 +1,26 @@
-"""
-Интеграционные тесты TaskIQ.
+"""Real TaskIQ tools, graph execution, interruption, resumption and A2A delivery."""
 
-Проверяют что:
-1. API реально кикает задачи в Redis через TaskIQ
-2. Tools выполняются через TaskIQ параллельно
-3. Interrupt/resume работает через TaskIQ
-4. Нет InMemory/моков Redis - всё реально
-
-ВАЖНО: Используется реальный Redis (docker-compose-test.yaml).
-Фикстура taskiq_worker запускает worker для обработки задач.
-API возвращает A2A Task формат.
-
-Маркер real_taskiq отключает sync_tools fixture.
-"""
-import uuid
+import asyncio
 
 import pytest
+from httpx2 import AsyncClient
 
-from apps.flows.src.models import FlowConfig
-from apps.flows.src.models.flow_dispatch import FlowRun
-from apps.flows.src.state import ExecutionState, InterruptData
-from apps.flows.src.tasks.dispatch import enqueue_continuation
-from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
+from apps.flows.di import FlowsDi
+from apps.flows.src.state import InterruptData
 from core.clients.llm import LLMToolCall
-from core.config import get_settings
-from core.tasks import enqueue
-from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
-from tests.flows.conftest import persist_owned_flow
+from core.types import JsonObject, require_json_object
+from tests.flows._flow_ui_session import a2a_send, text_message
+from tests.flows._flow_versions import persist_owned_flow, save_flow_version
+from tests.flows.fixtures.code_flow import code_pipeline
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.taskiq import QueuedFlows
 
-pytestmark = pytest.mark.real_taskiq
-
-
-@pytest.fixture(autouse=True)
-def require_taskiq_worker(taskiq_worker):
-    """Все тесты в этом модуле требуют реальный TaskIQ worker."""
-    _ = taskiq_worker
+pytestmark = [pytest.mark.real_taskiq, pytest.mark.asyncio, pytest.mark.usefixtures("taskiq_worker")]
 
 
-@pytest.mark.real_taskiq
 class TestTaskIQToolExecution:
-    """Тесты выполнения tools через TaskIQ."""
-
     @pytest.fixture
-    def calculator_tool_config(self):
+    def calculator_tool_config(self) -> JsonObject:
         """Inline конфиг calculator tool."""
         return {
             "tool_id": "taskiq_test_calculator",
@@ -60,119 +38,46 @@ class TestTaskIQToolExecution:
             },
         }
 
-    @pytest.mark.asyncio
     async def test_tool_executes_via_taskiq_kiq(
-        self, app, di, calculator_tool_config, mock_context
-    ):
-        """Tool выполняется через TaskIQ enqueue + wait_result()."""
-        import asyncio
+        self, queued_flows: QueuedFlows, calculator_tool_config: JsonObject,
+    ) -> None:
+        assert await queued_flows.tool(calculator_tool_config, {"a": 10, "b": 5, "op": "add"}) == 15
 
-        from taskiq.exceptions import TaskiqResultTimeoutError
-
-        await asyncio.sleep(0.15)
-        state_dict = {
-            "task_id": "test-task",
-            "context_id": "test-context",
-            "user_id": "test-user",
-            "session_id": "test:test-context",
-        }
-        task = await enqueue(
-            TASK_EXECUTE_TOOL,
-            calculator_tool_config,
-            {"a": 10, "b": 5, "op": "add"},
-            state_dict,
-            context_data=mock_context.to_dict(),
-            background_kind="background",
-        )
-        try:
-            result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        except TaskiqResultTimeoutError as exc:
-            raise AssertionError(
-                f"TaskIQ worker не обработал задачу за {TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS} секунд "
-                "(проверьте, что воркер запущен и Redis доступен)"
-            ) from exc
-        assert not result.is_err, f"Task failed: {result.error}"
-        assert result.return_value["tool_id"] == "taskiq_test_calculator"
-        assert result.return_value["result"] == 15
-
-    @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm(exclusive=True)
     async def test_multiple_tools_execute_parallel_via_taskiq(
-        self, app, di, calculator_tool_config, mock_context
-    ):
-        """Несколько tools кикаются параллельно и ждём все результаты."""
-        import asyncio
+        self, queued_flows: QueuedFlows, calculator_tool_config: JsonObject,
+    ) -> None:
+        async with asyncio.TaskGroup() as jobs:
+            results = [
+                jobs.create_task(queued_flows.tool(calculator_tool_config, {"a": i, "b": i * 2, "op": "mul"}))
+                for i in range(5)
+            ]
+        assert [task.result() for task in results] == [0, 2, 8, 18, 32]
 
-        await asyncio.sleep(0.15)
-        state_dict = {
-            "task_id": "test-task",
-            "context_id": "test-context",
-            "user_id": "test-user",
-            "session_id": "test:test-context",
-        }
-        tasks = []
-        for i in range(5):
-            task = await enqueue(
-            TASK_EXECUTE_TOOL,
-                calculator_tool_config,
-                {"a": i, "b": i * 2, "op": "mul"},
-                state_dict,
-                context_data=mock_context.to_dict(),
-            background_kind="background",
-        )
-            tasks.append((i, task))
-        results = []
-        for i, task in tasks:
-            result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-            assert not result.is_err, f"Task {i} failed: {result.error}"
-            results.append(result.return_value["result"])
-        expected = [0, 2, 8, 18, 32]
-        assert results == expected
-
-    @pytest.mark.asyncio
-    async def test_tool_receives_state(self, app, di, mock_context):
-        """Tool получает state и может его использовать."""
-        import asyncio
-
-        await asyncio.sleep(0.15)
-        tool_config = {
+    async def test_tool_receives_state(self, queued_flows: QueuedFlows) -> None:
+        config: JsonObject = {
             "tool_id": "taskiq_state_tool",
             "title": "State Tool",
             "description": "Tool that uses state",
-            "code": "\nasync def run(args, state):\n    prefix = state.get('prefix', '')\n    value = args.get('value', '')\n    return f\"{prefix}:{value}\"\n",
+            "code": "async def run(args, state):\n    return state['prefix'] + ':' + args['value']\n",
             "parameters_schema": {
-                "type": "object",
-                "properties": {"value": {"type": "string"}},
-                "required": ["value"],
+                "type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"],
             },
         }
-        state_dict = {
-            "task_id": "test-task",
-            "context_id": "test-context",
-            "user_id": "test-user",
-            "session_id": "test:test-context",
-            "prefix": "STATE",
-        }
-        task = await enqueue(
-            TASK_EXECUTE_TOOL,
-            tool_config, {"value": "test"}, state_dict, context_data=mock_context.to_dict(),
-            background_kind="background",
-        )
-        result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        assert not result.is_err
-        assert result.return_value["tool_id"] == "taskiq_state_tool"
-        assert result.return_value["result"] == "STATE:test"
+        assert await queued_flows.tool(config, {"value": "test"}, fields={"prefix": "STATE"}) == "STATE:test"
 
-    @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm(slots=2)
     async def test_tools_results_merged_to_state(
-        self, app, di, calculator_tool_config, unique_id
+        self, di: FlowsDi, calculator_tool_config: JsonObject, unique_id: str
     ):
         """Результаты tools мержатся в state.tool_results."""
         from apps.flows.src.models import NodeConfig
-        from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
+        from apps.flows.src.models.enums import NodeType
         from tests.flows.durable_runtime_harness import ensure_workflow_started
+        from tests.flows.fixtures.state import workflow_state
 
         tool2_id = f"taskiq_multiplier_{unique_id}"
-        tool2_config = {
+        tool2_config: JsonObject = {
             "tool_id": tool2_id,
             "title": "Multiplier",
             "description": "Multiplies",
@@ -186,15 +91,11 @@ class TestTaskIQToolExecution:
         tool1 = await di.tool_registry.materialize(calculator_tool_config)
         tool2 = await di.tool_registry.materialize(tool2_config)
         node_config = NodeConfig(
-            node_id="test_node", name="Test Node", node_type="llm_node", prompt="Test"
+            node_id="test_node", name="Test Node", node_type=NodeType.LLM_NODE, prompt="Test"
         )
-        runner = LlmNodeRunner(
-            node_config=node_config,
-            tools=[tool1, tool2],
-            llm=None,
-            prompt="Test",
-            workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen)
+        runner = make_llm_runner(
+            di=di, node_config=node_config, tools=[tool1, tool2], prompt="Test"
+        )
         tool_calls = [
             LLMToolCall(
                 name="taskiq_test_calculator",
@@ -203,20 +104,14 @@ class TestTaskIQToolExecution:
             ),
             LLMToolCall(name=tool2_id, arguments={"x": 10}, id="call_2"),
         ]
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-            content="test",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user", content="test")
         await ensure_workflow_started(
             di=di,
             state=state,
             flow_id=state.session_flow_id,
             branch_id=state.branch_id,
         )
-        await runner._execute_tools_parallel(tool_calls, state)
+        _ = await runner._execute_tools_parallel(tool_calls, state)
         assert state.tool_results
         assert "taskiq_test_calculator" in state.tool_results
         assert tool2_id in state.tool_results
@@ -225,214 +120,58 @@ class TestTaskIQToolExecution:
 
 
 class TestTaskIQFlowExecution:
-    """Тесты выполнения flow через TaskIQ."""
-
-    @pytest.fixture
-    async def setup_simple_flow(self, app, di, unique_id):
-        """Создает простой flow для тестов."""
-
-        flow_id = f"taskiq_simple_flow_{unique_id}"
-        flow_config = FlowConfig(
-            flow_id=flow_id,
-            name="TaskIQ Simple Agent",
-            entry="init",
-            nodes={
-                "init": {
-                    "node_type": "code",
-                    "code": "async def run(args, state):\n    state['step'] = 'init'\n    return state",
-                },
-                "process": {
-                    "node_type": "code",
-                    "code": "async def run(args, state):\n    state['step'] = 'process'\n    state['response'] = 'Done'\n    return state",
-                },
-            },
-            edges=[
-                {"from_node": "init", "to_node": "process"},
-                {"from_node": "process", "to_node": None},
-            ],
-        )
-        await FlowConfig.create_version(flow_config)
-        return flow_id
-
-    @pytest.mark.asyncio
-    async def test_flow_executes_via_taskiq_kiq(
-        self, app, di, setup_simple_flow, unique_id, mock_context
-    ):
-        """Agent выполняется через TaskIQ enqueue + wait_result()."""
-        import asyncio
-
-        await asyncio.sleep(0.15)
-        flow_id = setup_simple_flow
-        session_id = f"{flow_id}:taskiq-session-{unique_id}-{uuid.uuid4().hex[:8]}"
-        mock_context.session_id = session_id
-        mock_context.flow_id = flow_id
-        mock_context.user.user_id = "test-user"
-        task = await enqueue_continuation(FlowRun(
-            flow_id=flow_id,
-            session_id=session_id,
-            task_id=f"task-{session_id}",
-            context_id=session_id.split(":", 1)[1],
-            content="Test",
-            context=mock_context,
-            background_kind="background",
+    async def test_flow_executes_via_taskiq_kiq(self, queued_flows: QueuedFlows, unique_id: str) -> None:
+        flow = await save_flow_version(code_pipeline(
+            f"taskiq_simple_flow_{unique_id}", init="state['step'] = 'init'",
+            process="state['step'] = 'process'\nstate['response'] = 'Done'",
         ))
-        result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        assert not result.is_err, f"Task failed: {result.error}"
-        assert result.return_value["task_state"] == "completed"
-        assert result.return_value["response"] == "Done"
+        result = await queued_flows.session(flow.flow_id).send("Test")
+        assert result["task_state"] == "completed"
+        assert result["response"] == "Done"
 
 
 class TestTaskIQInterruptResume:
-    """Тесты interrupt/resume через TaskIQ."""
-
     @pytest.fixture
-    async def setup_interrupt_flow(self, app, di, unique_id):
-        """Создает flow с interrupt для тестов."""
-
-        flow_id = f"taskiq_interrupt_flow_{unique_id}"
-        flow_config = FlowConfig(
-            flow_id=flow_id,
-            name="TaskIQ Interrupt Agent",
-            entry="ask",
-            nodes={
-                "ask": {
-                    "node_type": "code",
-                    "code": "\nasync def run(args, state):\n    if 'name' in state:\n        return state\n    if state.get('asked_name'):\n        state['name'] = state.get('content', '')\n        return state\n    state['asked_name'] = True\n    raise FlowInterrupt(question='What is your name?')\n",
-                },
-                "greet": {
-                    "node_type": "code",
-                    "code": "\nasync def run(args, state):\n    name = state.get('name', 'Unknown')\n    state['response'] = f'Hello, {name}!'\n    return state\n",
-                },
-            },
-            edges=[
-                {"from_node": "ask", "to_node": "greet"},
-                {"from_node": "greet", "to_node": None},
-            ],
-        )
-        await FlowConfig.create_version(flow_config)
-        return flow_id
-
-    @pytest.mark.asyncio
-    async def test_interrupt_via_taskiq(
-        self, app, di, setup_interrupt_flow, unique_id, mock_context
-    ):
-        """Interrupt работает через TaskIQ."""
-        import asyncio
-
-        await asyncio.sleep(0.15)
-        flow_id = setup_interrupt_flow
-        session_id = f"{flow_id}:taskiq-interrupt-{unique_id}-{uuid.uuid4().hex[:8]}"
-        mock_context.session_id = session_id
-        mock_context.flow_id = flow_id
-        mock_context.user.user_id = "test-user"
-        task = await enqueue_continuation(FlowRun(
-            flow_id=flow_id,
-            session_id=session_id,
-            task_id=f"task-{session_id}",
-            context_id=session_id.split(":", 1)[1],
-            content="Start",
-            context=mock_context,
-            background_kind="background",
+    async def setup_interrupt_flow(self, unique_id: str) -> str:
+        flow = await save_flow_version(code_pipeline(
+            f"taskiq_interrupt_flow_{unique_id}",
+            ask="""
+                if 'name' not in state:
+                    if not state.get('asked_name'):
+                        state['asked_name'] = True
+                        raise FlowInterrupt(question='What is your name?')
+                    state['name'] = state.get('content', '')
+            """,
+            greet="state['response'] = f\"Hello, {state.get('name', 'Unknown')}!\"",
         ))
-        result = await task.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        assert not result.is_err, f"Task failed: {result.error}"
-        assert result.return_value["task_state"] == "input-required"
-        interrupt = InterruptData.model_validate(result.return_value["interrupt"])
+        return flow.flow_id
+
+    async def test_interrupt_via_taskiq(self, queued_flows: QueuedFlows, setup_interrupt_flow: str) -> None:
+        result = await queued_flows.session(setup_interrupt_flow).send("Start")
+        assert result["task_state"] == "input-required"
+        interrupt = InterruptData.model_validate(result["interrupt"])
         assert interrupt.question == "What is your name?"
 
-    @pytest.mark.asyncio
-    async def test_resume_via_taskiq(
-        self, app, di, setup_interrupt_flow, unique_id, mock_context
-    ):
-        """Resume после interrupt работает через TaskIQ."""
-        import asyncio
-
-        await asyncio.sleep(0.15)
-        flow_id = setup_interrupt_flow
-        session_id = f"{flow_id}:taskiq-resume-{unique_id}-{uuid.uuid4().hex[:8]}"
-        mock_context.session_id = session_id
-        mock_context.flow_id = flow_id
-        mock_context.user.user_id = "test-user"
-        task1 = await enqueue_continuation(FlowRun(
-            flow_id=flow_id,
-            session_id=session_id,
-            task_id=f"task-{session_id}",
-            context_id=session_id.split(":", 1)[1],
-            content="Start",
-            context=mock_context,
-            background_kind="background",
-        ))
-        result1 = await task1.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        if result1.is_err:
-            print("\n❌ Task1 failed!")
-            print(f"Error: {result1.error}")
-        assert not result1.is_err, f"Task1 failed: {result1.error}"
-        assert result1.return_value["task_state"] == "input-required"
-        task2 = await enqueue_continuation(FlowRun(
-            flow_id=flow_id,
-            session_id=session_id,
-            task_id=f"task-{session_id}",
-            context_id=session_id.split(":", 1)[1],
-            content="Alice",
-            is_resume=True,
-            context=mock_context,
-            background_kind="background",
-        ))
-        result2 = await task2.wait_result(timeout=TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS)
-        assert not result2.is_err, f"Resume failed: {result2.error}"
-        assert result2.return_value["task_state"] == "completed"
-        assert "Alice" in result2.return_value["response"]
+    async def test_resume_via_taskiq(self, queued_flows: QueuedFlows, setup_interrupt_flow: str) -> None:
+        session = queued_flows.session(setup_interrupt_flow)
+        assert (await session.send("Start"))["task_state"] == "input-required"
+        result = await session.send("Alice")
+        assert result["task_state"] == "completed"
+        response = result["response"]
+        assert isinstance(response, str) and "Alice" in response
 
 
 class TestTaskIQAPIIntegration:
-    """Тесты интеграции API с TaskIQ."""
-
-    @pytest.fixture
-    async def setup_api_flow(self, app, di, unique_id):
-        """Создает flow для тестов API."""
-
-        flow_id = f"taskiq_api_flow_{unique_id}_{uuid.uuid4().hex[:8]}"
-        flow_config = FlowConfig(
-            flow_id=flow_id,
-            name="TaskIQ API Agent",
-            entry="main",
-            nodes={
-                "main": {
-                    "node_type": "code",
-                    "code": "async def run(args, state):\n    state['response'] = f\"Got: {state.get('content', '')}\"\n    return state",
-                }
-            },
-            edges=[{"from_node": "main", "to_node": None}],
-        )
-        await persist_owned_flow(di, flow_config)
-        return flow_id
-
-    @pytest.mark.asyncio
+    @pytest.mark.sandbox_vm
     @pytest.mark.timeout(45)
-    async def test_a2a_endpoint_uses_taskiq(self, client, setup_api_flow, unique_id):
-        """A2A endpoint использует TaskIQ внутри."""
-        flow_id = setup_api_flow
-        task_id = str(uuid.uuid4())
-        context_id = f"a2a-taskiq-{unique_id}-{uuid.uuid4().hex[:8]}"
-        response = await client.post(
-            f"/flows/api/v1/{flow_id}",
-            json={
-                "jsonrpc": "2.0",
-                "id": "1",
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": str(uuid.uuid4()),
-                        "role": "ROLE_USER",
-                        "parts": [{"text": "Hello A2A TaskIQ"}],
-                        "contextId": context_id,
-                        "taskId": task_id,
-                    }
-                },
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()
-        assert "result" in data
-        assert data["result"]["task"]["status"]["state"] == "TASK_STATE_COMPLETED"
-        assert "Hello A2A TaskIQ" in data["result"]["task"]["status"]["message"]["parts"][0]["text"]
+    async def test_a2a_endpoint_uses_taskiq(self, client: AsyncClient, di: FlowsDi, unique_id: str) -> None:
+        config = code_pipeline(f"taskiq_api_flow_{unique_id}", main="state['response'] = f\"Got: {state.get('content', '')}\"")
+        await persist_owned_flow(di, config)
+        message = text_message(context_id=f"a2a-taskiq-{unique_id}", task_id=f"task-{unique_id}", text="Hello A2A TaskIQ")
+        task = await a2a_send(client, flow_id=config.flow_id, message=message)
+        status = require_json_object(task["status"])
+        assert status["state"] == "TASK_STATE_COMPLETED"
+        parts = require_json_object(status["message"])["parts"]
+        assert isinstance(parts, list) and parts
+        text = require_json_object(parts[0])["text"]
+        assert isinstance(text, str) and "Hello A2A TaskIQ" in text

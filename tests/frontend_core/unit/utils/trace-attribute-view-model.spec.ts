@@ -17,7 +17,7 @@ describe('trace-attribute-view-model', () => {
             operation_name: 'llm.qwen',
             duration_ms: 123,
             attributes: {
-                'platform.flow_id': 'crm',
+                'platform.flow_id': 'networkle',
                 'platform.branch_id': 'summarize_chunk',
                 'platform.llm.model': 'qwen/qwen3.5',
                 'platform.llm.request': JSON.stringify({
@@ -41,7 +41,7 @@ describe('trace-attribute-view-model', () => {
 
         const vm = buildSpanAttributeViewModel(span);
 
-        expect(vm.quickFacts.some((item) => item.key === 'flow' && item.value === 'crm')).to.equal(true);
+        expect(vm.quickFacts.some((item) => item.key === 'flow' && item.value === 'networkle')).to.equal(true);
         expect(vm.llmRequest?.messages).to.have.length(2);
         expect(vm.llmRequest?.messages[0]?.system).to.equal(true);
         expect(vm.llmRequest?.messages[0]?.text).to.equal('Системный промпт');
@@ -82,7 +82,7 @@ describe('trace-attribute-view-model', () => {
     it('восстанавливает content из обрезанной LLM response оболочки', () => {
         const raw = [
             '{"content": "{\\n  \\"summary\\": \\"Краткая сводка\\",\\n',
-            '  \\"entities\\": [\\"CRM\\"],\\n',
+            '  \\"entities\\": [\\"NETWORKLE\\"],\\n',
             '  \\"statistics\\": { \\"notes_added\\": 1 }\\n',
             '}", "tool_calls": []',
         ].join('');
@@ -98,7 +98,7 @@ describe('trace-attribute-view-model', () => {
         expect(vm.llmResponse?.parsed?.ok).to.equal(false);
         expect(vm.llmResponse?.recovered).to.equal(true);
         expect(vm.llmResponse?.structuredContent.summary).to.equal('Краткая сводка');
-        expect(vm.llmResponse?.structuredContent.entities).to.deep.equal(['CRM']);
+        expect(vm.llmResponse?.structuredContent.entities).to.deep.equal(['NETWORKLE']);
     });
 
     it('prettyTraceJsonText форматирует escaped JSON даже когда внешняя оболочка битая', () => {

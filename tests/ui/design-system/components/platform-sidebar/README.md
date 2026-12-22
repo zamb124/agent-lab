@@ -1,6 +1,6 @@
 # Sidebar
 
-`platform-sidebar` импортируется из `@platform/lib/components/layout/platform-sidebar.js`. Источник контракта: `core/frontend/static/lib/components/layout/platform-sidebar.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-sidebar` импортируется из `@platform/lib/components/layout/platform-sidebar.js`. Источник контракта: `core/frontend/static/lib/components/layout/platform-sidebar.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-service-shell.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-sidebar/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-service-shell.spec.ts
 uv run pytest tests/ui/design-system/components/platform-sidebar/playwright.spec.py -v
 ```

@@ -9,7 +9,6 @@ from pydantic import TypeAdapter
 from core.calendar.service import CalendarService
 from core.capabilities.calendar_capabilities import CALENDAR
 from core.capabilities.codegen import SandboxCodegenCapabilityArgs
-from core.capabilities.crm_capabilities import CRM
 from core.capabilities.db_capabilities import DB
 from core.capabilities.documents_capabilities import DOCUMENTS
 from core.capabilities.domain import ConnectedMethod, ReviewedMethod
@@ -21,16 +20,17 @@ from core.capabilities.models import (
     DelegatedRead,
     ReadRoute,
 )
+from core.capabilities.networkle_capabilities import NETWORKLE
 from core.capabilities.operations import CapabilityHandler
 from core.capabilities.rag_capabilities import RAG
 from core.capabilities.sync_capabilities import SYNC
 from core.capabilities.tables_capabilities import TABLES
 from core.capabilities.wiki_capabilities import WIKI
 from core.clients.a2a_client import A2AClient
-from core.clients.crm_client import CrmClient
 from core.clients.datasource_client import DatasourceClient
 from core.clients.documents_client import DocumentsClient
 from core.clients.mail_client import MailClient
+from core.clients.networkle_client import NetworkleClient
 from core.clients.rag_client import RagClient
 from core.clients.service_client import ServiceClient
 from core.clients.sync_client import SyncClient
@@ -41,7 +41,7 @@ from core.tracing import attributes as tracing_attr
 from core.tracing.operation_span import traced_operation
 from core.types import require_json_object
 
-DOMAINS = (CALENDAR, CRM, DB, DOCUMENTS, FLOWS, MAIL, RAG, SYNC, TABLES, WIKI)
+DOMAINS = (CALENDAR, NETWORKLE, DB, DOCUMENTS, FLOWS, MAIL, RAG, SYNC, TABLES, WIKI)
 
 
 def connected_routes() -> dict[str, ReadRoute]:
@@ -122,7 +122,7 @@ class PlatformDomains:
         mail_client: MailClient,
         calendar_service: CalendarService,
         wiki_client: WikiClient,
-        crm_client: CrmClient,
+        networkle_client: NetworkleClient,
         sync_client: SyncClient,
         rag_client: RagClient,
         documents_client: DocumentsClient,
@@ -140,7 +140,7 @@ class PlatformDomains:
             self.handlers, calendar_service, connected=self.connected, reviewed=self.reviewed
         )
         WIKI.bind(self.handlers, wiki_client, connected=self.connected, reviewed=self.reviewed)
-        CRM.bind(self.handlers, crm_client, connected=self.connected, reviewed=self.reviewed)
+        NETWORKLE.bind(self.handlers, networkle_client, connected=self.connected, reviewed=self.reviewed)
         SYNC.bind(self.handlers, sync_client, connected=self.connected, reviewed=self.reviewed)
         DOCUMENTS.bind(
             self.handlers, documents_client, connected=self.connected, reviewed=self.reviewed

@@ -402,15 +402,6 @@ class A2AChannel(BaseChannel):
         ref = build_conversation_ref(item)
         if ref is None:
             raise ValueError(f"WorkItem {work_item_id!r} without a session conversation reference")
-        _ = await self._hitl_conversation_service.append_user_message(
-            company_id=company_id,
-            work_item_id=work_item_id,
-            ref=ref,
-            user_id=self.context.user.user_id,
-            text=prepared.content,
-            source_message_id=prepared.message.message_id,
-        )
-        logger.info("flows.on_message_stream.takeover.user.reply.appended", task_id=prepared.task_id, work_item=work_item_id)
         parked_task_id = ref.a2a_task_id
         if not isinstance(parked_task_id, str) or parked_task_id.strip() == "":
             raise ValueError(f"WorkItem {work_item_id!r} without a2a_task_id for takeover reply")
@@ -425,6 +416,24 @@ class A2AChannel(BaseChannel):
             raise ValueError("takeover user reply requires parked OperatorTaskInterrupt")
         if parked_state.task_id != parked_task_id:
             parked_state = parked_state.model_copy(update={"task_id": parked_task_id})
+        _ = await self._hitl_conversation_service.append_user_message(
+            company_id=company_id,
+            work_item_id=work_item_id,
+            ref=ref,
+            user_id=self.context.user.user_id,
+            text=prepared.content,
+            source_message_id=prepared.message.message_id,
+        )
+        logger.info("flows.on_message_stream.takeover.user.reply.appended", task_id=prepared.task_id, work_item=work_item_id)
+        # The operator ledger and A2A history have distinct consumers. A retry
+        # repairs a missing acknowledgement without duplicating either message.
+        incoming = Message()
+        incoming.CopyFrom(prepared.message)
+        incoming.task_id = parked_task_id
+        incoming.context_id = ref.context_id
+        _ = await A2ATaskProjection.append_ingress_user_message(
+            company_id=company_id, task_id=parked_task_id, message=incoming,
+        )
         emitter = await Emitter.create_ensured(self._projection_service, parked_state)
         await emitter.emit_interrupt(interrupt)
         parked_task = await self._projected_task(parked_task_id)

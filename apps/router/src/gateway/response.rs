@@ -1,0 +1,202 @@
+//! Response and receipt share a lifetime, including SSE backpressure and cancellation.
+use super::RequestContext;
+use super::{Failure, Shared, UNAVAILABLE, UNKNOWN, control::Outcome};
+use crate::{
+    providers::{Adapter, Operation, Sequence, media},
+    sse::{Decoder, Frame},
+    transport::read_body,
+    usage::Usage,
+};
+use axum::{
+    Json,
+    body::{Body, Bytes},
+    http::header,
+    response::{IntoResponse, Response},
+};
+use futures_util::stream;
+use serde_json::Value;
+
+// One owner from admission until the final acknowledgement, including while the
+// response body is suspended by backpressure. The control plane reconciles lost acknowledgements.
+pub(super) struct Receipt {
+    gateway: Shared,
+    context: RequestContext,
+    usage: Option<Usage>,
+    needs_output_tokens: bool,
+    pub(super) needs_usd: bool,
+    pub(super) proxy_connection: Option<crate::transport::ProxyConnection>,
+    pub(super) replacement: bool,
+    submitted: bool,
+}
+
+impl Receipt {
+    pub(super) fn new(gateway: Shared, context: RequestContext, operation: &Operation) -> Self {
+        gateway.metrics.active.inc();
+        Self {
+            gateway,
+            context,
+            usage: None,
+            needs_output_tokens: operation.needs_output_tokens(),
+            needs_usd: false,
+            proxy_connection: None,
+            replacement: false,
+            submitted: false,
+        }
+    }
+
+    pub(super) async fn respond(
+        mut self,
+        result: reqwest::Response,
+        model: String,
+        shape: &Operation,
+        adapter: Adapter,
+        streaming: bool,
+    ) -> Result<Response, Failure> {
+        if streaming {
+            return Ok(stream_response(self, result, model, shape.sequence()));
+        }
+        let mime = result
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .and_then(media::audio_response_type);
+        let Some(buf) = read_body(result).await else {
+            self.finish(Outcome::Unknown).await?;
+            return Err(UNKNOWN);
+        };
+        if shape.is_audio() {
+            // Binary audio has no token receipt. Keep the operation for reconciliation.
+            self.finish_response(false).await?;
+            let mime = mime.filter(|_| !buf.is_empty()).ok_or(UNKNOWN)?;
+            return Ok(([(header::CONTENT_TYPE, mime)], buf).into_response());
+        }
+        let reply = serde_json::from_slice::<Value>(&buf).ok();
+        let Some(mut reply) = reply.filter(|r| r["error"].is_null()) else {
+            self.finish(Outcome::Unknown).await?;
+            return Err(UNKNOWN);
+        };
+        let Some(complete) = shape.finish(adapter, &mut reply, &model, &mut self.usage) else {
+            self.finish(Outcome::Unknown).await?;
+            return Err(UNKNOWN);
+        };
+        self.finish_response(complete).await?;
+        Ok(Json(reply).into_response())
+    }
+
+    fn submit(&mut self, outcome: Outcome) -> tokio::task::JoinHandle<Result<(), Failure>> {
+        self.submitted = true;
+        let gateway = self.gateway.clone();
+        let id = std::mem::take(&mut self.context.id);
+        let usage = self.usage.take();
+        let proxy_connection = self.proxy_connection;
+        let replacement = self.replacement;
+        gateway.metrics.active.dec();
+        if outcome == Outcome::Unknown {
+            gateway.metrics.uncertain.inc();
+        }
+        tokio::spawn(async move {
+            let ack = gateway
+                .finish(&id, outcome, usage.as_ref(), proxy_connection, replacement)
+                .await;
+            if ack.is_err() {
+                gateway.metrics.unacknowledged.inc();
+            }
+            ack
+        })
+    }
+
+    async fn finish_response(self, complete: bool) -> Result<(), Failure> {
+        let confirmed = complete
+            && self.usage.as_ref().is_some_and(|usage| {
+                (!self.needs_output_tokens || usage.completion_tokens.is_some())
+                    && (!self.needs_usd || usage.cost.is_some())
+            });
+        self.finish(if confirmed {
+            Outcome::Completed
+        } else {
+            Outcome::Unknown
+        })
+        .await
+        .map_err(|_| UNKNOWN)
+    }
+
+    pub(super) async fn finish(mut self, outcome: Outcome) -> Result<(), Failure> {
+        // Dropping the HTTP handler cannot cancel a finish already in flight.
+        self.submit(outcome).await.map_err(|_| UNAVAILABLE)?
+    }
+}
+
+impl Drop for Receipt {
+    fn drop(&mut self) {
+        if !self.submitted {
+            // No proof of a free request on downstream cancellation.
+            drop(self.submit(Outcome::Unknown));
+        }
+    }
+}
+
+struct Events {
+    receipt: Receipt,
+    upstream: reqwest::Response,
+    chunk: Bytes,
+    decoder: Decoder,
+    sequence: Sequence,
+    alias: String,
+}
+
+fn stream_response(
+    receipt: Receipt,
+    upstream: reqwest::Response,
+    alias: String,
+    sequence: Sequence,
+) -> Response {
+    let events = Events {
+        receipt,
+        upstream,
+        chunk: Bytes::new(),
+        decoder: Decoder::default(),
+        sequence,
+        alias,
+    };
+    let body = stream::unfold(Some(events), |state| async move {
+        let mut events = state?;
+        let frame = events.next_frame().await;
+        let (bytes, next) = match frame {
+            Some(Frame::Delta(bytes)) => (bytes, Some(events)),
+            terminal => {
+                let (bytes, complete) = match terminal {
+                    Some(Frame::Terminal(bytes, complete)) => (Some(bytes), complete),
+                    _ => {
+                        events.receipt.gateway.metrics.interrupted.inc();
+                        (None, false)
+                    }
+                };
+                let context = events.receipt.context.clone();
+                let ack = events.receipt.finish_response(complete).await;
+                let terminal = bytes
+                    .filter(|_| ack.is_ok())
+                    .unwrap_or_else(|| context.interrupted());
+                (terminal, None)
+            }
+        };
+        Some((Ok::<_, std::convert::Infallible>(bytes), next))
+    });
+    (
+        [(header::CONTENT_TYPE, "text/event-stream")],
+        Body::from_stream(body),
+    )
+        .into_response()
+}
+
+impl Events {
+    async fn next_frame(&mut self) -> Option<Frame> {
+        loop {
+            if let Some(event) = self.decoder.next(&mut self.chunk).ok()? {
+                return self
+                    .sequence
+                    .accept(event, &self.alias, &mut self.receipt.usage);
+            }
+            self.chunk = self.upstream.chunk().await.ok()??;
+        }
+    }
+}

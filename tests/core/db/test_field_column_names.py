@@ -6,9 +6,9 @@ from datetime import datetime, timezone
 
 from oxyde import execute_raw
 
-from apps.crm.models.access_request import AccessRequest
-from apps.crm.models.suggest import CRMSuggest
-from apps.crm.models.task import CRMTask
+from apps.networkle.models.access_request import AccessRequest
+from apps.networkle.models.suggest import NetworkleSuggest
+from apps.networkle.models.task import NetworkleTask
 from apps.shop.models.banner import ShopBanner
 from apps.shop.models.enums import PromoStacking
 from apps.shop.models.promo import ShopPromo
@@ -68,9 +68,9 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
     try:
         model_columns = await _column_names("shared", "ai_models")
         chunk_columns = await _column_names("rag", "vector_documents")
-        task_columns = await _column_names("crm", "crm_tasks")
-        access_columns = await _column_names("crm", "access_requests")
-        suggest_columns = await _column_names("crm", "crm_suggests")
+        task_columns = await _column_names("networkle", "networkle_tasks")
+        access_columns = await _column_names("networkle", "access_requests")
+        suggest_columns = await _column_names("networkle", "networkle_suggests")
         content_columns = await _column_names("sync", "sync_message_contents")
         channel_columns = await _column_names("sync", "sync_channels")
         queue_columns = await _column_names("worktracker", "work_queues")
@@ -177,8 +177,8 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
         }
         assert compatible_reasoning_effort(stored_model.payload, "none") == "low"
 
-        _ = await CRMTask.create(
-            CRMTask(
+        _ = await NetworkleTask.create(
+            NetworkleTask(
                 task_id=task_id,
                 task_type="daily_summary",
                 company_id=company_id,
@@ -189,10 +189,10 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
                 updated_at=now,
             )
         )
-        stored_task = await CRMTask.by_company_and_task_id(company_id, task_id)
+        stored_task = await NetworkleTask.by_company_and_task_id(company_id, task_id)
         assert stored_task is not None
         assert stored_task.payload == {"note_id": f"note-{unique_id}"}
-        found = await CRMTask.latest_active_by_payload_keys_created_at_desc(
+        found = await NetworkleTask.latest_active_by_payload_keys_created_at_desc(
             "daily_summary",
             {"note_id": f"note-{unique_id}"},
             f"ns-{unique_id}",
@@ -200,17 +200,17 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
         )
         assert found is not None
         assert found.task_id == task_id
-        _ = await CRMTask.patch_progress(
+        _ = await NetworkleTask.patch_progress(
             task_id,
             company_id,
             status="running",
             payload_patch={"stage_note": "started"},
         )
-        patched = await CRMTask.by_company_and_task_id(company_id, task_id)
+        patched = await NetworkleTask.by_company_and_task_id(company_id, task_id)
         assert patched is not None
         assert patched.payload["note_id"] == f"note-{unique_id}"
         assert patched.payload["stage_note"] == "started"
-        matched = await CRMTask.list_for_note_by_created_at_desc(
+        matched = await NetworkleTask.list_for_note_by_created_at_desc(
             company_id=company_id,
             namespace=f"ns-{unique_id}",
             task_type="daily_summary",
@@ -238,8 +238,8 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
         assert stored_request is not None
         assert stored_request.access_request_id == access_request_id
 
-        _ = await CRMSuggest.create(
-            CRMSuggest(
+        _ = await NetworkleSuggest.create(
+            NetworkleSuggest(
                 suggest_id=suggest_id,
                 company_id=company_id,
                 namespace=f"ns-{unique_id}",
@@ -249,7 +249,7 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
                 status="pending",
             )
         )
-        stored_suggest = await CRMSuggest.objects.filter(suggest_id=suggest_id).get_or_none()
+        stored_suggest = await NetworkleSuggest.objects.filter(suggest_id=suggest_id).get_or_none()
         assert stored_suggest is not None
         assert stored_suggest.suggest_id == suggest_id
 
@@ -377,9 +377,9 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
             rag_namespace, source_document_id
         )
         _ = await AIModelRecord.objects.filter(ai_model_id=f"{provider}:{model_id}").delete()
-        _ = await CRMTask.objects.filter(task_id=task_id).delete()
+        _ = await NetworkleTask.objects.filter(task_id=task_id).delete()
         _ = await AccessRequest.objects.filter(access_request_id=access_request_id).delete()
-        _ = await CRMSuggest.objects.filter(suggest_id=suggest_id).delete()
+        _ = await NetworkleSuggest.objects.filter(suggest_id=suggest_id).delete()
         _ = await SyncMessageContent.objects.filter(content_id=content_id).delete()
         _ = await SyncChannel.objects.filter(channel_id=channel_id).delete()
         _ = await SyncChannel.objects.filter(channel_id=direct_id).delete()

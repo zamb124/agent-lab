@@ -153,6 +153,27 @@ fn golden_initialize_advertises_auth_methods() {
 }
 
 #[test]
+fn golden_initialize_without_credential_storage() {
+    // A directory cannot be read as a credentials file. Discovery still works,
+    // but a session must surface the error rather than silently logging out.
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = AcpHarness::spawn_with_env(&[
+        ("LINNEX_CREDENTIALS_FILE", dir.path().display().to_string()),
+        ("LINNEX_API_KEY", String::new()),
+    ]);
+    h.send(&initialize_frame(1));
+    let (resp, _) = h.read_response(1);
+    assert_eq!(resp["result"]["authMethods"][0]["id"], "browser");
+    h.send(&serde_json::json!({
+        "jsonrpc": "2.0", "id": 2, "method": "session/new",
+        "params": { "cwd": dir.path(), "mcpServers": [] }
+    }));
+    let (resp, _) = h.read_response(2);
+    assert_eq!(resp["error"]["code"], -32603);
+    assert!(resp["result"].is_null());
+}
+
+#[test]
 fn golden_prompt_without_credentials_returns_auth_required() {
     // Без кредов prompt обязан вернуть protocol-level ошибку -32000 — IDE показывает
     // нативную кнопку входа и вызывает authenticate. Текстовые заглушки в потоке —

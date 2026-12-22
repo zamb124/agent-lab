@@ -187,7 +187,7 @@ async function ruStoreToken() {
 
 async function rustore(out: string, rows: Row[]) {
     const row = rows.find(r => r.locale === 'ru')!;
-    if (!row.ruStoreId) throw new Error('RuStore · укажите ruStoreId в профиле приложения');
+    if (!row.ruStoreId || !/^[1-9]\d*$/.test(row.ruStoreId)) throw new Error('RuStore · укажите ruStoreId в профиле приложения');
     const id = requireValue('RUSTORE_DRAFT_' + row.key.toUpperCase());
     if (!/^[1-9]\d*$/.test(id) || id === row.ruStoreId) throw new Error('RuStore · нужен ID черновика версии');
     const token = await ruStoreToken();

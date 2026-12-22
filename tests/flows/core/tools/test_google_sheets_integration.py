@@ -15,11 +15,9 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
-from a2a.helpers.proto_helpers import get_message_text
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.state import ExecutionState
@@ -40,14 +38,15 @@ from apps.flows.tools.google_sheets.google_sheets import (
     sheets_update_values,
 )
 from core.clients.google_sheets_client import GoogleSheetsClient
-from core.types import JsonObject, require_json_object
 from tests.fixtures.google_sheets_live import (
     google_sheets_service_account_client_email,
-    make_google_sheets_client,
-    require_google_sheets_live_credentials,
     sheets_execution_variables,
 )
+from tests.fixtures.google_sheets_live import require_live_google as require_live_google
+from tests.fixtures.google_sheets_live import sheets_client as sheets_client
+from tests.flows.core.tools.tool_messages import tool_payloads
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 
@@ -67,79 +66,6 @@ _ALL_SHEETS_TOOLS = [
     sheets_rename_sheet,
     sheets_delete_sheet,
 ]
-
-
-@pytest.fixture(autouse=True)
-def _require_live_sheets() -> None:
-    require_google_sheets_live_credentials()
-
-
-@pytest.fixture()
-def sheets_client() -> GoogleSheetsClient:
-    return make_google_sheets_client()
-
-
-def _make_state(unique_id: str, flow_id: str) -> ExecutionState:
-    context_id = f"ctx-sheets-{unique_id}"
-    return ExecutionState(
-        task_id=f"task-sheets-{unique_id}",
-        context_id=context_id,
-        user_id="system",
-        session_id=f"{flow_id}:{context_id}",
-        content="Выполни",
-        variables=sheets_execution_variables(),
-    )
-
-
-def _parse_tool_payload(content: object) -> JsonObject:
-    if isinstance(content, dict):
-        return require_json_object(content, "sheets.tool_message")
-    if isinstance(content, str):
-        return require_json_object(json.loads(content), "sheets.tool_message")
-    raise TypeError(f"unexpected tool content type: {type(content).__name__}")
-
-
-def _metadata_tool_call_id(metadata: object) -> object | None:
-    """tool_call_id из dict или protobuf Struct (A2A Message.metadata)."""
-    if metadata is None:
-        return None
-    if isinstance(metadata, dict):
-        return metadata.get("tool_call_id")
-    try:
-        if "tool_call_id" not in metadata:
-            return None
-        return metadata["tool_call_id"]
-    except TypeError:
-        return None
-
-
-def _message_is_tool(message: object) -> bool:
-    # A2A Message: и tool-result, и финальный assistant text могут иметь один role —
-    # отличить можно только по metadata.tool_call_id.
-    if isinstance(message, dict):
-        if _metadata_tool_call_id(message.get("metadata")):
-            return True
-        return message.get("role") == "tool"
-    return _metadata_tool_call_id(getattr(message, "metadata", None)) is not None
-
-
-
-def _message_text(message: object) -> str:
-    if isinstance(message, dict):
-        content = message.get("content")
-        if isinstance(content, str):
-            return content
-        return ""
-    return get_message_text(message)
-
-
-def _tool_payloads_from_state(state: ExecutionState) -> list[JsonObject]:
-    payloads: list[JsonObject] = []
-    for message in state.messages:
-        if not _message_is_tool(message):
-            continue
-        payloads.append(_parse_tool_payload(_message_text(message)))
-    return payloads
 
 
 async def _run_single_tool_flow(
@@ -177,7 +103,13 @@ async def _run_single_tool_flow(
     )
 
     flow = await di.flow_factory.get_flow(flow_id, tool_registry=di.tool_registry)
-    state = _make_state(unique_id, flow_id)
+    state = workflow_state(
+        user_id="system",
+        flow_id=flow_id,
+        unique_id=unique_id,
+        content="Выполни",
+        variables=sheets_execution_variables(),
+    )
     await ensure_workflow_started(
         di=di,
         state=state,
@@ -228,7 +160,7 @@ async def test_create_spreadsheet_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payloads = _tool_payloads_from_state(state)
+    payloads = tool_payloads(state)
     assert len(payloads) == 1
     assert isinstance(payloads[0]["spreadsheet_id"], str)
     assert isinstance(payloads[0]["spreadsheet_id"], str)
@@ -255,7 +187,7 @@ async def test_get_metadata_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert payload["spreadsheet_id"] == book.spreadsheet_id
     assert payload["title"] == book.title
 
@@ -283,7 +215,7 @@ async def test_list_sheets_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     titles = payload["titles"]
     assert isinstance(titles, list)
     assert "Alpha" in titles
@@ -318,7 +250,7 @@ async def test_get_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert payload["values"] == [["hello", unique_id]]
 
 
@@ -350,7 +282,7 @@ async def test_batch_get_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     ranges = payload["value_ranges"]
     assert isinstance(ranges, list)
     assert len(ranges) == 2
@@ -381,7 +313,7 @@ async def test_update_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    _ = _tool_payloads_from_state(state)[0]
+    _ = tool_payloads(state)[0]
     read_back = await sheets_client.get_values(book.spreadsheet_id, "Sheet1!A1:B1")
     assert read_back.values[0][0] == "from-agent"
 
@@ -412,7 +344,7 @@ async def test_batch_update_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    _ = _tool_payloads_from_state(state)[0]
+    _ = tool_payloads(state)[0]
     read_back = await sheets_client.get_values(book.spreadsheet_id, "Sheet1!A1:B1")
     assert read_back.values[0] == ["a", "b"]
 
@@ -445,7 +377,7 @@ async def test_append_rows_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    _ = _tool_payloads_from_state(state)[0]
+    _ = tool_payloads(state)[0]
     read_back = await sheets_client.get_values(book.spreadsheet_id, "Sheet1!A1:B3")
     assert any(unique_id in [str(cell) for cell in row] for row in read_back.values)
 
@@ -476,7 +408,7 @@ async def test_clear_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    _ = _tool_payloads_from_state(state)[0]
+    _ = tool_payloads(state)[0]
     read_back = await sheets_client.get_values(book.spreadsheet_id, "Sheet1!A1")
     assert read_back.values == []
 
@@ -507,7 +439,7 @@ async def test_batch_clear_values_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    _ = _tool_payloads_from_state(state)[0]
+    _ = tool_payloads(state)[0]
     read_back = await sheets_client.get_values(book.spreadsheet_id, "Sheet1!A1:B1")
     assert read_back.values == []
 
@@ -536,7 +468,7 @@ async def test_share_anyone_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert payload["anyone"] is True
 
 
@@ -566,7 +498,7 @@ async def test_share_email_via_llm_node(
         di=di,
     )
     assert result["response"] == "Готово."
-    payload = _tool_payloads_from_state(state)[0]
+    payload = tool_payloads(state)[0]
     assert payload["email"] == email
     assert payload["anyone"] is False
 
@@ -595,7 +527,7 @@ async def test_add_rename_delete_sheet_via_llm_node(
         di=di,
     )
     assert add_result["response"] == "Готово."
-    add_payload = _tool_payloads_from_state(add_state)[0]
+    add_payload = tool_payloads(add_state)[0]
     sheet_id = add_payload["sheet_id"]
     assert isinstance(sheet_id, int)
 
@@ -613,7 +545,7 @@ async def test_add_rename_delete_sheet_via_llm_node(
         di=di,
     )
     assert rename_result["response"] == "Готово."
-    rename_payload = _tool_payloads_from_state(rename_state)[0]
+    rename_payload = tool_payloads(rename_state)[0]
     assert rename_payload["title"] == f"Renamed-{unique_id}"
 
     delete_result, delete_state = await _run_single_tool_flow(
@@ -629,7 +561,7 @@ async def test_add_rename_delete_sheet_via_llm_node(
         di=di,
     )
     assert delete_result["response"] == "Готово."
-    delete_payload = _tool_payloads_from_state(delete_state)[0]
+    delete_payload = tool_payloads(delete_state)[0]
     assert delete_payload["sheet_id"] == sheet_id
     listed = await sheets_client.list_sheets(book.spreadsheet_id)
     assert f"Renamed-{unique_id}" not in listed.titles
@@ -657,7 +589,7 @@ async def test_create_then_update_then_get_via_llm_node(
         di=di,
     )
     assert create_result["response"] == "Готово."
-    spreadsheet_id = _tool_payloads_from_state(create_state)[0]["spreadsheet_id"]
+    spreadsheet_id = tool_payloads(create_state)[0]["spreadsheet_id"]
     assert isinstance(spreadsheet_id, str)
     assert spreadsheet_id != ""
 
@@ -689,5 +621,5 @@ async def test_create_then_update_then_get_via_llm_node(
         di=di,
     )
     assert get_result["response"] == "Готово."
-    get_payload = _tool_payloads_from_state(get_state)[0]
+    get_payload = tool_payloads(get_state)[0]
     assert get_payload["values"] == [["chain", unique_id]]

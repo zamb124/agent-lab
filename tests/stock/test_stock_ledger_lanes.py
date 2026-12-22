@@ -15,7 +15,6 @@ import pytest
 from apps.stock.models import (
     StockMove,
     StockOperationCode,
-    StockQuant,
     StockTransferState,
     ValuationMethod,
     ValueEntryKind,
@@ -23,7 +22,7 @@ from apps.stock.models import (
 from apps.stock.models.api import StockMoveSpec
 from core.errors.boundary import PlatformConflictError
 from core.lanes import LaneCommit
-from tests.stock.test_stock_domain import StockEnv, _layers, _make_env, _receipt
+from tests.stock.builders import StockEnv, make_stock_env, receipt, stock_quant, value_layers
 
 
 async def _delivery_transfer(
@@ -52,21 +51,11 @@ async def _delivery_transfer(
     return transfer.transfer_id
 
 
-async def _quant(env: StockEnv) -> StockQuant | None:
-    return await StockQuant.by_key(
-        company_id=env.company_id,
-        product_id=env.product.product_id,
-        location_id=env.warehouse.stock_location_id,
-        lot_id=None,
-        owner_entity_id=None,
-    )
-
-
 class TestLaneIdempotency:
     async def test_create_replay_returns_same_transfer(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
         key = uuid.uuid7().hex
@@ -119,7 +108,7 @@ class TestLaneIdempotency:
     async def test_validate_replay_does_not_double_post(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
         op = env.op_types[StockOperationCode.INCOMING]
@@ -160,16 +149,16 @@ class TestLaneIdempotency:
             idempotency_key=key,
         )
         assert replay.transfer_id == done.transfer_id
-        quant = await _quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("5")
-        layers = await _layers(env)
+        layers = await value_layers(env)
         assert len(layers) == 1
 
     async def test_same_key_other_command_conflicts(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
         key = uuid.uuid7().hex
@@ -214,10 +203,10 @@ class TestStockInvariants:
         self, stock_di, unique_id: str
     ) -> None:
         """Спрос 10 при остатке 4: постится только резерв 4, остаток — backorder."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
-        _ = await _receipt(env, Decimal("4"), Decimal("1"))
+        _ = await receipt(env, Decimal("4"), Decimal("1"))
         transfer_id = await _delivery_transfer(env, Decimal("10"))
         _ = await env.di.move_engine.confirm_transfer(
             company_id=env.company_id, transfer_id=transfer_id
@@ -228,7 +217,7 @@ class TestStockInvariants:
         done = await env.di.move_engine.validate_transfer(
             company_id=env.company_id, transfer_id=transfer_id
         )
-        quant = await _quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("0")
         assert done.state == StockTransferState.DONE
@@ -251,10 +240,10 @@ class TestStockInvariants:
         self, stock_di, unique_id: str
     ) -> None:
         """`done_quantity` строки > резерва: исходный quant ушёл бы ниже нуля."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
-        _ = await _receipt(env, Decimal("4"), Decimal("1"))
+        _ = await receipt(env, Decimal("4"), Decimal("1"))
         transfer_id = await _delivery_transfer(env, Decimal("4"))
         _ = await env.di.move_engine.confirm_transfer(
             company_id=env.company_id, transfer_id=transfer_id
@@ -278,7 +267,7 @@ class TestStockInvariants:
                 company_id=env.company_id, transfer_id=transfer_id
             )
         assert exc_info.value.error_code == "insufficient_stock"
-        quant = await _quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         # Откат целый: резерв не потерян.
         assert quant.quantity == Decimal("4")
@@ -287,10 +276,10 @@ class TestStockInvariants:
     async def test_allow_negative_location_permits_overissue(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
-        _ = await _receipt(env, Decimal("4"), Decimal("1"))
+        _ = await receipt(env, Decimal("4"), Decimal("1"))
         _ = await env.di.topology_service.update_location(
             company_id=env.company_id,
             location_id=env.warehouse.stock_location_id,
@@ -322,7 +311,7 @@ class TestStockInvariants:
             company_id=env.company_id, transfer_id=transfer_id
         )
         assert done.state == StockTransferState.DONE
-        quant = await _quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("-3")
 
@@ -332,10 +321,10 @@ class TestLaneConcurrency:
         self, stock_di, unique_id: str
     ) -> None:
         """Две доставки по складу параллельно: итог остатка строго консистентен."""
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
         )
-        _ = await _receipt(env, Decimal("10"), Decimal("5"))
+        _ = await receipt(env, Decimal("10"), Decimal("5"))
 
         async def ship(qty: Decimal) -> str:
             transfer_id = await _delivery_transfer(env, qty)
@@ -356,10 +345,10 @@ class TestLaneConcurrency:
         failures = [r for r in results if isinstance(r, BaseException)]
         assert not failures, failures
         # Резерв честно делит остаток 10: 6 + 4, суммарное списание == остатку.
-        quant = await _quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == Decimal("0")
-        layers = await _layers(env)
+        layers = await value_layers(env)
         outbound = [
             layer for layer in layers if layer.entry_kind == ValueEntryKind.OUTBOUND
         ]
@@ -372,7 +361,7 @@ class TestCommitEvents:
     async def test_validate_commit_carries_events(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _make_env(
+        env = await make_stock_env(
             stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
         )
         op = env.op_types[StockOperationCode.INCOMING]

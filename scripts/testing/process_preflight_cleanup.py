@@ -12,6 +12,9 @@ from pathlib import Path
 
 import psutil
 
+from scripts.dev.sandbox_cargo import SANDBOX_BINARY
+from scripts.testing.processes import is_live
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 TEST_HTTP_HOST = "127.0.0.1"
 
@@ -27,6 +30,7 @@ class ProcessCatalog:
     ports: set[int]
     granian: tuple[str, ...]
     taskiq: tuple[str, ...]
+    sandbox_port: int | None = None
 
 
 @dataclass(frozen=True)
@@ -66,14 +70,19 @@ def _protected_pids() -> set[int]:
 
 def busy_ports_for_catalog(catalog: ProcessCatalog) -> set[int]:
     """Check the loopback listener, including wildcard and dual-stack bindings."""
-    busy: set[int] = set()
-    for port in catalog.ports:
+    return {port for port in catalog.ports if _port_busy(port)}
+
+
+def _port_busy(port: int) -> bool:
+    # A dropped SYN on an overloaded host is inconclusive. Probe with a fresh socket.
+    # Only an explicit refusal establishes that no service is listening.
+    for _ in range(2):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
             probe.settimeout(0.2)
-            # Only an explicit refusal establishes that no service is listening.
-            if probe.connect_ex((TEST_HTTP_HOST, port)) != errno.ECONNREFUSED:
-                busy.add(port)
-    return busy
+            status = probe.connect_ex((TEST_HTTP_HOST, port))
+        if status not in {errno.EAGAIN, errno.EINPROGRESS, errno.ETIMEDOUT, errno.EINTR}:
+            return status != errno.ECONNREFUSED
+    return True
 
 
 def _owned_ports(candidates: dict[int, Candidate]) -> set[int]:
@@ -96,6 +105,16 @@ def _owned_ports(candidates: dict[int, Candidate]) -> set[int]:
 _DOCKER_COMMAND_MARKERS: tuple[str, ...] = ("Docker.app", "com.docker.", "docker-proxy")
 
 
+def owns_sandbox(command: list[str], env: dict[str, str], port: int) -> bool:
+    """An interrupted startup may leave a Rust server without a stack manifest."""
+    return (
+        command == [str(SANDBOX_BINARY), "serve"]
+        and env.get("TESTING") == "true"
+        and env.get("SERVER__HOST") == TEST_HTTP_HOST
+        and env.get("SERVER__PORT") == str(port)
+    )
+
+
 def _candidate_reason(process: psutil.Process, catalog: ProcessCatalog) -> str | None:
     command = _command(process)
     if not command:
@@ -104,6 +123,13 @@ def _candidate_reason(process: psutil.Process, catalog: ProcessCatalog) -> str |
         return None
     if not _cwd_is_repo(process):
         return None
+
+    if catalog.sandbox_port is not None and command == f"{SANDBOX_BINARY} serve":
+        try:
+            if owns_sandbox(process.cmdline(), process.environ(), catalog.sandbox_port):
+                return "test-sandbox"
+        except (psutil.Error, OSError):
+            return None
 
     if "granian" in command:
         for app_path in catalog.granian:
@@ -146,16 +172,6 @@ def _collect_candidates(catalog: ProcessCatalog) -> dict[int, Candidate]:
             )
 
     return dict(sorted(candidates.items()))
-
-
-def is_live(process: psutil.Process) -> bool:
-    """A zombie has no sockets and only its parent can reap it."""
-    try:
-        return process.is_running() and process.status() != psutil.STATUS_ZOMBIE
-    except psutil.NoSuchProcess:
-        return False
-    except psutil.AccessDenied:
-        return True
 
 
 def _terminate(candidates: dict[int, Candidate], *, grace_seconds: float) -> tuple[int, int]:

@@ -3,14 +3,16 @@
 
 ПРАВИЛО: Мок только LLM. Все остальное - реальные объекты.
 Tools автоматически работают в mock режиме (TESTING=true).
-TaskIQ worker запускается автоматически для тестов.
+Стендом и TaskIQ управляет scripts.testing.stack.
 
 Фикстуры сервисов и клиентов загружаются из tests/fixtures/ через pytest_plugins.
 """
 
 import os
 
+from scripts.testing.paths import RUN_DIR
 from tests.fixtures.billing import make_test_billing_service
+from tests.fixtures.test_database_env import TEST_DATABASE_ENV, configure_test_process
 
 os.environ.setdefault("LOGGING__LEVEL", "WARNING")
 
@@ -18,7 +20,6 @@ import asyncio
 import sys
 import uuid
 from collections.abc import AsyncIterator, Generator
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, List
 
 import pytest
@@ -26,109 +27,61 @@ import pytest_asyncio
 from fastapi import FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
-from tests.fixtures.test_database_env import TEST_DATABASE_ENV, ensure_local_no_proxy
-
 if TYPE_CHECKING:
     from tests.fixtures.service_processes import ServiceProcesses
+    from tests.fixtures.shared_setup import SharedSetup
 
-ensure_local_no_proxy()
+
+# Four independent lane transactions must be able to enter their bodies together.
+# Keep the smaller per-service budget for the many Granian and TaskIQ processes.
+os.environ.setdefault("DATABASE__POOL_MAX_CONNECTIONS", "4")
+configure_test_process()
 
 pytest_plugins = [
     "tests.hang_guard",
+    "tests.fixtures.shared_setup",
+    "tests.scheduling",
+    "tests.fixtures.services",
     "tests.fixtures.workers",
     "tests.fixtures.memory_banks",
-    "tests.fixtures.services",
     "tests.fixtures.service_processes",
-    "tests.fixtures.clients",
+    "tests.fixtures.chromium",
     "tests.fixtures.auth",
+    "tests.fixtures.clients",
+    "tests.frontend.api.tinkoff_live",
     "tests.fixtures.push",
     "tests.fixtures.s3",
     "tests.fixtures.mcp_modes_stub",
     "tests.fixtures.mcp_registry_stub",
     "tests.fixtures.embed_e2e",
     "tests.fixtures.flows_chat_e2e",
+    "tests.fixtures.emulators",
+    "tests.fixtures.openai_emulator",
     "tests.fixtures.google_api_emulator.handle",
     "tests.fixtures.phone_verification_emulator.handle",
+    "tests.fixtures.platform_events",
     "tests.fixtures.wiki",
     "tests.fixtures.stock",
     "tests.fixtures.shop",
+    "tests.fixtures.geo_directory",
     "tests.fixtures.datasources",
     "tests.fixtures.search_platform",
     "tests.fixtures.sandbox",
+    "tests.flows.fixtures.editor",
     "tests.fixtures.openfga",
     "tests.fixtures.platform_redis_stores",
     "tests.profiling.plugin",
     "tests.timing.plugin",
-    "tests.core.files.conftest",
+    "tests.fixtures.file_reader",
     "tests.core.mail.live.personal_conftest",
 ]
 
-os.environ["TESTING"] = "true"
-os.environ.setdefault("SERVER__ENV", "test")
 if sys.platform == "darwin":
     _brew_path = "/opt/homebrew/bin"
     if _brew_path not in os.environ.get("PATH", ""):
         os.environ["PATH"] = f"{_brew_path}:{os.environ.get('PATH', '')}"
-for _db_key, _db_val in TEST_DATABASE_ENV.items():
-    if _db_key.startswith("OPENFGA__"):
-        # Store/model из reports/openfga-test.env должны перекрывать conf defaults.
-        os.environ[_db_key] = _db_val
-    else:
-        os.environ.setdefault(_db_key, _db_val)
-os.environ.setdefault("DATABASE__REDIS_URL", "redis://localhost:63792/0")
-os.environ.setdefault("TASKS__BROKER_URL", "redis://localhost:63792/1")
-os.environ.setdefault("TRACING__TEMPO_ENABLED", "false")
 os.environ.setdefault("GEOCODING__ENABLED", "false")
-os.environ.setdefault("SERVER__DEFAULT_TENANT_ID", "test_tenant")
-os.environ["SERVER__FLOWS_SERVICE_URL"] = "http://localhost:9001"
-for _service_key in ("SERVER__RAG_SERVICE_URL", "SERVER__CRM_SERVICE_URL"):
-    os.environ[_service_key] = TEST_DATABASE_ENV[_service_key]
-os.environ["SERVER__FRONTEND_SERVICE_URL"] = "http://localhost:9004"
-os.environ["SERVER__SYNC_SERVICE_URL"] = "http://localhost:9005"
-os.environ["SERVER__OFFICE_SERVICE_URL"] = "http://localhost:9008"
-os.environ["SERVER__SEARCH_SERVICE_URL"] = "http://localhost:9010"
-os.environ["SERVER__SCHEDULER_SERVICE_URL"] = "http://localhost:9006"
-os.environ["SERVER__VOICE_SERVICE_URL"] = "http://localhost:9015"
-# Concurrent local builds may serve different capability schemas on the shared port.
-_SANDBOX_URL = TEST_DATABASE_ENV["SERVER__SANDBOX_SERVICE_URL"]
-os.environ["SERVER__SANDBOX_SERVICE_URL"] = _SANDBOX_URL
-os.environ["SERVER__PROVIDER_LITSERVE_SERVICE_URL"] = "http://localhost:9014"
-os.environ["SERVER__WORKTRACKER_SERVICE_URL"] = "http://localhost:9021"
-os.environ["SERVER__WIKI_SERVICE_URL"] = "http://localhost:9023"
-os.environ["SERVER__REALTIME_SERVICE_URL"] = "http://localhost:9025"
-os.environ["SERVER__GEO_SERVICE_URL"] = "http://localhost:9028"
-os.environ.setdefault("REALTIME__CENTRIFUGO_API_URL", "http://127.0.0.1:19000/api")
-os.environ.setdefault("REALTIME__CENTRIFUGO_API_KEY", "platform-test-centrifugo-http-api-key")
-os.environ.setdefault("CENTRIFUGO_WS_URL", "ws://127.0.0.1:19000/connection/websocket")
-os.environ.setdefault("VOICE__STT__PROVIDER", "mock")
-os.environ.setdefault("VOICE__STT__MOCK_TRANSCRIPT_TEXT", "Тестовая транскрипция sync worker")
-os.environ.setdefault("S3__ENABLED", "true")
-os.environ.setdefault("S3__ENDPOINT_URL", "http://localhost:19002")
-os.environ.setdefault("S3__BUCKET_NAME", "test-bucket")
-os.environ.setdefault("S3__ACCESS_KEY_ID", "s3admin")
-os.environ.setdefault("S3__SECRET_ACCESS_KEY", "s3admin")
-os.environ.setdefault("S3__REGION_NAME", "us-east-1")
-os.environ.setdefault("S3__PROVIDER", "seaweedfs")
-os.environ.setdefault("S3__PATH_STYLE", "true")
-from tests.fixtures.test_database_env import TEST_HS256_JWT_SECRET  # noqa: E402
 
-os.environ.setdefault("AUTH__JWT_SECRET_KEY", TEST_HS256_JWT_SECRET)
-os.environ.setdefault("OFFICE__DOCUMENT_SERVER_PUBLIC_URL", "http://localhost:18088")
-os.environ.setdefault("OFFICE__CALLBACK_PUBLIC_BASE_URL", "http://host.docker.internal:9008")
-os.environ.setdefault("OFFICE__JWT_SECRET", "test-onlyoffice-jwt-secret")
-os.environ["SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL"] = os.environ[
-    "OFFICE__DOCUMENT_SERVER_PUBLIC_URL"
-]
-os.environ.setdefault("RAG__ENABLED", "true")
-os.environ.setdefault("RAG__DEFAULT_PROVIDER", "pgvector")
-os.environ.setdefault("RAG__PROVIDERS__PGVECTOR__ENABLED", "true")
-os.environ.setdefault("LLM__PROVIDER", "openrouter")
-os.environ.setdefault("RAG__EMBEDDING__PROVIDER", "provider_litserve")
-os.environ.setdefault("RAG__EMBEDDING__API__MODEL", "qwen/qwen3-embedding-0.6b")
-os.environ.setdefault("RAG__EMBEDDING__API__DIMENSION", "1024")
-os.environ.setdefault("RAG__EMBEDDING__API__MRL_OUTPUT_DIMENSION", "1024")
-os.environ.setdefault("RAG__DOCUMENT_INDEXING__SEARCH_DEFAULTS__RERANKER__ENABLED", "true")
-os.environ.setdefault("LLM__OPENROUTER__API_KEY", "sk-test-key")
 import core.config.base  # noqa: E402
 
 core.config.base._settings_instance = None
@@ -138,7 +91,7 @@ from core.logging.setup import setup_logging  # noqa: E402
 
 setup_logging("pytest", get_settings().logging)
 
-from apps.worker_manifest import wire_brokers  # noqa: E402
+from apps.worker_manifest.runtime import wire_brokers  # noqa: E402
 from core.tasks.registry import queue_broker  # noqa: E402
 
 wire_brokers()
@@ -171,106 +124,53 @@ async def close_test_http_sessions():
 def pytest_sessionfinish(session, exitstatus):
     import logging
 
+    if not hasattr(session.config, "workerinput") and not session.config.option.collectonly:
+        from tests.ui.perf.report import rebuild_summary
+
+        rebuild_summary()
     shutdown_tracing()
     logging.shutdown()
 
 
-def _expected_migration_names(script_location: str) -> list[str]:
-    """Oxyde-миграции каталога `migrations/<svc>/`: файлы `NNNN_name.py`."""
-    from pathlib import Path
-
-    root = Path(__file__).parent.parent
-    directory = root / script_location
-    if not directory.is_dir():
-        return []
-    return sorted(path.stem for path in directory.glob("[0-9]*.py"))
+_OFFLINE_PACKAGES = (
+    "tests/browser/test_control_pointer_click.py::", "tests/clients/", "tests/core/ai/",
+    "tests/core/sandbox/guest/", "tests/provider_litserve/", "tests/rag/unit/",
+    "tests/search/unit/", "tests/utils/",
+)
 
 
-async def _applied_migration_names(db_url: str) -> set[str] | None:
-    """Имена применённых миграций из `oxyde_migrations`. None если таблицы нет."""
-    from asyncpg.exceptions import UndefinedTableError
-
-    from core.db.postgres_service_databases import open_postgres_connection
-
-    try:
-        connection = await open_postgres_connection(db_url, command_timeout=120.0)
-    except Exception:
-        return None
-    try:
-        try:
-            rows = await connection.fetch("SELECT name FROM oxyde_migrations")
-        except UndefinedTableError:
-            return None
-    finally:
-        await connection.close()
-    return {str(row["name"]) for row in rows}
+@pytest.fixture(scope="session", autouse=True)
+def platform_resources(request: pytest.FixtureRequest) -> None:
+    """A mixed session opens one set of shared resources per worker, before app lifespans."""
+    if any(not item.nodeid.startswith(_OFFLINE_PACKAGES) for item in request.session.items):
+        request.getfixturevalue("setup_database_before_tests")
 
 
-async def _all_migrations_up_to_date() -> tuple[bool, list[str]]:
-    """
-    Все `NNNN_*.py` из `migrations/<svc>/` присутствуют в `oxyde_migrations` сервисной БД.
-    Возвращает (all_ok, list_of_stale_service_names).
-    """
+@pytest_asyncio.fixture(scope="session")
+async def setup_database_before_tests(shared_setup: "SharedSetup", openfga_settings) -> AsyncIterator[None]:
+    """Verify and seed shared infrastructure once. Every worker owns its local pools."""
     from core.config import get_settings
-    from core.db.migration_manifest import (
-        database_url_for_migration_key,
-        load_migration_manifest,
-        migration_entry_is_active,
-    )
-
-    manifest = load_migration_manifest()
-    stale: list[str] = []
-    for entry in manifest.services:
-        if not migration_entry_is_active(entry):
-            continue
-        name = entry.name
-        expected = _expected_migration_names(f"migrations/{name}")
-        if not expected:
-            continue
-        db_url = database_url_for_migration_key(get_settings().database, entry.database_url_key)
-        if not db_url or not str(db_url).strip():
-            continue
-        applied = await _applied_migration_names(str(db_url))
-        if applied is None or not set(expected).issubset(applied):
-            stale.append(name)
-    return (len(stale) == 0, stale)
-
-
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def setup_database_before_tests():
-    """
-    Быстрая проверка актуальности миграций: Alembic head (файлы) == current (БД).
-
-    Миграции применяет make test-up (scripts.testing.migrate) до старта pytest;
-    фикстура ничего не мигрирует и не держит локов.
-    """
     from core.db.migration_manifest import bootstrap_migration_registry
+    from core.db.oxyde_runtime import oxyde_databases
+    from tests.fixtures.openfga import managed_authz
+    from tests.fixtures.platform_setup import prepare_platform
+
+    async def prepare_standalone() -> None:
+        async with managed_authz(openfga_settings) as authz:
+            await prepare_platform(authz)
 
     bootstrap_migration_registry()
-    (all_ok, stale_services) = await _all_migrations_up_to_date()
-    if not all_ok:
-        pytest.fail(
-            "Миграции не применены для сервисов: "
-            + ", ".join(stale_services)
-            + " — выполните make test-up",
-            pytrace=False,
-        )
-    # Сессия — первый владелец пулов Oxyde (shared + все сервисные БД, как у test_migrate);
-    # lifespan сервисов и DI воркеров внутри теста делят эти пулы.
-    from core.config import get_settings
-    from core.db.oxyde_runtime import oxyde_databases
-
     shared_url = str(get_settings().database.shared_url)
-    async with oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True):
-        from tests.fixtures.openfga import managed_authz
-        from tests.fixtures.system_admin import ensure_test_system_admin
-
-        async with managed_authz() as authz:
-            await ensure_test_system_admin(authz)
+    async with oxyde_databases(default_url=shared_url, shared_url=shared_url):
+        await shared_setup.once("platform", prepare_standalone)
         yield
 
 
 def pytest_addoption(parser):
+    parser.addoption(
+        "--worktracker-http-load", action="store_true",
+        help="Запустить полный профиль личного списка с 100 000 задач на тестовом стенде.",
+    )
     parser.addoption(
         "--wait-for-stack",
         action="store_true",
@@ -278,19 +178,34 @@ def pytest_addoption(parser):
     )
 
 
-def pytest_configure(config):
+def pytest_configure(config: pytest.Config) -> None:
     """Guard одного pytest-контроллера и подготовка каталога junitxml."""
     import pathlib
 
     # --collect-only (IDE discovery) не запускает тесты и не трогает БД —
     # контроллер не захватываем, иначе фоновый discovery конфликтует с make test.
     if not hasattr(config, "workerinput") and not config.option.collectonly:
+        from contextlib import ExitStack
+
+        from scripts.testing.resources import RESOURCE_DIR, run_resources
+        from scripts.testing.sandbox_kata import local_guest_budget
         from scripts.testing.stack_lock import acquire_stack
+        from tests.scheduling import GUEST_BUDGET
+
+        config.stash[GUEST_BUDGET] = local_guest_budget()
 
         try:
-            config.add_cleanup(acquire_stack(wait=config.getoption("--wait-for-stack")).close)
+            config.add_cleanup(acquire_stack(wait=bool(config.getoption("--wait-for-stack"))).close)
         except RuntimeError as exc:
             raise pytest.UsageError(str(exc)) from exc
+
+        # Make shares the owner across pytest, native devices and load tests.
+        # A standalone pytest controller owns the same resources for all its workers.
+        if RESOURCE_DIR not in os.environ:
+            lifetime = ExitStack()
+            config.add_cleanup(lifetime.close)
+            os.environ[RESOURCE_DIR] = str(lifetime.enter_context(run_resources()).directory)
+            lifetime.callback(os.environ.pop, RESOURCE_DIR, None)
 
         # Пока контроллер ждал стенд, test-up мог заменить store и модель.
         # Дочерние процессы и приложения должны получить одинаковые настройки.
@@ -310,260 +225,48 @@ def pytest_configure(config):
         junit_path.parent.mkdir(parents=True, exist_ok=True)
 
 
-_SANDBOX_TEST_PREFIXES = (
-    "tests/flows/api/test_code_api.py",
-    "tests/flows/api/test_node_execute.py",
-    "tests/flows/core/agent/test_tool_node.py",
-    "tests/flows/core/tasks/test_tasks.py",
-    "tests/flows/e2e/test_tool_node_e2e.py",
-    "tests/flows/e2e/test_full_flow_api.py",
-)
-
-
 def _is_sandbox_runtime_test(nodeid: str) -> bool:
-    """Тесты HTTP sandbox-контура.
-
-    flows/integration и flows/e2e autouse-зависят от sandbox_services и RemoteSandboxRunner;
-    им нужен увеличенный pytest-timeout, как capabilities и code-runner API тестам.
-    """
-    if nodeid.startswith("tests/capabilities/"):
-        return True
-    if nodeid.startswith("tests/flows/integration/"):
-        return True
-    if nodeid.startswith("tests/flows/e2e/"):
-        return True
-    return any(nodeid.startswith(prefix) for prefix in _SANDBOX_TEST_PREFIXES)
-
-
-def _is_sync_db_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/sync/db/")
-
-
-def _is_crm_e2e_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/crm/e2e/")
-
-
-def _marker_timeout_seconds(marker: pytest.Mark | None) -> float | None:
-    if marker is None or not marker.args:
-        return None
-    raw: object = marker.args[0]
-    if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-        return None
-    return float(raw)
-
-
-def _ensure_item_timeout(item: pytest.Item, seconds: float, *, func_only: bool) -> None:
-    """Item-level timeout перекрывает module pytestmark (get_closest_marker)."""
-    item.own_markers = [marker for marker in item.own_markers if marker.name != "timeout"]
-    item.add_marker(pytest.mark.timeout(seconds, func_only=func_only))
-
-
-def _is_rag_global_maintenance_test(nodeid: str) -> bool:
-    """Reembed/orphan maintenance на shared vector_documents: глобальные batch-операции."""
-    if nodeid.startswith("tests/core/rag/test_execute_reembed_tick_integration.py"):
-        return True
-    if nodeid.startswith("tests/rag/test_pgvector_provider.py"):
-        return "delete_orphan_company_chunks" in nodeid
-    return False
-
-
-def _is_notification_ws_e2e_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/core/websocket/test_notification_e2e.py")
-
-
-def _is_files_s3_test(nodeid: str) -> bool:
-    """S3 + Files API (chunked upload/download, retention purge): под -n10 >5s."""
-    if nodeid.startswith("tests/files/"):
-        return True
-    # Тот же purge_expired_batch через idle_worker tick: под -n10 >5s.
-    if (
-        nodeid.startswith("tests/idle/test_idle_worker_tasks.py")
-        and "file_retention_purge" in nodeid
-    ):
-        return True
-    return False
-
-
-def _is_flows_session_search_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/flows/core/db/test_session_repository_search.py")
-
-
-def _is_flows_tools_all_api_test(nodeid: str) -> bool:
-    return "test_list_all_tools_includes_builtin_registry_tools" in nodeid
-
-
-def _is_flows_variables_api_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/flows/api/test_flows_variables.py")
-
-
-def _is_flows_sessions_api_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/flows/api/test_sessions_api.py")
-
-
-def _is_flows_a2a_api_test(nodeid: str) -> bool:
-    """A2A JSON-RPC через in-process ASGI: 1–3 полных MockLLM-прогона >5 с."""
-    return nodeid.startswith("tests/flows/api/test_a2a.py")
-
-
-def _is_google_workspace_emulator_test(nodeid: str) -> bool:
-    """Google API emulator + ASGI credentials: изоляция ~7 с, глобальные 5 с — ложный timeout."""
-    return nodeid.startswith(
-        "tests/core/integrations/test_google_workspace_emulator_auth.py"
-    )
-
-
-def _is_frontend_team_act_as_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/frontend/test_team_act_as.py")
-
-
-def _is_frontend_public_search_session_test(nodeid: str) -> bool:
-    return nodeid.startswith("tests/frontend/api/test_public_search_session.py")
-
-
-def _is_demo_auth_test(nodeid: str) -> bool:
-    """Демо-провижионирование: bcrypt×2 + Company/User.set + FGA sync + HTTP в granian flows."""
-    return nodeid.startswith("tests/core/api/test_demo_auth.py")
-
-
-def _is_flows_api_heavy_test(nodeid: str) -> bool:
-    """In-process A2A flow exec / bundle reload / company init: >5s под xdist — иначе
-    pytest-timeout флагает, а hang_guard убивает воркер на +15s (каскад рестартов)."""
-    if nodeid.startswith("tests/flows/api/test_flow_ui_shares.py"):
-        return True
-    if nodeid.startswith("tests/flows/api/test_reload_flow_from_bundle.py"):
-        return True
-    return nodeid.startswith("tests/flows/api/test_company_init_commands.py")
-
-
-def _is_sync_client_test(nodeid: str) -> bool:
-    """Реальный HTTP в granian sync + ensure_flow_employee (FGA provision): >5s под xdist."""
-    return nodeid.startswith("tests/core/clients/test_sync_client.py")
-
-
-_COLLECTED_NODEIDS_GLOB = "platform_test_collected_nodeids"
-
-
-def _collected_nodeids_path() -> Path:
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "master")
-    return Path(f"/tmp/{_COLLECTED_NODEIDS_GLOB}_{worker}.json")
-
-
-def _dump_collected_nodeids(items: list[pytest.Item]) -> None:
-    """Полный список собранных nodeids для учёта усечения фазы 1.
-
-    INTERNALERROR/краш воркера обрывает сессию досрочно: junit < collected,
-    не сыгранные тесты теряются молча. Под xdist коллекцию делает каждый
-    воркер (список идентичен) — пишет каждый процесс в свой файл.
-    """
-    if not items:
-        return
-    config = items[0].config
-    if any(
-        arg in {"--collect-only", "--co"}
-        for arg in config.invocation_params.args
-    ):
-        return
-    import json
-    import time
-
-    payload = {
-        "collected_at": time.time(),
-        "nodeids": sorted(item.nodeid for item in items),
-    }
-    _ = _collected_nodeids_path().write_text(
-        json.dumps(payload, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    return nodeid.startswith((
+        "tests/capabilities/",
+        "tests/flows/integration/",
+        "tests/flows/e2e/",
+        "tests/flows/api/test_code_api.py",
+        "tests/flows/api/test_node_execute.py",
+        "tests/flows/core/agent/test_tool_node.py",
+        "tests/flows/core/tasks/test_tasks.py",
+    ))
 
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Timeout-политика по типам тестов. Никаких xdist_group: все тесты параллельны,
-    изоляция достигается уникальными идентификаторами и parallel-safe контрактами.
-
-    tryfirst=True обязателен: xdist remote.py тоже регистрирует
-    pytest_collection_modifyitems. Наш хук должен выполниться ДО xdist,
-    чтобы маркеры уже были видны.
-    """
+    """Only exceptions to pytest.ini. Explicit deadlines win except for NETWORKLE setup."""
     for item in items:
+        nodeid = item.nodeid
+        marker = item.get_closest_marker("timeout")
         if item.get_closest_marker("real_taskiq"):
-            if item.get_closest_marker("timeout") is None:
-                # func_only=False: setup crm_client/rag_worker под WORKERS=10 и shared Postgres
-                # регулярно >5s; глобальный pytest.ini timeout=5 иначе даёт ERROR на setup.
+            if marker is None:
                 item.add_marker(pytest.mark.timeout(180, func_only=False))
-        elif _is_sync_db_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_rag_global_maintenance_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(120, func_only=False))
-        elif _is_crm_e2e_test(item.nodeid):
-            existing_timeout = item.get_closest_marker("timeout")
-            existing_seconds = _marker_timeout_seconds(existing_timeout)
-            # pytest.ini timeout_func_only=true: маркер без func_only=False режет setup.
-            # pytestmark timeout(20) на файле перекрывал 120с → FAILED/ERROR под -n10.
-            already_ok = (
-                existing_seconds is not None
-                and existing_seconds >= 120
-                and existing_timeout is not None
-                and existing_timeout.kwargs.get("func_only") is False
-            )
-            if not already_ok:
-                applied = (
-                    120.0
-                    if existing_seconds is None or existing_seconds < 120
-                    else existing_seconds
-                )
-                _ensure_item_timeout(item, applied, func_only=False)
-        elif _is_notification_ws_e2e_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(120, func_only=False))
-        elif _is_sandbox_runtime_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(180, func_only=True))
-        elif _is_files_s3_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                # Chunked upload = несколько HTTP + S3 + FGA company Check; под -n10 >5s.
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_flows_session_search_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_flows_tools_all_api_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_flows_variables_api_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_flows_sessions_api_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_flows_a2a_api_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_google_workspace_emulator_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(30, func_only=True))
-        elif _is_frontend_team_act_as_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(30, func_only=True))
-        elif _is_frontend_public_search_session_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_demo_auth_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=False))
-        elif _is_flows_api_heavy_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-        elif _is_sync_client_test(item.nodeid):
-            if item.get_closest_marker("timeout") is None:
-                item.add_marker(pytest.mark.timeout(60, func_only=True))
-
-
-def pytest_collection_finish(session: pytest.Session) -> None:
-    # После deselect-хуков (-m/-k): снимок только реально идущих тестов, иначе
-    # deselected nodeids фантомно числятся «не сыгранными» для pytest_notrun.
-    _dump_collected_nodeids(list(session.items))
+        elif nodeid.startswith("tests/networkle/e2e/"):
+            value = marker.args[0] if marker and marker.args else None
+            seconds = max(120, value) if isinstance(value, (int, float)) else 120
+            item.own_markers = [mark for mark in item.own_markers if mark.name != "timeout"]
+            item.add_marker(pytest.mark.timeout(seconds, func_only=False))
+        elif marker is not None:
+            continue
+        elif nodeid.startswith((
+            "tests/core/rag/test_execute_reembed_tick_integration.py",
+            "tests/core/websocket/test_notification_e2e.py",
+        )) or (nodeid.startswith("tests/rag/test_pgvector_provider.py") and "delete_orphan_company_chunks" in nodeid):
+            item.add_marker(pytest.mark.timeout(120, func_only=False))
+        elif _is_sandbox_runtime_test(nodeid):
+            item.add_marker(pytest.mark.timeout(180, func_only=True))
+        elif nodeid.startswith((
+            "tests/core/integrations/test_google_workspace_emulator_auth.py",
+            "tests/frontend/test_team_act_as.py",
+        )):
+            item.add_marker(pytest.mark.timeout(30, func_only=True))
+        elif nodeid.startswith("tests/core/api/test_demo_auth.py"):
+            item.add_marker(pytest.mark.timeout(60, func_only=False))
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -594,7 +297,7 @@ def pytest_runtest_call(item) -> Generator[None, object, object]:
         faulthandler.cancel_dump_traceback_later()
 
 
-_FIRST_FAIL_DUMP = Path("/tmp/pytest-first-fail.txt")
+_FIRST_FAIL_DUMP = RUN_DIR / "pytest-first-fail.txt"
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -617,7 +320,7 @@ def _skip_autouse_test_context(request: pytest.FixtureRequest) -> bool:
     ASGI (middleware restore внешнего Context). Не скипать.
     """
     direct_di_fixtures = (
-        "crm_di",
+        "networkle_di",
         "di",
         "worktracker_di",
         "wiki_di",
@@ -628,7 +331,7 @@ def _skip_autouse_test_context(request: pytest.FixtureRequest) -> bool:
         "frontend_client",
         "flows_client",
         "flows_client_http",
-        "crm_client",
+        "networkle_client",
         "worktracker_client",
         "worktracker_client_http",
         "wiki_client_http",
@@ -690,7 +393,7 @@ def unique_id() -> str:
     Уникальный ID для изоляции тестовых данных.
     Используется для создания уникальных имен сущностей в БД.
     """
-    return str(uuid.uuid4())[:8]
+    return uuid.uuid4().hex[:12]
 
 
 @pytest.fixture(autouse=True)
@@ -884,62 +587,9 @@ async def mock_llm_redis(di, platform_test_scope):
 
 @pytest.fixture
 def state():
-    """
-    Реальный пустой state для тестов.
-    Возвращает ExecutionState с минимальными обязательными полями.
-    """
-    from apps.flows.src.state import ExecutionState
+    from tests.flows.fixtures.state import workflow_state
 
-    return ExecutionState(
-        task_id="test-task-id",
-        context_id="test-context-id",
-        user_id="test-user",
-        session_id="test-agent:test-context-id",
-    )
-
-
-@pytest.fixture
-def state_with_content():
-    """
-    Реальный state с content.
-    """
-    from apps.flows.src.state import ExecutionState
-
-    return ExecutionState(
-        task_id="test-task-id",
-        context_id="test-context-id",
-        user_id="test-user",
-        session_id="test-agent:test-context-id",
-        content="Test user input",
-    )
-
-
-@pytest.fixture
-def make_test_state():
-    """
-    Фабрика для создания ExecutionState из dict в тестах.
-    Автоматически добавляет обязательные поля (task_id, context_id, user_id).
-
-    Пример:
-        def test_something(make_test_state):
-            state = make_test_state(content="hello", user={"name": "John"})
-            result = await node.execute(state)
-    """
-    from apps.flows.src.state import ExecutionState
-
-    def _make_state(**kwargs: Any) -> ExecutionState:
-        defaults: dict[str, Any] = {
-            "task_id": "test-task-id",
-            "context_id": "test-context-id",
-            "user_id": "test-user",
-            "session_id": "test-agent:test-context-id",
-        }
-        defaults.update(kwargs)
-        if "context_id" in kwargs and "session_id" not in kwargs:
-            defaults["session_id"] = f"test-agent:{kwargs['context_id']}"
-        return ExecutionState(**defaults)
-
-    return _make_state
+    return workflow_state(task_id="test-task-id", context_id="test-context-id", user_id="test-user")
 
 
 @pytest.fixture(autouse=True)
@@ -982,19 +632,19 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     monkeypatch = request.getfixturevalue("monkeypatch")
     if not isinstance(monkeypatch, pytest.MonkeyPatch):
         raise TypeError("monkeypatch fixture must be pytest.MonkeyPatch")
-    import apps.crm.services.entity_service as crm_entity_service_module
-    import apps.crm.services.task_service as crm_task_service_module
-    import apps.crm.tasks.analysis_tasks as crm_analysis_tasks
-    import apps.crm.tasks.daily_summary_tasks as crm_daily_summary_tasks
-    import apps.crm.tasks.draft_repair_tasks as crm_draft_repair_tasks
-    import apps.crm.tasks.knowledge_import_tasks as crm_knowledge_import_tasks
-    import apps.crm.tasks.namespace_integration_tasks as crm_namespace_integration_tasks
-    import apps.crm.tasks.note_markdown_tasks as crm_note_markdown_tasks
     import apps.flows.realtime.company_operations as flows_company_module
     import apps.flows.src.channels.a2a as flows_a2a_channel_module
     import apps.flows.src.channels.base as flows_base_channel_module
     import apps.flows.src.tasks.dispatch as flows_dispatch_module
     import apps.idle.tasks.push_notification_tasks as push_notification_tasks
+    import apps.networkle.services.entity_service as networkle_entity_service_module
+    import apps.networkle.services.task_service as networkle_task_service_module
+    import apps.networkle.tasks.analysis_tasks as networkle_analysis_tasks
+    import apps.networkle.tasks.daily_summary_tasks as networkle_daily_summary_tasks
+    import apps.networkle.tasks.draft_repair_tasks as networkle_draft_repair_tasks
+    import apps.networkle.tasks.knowledge_import_tasks as networkle_knowledge_import_tasks
+    import apps.networkle.tasks.namespace_integration_tasks as networkle_namespace_integration_tasks
+    import apps.networkle.tasks.note_markdown_tasks as networkle_note_markdown_tasks
     import apps.rag.realtime.operations as rag_operations_module
     import apps.rag.tasks.indexing_tasks as rag_indexing_tasks
     import apps.sync.realtime.handlers as sync_handlers_module
@@ -1004,15 +654,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     import apps.sync.services.recording_service as sync_recording_service_module
     import core.mail.enqueue as mail_enqueue_module
     import core.tasks.kicker as task_kicker_module
-    from apps.crm.tasks.task_names import (
-        CRM_FORMAT_NOTE_DESCRIPTION_MARKDOWN,
-        CRM_PROCESS_NOTE,
-        CRM_REBUILD_DAILY_SUMMARY,
-        CRM_REBUILD_PERIOD_SUMMARY,
-        CRM_REPAIR_NOTE_ANALYSIS_DRAFT,
-        CRM_RUN_KNOWLEDGE_IMPORT,
-        CRM_RUN_NAMESPACE_INTEGRATION_JOB,
-    )
     from apps.flows.src.tasks import (
         company_init_tasks,
         flow_tasks,
@@ -1030,6 +671,15 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     from apps.idle.tasks.task_names import (
         TASK_PUSH_NOTIFICATION_SEND,
         TASK_SEND_TASK_UPDATE,
+    )
+    from apps.networkle.tasks.task_names import (
+        NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN,
+        NETWORKLE_PROCESS_NOTE,
+        NETWORKLE_REBUILD_DAILY_SUMMARY,
+        NETWORKLE_REBUILD_PERIOD_SUMMARY,
+        NETWORKLE_REPAIR_NOTE_ANALYSIS_DRAFT,
+        NETWORKLE_RUN_KNOWLEDGE_IMPORT,
+        NETWORKLE_RUN_NAMESPACE_INTEGRATION_JOB,
     )
     from apps.rag.tasks.task_names import RAG_INDEX_FILE
     from apps.sync.realtime.task_names import (
@@ -1090,7 +740,7 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     _process_flow_nesting: _contextvars.ContextVar[int] = _contextvars.ContextVar(
         "sync_tools_process_flow_nesting", default=0
     )
-    _process_flow_deferred: _contextvars.ContextVar[list | None] = _contextvars.ContextVar(
+    _process_flow_deferred: _contextvars.ContextVar[list[dict[str, object]] | None] = _contextvars.ContextVar(
         "sync_tools_process_flow_deferred", default=None
     )
 
@@ -1139,10 +789,10 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         except Exception as exc:
             return SyncTaskResult(error=exc)
 
-    crm_background_task_names = frozenset(
+    networkle_background_task_names = frozenset(
         {
-            CRM_REBUILD_DAILY_SUMMARY,
-            CRM_REBUILD_PERIOD_SUMMARY,
+            NETWORKLE_REBUILD_DAILY_SUMMARY,
+            NETWORKLE_REBUILD_PERIOD_SUMMARY,
         }
     )
 
@@ -1186,13 +836,13 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         TASK_INIT_COMPANY_RESOURCES: company_init_tasks.init_company_resources,
         TASK_SEND_TASK_UPDATE: sync_send_task_update_kiq,
         TASK_PUSH_NOTIFICATION_SEND: sync_send_webhook_kiq,
-        CRM_PROCESS_NOTE: crm_analysis_tasks.process_note_task,
-        CRM_REPAIR_NOTE_ANALYSIS_DRAFT: crm_draft_repair_tasks.repair_note_analysis_draft_task,
-        CRM_FORMAT_NOTE_DESCRIPTION_MARKDOWN: crm_note_markdown_tasks.format_note_description_markdown_task,
-        CRM_RUN_KNOWLEDGE_IMPORT: crm_knowledge_import_tasks.run_knowledge_import_task,
-        CRM_RUN_NAMESPACE_INTEGRATION_JOB: crm_namespace_integration_tasks.run_namespace_integration_job,
-        CRM_REBUILD_DAILY_SUMMARY: crm_daily_summary_tasks.rebuild_daily_summary_task,
-        CRM_REBUILD_PERIOD_SUMMARY: crm_daily_summary_tasks.rebuild_period_summary_task,
+        NETWORKLE_PROCESS_NOTE: networkle_analysis_tasks.process_note_task,
+        NETWORKLE_REPAIR_NOTE_ANALYSIS_DRAFT: networkle_draft_repair_tasks.repair_note_analysis_draft_task,
+        NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN: networkle_note_markdown_tasks.format_note_description_markdown_task,
+        NETWORKLE_RUN_KNOWLEDGE_IMPORT: networkle_knowledge_import_tasks.run_knowledge_import_task,
+        NETWORKLE_RUN_NAMESPACE_INTEGRATION_JOB: networkle_namespace_integration_tasks.run_namespace_integration_job,
+        NETWORKLE_REBUILD_DAILY_SUMMARY: networkle_daily_summary_tasks.rebuild_daily_summary_task,
+        NETWORKLE_REBUILD_PERIOD_SUMMARY: networkle_daily_summary_tasks.rebuild_period_summary_task,
         SYNC_TRANSCRIBE_AUDIO_MESSAGE: sync_realtime_tasks.sync_transcribe_audio_message_task,
         SYNC_TRANSCRIBE_VIDEO_MESSAGE: sync_realtime_tasks.sync_transcribe_video_message_task,
         SYNC_AGGREGATE_CALL_TRANSCRIPT: sync_realtime_tasks.sync_aggregate_call_transcript_task,
@@ -1278,11 +928,11 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
             return await sync_send_task_update_kiq(*args, **kwargs)
         if handler is sync_send_webhook_kiq:
             return await sync_send_webhook_kiq(*args, **kwargs)
-        if spec in crm_background_task_names:
-            bg_task = asyncio.create_task(
-                handler(*args, **kwargs),
-                name=spec.name,
-            )
+        if spec in networkle_background_task_names:
+            async def run_background() -> object:
+                return await handler(*args, **kwargs)
+
+            bg_task = asyncio.create_task(run_background(), name=spec.name)
             bg_task.add_done_callback(_log_background_task_failure)
             return SyncTaskResult(result=None)
         return await _sync_call(handler, *args, **kwargs)
@@ -1294,8 +944,8 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         flows_dispatch_module,
         flows_a2a_channel_module,
         flows_company_module,
-        crm_task_service_module,
-        crm_entity_service_module,
+        networkle_task_service_module,
+        networkle_entity_service_module,
         sync_message_service_module,
         sync_recording_service_module,
         sync_handlers_module,
@@ -1306,45 +956,11 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     yield None
 
 
-def _sandbox_available() -> bool:
-    """Проверяет доступность sandbox через HTTP health-check."""
-    import httpx2
-
-    try:
-        response = httpx2.get(
-            f"{_SANDBOX_URL}/health",
-            timeout=1.0,
-        )
-        return response.status_code == 200
-    except Exception:
-        return False
-
-
-SUPPRESSED_SANDBOX_TESTS: set[str] = set()
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def skip_if_sandbox_unavailable(request: pytest.FixtureRequest) -> None:
-    """Пропускает тесты, требующие sandbox, если стек недоступен.
-
-    Маркеры: @pytest.mark.requires_sandbox — обязательный маркер для skip.
-    """
-    marker = request.node.get_closest_marker("requires_sandbox")
-    if marker is None:
-        return
-    test_id = request.node.nodeid
-    if test_id in SUPPRESSED_SANDBOX_TESTS:
-        pytest.skip("sandbox недоступен (проверено ранее). Запустите make app")
-    if not _sandbox_available():
-        SUPPRESSED_SANDBOX_TESTS.add(test_id)
-        pytest.skip("sandbox недоступен. Запустите make app")
-
-
 @pytest_asyncio.fixture(scope="session")
-async def app(taskiq_worker, crm_worker, service_processes):
+async def app(taskiq_worker, networkle_worker, service_processes):
     """
     Реальное FastAPI приложение flows с lifespan (``service_processes``): FlowsDi собран.
-    Зависит от taskiq_worker/crm_worker — воркеры стека должны быть готовы.
+    Зависит от taskiq_worker/networkle_worker — воркеры стека должны быть готовы.
 
     scope="session" - приложение поднимается один раз на все тесты.
     При pytest-xdist каждый gw-worker поднимает свой lifespan независимо.
@@ -1352,7 +968,7 @@ async def app(taskiq_worker, crm_worker, service_processes):
     ВАЖНО: Scheduler НЕ запускается автоматически! Тесты которым нужен scheduler
     должны явно использовать фикстуру taskiq_scheduler.
     """
-    _ = taskiq_worker, crm_worker
+    _ = taskiq_worker, networkle_worker
     return await service_processes.app("flows")
 
 
@@ -1390,13 +1006,13 @@ async def worktracker_di(service_processes):
 
 
 @pytest_asyncio.fixture(scope="session")
-async def crm_di(openfga_settings, service_processes):
-    """CrmDi приложения crm с lifespan (``service_processes``)."""
-    from apps.crm.di import CrmDi
+async def networkle_di(openfga_settings, service_processes):
+    """NetworkleDi приложения networkle с lifespan (``service_processes``)."""
+    from apps.networkle.di import NetworkleDi
     from core.di import require_di
 
     _ = openfga_settings
-    return require_di(await service_processes.app("crm"), CrmDi)
+    return require_di(await service_processes.app("networkle"), NetworkleDi)
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -1697,14 +1313,13 @@ async def auth_headers(auth_token):
 
 
 @pytest_asyncio.fixture
-async def rag_provider_pgvector():
+async def rag_provider_pgvector(rag_app: FastAPI):
     """
     Реальный pgvector провайдер для тестов.
 
     Использует PostgreSQL с расширением pgvector для хранения embeddings.
     """
     from apps.rag.di import RagDi
-    from apps.rag.main import app as rag_application
     from core.config import get_settings
     from core.config.models import RAGProviderConfig
     from core.config.openai_v1_base_url import openai_v1_base_url
@@ -1714,12 +1329,7 @@ async def rag_provider_pgvector():
     from core.rag.providers.pgvector_provider import PgVectorProvider
 
     settings = get_settings()
-    config = RAGProviderConfig(
-        db_url=os.environ.get(
-            "DATABASE__RAG_URL",
-            "postgresql+asyncpg://platform_user:admin@localhost:54322/platform_rag",
-        ),
-    )
+    config = RAGProviderConfig(db_url=os.environ["DATABASE__RAG_URL"])
     embedding_runtime = resolve_rag_embedding_runtime(
         settings.rag.embedding,
         settings.llm,
@@ -1727,9 +1337,8 @@ async def rag_provider_pgvector():
     )
     provider = PgVectorProvider(config, embedding_runtime,
         billing_service=make_test_billing_service())
-    async with rag_application.router.lifespan_context(rag_application):
-        FileReader.configure_asset_persist(require_di(rag_application, RagDi).files_service)
-        yield provider
+    FileReader.configure_asset_persist(require_di(rag_app, RagDi).files_service)
+    return provider
 
 
 @pytest.fixture
@@ -1745,35 +1354,6 @@ def unique_namespace_name(unique_id):
             )
     """
     return f"test_namespace_{unique_id}"
-
-
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def ensure_s3_bucket():
-    """
-    Гарантирует бакет test-bucket на тестовом SeaweedFS (порт 19002, docker-compose-test).
-
-    Должен совпадать с S3__ENDPOINT_URL в этом conftest:
-    иначе бакет создаётся на одном хосте, а приложение пишет в другой — NoSuchBucket.
-    """
-    try:
-        import aioboto3
-        from botocore.exceptions import ClientError
-
-        session = aioboto3.Session()
-        async with session.client(
-            "s3",
-            endpoint_url="http://localhost:19002",
-            aws_access_key_id="s3admin",
-            aws_secret_access_key="s3admin",
-        ) as client:
-            try:
-                await client.head_bucket(Bucket="test-bucket")
-            except ClientError:
-                await client.create_bucket(Bucket="test-bucket")
-                print("Created test-bucket in SeaweedFS (localhost:19002)")
-    except Exception as e:
-        print(f"Failed to ensure SeaweedFS bucket test-bucket on localhost:19002: {e}")
-    yield
 
 
 @pytest.fixture(scope="session")

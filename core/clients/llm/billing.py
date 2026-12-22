@@ -13,11 +13,12 @@ from a2a.types import TaskArtifactUpdateEvent
 from opentelemetry.trace import Span
 
 from core.a2a import coerce_usage_token_count, get_part_text, mapping_from_struct, part_has_text
-from core.ai.free_pool import PLATFORM_PAID_FALLBACK_SOURCE
+from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
 from core.ai.llm_config import LLMCallConfig
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
-from core.billing.cbr_rate_provider import require_usd_to_rub_rate
+from core.ai.providers.specs import PROVIDER_OPENROUTER
+from core.billing.model_pricing import ModelTariff, PromptCacheCounts, ResponseWrites
 from core.billing.service import (
     BALANCE_BLOCK_OPERATION_IMAGE,
     BALANCE_BLOCK_OPERATION_LLM,
@@ -27,13 +28,42 @@ from core.billing.service import (
     BillingService,
 )
 from core.clients.llm.messages import StreamEvent
+from core.clients.llm.openai_compat import chat_token_counts
 from core.config import get_settings
 from core.config.testing import is_testing
 from core.context import get_context
+from core.tracing import attributes as attr
 from core.tracing.tracer import PlatformTracer
 from core.types import JsonArray, JsonObject, require_json_array, require_json_object
 
 _DEFAULT_NOTIFICATION_SERVICE = "flows"
+
+
+def _prompt_cache_counts(usage: JsonObject, total: int) -> PromptCacheCounts:
+    details = usage.get("prompt_tokens_details")
+    if details is None:
+        return PromptCacheCounts()
+    source = require_json_object(details, "prompt_tokens_details")
+
+    def count(key: str) -> int | None:
+        raw = source.get(key)
+        return coerce_usage_token_count(raw, key) if raw is not None else None
+
+    split = source.get("cache_write_tokens_details")
+    writes = None
+    if split is not None:
+        # A2A Struct converts integer counters to integral floats.
+        writes = ResponseWrites.model_validate({
+            key: coerce_usage_token_count(value, key)
+            for key, value in require_json_object(split, "cache_write_tokens_details").items()
+        })
+    counts = PromptCacheCounts(
+        cached_tokens=count("cached_tokens"), cache_write_tokens=count("cache_write_tokens"),
+        cache_write_5m_tokens=count("cache_write_5m_tokens"), cache_write_1h_tokens=count("cache_write_1h_tokens"),
+        cache_write_tokens_details=writes,
+    )
+    counts.validate_prompt(total)
+    return counts
 
 
 @dataclass
@@ -52,6 +82,29 @@ class LLMCallMeter:
     llm_context: JsonObject | None = None
     content_parts: list[str] = field(default_factory=list)
     tool_calls: JsonArray = field(default_factory=list)
+    cache: PromptCacheCounts = field(default_factory=PromptCacheCounts)
+    usage_confirmed: bool = field(default=False, init=False)
+    usage_issue: str | None = None
+    tariff: ModelTariff | None = None
+    _captured_usd: ModelTariff | None = field(default=None, init=False)
+
+    async def prepare_candidate(
+        self, candidate: LLMCallConfig, billing: LLMClientBilling, service: BillingService,
+    ) -> None:
+        self.tariff = None
+        if billing.cost_origin != COST_ORIGIN_PLATFORM or candidate.provider != PROVIDER_OPENROUTER:
+            return
+        if candidate.source == PLATFORM_FREE_MODEL_SOURCE or (candidate.model or "").endswith(":free"):
+            return
+        if self._captured_usd is None:
+            context = get_context()
+            if context is None or context.active_company is None:
+                raise ValueError("Managed USD pricing requires an active company")
+            self._captured_usd = await service.capture_model_tariff(
+                context.active_company.tariff_plan,
+                max_age=timedelta(hours=get_settings().billing.cbr_rate_max_age_hours),
+            )
+        self.tariff = self._captured_usd
 
     @property
     def content(self) -> str:
@@ -113,10 +166,15 @@ class LLMCallMeter:
             )
 
     def _apply_usage_object(self, usage: JsonObject) -> None:
-        input_raw = usage.get("input_tokens", usage.get("prompt_tokens", 0))
-        output_raw = usage.get("output_tokens", usage.get("completion_tokens", 0))
-        self.input_tokens = coerce_usage_token_count(input_raw, "usage.input_tokens")
-        self.output_tokens = coerce_usage_token_count(output_raw, "usage.output_tokens")
+        self.input_tokens, self.output_tokens, confirmed = chat_token_counts(usage)
+        self.usage_issue = None if confirmed else "unconfirmed_usage"
+        try:
+            self.cache = _prompt_cache_counts(usage, self.input_tokens)
+        except ValueError:
+            self.cache = PromptCacheCounts()
+            self.usage_issue = "invalid_cache_counts"
+        self.usage_confirmed = self.usage_issue is None
+        self.provider_reported_cost = self.provider_upstream_inference_cost = None
         prc = usage.get("provider_reported_cost")
         if isinstance(prc, (int, float)) and not isinstance(prc, bool):
             self.provider_reported_cost = float(prc)
@@ -197,14 +255,14 @@ async def prepare_llm_client_billing(
     platform_paid_fallback_enabled: bool,
 ) -> bool:
     """Pre-flight. Возвращает, можно ли брать платный fallback в этом вызове."""
+    if billing.cost_origin == COST_ORIGIN_COMPANY:
+        billing.prepared = True
+        billing.paid_fallback_allowed = False
+        return False
     if billing.prepared:
         return billing.paid_fallback_allowed
     paid_fallback = platform_paid_fallback_enabled
     if is_testing():
-        billing.prepared = True
-        billing.paid_fallback_allowed = paid_fallback
-        return paid_fallback
-    if billing.cost_origin == COST_ORIGIN_COMPANY:
         billing.prepared = True
         billing.paid_fallback_allowed = paid_fallback
         return paid_fallback
@@ -234,20 +292,6 @@ async def prepare_llm_client_billing(
     return paid_fallback
 
 
-async def settlement_quantity_rub_for_meter(meter: LLMCallMeter) -> int | None:
-    if meter.resolved_provider != "openrouter":
-        return None
-    if meter.provider_reported_cost is None or meter.provider_reported_cost <= 0:
-        return None
-    rate = await require_usd_to_rub_rate(
-        max_age=timedelta(hours=get_settings().billing.cbr_rate_max_age_hours)
-    )
-    rub = int(round(meter.provider_reported_cost * rate))
-    if rub < 1:
-        return None
-    return rub
-
-
 async def record_llm_client_response(
     *,
     tracer: PlatformTracer,
@@ -257,6 +301,28 @@ async def record_llm_client_response(
     billing: LLMClientBilling,
     fallback_provider: str,
 ) -> None:
+    provider = meter.resolved_provider or fallback_provider
+    reported = meter.provider_reported_cost
+    issue = meter.usage_issue if billing.cost_origin == COST_ORIGIN_PLATFORM else None
+    if provider == PROVIDER_OPENROUTER and billing.cost_origin == COST_ORIGIN_PLATFORM:
+        tariff = meter.tariff
+        if tariff is not None:
+            span.set_attributes({
+                attr.ATTR_BILLING_TARIFF_PLAN: tariff.plan.value,
+                attr.ATTR_BILLING_TARIFF_MULTIPLIER: str(tariff.multiplier),
+                attr.ATTR_BILLING_RATE_ID: tariff.rate_id,
+                attr.ATTR_BILLING_RATE_DATE: tariff.rate_date,
+                attr.ATTR_BILLING_RUB_PER_USD: str(tariff.rub_per_usd),
+            })
+            if reported is None:
+                issue = "missing_usd_cost"
+            elif issue is None:
+                span.set_attribute(attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB, str(tariff.charge(reported)))
+        elif reported == 0:
+            span.set_attribute(attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB, "0")
+        elif reported is not None:
+            issue = "missing_tariff_snapshot"
+    writes = meter.cache.cache_write_tokens_details
     tracer.record_llm_response(
         span,
         input_tokens=meter.input_tokens,
@@ -272,12 +338,18 @@ async def record_llm_client_response(
             if meter.tool_calls
             else None
         ),
-        llm_provider=meter.resolved_provider or fallback_provider,
+        llm_provider=provider,
         llm_model=meter.resolved_model,
         candidate_source=meter.resolved_source,
+        settlement_issue=issue,
+        cache_read_tokens=meter.cache.cached_tokens,
+        cache_write_tokens=meter.cache.cache_write_tokens,
+        cache_write_5m_tokens=meter.cache.cache_write_5m_tokens,
+        cache_write_1h_tokens=meter.cache.cache_write_1h_tokens,
+        cache_write_30m_tokens=writes.ttl_30m_tokens if writes else None,
+        cache_write_12h_tokens=writes.ttl_12h_tokens if writes else None,
         provider_reported_cost=meter.provider_reported_cost,
         provider_upstream_inference_cost=meter.provider_upstream_inference_cost,
-        settlement_quantity_rub=await settlement_quantity_rub_for_meter(meter),
         billing_resource_name=billing.billing_resource_name,
         cost_origin=billing.cost_origin,
         llm_context=meter.llm_context,
@@ -293,5 +365,4 @@ __all__ = [
     "filter_paid_fallback_candidates",
     "prepare_llm_client_billing",
     "record_llm_client_response",
-    "settlement_quantity_rub_for_meter",
 ]

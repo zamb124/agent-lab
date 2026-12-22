@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
@@ -17,26 +16,7 @@ from core.billing.settlement_rules import (
     resolve_matched_rules_by_priority_asc,
     rule_matches_span,
 )
-from core.tracing.models import Span
-from core.types import JsonObject
-
-
-def _span(
-    *,
-    operation_name: str = "flows.llm.completion",
-    service_name: str = "flows",
-    event_type: str | None = None,
-    attributes: JsonObject | None = None,
-) -> Span:
-    return Span(
-        span_id="s1",
-        trace_id="t1",
-        operation_name=operation_name,
-        start_time=datetime(2026, 1, 1, tzinfo=timezone.utc),
-        service_name=service_name,
-        event_type=event_type,
-        attributes=attributes if attributes is not None else {},
-    )
+from tests.core.billing.builders import settlement_span
 
 
 def test_empty_match_matches_any_span_with_dict_attributes() -> None:
@@ -46,8 +26,13 @@ def test_empty_match_matches_any_span_with_dict_attributes() -> None:
         usage_type="llm_request",
         match=SettlementRuleMatch(),
     )
-    assert rule_matches_span(rule, _span()) is True
-    assert rule_matches_span(rule, _span(attributes={"x": 1})) is True
+    assert rule_matches_span(rule, settlement_span(operation_name="flows.llm.completion")) is True
+    assert (
+        rule_matches_span(
+            rule, settlement_span(operation_name="flows.llm.completion", attributes={"x": 1})
+        )
+        is True
+    )
 
 
 def test_production_like_document_all_matching_stack_fixed_plus_tokens() -> None:
@@ -78,7 +63,7 @@ def test_production_like_document_all_matching_stack_fixed_plus_tokens() -> None
             ),
         ],
     )
-    span = _span(
+    span = settlement_span(
         operation_name="flows.llm.completion",
         attributes={"platform.llm.total_tokens": 500},
     )
@@ -108,7 +93,7 @@ def test_exclusive_group_prevents_double_llm_line_same_group() -> None:
             ),
         ],
     )
-    span = _span(operation_name="agent.react.turn")
+    span = settlement_span(operation_name="agent.react.turn")
     out = resolve_matched_rules_by_priority_asc(doc, span)
     assert len(out) == 1
     assert out[0].rule_id == "expensive"
@@ -137,7 +122,7 @@ def test_first_win_prefers_lower_priority_number_among_standalone() -> None:
             ),
         ],
     )
-    span = _span(operation_name="sync.command.execute", service_name="sync")
+    span = settlement_span(operation_name="sync.command.execute", service_name="sync")
     out = resolve_matched_rules_by_priority_asc(doc, span)
     assert len(out) == 1
     assert out[0].rule_id == "narrow"
@@ -154,11 +139,11 @@ def test_attribute_route_prod_billing_resource_name_condition() -> None:
             },
         ),
     )
-    span_ok = _span(
+    span_ok = settlement_span(
         operation_name="anything",
         attributes={"platform.billing.resource_name": "livekit:room_minute"},
     )
-    span_bad = _span(
+    span_bad = settlement_span(
         operation_name="anything",
         attributes={"platform.billing.resource_name": "livekit:other"},
     )
@@ -191,7 +176,7 @@ def test_parse_exported_json_roundtrip_stable_rule_ids() -> None:
     doc = parse_settlement_rules_json(raw)
     assert doc.version == 3
     assert doc.rules[0].rule_id == "550e8400-e29b-41d4-a716-446655440000"
-    span_hit = _span(operation_name="rag.embed.batch", event_type="batch.end")
-    span_miss = _span(operation_name="rag.embed.batch", event_type="start")
+    span_hit = settlement_span(operation_name="rag.embed.batch", event_type="batch.end")
+    span_miss = settlement_span(operation_name="rag.embed.batch", event_type="start")
     assert rule_matches_span(doc.rules[0], span_hit) is True
     assert rule_matches_span(doc.rules[0], span_miss) is False

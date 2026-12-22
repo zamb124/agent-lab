@@ -17,7 +17,7 @@ from core.mail.models import (
 )
 from core.mail.service import MailService
 from core.models import CalendarAutolinkStatus
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 from tests.core.mail.fakes import RecordingMailServerPort
 
 
@@ -79,7 +79,7 @@ async def test_autolink_marks_unsupported_domain_without_creating_integration(
     )
 
     assert binding.kind == MailboxBindingKind.USER
-    assert binding.calendar_autolink_status == CalendarAutolinkStatus.UNSUPPORTED
+    assert binding.calendar_autolink_status is CalendarAutolinkStatus.UNSUPPORTED
     assert binding.calendar_autolink_detail is not None
     assert "corp.example" in binding.calendar_autolink_detail
     assert await _calendar_credentials(company_id, user_id) == []
@@ -117,7 +117,7 @@ async def test_autolink_marks_gmail_as_oauth_only(
         company_id=company_id,
     )
 
-    assert binding.calendar_autolink_status == CalendarAutolinkStatus.NEEDS_OAUTH
+    assert binding.calendar_autolink_status is CalendarAutolinkStatus.NEEDS_OAUTH
     assert await _calendar_credentials(company_id, user_id) == []
 
 
@@ -204,7 +204,7 @@ async def test_unlink_mailbox_calendar_keeps_mailbox_and_resets_status(
         ),
         company_id=company_id,
     )
-    assert binding.calendar_autolink_status == CalendarAutolinkStatus.NEEDS_OAUTH
+    assert binding.calendar_autolink_status is CalendarAutolinkStatus.NEEDS_OAUTH
 
     now = datetime.now(timezone.utc)
     await IntegrationCredential.upsert_by_credential_id(
@@ -280,7 +280,7 @@ async def test_autolink_disabled_skips_calendar_bridge(
         _gmail_payload(unique_id),
         company_id=company_id,
     )
-    assert binding.calendar_autolink_status == CalendarAutolinkStatus.DISABLED
+    assert binding.calendar_autolink_status is CalendarAutolinkStatus.DISABLED
     assert binding.calendar_autolink_detail == "calendar_sync.autolink_enabled is false"
     assert await _calendar_credentials(company_id, user_id) == []
 
@@ -311,7 +311,7 @@ async def test_autolink_without_bridge_stays_disabled(
         _gmail_payload(unique_id),
         company_id=company_id,
     )
-    assert binding.calendar_autolink_status == CalendarAutolinkStatus.DISABLED
+    assert binding.calendar_autolink_status is CalendarAutolinkStatus.DISABLED
     assert binding.calendar_autolink_detail == (
         "calendar autolink needs a user-owned mailbox and calendar bridge"
     )

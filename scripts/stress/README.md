@@ -59,9 +59,7 @@ make stress RATE=20 DURATION=3m PRE_ALLOCATED_VUS=80 MAX_VUS=300
 
 ```bash
 make stress RPS=50
-make stress 50
-make stress-50
-make stress-100 DURATION=3m
+make stress RPS=100 DURATION=3m
 ```
 
 При `RPS=N` runner автоматически поднимает дефолтные VU лимиты до
@@ -70,7 +68,7 @@ make stress-100 DURATION=3m
 Проверить расчёт без запуска:
 
 ```bash
-make stress 100 DRY_RUN=1
+make stress RPS=100 DRY_RUN=1
 ```
 
 ## Flows

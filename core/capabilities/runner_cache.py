@@ -2,26 +2,43 @@
 
 from __future__ import annotations
 
-import contextlib
 import fcntl
 import hashlib
+import os
 import tempfile
-from collections.abc import Generator
+from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 from core.config import get_settings
+from core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
-@contextlib.contextmanager
-def sandbox_cache_lock(cache_root: Path) -> Generator[None, None, None]:
-    """flock в системном tmpdir: работает и при readOnlyRootFilesystem у родителя cache_root."""
-    digest = hashlib.sha256(str(cache_root).encode("utf-8")).hexdigest()[:16]
+def ensure_sandbox_cache(
+    cache: Path, ready: Callable[[], bool], install: Callable[[], None]
+) -> None:
+    """One writer per directory. A slow installation keeps ownership until close or process exit."""
+    if ready():
+        return
+    digest = hashlib.sha256(os.fsencode(cache.resolve())).hexdigest()[:16]
     lock_dir = Path(tempfile.gettempdir()) / "sandbox-cache-locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
-    lock_path = lock_dir / f"{cache_root.name}-{digest}.lock"
-    with lock_path.open("w") as handle:
-        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        yield
+    with (lock_dir / f"{cache.name}-{digest}.lock").open("a") as handle:
+        try:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            started = monotonic()
+            logger.info("sandbox.cache.waiting", cache=cache.name)
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            logger.info("sandbox.cache.acquired", cache=cache.name, wait_seconds=monotonic() - started)
+        if ready():
+            return
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        install()
+        if not ready():
+            raise RuntimeError(f"Sandbox installation incomplete: {cache}")
 
 
 def sandbox_exec_repo_root() -> Path:
@@ -69,5 +86,5 @@ __all__ = [
     "node_sandbox_modules_root",
     "python_sandbox_site_root",
     "sandbox_exec_repo_root",
-    "sandbox_cache_lock",
+    "ensure_sandbox_cache",
 ]

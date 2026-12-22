@@ -27,6 +27,7 @@ OBSERVABILITY_LOGGERS: tuple[str, ...] = (
     "apps.flows.src.runtime.runners.llm_runner",
     "core.clients.llm.context_layer",
     "core.clients.llm.logging",
+    "core.clients.llm.transport",
     "core.clients.voice_logging",
     "core.realtime.command_http",
     "core.tasks.logging_middleware",

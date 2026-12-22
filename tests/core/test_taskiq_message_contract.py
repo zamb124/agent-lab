@@ -81,7 +81,7 @@ def test_writing_platform_labels_preserves_taskiq_internal_labels() -> None:
         message,
         {
             "trace_id": "trace-1",
-            "service_name": "crm",
+            "service_name": "networkle",
         },
     )
 
@@ -90,7 +90,7 @@ def test_writing_platform_labels_preserves_taskiq_internal_labels() -> None:
         "max_retries": 3,
         "request_id": "req-1",
         "trace_id": "trace-1",
-        "service_name": "crm",
+        "service_name": "networkle",
     }
     assert message.labels_types == {
         "retry_on_error": _BOOL_LABEL,
@@ -109,7 +109,7 @@ async def test_logging_middleware_keeps_taskiq_retry_labels_typed() -> None:
         labels={
             "request_id": "req-1",
             "trace_id": "trace-1",
-            "service_name": "crm",
+            "service_name": "networkle",
             "retry_on_error": True,
             "max_retries": 3,
         },
@@ -123,7 +123,7 @@ async def test_logging_middleware_keeps_taskiq_retry_labels_typed() -> None:
         args=[],
         kwargs={},
     )
-    middleware = LoggingMiddleware(queue_name="crm", service_name="crm")
+    middleware = LoggingMiddleware(queue_name="networkle", service_name="networkle")
 
     processed_message = await middleware.pre_execute(message)
 

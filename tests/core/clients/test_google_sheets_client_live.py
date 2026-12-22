@@ -24,21 +24,11 @@ from core.clients.google_sheets_models import (
 )
 from tests.fixtures.google_sheets_live import (
     google_sheets_service_account_client_email,
-    make_google_sheets_client,
-    require_google_sheets_live_credentials,
 )
+from tests.fixtures.google_sheets_live import require_live_google as require_live_google
+from tests.fixtures.google_sheets_live import sheets_client as sheets_client
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
-
-
-@pytest.fixture(autouse=True)
-def _require_live_sheets() -> None:
-    require_google_sheets_live_credentials()
-
-
-@pytest.fixture()
-def sheets_client() -> GoogleSheetsClient:
-    return make_google_sheets_client()
 
 
 @pytest.mark.asyncio

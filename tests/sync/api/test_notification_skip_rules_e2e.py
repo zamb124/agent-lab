@@ -16,32 +16,21 @@
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 
 import pytest
 
-from core.utils.tokens import get_token_service
+from tests.fixtures.auth import Principal
+from tests.fixtures.platform_events import PlatformEventsReceive
 from tests.sync.api._helpers import create_topic_channel_via_http
 from tests.sync.api._realtime_helpers import (
-    PubSubReceive,
     add_member_via_http,
     connect_ws,
     http_owner,
     send_text_message,
     wait_sync_ws_offline,
+    wait_sync_ws_online,
 )
-
-
-def _user_id_from_token(token: str) -> str:
-    data = get_token_service().validate_token(token)
-    if data is None:
-        raise AssertionError("invalid token")
-    return data.user_id
-
-
-async def _ensure_offline(user_id: str, *, company_id: str) -> None:
-    await wait_sync_ws_offline(user_id, company_id=company_id)
 
 
 @pytest.mark.asyncio
@@ -52,38 +41,36 @@ async def test_notify_user_skipped_when_recipient_has_sync_ws_presence(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
-    platform_events_listener: PubSubReceive,
+    platform_events_listener: PlatformEventsReceive,
 ) -> None:
     """User2 онлайн в sync WS → `notify/sync/sync_new_message_received` НЕ публикуется."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
 
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="presence",
             channel_name="presence_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
 
     async with connect_ws(sync_auth_token_user2) as _ws_user2:
-        await asyncio.sleep(0.3)
+        await wait_sync_ws_online(user2_id, company_id=company_id)
         async with http_owner(sync_auth_token) as http:
             await send_text_message(
                 http,
-                http.headers,
                 channel_id=channel_id,
                 text=f"presence-skip {unique_id}",
             )
         notify_events = await platform_events_listener(
             "notify/sync/sync_new_message_received",
             user2_id,
-            timeout=4.0,
+            4.0,
         )
 
     assert notify_events == [], (
@@ -99,28 +86,26 @@ async def test_notify_user_delivered_when_recipient_offline(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
-    platform_events_listener: PubSubReceive,
+    platform_events_listener: PlatformEventsReceive,
 ) -> None:
     """User2 офлайн (нет WS) → ждём `notify/sync/sync_new_message_received` через TaskIQ."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
-    await _ensure_offline(user2_id, company_id=company_id)
+    user2_id = Principal(sync_auth_token_user2).user_id
+    await wait_sync_ws_offline(user2_id, company_id=company_id)
 
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="offline",
             channel_name="offline_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
         await send_text_message(
             http,
-            http.headers,
             channel_id=channel_id,
             text=f"offline-deliver {unique_id} {uuid.uuid4().hex[:6]}",
         )
@@ -128,7 +113,7 @@ async def test_notify_user_delivered_when_recipient_offline(
     notify_events = await platform_events_listener(
         "notify/sync/sync_new_message_received",
         user2_id,
-        timeout=10.0,
+        10.0,
     )
     assert len(notify_events) >= 1, (
         f"ожидалось хотя бы одно notify-событие для user2 при offline-presence; got={notify_events!r}"
@@ -147,25 +132,24 @@ async def test_notify_user_skipped_when_channel_muted(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
-    platform_events_listener: PubSubReceive,
+    platform_events_listener: PlatformEventsReceive,
 ) -> None:
     """Mute канала у user2 → notify-push не приходит даже при offline-presence."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
-    await _ensure_offline(user2_id, company_id=company_id)
+    user2_id = Principal(sync_auth_token_user2).user_id
+    await wait_sync_ws_offline(user2_id, company_id=company_id)
 
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="mute",
             channel_name="mute_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
 
     async with http_owner(sync_auth_token_user2) as http_user2:
         mr = await http_user2.patch(
@@ -177,7 +161,6 @@ async def test_notify_user_skipped_when_channel_muted(
     async with http_owner(sync_auth_token) as http:
         await send_text_message(
             http,
-            http.headers,
             channel_id=channel_id,
             text=f"muted {unique_id}",
         )
@@ -185,7 +168,7 @@ async def test_notify_user_skipped_when_channel_muted(
     notify_events = await platform_events_listener(
         "notify/sync/sync_new_message_received",
         user2_id,
-        timeout=4.0,
+        4.0,
     )
     assert notify_events == [], (
         f"notify-push для user2 не должен прийти при muted-канале; got={notify_events!r}"
@@ -200,31 +183,29 @@ async def test_mention_notification_delivered_even_with_sync_ws_presence(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
-    platform_events_listener: PubSubReceive,
+    platform_events_listener: PlatformEventsReceive,
 ) -> None:
     """Mention уведомления НЕ пропускаются по sync presence (см. sync.mdc)."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
 
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="ment",
             channel_name="ment_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
 
     async with connect_ws(sync_auth_token_user2) as _ws_user2:
-        await asyncio.sleep(0.3)
+        await wait_sync_ws_online(user2_id, company_id=company_id)
         async with http_owner(sync_auth_token) as http:
             await send_text_message(
                 http,
-                http.headers,
                 channel_id=channel_id,
                 text=f"hi @{user2_id} {unique_id}",
                 mentioned_user_ids=[user2_id],
@@ -233,7 +214,7 @@ async def test_mention_notification_delivered_even_with_sync_ws_presence(
         notify_events = await platform_events_listener(
             "notify/sync/mention_received",
             user2_id,
-            timeout=10.0,
+            10.0,
         )
 
     assert len(notify_events) >= 1, (
@@ -253,10 +234,10 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
     sync_worker,
     sync_client,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
-    platform_events_listener: PubSubReceive,
+    platform_events_listener: PlatformEventsReceive,
 ) -> None:
     """Каскадный участник без member-строки: обычное уведомление не идёт
     (muted по умолчанию), mention — пробивается (sync.mdc)."""
@@ -270,7 +251,6 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="cmute",
@@ -288,20 +268,19 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
         "тест про каскадного участника БЕЗ member-строки"
     )
 
-    await _ensure_offline(guest_user_id, company_id=guest_company_id)
+    await wait_sync_ws_offline(guest_user_id, company_id=guest_company_id)
 
     # Обычное сообщение: notify-push каскадному участнику НЕ публикуется.
     async with http_owner(sync_auth_token) as http:
         await send_text_message(
             http,
-            http.headers,
             channel_id=channel_id,
             text=f"cascade ordinary {unique_id}",
         )
     ordinary_events = await platform_events_listener(
         "notify/sync/sync_new_message_received",
         guest_user_id,
-        timeout=5.0,
+        5.0,
     )
     assert ordinary_events == [], (
         f"каскадный участник без строки muted по умолчанию; got={ordinary_events!r}"
@@ -311,7 +290,6 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
     async with http_owner(sync_auth_token) as http:
         await send_text_message(
             http,
-            http.headers,
             channel_id=channel_id,
             text=f"hi @{guest_user_id} {unique_id}",
             mentioned_user_ids=[guest_user_id],
@@ -319,7 +297,7 @@ async def test_cascade_member_without_row_muted_by_default_but_mention_breaks_th
     mention_events = await platform_events_listener(
         "notify/sync/mention_received",
         guest_user_id,
-        timeout=10.0,
+        10.0,
     )
     assert len(mention_events) >= 1, (
         f"mention обязан пробиваться каскадному участнику; got={mention_events!r}"

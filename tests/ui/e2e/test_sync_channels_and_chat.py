@@ -9,7 +9,7 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_create_channel,
     sync_e2e_click_platform_button,
     sync_e2e_create_topic_channel_and_open,
-    sync_e2e_open_with_namespace,
+    sync_e2e_open,
     sync_sidebar_channel_nav,
 )
 from tests.ui.harness import AppUI
@@ -46,7 +46,7 @@ async def test_user_creates_topic_channel(
 ) -> None:
     channel_name = f"Канал {unique_id}"
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="ch")
+    await sync_e2e_open(sync_ui, ui_page_system)
     channel_list = ui_page_system.locator("sync-sidebar")
     await expect(channel_list).to_be_visible()
     await scenario.step(
@@ -128,7 +128,7 @@ async def test_user_sends_message_in_channel(
 ) -> None:
     message_text = f"Привет из E2E {unique_id}"
 
-    await sync_e2e_open_with_namespace(sync_ui, ui_page_system, unique_id, suffix="msg")
+    await sync_e2e_open(sync_ui, ui_page_system)
     await sync_e2e_create_topic_channel_and_open(
         ui_page_system,
         unique_id,

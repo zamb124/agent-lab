@@ -14,7 +14,7 @@ def upgrade(ctx):
 ])
     ctx.create_enum_type('wiki_link_target_kind_enum', [
     'wiki_page',
-    'crm_entity',
+    'networkle_entity',
     'file',
     'work_item',
     'sync_message',
@@ -702,7 +702,7 @@ def upgrade(ctx):
                     'name': 'wiki_link_target_kind_enum',
                     'values': [
                         'wiki_page',
-                        'crm_entity',
+                        'networkle_entity',
                         'file',
                         'work_item',
                         'sync_message',

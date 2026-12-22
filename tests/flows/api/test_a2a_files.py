@@ -80,13 +80,6 @@ def _state_files(state: object) -> list[FileRef]:
     return files
 
 
-@pytest.fixture
-async def flow_id(client):
-    """Использует стабильный flow для A2A e2e."""
-    _ = client
-    return "example_react"
-
-
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_raw_delivery_retry_and_new_message(

@@ -67,6 +67,7 @@ from apps.frontend.services.flow_ui_shared_session_html import (
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.a2a.client_tools import LINNEX_AGENT_WEBVIEW_ORIGINS
 from core.ai.runtime import invalidate_voice_platform_pronunciation_cache
+from core.api.router_protocol import ROUTER_CONTROL_PATH
 from core.app import create_service_app
 from core.app.health_payload import build_health_payload
 from core.app.spa import mount_core_frontend, resolve_ui_static_dir
@@ -329,6 +330,11 @@ app = create_service_app(
     cors_allow_origin_regex=_frontend_cors_regex,
 )
 
+@app.post(ROUTER_CONTROL_PATH, include_in_schema=False)
+async def route_model_operation(request: Request, action: str, di: Di) -> JSONResponse:
+    return await di.router_http.handle(request, action)
+
+
 # Т-Банк шлёт уведомления на URL без префикса сервиса (`/api/v1/payments/...`).
 # Иначе POST попадает на SPA `GET /{full_path:path}` и даёт 405.
 @app.post("/frontend/api/internal/capabilities", include_in_schema=False)
@@ -553,7 +559,7 @@ async def get_pwa_manifest(request: Request, di: Di) -> JSONResponse:
     manifest_payload["name"] = f"{brand.platform_name} - AI agents for business"
     manifest_payload["short_name"] = brand.platform_name
     manifest_payload["description"] = (
-        f"Business automation platform: AI agents, knowledge base and CRM — {brand.platform_name}"
+        f"Business automation platform: AI agents, knowledge base and NETWORKLE — {brand.platform_name}"
     )
     set_related_app(manifest_payload, request)
     return JSONResponse(content=manifest_payload)

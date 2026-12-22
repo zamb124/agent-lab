@@ -4,21 +4,14 @@ Office-специфичные фикстуры.
 OpenFGA обязателен для Office PDP (нет SQL fallback).
 """
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 
-import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 
 from apps.office.di import OfficeDi
-from core.config.models import OpenFGAConfig
 from core.di import require_di
-
-
-@pytest.fixture(autouse=True)
-def _office_requires_openfga(openfga_settings: OpenFGAConfig) -> Iterator[None]:
-    _ = openfga_settings
-    yield
+from tests.fixtures.require_openfga import require_openfga as require_openfga
 
 
 @pytest_asyncio.fixture

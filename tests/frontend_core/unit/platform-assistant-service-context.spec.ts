@@ -17,6 +17,11 @@ describe('service platform assistant contexts', () => {
             route_key: 'api-keys',
             screen: 'api_keys',
         });
+        expect(buildFrontendAssistantContext('ai-router')).toEqual({
+            service: 'frontend',
+            route_key: 'ai-router',
+            screen: 'ai_router',
+        });
         expect(buildLitserveAssistantContext('models')).toEqual({
             service: 'provider_litserve',
             route_key: 'models',

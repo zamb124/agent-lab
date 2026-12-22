@@ -8,14 +8,8 @@ import uuid
 import pytest
 
 from apps.sync.realtime.tasks import _register_platform_file_record_for_call_recording
-from core.capabilities.models import CapabilityCallRequest, CapabilityExecutionContext
-from core.capabilities.tokens import (
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
-)
 from core.clients.documents_client import DocumentsClient
-from core.clients.service_client import ServiceClient
+from core.clients.service_client import ServiceClient, ServiceClientError
 from core.config import get_settings
 from core.context import reset_context
 from core.errors.boundary import (
@@ -38,12 +32,12 @@ from core.files.object_store.principals import (
 )
 from core.files.object_store.resolver import resolve_storage_id
 from core.files.storage_move import run_storage_migration_batch
-from tests.files.test_company_object_storage import _bind_company, _ensure_bucket
+from tests.capabilities.requests_factory import capability_request
+from tests.files.object_storage import bind_company, ensure_bucket
 
 _EXT = "http://127.0.0.1:19003"
 _KEY = "extadmin"
 _SECRET = "extadminsecret"
-
 
 
 def _spec(kind: str) -> FileCreateSpec:
@@ -86,7 +80,7 @@ async def _connect(service: CompanyStorageService, company_id: str, *, name: str
 async def test_probe_rejects_bad_endpoint_without_active_row():
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         for endpoint, key in (
             ("http://192.0.2.1", _KEY),
@@ -124,10 +118,10 @@ async def test_probe_rejects_bad_endpoint_without_active_row():
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_rotated_keys_still_read_the_old_file(frontend_di):
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         storage = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         _ = await service.set_route(company_id, source_kind=None, storage_id=storage.storage_id)
@@ -155,11 +149,11 @@ async def test_rotated_keys_still_read_the_old_file(frontend_di):
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         first = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         second = await _connect(service, company_id, name="ext-b", bucket="ext-b")
@@ -208,11 +202,11 @@ async def test_chunked_upload_stays_on_the_session_storage(frontend_di):
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
 async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di, rag_provider_pgvector):
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         source = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         target = await _connect(service, company_id, name="ext-b", bucket="ext-b")
@@ -276,10 +270,10 @@ async def test_migration_resumes_and_delete_follows_remaining_files(frontend_di,
 @pytest.mark.asyncio
 @pytest.mark.timeout(90)
 async def test_stopped_company_s3_is_unavailable_and_skips_platform(frontend_di):
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         storage = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         _ = await service.set_route(company_id, source_kind=None, storage_id=storage.storage_id)
@@ -313,7 +307,7 @@ async def test_stopped_company_s3_is_unavailable_and_skips_platform(frontend_di)
 @pytest.mark.timeout(30)
 async def test_file_gate_denies_foreign_principal_and_opens_public(frontend_di):
     company_id = f"co_{uuid.uuid4().hex[:10]}"
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         private = await frontend_di.files_service.create(
             _spec("generated_ephemeral"),
@@ -352,9 +346,9 @@ async def test_file_gate_denies_foreign_principal_and_opens_public(frontend_di):
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
-async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_client):
+async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_client, system_user_id: str):
     company_id = f"co_{uuid.uuid4().hex[:10]}"
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         record = await frontend_di.files_service.create(
             _spec("generated_ephemeral"),
@@ -364,46 +358,23 @@ async def test_capability_get_bytes_denies_foreign_file(frontend_di, sandbox_cli
         )
     finally:
         reset_context(token)
-    claims = CapabilityExecutionTokenClaims(
-        company_id="co_other",
-        user_id="user_other",
-        flow_id="flow_other",
-        branch_id="main",
-        session_id="flow_other:ctx",
-        task_id="task",
-        context_id="ctx",
-        channel="a2a",
-        request_id="cap-deny",
-        exp=execution_token_exp(300),
-    )
-    request = CapabilityCallRequest(
-        context=CapabilityExecutionContext(
-            execution_token=issue_execution_token(claims),
-            company_id=claims.company_id,
-            user_id=claims.user_id,
-            flow_id=claims.flow_id,
-            branch_id=claims.branch_id,
-            session_id=claims.session_id,
-            task_id=claims.task_id,
-            context_id=claims.context_id,
-            channel=claims.channel,
-            request_id=claims.request_id,
-        ),
-        name="files.get_bytes",
-        kwargs={"file_id": record.file_id},
-    )
-    with pytest.raises(PlatformAccessDeniedError):
+    # An active member of a different company must reach file authorization.
+    request = capability_request("files.get_bytes", {"file_id": record.file_id}, user_id=system_user_id)
+    assert request.context.company_id != record.company_id
+    with pytest.raises(ServiceClientError) as denied:
         _ = await sandbox_client.call(request)
+    assert denied.value.status_code == 403
+    assert denied.value.http_detail() == "file belongs to another company"
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(30)
 async def test_call_recording_egress_pins_storage_id(frontend_di):
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-b")
     company_id = f"co_{uuid.uuid4().hex[:10]}"
     service = CompanyStorageService()
-    token = _bind_company(company_id)
+    token = bind_company(company_id)
     try:
         pinned = await _connect(service, company_id, name="ext-a", bucket="ext-a")
         later = await _connect(service, company_id, name="ext-b", bucket="ext-b")
@@ -455,19 +426,19 @@ async def test_platform_migration_preserves_illustrations_and_tenant_boundaries(
     from tests.core.files.golden.bytes import pdf_text_and_embedded_image
     from tests.core.files.golden.store import configure_file_reader_persist
 
-    await _ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
+    await ensure_bucket(_EXT, _KEY, _SECRET, "ext-a")
     company = f"co_{uuid.uuid4().hex[:12]}"
     peer = f"co_{uuid.uuid4().hex[:12]}"
     manager = CompanyStorageService()
     files = frontend_di.files_service
-    token = _bind_company(peer)
+    token = bind_company(peer)
     try:
         private = await files.create(
             _spec("generated_ephemeral"), b"Other tenant", original_name="other.txt", content_type="text/plain"
         )
     finally:
         reset_context(token)
-    token = _bind_company(company)
+    token = bind_company(company)
     try:
         destination = await _connect(manager, company, name="ext-a", bucket="ext-a")
         configure_file_reader_persist(files)

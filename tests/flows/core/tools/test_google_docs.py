@@ -4,14 +4,12 @@
 Google Docs tools требуют явную авторизацию через state.variables или OAuth interrupt.
 """
 
-import uuid
 
 import pytest
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind, OAuthInterrupt
 from apps.flows.src.tools.base import ToolArguments
 from apps.flows.src.tools.decorator import FunctionTool
@@ -27,16 +25,7 @@ from apps.flows.tools.google_docs.google_docs import (
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
 from tests.flows._tool_authz_context import enable_google_oauth
-
-
-def _make_state() -> ExecutionState:
-    uid = uuid.uuid4().hex[:12]
-    return ExecutionState(
-        task_id=f"test-task-{uid}",
-        context_id=f"test-context-{uid}",
-        user_id="system",
-        session_id=f"test-gdocs:test-context-{uid}",
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 def _workspace_client(di: FlowsDi) -> GoogleWorkspaceClient:
@@ -53,7 +42,7 @@ async def _assert_requires_google_docs_oauth(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     enable_google_oauth(monkeypatch)
-    state = _make_state()
+    state = workflow_state(user_id="system")
     bound = tool.with_dependencies([di.sandbox_client, _workspace_client(di), FilesClient(ServiceClient())])
     with pytest.raises(FlowInterrupt) as exc_info:
         _ = await bound.run(args, state)

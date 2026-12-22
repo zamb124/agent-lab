@@ -1,7 +1,7 @@
 """Фикстура жизненного цикла эмулятора провайдеров верификации телефона.
 
 Поднимает реальный Granian на свободном порту и прописывает бренд-конфиг
-`customer_auth.brands["localhost"]` с endpoint'ами на эмулятор — ни одного
+`customer_auth.brands["linnex.io"]` с endpoint'ами на эмулятор — ни одного
 monkeypatch: прод-код читает URL из конфига, как в проде.
 
 Host-заголовок `linnex.io` резолвится в apex `linnex.io`; cookie
@@ -11,15 +11,12 @@ Host-заголовок `linnex.io` резолвится в apex `linnex.io`; co
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
-from granian.constants import Interfaces
-from granian.server.embed import Server as GranianEmbedServer
 
-from core.config import get_settings
+from apps.shop.di import ShopDi
 from core.config.models import (
     CustomerAuthBrandConfig,
     CustomerAuthMaxBotConfig,
@@ -27,6 +24,7 @@ from core.config.models import (
     CustomerAuthSmsruConfig,
     CustomerAuthTelegramBotConfig,
 )
+from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.phone_verification_emulator.app import (
     create_phone_verification_emulator_app,
 )
@@ -49,18 +47,6 @@ class PhoneVerificationEmulatorHandle:
     base_url: str
     apex: str
     store: ProviderEmulatorStore
-
-
-async def _wait_tcp_ready(host: str, port: int, attempts: int = 100) -> None:
-    for _ in range(attempts):
-        try:
-            reader, writer = await asyncio.open_connection(host, port)
-            writer.close()
-            await writer.wait_closed()
-            return
-        except OSError:
-            await asyncio.sleep(0.05)
-    raise RuntimeError(f"phone verification emulator did not open {host}:{port}")
 
 
 def emulator_brand_config(base_url: str) -> CustomerAuthBrandConfig:
@@ -123,12 +109,8 @@ def emulator_brand_config(base_url: str) -> CustomerAuthBrandConfig:
 
 @pytest.fixture
 async def phone_verification_emulator(
-    unused_tcp_port_factory: object,
+    emulator_server: EmulatorServer, shop_di: ShopDi,
 ) -> AsyncIterator[PhoneVerificationEmulatorHandle]:
-    port_factory = unused_tcp_port_factory
-    if not callable(port_factory):
-        raise TypeError("unused_tcp_port_factory must be callable")
-    port = int(port_factory())
     store = ProviderEmulatorStore(
         max_access_token=MAX_ACCESS_TOKEN,
         client_credentials={
@@ -138,15 +120,8 @@ async def phone_verification_emulator(
         },
     )
     app = create_phone_verification_emulator_app(store)
-    server = GranianEmbedServer(
-        app, interface=Interfaces.ASGI, address="127.0.0.1", port=port
-    )
-    task = asyncio.create_task(server.serve())
-    try:
-        await _wait_tcp_ready("127.0.0.1", port)
-        base_url = f"http://127.0.0.1:{port}"
-        settings = get_settings()
-        brands = settings.customer_auth.brands
+    with emulator_server.serve(app) as base_url:
+        brands = shop_di.settings.customer_auth.brands
         previous = brands.get(EMULATOR_APEX)
         brands[EMULATOR_APEX] = emulator_brand_config(base_url)
         try:
@@ -158,6 +133,3 @@ async def phone_verification_emulator(
                 brands[EMULATOR_APEX] = previous
             else:
                 brands.pop(EMULATOR_APEX, None)
-    finally:
-        server.stop()
-        await task

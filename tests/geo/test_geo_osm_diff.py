@@ -12,19 +12,21 @@ from datetime import UTC, datetime
 import pytest
 import redis.asyncio as aioredis
 from oxyde import execute_raw
+from taskiq import AsyncTaskiqTask
 
 from apps.geo.config import GeoSettings
-from apps.geo.models.geo_region import GeoRegion, GeoRegionKind
 from apps.geo.models.geo_source import GeoSource, GeoSourceKind
 from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.services.osm_diff_service import OsmDiffService
-from apps.geo.tasks import task_names  # noqa: F401 — регистрирует Spec'ы
+from apps.geo.tasks.task_names import GEO_OSM_SYNC_TICK
+from core.config import get_settings
+from core.tasks.broker import resolve_broker_for_task
+from tests.geo.sources import reset_source, seed_region
 
 _REGION = "moscow"
 _EMULATOR = "http://127.0.0.1:18104/geofabrik-updates/"
-_BROKER = "redis://localhost:63792/1"
 
-pytestmark = pytest.mark.xdist_group("geo")
+pytestmark = pytest.mark.geo_import
 
 
 @pytest.fixture(autouse=True)
@@ -33,36 +35,12 @@ async def _clean():
     _ = await execute_raw(
         "DELETE FROM geo_source_cursors WHERE source = 'osm_diff'", using="geo"
     )
-    _ = await execute_raw(
-        "DELETE FROM geo_sources WHERE name = 'geofabrik'", using="geo"
-    )
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
+    await reset_source("geofabrik", region=_REGION)
 
 
 @pytest.fixture
 async def _region() -> None:
-    """Регион moscow — delete+create: одноимённые регионы других файлов сьюта."""
-    _ = await execute_raw(
-        "DELETE FROM geo_regions WHERE name = $1", [_REGION], using="geo"
-    )
-    now = datetime.now(UTC)
-    _ = await GeoRegion.objects.create(
-        instance=GeoRegion(
-            name=_REGION,
-            title="Diff e2e",
-            kind=GeoRegionKind.CITY,
-            bbox_south=55.3,
-            bbox_west=37.3,
-            bbox_north=56.0,
-            bbox_east=37.9,
-            replication_url=_EMULATOR,
-            enabled=True,
-            created_at=now,
-            updated_at=now,
-        )
-    )
+    await seed_region(_REGION, replication_url=_EMULATOR)
 
 
 @pytest.fixture
@@ -70,22 +48,8 @@ def service() -> OsmDiffService:
     return OsmDiffService(GeoSettings())
 
 
-async def _stream_has_task(name: str, after_id: bytes) -> bool:
-    """Stream ``geo`` содержит задачу ``name`` позже ``after_id``."""
-    client = aioredis.from_url(_BROKER)
-    try:
-        entries = await client.xrange("geo", min=after_id, max="+")
-        for _entry_id, fields in entries:
-            payload = b"".join(fields.values())
-            if name.encode() in payload:
-                return True
-        return False
-    finally:
-        await client.aclose()
-
-
 async def test_diff_stale_region_enqueues_full_sync(
-    service: OsmDiffService, _region: None
+    service: OsmDiffService, _region: None, geo_worker: None
 ) -> None:
     _ = await GeoSourceCursor.upsert_progress(
         source="osm_diff",
@@ -94,13 +58,29 @@ async def test_diff_stale_region_enqueues_full_sync(
         rows_done=0,
         status=GeoCursorStatus.DONE,
     )
-    client = aioredis.from_url(_BROKER)
+    broker = resolve_broker_for_task(GEO_OSM_SYNC_TICK)
+    client = aioredis.from_url(get_settings().tasks.broker_url)
     try:
-        tail = await client.xrevrange("geo", count=1)
+        tail = await client.xrevrange(GEO_OSM_SYNC_TICK.queue, count=1)
         after = tail[0][0] if tail else b"0-0"
+        assert isinstance(after, bytes)
+        result = await service.run_tick()
+        # The old tail is not evidence of this tick. Redis "(" makes the lower bound exclusive.
+        entries = await client.xrange(GEO_OSM_SYNC_TICK.queue, min=b"(" + after, max="+")
     finally:
         await client.aclose()
-    result = await service.run_tick()
+    # Пока воркер импортирует, он ещё может записать регион. Слот занят до завершения задачи.
+    assert entries
+    messages = []
+    for _, fields in entries:
+        assert fields
+        payload = fields[b"data"]
+        assert isinstance(payload, bytes)
+        messages.append(broker.formatter.loads(payload))
+    (sync,) = (message for message in messages if message.task_name == GEO_OSM_SYNC_TICK.name)
+    task = AsyncTaskiqTask(sync.task_id, broker.result_backend)
+    completed = await task.wait_result(timeout=45)
+    assert not completed.is_err, completed.error
     assert result.enqueued is True
     region = result.regions[_REGION]
     assert region["status"] == "sync_enqueued"
@@ -108,8 +88,6 @@ async def test_diff_stale_region_enqueues_full_sync(
     cursor = await GeoSourceCursor.by_source_region("osm_diff", _REGION)
     assert cursor is not None
     assert cursor.cursor == "5000"
-    # Wire-путь: задача полного синка реально записана в stream брокера.
-    assert await _stream_has_task("geo_osm_sync_tick", after)
 
 
 async def test_diff_current_region_noop(

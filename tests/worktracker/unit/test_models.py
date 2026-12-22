@@ -8,7 +8,7 @@ from pydantic import TypeAdapter
 
 from core.worktracker.models import (
     TERMINAL_WORK_ITEM_STATES,
-    CrmEntityLink,
+    NetworkleEntityLink,
     FlowSessionLink,
     QueueAssignment,
     SystemActor,
@@ -65,7 +65,7 @@ def test_assignment_discriminated_union_roundtrip() -> None:
 def test_link_discriminated_union_roundtrip() -> None:
     adapter: TypeAdapter[WorkItemLink] = TypeAdapter(WorkItemLink)
     links: list[WorkItemLink] = [
-        CrmEntityLink(entity_id="ent_1"),
+        NetworkleEntityLink(entity_id="ent_1"),
         FlowSessionLink(session_id="flow_1:ctx", a2a_task_id="t1", context_id="ctx"),
     ]
     for link in links:

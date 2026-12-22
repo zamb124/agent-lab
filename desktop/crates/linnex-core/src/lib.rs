@@ -42,6 +42,15 @@ fn sha256_hex(value: &[u8]) -> String {
 /// Изоляция тестов: хранилище ключей и каталог конфигурации уходят во временную папку.
 #[cfg(test)]
 pub(crate) mod test_env {
+    /// Run one isolated case. Only the parent reports to libtest, child panics still go to stderr.
+    pub(crate) fn isolated_case(name: &str) -> std::process::Command {
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args(["--exact", name, "--include-ignored", "--nocapture"])
+            .stdout(std::process::Stdio::null());
+        child
+    }
+
     pub(crate) fn login() -> crate::auth_store::Credentials {
         let credentials = crate::auth_store::Credentials {
             host: "https://example.test".into(),

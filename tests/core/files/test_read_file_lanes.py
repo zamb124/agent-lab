@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.files.files import read_file
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
@@ -13,6 +12,7 @@ from core.types import require_json_object
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -25,16 +25,6 @@ _AUTO_DETECT = (
     ("simple.docx", ReadLane.TEXT),
     ("img/example.jpg", ReadLane.TEXT),
 )
-
-
-def _state_with(file_ref) -> ExecutionState:
-    return ExecutionState(
-        task_id="lanes_task",
-        context_id="lanes_ctx",
-        user_id="test_user",
-        session_id="lanes_flow:lanes_ctx",
-        files=[file_ref],
-    )
 
 
 @pytest.mark.asyncio
@@ -53,7 +43,7 @@ async def test_read_file_auto_detects_lane(
     if entry.uses_vision_llm or expected_lane == ReadLane.VISION:
         await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
         "read_file.lane",
@@ -74,7 +64,7 @@ async def test_read_file_on_image_explicit_ocr_uses_vision(
     entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
     await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name], "image_mode":"ocr"}, state),
         "read_file.image",
@@ -95,7 +85,7 @@ async def test_read_file_pdf_text_page_range(
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/multi-column-2p.pdf")
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": [file_ref.original_name], "page_start": 0, "page_end": 1},
@@ -118,7 +108,7 @@ async def test_read_file_large_pdf_text_extraction(
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "pdf/DA-1p.pdf")
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(
             {"names": [file_ref.original_name], "page_start": 0, "page_end": 0},
@@ -141,7 +131,7 @@ async def test_read_file_audio_uses_stt_lane(
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "CantinaBand3.wav")
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = _state_with(file_ref)
+    state = workflow_state(files=[file_ref])
 
     payload = require_json_object(
         await read_file.with_dependencies(_PEER_CLIENTS).run(

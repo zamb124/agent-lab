@@ -2,152 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-
 import pytest
-from httpx2 import AsyncClient
 
-from apps.flows.di import FlowsDi
-from apps.flows.src.services.platform_assistant_skills import (
-    LARA_PLATFORM_SKILL_ROOTS,
-)
-from apps.flows.src.state import ExecutionState
-from core.clients.llm.mock import MockLLM, MockLLMQueuedResponse
-from core.context import clear_context, get_context, set_context
-from core.context.job_context import build_job_context
-from core.identity.flow_employee import ensure_flow_employee, flow_employee_user_id
-from core.models.identity_models import Company, User
+from tests.fixtures.auth import Principal
 from tests.flows.agent_skills_harness import (
-    captured_tool_names,
+    LaraTurn,
     load_skills,
-    require_lara_flow,
-    seed_lara_skills,
     text_response,
     tool_call,
+    tool_count,
     tool_json,
+    tool_rows,
 )
-from tests.flows.durable_runtime_harness import run_flow
-from tests.sync.api._helpers import seed_namespace_via_repo
+from tests.flows.fixtures.tools import captured_tool_names
 
-pytestmark = [pytest.mark.usefixtures("app"), pytest.mark.timeout(180, func_only=True)]
+pytestmark = [pytest.mark.usefixtures("app", "flows_service", "sync_service"), pytest.mark.timeout(180, func_only=True)]
 
-MockLLMQueue = Callable[[list[MockLLMQueuedResponse]], MockLLM]
-_SYNC_BASE = "http://127.0.0.1:9005"
 _BRANCH = "sync"
-
-
-@contextmanager
-def _employee_context(employee_user: User, company: Company) -> Iterator[None]:
-    previous = get_context()
-    set_context(
-        build_job_context(
-            company=company,
-            user=employee_user,
-            host="",
-            trace_id="lara-sync-skills-runtime",
-            session_id="lara-sync-skills",
-            channel="a2a",
-        )
-    )
-    try:
-        yield
-    finally:
-        if previous is None:
-            clear_context()
-        else:
-            set_context(previous)
-
-
-def _lara_state(*, unique_id: str, user_id: str, suffix: str = "") -> ExecutionState:
-    context_id = f"lara-sync-{unique_id}{suffix}"
-    return ExecutionState(
-        task_id=f"task-sync-{unique_id}{suffix}",
-        context_id=context_id,
-        user_id=user_id,
-        session_id=f"lara:{context_id}",
-        branch_id=_BRANCH,
-        content=f"sync runtime {unique_id}{suffix}",
-    )
-
-
-async def _run_lara(di: FlowsDi, *, state: ExecutionState) -> ExecutionState:
-    flow = await require_lara_flow(di, branch_id=_BRANCH)
-    main_node = flow.nodes["main"]
-    assert getattr(main_node, "agent_skill_ids", None) == list(LARA_PLATFORM_SKILL_ROOTS)
-    tool_names = {tool.name for tool in await main_node.get_tools(state)}
-    assert "load_agent_skill" in tool_names
-    assert "sync_list_messages" not in tool_names
-    return await run_flow(
-        di=di,
-        flow=flow,
-        state=state,
-    )
-
-
-async def _prepare_employee_channel(
-    *,
-    frontend_di,
-    auth_token_system: str,
-    unique_id: str,
-    flow_suffix: str,
-) -> tuple[User, Company, str, str, str]:
-    flow_id = f"lara_sync_{flow_suffix}_{unique_id}"
-    company = await Company.get("system")
-    assert company is not None
-    employee = await ensure_flow_employee(
-        frontend_di.authz_service,
-        flow_id=flow_id,
-        company_id="system",
-        name=f"Lara Sync {flow_suffix}",
-        roles=["member"],
-        curator_user_ids=["system"],
-    )
-    employee_user_id = flow_employee_user_id(flow_id)
-    namespace = f"lara_sync_{flow_suffix}_{unique_id}"
-    await seed_namespace_via_repo(frontend_di, "system", namespace)
-    headers = {"Authorization": f"Bearer {auth_token_system}"}
-    async with AsyncClient(base_url=_SYNC_BASE, timeout=60.0) as http:
-        created = await http.post(
-            "/sync/api/v1/channels/",
-            headers=headers,
-            json={
-                "namespace": namespace,
-                "type": "topic",
-                "name": f"lara {flow_suffix}",
-                "is_private": False,
-            },
-        )
-        assert created.status_code == 201, created.text
-        channel_id = created.json()["channel_id"]
-        member_added = await http.post(
-            f"/sync/api/v1/channels/{channel_id}/members",
-            headers=headers,
-            json={"user_id": employee_user_id, "role": "member"},
-        )
-        assert member_added.status_code in (200, 201), member_added.text
-    return employee, company, employee_user_id, channel_id, namespace
 
 
 @pytest.mark.asyncio
 async def test_lara_sync_skill_unlocks_tools_after_load(
-    di: FlowsDi,
-    flows_service,
-    sync_service,
-    frontend_di,
-    auth_token_system: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_employee: LaraTurn,
     mock_llm_capture,
     unique_id: str,
 ) -> None:
-    _ = flows_service, sync_service
-    employee, company, employee_user_id, _channel_id, _ns = await _prepare_employee_channel(
-        frontend_di=frontend_di,
-        auth_token_system=auth_token_system,
-        unique_id=unique_id,
-        flow_suffix="unlock",
-    )
-    _ = mock_llm_with_queue(
+    await lara_employee(
+        _BRANCH,
         [
             *load_skills(
                 "sync-platform",
@@ -159,12 +40,6 @@ async def test_lara_sync_skill_unlocks_tools_after_load(
             text_response(f"skills ready {unique_id}"),
         ]
     )
-    state = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-unlock")
-    with _employee_context(employee, company):
-        await seed_lara_skills(di)
-        result = await _run_lara(di, state=state)
-
-    assert result.interrupt is None
     calls = await mock_llm_capture()
     assert "sync_list_messages" not in captured_tool_names(calls[0])
     unlocked = set().union(*(captured_tool_names(call) for call in calls))
@@ -180,24 +55,15 @@ async def test_lara_sync_skill_unlocks_tools_after_load(
 
 @pytest.mark.asyncio
 async def test_lara_sync_messaging_lifecycle(
-    di: FlowsDi,
-    flows_service,
-    sync_service,
-    frontend_di,
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_employee: LaraTurn,
+    lara_workspace: Principal,
+    lara_channel: str,
     unique_id: str,
 ) -> None:
-    _ = flows_service, sync_service
-    employee, company, employee_user_id, channel_id, _ns = await _prepare_employee_channel(
-        frontend_di=frontend_di,
-        auth_token_system=auth_token_system,
-        unique_id=unique_id,
-        flow_suffix="msg",
-    )
+    channel_id = lara_channel
     text = f"lifecycle {unique_id}"
-    _ = mock_llm_with_queue(
+    result1 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "sync-channels", "team-directory"),
             tool_call("sync_list_channels"),
@@ -207,29 +73,24 @@ async def test_lara_sync_messaging_lifecycle(
             text_response("created"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-m1")
-    with _employee_context(employee, company):
-        await seed_lara_skills(di)
-        result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     channels = tool_json(result1.tool_results["sync_list_channels"])
     assert any(
         isinstance(row, dict) and row.get("channel_id") == channel_id
-        for row in channels["items"]
+        for row in tool_rows(channels["items"])
     )
     members = tool_json(result1.tool_results["sync_list_channel_members"])
     assert any(
-        isinstance(row, dict) and row.get("user_id") == employee_user_id
-        for row in members["items"]
+        isinstance(row, dict) and row.get("user_id") == lara_employee.user_id
+        for row in tool_rows(members["items"])
     )
     sent = tool_json(result1.tool_results["sync_send_message"])
     message_id = sent["message_id"]
     assert isinstance(message_id, str) and message_id
     listed = tool_json(result1.tool_results["sync_list_messages"])
-    assert int(listed["count"]) >= 1
+    assert tool_count(listed) >= 1
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "sync-channels", "team-directory"),
             tool_call(
@@ -248,18 +109,13 @@ async def test_lara_sync_messaging_lifecycle(
                 "sync_send_message",
                 channel_id=channel_id,
                 text=f"mention {unique_id}",
-                mentioned_user_ids=[system_user_id],
+                mentioned_user_ids=[lara_workspace.user_id],
             ),
             tool_call("sync_mark_message_read", channel_id=channel_id, message_id=message_id),
             tool_call("sync_mark_channel_read", channel_id=channel_id),
             text_response("lifecycle done"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-m2")
-    with _employee_context(employee, company):
-        result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     edited = tool_json(result2.tool_results["sync_edit_message"])
     assert "edited" in str(edited.get("text_preview"))
     reacted = tool_json(result2.tool_results["sync_react_message"])
@@ -272,73 +128,51 @@ async def test_lara_sync_messaging_lifecycle(
 
 @pytest.mark.asyncio
 async def test_lara_sync_channels_create_update_mute_delete(
-    di: FlowsDi,
-    flows_service,
-    sync_service,
-    frontend_di,
-    auth_token_system: str,
-    system_user_id: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_employee: LaraTurn,
+    lara_workspace: Principal,
     unique_id: str,
 ) -> None:
-    _ = flows_service, sync_service
-    employee, company, employee_user_id, _seed_channel_id, namespace = (
-        await _prepare_employee_channel(
-            frontend_di=frontend_di,
-            auth_token_system=auth_token_system,
-            unique_id=unique_id,
-            flow_suffix="ch",
-        )
-    )
-    _ = mock_llm_with_queue(
+    result1 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-channels", "sync-messaging", "team-directory"),
             tool_call(
                 "sync_create_channel",
                 type="topic",
                 name=f"topic-{unique_id}",
-                namespace=namespace,
+                namespace=lara_employee.namespace,
             ),
             tool_call(
                 "sync_create_channel",
                 type="direct",
-                member_ids=[system_user_id],
+                member_ids=[lara_workspace.user_id],
             ),
             text_response("channels created"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-c1")
-    with _employee_context(employee, company):
-        await seed_lara_skills(di)
-        result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     dm = tool_json(result1.tool_results["sync_create_channel"])
     assert isinstance(dm.get("channel_id"), str)
 
     # Create topic as employee for update/add/mute (employee is owner).
-    _ = mock_llm_with_queue(
+    result_own = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-channels", "sync-messaging"),
             tool_call(
                 "sync_create_channel",
                 type="topic",
                 name=f"owned-{unique_id}",
-                namespace=namespace,
+                namespace=lara_employee.namespace,
             ),
             text_response("owned topic"),
         ]
     )
-    state_own = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-cown")
-    with _employee_context(employee, company):
-        result_own = await _run_lara(di, state=state_own)
-
-    assert result_own.interrupt is None
     owned = tool_json(result_own.tool_results["sync_create_channel"])
     channel_id = owned["channel_id"]
     assert isinstance(channel_id, str)
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-channels", "sync-messaging"),
             tool_call(
@@ -349,7 +183,7 @@ async def test_lara_sync_channels_create_update_mute_delete(
             tool_call(
                 "sync_add_channel_member",
                 channel_id=channel_id,
-                user_id=system_user_id,
+                user_id=lara_workspace.user_id,
                 role="member",
             ),
             tool_call(
@@ -361,22 +195,18 @@ async def test_lara_sync_channels_create_update_mute_delete(
             text_response("updated"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-c2")
-    with _employee_context(employee, company):
-        result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     updated = tool_json(result2.tool_results["sync_update_channel"])
     assert updated.get("name") == f"renamed-{unique_id}"
     added = tool_json(result2.tool_results["sync_add_channel_member"])
-    assert added.get("user_id") == system_user_id
+    assert added.get("user_id") == lara_workspace.user_id
     muted = tool_json(result2.tool_results["sync_channel_notification_settings"])
     assert muted.get("notifications_muted") is True
     to_delete = tool_json(result2.tool_results["sync_send_message"])
     delete_id = to_delete["message_id"]
     assert isinstance(delete_id, str)
 
-    _ = mock_llm_with_queue(
+    result3 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "team-directory"),
             tool_call(
@@ -388,11 +218,6 @@ async def test_lara_sync_channels_create_update_mute_delete(
             text_response("deleted"),
         ]
     )
-    state3 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-c3")
-    with _employee_context(employee, company):
-        result3 = await _run_lara(di, state=state3)
-
-    assert result3.interrupt is None
     deleted = tool_json(result3.tool_results["sync_delete_message"])
     assert deleted.get("deleted") is True
     team = tool_json(result3.tool_results["team_list_members"])
@@ -401,22 +226,13 @@ async def test_lara_sync_channels_create_update_mute_delete(
 
 @pytest.mark.asyncio
 async def test_lara_sync_threads_flow(
-    di: FlowsDi,
-    flows_service,
-    sync_service,
-    frontend_di,
-    auth_token_system: str,
-    mock_llm_with_queue: MockLLMQueue,
+    lara_employee: LaraTurn,
+    lara_channel: str,
     unique_id: str,
 ) -> None:
-    _ = flows_service, sync_service
-    employee, company, employee_user_id, channel_id, _ns = await _prepare_employee_channel(
-        frontend_di=frontend_di,
-        auth_token_system=auth_token_system,
-        unique_id=unique_id,
-        flow_suffix="th",
-    )
-    _ = mock_llm_with_queue(
+    channel_id = lara_channel
+    result1 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "sync-threads"),
             tool_call(
@@ -427,17 +243,12 @@ async def test_lara_sync_threads_flow(
             text_response("root sent"),
         ]
     )
-    state1 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-t1")
-    with _employee_context(employee, company):
-        await seed_lara_skills(di)
-        result1 = await _run_lara(di, state=state1)
-
-    assert result1.interrupt is None
     root = tool_json(result1.tool_results["sync_send_message"])
     root_message_id = root["message_id"]
     assert isinstance(root_message_id, str)
 
-    _ = mock_llm_with_queue(
+    result2 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "sync-threads"),
             tool_call(
@@ -450,21 +261,17 @@ async def test_lara_sync_threads_flow(
             text_response("thread created"),
         ]
     )
-    state2 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-t2")
-    with _employee_context(employee, company):
-        result2 = await _run_lara(di, state=state2)
-
-    assert result2.interrupt is None
     thread = tool_json(result2.tool_results["sync_create_thread"])
     thread_id = thread["thread_id"]
     assert isinstance(thread_id, str) and thread_id
     threads = tool_json(result2.tool_results["sync_list_threads"])
     assert any(
         isinstance(row, dict) and row.get("thread_id") == thread_id
-        for row in threads["items"]
+        for row in tool_rows(threads["items"])
     )
 
-    _ = mock_llm_with_queue(
+    result3 = await lara_employee(
+        _BRANCH,
         [
             *load_skills("sync-platform", "sync-messaging", "sync-threads"),
             tool_call("sync_get_thread", thread_id=thread_id),
@@ -482,18 +289,13 @@ async def test_lara_sync_threads_flow(
             text_response("thread messages"),
         ]
     )
-    state3 = _lara_state(unique_id=unique_id, user_id=employee_user_id, suffix="-t3")
-    with _employee_context(employee, company):
-        result3 = await _run_lara(di, state=state3)
-
-    assert result3.interrupt is None
     got = tool_json(result3.tool_results["sync_get_thread"])
     assert got["thread_id"] == thread_id
     reply = tool_json(result3.tool_results["sync_send_message"])
     assert isinstance(reply["message_id"], str)
     thread_msgs = tool_json(result3.tool_results["sync_list_thread_messages"])
-    assert int(thread_msgs["count"]) >= 1
+    assert tool_count(thread_msgs) >= 1
     assert any(
         isinstance(row, dict) and f"in-thread-{unique_id}" in str(row.get("text_preview"))
-        for row in thread_msgs["items"]
+        for row in tool_rows(thread_msgs["items"])
     )

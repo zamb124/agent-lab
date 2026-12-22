@@ -15,14 +15,17 @@ from core.types import require_json_object
 DEFAULT_FILES_API_PREFIX = "/frontend/api/v1/files"
 
 
-def platform_auxiliary_upload_spec_json(*, is_public: bool = True) -> str:
-    spec = FileCreateSpec(
+def platform_auxiliary_spec(*, is_public: bool = False) -> FileCreateSpec:
+    return FileCreateSpec(
         source_kind=FileSourceKind.PLATFORM_AUXILIARY,
         source_ref=FileSourceRef(),
         retention=default_retention_for_source(FileSourceKind.PLATFORM_AUXILIARY),
         post_create=FilePostCreate(is_public=is_public),
     )
-    return spec.model_dump_json()
+
+
+def platform_auxiliary_upload_spec_json(*, is_public: bool = True) -> str:
+    return platform_auxiliary_spec(is_public=is_public).model_dump_json()
 
 
 def flow_asset_upload_spec_json(*, flow_id: str, is_public: bool) -> str:

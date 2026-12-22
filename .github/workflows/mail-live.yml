@@ -44,7 +44,7 @@ jobs:
     env:
       DATABASE__SHARED_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__FLOWS_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
-      DATABASE__CRM_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
+      DATABASE__NETWORKLE_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__SYNC_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__RAG_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__REDIS_URL: redis://localhost:6379/0

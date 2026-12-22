@@ -30,9 +30,9 @@ export class PlatformIconPicker extends PlatformElement {
             .trigger {
                 width: 100%;
                 min-height: 44px;
-                border: 1px solid var(--crm-stroke);
+                border: 1px solid var(--networkle-stroke);
                 border-radius: var(--radius-xl);
-                background: var(--crm-surface-elevated);
+                background: var(--networkle-surface-elevated);
                 color: var(--text-primary);
                 padding: var(--space-2) var(--space-3);
                 display: flex;
@@ -82,9 +82,9 @@ export class PlatformIconPicker extends PlatformElement {
             }
 
             .option {
-                border: 1px solid var(--crm-stroke);
+                border: 1px solid var(--networkle-stroke);
                 border-radius: var(--radius-md);
-                background: var(--crm-surface-elevated);
+                background: var(--networkle-surface-elevated);
                 color: var(--text-primary);
                 min-height: 36px;
                 padding: 0 var(--space-2);

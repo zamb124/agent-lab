@@ -214,7 +214,7 @@ describe('trackPublicHit', () => {
     it('до инжекта — no-op без window.ym', async () => {
         const analytics = await freshAnalytics();
         restore = withWindow();
-        expect(() => analytics.trackPublicHit('https://linnex.io/products/crm')).not.toThrow();
+        expect(() => analytics.trackPublicHit('https://linnex.io/products/networkle')).not.toThrow();
     });
 
     it('первый переход после инжекта стреляет ym hit с полным URL', async () => {
@@ -222,8 +222,8 @@ describe('trackPublicHit', () => {
         const calls: unknown[][] = [];
         restore = withWindow((...args: unknown[]) => calls.push(args));
         injectWithDocument(analytics);
-        analytics.trackPublicHit('https://linnex.io/products/crm');
-        expect(calls).toEqual([[115021887, 'hit', 'https://linnex.io/products/crm']]);
+        analytics.trackPublicHit('https://linnex.io/products/networkle');
+        expect(calls).toEqual([[115021887, 'hit', 'https://linnex.io/products/networkle']]);
     });
 
     it('дедуплицирует повторный hit того же URL', async () => {
@@ -231,8 +231,8 @@ describe('trackPublicHit', () => {
         const calls: unknown[][] = [];
         restore = withWindow((...args: unknown[]) => calls.push(args));
         injectWithDocument(analytics);
-        analytics.trackPublicHit('https://linnex.io/products/crm');
-        analytics.trackPublicHit('https://linnex.io/products/crm');
+        analytics.trackPublicHit('https://linnex.io/products/networkle');
+        analytics.trackPublicHit('https://linnex.io/products/networkle');
         expect(calls).toHaveLength(1);
     });
 
@@ -250,7 +250,7 @@ describe('trackPublicHit', () => {
         const calls: unknown[][] = [];
         restore = withWindow((...args: unknown[]) => calls.push(args));
         injectWithDocument(analytics, { yandexMetrikaId: null });
-        analytics.trackPublicHit('https://linnex.io/products/crm');
+        analytics.trackPublicHit('https://linnex.io/products/networkle');
         expect(calls).toHaveLength(0);
     });
 
@@ -258,7 +258,7 @@ describe('trackPublicHit', () => {
         const analytics = await freshAnalytics();
         restore = withWindow();
         injectWithDocument(analytics);
-        expect(() => analytics.trackPublicHit('https://linnex.io/products/crm')).toThrow('window.ym');
+        expect(() => analytics.trackPublicHit('https://linnex.io/products/networkle')).toThrow('window.ym');
     });
 });
 

@@ -1266,6 +1266,11 @@ export class FrontendBillingAdminPage extends PlatformPage {
                         ` : null}
                     </div>
                 </div>
+                ${showCompanyPricing && typeof companyPrices?.managed_usd_multiplier === 'number' ? html`
+                    <p class="source">${this.t('platform_billing_page.managed_usd_formula', {
+                        multiplier: String(companyPrices.managed_usd_multiplier),
+                    })}</p>
+                ` : null}
                 ${this._renderPricingLayerTable(rows, showCompanyPricing)}
             </section>
         `;

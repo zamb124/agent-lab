@@ -1,6 +1,6 @@
 # Button
 
-`platform-button` импортируется из `@platform/lib/components/platform-button.js`. Источник контракта: `core/frontend/static/lib/components/platform-button.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-button` импортируется из `@platform/lib/components/platform-button.js`. Источник контракта: `core/frontend/static/lib/components/platform-button.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-button.spec.ts`.
 
 ## Назначение
 
@@ -51,6 +51,6 @@
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-button/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-button.spec.ts
 uv run pytest tests/ui/design-system/components/platform-button/playwright.spec.py -v
 ```

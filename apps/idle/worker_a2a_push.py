@@ -18,7 +18,7 @@ set_settings(_settings)
 set_files_route_segment(resolve_files_route_segment("idle_worker"))
 
 from apps.idle.di import IdleDi
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.clients.redis_client import RedisClient
 from core.di import recipe
 from core.tasks.worker_bootstrap import build_worker, connect_redis_with_backoff

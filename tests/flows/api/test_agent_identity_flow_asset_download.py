@@ -9,6 +9,7 @@ from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     flow_asset_upload_spec_json,
 )
+from tests.fixtures.embed_e2e import EmbedFlow
 from tests.fixtures.s3 import require_s3_configured
 
 FLOWS_FILES_PREFIX = "/flows/api/v1/files"
@@ -16,10 +17,10 @@ FLOWS_FILES_PREFIX = "/flows/api/v1/files"
 
 @pytest.mark.asyncio
 async def test_public_flow_asset_download_without_auth(
-    flows_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embed_flow: EmbedFlow
 ) -> None:
     require_s3_configured()
-    auth_headers, flow_id, _, _ = embed_test_auth
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
     content = b"agent-identity-public-bytes"
     upload = await chunked_upload_file(
         flows_client,
@@ -42,10 +43,10 @@ async def test_public_flow_asset_download_without_auth(
 
 @pytest.mark.asyncio
 async def test_private_flow_asset_download_without_auth_403(
-    flows_client: AsyncClient, embed_test_auth
+    flows_client: AsyncClient, embed_flow: EmbedFlow
 ) -> None:
     require_s3_configured()
-    auth_headers, flow_id, _, _ = embed_test_auth
+    auth_headers, flow_id = embed_flow.actor.headers, embed_flow.flow_id
     content = b"agent-identity-private-bytes"
     upload = await chunked_upload_file(
         flows_client,

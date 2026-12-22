@@ -2,11 +2,11 @@
 Строгие интеграционные тесты ядра задач WorkItem.
 
 Без моков и monkeypatch: реальный Postgres (platform_worktracker), реальный Redis
-(publish events / notify_user), реальный CRM-репозиторий (platform_crm) и реальный
-FlowsDi для HITL. Покрываются happy- и unhappy-сценарии и соседи HITL/CRM.
+(publish events / notify_user), реальный NETWORKLE-репозиторий (platform_networkle) и реальный
+FlowsDi для HITL. Покрываются happy- и unhappy-сценарии и соседи HITL/NETWORKLE.
 
 Уровни (testing.mdc): сервис из DI (`di.work_item_service`,
-`di.node_constructor.hitl_work_item_service`) и репозиторий-сосед CRM. Изоляция — `unique_id`.
+`di.node_constructor.hitl_work_item_service`) и репозиторий-сосед NETWORKLE. Изоляция — `unique_id`.
 """
 
 from __future__ import annotations
@@ -15,11 +15,10 @@ import uuid
 
 import pytest
 
-from apps.crm.models.crm_entity import CRMEntity
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.flows.src.models.hitl_conversation import ConversationTurnRole
 from apps.flows.src.models.hitl_schemas import HitlHandoffCommand
 from apps.flows.src.runtime.a2a_messages import build_user_message
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import HandoffMode
 from core.clients.service_client import ServiceClientError
 from core.files.file_ref import FileRef
@@ -28,7 +27,7 @@ from core.variables.models import normalize_variables_map
 from core.worktracker.models import (
     TERMINAL_WORK_ITEM_STATES,
     BoardColumn,
-    CrmEntityLink,
+    NetworkleEntityLink,
     QueueAssignment,
     SystemActor,
     UnassignedAssignment,
@@ -47,6 +46,7 @@ from tests.fixtures.flow_employee_test_helpers import (
     cleanup_flow_employee_for_tests,
     provision_flow_employee_for_tests,
 )
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.asyncio
 
@@ -278,24 +278,14 @@ def _hitl_command(unique_id: str) -> HitlHandoffCommand:
     )
 
 
-def _hitl_state(unique_id: str) -> ExecutionState:
-    flow_id = f"hitl_flow_{unique_id}"
-    ctx = f"ctx-{unique_id}"
-    return ExecutionState(
-        task_id=f"a2a-{unique_id}",
-        context_id=ctx,
-        user_id="test_user",
-        session_id=f"{flow_id}:{ctx}",
-        branch_id="default",
-    )
-
-
 async def test_hitl_register_creates_operator_handoff_work_item(app, di, unique_id):
     slug = f"hitl-{unique_id}"
     await di.work_item_service.create_queue(
         company_id="system", name="HITL", slug=slug
     )
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     command = _hitl_command(unique_id)
 
     cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -337,7 +327,9 @@ async def test_hitl_single_reply_complete_requires_resolution(app, di, unique_id
     await di.work_item_service.create_queue(
         company_id="system", name="HITL", slug=slug
     )
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     command = _hitl_command(unique_id)
     _cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
         state,
@@ -366,7 +358,9 @@ async def test_hitl_single_reply_complete_requires_resolution(app, di, unique_id
 async def test_hitl_register_is_idempotent_by_correlation(app, di, unique_id):
     slug = f"hitl2-{unique_id}"
     await di.work_item_service.create_queue(company_id="system", name="H", slug=slug)
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     command = _hitl_command(unique_id)
 
     cid1, id1 = await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -382,7 +376,9 @@ async def test_hitl_register_is_idempotent_by_correlation(app, di, unique_id):
 
 
 async def test_hitl_register_unknown_queue_raises(app, di, unique_id):
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     command = _hitl_command(unique_id)
     with pytest.raises(ValueError):
         await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -428,7 +424,9 @@ async def test_hitl_operator_chat_shares_session_log_and_appends(app, di, unique
         member=UserActor(user_id=member),
     )
 
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     user_msg = build_user_message(
         "Привет, нужна помощь",
         "start_node",
@@ -502,7 +500,9 @@ async def test_hitl_operator_chat_materializes_state_content_without_messages(
         member=UserActor(user_id=member),
     )
 
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     user_text = "Нужен перехват диалога по спорному возврату"
     state.content = user_text
     _ = await di.workflow_runtime.record_state_event(state.session_id, state)
@@ -542,7 +542,9 @@ async def test_hitl_operator_chat_rejects_unauthorized_and_non_takeover_send(
     await di.work_item_service.create_queue(
         company_id="system", name="HITLChat2", slug=slug
     )
-    state = _hitl_state(unique_id)
+    state = workflow_state(
+        flow_id=f"hitl_flow_{unique_id}", user_id="test_user", unique_id=unique_id
+    )
     _ = await di.workflow_runtime.record_state_event(state.session_id, state)
     command = _hitl_command(unique_id)
     _cid, work_item_id = await di.node_constructor.hitl_work_item_service.register_handoff(
@@ -595,12 +597,7 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id, signed_t
         curator_user_id=f"cur_{unique_id}",
     )
     try:
-        state = ExecutionState(
-            task_id=f"t-{unique_id}",
-            context_id=f"c-{unique_id}",
-            user_id=signed_tool_actor,
-            session_id=f"{flow_id}:c-{unique_id}",
-        )
+        state = workflow_state(flow_id=flow_id, unique_id=unique_id, user_id=signed_tool_actor)
         created = await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
             {
                 "title": f"job-{unique_id}",
@@ -631,12 +628,7 @@ async def test_agent_tool_creates_self_assigned_job(app, di, unique_id, signed_t
 
 async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, unique_id, signed_tool_actor):
     flow_id = f"agent2_{unique_id}"
-    state = ExecutionState(
-        task_id=f"t2-{unique_id}",
-        context_id=f"c2-{unique_id}",
-        user_id=signed_tool_actor,
-        session_id=f"{flow_id}:c2-{unique_id}",
-    )
+    state = workflow_state(flow_id=flow_id, unique_id=unique_id, user_id=signed_tool_actor)
     with pytest.raises(ServiceClientError) as exc:
         await (await di.tool_registry.materialize({"tool_id": "work_item_create"})).run(
             {
@@ -649,37 +641,37 @@ async def test_agent_tool_queue_assignment_requires_existing_queue(app, di, uniq
     assert exc.value.status_code == 404
 
 
-# ============================ Сосед CRM (Networkle) ============================
+# ============================ Сосед NetWorkle ============================
 
 
-async def _create_crm_task_entity(unique_id: str) -> CRMEntity:
-    entity = CRMEntity(
+async def _create_networkle_task_entity(unique_id: str) -> NetworkleEntity:
+    entity = NetworkleEntity(
         entity_id=f"ent_{unique_id}",
         company_id="system",
-        namespace=f"crm-ns-{unique_id}",
+        namespace=f"networkle-ns-{unique_id}",
         entity_type="task",
-        name=f"CRM task {unique_id}",
+        name=f"NETWORKLE task {unique_id}",
         user_id="test_user",
         attributes={},
     )
-    return await CRMEntity.create(entity)
+    return await NetworkleEntity.create(entity)
 
 
-async def test_crm_task_pairs_with_work_item_and_kernel_owns_state(app, di, unique_id):
-    crm_entity = await _create_crm_task_entity(unique_id)
+async def test_networkle_task_pairs_with_work_item_and_kernel_owns_state(app, di, unique_id):
+    networkle_entity = await _create_networkle_task_entity(unique_id)
     svc = di.work_item_service
     work_item = await svc.create(
         company_id="system",
-        title=crm_entity.name,
+        title=networkle_entity.name,
         created_by=SystemActor(),
-        kind=WorkItemKind.CRM_ACTIVITY,
-        namespace=crm_entity.namespace,
-        links=[CrmEntityLink(entity_id=crm_entity.entity_id)],
+        kind=WorkItemKind.NETWORKLE_ACTIVITY,
+        namespace=networkle_entity.namespace,
+        links=[NetworkleEntityLink(entity_id=networkle_entity.entity_id)],
     )
-    # 1:1 связь ссылается на реальную CRM-сущность
-    crm_links = [link for link in work_item.links if isinstance(link, CrmEntityLink)]
-    assert len(crm_links) == 1
-    assert crm_links[0].entity_id == crm_entity.entity_id
+    # 1:1 связь ссылается на реальную NETWORKLE-сущность
+    networkle_links = [link for link in work_item.links if isinstance(link, NetworkleEntityLink)]
+    assert len(networkle_links) == 1
+    assert networkle_links[0].entity_id == networkle_entity.entity_id
 
     # work-состояние живёт в ядре: перенос/завершение меняют WorkItem
     completion = await svc.complete(
@@ -687,26 +679,26 @@ async def test_crm_task_pairs_with_work_item_and_kernel_owns_state(app, di, uniq
     )
     assert completion.work_item.state is WorkItemState.DONE
 
-    # CRM-сущность остаётся графовым узлом, её статус (entity.status) не затронут
-    refreshed = await CRMEntity.get(crm_entity.entity_id)
+    # NETWORKLE-сущность остаётся графовым узлом, её статус (entity.status) не затронут
+    refreshed = await NetworkleEntity.get(networkle_entity.entity_id)
     assert refreshed is not None
     assert refreshed.entity_type == "task"
     assert refreshed.status == "active"
 
 
-async def test_crm_task_work_item_visible_in_namespace_list(app, di, unique_id):
-    crm_entity = await _create_crm_task_entity(unique_id)
+async def test_networkle_task_work_item_visible_in_namespace_list(app, di, unique_id):
+    networkle_entity = await _create_networkle_task_entity(unique_id)
     svc = di.work_item_service
     work_item = await svc.create(
         company_id="system",
-        title=crm_entity.name,
+        title=networkle_entity.name,
         created_by=SystemActor(),
-        kind=WorkItemKind.CRM_ACTIVITY,
-        namespace=crm_entity.namespace,
+        kind=WorkItemKind.NETWORKLE_ACTIVITY,
+        namespace=networkle_entity.namespace,
         assignment=UsersAssignment(user_ids=["test_user"]),
-        links=[CrmEntityLink(entity_id=crm_entity.entity_id)],
+        links=[NetworkleEntityLink(entity_id=networkle_entity.entity_id)],
     )
-    items = await WorkItem.list_created_desc("system", namespace=crm_entity.namespace, kind=WorkItemKind.CRM_ACTIVITY)
+    items = await WorkItem.list_created_desc("system", namespace=networkle_entity.namespace, kind=WorkItemKind.NETWORKLE_ACTIVITY)
     assert any(i.work_item_id == work_item.work_item_id for i in items)
 
 

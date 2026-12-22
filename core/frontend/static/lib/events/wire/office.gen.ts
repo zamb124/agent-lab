@@ -542,7 +542,7 @@ export interface Namespace {
     /**
      * Опционально: UI заметок и значения по умолчанию
      */
-    "crm_settings"?: NamespaceCRMSettings | null | undefined;
+    "networkle_settings"?: NamespaceNetworkleSettings | null | undefined;
     /**
      * Опционально: дефолты транскрипции и речи в ленту для каналов пространства
      */
@@ -577,9 +577,14 @@ export interface NamespaceAutomationRule {
 }
 
 /**
- * Настройки CRM для namespace (заметки: голос, контекст, метаданные интеграций).
+ * Вид платформенного namespace (company workspace / personal / technical).
  */
-export interface NamespaceCRMSettings {
+export type NamespaceKind = "company_workspace" | "personal" | "technical";
+
+/**
+ * Настройки NETWORKLE для namespace (заметки: голос, контекст, метаданные интеграций).
+ */
+export interface NamespaceNetworkleSettings {
     "show_note_voice_ui"?: boolean | undefined;
     "default_note_voice"?: "self" | "none" | "last" | undefined;
     "default_context_entity_id"?: string | null | undefined;
@@ -606,11 +611,6 @@ export interface NamespaceCRMSettings {
     "agent_memory_disposition"?: AgentMemoryDisposition | null | undefined;
     [key: string]: unknown;
 }
-
-/**
- * Вид платформенного namespace (company workspace / personal / technical).
- */
-export type NamespaceKind = "company_workspace" | "personal" | "technical";
 
 /**
  * Настройки Sync для namespace (поведение каналов и звонков пространства).
@@ -1439,7 +1439,7 @@ export interface OfficeNamespaceCreateResponse {
 }
 
 /**
- * Шаблон пространства (ответ CRM), для модалки создания namespace.
+ * Шаблон пространства (ответ NETWORKLE), для модалки создания namespace.
  */
 export interface OfficeNamespaceTemplateItem {
     "template_id": string;

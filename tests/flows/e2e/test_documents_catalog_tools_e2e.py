@@ -21,7 +21,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.durable_execution import RunStartedPayload, WorkflowEventType
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.tools.builtin_catalog import builtin_tools
@@ -30,7 +29,6 @@ from core.a2a import mapping_from_struct
 from core.clients.documents_client import DocumentsClient
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.config import get_settings
 from core.context import clear_context, set_context
 from core.di import require_di
 from core.files.reader.models import ReadFileEnvelope
@@ -38,6 +36,8 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 from tests.office.helpers import catalog_rag_namespace_id, upload_office_file_bytes
 from tests.rag.helpers import wait_rag_document_status
 
@@ -70,15 +70,6 @@ def _docx_bytes(*paragraphs: str) -> bytes:
     out = io.BytesIO()
     doc.save(out)
     return out.getvalue()
-
-
-def _tool_state(*, unique_id: str, system_user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"docs-catalog-e2e-{unique_id}",
-        context_id=f"ctx-docs-catalog-{unique_id}",
-        user_id=system_user_id,
-        session_id=f"docs-catalog-e2e:ctx-{unique_id}",
-    )
 
 
 def _catalog_ids(payload: JsonObject) -> set[str]:
@@ -231,7 +222,7 @@ async def test_documents_catalog_tools_deep_tree_all_modes(
 ) -> None:
     _ = documents_catalog_runtime_context, rag_service, rag_worker
     headers = _headers(auth_headers_system)
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="docs-catalog-e2e", unique_id=unique_id, user_id=system_user_id)
 
     # Deep tree: L0 → L1 → L2 → L3 (4 levels).
     l0 = await _create_catalog(
@@ -559,7 +550,7 @@ async def test_llm_node_runner_documents_catalog_tools(
         tools=[],
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
     )
-    state = _tool_state(unique_id=unique_id, system_user_id=system_user_id)
+    state = workflow_state(flow_id="docs-catalog-e2e", unique_id=unique_id, user_id=system_user_id)
     state.session_id = f"{flow_id}:{state.context_id}"
     state.content = "browse catalogs"
 
@@ -577,7 +568,8 @@ async def test_llm_node_runner_documents_catalog_tools(
         flow_id=flow_id,
         branch_id=state.branch_id,
     )
-    runner = LlmNodeRunner(
+    runner = make_llm_runner(
+        di=di,
         node_config=node_config,
         tools=[
             builtin_tools()["documents_list_catalog"].with_dependencies(_PEER_CLIENTS),
@@ -587,8 +579,7 @@ async def test_llm_node_runner_documents_catalog_tools(
         ],
         llm=mock_llm,
         prompt="Browse nested Documents catalogs with catalog tools.",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-    image_gen=get_settings().image_gen)
+    )
     async for _ in runner.run({"content": "browse catalogs"}, state, InMemoryEmitter(state)):
         pass
 

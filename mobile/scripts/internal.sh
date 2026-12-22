@@ -4,11 +4,15 @@ set +x
 set -euo pipefail
 umask 077
 if [[ $# != 5 || ( $5 != build && $5 != internal && $5 != rustore ) ]]; then
-  echo 'Usage: bash mobile/scripts/internal.sh <product> <ios|android> <version> <build-number> <build|internal|rustore>' >&2
+  echo 'Usage: bash mobile/scripts/internal.sh <product> <ios|android|aurora> <version> <build-number> <build|internal|rustore>' >&2
   exit 2
 fi
 os=$2
 mode=$5
+if [[ $os == aurora && ( $mode != build || -n ${ASO_DRAFT:-} ) ]]; then
+  echo 'Для Авроры доступна только mobile-build без ASO_DRAFT. Подача RPM выполняется в консоли.' >&2
+  exit 2
+fi
 if [[ $mode == rustore ]]; then
   [[ $os == android && -n $3 && -n $4 ]] || { echo 'RuStore requires Android, VERSION and BUILD' >&2; exit 2; }
   export ANDROID_STORE=rustore
@@ -35,6 +39,10 @@ scripts=$(cd "$(dirname "$0")" && pwd)
 work=$(node "$scripts/prepare.ts" "$1" "$os" "$3" "$4")
 unset ANDROID_GOOGLE_SERVICES_JSON_BASE64
 cd "$work"
+if [[ $os == aurora ]]; then
+  node "$scripts/aso.ts" "$1" "$os" "$work"
+  exec bash "$scripts/aurora.sh" "$3" "$4"
+fi
 id=$(node -p 'require("./capacitor.config.json").appId')
 echo "$id $3 ($4) $work"
 if [[ $os == android ]]; then

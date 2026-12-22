@@ -64,7 +64,7 @@ _ = importlib.import_module("apps.flows.src.events")
 
 logger = get_logger(__name__)
 
-# CORS для A2A/embed с другого порта (CRM :8003 → flows :8001): credentials несовместимы с Allow-Origin: *.
+# CORS для A2A/embed с другого порта (NETWORKLE :8003 → flows :8001): credentials несовместимы с Allow-Origin: *.
 _FLOWS_DEV_CORS_ORIGIN_REGEX = (
     r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
     r"|"

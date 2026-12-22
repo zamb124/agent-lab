@@ -19,8 +19,6 @@ from apps.flows.di import FlowsDi
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
-from apps.flows.src.state import ExecutionState
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.llm_models_service import LLMModelsService
@@ -49,6 +47,8 @@ from core.scheduler.models import (
 from core.types import JsonObject
 from core.variables import VariableResolutionError
 from tests.fixtures.billing import make_test_billing_service
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 def _factory(llm: LLMConfig) -> LLMClientFactory:
@@ -95,11 +95,10 @@ class TestResolveVar:
 
     def test_resolve_var_from_state_variables(self, unique_id: str) -> None:
         """@var:key резолвится из state.variables."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id="test",
+            unique_id=unique_id,
             user_id="test-user",
-            session_id="test:session",
             variables={"my_api_key": "sk-resolved-key"},
         )
         result = _resolve_var("@var:my_api_key", state.variables)
@@ -107,11 +106,10 @@ class TestResolveVar:
 
     def test_resolve_var_missing_key_raises_error(self, unique_id: str) -> None:
         """Отсутствующий ключ вызывает VariableResolutionError."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            flow_id="test",
+            unique_id=unique_id,
             user_id="test-user",
-            session_id="test:session",
             variables={"other_key": "value"},
         )
         with pytest.raises(VariableResolutionError):
@@ -124,12 +122,8 @@ class TestResolveVar:
 
     def test_resolve_var_empty_variables_raises_error(self, unique_id: str) -> None:
         """@var: с пустыми variables вызывает VariableResolutionError."""
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id="test:session",
-            variables={},
+        state = workflow_state(
+            flow_id="test", unique_id=unique_id, user_id="test-user", variables={}
         )
         with pytest.raises(VariableResolutionError):
             _ = _resolve_var("@var:my_key", state.variables)
@@ -243,19 +237,14 @@ class TestLlmNodeLLMConfig:
                     "api_key": "@var:my_key", "base_url": "@var:my_url", "max_tokens": 555,
                 },
             })
-        state = ExecutionState(
-            task_id=f"task-{unique_id}", context_id=f"ctx-{unique_id}", user_id="test-user",
-            session_id=f"test:{unique_id}",
+        state = workflow_state(
+            flow_id="test",
+            unique_id=unique_id,
+            user_id="test-user",
             variables={"my_key": "variable-key", "my_url": "https://openrouter.ai/api/v1"},
         )
         deps = di.node_constructor
-        runner = LlmNodeRunner(
-            node_config=node, tools=[], llm=None, prompt="Test", workflow_runtime=deps.workflow_runtime,
-            crm_client=deps.crm_client, text_transform_service=deps.text_transform_service,
-            llm_runtime=deps.llm_runtime, llm_models_service=deps.llm_models_service,
-            image_gen=get_settings().image_gen, emitter_factory=deps.emitter_factory,
-            redis_client=deps.redis_client, tool_registry=di.tool_registry,
-        )
+        runner = make_llm_runner(di=di, node_config=node, prompt="Test")
         clear_context()
         effective = await resolve_effective_llm_config_for_node(
             node, state.llm_selection, llm_models_service=deps.llm_models_service,

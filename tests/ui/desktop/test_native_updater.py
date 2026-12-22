@@ -10,18 +10,17 @@ from __future__ import annotations
 
 import asyncio
 import shutil
-from collections.abc import Iterator
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import pytest
 
+from tests.fixtures.shared_setup import SharedSetup
+from tests.ui.desktop.binaries import prepare_updater
 from tests.ui.desktop.native import start_native_app
 from tests.ui.desktop.updater import (
     APP_BUNDLE_NAME,
     UPDATE_TEST_VERSION,
     UpdateServer,
-    build_test_bundle,
     compose_update_feed,
     installed_version,
     require_updater_bundle,
@@ -32,12 +31,9 @@ from tests.ui.harness import AppUI
 pytestmark = [pytest.mark.desktop, pytest.mark.usefixtures("native_window_slot")]
 
 
-@pytest.fixture(scope="module")
-def updater_key() -> Iterator[Path]:
-    with TemporaryDirectory() as directory:
-        key = Path(directory) / "test.key"
-        build_test_bundle(key)
-        yield key
+@pytest.fixture(scope="session")
+async def updater_key(shared_setup: SharedSetup) -> Path:
+    return await prepare_updater(shared_setup)
 
 
 BANNER_QUERY = (
@@ -83,7 +79,7 @@ def _copy_bundle(tmp_path: Path) -> Path:
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
 async def test_native_updater_full_cycle_installs_and_offers_restart(
-    frontend_ui: AppUI, tmp_path: Path, updater_key: Path, unused_tcp_port: int
+    frontend_shell: AppUI, tmp_path: Path, updater_key: Path, unused_tcp_port: int
 ) -> None:
     """Обнаружение → download+verify подписи → install → баннер перезапуска.
 
@@ -98,7 +94,7 @@ async def test_native_updater_full_cycle_installs_and_offers_restart(
     compose_update_feed(serve_dir, key=updater_key)
 
     with UpdateServer(serve_dir):
-        app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port, binary=binary)
+        app = await start_native_app(frontend_shell.origin, tmp_path, port=unused_tcp_port, binary=binary)
         try:
             text = await _wait_update_banner(app.driver)
             assert UPDATE_TEST_VERSION in text, f"баннер без версии апдейта: {text}"
@@ -109,7 +105,7 @@ async def test_native_updater_full_cycle_installs_and_offers_restart(
             await app.close()
 
     # Проверяем повторный запуск установленной копии без сервера обновлений.
-    reopened = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port, binary=binary)
+    reopened = await start_native_app(frontend_shell.origin, tmp_path, port=unused_tcp_port, binary=binary)
     try:
         assert installed_version(binary) == UPDATE_TEST_VERSION
         assert reopened.process.poll() is None
@@ -126,7 +122,7 @@ async def test_native_updater_full_cycle_installs_and_offers_restart(
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_native_updater_rejects_corrupted_signature(
-    frontend_ui: AppUI, tmp_path: Path, updater_key: Path, unused_tcp_port: int
+    frontend_shell: AppUI, tmp_path: Path, updater_key: Path, unused_tcp_port: int
 ) -> None:
     """Битая подпись отклоняется: install не происходит, баннера нет, окно живо."""
     binary = _copy_bundle(tmp_path)
@@ -139,7 +135,7 @@ async def test_native_updater_rejects_corrupted_signature(
     )
 
     with UpdateServer(serve_dir) as server:
-        app = await start_native_app(frontend_ui.origin, tmp_path, port=unused_tcp_port, binary=binary)
+        app = await start_native_app(frontend_shell.origin, tmp_path, port=unused_tcp_port, binary=binary)
         try:
             assert await asyncio.to_thread(server.downloaded.wait, 60), "архив не скачан"
             await asyncio.sleep(5)

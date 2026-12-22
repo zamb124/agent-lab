@@ -1,5 +1,5 @@
 /**
- * LinnexModelsApp — корневой компонент реестра системных моделей Linnex.
+ * LinnexLocalModelsApp — корневой компонент реестра системных моделей Linnex.
  *
  * Полностью event-driven canon: домен описан фабриками в
  * `events/resources/*.resource.js` и регистрируется через `static factories`.
@@ -13,26 +13,26 @@ import { html, type TemplateResult } from 'lit';
 import { PlatformApp } from '@platform/lib/base/PlatformApp.js';
 import { createRouterEffect } from '@platform/lib/events/effects/router.effect.js';
 
-import { linnexModelsResource, linnexModelRetryOp } from '../events/resources/models.resource.js';
+import { linnexLocalModelsResource, linnexLocalModelRetryOp } from '../events/resources/models.resource.js';
 import { buildLitserveAssistantContext } from '../_helpers/platform-assistant-context.js';
 
 import '../components/litserve-sidebar.js';
 import '../pages/litserve-models-page.js';
 
-const LINNEX_MODELS_ROUTES = [
+const LINNEX_LOCAL_MODELS_ROUTES = [
     { key: 'models', path: '', titleKey: 'routes.models' },
     { key: 'platform_services', path: 'services', parent: 'models', titleKey: 'routes.platform_services' },
 ];
 
 /** Mobile shell: реестр моделей + профиль/переключатель сервисов (как в RAG/Sync). */
-const LINNEX_MODELS_BOTTOM_NAV_ITEMS = [
+const LINNEX_LOCAL_MODELS_BOTTOM_NAV_ITEMS = [
     { key: 'models', routeKey: 'models', icon: 'database', labelKey: 'bottom_nav.models' },
     { key: 'profile', sheet: 'platform.service_switcher', icon: 'user', labelKey: 'bottom_nav.profile' },
 ];
 
-export class LinnexModelsApp extends PlatformApp {
+export class LinnexLocalModelsApp extends PlatformApp {
     static defaultI18nNamespace = 'litserve';
-    static bottomNavItems = LINNEX_MODELS_BOTTOM_NAV_ITEMS;
+    static bottomNavItems = LINNEX_LOCAL_MODELS_BOTTOM_NAV_ITEMS;
     static bottomNavHideOnRoutes = [];
     static platformAssistant = {
         branchId: 'litserve',
@@ -41,8 +41,8 @@ export class LinnexModelsApp extends PlatformApp {
     };
 
     static factories = [
-        linnexModelsResource,
-        linnexModelRetryOp,
+        linnexLocalModelsResource,
+        linnexLocalModelRetryOp,
     ];
 
     override getBaseUrl() { return '/litserve'; }
@@ -51,7 +51,7 @@ export class LinnexModelsApp extends PlatformApp {
 
     override getServiceEffects() {
         return [
-            createRouterEffect({ baseUrl: '/litserve', routes: LINNEX_MODELS_ROUTES }),
+            createRouterEffect({ baseUrl: '/litserve', routes: LINNEX_LOCAL_MODELS_ROUTES }),
         ];
     }
 
@@ -71,10 +71,10 @@ export class LinnexModelsApp extends PlatformApp {
                 content = html`<platform-services-page></platform-services-page>`;
                 break;
             case 'models':
-                content = html`<linnex-models-page></linnex-models-page>`;
+                content = html`<linnex-local-models-page></linnex-local-models-page>`;
                 break;
             default:
-                content = html`<linnex-models-page></linnex-models-page>`;
+                content = html`<linnex-local-models-page></linnex-local-models-page>`;
                 break;
         }
         const useIslandFullBleed = _key === 'models';
@@ -86,4 +86,4 @@ export class LinnexModelsApp extends PlatformApp {
     }
 }
 
-customElements.define('litserve-app', LinnexModelsApp);
+customElements.define('litserve-app', LinnexLocalModelsApp);

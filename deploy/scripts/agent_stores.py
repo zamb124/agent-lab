@@ -62,8 +62,8 @@ DESCRIPTION = (
     "Read a Linnex Wiki page and draft a reply in Sync. Review the message before it goes out."
 )
 NAME = "linnex"
-MARKET = "linnex-plugins"
-REPOSITORY = "https://github.com/zamb124/linnex-plugins"
+REPOSITORY = field(CLIENTS["plugin_repository"])
+MARKET = REPOSITORY.rsplit("/", 1)[-1]
 SOURCE = REPOSITORY.removeprefix("https://github.com/")
 OWNER = {"name": "Linnex"}
 CHANNELS = ("portable", "claude", "cursor", "gemini", "registry")

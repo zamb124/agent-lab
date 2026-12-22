@@ -111,7 +111,15 @@ def _example_for_json_schema(schema: JsonObject, text: str) -> JsonValue | None:
     if schema_type == "boolean":
         return False
     if schema_type == "string":
-        return text
+        minimum = schema.get("minLength", 0)
+        maximum = schema.get("maxLength")
+        if not isinstance(minimum, int) or not 0 <= minimum <= 65536:
+            return None
+        if isinstance(maximum, int):
+            if maximum < minimum:
+                return None
+            text = text[:maximum]
+        return text.ljust(minimum, "x")
     return None
 
 
@@ -147,7 +155,7 @@ def split_mock_stream_text(text: str) -> list[str]:
 
     Не 2–5 символов: каждый чанк — durable emit. Под ``-n10`` 3-символьные
     чанки + ``asyncio.sleep(0.005)`` держат ``llm_node`` ~80 с на одном
-    CRM analyze (note-analyze остаётся ``running`` до poll 90 с).
+    NETWORKLE analyze (note-analyze остаётся ``running`` до poll 90 с).
     Минимум 2 чанка если длина > 1 — контракт stream-тестов.
     """
     if not text:

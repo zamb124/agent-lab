@@ -13,11 +13,10 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_dismiss_pwa_install_banner,
     sync_e2e_expect_company_member_loaded,
-    sync_e2e_expect_ws_open,
     sync_sidebar_channel_nav,
     sync_sidebar_channel_row,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 from tests.ui.personas import UiTestUser
 
 
@@ -39,7 +38,7 @@ async def test_user_mentions_channel_member_from_popup(
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await expect(ui_page_system.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")
@@ -101,7 +100,7 @@ async def test_click_mention_opens_profile_modal_with_shared_channel(
     await sync_ui.open(ui_page_system)
     await sync_ui.expect_shell(ui_page_system)
     await sync_e2e_dismiss_pwa_install_banner(ui_page_system)
-    await sync_e2e_expect_ws_open(ui_page_system)
+    await ui_wait_ws_open(ui_page_system)
     await expect(ui_page_system.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         ui_page_system.locator("sync-chat-list platform-sidebar-namespace-select")

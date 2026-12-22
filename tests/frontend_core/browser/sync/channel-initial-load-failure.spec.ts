@@ -94,15 +94,17 @@ function seedSyncTranslations() {
 
 describe('sync initial message load failure', () => {
     let requests: string[];
+    let rejectLoad: (() => void) | undefined;
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('sync');
         requests = [];
+        rejectLoad = undefined;
         platformWs.request = (opts) => {
             requests.push(opts.type);
             if (opts.type === 'sync/messages/list_requested') {
                 return new Promise((_resolve, reject) => {
-                    setTimeout(() => reject(new WsTransportError(FAILURE, 'unavailable')), 400);
+                    rejectLoad = () => reject(new WsTransportError(FAILURE, 'unavailable'));
                 });
             }
             if (opts.type === 'sync/channels/mark_read_requested') {
@@ -124,6 +126,12 @@ describe('sync initial message load failure', () => {
         document.body.style.background = 'var(--bg-primary)';
     });
 
+    async function failLoading() {
+        await waitUntil(() => rejectLoad !== undefined);
+        if (!rejectLoad) throw new Error('messages request required');
+        rejectLoad();
+    }
+
     afterEach(() => {
         platformWs.request = realRequest;
         fixtureCleanup();
@@ -134,6 +142,7 @@ describe('sync initial message load failure', () => {
         const root = shadow(page);
         const header = shadow(root.querySelector('sync-chat-header')!);
         const list = shadow(root.querySelector('sync-message-list')!);
+        await failLoading();
         await waitUntil(() => !!list.querySelector('[role="alert"]'));
         expect(header.querySelector('.back-btn')?.getBoundingClientRect().width).to.be.greaterThan(0);
         expect(header.querySelector('.title')?.textContent).to.equal('Channel');
@@ -168,6 +177,7 @@ describe('sync initial message load failure', () => {
             width: loadingBox.width,
             height: loadingBox.height,
         });
+        await failLoading();
         await waitUntil(() => {
             const alert = q(listRoot, '[role="alert"]');
             return alert !== null && (alert.textContent ?? '').includes('Could not load messages: feed unavailable');

@@ -1,16 +1,19 @@
 """Переменные flow из Context (JWT → user / company)."""
 
-from apps.flows.src.channels.request_context_variables import flow_variables_from_request_context
+from apps.flows.src.channels.request_context_variables import (
+    flow_identity_variables,
+    flow_variables_from_request_context,
+)
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User, UserStatus
 
 
-def test_none_context():
+def test_none_context() -> None:
     assert flow_variables_from_request_context(None) == {}
 
 
-def test_flow_variables_from_request_context():
+def test_flow_variables_from_request_context() -> None:
     user = User(
         user_id="u_1",
         name="Alex",
@@ -28,16 +31,38 @@ def test_flow_variables_from_request_context():
         active_company=company,
         active_namespace="sales",
         language=Language.EN,
+        auth_token="synthetic-session-marker",
+        session_id="synthetic-session-id",
+        trace_id="synthetic-trace-id",
     )
-    v = flow_variables_from_request_context(ctx)
-    assert v["user_id"] == "u_1"
-    assert v["user_name"] == "Alex"
-    assert v["user_email"] == "a@example.com"
-    assert v["user_first_name"] == "Alex"
-    assert v["user_last_name"] == "Test"
-    assert v["company_id"] == "c1"
-    assert v["company_name"] == "Acme"
-    assert v["active_namespace"] == "sales"
-    assert v["user_language"] == "en"
-    assert v["interface_language_code"] == "en"
-    assert v["interface_language_name"] == "английском"
+    assert flow_variables_from_request_context(ctx) == {
+        "user_id": "u_1",
+        "user_name": "Alex",
+        "user_email": "a@example.com",
+        "user_first_name": "Alex",
+        "user_last_name": "Test",
+        "company_id": "c1",
+        "company_name": "Acme",
+        "active_namespace": "sales",
+        "user_language": "en",
+        "interface_language_code": "en",
+        "interface_language_name": "английском",
+    }
+
+
+def test_employee_profile_has_only_template_fields() -> None:
+    employee = User(
+        user_id="flow_employee_f1",
+        name="AI Worker",
+        emails=["worker@bot.local", "secondary@bot.local"],
+        first_name="AI",
+        active_company_id="c1",
+        companies={"c1": ["member"], "c2": ["admin"]},
+    )
+    assert flow_identity_variables(employee, role="employee") == {
+        "employee_id": "flow_employee_f1",
+        "employee_name": "AI Worker",
+        "employee_email": "worker@bot.local",
+        "employee_first_name": "AI",
+        "employee_last_name": "",
+    }

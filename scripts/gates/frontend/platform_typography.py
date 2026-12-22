@@ -22,7 +22,7 @@ SPA_SHELLS = (
     ROOT / "apps/frontend/ui/index.html",
     ROOT / "apps/flows/ui/index.html",
     ROOT / "apps/sync/ui/index.html",
-    ROOT / "apps/crm/ui/index.html",
+    ROOT / "apps/networkle/ui/index.html",
     ROOT / "apps/rag/ui/index.html",
     ROOT / "apps/office/ui/index.html",
     ROOT / "apps/worktracker/ui/index.html",

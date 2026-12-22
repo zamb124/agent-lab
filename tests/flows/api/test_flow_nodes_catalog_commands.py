@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -17,12 +14,9 @@ from apps.flows.realtime.node_operations import (
     op_flows_nodes_catalog_update,
 )
 from apps.flows.src.models.node_config import NodeConfig, NodeIdPayload, NodeListPayload
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.pagination import OffsetPage
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 
@@ -35,22 +29,6 @@ def _llm_node(node_id: str, *, name: str, prompt: str) -> dict[str, object]:
         "description": "catalog command",
         "prompt": prompt,
     }
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_nodes_catalog_rest_and_op_share_payload(
@@ -72,7 +50,7 @@ async def test_nodes_catalog_rest_and_op_share_payload(
     assert created.name == "Echo"
     assert created.prompt == "hi"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_nodes_catalog_list(
             NodeListPayload(limit=200, offset=0),
             user=user,
@@ -91,7 +69,7 @@ async def test_nodes_catalog_rest_and_op_share_payload(
     listed_page = OffsetPage[NodeConfig].model_validate(listed_http.json())
     assert any(item.node_id == node_id for item in listed_page.items)
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         updated = await op_flows_nodes_catalog_update(
             NodeConfig.model_validate(_llm_node(node_id, name="Renamed", prompt="hello")),
             user=user,
@@ -108,7 +86,7 @@ async def test_nodes_catalog_rest_and_op_share_payload(
     assert put_http.status_code == 200, put_http.text
     assert put_http.json()["name"] == "REST"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         fetched = await op_flows_nodes_catalog_item(
             NodeIdPayload(node_id=node_id),
             user=user,
@@ -147,7 +125,7 @@ async def test_nodes_catalog_create_op_matches_rest_conflict(
         json=_llm_node(node_id, name="Two", prompt="b"),
     )
     assert second.status_code == 409
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError, match="already exists"):
             await op_flows_nodes_catalog_create(
                 NodeConfig.model_validate(_llm_node(node_id, name="Two", prompt="b")),

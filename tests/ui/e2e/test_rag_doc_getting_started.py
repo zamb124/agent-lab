@@ -10,18 +10,11 @@ from __future__ import annotations
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, rag_nav, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
 _DOC_TEXT = "Устав кофейни «Зерно». График работы: будни 8:00–21:00, выходные 9:00–22:00. Дресс-код бариста — фартук цвета тёмной обжарки. Секретный ингредиент фирменного рафа — щепотка морской соли."
-
-
-async def _rag_nav(page: Page, index: int, *, page_selector: str) -> None:
-    item = page.locator("rag-sidebar .nav-item").nth(index)
-    await expect(item).to_be_visible(timeout=10000)
-    await item.click()
-    await expect(page.locator(page_selector)).to_be_visible(timeout=15000)
 
 
 @pytest.mark.scenario(
@@ -112,7 +105,7 @@ async def test_rag_first_namespace(
         details_en="Open the space and click «Upload» — or simply drag the file into the window. The document appears in the list: the system starts indexing it right away — parsing it by meaning for smart search.",
         focus=page.locator("rag-namespace-page .document-card"),
     )
-    await _rag_nav(page, 1, page_selector="rag-search-page")
+    await rag_nav(page, 1, page_selector="rag-search-page")
     await ui_set_platform_field(
         page.locator("rag-search-page platform-field").first, namespace_name
     )

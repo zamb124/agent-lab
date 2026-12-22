@@ -32,6 +32,7 @@ export interface AuthProvidersState {
 
 export interface AuthState {
     status: AuthStatus;
+    silentProbePending: boolean;
     user: AuthUser | null;
     activeCompanyId: string | null;
     error: string | null;
@@ -69,6 +70,7 @@ function providerItems(value: unknown, eventType: string): Record<string, unknow
 
 export const initialAuthState: AuthState = Object.freeze<AuthState>({
     status: 'unknown',
+    silentProbePending: false,
     user: null,
     activeCompanyId: null,
     error: null,
@@ -92,6 +94,10 @@ function _sessionReset(state: AuthState, { status, sessionEndCause }: { status: 
 
 export function authReducer(state: AuthState = initialAuthState, event: PlatformEvent): AuthState {
     switch (event.type) {
+        case CoreAuthEvents.USER_SILENT_PROBE_REQUESTED:
+            return { ...state, silentProbePending: true };
+        case CoreAuthEvents.USER_SILENT_PROBE_FAILED:
+            return { ...state, silentProbePending: false };
         case CoreEvents.AUTH_LOGIN_REQUESTED:
             return { ...state, status: 'validating', error: null };
 
@@ -102,6 +108,7 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
             return {
                 ...state,
                 status: 'authenticated',
+                silentProbePending: false,
                 user,
                 activeCompanyId: user
                     ? (typeof user.company_id === 'string' && user.company_id.length > 0 ? user.company_id : null)
@@ -118,6 +125,7 @@ export function authReducer(state: AuthState = initialAuthState, event: Platform
             return {
                 ...state,
                 status: 'error',
+                silentProbePending: false,
                 user: null,
                 activeCompanyId: null,
                 error: message === null ? 'auth_error' : message,

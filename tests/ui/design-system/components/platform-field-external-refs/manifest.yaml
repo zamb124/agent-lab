@@ -9,7 +9,7 @@ variants:
     props:
       mode: view
       value:
-        crm: {record_id: "DOC-107", account_key: "team"}
+        networkle: {record_id: "DOC-107", account_key: "team"}
     scenarios: [render]
 playwright:
   min_steps: 2

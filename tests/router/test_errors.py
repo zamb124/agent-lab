@@ -1,0 +1,171 @@
+"""API errors at the public boundary. Use HTTP instead of SDK exception mappings."""
+
+import httpx2
+import pytest
+
+from core.types import parse_json_object, require_json_object
+from tests.router.client import Router
+from tests.router.media import PNG, WAV
+
+
+def check_failure(response: httpx2.Response, status: int, code: str) -> str:
+    assert response.status_code == status
+    body = parse_json_object(response.content)
+    error = require_json_object(body["error"])
+    assert body["request_id"] == response.headers["x-request-id"]
+    assert response.headers["x-should-retry"] == "false" and "no-store" in response.headers["cache-control"]
+    assert error["code"] == code
+    message = error["message"]
+    assert isinstance(message, str) and len(message) > 10 and message != code
+    assert "private" not in response.text and "upstream:" not in response.text
+    return message
+
+
+@pytest.mark.parametrize(("status", "public", "code"), [
+    (400, 400, "provider_rejected"), (401, 401, "provider_access_denied"),
+    (402, 402, "provider_balance"), (403, 403, "provider_access_denied"),
+    (404, 404, "provider_model_not_found"), (407, 503, "egress_unavailable"),
+    (408, 502, "upstream_timeout"), (413, 413, "payload_too_large"),
+    (415, 415, "unsupported_media_type"), (422, 422, "provider_rejected"),
+    (429, 429, "provider_rate_limited"), (500, 502, "upstream_outcome_unknown"),
+    (502, 502, "upstream_outcome_unknown"), (503, 503, "provider_overloaded"),
+    (504, 502, "upstream_timeout"), (529, 503, "provider_overloaded"),
+])
+async def test_provider_failure(router_url: Router, status: int, public: int, code: str) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer managed"},
+                                   json={"model": "test/chat", "messages": [{"role": "user", "content": "private"}],
+                                         "fixture_status": status})
+    check_failure(result, public, code)
+    assert sends == ["Bearer provider-key"] and len(receipts) == 1
+    assert receipts[0]["operation_id"] == result.headers["x-request-id"]
+    assert receipts[0]["outcome"] == ("unknown" if status >= 500 or status == 408 else "rejected")
+
+
+async def test_input_failures_before_admission(router_url: Router) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"accept-language": "ru-RU, en;q=0.5"}) as client:
+        message = check_failure(await client.post("chat/completions", json={}), 400, "missing_model")
+        assert "модель" in message
+        check_failure(await client.post("chat/completions", content="private"), 415, "unsupported_media_type")
+        check_failure(await client.post("chat/completions", headers={"content-type": "application/json"},
+                                        content=b'{"private"'), 400, "invalid_request")
+        check_failure(await client.get("missing"), 404, "endpoint_not_found")
+        method = await client.get("chat/completions")
+        check_failure(method, 405, "method_not_allowed")
+        assert "POST" in method.headers["allow"]
+        check_failure(await client.get("models"), 401, "invalid_api_key")
+        claude = await client.post("messages", json={"model": "test"})
+        check_failure(claude, 400, "invalid_request")
+        assert parse_json_object(claude.content)["type"] == "error"
+        google = await client.post(url.removesuffix("/v1") + "/v1beta/models/private:generateContent", json={})
+        error = require_json_object(parse_json_object(google.content)["error"])
+        assert error["code"] == 400 and error["status"] == "INVALID_ARGUMENT"
+        assert google.headers["x-request-id"] in google.text and "private" not in google.text
+    assert not sends and not receipts
+
+
+@pytest.mark.parametrize(("endpoint", "field", "name", "data", "mime", "code"), [
+    ("audio/transcriptions", "file", "private.wav", PNG, "audio/wav", "invalid_audio"),
+    ("audio/transcriptions", "file", "private.wav", WAV, "image/png", "invalid_audio"),
+    ("audio/transcriptions", "file", "private.m4a", WAV, "audio/mp4", "invalid_audio"),
+    ("images/edits", "image", "private.jpg", PNG, "image/jpeg", "invalid_image"),
+    ("images/edits", "image", "private.png", WAV, "image/png", "invalid_image"),
+    ("images/edits", "mask", "private.jpg", PNG, "image/jpeg", "invalid_image"),
+    ("images/edits", "unsupported", "private.png", PNG, "image/png", "invalid_multipart"),
+])
+async def test_bad_files_never_leave_router(
+    router_url: Router, endpoint: str, field: str, name: str, data: bytes, mime: str, code: str
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"authorization": "Bearer managed"}) as client:
+        result = await client.post(endpoint, data={"model": "test/image", "prompt": "private"},
+                                   files={field: (name, data, mime)})
+        check_failure(result, 400, code)
+    assert not sends and not receipts
+
+
+@pytest.mark.parametrize(("provider_code", "expected"), [
+    ("insufficient_quota", "provider_balance"),
+    ("credit_balance_exhausted", "provider_balance"),
+    ("project_spend_limit_exceeded", "provider_spend_limit"),
+    ("organization_spend_limit_exceeded", "provider_spend_limit"),
+    ("private-unknown-code", "provider_rate_limited"),
+])
+async def test_provider_quota_codes(router_url: Router, provider_code: str, expected: str) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer personal"},
+                                   json={"model": "test/chat", "messages": [{"role": "user", "content": "test"}],
+                                         "fixture_status": 429, "fixture_code": provider_code})
+    check_failure(result, 429, expected)
+    assert len(sends) == len(receipts) == 1
+
+
+async def test_audio_timestamp_lists_and_image_options(router_url: Router) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"authorization": "Bearer personal"}) as client:
+        options = {"model": "test/audio", "language": "ru", "prompt": "example audio"}
+        for levels, fmt in [(["segment"], "json"), (["word", "word"], "verbose_json"), (["bad"], "verbose_json"),
+                            (["word", "segment"], "verbose_json")]:
+            result = await client.post("audio/transcriptions",
+                                       data={**options, "timestamp_granularities[]": levels, "response_format": fmt},
+                                       files={"file": ("private.wav", WAV, "audio/wav")})
+            if levels == ["word", "segment"]:
+                assert result.status_code == 200
+            else:
+                check_failure(result, 400, "invalid_multipart")
+        result = await client.post("images/generations", json={"model": "test/image", "prompt": "test",
+                                                               "background": "transparent", "output_format": "jpeg"})
+        check_failure(result, 400, "invalid_request")
+    assert len(sends) == len(receipts) == 1
+
+
+async def test_interrupted_stream_preserves_locale_and_operation(router_url: Router) -> None:
+    url, sends, receipts = router_url
+    headers = {"authorization": "Bearer managed", "accept-language": "ru"}
+    async with httpx2.AsyncClient(base_url=url, trust_env=False, headers=headers) as client:
+        result = await client.post("chat/completions", json={
+            "model": "test/chat", "stream": True, "messages": [{"role": "user", "content": "partial-tool"}],
+        })
+    assert result.status_code == 200 and "[DONE]" not in result.text
+    assert "Поток прерван" in result.text and "outcome_unknown" in result.text
+    assert result.headers["x-request-id"] in result.text
+    assert len(receipts) == len(sends) == 1 and receipts[0]["outcome"] == "unknown"
+    assert result.headers["x-request-id"] == receipts[0]["operation_id"]
+
+
+@pytest.mark.parametrize(("preference", "language"), [
+    ("ru;q=0, en", "en"),
+    ("de, en;q=0.2, ru-RU;q=0.8", "ru"),
+    ("es, RU;q=0.8, en;q=0.8", "ru"),
+    ("en, ru", "en"),
+    ("ru;q=0, *", "en"),
+    ("de, *;q=1, en;q=0", "ru"),
+    ("ru;q=NaN", "en"),
+])
+async def test_error_language_priority(router_url: Router, preference: str, language: str) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.get("models", headers={"accept-language": preference})
+    message = check_failure(response, 401, "invalid_api_key")
+    assert response.headers["content-language"] == language
+    assert message.startswith("Передайте" if language == "ru" else "Supply")
+    assert not sends and not receipts
+
+
+@pytest.mark.parametrize("names", [
+    ("image", "image"), ("image", "image[]"), ("image[]", "image"), ("image[]", "mask", "mask"),
+])
+async def test_ambiguous_image_form_is_rejected(router_url: Router, names: tuple[str, ...]) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"authorization": "Bearer managed"}) as client:
+        response = await client.post("images/edits", data={"model": "test/image", "prompt": "private"},
+                                     files=[(name, ("private.png", PNG, "image/png")) for name in names])
+        check_failure(response, 400, "invalid_multipart")
+        generation = await client.post("images/generations", json={
+            "model": "test/image", "prompt": "private", "image": [1, 2],
+        })
+        check_failure(generation, 400, "invalid_request")
+    assert not sends and not receipts

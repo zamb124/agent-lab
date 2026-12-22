@@ -12,9 +12,9 @@ let dom: ReturnType<typeof installDomShim> | undefined;
 beforeEach(() => {
     dom = installDomShim();
     if (!dom) throw new Error('dom required');
-    dom.window.location.pathname = '/crm/dashboard';
+    dom.window.location.pathname = '/networkle/dashboard';
     Object.defineProperty(globalThis.location, 'pathname', {
-        value: '/crm/dashboard',
+        value: '/networkle/dashboard',
         configurable: true,
     });
 });
@@ -59,7 +59,7 @@ describe('filesReducer', () => {
 
 describe('buildFileDownloadUrl', () => {
     it('собирает URL с encode для segment текущего SPA', () => {
-        expect(buildFileDownloadUrl('file id with space')).toBe('/crm/api/v1/files/download/file%20id%20with%20space');
+        expect(buildFileDownloadUrl('file id with space')).toBe('/networkle/api/v1/files/download/file%20id%20with%20space');
     });
 
     it('пустой fileId — throw', () => {

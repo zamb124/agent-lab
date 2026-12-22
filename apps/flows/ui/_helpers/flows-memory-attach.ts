@@ -12,11 +12,11 @@
  * Все функции бросают на отсутствии обязательных аргументов и не мутируют вход.
  */
 
+import { memoryBankAddress } from '../../../networkle/ui/_helpers/memory-query.js';
 import { asObject, isPlainObject } from './flows-resolvers.js';
 
 export function memoryAddress(resource: Record<string, unknown>): string {
-    const id = asObject(resource.config).publication_id;
-    return typeof id === 'string' ? `publication:${id}` : memoryNamespaceOf(resource);
+    return memoryBankAddress(asObject(resource.config));
 }
 
 export const AGENT_MEMORY_RESOURCE_TYPE = 'agent_memory';

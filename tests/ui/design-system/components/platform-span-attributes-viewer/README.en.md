@@ -1,6 +1,6 @@
 # Span Attributes Viewer
 
-`platform-span-attributes-viewer` is imported from `@platform/lib/components/platform-span-attributes-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-span-attributes-viewer.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-span-attributes-viewer` is imported from `@platform/lib/components/platform-span-attributes-viewer.js`. Contract sources: `core/frontend/static/lib/components/platform-span-attributes-viewer.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-span-attributes-viewer.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-span-attributes-viewer/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-span-attributes-viewer.spec.ts
 uv run pytest tests/ui/design-system/components/platform-span-attributes-viewer/playwright.spec.py -v
 ```

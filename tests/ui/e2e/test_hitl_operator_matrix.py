@@ -1,8 +1,7 @@
-"""HITL матрица оператора: доступ, complete click, комментарии, panel, файлы, CRM."""
+"""HITL матрица оператора: доступ, complete click, комментарии, panel, файлы, NetWorkle."""
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 
@@ -24,8 +23,8 @@ from tests.ui.e2e.hitl_e2e_bridge import (
     hitl_wait_work_item_terminal,
 )
 from tests.ui.e2e.worktracker_e2e_helpers import (
-    crm_open_work_item_page,
     flows_user_chat_wait_text,
+    networkle_open_work_item_page,
     worktracker_add_comment,
     worktracker_api_complete_work_item_response,
     worktracker_claim_task,
@@ -39,7 +38,7 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
 
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+pytestmark = pytest.mark.sandbox_vm
 
 _MIN_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
@@ -332,46 +331,46 @@ async def test_hitl_composer_readonly_after_done(
 
 
 @pytest.mark.scenario(
-    service="crm",
+    service="networkle",
     tag="tasks",
     timeout_seconds=60,
-    doc_slug="hitl-open-from-crm",
-    title="Открыть HITL-задачу из CRM в разделе задач",
+    doc_slug="hitl-open-from-networkle",
+    title="Открыть HITL-задачу из NetWorkle в разделе задач",
     description=(
-        "**Для чего:** Перейдите из CRM к задаче, в которой агент ждёт решения сотрудника.\n\n"
-        "**Какие проблемы решает:** в CRM нет чата с покупателем — если ответить там комментарием, "
+        "**Для чего:** Перейдите из NetWorkle к задаче, в которой агент ждёт решения сотрудника.\n\n"
+        "**Какие проблемы решает:** в NetWorkle нет чата с покупателем — если ответить там комментарием, "
         "покупатель ничего не увидит.\n\n"
         "**Результат:** кнопка «Открыть в задачах» ведёт на карточку HITL со встроенным чатом."
     ),
-    title_en="Open an HITL task from CRM in Tasks",
+    title_en="Open an HITL task from NetWorkle in Tasks",
     description_en=(
-        "**What for:** Open a task awaiting a human decision from CRM.\n\n"
-        "**Problems it solves:** CRM has no customer chat — a comment there never reaches the buyer.\n\n"
+        "**What for:** Open a task awaiting a human decision from NetWorkle.\n\n"
+        "**Problems it solves:** NetWorkle has no customer chat — a comment there never reaches the buyer.\n\n"
         "**Result:** Open in Tasks takes you to the HITL card with the embedded chat."
     ),
 )
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(360)
-async def test_hitl_crm_open_in_tasks(
+async def test_hitl_networkle_open_in_tasks(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
     worktracker_ui: AppUI,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     hitl_demo_ready: str,
     flows_service,
     taskiq_worker,
     worktracker_http_service,
-    crm_service,
+    networkle_service,
 ) -> None:
     _ = (
         hitl_demo_ready,
         flows_service,
         taskiq_worker,
         worktracker_http_service,
-        crm_service,
+        networkle_service,
         auth_token_system,
     )
     await flows_open_chat_page(ui_page_system, flows_ui, EXAMPLE_GRAPH_ID)
@@ -382,23 +381,23 @@ async def test_hitl_crm_open_in_tasks(
         work_item_id,
         GREEN_GARDEN_TAKEOVER_MESSAGE,
     )
-    crm_page = await ui_page_system.context.new_page()
+    networkle_page = await ui_page_system.context.new_page()
     try:
-        detail = await crm_open_work_item_page(crm_page, crm_ui, work_item_id)
+        detail = await networkle_open_work_item_page(networkle_page, networkle_ui, work_item_id)
         await expect(detail.locator("platform-flow-ui")).to_have_count(0)
         cta = detail.get_by_role("button", name=re.compile(r"Открыть в задачах|Open in Tasks"))
         await expect(cta).to_be_visible(timeout=15_000)
         await scenario.step(
-            "Откройте карточку HITL в CRM",
-            crm_page,
-            screenshot_name="crm-hitl-card",
-            label_en="Open the HITL card in CRM",
+            "Откройте карточку HITL в NetWorkle",
+            networkle_page,
+            screenshot_name="networkle-hitl-card",
+            label_en="Open the HITL card in NetWorkle",
             details=(
-                "По прямой ссылке откройте задачу передачи оператору в CRM. Здесь "
+                "По прямой ссылке откройте задачу передачи оператору в NetWorkle. Здесь "
                 "нет чата с покупателем — только свойства задачи и кнопка перехода."
             ),
             details_en=(
-                "Open the operator-handoff task in CRM via a direct link. There is "
+                "Open the operator-handoff task in NetWorkle via a direct link. There is "
                 "no customer chat here — only task properties and a jump button."
             ),
             focus=cta,
@@ -406,21 +405,21 @@ async def test_hitl_crm_open_in_tasks(
         await cta.click()
         await scenario.step(
             "Нажмите «Открыть в задачах»",
-            crm_page,
-            screenshot_name="crm-open-in-tasks-click",
+            networkle_page,
+            screenshot_name="networkle-open-in-tasks-click",
             label_en="Click Open in Tasks",
             details=(
-                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В CRM поле ответаа HITL нет — "
+                "Кнопка ведёт в раздел задач, где живёт диалог с покупателем. В NetWorkle поле ответаа HITL нет — "
                 "отвечать нужно там."
             ),
             details_en=(
                 "The button takes you to Tasks, where the customer dialog lives. "
-                "CRM has no HITL composer — reply there."
+                "NetWorkle has no HITL composer — reply there."
             ),
             focus=None,
         )
     finally:
-        await crm_page.close()
+        await networkle_page.close()
     wt_page = await ui_page_system.context.new_page()
     try:
         editor = await worktracker_open_task_page(wt_page, worktracker_ui, work_item_id)
@@ -428,7 +427,7 @@ async def test_hitl_crm_open_in_tasks(
         await scenario.step(
             "Проверьте чат в разделе задач",
             wt_page,
-            screenshot_name="worktracker-hitl-from-crm",
+            screenshot_name="worktracker-hitl-from-networkle",
             label_en="Check the chat in Tasks",
             details=(
                 "Карточка в задачах показывает встроенный диалог с покупателем — "
@@ -449,14 +448,14 @@ async def test_hitl_crm_open_in_tasks(
             label_en="Confirm the composer lives here",
             details=(
                 "**Демонстрация результата.** После «Взять себе» в карточке задач "
-                "появляется поле ответа покупателю. В CRM его не было.\n\n"
-                "**Итог.** Из CRM вы умеете перейти в HITL-задачу и отвечать "
+                "появляется поле ответа покупателю. В NetWorkle его не было.\n\n"
+                "**Итог.** Из NetWorkle вы умеете перейти в HITL-задачу и отвечать "
                 "покупателю в разделе задач."
             ),
             details_en=(
                 "**Result demonstration.** After claim, the Tasks card shows the "
-                "customer reply field. CRM did not have it.\n\n"
-                "**Summary.** From CRM you can jump to the HITL task and reply to "
+                "customer reply field. NetWorkle did not have it.\n\n"
+                "**Summary.** From NetWorkle you can jump to the HITL task and reply to "
                 "the customer in Tasks."
             ),
             focus=None,

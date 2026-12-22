@@ -12,40 +12,16 @@ import pytest_asyncio
 from httpx2 import AsyncClient
 
 from apps.shop.di import ShopDi
+from core.types import JsonObject, require_json_array, require_json_object
 from tests.fixtures.shop import API_PREFIX
+from tests.shop.builders import create_product, create_shop, field_id
 
 _SHOPS = f"{API_PREFIX}/shops"
 
 
-async def _make_shop(
-    client: AsyncClient, slug: str, **overrides: Any
-) -> dict[str, Any]:
-    payload = {
-        "slug": slug,
-        "name": f"Shop {slug}",
-        "kind": "restaurant",
-        "lat": 55.7512,
-        "lng": 37.6184,
-        **overrides,
-    }
-    resp = await client.post(_SHOPS, json=payload)
-    assert resp.status_code == 200, resp.text
-    return resp.json()
-
-
-async def _make_category(client: AsyncClient, shop_id: str, name: str) -> dict[str, Any]:
+async def _make_category(client: AsyncClient, shop: JsonObject, name: str) -> dict[str, Any]:
+    shop_id = field_id(shop, "shop_id")
     resp = await client.post(f"{_SHOPS}/{shop_id}/categories", json={"name": name})
-    assert resp.status_code == 200, resp.text
-    return resp.json()
-
-
-async def _make_product(
-    client: AsyncClient, shop_id: str, name: str, price: int, **overrides: Any
-) -> dict[str, Any]:
-    resp = await client.post(
-        f"{_SHOPS}/{shop_id}/products",
-        json={"name": name, "price_minor": price, **overrides},
-    )
     assert resp.status_code == 200, resp.text
     return resp.json()
 
@@ -55,10 +31,11 @@ class TestShopCrud:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"test-{unique_id[:8]}"
-        created = await _make_shop(shop_client, slug)
+        created = await create_shop(shop_client, slug)
         assert created["slug"] == slug
         assert created["status"] == "draft"
-        assert created["storefront_url"].startswith(f"https://{slug}.")
+        url = created["storefront_url"]
+        assert isinstance(url, str) and url.startswith(f"https://{slug}.")
         listed = (await shop_client.get(_SHOPS)).json()
         assert any(s["shop_id"] == created["shop_id"] for s in listed["items"])
         got = (await shop_client.get(f"{_SHOPS}/{created['shop_id']}")).json()
@@ -68,7 +45,7 @@ class TestShopCrud:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"dup-{unique_id[:8]}"
-        await _make_shop(shop_client, slug)
+        await create_shop(shop_client, slug)
         resp = await shop_client.post(
             _SHOPS, json={"slug": slug, "name": "Other", "lat": 55.7512, "lng": 37.6184}
         )
@@ -91,7 +68,7 @@ class TestShopCrud:
     async def test_update_shop_fields(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"upd-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"upd-{unique_id[:8]}")
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}",
             json={
@@ -113,7 +90,7 @@ class TestShopCrud:
     async def test_publish_and_suspend(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"pub-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"pub-{unique_id[:8]}")
         resp = await shop_client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
         assert resp.status_code == 200
         assert resp.json()["status"] == "published"
@@ -139,7 +116,7 @@ class TestShopCrud:
     async def test_published_shop_cannot_lose_geo_point(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"clr-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"clr-{unique_id[:8]}")
         resp = await shop_client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
         assert resp.status_code == 200
         resp = await shop_client.patch(
@@ -160,11 +137,11 @@ class TestShopCrud:
     async def test_delete_shop_excluded_from_list(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"del-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"del-{unique_id[:8]}")
         resp = await shop_client.delete(f"{_SHOPS}/{shop['shop_id']}")
         assert resp.status_code == 200
         listed = (await shop_client.get(_SHOPS)).json()
-        assert all(s["shop_id"] != shop["shop_id"] for s in listed["items"])
+        assert all(s["shop_id"] != field_id(shop, "shop_id") for s in listed["items"])
         resp = await shop_client.get(f"{_SHOPS}/{shop['shop_id']}")
         assert resp.status_code == 404
 
@@ -176,11 +153,11 @@ class TestTenantIsolation:
         shop_client_company2: AsyncClient,
         unique_id: str,
     ) -> None:
-        shop = await _make_shop(shop_client, f"iso-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"iso-{unique_id[:8]}")
         resp = await shop_client_company2.get(f"{_SHOPS}/{shop['shop_id']}")
         assert resp.status_code == 404
         listed = (await shop_client_company2.get(_SHOPS)).json()
-        assert all(s["shop_id"] != shop["shop_id"] for s in listed["items"])
+        assert all(s["shop_id"] != field_id(shop, "shop_id") for s in listed["items"])
         for method, url in (
             ("patch", f"{_SHOPS}/{shop['shop_id']}"),
             ("delete", f"{_SHOPS}/{shop['shop_id']}"),
@@ -202,9 +179,9 @@ class TestCatalog:
     async def test_category_crud_and_sort(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"cat-{unique_id[:8]}")
-        first = await _make_category(shop_client, shop["shop_id"], "Пицца")
-        second = await _make_category(shop_client, shop["shop_id"], "Напитки")
+        shop = await create_shop(shop_client, f"cat-{unique_id[:8]}")
+        first = await _make_category(shop_client, shop, "Пицца")
+        second = await _make_category(shop_client, shop, "Напитки")
         assert second["sort"] > first["sort"]
         listed = (
             await shop_client.get(f"{_SHOPS}/{shop['shop_id']}/categories")
@@ -223,11 +200,11 @@ class TestCatalog:
     async def test_product_crud(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"prod-{unique_id[:8]}")
-        cat = await _make_category(shop_client, shop["shop_id"], "Пицца")
-        product = await _make_product(
+        shop = await create_shop(shop_client, f"prod-{unique_id[:8]}")
+        cat = await _make_category(shop_client, shop, "Пицца")
+        product = await create_product(
             shop_client,
-            shop["shop_id"],
+            field_id(shop, "shop_id"),
             "Маргарита",
             55000,
             category_id=cat["shop_category_id"],
@@ -263,14 +240,13 @@ class TestCatalog:
     ) -> None:
         """Собственный набор меток: новая метка через shop/update, применение
         к товару, удаление используемой метки запрещено конфликтом."""
-        shop = await _make_shop(shop_client, f"bdgd-{unique_id[:8]}")
-        defaults = [b["key"] for b in shop["badges"]]
-        assert defaults == ["hit", "new", "spicy", "vegan", "chef"]
-        assert shop["badges"][0]["icon_path"].startswith("M")
-        def wire(badges: list[dict[str, Any]]) -> list[dict[str, Any]]:
-            return [{"key": b["key"], "label": b["label"], "icon": b["icon"]} for b in badges]
-
-        custom = wire(shop["badges"]) + [{"label": "Без лактозы", "icon": "eco"}]
+        shop = await create_shop(shop_client, f"bdgd-{unique_id[:8]}")
+        badges = [require_json_object(b) for b in require_json_array(shop["badges"])]
+        assert [b["key"] for b in badges] == ["hit", "new", "spicy", "vegan", "chef"]
+        icon = badges[0]["icon_path"]
+        assert isinstance(icon, str) and icon.startswith("M")
+        custom = [{key: b[key] for key in ("key", "label", "icon")} for b in badges]
+        custom.append({"label": "Без лактозы", "icon": "eco"})
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}", json={"badges": custom}
         )
@@ -278,8 +254,8 @@ class TestCatalog:
         updated = resp.json()["badges"]
         assert updated[-1]["label"] == "Без лактозы"
         lactose_free = updated[-1]["key"]
-        product = await _make_product(
-            shop_client, shop["shop_id"], "Салат", 30000, badges=[lactose_free]
+        product = await create_product(
+            shop_client, field_id(shop, "shop_id"), "Салат", 30000, badges=[lactose_free]
         )
         assert product["badges"] == [lactose_free]
         conflict = await shop_client.patch(
@@ -297,13 +273,13 @@ class TestCatalog:
     ) -> None:
         """products/reorder переставляет позиции: ids получают сорт. значения
         в новом порядке, посторонние товары не затрагиваются."""
-        shop = await _make_shop(shop_client, f"reo-{unique_id[:8]}")
-        cat = await _make_category(shop_client, shop["shop_id"], "Пицца")
-        other_cat = await _make_category(shop_client, shop["shop_id"], "Напитки")
-        a = await _make_product(shop_client, shop["shop_id"], "A", 100, category_id=cat["shop_category_id"])
-        b = await _make_product(shop_client, shop["shop_id"], "B", 200, category_id=cat["shop_category_id"])
-        c = await _make_product(shop_client, shop["shop_id"], "C", 300, category_id=cat["shop_category_id"])
-        other = await _make_product(shop_client, shop["shop_id"], "Z", 400, category_id=other_cat["shop_category_id"])
+        shop = await create_shop(shop_client, f"reo-{unique_id[:8]}")
+        cat = await _make_category(shop_client, shop, "Пицца")
+        other_cat = await _make_category(shop_client, shop, "Напитки")
+        a = await create_product(shop_client, field_id(shop, "shop_id"), "A", 100, category_id=cat["shop_category_id"])
+        b = await create_product(shop_client, field_id(shop, "shop_id"), "B", 200, category_id=cat["shop_category_id"])
+        c = await create_product(shop_client, field_id(shop, "shop_id"), "C", 300, category_id=cat["shop_category_id"])
+        other = await create_product(shop_client, field_id(shop, "shop_id"), "Z", 400, category_id=other_cat["shop_category_id"])
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products/reorder",
             json={"product_ids": [c["product_id"], a["product_id"], b["product_id"]]},
@@ -325,10 +301,10 @@ class TestCatalog:
     ) -> None:
         """categories/reorder принимает полное дерево items — parent_id и
         per-sibling sort назначаются сервером."""
-        shop = await _make_shop(shop_client, f"creo-{unique_id[:8]}")
-        a = await _make_category(shop_client, shop["shop_id"], "A")
-        b = await _make_category(shop_client, shop["shop_id"], "B")
-        c = await _make_category(shop_client, shop["shop_id"], "C")
+        shop = await create_shop(shop_client, f"creo-{unique_id[:8]}")
+        a = await _make_category(shop_client, shop, "A")
+        b = await _make_category(shop_client, shop, "B")
+        c = await _make_category(shop_client, shop, "C")
         items = [
             {"category_id": c["shop_category_id"], "parent_id": None},
             {"category_id": b["shop_category_id"], "parent_id": c["shop_category_id"]},
@@ -352,9 +328,9 @@ class TestCatalog:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Reorder отклоняет неполный набор, чужие parent_id и циклы."""
-        shop = await _make_shop(shop_client, f"crv-{unique_id[:8]}")
-        a = await _make_category(shop_client, shop["shop_id"], "A")
-        b = await _make_category(shop_client, shop["shop_id"], "B")
+        shop = await create_shop(shop_client, f"crv-{unique_id[:8]}")
+        a = await _make_category(shop_client, shop, "A")
+        b = await _make_category(shop_client, shop, "B")
 
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/categories/reorder",
@@ -394,10 +370,10 @@ class TestCatalog:
     async def test_categories_reorder_foreign_category_rejected(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop_a = await _make_shop(shop_client, f"ra-{unique_id[:8]}")
-        shop_b = await _make_shop(shop_client, f"rb-{unique_id[:8]}")
-        own = await _make_category(shop_client, shop_a["shop_id"], "Своя")
-        foreign = await _make_category(shop_client, shop_b["shop_id"], "Чужая")
+        shop_a = await create_shop(shop_client, f"ra-{unique_id[:8]}")
+        shop_b = await create_shop(shop_client, f"rb-{unique_id[:8]}")
+        own = await _make_category(shop_client, shop_a, "Своя")
+        foreign = await _make_category(shop_client, shop_b, "Чужая")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop_a['shop_id']}/categories/reorder",
             json={"items": [
@@ -410,9 +386,9 @@ class TestCatalog:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Подкатегория создаётся с parent_id; чужой родитель отклоняется."""
-        shop = await _make_shop(shop_client, f"cp-{unique_id[:8]}")
-        other = await _make_shop(shop_client, f"co-{unique_id[:8]}")
-        parent = await _make_category(shop_client, shop["shop_id"], "Пицца")
+        shop = await create_shop(shop_client, f"cp-{unique_id[:8]}")
+        other = await create_shop(shop_client, f"co-{unique_id[:8]}")
+        parent = await _make_category(shop_client, shop, "Пицца")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/categories",
             json={"name": "Классика", "parent_id": parent["shop_category_id"]},
@@ -425,7 +401,7 @@ class TestCatalog:
             json={"name": "Авторская", "parent_id": parent["shop_category_id"]},
         )
         assert second.json()["sort"] == child["sort"] + 1
-        foreign_parent = await _make_category(shop_client, other["shop_id"], "Чужая")
+        foreign_parent = await _make_category(shop_client, other, "Чужая")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/categories",
             json={"name": "X", "parent_id": foreign_parent["shop_category_id"]},
@@ -436,8 +412,8 @@ class TestCatalog:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Удаление категории поднимает детей и товары на уровень её родителя."""
-        shop = await _make_shop(shop_client, f"cd-{unique_id[:8]}")
-        root = await _make_category(shop_client, shop["shop_id"], "Root")
+        shop = await create_shop(shop_client, f"cd-{unique_id[:8]}")
+        root = await _make_category(shop_client, shop, "Root")
         mid_resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/categories",
             json={"name": "Mid", "parent_id": root["shop_category_id"]},
@@ -448,8 +424,8 @@ class TestCatalog:
             json={"name": "Leaf", "parent_id": mid["shop_category_id"]},
         )
         leaf = leaf_resp.json()
-        product = await _make_product(
-            shop_client, shop["shop_id"], "P", 100, category_id=mid["shop_category_id"]
+        product = await create_product(
+            shop_client, field_id(shop, "shop_id"), "P", 100, category_id=mid["shop_category_id"]
         )
         resp = await shop_client.delete(
             f"{_SHOPS}/{shop['shop_id']}/categories/{mid['shop_category_id']}"
@@ -478,14 +454,14 @@ class TestCatalog:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Перенос товара в другую категорию ставит его в конец целевой группы."""
-        shop = await _make_shop(shop_client, f"pm-{unique_id[:8]}")
-        cat_a = await _make_category(shop_client, shop["shop_id"], "A")
-        cat_b = await _make_category(shop_client, shop["shop_id"], "B")
-        existing = await _make_product(
-            shop_client, shop["shop_id"], "X", 100, category_id=cat_b["shop_category_id"]
+        shop = await create_shop(shop_client, f"pm-{unique_id[:8]}")
+        cat_a = await _make_category(shop_client, shop, "A")
+        cat_b = await _make_category(shop_client, shop, "B")
+        existing = await create_product(
+            shop_client, field_id(shop, "shop_id"), "X", 100, category_id=cat_b["shop_category_id"]
         )
-        moved = await _make_product(
-            shop_client, shop["shop_id"], "Y", 100, category_id=cat_a["shop_category_id"]
+        moved = await create_product(
+            shop_client, field_id(shop, "shop_id"), "Y", 100, category_id=cat_a["shop_category_id"]
         )
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}/products/{moved['product_id']}",
@@ -498,9 +474,9 @@ class TestCatalog:
     async def test_product_foreign_category_rejected(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop_a = await _make_shop(shop_client, f"a-{unique_id[:8]}")
-        shop_b = await _make_shop(shop_client, f"b-{unique_id[:8]}")
-        cat_b = await _make_category(shop_client, shop_b["shop_id"], "Чужая")
+        shop_a = await create_shop(shop_client, f"a-{unique_id[:8]}")
+        shop_b = await create_shop(shop_client, f"b-{unique_id[:8]}")
+        cat_b = await _make_category(shop_client, shop_b, "Чужая")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop_a['shop_id']}/products",
             json={
@@ -517,7 +493,7 @@ class TestCatalog:
         shop_client_company2: AsyncClient,
         unique_id: str,
     ) -> None:
-        shop = await _make_shop(shop_client, f"ciso-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"ciso-{unique_id[:8]}")
         for url in (
             f"{_SHOPS}/{shop['shop_id']}/categories",
             f"{_SHOPS}/{shop['shop_id']}/products",
@@ -530,8 +506,8 @@ class TestCatalog:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Импорт списка блюд одной командой: сортировка, категория, итоговый список."""
-        shop = await _make_shop(shop_client, f"imp-{unique_id[:8]}")
-        category = await _make_category(shop_client, shop["shop_id"], "Горячее")
+        shop = await create_shop(shop_client, f"imp-{unique_id[:8]}")
+        category = await _make_category(shop_client, shop, "Горячее")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products/import",
             json={
@@ -562,9 +538,9 @@ class TestCatalog:
     async def test_products_import_foreign_category_rejected(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop_a = await _make_shop(shop_client, f"impa-{unique_id[:8]}")
-        shop_b = await _make_shop(shop_client, f"impb-{unique_id[:8]}")
-        cat_b = await _make_category(shop_client, shop_b["shop_id"], "Чужая")
+        shop_a = await create_shop(shop_client, f"impa-{unique_id[:8]}")
+        shop_b = await create_shop(shop_client, f"impb-{unique_id[:8]}")
+        cat_b = await _make_category(shop_client, shop_b, "Чужая")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop_a['shop_id']}/products/import",
             json={
@@ -577,7 +553,7 @@ class TestCatalog:
     async def test_products_import_empty_rejected(
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
-        shop = await _make_shop(shop_client, f"impe-{unique_id[:8]}")
+        shop = await create_shop(shop_client, f"impe-{unique_id[:8]}")
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products/import",
             json={"items": []},
@@ -596,16 +572,16 @@ class TestMenuImportDraft:
         """Черновик из секций агента: совпавшее имя обновляет листинг, новое создаёт."""
         from apps.shop.models.shop import Shop
 
-        shop = await _make_shop(shop_client, f"mimp-{unique_id[:8]}")
-        existing = await _make_product(shop_client, shop["shop_id"], "Борщ", 10000)
+        shop = await create_shop(shop_client, f"mimp-{unique_id[:8]}")
+        existing = await create_product(shop_client, field_id(shop, "shop_id"), "Борщ", 10000)
         assert existing["ingredients"] == []
         assert existing["allergens"] == []
-        stored = await Shop.get(shop["shop_id"])
+        stored = await Shop.get(field_id(shop, "shop_id"))
         assert stored is not None
         compote_name = f"Компот {unique_id[:6]}"
         draft = await di.menu_import_service.store_agent_payload(
             stored.company_id,
-            shop["shop_id"],
+            field_id(shop, "shop_id"),
             {
                 "failure_reason": "",
                 "sections": [

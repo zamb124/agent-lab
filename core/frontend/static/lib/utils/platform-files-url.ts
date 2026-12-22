@@ -2,7 +2,7 @@
  * Публичные URL Files API текущего сервиса (без frontend-канона для peer).
  *
  * Segment берётся явно: opts → setPlatformFilesRouteSegment (PlatformApp.getBaseUrl)
- * → первый сегмент pathname, если он известный ingress Files (`/crm/...`).
+ * → первый сегмент pathname, если он известный ingress Files (`/networkle/...`).
  * Frontend SPA (router base ``, getBaseUrl `/frontend`) обязан bind'ить `frontend`.
  */
 
@@ -10,7 +10,7 @@
 export const PLATFORM_FILES_ROUTE_SEGMENTS = Object.freeze(
     new Set([
         'frontend',
-        'crm',
+        'networkle',
         'sync',
         'flows',
         'geo',
@@ -120,7 +120,7 @@ export function resolvePlatformFilesRouteSegment(opts: PlatformFilesRouteOpts = 
     throw new Error(
         'resolvePlatformFilesRouteSegment: service path segment required '
             + '(setPlatformFilesRouteSegment from PlatformApp.getBaseUrl, '
-            + 'or open SPA under /crm|/sync|/flows|/documents|/frontend/...)',
+            + 'or open SPA under /networkle|/sync|/flows|/documents|/frontend/...)',
     );
 }
 
@@ -130,7 +130,7 @@ export function resolvePlatformFilesRouteSegment(opts: PlatformFilesRouteOpts = 
  *   filesApiBase?: string,
  *   routeSegment?: string,
  * }} [opts]
- * @returns {string} `/crm/api/v1/files` (без trailing slash)
+ * @returns {string} `/networkle/api/v1/files` (без trailing slash)
  */
 export function resolvePlatformFilesApiBase(opts: PlatformFilesRouteOpts = {}): string {
     if (typeof opts.filesApiBase === 'string' && opts.filesApiBase.trim() !== '') {

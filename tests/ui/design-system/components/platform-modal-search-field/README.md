@@ -1,6 +1,6 @@
 # Modal Search Field
 
-`platform-modal-search-field` импортируется из `@platform/lib/components/platform-modal-search-field.js`. Источник контракта: `core/frontend/static/lib/components/platform-modal-search-field.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-modal-search-field` импортируется из `@platform/lib/components/platform-modal-search-field.js`. Источник контракта: `core/frontend/static/lib/components/platform-modal-search-field.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-modal-search-field.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-modal-search-field/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-modal-search-field.spec.ts
 uv run pytest tests/ui/design-system/components/platform-modal-search-field/playwright.spec.py -v
 ```

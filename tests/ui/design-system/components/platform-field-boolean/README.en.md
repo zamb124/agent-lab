@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-field-boolean/contract.spec.ts
+npm run test:core-browser -- --files tests/ui/design-system/components/platform-field-boolean/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-field-boolean/playwright.spec.py -v
 ```

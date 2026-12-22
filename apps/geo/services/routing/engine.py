@@ -116,41 +116,8 @@ class GeoRoutingEngine:
         стоит пропорциональную долю; вход в точку финиша — с концов её
         ребра. Гаджет-граф — штрафы поворотов/барьеров/светофоров в переходах.
         """
-        vids_v: memoryview = memoryview(g.vertex_ids)
-        succ: list[tuple[int, float, bool]] = []  # node, cost, выезд к target-концу
-        if start.cost > 0:
-            succ.append(
-                (
-                    g.arrival(_req_vidx(vids_v, start.target), start.edge_id),
-                    (1.0 - start.fraction) * start.cost,
-                    True,
-                )
-            )
-        if start.rcost > 0:
-            succ.append(
-                (
-                    g.arrival(_req_vidx(vids_v, start.source), start.edge_id),
-                    start.fraction * start.rcost,
-                    False,
-                )
-            )
-        preds: list[tuple[int, float, bool]] = []  # node, cost, въезд со source-конца
-        if end.cost > 0:
-            preds.append(
-                (
-                    g.departure(_req_vidx(vids_v, end.source), end.edge_id),
-                    end.fraction * end.cost,
-                    True,
-                )
-            )
-        if end.rcost > 0:
-            preds.append(
-                (
-                    g.departure(_req_vidx(vids_v, end.target), end.edge_id),
-                    (1.0 - end.fraction) * end.rcost,
-                    False,
-                )
-            )
+        succ = _connections(g, start, origin=True)
+        preds = _connections(g, end, origin=False)
         if not succ or not preds:
             return None
         dist, pred = dijkstra(
@@ -174,12 +141,15 @@ class GeoRoutingEngine:
             return direct
         if direct is not None and direct.total_cost <= best:
             return direct
-        src_node, _, fwd_start = succ[bi]
-        dst_node, _, fwd_end = preds[bj]
+        src_node, _, first = succ[bi]
+        dst_node, _, last = preds[bj]
         edge_ids = self._reconstruct(g, pred_mv, bi * ncol, src_node, dst_node)
-        legs = [_start_leg(start, fwd_start)]
+        legs = [first] if first is not None else []
         legs.extend(PathLeg(eid, 0.0, 1.0, back) for eid, back in edge_ids)
-        legs.append(_end_leg(end, fwd_end))
+        if last is not None:
+            legs.append(last)
+        if not legs:  # Обе привязки совпали с одной вершиной.
+            legs.append(PathLeg(end.edge_id, end.fraction, end.fraction, False))
         return PathResult(total_cost=best, legs=legs)
 
     def _reconstruct(
@@ -289,13 +259,27 @@ def _direct_same_edge(start: EdgePoint, end: EdgePoint) -> PathResult | None:
     return direct
 
 
-def _start_leg(p: EdgePoint, forward: bool) -> PathLeg:
-    if forward:
-        return PathLeg(p.edge_id, p.fraction, 1.0, False)
-    return PathLeg(p.edge_id, 0.0, p.fraction, True)
+def _connections(
+    g: ModeGraphs, point: EdgePoint, *, origin: bool
+) -> list[tuple[int, float, PathLeg | None]]:
+    """На вершине нет проезда по snap-ребру, внутри действует его направление."""
+    vertices = memoryview(g.vertex_ids)
+    fraction = point.fraction
+    if fraction in (0.0, 1.0):
+        vertex = _req_vidx(vertices, point.source if fraction == 0.0 else point.target)
+        node = vertex if origin else g.finish_node.get(vertex, vertex)
+        return [(node, 0.0, None)]
 
-
-def _end_leg(p: EdgePoint, from_source: bool) -> PathLeg:
-    if from_source:
-        return PathLeg(p.edge_id, 0.0, p.fraction, False)
-    return PathLeg(p.edge_id, p.fraction, 1.0, True)
+    connect = g.arrival if origin else g.departure
+    options: list[tuple[int, float, PathLeg | None]] = []
+    for target, vertex, lo, hi in (
+        (False, point.source, 0.0, fraction),
+        (True, point.target, fraction, 1.0),
+    ):
+        backward = origin != target
+        cost = point.rcost if backward else point.cost
+        if cost > 0:
+            node = connect(_req_vidx(vertices, vertex), point.edge_id)
+            leg = PathLeg(point.edge_id, lo, hi, backward)
+            options.append((node, (hi - lo) * cost, leg))
+    return options

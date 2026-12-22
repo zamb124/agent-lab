@@ -8,7 +8,7 @@ tests/core/files/example-docs/pdf/invalid-pdf-structure-pdfminer-entire-doc.pdf 
 apps/agent/desktop/patches/*.patch text eol=lf
 
 # Исходники проверяются побайтно по SHA-256.
-apps/crm/memory_banks/sources/* binary
+apps/networkle/memory_banks/sources/* binary
 
 # Preserve the exact bytes covered by the detached PKCS#7 samples.
 tests/core/files/fixtures/formats/invoice.yml -text

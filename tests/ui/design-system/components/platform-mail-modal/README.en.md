@@ -1,6 +1,6 @@
 # Mail Modal
 
-`platform-mail-modal` is imported from `@platform/lib/components/platform-mail-modal.js`. Contract sources: `core/frontend/static/lib/components/platform-mail-modal.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-mail-modal` is imported from `@platform/lib/components/platform-mail-modal.js`. Contract sources: `core/frontend/static/lib/components/platform-mail-modal.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-mail-navigation.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mail-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-mail-navigation.spec.ts
 uv run pytest tests/ui/design-system/components/platform-mail-modal/playwright.spec.py -v
 ```

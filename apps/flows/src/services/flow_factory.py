@@ -212,6 +212,10 @@ class FlowFactory:
 
         return await Flow.from_config(
             config_dict,
+            bound_variable_keys=tuple(
+                key for key, value in effective["variables"].items()
+                if VarResolver.contains_reference(value)
+            ),
             node_constructor=self.node_constructor,
             tool_registry=tool_registry,
             flow_factory=self,

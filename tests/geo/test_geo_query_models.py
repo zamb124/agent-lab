@@ -15,6 +15,7 @@ from oxyde import execute_raw
 from apps.geo.models.geo_address import GeoAddress
 from apps.geo.models.geo_barrier import GeoBarrier
 from apps.geo.models.geo_road_edge import GeoRoadEdge
+from tests.fixtures.geo import Road
 
 
 def _generation(unique_id: str) -> int:
@@ -45,7 +46,7 @@ def _zone(lat: float, lng: float) -> str:
 
 async def _delete_generation(generation: int, region: str) -> None:
     _ = await execute_raw(
-        "DELETE FROM geo_addresses WHERE generation = $1 OR region = $2",
+        "DELETE FROM geo_addresses WHERE (generation > 0 AND generation = $1) OR region = $2",
         [generation, region],
         using="geo",
     )
@@ -200,35 +201,17 @@ async def test_road_edge_snap_respects_mode_and_rejects_unknown(unique_id: str) 
     car_way = int(unique_id[:4], 16)
     foot_way = car_way + 1
     try:
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_road_edges (
-                source, target, src_lat, src_lng, dst_lat, dst_lng, length_m,
-                car_cost, car_reverse_cost, foot_cost, foot_reverse_cost,
-                bike_cost, bike_reverse_cost, scooter_cost, scooter_reverse_cost,
-                oneway, highway, name, osm_way_id, generation
-            ) VALUES
-                ($1, $2, $3, $4, $3, $5, 100.0,
-                 10, 10, -1, -1, -1, -1, -1, -1,
-                 0, 'residential', 'car', $6, $7),
-                ($8, $9, $10, $4, $10, $5, 80.0,
-                 -1, -1, 40, 40, -1, -1, -1, -1,
-                 0, 'footway', 'foot', $11, $7)
-            """,
-            [
-                1,
-                2,
-                lat,
-                lng,
-                lng + 0.001,
-                car_way,
-                generation,
-                3,
-                4,
-                lat + 0.2,
-                foot_way,
-            ],
-            using="geo",
+        nodes = {
+            1: (lat, lng), 2: (lat, lng + 0.001),
+            3: (lat + 0.2, lng), 4: (lat + 0.2, lng + 0.001),
+        }
+        roads = [
+            Road(1, 2, car_way, foot=-1, bike=-1, scooter=-1, name="car"),
+            Road(3, 4, foot_way, car=-1, foot=40, bike=-1, scooter=-1,
+                 length=80, highway="footway", name="foot"),
+        ]
+        await GeoRoadEdge.insert_osm_batch(
+            [road.row(nodes) for road in roads], generation=generation, batch_size=len(roads)
         )
         car = await GeoRoadEdge.nearest_passable_ends_by_distance(
             lng=lng, lat=lat, generation=generation, mode="car"

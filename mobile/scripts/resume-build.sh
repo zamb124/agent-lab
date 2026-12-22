@@ -6,10 +6,14 @@ platform=$1
 shift
 (( $# > 0 )) || exit 1
 dir=${LINNEX_SIM_DIR:?}
+export UI_E2E_WORKER=${UI_E2E_WORKER:-gw0}
+export LINNEX_SIM_PORT=${LINNEX_SIM_PORT:-19483}
+[[ $UI_E2E_WORKER =~ ^[a-z0-9]+$ && $LINNEX_SIM_PORT =~ ^[0-9]+$ ]] || exit 2
+host="ui-$UI_E2E_WORKER"
 device=$(cat "$dir/udid")
 "$(brew --prefix openssl@3)/bin/openssl" req -x509 -newkey rsa:2048 -nodes -keyout "$dir/key.pem" \
-    -out "$dir/cert.pem" -days 1 -subj '/CN=ui-gw0.lvh.me' \
-    -addext 'subjectAltName=DNS:lvh.me,DNS:ui-gw0.lvh.me,DNS:ui-gw0-c2.lvh.me' -addext 'extendedKeyUsage=serverAuth'
+    -out "$dir/cert.pem" -days 1 -subj "/CN=$host.lvh.me" \
+    -addext "subjectAltName=DNS:lvh.me,DNS:$host.lvh.me,DNS:$host-c2.lvh.me" -addext 'extendedKeyUsage=serverAuth'
 if [[ $platform == ios ]]; then
     xcrun simctl keychain "$device" add-root-cert "$dir/cert.pem"
 fi
@@ -22,9 +26,10 @@ for product in "$@"; do
 import fs from 'node:fs';
 const config = JSON.parse(fs.readFileSync('capacitor.config.json', 'utf8'));
 const company = process.env.LINNEX_SIM_COMPANY === '1';
-const origin = new URL(company ? 'https://lvh.me:19483' : 'https://ui-gw0.lvh.me:19483');
+const host = 'ui-' + process.env.UI_E2E_WORKER;
+const origin = new URL('https://' + (company ? '' : host + '.') + 'lvh.me:' + process.env.LINNEX_SIM_PORT);
 const shell = config.plugins.LinnexShell;
-const hosts = company ? [origin.hostname, 'ui-gw0.lvh.me', 'ui-gw0-c2.lvh.me'] : [origin.hostname];
+const hosts = company ? [origin.hostname, host + '.lvh.me', host + '-c2.lvh.me'] : [origin.hostname];
 config.server.allowNavigation.push(...hosts);
 if (process.argv[2] === 'android') {
     config.server.allowNavigation.push(...hosts.map(host => host + ':' + origin.port));
@@ -63,12 +68,12 @@ JS
         else
             mkdir -p android/app/src/main/res/raw
             cp "$dir/cert.pem" android/app/src/main/res/raw/test_root.pem
-            cat > android/app/src/main/res/xml/test_network.xml <<'XML'
+            cat > android/app/src/main/res/xml/test_network.xml <<XML
 <network-security-config>
     <domain-config>
         <domain>lvh.me</domain>
-        <domain>ui-gw0.lvh.me</domain>
-        <domain>ui-gw0-c2.lvh.me</domain>
+        <domain>$host.lvh.me</domain>
+        <domain>$host-c2.lvh.me</domain>
         <trust-anchors><certificates src="@raw/test_root"/></trust-anchors>
     </domain-config>
 </network-security-config>

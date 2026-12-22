@@ -1,6 +1,7 @@
 [project]
-name = "platform-sdk"
+name = "linnex-platform-sdk"
 version = "0.1.0"
+license = "Elastic-2.0"
 description = "CLI платформы: bundle агента, запуск, evaluation, RAG, документы и поиск"
 requires-python = ">=3.14,<3.15"
 dependencies = [
@@ -11,6 +12,9 @@ dependencies = [
     "pydantic>=2.14.1",
     "pyyaml>=6.0.3",
 ]
+
+[project.urls]
+Homepage = "https://linnex.io"
 
 [project.scripts]
 platform = "platform_sdk.cli:main"

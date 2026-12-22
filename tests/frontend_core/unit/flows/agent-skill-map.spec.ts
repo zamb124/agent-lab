@@ -13,10 +13,10 @@ import {
 const SOURCE = Object.freeze({
     agent_skill_id: 'networkle',
     name: 'Networkle',
-    description: 'CRM domain root',
+    description: 'NETWORKLE domain root',
     body_markdown: '# Body\n',
-    tool_refs: [{ tool_id: 'crm_search', description: 'search', parameters_schema: { type: 'object' } }],
-    depends_on: ['crm-entities'],
+    tool_refs: [{ tool_id: 'networkle_search', description: 'search', parameters_schema: { type: 'object' } }],
+    depends_on: ['networkle-entities'],
     references: [],
     assets: [],
 });
@@ -45,10 +45,10 @@ describe('agent-skill-map duplicate helpers', () => {
         expect(payload).toEqual({
             agent_skill_id: 'networkle-copy',
             name: 'Networkle (copy)',
-            description: 'CRM domain root',
+            description: 'NETWORKLE domain root',
             body_markdown: '# Body\n',
-            tool_refs: [{ tool_id: 'crm_search', description: 'search', parameters_schema: { type: 'object' } }],
-            depends_on: ['crm-entities'],
+            tool_refs: [{ tool_id: 'networkle_search', description: 'search', parameters_schema: { type: 'object' } }],
+            depends_on: ['networkle-entities'],
             references: [],
             assets: [],
         });

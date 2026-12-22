@@ -307,6 +307,8 @@ def _resolve_llm_call_config(
         else (configured_model.context_length if configured_model else None)
     )
 
+    if config.api_key is not None and (not resolved_api_key or not resolved_api_key.strip()):
+        raise ValueError("Explicit LLM API key must not be blank")
     if resolved_api_key:
         if resolved_provider == "custom_openai_compatible" and not resolved_base_url:
             raise ValueError(
@@ -363,6 +365,10 @@ def _resolve_llm_call_config(
 
     provider_config = None
     if resolved_provider in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
+        if resolved_base_url is None or resolved_base_url.rstrip("/") != _get_default_base_url(
+            resolved_provider, settings
+        ).rstrip("/"):
+            raise ValueError("A custom LLM endpoint requires its own API key")
         provider_config = _configured_openai_compatible_provider(settings, resolved_provider)
         if isinstance(provider_config, OpenRouterProviderConfig):
             default_headers = {

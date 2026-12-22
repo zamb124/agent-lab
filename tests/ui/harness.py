@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import os
+import re
 import uuid
 from typing import Literal
 
@@ -11,11 +11,6 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from tests.ui.apps import ServiceUiSpec
 from tests.ui.e2e_worker import resolve_ui_e2e_host_subdomain
-
-
-def ui_e2e_use_lvh_me() -> bool:
-    raw = os.environ.get("UI_E2E_USE_LVH_ME", "")
-    return raw.lower() in {"1", "true", "yes"}
 
 
 class AppUI:
@@ -28,23 +23,25 @@ class AppUI:
     def spec(self) -> ServiceUiSpec:
         return self._spec
 
-    def _host(self) -> str:
-        subdomain = resolve_ui_e2e_host_subdomain(self._spec.subdomain_prefix)
-        if ui_e2e_use_lvh_me():
-            return f"{subdomain}.lvh.me"
-        if subdomain != "system" or self._spec.subdomain_prefix:
-            return f"{subdomain}.localhost"
-        return "localhost"
+    @property
+    def domain(self) -> str:
+        # LiveKit RPC, media devices and geolocation need a secure context.
+        # Chromium trusts loopback subdomains even on the HTTP test stack.
+        return "localhost" if self._spec.secure_context else "lvh.me"
+
+    def company_origin(self, subdomain: str) -> str:
+        if subdomain == "system" and self.domain == "localhost" and not self._spec.subdomain_prefix:
+            return self.apex_origin
+        return f"http://{subdomain}.{self.domain}:{self._spec.port}"
 
     @property
     def origin(self) -> str:
-        return f"http://{self._host()}:{self._spec.port}"
+        return self.company_origin(resolve_ui_e2e_host_subdomain(self._spec.subdomain_prefix))
 
     @property
     def apex_origin(self) -> str:
         """Origin платформы без company subdomain: публичный landing и system-виджеты."""
-        host = "lvh.me" if ui_e2e_use_lvh_me() else "localhost"
-        return f"http://{host}:{self._spec.port}"
+        return f"http://{self.domain}:{self._spec.port}"
 
     def spa_url(self) -> str:
         path = self._spec.spa_path
@@ -59,6 +56,15 @@ class AppUI:
         await expect(page.locator(self._spec.shell_selector)).to_be_visible(timeout=timeout_ms)
         if self._spec.title is not None:
             await expect(page).to_have_title(self._spec.title, timeout=timeout_ms)
+
+
+async def dismiss_cookie_banner(page: Page) -> None:
+    """Public pages mount the dialog once the site bundle has loaded."""
+    panel = page.locator("cookie-consent-banner .panel")
+    await expect(panel).to_be_attached(timeout=10_000)
+    if await panel.is_visible():
+        await panel.locator(".cosmic-btn--primary").click()
+        await expect(panel).to_be_hidden(timeout=10_000)
 
 
 async def ui_click_and_wait_bus_op(
@@ -148,13 +154,21 @@ async def ui_wait_ws_open(page: Page, *, timeout_ms: int = 30_000) -> None:
     )
 
 
+async def ui_create_from_header(view: Locator) -> None:
+    """The header exposes the same named action with a label or just the icon."""
+    action = view.locator('page-header platform-button[slot="actions"][icon="plus"]')
+    button = action.get_by_role("button")
+    await expect(button).to_have_accessible_name(re.compile(r"\S"))
+    await button.click()
+
+
 async def ui_set_platform_field(field: Locator, value: str) -> None:
     """Заполняет ``platform-field``: реальный ввод + ``change``-событие компонента.
 
     ``platform-field`` может держать скрытые служебные input при смене
     renderer'ов — работаем только с видимым контролом, а затем дублируем
     ``.value`` и ``change``, чтобы состояние компонента гарантированно
-    обновилось (поведение идентично ``flows_set_platform_field``).
+    обновилось.
     """
     await expect(field).to_be_visible(timeout=5_000)
     editable = field.locator("input:visible, textarea:visible").first
@@ -176,3 +190,29 @@ async def ui_set_platform_field(field: Locator, value: str) -> None:
     )
     if await editable.count() > 0:
         await expect(editable).to_have_value(value, timeout=5_000)
+
+
+async def ui_set_locale_ru(page: Page) -> None:
+    _ = await page.add_init_script(
+        """
+        (() => {
+            window.localStorage.setItem('platform_locale', 'ru');
+            document.cookie = 'language=ru; path=/; SameSite=Lax';
+            const setLanguage = () => { document.documentElement.lang = 'ru'; };
+            if (document.documentElement) setLanguage();
+            else document.addEventListener('DOMContentLoaded', setLanguage, {once: true});
+        })();
+        """
+    )
+
+
+async def rag_nav(page: Page, index: int, *, page_selector: str) -> None:
+    item = page.locator("rag-sidebar .nav-item").nth(index)
+    await expect(item).to_be_visible(timeout=10000)
+    await item.click()
+    await expect(page.locator(page_selector)).to_be_visible(timeout=15000)
+
+
+def ui_namespace_name(unique_id: str, suffix: str = "ui") -> str:
+    safe_suffix = suffix.strip("_")
+    return f"ns_{unique_id}_{safe_suffix}" if safe_suffix else f"ns_{unique_id}"

@@ -11,18 +11,18 @@ from apps.flows.src.durable_execution import (
     WorkflowEventType,
     WorkflowStateEventSpec,
 )
-from apps.flows.src.state import ExecutionState
 from core.context import require_context
 from core.utils.time import utcnow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.no_test_doubles]
 
 
 async def test_expired_attempt_cannot_complete_or_fail_its_successor(di, unique_id: str) -> None:
     runtime = di.workflow_runtime
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
-        session_id=f"attempts:{unique_id}",
+    state = workflow_state(
+        flow_id="attempts",
+        unique_id=unique_id,
         context_id=unique_id,
         user_id=require_context().user.user_id,
     )
@@ -63,9 +63,9 @@ async def test_expired_attempt_cannot_complete_or_fail_its_successor(di, unique_
 
 async def test_rewound_workflow_does_not_resume_on_old_attempt(di, unique_id: str) -> None:
     runtime = di.workflow_runtime
-    state = ExecutionState(
-        task_id=f"task-{unique_id}",
-        session_id=f"rewind:{unique_id}",
+    state = workflow_state(
+        flow_id="rewind",
+        unique_id=unique_id,
         context_id=unique_id,
         user_id=require_context().user.user_id,
     )

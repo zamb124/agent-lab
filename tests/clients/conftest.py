@@ -1,52 +1,13 @@
-"""Изолированные fixtures для тестов STT/TTS/VAD клиентов.
-
-Переопределяет session-фикстуру ``setup_database_before_tests`` из корневого
-``tests/conftest.py``: клиентские тесты не используют PostgreSQL, только
-локальный ``aiohttp``. Без этого autouse в корне валит сборку при
-недоступной тестовой БД.
-
-Дополнительно можно запускать только этот пакет с ``--confcutdir=tests/clients``,
-чтобы не подтягивать прочие хуки корневого conftest.
-"""
+"""Изолированный сервер речевых API на порту, назначенном ОС."""
 
 from __future__ import annotations
 
-import socket
-import uuid
 from typing import Any, AsyncIterator, Awaitable, Callable
 
-import pytest
 import pytest_asyncio
 from aiohttp import web
 
-
-@pytest.fixture(scope="session", autouse=True)
-def setup_database_before_tests():
-    """Пустышка: не гоняем Alembic/CREATE DATABASE для HTTP-клиентов."""
-    yield
-
-
-@pytest.fixture(scope="session", autouse=True)
-def ensure_s3_bucket():
-    yield
-
-
-@pytest.fixture(scope="session", autouse=True)
-def ensure_default_test_user_authz():
-    """Пустышка: клиентские тесты без OpenFGA store."""
-    yield
-
-
-@pytest.fixture
-def unique_id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
+from tests.fixtures.aiohttp_ephemeral import tcp_site_assigned_port
 
 HandlerFn = Callable[[web.Request], Awaitable[web.StreamResponse]]
 
@@ -92,11 +53,11 @@ class FakeSpeechServer:
 
         app.router.add_route("*", "/{tail:.*}", _dispatch)
 
-        self.port = _free_port()
         self._runner = web.AppRunner(app, access_log=None)
         await self._runner.setup()
-        self._site = web.TCPSite(self._runner, host=self.host, port=self.port)
+        self._site = web.TCPSite(self._runner, host=self.host, port=0)
         await self._site.start()
+        self.port = tcp_site_assigned_port(self._site)
 
     async def stop(self) -> None:
         if self._site is not None:

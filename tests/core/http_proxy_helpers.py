@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import override
 
+import anyio
 import httpx2
 import pytest
 
@@ -82,3 +83,14 @@ def install_mock_httpx_client(
         return _ORIGINAL_ASYNC_CLIENT(*args, **kwargs)
 
     monkeypatch.setattr(httpx2, "AsyncClient", factory)
+
+
+def local_test_origin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Route only the reserved test host to loopback, preserving the real routing policy."""
+    connect = anyio.connect_tcp
+
+    async def dial(remote_host: str, remote_port: int, *, local_host: str | None = None) -> anyio.abc.SocketStream:
+        host = "127.0.0.1" if remote_host == "origin.example" else remote_host
+        return await connect(host, remote_port, local_host=local_host)
+
+    monkeypatch.setattr(anyio, "connect_tcp", dial)

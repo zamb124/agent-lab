@@ -1,6 +1,6 @@
 """
 Оркестрация перевекторизации stale chunks `vector_documents` с группировкой по
-``company_id``: единый ``execute_reembed_tick`` для CRM/RAG воркеров.
+``company_id``: единый ``execute_reembed_tick`` для NETWORKLE/RAG воркеров.
 
 Биллинг: ``BillingService.company_may_incur_billable_operation_charge`` (без notify_user).
 Контекст на каждую компанию: ``build_job_context`` + ``pick_company_billing_user``.
@@ -12,9 +12,10 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from core.billing.service import BillingService
+from core.ai.company_settings import METADATA_KEY, CompanyAIProviders
+from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
 from core.config import get_settings
-from core.context import clear_context, set_context
+from core.context import reset_context, set_context
 from core.context.job_context import build_job_context, pick_company_billing_user
 from core.logging import get_logger
 from core.models.identity_models import Company
@@ -99,11 +100,13 @@ async def _run_reembed_round(
     channel: str,
     billing_service: BillingService,
 ) -> tuple[int, dict[str, int]]:
-    """Один SELECT batch_size кандидатов + группировка по company_id + embed-write."""
+    """Отбор по модели компании, разрешение ключа под владельцем, запись по исходному тексту."""
     if batch_size <= 0:
         raise ValueError('_run_reembed_round: batch_size must be > 0')
 
+    overrides = await Company.embedding_model_overrides()
     rows = await provider.fetch_stale_chunks_for_reembed(
+        company_models=overrides,
         limit=batch_size,
         target_embedding_model=target_embedding_model,
     )
@@ -114,8 +117,6 @@ async def _run_reembed_round(
     for doc_id, content, cid in rows:
         groups[cid].append((doc_id, content))
 
-    billing = billing_service
-    embedding_client = provider.embedding_client
     total_written = 0
     by_company_written: dict[str, int] = defaultdict(int)
 
@@ -125,14 +126,6 @@ async def _run_reembed_round(
         if company is None:
             logger.warning(
                 "reembed_stale.company_missing_skip",
-                company_id=cid,
-                chunk_count=len(slice_pairs),
-            )
-            continue
-
-        if not await billing.company_may_incur_billable_operation_charge(cid):
-            logger.info(
-                "reembed_stale.skipped_low_balance",
                 company_id=cid,
                 chunk_count=len(slice_pairs),
             )
@@ -159,8 +152,24 @@ async def _run_reembed_round(
             session_id=tid,
             channel=channel,
         )
-        _ = set_context(ctx)
+        token = set_context(ctx)
         try:
+            target = overrides.get(cid, target_embedding_model)
+            try:
+                override = CompanyAIProviders.from_metadata(company.metadata).embedding
+                active = provider if override is None else get_rag_provider(billing_service=billing_service)
+            except ValueError:
+                logger.warning("reembed_stale.invalid_connection", company_id=cid)
+                continue
+            if not isinstance(active, PgVectorProvider) or active.embedding_model_name() != target:
+                logger.info("reembed_stale.target_changed", company_id=cid)
+                continue
+            embedding_client = active.embedding_client
+            if embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
+                await billing_service.company_may_incur_billable_operation_charge(cid)
+            ):
+                logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(slice_pairs))
+                continue
             embeddings = await embedding_client.generate_embeddings(
                 [p[1] for p in slice_pairs]
             )
@@ -169,14 +178,18 @@ async def _run_reembed_round(
                     f"reembed_stale: embedding batch size {len(embeddings)} "
                     + f"does not match chunk count {len(slice_pairs)}",
                 )
-            doc_emb = [(slice_pairs[i][0], embeddings[i]) for i in range(len(slice_pairs))]
-            written = await provider.write_reembed_chunk_embeddings(
-                doc_emb,
-                target_embedding_model,
-            )
+            current = await Company.get(cid)
+            if current is None or current.metadata.get(METADATA_KEY) != company.metadata.get(METADATA_KEY):
+                logger.info("reembed_stale.connection_changed", company_id=cid)
+                continue
+            doc_emb = [
+                (chunk_id, text, vector)
+                for (chunk_id, text), vector in zip(slice_pairs, embeddings, strict=True)
+            ]
+            written = await active.write_reembed_chunk_embeddings(doc_emb, target, company_id=cid)
             total_written += written
             by_company_written[cid] += written
         finally:
-            clear_context()
+            reset_context(token)
 
     return total_written, dict(by_company_written)

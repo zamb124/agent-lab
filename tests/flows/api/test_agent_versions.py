@@ -14,18 +14,11 @@
 - A2A API с указанием версии через ?v= и metadata.version
 """
 
-import uuid
-from typing import Any, Dict
+from typing import Dict
 
 import pytest
 
-
-def _msg(text: str, context_id: str = None, metadata: Dict = None) -> Dict[str, Any]:
-    """Создаёт A2A Message с ОБЯЗАТЕЛЬНЫМИ полями по спецификации."""
-    m = {"messageId": str(uuid.uuid4()), "role": "ROLE_USER", "parts": [{"text": text}]}
-    if context_id:
-        m["contextId"] = context_id
-    return m
+from tests.flows._a2a_v1 import a2a_text_message
 
 
 def _validate_jsonrpc_response(data: Dict) -> None:
@@ -406,7 +399,7 @@ class TestA2AVersionQueryParam:
                 "jsonrpc": "2.0",
                 "id": "test-version-query",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello")},
+                "params": {"message": a2a_text_message("Hello")},
             },
         )
         assert resp.status_code == 200
@@ -435,7 +428,7 @@ class TestA2AVersionQueryParam:
                 "jsonrpc": "2.0",
                 "id": "test-bad-version",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello")},
+                "params": {"message": a2a_text_message("Hello")},
             },
         )
         assert resp.status_code == 200
@@ -486,7 +479,7 @@ class TestA2AVersionMetadata:
                 "jsonrpc": "2.0",
                 "id": "test-metadata-version",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello"), "metadata": {"version": v1}},
+                "params": {"message": a2a_text_message("Hello"), "metadata": {"version": v1}},
             },
         )
         assert resp.status_code == 200
@@ -533,7 +526,7 @@ class TestA2AVersionMetadata:
                 "jsonrpc": "2.0",
                 "id": "test-priority",
                 "method": "SendMessage",
-                "params": {"message": _msg("Hello"), "metadata": {"version": v2}},
+                "params": {"message": a2a_text_message("Hello"), "metadata": {"version": v2}},
             },
         )
         assert resp.status_code == 200
@@ -563,7 +556,7 @@ class TestA2AVersionMetadata:
                 "id": "test-bad-metadata-version",
                 "method": "SendMessage",
                 "params": {
-                    "message": _msg("Hello"),
+                    "message": a2a_text_message("Hello"),
                     "metadata": {"version": "99999999999999999999"},
                 },
             },
@@ -614,7 +607,7 @@ class TestA2AVersionStream:
                 "jsonrpc": "2.0",
                 "id": "test-stream-version",
                 "method": "SendStreamingMessage",
-                "params": {"message": _msg("Hello stream")},
+                "params": {"message": a2a_text_message("Hello stream")},
             },
         )
         assert resp.status_code == 200

@@ -31,7 +31,7 @@ alwaysApply: false
 1. Байты из браузера — только chunked `/{segment}/api/v1/files/uploads*`: `POST /uploads` (init: `spec`, `original_name`, `content_type`, `file_size` → `upload_id`, `file_id`, `chunk_size_bytes`), `PUT /uploads/{upload_id}/parts/{n}`, `POST .../complete` → `FileRef`, `DELETE` — abort; S3 multipart, сессия в Redis, даже 1 байт — одна part; сервер держит в памяти только текущую part.
 2. Files router монтирует `create_service_app` на каждом сервисе с `include_platform_routers` (office — `/documents/api/v1/files/...`); лимиты — `FilesConfig` (`max_upload_bytes`, `chunk_size_bytes`, `upload_session_ttl_seconds`), UI читает `GET .../files/upload-config`.
 3. UI: `uploadPlatformFile`/`resolvePlatformFileRefs` (`platform-file-upload.ts`) + фабрика `platform/file_create`; выбор — модалка `platform.file_picker`; URL — `resolvePlatformFilesApiBase`, `buildPlatformFileDownloadUrl`, `extractPlatformFileDownloadId` (`platform-files-url.ts`), segment — `setPlatformFilesRouteSegment` из `PlatformApp.getBaseUrl()`.
-4. Доменная операция после upload принимает только `file_id` (CRM attachment, документ Office, RAG `index-file`, вложение письма).
+4. Доменная операция после upload принимает только `file_id` (NetWorkle attachment, документ Office, RAG `index-file`, вложение письма).
 5. A2A из UI платформы — сначала upload, затем только `Part.url`; готовый `FileRef` не загружается повторно; `Part.raw` — только внешние клиенты → `a2a.mdc`.
 6. Серверная запись байтов (входящая почта, сгенерированные артефакты, внешний `Part.raw`, пустые шаблоны Office) — `FilesService.create`; cross-pod — `FilesClient` (`core/clients/files_client.py`).
 

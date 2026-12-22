@@ -20,10 +20,12 @@ from datetime import datetime, timezone
 import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
-from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
+from tests.fixtures.auth import Principal
+from tests.search.builders import ingest_runet_document
+from tests.ui.e2e.platform_menu import open_user_menu, select_language
 from tests.ui.e2e_worker import ui_e2e_scope_headers
-from tests.ui.harness import AppUI, ui_set_platform_field
+from tests.ui.harness import AppUI, dismiss_cookie_banner, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
 
 _DESKTOP = ViewportSize(width=1440, height=900)
@@ -35,24 +37,12 @@ async def _prepare_clean_page(page: Page) -> None:
     await page.add_init_script("localStorage.setItem('platform:core:pwa_banner_dismissed', 'true')")
 
 
-async def _dismiss_cookie_banner(page: Page) -> None:
-    """Закрыть видимый баннер тем же действием, что и пользователь."""
-    cookie_panel = page.locator("cookie-consent-banner .panel")
-    try:
-        await cookie_panel.wait_for(state="visible", timeout=10000)
-    except PlaywrightTimeoutError:
-        return
-    await page.locator("cookie-consent-banner .cosmic-btn--primary").click()
-    await expect(cookie_panel).not_to_be_visible(timeout=30000)
-
-
-async def _open_user_menu(page: Page):
-    button = page.locator("platform-user button.user-button").first
-    await expect(button).to_be_visible(timeout=30000)
-    await button.click()
-    menu = page.locator("platform-user .user-menu").first
-    await expect(menu).to_be_visible(timeout=30000)
-    return menu
+async def _open_console(frontend_ui: AppUI, page: Page, path: str = "/dashboard") -> Page:
+    await _prepare_clean_page(page)
+    await page.goto(f"{frontend_ui.origin}{path}", wait_until="domcontentloaded")
+    if path == "/dashboard":
+        await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
+    return page
 
 
 async def _seed_mailbox_with_message(frontend_di, unique_id: str) -> None:
@@ -129,12 +119,7 @@ async def _seed_mailbox_with_message(frontend_di, unique_id: str) -> None:
 async def test_frontend_invite_team_member(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/team", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/team")
     await expect(page.locator("frontend-team-page")).to_be_visible(timeout=30000)
     await expect(page.locator(".invite-toolbar .btn-invite")).to_be_visible(timeout=30000)
     await scenario.step(
@@ -214,12 +199,8 @@ async def test_frontend_invite_team_member(
 async def test_platform_profile_and_settings(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='profile']").click()
     modal = page.locator("platform-user-info-modal")
     await expect(modal).to_be_visible(timeout=30000)
@@ -303,12 +284,8 @@ async def test_platform_mail_inbox(
     unique_id: str,
 ) -> None:
     await _seed_mailbox_with_message(frontend_di, unique_id)
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='mail']").click()
     modal = page.locator("platform-mail-modal")
     await expect(modal).to_be_visible(timeout=30000)
@@ -382,12 +359,8 @@ async def test_platform_mail_inbox(
 async def test_platform_calendar_modal(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='calendar']").click()
     modal = page.locator("platform-calendar-modal")
     await expect(modal).to_be_visible(timeout=30000)
@@ -455,48 +428,26 @@ async def test_platform_calendar_modal(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
+@pytest.mark.sandbox_vm
 async def test_frontend_search_everything(
     scenario: ScenarioRecorder,
     frontend_ui: AppUI,
-    frontend_di,
+    rag_client_http: httpx2.AsyncClient,
+    system_admin_page_token: str,
     ui_page_system: Page,
     search_worker_prerequisites: None,
     unique_id: str,
 ) -> None:
-    from core.clients.rag_client import RagClient
-    from core.clients.service_client import ServiceClient
-    from core.context import clear_context, set_context
-    from core.identity.system_bootstrap import build_system_admin_job_context
-
-    _ = set_context(
-        await build_system_admin_job_context(
-            trace_id=f"ui_doc_search_{unique_id}",
-            session_id=f"ui_doc_search_{unique_id}",
-            channel="ui_e2e",
-        )
+    _ = search_worker_prerequisites
+    await ingest_runet_document(
+        rag_client_http, Principal(system_admin_page_token).headers,
+        text="Налоговая инспекция работает в будние дни с 9:00 до 18:00, в субботу — с 10:00 до 15:00, воскресенье — выходной. Приём без записи, электронная очередь в зале обслуживания.",
+        name=f"nalog-hours-{unique_id}.md", url=f"https://nalog.example/{unique_id}/hours",
     )
-    try:
-        _ = await frontend_di.namespace_service.get_or_create(
-            "runet:platform", description="Платформенный индекс русскоязычного веба"
-        )
-        source_url = f"https://nalog.example/{unique_id}/hours"
-        _ = await RagClient(ServiceClient()).ingest_text(
-            "runet:platform",
-            "Налоговая инспекция работает в будние дни с 9:00 до 18:00, в субботу — с 10:00 до 15:00, воскресенье — выходной. Приём без записи, электронная очередь в зале обслуживания.",
-            document_name=f"nalog-hours-{unique_id}.md",
-            metadata={"source_url": source_url, "collection_id": "runet"},
-        )
-    finally:
-        clear_context()
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/search", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/search")
     search_page = page.locator("public-search-page, frontend-search-page")
     await expect(search_page).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
+    await dismiss_cookie_banner(page)
     box = page.locator("input[type='search']").first
     await expect(box).to_be_visible(timeout=30000)
     await scenario.step(
@@ -531,8 +482,13 @@ async def test_frontend_search_everything(
     )
     await box.fill("часы работы налоговой инспекции")
     await box.press("Enter")
-    results = page.locator(".serp-item, .serp-result, .result-item, article").first
-    await expect(results).to_be_visible(timeout=120000)
+    source = search_page.locator("article.source-card a.source-title").first
+    failure = search_page.locator(".answer-error-title")
+    await expect(source.or_(failure).first).to_be_visible(timeout=120_000)
+    if await failure.is_visible():
+        details = await search_page.locator(".answer-error-code").all_text_contents()
+        raise AssertionError(f"{await failure.inner_text()}: {details}")
+    await expect(source).to_have_attribute("href", re.compile(r"^https?://"))
     await scenario.step(
         "Напишите вопрос и нажмите Enter",
         page,
@@ -569,12 +525,7 @@ async def test_frontend_search_everything(
 async def test_frontend_company_variables(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page, unique_id: str
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/company-variables", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/company-variables")
     await expect(page.locator("frontend-company-variables-page")).to_be_visible(timeout=30000)
     panel = page.locator("platform-company-variables-panel")
     await expect(panel).to_be_visible(timeout=30000)
@@ -660,15 +611,10 @@ async def test_frontend_company_variables(
 async def test_frontend_billing_and_limits(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/billing", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/billing")
     billing = page.locator("frontend-billing-page")
     await expect(billing).to_be_visible(timeout=30000)
-    await expect(billing.locator("glass-card").first).to_be_visible(timeout=30000)
+    await expect(billing.locator("platform-metric-card").first).to_be_visible(timeout=30000)
     await scenario.step(
         "Откройте «Оплату»: тариф и баланс",
         page,
@@ -676,7 +622,7 @@ async def test_frontend_billing_and_limits(
         label_en="Open «Billing»: plan and balance",
         details="Вверху карточки с активным тарифом, балансом и лимитами периода. Если расход приближается к лимиту, вы увидите это здесь до того, как работа замедлится.",
         details_en="At the top, cards show the active plan, balance and period limits. If a usage nears its limit you see it here before it slows the work.",
-        focus=billing.locator("glass-card").first,
+        focus=billing.locator("platform-metric-card").first,
     )
     await scenario.step(
         "Сверьте тариф с балансом",
@@ -696,7 +642,7 @@ async def test_frontend_billing_and_limits(
         label_en="This month's usage, item by item",
         details="Ниже раздел расхода детализирует, сколько использовано каждого платного сервиса (агенты, распознавание документов, звонки). Цифры обновляются сами.",
         details_en="Scrolling down, the usage section details how much of each paid service was used (agents, document recognition, calls). The figures update by themselves.",
-        focus=billing.locator("glass-card").first,
+        focus=billing.locator("platform-metric-card").first,
     )
     await scenario.step(
         "История счетов",
@@ -735,12 +681,7 @@ async def test_frontend_billing_and_limits(
 async def test_frontend_api_keys_create(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page, unique_id: str
 ) -> None:
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/api-keys", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/api-keys")
     keys_page = page.locator("frontend-api-keys-page")
     await expect(keys_page).to_be_visible(timeout=30000)
     await scenario.step(
@@ -772,7 +713,9 @@ async def test_frontend_api_keys_create(
     modal = page.locator("frontend-create-api-key-modal")
     await expect(modal).to_be_visible(timeout=30000)
     await ui_set_platform_field(modal.locator("platform-field").first, f"doc-{unique_id[:8]}")
-    await modal.locator("platform-switch").first.click()
+    scope = modal.get_by_role("switch", name=re.compile("NetWorkle: чтение|NetWorkle: read", re.I))
+    await scope.click()
+    await expect(scope).to_be_checked()
     await modal.locator(".modal-content").evaluate("el => el.scrollTop = 0")
     await scenario.step(
         "Имя и права ключа",
@@ -781,9 +724,9 @@ async def test_frontend_api_keys_create(
         label_en="Key name and permissions",
         details="В окне напишите имя, по которому понятно, кто будет пользоваться (например «учётная система»), и отметьте только нужные права: чем меньше ключ умеет, тем он безопаснее.",
         details_en="In the window write a name that recalls who will use it (e.g. «erp») and tick only the permissions needed: the less a key can do, the safer it is.",
-        focus=modal.locator("platform-switch").first,
+        focus=scope,
     )
-    await modal.locator("button").filter(has_text=re.compile("Создать|Create", re.I)).last.click()
+    await modal.locator('.form-footer platform-button[variant="primary"]').click()
     banner = keys_page.locator(".secret-banner")
     await expect(banner).to_be_visible(timeout=30000)
     await expect(banner.locator("code")).to_be_visible(timeout=30000)
@@ -842,12 +785,7 @@ async def test_frontend_scheduler_tasks(
         headers={"Host": "linnex.io", **auth_headers_system},
     )
     assert create.status_code == 200, create.text
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await page.goto(f"{frontend_ui.origin}/scheduler-tasks", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/scheduler-tasks")
     sched = page.locator("frontend-scheduler-tasks-page")
     await expect(sched).to_be_visible(timeout=30000)
     row = sched.locator("tr").filter(has_text="calendar_sync_tick").first
@@ -934,12 +872,7 @@ async def test_frontend_embed_widget(
             prompt="Отвечай посетителям сайта о компании и продуктах.",
         ),
     )
-    page = ui_page_system
-    await page.set_viewport_size(_DESKTOP)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    _ = await page.goto(f"{frontend_ui.origin}/embed-configs", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/embed-configs")
     widgets_page = page.locator("frontend-embed-configs-page")
     await expect(widgets_page).to_be_visible(timeout=30000)
     await scenario.step(
@@ -1058,12 +991,7 @@ async def test_frontend_access_explorer(
             )
         ]
     )
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    _ = await page.goto(f"{frontend_ui.origin}/access", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/access")
     access_page = page.locator("frontend-access-page")
     await expect(access_page).to_be_visible(timeout=30000)
     member_row = access_page.locator(".picker-item").filter(
@@ -1149,15 +1077,7 @@ async def test_frontend_access_explorer(
 async def test_frontend_voice_providers(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    _ = await page.goto(
-        f"{frontend_ui.origin}/company-voice-providers", wait_until="domcontentloaded"
-    )
-    await _dismiss_cookie_banner(page)
+    page = await _open_console(frontend_ui, ui_page_system, "/company-voice-providers")
     voice_page = page.locator("frontend-company-voice-providers-page")
     await expect(voice_page).to_be_visible(timeout=30000)
     await expect(voice_page.locator(".card").nth(1)).to_be_visible(timeout=30000)
@@ -1258,13 +1178,8 @@ async def test_frontend_voice_providers(
 async def test_frontend_select_company(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    _ = await page.goto(f"{frontend_ui.origin}/select-company", wait_until="domcontentloaded")
-    await _dismiss_cookie_banner(page)
+    page = await _open_console(frontend_ui, ui_page_system, "/select-company")
+    await dismiss_cookie_banner(page)
     select_page = page.locator("select-company-page")
     await expect(select_page).to_be_visible(timeout=30000)
     await expect(select_page.locator(".company-card").first).to_be_visible(timeout=30000)
@@ -1430,7 +1345,7 @@ async def test_frontend_join_company(
     await expect(anon_join).to_be_visible(timeout=30000)
     await expect(anon_join.locator(".invite-preview")).to_be_visible(timeout=30000)
     await expect(anon_join.locator(".provider-button").first).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(anon)
+    await dismiss_cookie_banner(anon)
     await scenario.step(
         "Откройте ссылку-приглашение",
         anon,
@@ -1462,7 +1377,7 @@ async def test_frontend_join_company(
     await expect(member_join).to_be_visible(timeout=30000)
     await expect(member_join.locator(".logged-in platform-user-chip")).to_be_visible(timeout=30000)
     await expect(member_join.locator(".btn")).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(member)
+    await dismiss_cookie_banner(member)
     await scenario.step(
         "Проверьте и примите приглашение",
         member,
@@ -1512,16 +1427,10 @@ async def test_frontend_join_company(
 async def test_frontend_company_settings(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    _ = await page.goto(f"{frontend_ui.origin}/settings", wait_until="domcontentloaded")
+    page = await _open_console(frontend_ui, ui_page_system, "/settings")
     settings = page.locator("frontend-settings-page")
     await expect(settings).to_be_visible(timeout=30000)
     await expect(settings.locator(".info-grid")).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
     await scenario.step(
         "Откройте «Настройки»",
         page,
@@ -1607,7 +1516,7 @@ async def test_frontend_support_page(
     support = page.locator("support-page")
     await expect(support).to_be_visible(timeout=30000)
     await expect(support.locator("platform-field").first).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
+    await dismiss_cookie_banner(page)
     await scenario.step(
         "Откройте страницу поддержки",
         page,
@@ -1682,16 +1591,9 @@ async def test_frontend_create_company(
     frontend_ui: AppUI,
     ui_page_system: Page,
     unique_id: str,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("UI_E2E_USE_LVH_ME", "1")
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='company-selector']").click()
     await expect(menu.locator(".company-create-item")).to_be_visible(timeout=30000)
     await scenario.step(
@@ -1734,7 +1636,7 @@ async def test_frontend_create_company(
     await modal.locator(".btn.btn-primary").click()
     await expect(modal).not_to_be_visible(timeout=60000)
     await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=60000)
-    menu = await _open_user_menu(page)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='company-selector']").click()
     await expect(menu.locator(".company-item").filter(has_text=company_name)).to_be_visible(
         timeout=30000
@@ -1776,13 +1678,8 @@ async def test_frontend_create_company(
 async def test_frontend_user_menu_preferences(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await expect(menu.locator("[data-menu-action='theme']")).to_be_visible(timeout=30000)
     await scenario.step(
         "Откройте меню аккаунта",
@@ -1815,10 +1712,10 @@ async def test_frontend_user_menu_preferences(
         details_en="The Dark theme item re-skins the whole console — easier on the eyes in the evening. Click again to go back to light.",
         focus=None,
     )
-    menu = await _open_user_menu(page)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='theme']").click()
     await expect(page.locator("html[data-theme='light']")).to_be_attached(timeout=30000)
-    await menu.locator("button.lang-option[data-locale='ru']").click()
+    await select_language(menu, "ru")
     await expect(
         page.locator("platform-user [data-menu-action='documentation'] .menu-item-label")
     ).to_have_text("Документация", timeout=30000)
@@ -1840,7 +1737,7 @@ async def test_frontend_user_menu_preferences(
         ),
         focus=None,
     )
-    await menu.locator("button.lang-option[data-locale='en']").click()
+    await select_language(menu, "en")
     await expect(
         page.locator("platform-user [data-menu-action='documentation'] .menu-item-label")
     ).to_have_text("Documentation", timeout=30000)
@@ -1872,13 +1769,8 @@ async def test_frontend_user_menu_preferences(
 async def test_frontend_services_hub(
     scenario: ScenarioRecorder, frontend_ui: AppUI, ui_page_system: Page
 ) -> None:
-    page = ui_page_system
-    await _prepare_clean_page(page)
-    await frontend_ui.open(page)
-    _ = await page.goto(f"{frontend_ui.origin}/dashboard", wait_until="domcontentloaded")
-    await expect(page.locator("platform-user button.user-button")).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
-    menu = await _open_user_menu(page)
+    page = await _open_console(frontend_ui, ui_page_system)
+    menu = await open_user_menu(page)
     await menu.locator("[data-menu-action='apps']").click()
     services_modal = page.locator("platform-services-modal")
     await expect(services_modal).to_be_visible(timeout=30000)
@@ -1964,14 +1856,14 @@ async def test_frontend_public_pages(
     _ = await page.goto(f"{frontend_ui.origin}/products/agents", wait_until="domcontentloaded")
     product_page = page.locator("product-agents-page")
     await expect(product_page).to_be_visible(timeout=30000)
-    await _dismiss_cookie_banner(page)
+    await dismiss_cookie_banner(page)
     await scenario.step(
         "Откройте страницу продукта",
         page,
         screenshot_name="product-page",
         label_en="Open a product page",
-        details="Раздел «Продукты» в шапке сайта рассказывает о каждом продукте платформы: агенты, задачи, документы, CRM, магазин и другие — всё без входа.",
-        details_en="The Products section in the site header describes every platform product: agents, tasks, documents, CRM, shop and more — all without signing in.",
+        details="Раздел «Продукты» в шапке сайта рассказывает о каждом продукте платформы: агенты, задачи, документы, NetWorkle, магазин и другие — всё без входа.",
+        details_en="The Products section in the site header describes every platform product: agents, tasks, documents, NetWorkle, shop and more — all without signing in.",
         focus=product_page,
     )
     await scenario.step(

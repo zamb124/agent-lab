@@ -1,6 +1,6 @@
 # Audio Message Player
 
-`platform-audio-message-player` импортируется из `@platform/lib/components/platform-audio-message-player.js`. Источник контракта: `core/frontend/static/lib/components/platform-audio-message-player.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-audio-message-player` импортируется из `@platform/lib/components/platform-audio-message-player.js`. Источник контракта: `core/frontend/static/lib/components/platform-audio-message-player.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-media-surfaces.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-audio-message-player/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-media-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-audio-message-player/playwright.spec.py -v
 ```

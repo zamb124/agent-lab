@@ -7,6 +7,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 
 import pytest
+import pytest_asyncio
 
 from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
@@ -96,3 +97,9 @@ async def bind_flow_tool_authz_context(
         yield
     finally:
         clear_context()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def flow_tool_authz_context(di) -> AsyncIterator[None]:
+    async for _ in bind_flow_tool_authz_context(di=di):
+        yield

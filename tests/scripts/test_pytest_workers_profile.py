@@ -40,12 +40,6 @@ def _collect_payload(
         failed_nodeids=failed_nodeids or [],
         junit_failures=junit_failures or [],
         stack_manifest=stack_manifest,
-        xdist_counts={
-            "total_phase1_estimate": 100,
-            "code_sandbox_estimate": 20,
-            "real_taskiq_estimate": 10,
-            "parallelizable_estimate": 70,
-        },
     )
 
 

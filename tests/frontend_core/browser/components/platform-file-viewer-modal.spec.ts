@@ -25,8 +25,8 @@ import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-modal-stack.js';
 import '@platform/lib/components/platform-file-viewer-modal.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
-import '../../../../apps/crm/ui/components/entity-card.js';
-import '../../../../apps/crm/ui/components/note-card-view.js';
+import '../../../../apps/networkle/ui/components/entity-card.js';
+import '../../../../apps/networkle/ui/components/note-card-view.js';
 
 import {
     messagesStoreSlice,
@@ -45,21 +45,21 @@ import {
     entityCreateForm,
     entityEditForm,
     entitySearchOp,
-} from '../../../../apps/crm/ui/events/resources/entities.resource.js';
-import { entityTypesResource } from '../../../../apps/crm/ui/events/resources/entity-types.resource.js';
-import { relationshipsResource } from '../../../../apps/crm/ui/events/resources/relationships.resource.js';
-import { relationshipTypesResource } from '../../../../apps/crm/ui/events/resources/relationship-types.resource.js';
+} from '../../../../apps/networkle/ui/events/resources/entities.resource.js';
+import { entityTypesResource } from '../../../../apps/networkle/ui/events/resources/entity-types.resource.js';
+import { relationshipsResource } from '../../../../apps/networkle/ui/events/resources/relationships.resource.js';
+import { relationshipTypesResource } from '../../../../apps/networkle/ui/events/resources/relationship-types.resource.js';
 import {
     attachmentsListOp,
     attachmentUploadOp,
     attachmentDeleteOp,
-} from '../../../../apps/crm/ui/events/resources/attachments.resource.js';
-import { grantsListOp } from '../../../../apps/crm/ui/events/resources/grants.resource.js';
-import { relatedEntitiesOp } from '../../../../apps/crm/ui/events/resources/graph.resource.js';
+} from '../../../../apps/networkle/ui/events/resources/attachments.resource.js';
+import { grantsListOp } from '../../../../apps/networkle/ui/events/resources/grants.resource.js';
+import { relatedEntitiesOp } from '../../../../apps/networkle/ui/events/resources/graph.resource.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
-import { namespacesResource } from '../../../../apps/crm/ui/events/resources/namespaces.resource.js';
-import { graphViewSlice } from '../../../../apps/crm/ui/events/resources/graph-view.resource.js';
-import { noteComposeSlice } from '../../../../apps/crm/ui/events/resources/note-compose.resource.js';
+import { namespacesResource } from '../../../../apps/networkle/ui/events/resources/namespaces.resource.js';
+import { graphViewSlice } from '../../../../apps/networkle/ui/events/resources/graph-view.resource.js';
+import { noteComposeSlice } from '../../../../apps/networkle/ui/events/resources/note-compose.resource.js';
 import { setViewport } from '@web/test-runner-commands';
 import { ensureTokensLoaded, q, qs, qsa, settleAnimations, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -367,7 +367,7 @@ function syncFactories() {
     ];
 }
 
-function crmFactories() {
+function networkleFactories() {
     return [
         entitiesResource,
         entityCardOp,
@@ -753,59 +753,59 @@ describe('global file entrypoints dispatch the shared viewer event', () => {
         expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Sync.docx');
     });
 
-    it('CRM entity and note attachment rows/actions open through the same global viewer event', async () => {
-        setupBusWithFactories(crmFactories());
+    it('NETWORKLE entity and note attachment rows/actions open through the same global viewer event', async () => {
+        setupBusWithFactories(networkleFactories());
         getPlatformBus().subscribeAny((event: any) => events.push(event));
         await mountStack();
 
-        const entityCard = (document.createElement('crm-entity-card') as TestEl);
+        const entityCard = (document.createElement('networkle-entity-card') as TestEl);
         entityCard._openEntityAttachmentItem({
-            id: 'crm-entity-docx',
+            id: 'networkle-entity-docx',
             filename: 'Entity.docx',
             contentType: DOCX_MIME,
             sizeBytes: 256,
-            downloadUrl: '/api/v1/files/download/crm-entity-docx',
+            downloadUrl: '/api/v1/files/download/networkle-entity-docx',
         });
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'crm-entity-docx', 'CRM entity attachment opened file');
+        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-entity-docx', 'NETWORKLE entity attachment opened file');
 
         events.length = 0;
         entityCard._attachmentsData = [{
-            document_id: 'crm-entity-row-docx',
+            document_id: 'networkle-entity-row-docx',
             filename: 'Entity Row.docx',
             metadata: { content_type: DOCX_MIME, file_size: 300 },
-            download_url: '/api/v1/files/download/crm-entity-row-docx',
+            download_url: '/api/v1/files/download/networkle-entity-row-docx',
             status: 'ready',
         }];
         const entityPopover = await fixture<TestEl>(html`${entityCard._renderEntityAttachmentsPopover('view')}`);
         expect(qs(entityPopover!, '.attachments-popover-row platform-icon[file-icon]').name).to.equal('word');
         qs(entityPopover!, '.attachments-popover-row').click();
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'crm-entity-row-docx', 'CRM entity attachment row opened file');
+        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-entity-row-docx', 'NETWORKLE entity attachment row opened file');
 
         events.length = 0;
-        const noteCard = (document.createElement('crm-note-card-view') as TestEl);
+        const noteCard = (document.createElement('networkle-note-card-view') as TestEl);
         noteCard._openAttachmentItem({
-            id: 'crm-note-docx',
+            id: 'networkle-note-docx',
             filename: 'Note.docx',
             contentType: DOCX_MIME,
             sizeBytes: 512,
-            downloadUrl: '/api/v1/files/download/crm-note-docx',
+            downloadUrl: '/api/v1/files/download/networkle-note-docx',
         });
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'crm-note-docx', 'CRM note attachment opened file');
+        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-note-docx', 'NETWORKLE note attachment opened file');
         expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Note.docx');
 
         events.length = 0;
         const noteRow = await fixture<TestEl>(html`${noteCard._renderAttachmentRow({
-            id: 'crm-note-row-docx',
+            id: 'networkle-note-row-docx',
             filename: 'Note Row.docx',
             contentType: DOCX_MIME,
             sizeBytes: 512,
             status: 'ready',
-            downloadUrl: '/api/v1/files/download/crm-note-row-docx',
+            downloadUrl: '/api/v1/files/download/networkle-note-row-docx',
             canDelete: true,
         }, 'view')}`);
         expect(qs(noteRow!, 'platform-icon[file-icon]').name).to.equal('word');
         (noteRow as TestEl).click();
-        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'crm-note-row-docx', 'CRM note attachment row opened file');
+        await waitUntil(() => lastFileOpenEvent(events)?.payload?.file?.file_id === 'networkle-note-row-docx', 'NETWORKLE note attachment row opened file');
         expect(lastFileOpenEvent(events).payload.file.original_name).to.equal('Note Row.docx');
     });
 });

@@ -18,7 +18,7 @@ const BRAND = {
     logoPath: '/static/core/assets/service_logos/frontend_logo.svg',
     apexOrigin: 'https://linnex.io/',
     supportedDomains: ['linnex.io', 'linnex.io'],
-    modelsProductName: 'Linnex Models',
+    modelsProductName: 'Linnex Local Models',
     voiceProductName: 'Linnex Voice',
     llmsDisplayLabel: 'Linnex LLMs',
     flowsProductLabel: 'Linnex Flows',
@@ -39,7 +39,7 @@ describe('platform-i18n-vars', () => {
         expect(getPlatformI18nVars()).toEqual({
             platformName: 'Linnex',
             supportEmail: 'support@linnex.io',
-            modelsProductName: 'Linnex Models',
+            modelsProductName: 'Linnex Local Models',
             voiceProductName: 'Linnex Voice',
             llmsDisplayLabel: 'Linnex LLMs',
             flowsProductLabel: 'Linnex Flows',
@@ -50,7 +50,7 @@ describe('platform-i18n-vars', () => {
         expect(mergePlatformI18nVars({ year: 2026 })).toEqual({
             platformName: 'Linnex',
             supportEmail: 'support@linnex.io',
-            modelsProductName: 'Linnex Models',
+            modelsProductName: 'Linnex Local Models',
             voiceProductName: 'Linnex Voice',
             llmsDisplayLabel: 'Linnex LLMs',
             flowsProductLabel: 'Linnex Flows',

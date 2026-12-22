@@ -16,8 +16,13 @@ from apps.frontend.realtime.company_operations import (
     op_api_keys_list,
     op_api_keys_rename,
     op_api_keys_revoke,
+    op_router_project_limits_list,
+    op_router_project_limits_update,
+    op_router_project_models_list,
 )
+from core.billing.router import RouterProjectBudget, RouterProjectLimits
 from core.context import require_context
+from core.models.router_key import RouterProjectCatalog
 from core.pagination import OffsetPage
 
 router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])
@@ -37,6 +42,33 @@ async def list_api_keys(
 @router.post("", response_model=ApiKeyCreated)
 async def create_api_key(key_data: ApiKeyCreate, di: Di) -> ApiKeyCreated:
     return await op_api_keys_create(key_data, user=require_context().user, di=di)
+
+
+@router.get("/project-models", response_model=OffsetPage[RouterProjectCatalog])
+async def list_project_models(
+    di: Di,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> OffsetPage[RouterProjectCatalog]:
+    return await op_router_project_models_list(
+        OffsetPayload(limit=limit, offset=offset), user=require_context().user, di=di,
+    )
+
+
+@router.get("/project-limits", response_model=OffsetPage[RouterProjectBudget])
+async def list_project_limits(
+    di: Di,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> OffsetPage[RouterProjectBudget]:
+    return await op_router_project_limits_list(
+        OffsetPayload(limit=limit, offset=offset), user=require_context().user, di=di,
+    )
+
+
+@router.put("/project-limits", response_model=RouterProjectBudget)
+async def update_project_limits(body: RouterProjectLimits, di: Di) -> RouterProjectBudget:
+    return await op_router_project_limits_update(body, user=require_context().user, di=di)
 
 
 @router.patch("/{key_id}", response_model=ApiKeyRenamed)

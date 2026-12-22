@@ -1,7 +1,7 @@
 platform_realtime 4 migrations, 3 columns, second run empty
 platform_shared 32 migrations, 103 columns, second run empty
 platform_agents 25 migrations, 77 columns, second run empty
-platform_crm 10 migrations, 26 columns, second run empty
+platform_networkle 10 migrations, 26 columns, second run empty
 platform_geo 11 migrations, 26 columns, second run empty
 platform_office 2 migrations, 4 columns, second run empty
 platform_rag 6 migrations, 5 columns, second run empty

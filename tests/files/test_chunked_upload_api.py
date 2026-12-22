@@ -10,18 +10,10 @@ import pytest
 
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
+    platform_auxiliary_spec,
     platform_auxiliary_upload_spec_json,
 )
 from tests.fixtures.s3 import require_s3_configured
-
-
-def _platform_auxiliary_spec(*, is_public: bool = True) -> dict[str, object]:
-    return {
-        "source_kind": "platform_auxiliary",
-        "source_ref": {},
-        "retention": {"kind": "platform_default"},
-        "post_create": {"is_public": is_public},
-    }
 
 
 @pytest.mark.asyncio
@@ -36,7 +28,7 @@ async def test_chunked_upload_round_trip(frontend_client, auth_headers_system):
         "/frontend/api/v1/files/uploads",
         headers={**auth_headers_system, "Content-Type": "application/json"},
         json={
-            "spec": _platform_auxiliary_spec(),
+            "spec": platform_auxiliary_spec(is_public=True).model_dump(mode="json"),
             "original_name": "big.bin",
             "content_type": "application/octet-stream",
             "file_size": len(payload),
@@ -96,7 +88,7 @@ async def test_chunked_upload_abort(frontend_client, auth_headers_system):
         "/frontend/api/v1/files/uploads",
         headers={**auth_headers_system, "Content-Type": "application/json"},
         json={
-            "spec": _platform_auxiliary_spec(),
+            "spec": platform_auxiliary_spec(is_public=True).model_dump(mode="json"),
             "original_name": "abort.bin",
             "content_type": "application/octet-stream",
             "file_size": 5 * 1024 * 1024 + 10,
@@ -133,7 +125,7 @@ async def test_chunked_upload_rejects_out_of_order_part(frontend_client, auth_he
         "/frontend/api/v1/files/uploads",
         headers={**auth_headers_system, "Content-Type": "application/json"},
         json={
-            "spec": _platform_auxiliary_spec(),
+            "spec": platform_auxiliary_spec(is_public=True).model_dump(mode="json"),
             "original_name": "order.bin",
             "content_type": "application/octet-stream",
             "file_size": chunk_size * 2,
@@ -159,7 +151,7 @@ async def test_single_shot_post_removed(frontend_client, auth_headers_system):
     r = await frontend_client.post(
         "/frontend/api/v1/files/",
         headers=auth_headers_system,
-        data={"spec": json.dumps(_platform_auxiliary_spec())},
+        data={"spec": json.dumps(platform_auxiliary_spec(is_public=True).model_dump(mode="json"))},
         files={"file": ("small.txt", io.BytesIO(b"hello"), "text/plain")},
     )
     assert r.status_code in (404, 405, 422)

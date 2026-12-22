@@ -8,6 +8,8 @@ from typing import Literal
 
 from starlette.requests import Request
 
+from core.api.router_protocol import ROUTER_CONTROL_ACTIONS, ROUTER_CONTROL_PATH
+
 RouteContextType = Literal["frontend", "api", "webhook", "anonymous", "a2a", "session"]
 WebhookPlatform = Literal["telegram"]
 
@@ -19,7 +21,7 @@ SPA_FALLBACK_EXCLUDED_PREFIXES: tuple[str, ...] = (
     "/flow-session-share",
     "/flow-embed-page",
     "/flows/",
-    "/crm/",
+    "/networkle/",
     "/rag/",
     "/sync/",
     "/worktracker/",
@@ -215,6 +217,8 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/api/public/cookie-consent", auth_required=False, context_type="anonymous"),
     RouteRule("/api/platform/brand", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/platform/brand", auth_required=False, context_type="anonymous"),
+    RouteRule("/api/public/mcp/install", auth_required=False, context_type="anonymous"),
+    RouteRule("/frontend/api/public/mcp/install", auth_required=False, context_type="anonymous"),
     RouteRule("/api/public/blog", auth_required=False, context_type="anonymous"),
     RouteRule("/frontend/api/public/blog", auth_required=False, context_type="anonymous"),
     RouteRule("/api/public/blog/post", auth_required=False, context_type="anonymous"),
@@ -427,6 +431,7 @@ ROUTE_RULES: list[RouteRule] = [
     # Страницы консоли фронтенда
     RouteRule("/team", context_type="frontend", auth_required=True),
     RouteRule("/access", context_type="frontend", auth_required=True),
+    RouteRule("/ai-router", context_type="frontend", auth_required=True),
     RouteRule("/api-keys", context_type="frontend", auth_required=True),
     RouteRule("/billing", context_type="frontend", auth_required=True),
     RouteRule("/embed-configs", context_type="frontend", auth_required=True),
@@ -444,6 +449,7 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/dashboard", context_type="frontend", auth_required=True),
     RouteRule("/frontend/team", context_type="frontend", auth_required=True),
     RouteRule("/frontend/access", context_type="frontend", auth_required=True),
+    RouteRule("/frontend/ai-router", context_type="frontend", auth_required=True),
     RouteRule("/frontend/api-keys", context_type="frontend", auth_required=True),
     RouteRule("/frontend/billing", context_type="frontend", auth_required=True),
     RouteRule("/frontend/embed-configs", context_type="frontend", auth_required=True),
@@ -478,6 +484,12 @@ ROUTE_RULES: list[RouteRule] = [
     # Тот же префикс ``/<svc>/api``, что и у internal command bus
     RouteRule("*/api/ws/*", context_type="api", auth_required=True),
 
+    # Service authentication and the distinct application bearer are verified by RouterControlHttp.
+    *(
+        RouteRule(ROUTER_CONTROL_PATH.format(action=action), skip=True)
+        for action in ROUTER_CONTROL_ACTIONS
+    ),
+
     # A2A push webhook: bearer-токен проверяет сам endpoint
     # (core/api/a2a_push.py против хеша в a2a_pending_calls) — без JWT/сессии.
     RouteRule(
@@ -508,10 +520,10 @@ ROUTE_RULES: list[RouteRule] = [
     # Эндпоинты протокола A2A (выполнение агента без префикса /api/)
     RouteRule("/flows/*", context_type="a2a", auth_required=True),
 
-    # CRM (если используется)
-    RouteRule("/crm/api/v1/*", context_type="api", auth_required=True),
-    RouteRule("/crm/*", context_type="frontend", auth_required=True),
-    RouteRule("/crm", context_type="frontend", auth_required=True),
+    # NETWORKLE (если используется)
+    RouteRule("/networkle/api/v1/*", context_type="api", auth_required=True),
+    RouteRule("/networkle/*", context_type="frontend", auth_required=True),
+    RouteRule("/networkle", context_type="frontend", auth_required=True),
 
     # RAG Service - требует авторизацию для company isolation
     RouteRule("/rag/ui/static/*", auth_required=False, context_type="anonymous"),

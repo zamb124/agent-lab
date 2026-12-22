@@ -2,6 +2,7 @@
  * Заголовок 404 и 500 того же кегля, что page-header.
  */
 
+import { titleMetrics, titleOf } from '../helpers/page-title.js';
 import { fixture, fixtureCleanup, html, expect, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
@@ -13,21 +14,6 @@ import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 const SHOT = '/tmp/shell-page-title.png';
 const TITLE = 'Страница не найдена';
 
-function titleOf(selector: string): HTMLElement {
-    const host = document.querySelector(selector);
-    if (!(host instanceof HTMLElement) || host.shadowRoot === null) {
-        throw new Error(`${selector} required`);
-    }
-    const title = host.shadowRoot.querySelector('.title');
-    if (!(title instanceof HTMLElement)) throw new Error(`${selector} title required`);
-    return title;
-}
-
-function metrics(node: HTMLElement) {
-    const style = getComputedStyle(node);
-    return { size: style.fontSize, weight: style.fontWeight, tracking: style.letterSpacing };
-}
-
 describe('shell page title', function () {
     this.timeout(20_000);
 
@@ -35,7 +21,7 @@ describe('shell page title', function () {
         resetPlatformState();
         bootstrapTestBus();
         await ensureTokensLoaded();
-        await setViewport({ width: 1600, height: 800 });
+        await setViewport({ width: 2000, height: 800 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
@@ -47,7 +33,7 @@ describe('shell page title', function () {
     it('404 и 500 стоят тем же заголовком, что и остров', async () => {
         const stage = await fixture<TestEl>(html`
             <div style="display:flex;gap:var(--space-4);padding:var(--space-6);align-items:flex-start;">
-                <platform-island style="display:block;width:420px;height:220px;">
+                <platform-island style="display:block;flex:0 0 860px;height:220px;">
                     <page-header id="island" title=${TITLE} subtitle="Остров"></page-header>
                 </platform-island>
                 <platform-shell-page id="missing" style="min-height:0;height:auto;width:440px;padding:0;background:transparent;"></platform-shell-page>
@@ -61,9 +47,9 @@ describe('shell page title', function () {
             'titles ready',
             { timeout: 4000 },
         );
-        const island = metrics(titleOf('#island'));
-        const missing = metrics(titleOf('#missing'));
-        const down = metrics(titleOf('#down'));
+        const island = titleMetrics(titleOf('#island'));
+        const missing = titleMetrics(titleOf('#missing'));
+        const down = titleMetrics(titleOf('#down'));
         expect(missing.size).to.equal(island.size);
         expect(down.size).to.equal(island.size);
         expect(missing.weight).to.equal(island.weight);

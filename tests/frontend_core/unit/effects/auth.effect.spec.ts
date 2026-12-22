@@ -130,7 +130,7 @@ describe('authEffect: USER_SILENT_PROBE_REQUESTED', () => {
         await expect(
             createAuthEffect({ baseUrl: '/svc' })(ev(CoreAuthEvents.USER_SILENT_PROBE_REQUESTED), buildCtx(() => ({}), dispatched)),
         ).rejects.toMatchObject({ status: 500 });
-        expect(dispatched).toEqual([]);
+        expect(dispatched.map(event => event.type)).toEqual([CoreAuthEvents.USER_SILENT_PROBE_FAILED]);
     });
 });
 

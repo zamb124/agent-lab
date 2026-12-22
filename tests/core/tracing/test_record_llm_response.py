@@ -1,34 +1,14 @@
 """record_llm_response: кастомный billing_resource_name."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 
 import pytest
-from opentelemetry.sdk.trace import Span as SDKSpan
 
 import core.tracing.attributes as attr
-from core.tracing.provider import ensure_tracer_provider
+from core.clients.llm.billing import LLMCallMeter, LLMClientBilling, record_llm_client_response
+from core.clients.llm.openai_compat import merge_openai_compatible_usage_into_usage_data
 from core.tracing.tracer import PlatformTracer, _llm_operation_name
-from core.types import OtelAttributeValue
-
-
-@contextmanager
-def sdk_span(attributes: dict[str, OtelAttributeValue] | None = None) -> Iterator[SDKSpan]:
-    otel_tracer = ensure_tracer_provider("test").get_tracer("test")
-    with otel_tracer.start_as_current_span(
-        "test.llm",
-        attributes=attributes,
-        record_exception=False,
-        set_status_on_exception=False,
-    ) as span:
-        assert isinstance(span, SDKSpan)
-        yield span
-
-
-def span_attr(span: SDKSpan, key: str) -> OtelAttributeValue | None:
-    span_attrs = span.attributes
-    assert span_attrs is not None
-    return span_attrs.get(key)
+from core.types import JsonObject
+from tests.core.tracing.spans import sdk_span, span_attr
 
 
 @pytest.fixture
@@ -107,3 +87,59 @@ def test_record_llm_response_writes_context_layer_observability(tracer: Platform
 def test_llm_operation_name_uses_resolved_span_model() -> None:
     with sdk_span({attr.ATTR_LLM_MODEL: "qwen/qwen3-coder:free"}) as span:
         assert _llm_operation_name(span, "auto") == "llm.qwen/qwen3-coder:free"
+
+
+async def test_byok_reported_cost_is_telemetry_only(tracer: PlatformTracer) -> None:
+    with sdk_span() as span:
+        await record_llm_client_response(
+            tracer=tracer,
+            span=span,
+            meter=LLMCallMeter(
+                resolved_provider="openrouter",
+                resolved_model="example/model",
+                input_tokens=12,
+                output_tokens=2,
+                provider_reported_cost=1.25,
+            ),
+            duration_ms=1.0,
+            billing=LLMClientBilling(cost_origin="company", billing_resource_name="llm:byok"),
+            fallback_provider="openrouter",
+        )
+        assert span_attr(span, attr.ATTR_BILLING_COST_ORIGIN) == "company"
+        assert span_attr(span, attr.ATTR_BILLING_RESOURCE_NAME) == "llm:byok"
+        assert span_attr(span, attr.ATTR_LLM_PROVIDER_REPORTED_COST) == 1.25
+        assert span_attr(span, attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB) is None
+
+@pytest.mark.parametrize(
+    ("details", "read", "write"),
+    [
+        ({"cached_tokens": 8.0, "cache_write_tokens": 2}, 8, 2),
+        ({"cached_tokens": 0}, 0, None),
+        ({"cache_write_tokens": 1}, None, 1),
+        ({"cached_tokens": 10, "cache_write_tokens": 1}, None, None),
+        ({"cached_tokens": -1}, None, None),
+        ({"cached_tokens": True}, None, None),
+        ({"cached_tokens": 0.5}, None, None),
+        ({}, None, None),
+    ],
+)
+async def test_cache_usage_is_included_in_prompt(
+    tracer: PlatformTracer, details: JsonObject, read: int | None, write: int | None,
+) -> None:
+    usage: JsonObject = {"prompt_tokens_details": {"cached_tokens": 10}}
+    merge_openai_compatible_usage_into_usage_data(
+        {"prompt_tokens": 10, "completion_tokens": 2, "prompt_tokens_details": details, "cost": 0.125},
+        usage,
+    )
+    meter = LLMCallMeter()
+    meter.apply_invoke_usage(usage)
+    with sdk_span() as span:
+        await record_llm_client_response(
+            tracer=tracer, span=span, meter=meter, duration_ms=1.0,
+            billing=LLMClientBilling(cost_origin="company"), fallback_provider="openrouter",
+        )
+        assert span_attr(span, attr.ATTR_LLM_CACHE_READ_TOKENS) == read
+        assert span_attr(span, attr.ATTR_LLM_CACHE_WRITE_TOKENS) == write
+        assert span_attr(span, attr.ATTR_LLM_INPUT_TOKENS) == 10
+        assert span_attr(span, attr.ATTR_LLM_TOTAL_TOKENS) == 12
+        assert span_attr(span, attr.ATTR_LLM_PROVIDER_REPORTED_COST) == 0.125

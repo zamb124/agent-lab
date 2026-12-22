@@ -57,7 +57,7 @@ ASYNC_KICKER_ALLOWLIST: frozenset[str] = frozenset(
 CREATE_BROKER_ALLOWLIST: frozenset[str] = frozenset(
     {
         "core/tasks/broker.py",
-        "apps/worker_manifest.py",
+        "apps/worker_manifest/runtime.py",
     }
 )
 
@@ -68,8 +68,8 @@ SCHEDULE_LITERAL_SCAN_PATHS: frozenset[str] = frozenset(
         "apps/scheduler/crawl_schedule_bootstrap.py",
         "apps/flows/src/services/schedule_service.py",
         "core/ai/llm_models_service.py",
-        "apps/crm/services/integration_auto_sync_service.py",
-        "apps/crm/api/namespaces.py",
+        "apps/networkle/services/integration_auto_sync_service.py",
+        "apps/networkle/api/namespaces.py",
     }
 )
 
@@ -162,7 +162,7 @@ def _scan_forbidden() -> list[str]:
             errors.append(f"{rel}: AsyncKicker(...) запрещён — используйте enqueue")
         if CREATE_BROKER_RE.search(text) and rel not in CREATE_BROKER_ALLOWLIST:
             errors.append(
-                f"{rel}: create_broker(...) только в core/tasks/broker.py и apps/worker_manifest.py"
+                f"{rel}: create_broker(...) только в core/tasks/broker.py и apps/worker_manifest/runtime.py"
             )
         for match in DECLARE_TASK_NAME_ASSIGN_RE.finditer(text):
             errors.append(
@@ -209,7 +209,8 @@ def _scan_taskspec_as_str(spec_symbols: set[str]) -> list[str]:
 
 def _check_runtime_registry() -> list[str]:
     errors: list[str] = []
-    from apps.worker_manifest import all_queues, wire_all
+    from apps.worker_manifest import all_queues
+    from apps.worker_manifest.runtime import wire_all
     from core.tasks import all_task_specs, registered_queue_brokers
 
     wire_all()

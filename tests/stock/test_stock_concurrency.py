@@ -17,13 +17,7 @@ from apps.stock.models import (
 )
 from apps.stock.models.common import StockMoveSpec
 from core.errors.boundary import PlatformConflictError
-from tests.stock.test_stock_domain import StockEnv, _make_env, _receipt, _stock_quant
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
-    )
+from tests.stock.builders import StockEnv, receipt, stock_env, stock_quant
 
 
 async def _make_delivery(env: StockEnv, qty: Decimal) -> str:
@@ -85,8 +79,8 @@ class TestConcurrentReservations:
         строкам никогда не превысит физический остаток, quant не уйдёт
         в минус — второй получит частичный резерв или ничего.
         """
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         t1 = await _make_delivery(env, Decimal("8"))
         t2 = await _make_delivery(env, Decimal("8"))
 
@@ -99,7 +93,7 @@ class TestConcurrentReservations:
             ),
         )
 
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity - quant.reserved_quantity >= 0
         reserved = await _open_reserved(env)
@@ -110,8 +104,8 @@ class TestConcurrentReservations:
         self, stock_di, unique_id: str
     ) -> None:
         """Пять конкурирующих резервов по 3 шт на остаток 10: итог ≤10."""
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         transfers = [
             await _make_delivery(env, Decimal("3")) for _ in range(5)
         ]
@@ -138,8 +132,8 @@ class TestConcurrentValidation:
         отгрузка ровно 10, остаток 0, ни одна запись не потеряна
         и не задублирована.
         """
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         t1 = await _make_delivery(env, Decimal("4"))
         t2 = await _make_delivery(env, Decimal("6"))
         await env.di.move_engine.assign_transfer(
@@ -158,7 +152,7 @@ class TestConcurrentValidation:
             ),
         )
 
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity == 0
         for tid in (t1, t2):
@@ -174,8 +168,8 @@ class TestConcurrentValidation:
         вторая видит уже-проведённое состояние и конфликтует либо
         отвечает no-op — но остаток списывается строго один раз.
         """
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         tid = await _make_delivery(env, Decimal("4"))
         await env.di.move_engine.assign_transfer(
             company_id=env.company_id, transfer_id=tid
@@ -198,7 +192,7 @@ class TestConcurrentValidation:
         for err in errors:
             assert isinstance(err, PlatformConflictError)
 
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         # отгрузка 4 списана ровно один раз
         assert quant.quantity == Decimal("6")
@@ -217,8 +211,8 @@ class TestMaintenanceRace:
         """Сверка резервов в момент активного резервирования не ломает
         ни операцию, ни сверку: итоговое состояние консистентно.
         """
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         transfers = [
             await _make_delivery(env, Decimal("4")) for _ in range(3)
         ]
@@ -237,7 +231,7 @@ class TestMaintenanceRace:
             ),
         )
 
-        quant = await _stock_quant(env)
+        quant = await stock_quant(env)
         assert quant is not None
         assert quant.quantity - quant.reserved_quantity >= 0
         # после сверки резерв на quant == сумме резервов открытых строк

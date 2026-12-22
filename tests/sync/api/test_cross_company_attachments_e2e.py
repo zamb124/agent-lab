@@ -13,8 +13,7 @@ from apps.sync.models.channel_invite import SyncChannelInvite
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
 from tests.files.chunked_upload_helpers import chunked_upload_file
-from tests.sync.api._helpers import create_topic_channel_via_http
-from tests.sync.api._helpers import make_company_user
+from tests.sync.api._helpers import create_topic_channel_via_http, make_company_user
 
 pytestmark = [pytest.mark.timeout(180)]
 
@@ -74,7 +73,7 @@ async def test_cross_company_member_reads_and_writes_channel_attachments(
     frontend_client,
     sync_auth_headers,
     stranger_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -128,7 +127,7 @@ async def test_cross_company_guest_upload_lands_in_channel_tenant(
     sync_client,
     frontend_client,
     sync_auth_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -171,7 +170,7 @@ async def test_stranger_cannot_upload_into_foreign_channel(
     frontend_client,
     sync_auth_headers,
     stranger_headers,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

@@ -1,6 +1,6 @@
 # Company Variable Editor Modal
 
-`platform-company-variable-editor-modal` импортируется из `@platform/lib/components/variables/platform-company-variable-editor-modal.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-company-variable-editor-modal` импортируется из `@platform/lib/components/variables/platform-company-variable-editor-modal.js`. Источник контракта: `core/frontend/static/lib/components/variables/platform-company-variable-editor-modal.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-variable-editing.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-company-variable-editor-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-variable-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-company-variable-editor-modal/playwright.spec.py -v
 ```

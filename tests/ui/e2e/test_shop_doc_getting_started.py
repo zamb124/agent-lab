@@ -23,8 +23,7 @@ from tests.ui.e2e.shop_e2e_helpers import (
     shop_e2e_publish,
     shop_e2e_set_point_on_map,
 )
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_storefront_desktop import Storefront, _create_storefront
+from tests.ui.e2e.storefront import Storefront, create_storefront, storefront_url
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -41,7 +40,7 @@ async def tour_storefront(
     unique_id: str,
 ) -> Storefront:
     """Витрина с двумя разделами и позицией-конструктором (модификаторы)."""
-    return await _create_storefront(
+    return await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"tour{unique_id[:8]}",
@@ -269,7 +268,7 @@ async def test_storefront_tour(
     await page.set_viewport_size(_DESKTOP)
 
     _ = await page.goto(
-        f"{_page_url(tour_storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(tour_storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await scenario.step(

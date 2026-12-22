@@ -169,8 +169,8 @@ class AgentMemoryDisposition(BaseModel):
     )
 
 
-class NamespaceCRMSettings(BaseModel):
-    """Настройки CRM для namespace (заметки: голос, контекст, метаданные интеграций)."""
+class NamespaceNetworkleSettings(BaseModel):
+    """Настройки NETWORKLE для namespace (заметки: голос, контекст, метаданные интеграций)."""
 
     show_note_voice_ui: bool = Field(default=True, title="Показывать выбор голоса")
     default_note_voice: Literal["self", "none", "last"] = Field(
@@ -224,7 +224,7 @@ class NamespaceCRMSettings(BaseModel):
     )
 
     @model_validator(mode="after")
-    def _validate_agent_memory_missions(self) -> "NamespaceCRMSettings":
+    def _validate_agent_memory_missions(self) -> "NamespaceNetworkleSettings":
         if not self.agent_memory_bank:
             return self
         if self.agent_memory_recall_mission is None or not self.agent_memory_recall_mission.strip():

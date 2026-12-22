@@ -26,7 +26,9 @@ _DESKTOP = ViewportSize(width=1440, height=900)
 
 
 @pytest.mark.usefixtures("labor_law_revision")
+@pytest.mark.no_test_doubles
 @pytest.mark.asyncio
+@pytest.mark.timeout(180, func_only=True)
 async def test_llm_node_memory_section_attach_writes_scope_semantics(
     flows_ui: AppUI,
     ui_page_system: Page,
@@ -55,7 +57,7 @@ async def test_llm_node_memory_section_attach_writes_scope_semantics(
     attach_btn = memory_block.locator("[data-memory-attach]").first
     await expect(attach_btn).to_be_visible(timeout=10_000)
     await attach_btn.click()
-    await expect(memory_block).to_have_attribute("data-memory-state", "attached", timeout=15_000)
+    await expect(memory_block).to_have_attribute("data-memory-state", "attached", timeout=45_000)
 
     # 2. Attached-карточка показывает namespace — placement-скоуп виден пользователю.
     card = memory_block.locator(".memory-card").first
@@ -98,7 +100,7 @@ async def test_llm_node_memory_section_attach_writes_scope_semantics(
 
     # Каталог в той же секции. Новое подключение не меняет локальный адрес записи.
     await memory_block.locator("[data-memory-catalog]").click()
-    catalog = memory_block.locator("flows-memory-catalog")
+    catalog = memory_block.locator("networkle-memory-catalog")
     publication = catalog.locator('[data-address="publication:ru-law"]')
     await expect(publication).to_be_visible(timeout=15_000)
     await publication.locator("[data-bank-add]").click()

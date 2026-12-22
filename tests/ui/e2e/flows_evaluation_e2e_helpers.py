@@ -10,9 +10,8 @@ from playwright.async_api import Locator, Page, expect
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_click_platform_button,
     flows_open_evaluation_from_editor,
-    flows_set_platform_field,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_platform_field
 
 
 async def flows_open_evaluation_page(page: Page, flows_ui: AppUI, flow_id: str) -> Locator:
@@ -160,7 +159,7 @@ async def flows_eval_set_case_name(page: Page, name: str) -> None:
     name_field = editor.locator("platform-field").filter(
         has_text=re.compile(r"Название|Name", re.I)
     ).first
-    await flows_set_platform_field(name_field, name)
+    await ui_set_platform_field(name_field, name)
 
 
 async def flows_eval_add_turn(page: Page) -> None:
@@ -196,7 +195,7 @@ async def flows_eval_set_text_input(page: Page, content: str) -> None:
     field = editor.locator("platform-field").filter(
         has_text=re.compile(r"Входное сообщение|Input message|Input", re.I)
     ).first
-    await flows_set_platform_field(field, content)
+    await ui_set_platform_field(field, content)
 
 
 async def flows_eval_set_contains_values(page: Page, values: str) -> None:
@@ -204,7 +203,7 @@ async def flows_eval_set_contains_values(page: Page, values: str) -> None:
     field = editor.locator("platform-field").filter(
         has_text=re.compile(r"фрагмент|Contains|fragment", re.I)
     ).first
-    await flows_set_platform_field(field, values)
+    await ui_set_platform_field(field, values)
 
 
 async def flows_eval_save_case(page: Page) -> None:
@@ -230,9 +229,9 @@ async def flows_eval_create_rubric(
     prompt_field = editor.locator("platform-field").filter(
         has_text=re.compile(r"Промпт критериев|Rubric prompt|criteria", re.I)
     ).first
-    await flows_set_platform_field(name_field, name)
-    await flows_set_platform_field(threshold_field, threshold)
-    await flows_set_platform_field(prompt_field, prompt)
+    await ui_set_platform_field(name_field, name)
+    await ui_set_platform_field(threshold_field, threshold)
+    await ui_set_platform_field(prompt_field, prompt)
     await flows_click_platform_button(editor, "Создать рубрику", "Create rubric")
 
 

@@ -45,14 +45,7 @@ from apps.stock.models.quant import StockQuant
 from apps.stock.models.scan import ScanContext, ScanFlow
 from apps.stock.services.company_init_service import virtual_location_id
 from core.errors.boundary import PlatformConflictError
-
-from .test_stock_domain import StockEnv, _make_env, _receipt
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.FIFO
-    )
+from tests.stock.builders import StockEnv, receipt, stock_env
 
 
 async def _container_type(
@@ -93,7 +86,7 @@ async def _receipt_to(
     тоже легальные кандидаты. Если рефлекс положил товар сразу
     в тару, перенос не нужен.
     """
-    _ = await _receipt(env, qty, unit_price)
+    _ = await receipt(env, qty, unit_price)
     quants = await StockQuant.list_unordered_for_locations(
         env.company_id,
         await StockLocation.list_subtree_ids_by_parent_path_asc(
@@ -145,7 +138,7 @@ class TestContainerMove:
         """Паллета с товаром переезжает в другую ячейку:
         quant остаётся на контейнере (его локация — тара),
         меняется только parent контейнера в дереве."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctype = await _container_type(env, unique_id)
         pallet = await _container(
             env, ctype.container_type_id, env.warehouse.stock_location_id,
@@ -186,7 +179,7 @@ class TestContainerMove:
     ) -> None:
         """Паллета едет на другой склад: команда сериализована
         двумя полосами, quant'ы переписываются на склад приёмника."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctype = await _container_type(env, unique_id)
         pallet = await _container(
             env, ctype.container_type_id, env.warehouse.stock_location_id,
@@ -226,7 +219,7 @@ class TestContainerMove:
         self, stock_di, unique_id: str
     ) -> None:
         """View — зона-агрегат, не полка: контейнер туда не ставится."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctype = await _container_type(env, unique_id)
         pallet = await _container(
             env, ctype.container_type_id, env.warehouse.stock_location_id,
@@ -246,7 +239,7 @@ class TestContainerMove:
     ) -> None:
         """Полную паллету «на улицу» без документа нельзя —
         товар уехал бы мимо леджера оценки."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctype = await _container_type(env, unique_id)
         pallet = await _container(
             env, ctype.container_type_id, env.warehouse.stock_location_id,
@@ -274,7 +267,7 @@ class TestDisposableContainer:
     ) -> None:
         """Пустой мешок уехал клиенту и выбыл из оборота —
         многоразовая паллета в той же поездке остаётся активной."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         bag_type = await _container_type(
             env, f"bag-{unique_id}", reusable=False,
             kind=StockContainerKind.BAG,
@@ -316,7 +309,7 @@ class TestNestedContainers:
         """Короб на паллете: переезд паллеты уносит короб —
         поддерево переподвешивается целиком, остаток короба
         продолжает жить на коробе."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         pallet_type = await _container_type(env, f"pt-{unique_id}")
         box_type = await _container_type(
             env, f"bx-{unique_id}", kind=StockContainerKind.BOX
@@ -369,7 +362,7 @@ class TestLeastContainers:
         """Стратегия «минимум тары»: заказ ложится на паллету
         целиком — строка kind=container, проводка увозит всё
         содержимое к партнёру."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         env.product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"LC {unique_id}",
@@ -444,7 +437,7 @@ class TestLeastContainers:
         """Задание «перевезти паллету» закрывается сканом: коммит
         проводит САМУ строку задачи (а не рождает дубль), приёмник
         перезаписывается фактическим сканом."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         env.product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"LC2 {unique_id}",
@@ -567,7 +560,7 @@ class TestLeastContainers:
     ) -> None:
         """Чужой захват задания на паллету: скан-коммит другого
         оператора по той же таре отклоняется, задание не гаснет."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         env.product = await env.di.stock_catalog_service.create_product(
             company_id=env.company_id,
             name=f"LC3 {unique_id}",
@@ -664,7 +657,7 @@ class TestContainerIdempotency:
     ) -> None:
         """Повтор той же команды по ключу — тот же результат,
         дерево не переподвешивается дважды."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id)
         ctype = await _container_type(env, f"ik-{unique_id}")
         pallet = await _container(
             env, ctype.container_type_id,

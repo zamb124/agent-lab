@@ -28,13 +28,7 @@ from apps.stock.models.common import StockMoveSpec
 from apps.stock.models.route import StockRouteStepSpec
 from apps.stock.services.company_init_service import virtual_location_id
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
-from tests.stock.test_stock_domain import StockEnv, _make_env
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
-    )
+from tests.stock.builders import StockEnv, stock_env
 
 
 def _location_names(locations) -> set[str]:
@@ -113,7 +107,7 @@ class TestPresets:
 
 class TestPutawayRulesCrud:
     async def test_crud_cycle(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         wh_id = env.warehouse.warehouse_id
         created = await env.di.rule_service.create_putaway_rule(
             company_id=env.company_id,
@@ -165,7 +159,7 @@ class TestPutawayRulesCrud:
     async def test_foreign_location_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         other = await env.di.warehouse_service.create_warehouse(
             company_id=env.company_id,
             code=f"W2{unique_id[:6]}",
@@ -188,7 +182,7 @@ class TestPutawayRulesCrud:
     async def test_partner_dest_rejected(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         partner = virtual_location_id(
             env.company_id, StockLocationUsage.PARTNER, StockPartnerRole.VENDOR
         )
@@ -206,7 +200,7 @@ class TestOwnerScopedPutaway:
     async def test_owner_rule_matches_only_owner(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         wh_id = env.warehouse.warehouse_id
         # Общее правило + правило владельца A в ту же in-зону.
         generic = await env.di.rule_service.create_putaway_rule(
@@ -251,7 +245,7 @@ class TestOwnerScopedPutaway:
 class TestReorderRoute:
     async def test_route_draft_chain(self, stock_di, unique_id: str) -> None:
         """Reorder-правило с маршрутом: драфт разворачивается в плечи."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         internal = env.op_types[StockOperationCode.INTERNAL]
         route = await env.di.rule_service.create_route(
             company_id=env.company_id,
@@ -299,7 +293,7 @@ class TestReorderRoute:
 
 class TestQuantsOwnerFilter:
     async def test_filter_by_owner(self, stock_di, unique_id: str) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         incoming = env.op_types[StockOperationCode.INCOMING]
         for owner in ("ent-owner-a", "ent-owner-b"):
             transfer = await env.di.move_engine.create_transfer(
@@ -352,7 +346,7 @@ class TestAutoValidate:
         self, stock_di, unique_id: str
     ) -> None:
         """auto_validate на типе операции: confirm → assign → validate одной командой."""
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         outgoing = env.op_types[StockOperationCode.OUTGOING]
         _ = await env.di.warehouse_service.update_operation_type(
             company_id=env.company_id,
@@ -469,7 +463,7 @@ class TestPutawayStrategies:
     async def test_strategy_chain_ranks_and_filters(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         wh_id = env.warehouse.warehouse_id
         chain = await env.di.topology_service.create_storage_type(
             company_id=env.company_id,
@@ -694,7 +688,7 @@ class TestWalkSequence:
     async def test_line_sequence_follows_pick_order(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         zone, bin_far, bin_near = await self._zone_with_bins(env, unique_id)
         await self._receipt_to_bin(env, bin_far.location_id, Decimal("4"))
         await self._receipt_to_bin(env, bin_near.location_id, Decimal("4"))
@@ -719,7 +713,7 @@ class TestWalkSequence:
     async def test_wave_stop_order_dominates_walk(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         zone, bin_far, bin_near = await self._zone_with_bins(env, unique_id)
         await self._receipt_to_bin(env, bin_far.location_id, Decimal("4"))
         await self._receipt_to_bin(env, bin_near.location_id, Decimal("4"))

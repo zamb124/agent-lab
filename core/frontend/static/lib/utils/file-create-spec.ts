@@ -3,7 +3,7 @@
  */
 
 const DEFAULT_RETENTION_BY_SOURCE = Object.freeze({
-    crm_entity: 'crm_entity',
+    networkle_entity: 'networkle_entity',
     flow_session: 'flow_session',
     flow_asset: 'flow_asset',
     work_item: 'work_item',
@@ -26,8 +26,8 @@ const DEFAULT_RETENTION_BY_SOURCE = Object.freeze({
 
 function defaultRetentionKind(sourceKind: string): string | undefined {
     switch (sourceKind) {
-        case 'crm_entity':
-            return DEFAULT_RETENTION_BY_SOURCE.crm_entity;
+        case 'networkle_entity':
+            return DEFAULT_RETENTION_BY_SOURCE.networkle_entity;
         case 'flow_session':
             return DEFAULT_RETENTION_BY_SOURCE.flow_session;
         case 'flow_asset':
@@ -247,17 +247,17 @@ export function buildRagDocumentFileCreateSpecJson({ namespaceId }: { namespaceI
     });
 }
 
-export function buildCrmEntityFileCreateSpecJson({ entityId, entityType, entityTitle }: { entityId: string; entityType: string; entityTitle?: string | undefined }): string {
+export function buildNetworkleEntityFileCreateSpecJson({ entityId, entityType, entityTitle }: { entityId: string; entityType: string; entityTitle?: string | undefined }): string {
     if (typeof entityId !== 'string' || entityId.length === 0) {
-        throw new Error('buildCrmEntityFileCreateSpecJson: entityId required');
+        throw new Error('buildNetworkleEntityFileCreateSpecJson: entityId required');
     }
     if (typeof entityType !== 'string' || entityType.length === 0) {
-        throw new Error('buildCrmEntityFileCreateSpecJson: entityType required');
+        throw new Error('buildNetworkleEntityFileCreateSpecJson: entityType required');
     }
     const title =
         typeof entityTitle === 'string' && entityTitle.length > 0 ? entityTitle : entityId;
     return buildFileCreateSpecJson({
-        sourceKind: 'crm_entity',
+        sourceKind: 'networkle_entity',
         sourceRef: {
             entity_id: entityId,
             entity_type: entityType,

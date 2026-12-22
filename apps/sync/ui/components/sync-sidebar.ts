@@ -7,7 +7,7 @@
  * Namespace switcher отсутствует: список = все membership-каналы компании.
  * STT defaults компании — `sync.namespace_settings` на workspace `default`
  * (кнопка settings в header `sync-chat-list`). Создание registry namespace —
- * в CRM / frontend console.
+ * в NETWORKLE / frontend console.
  *
  * Слоты `<platform-service-sidebar>`:
  *   - default (nav): <sync-chat-list mode="sidebar"

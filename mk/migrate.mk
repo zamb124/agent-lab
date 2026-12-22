@@ -1,5 +1,5 @@
 # Миграции: python -m scripts.db.migrate
-# Сервисы: shared | flows | crm | sync | rag | office | worktracker | secrets | tracing | search | wiki | realtime
+# Сервисы: shared | flows | networkle | sync | rag | office | worktracker | secrets | tracing | search | wiki | realtime
 .PHONY: migrate migrate-new
 
 migrate:

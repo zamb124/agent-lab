@@ -1,6 +1,6 @@
 # Emoji Picker
 
-`platform-emoji-picker` импортируется из `@platform/lib/components/platform-emoji-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-emoji-picker.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-emoji-picker` импортируется из `@platform/lib/components/platform-emoji-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-emoji-picker.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-emoji-picker.spec.ts`.
 
 ## Назначение
 
@@ -56,6 +56,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-emoji-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-emoji-picker.spec.ts
 uv run pytest tests/ui/design-system/components/platform-emoji-picker/playwright.spec.py -v
 ```

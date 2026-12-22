@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -14,7 +11,6 @@ from apps.flows.realtime.code_agent_operations import (
     op_flows_code_agent_rebuild,
     op_flows_code_agent_status,
 )
-from core.context import reset_context, set_context
 from core.sandbox.guest.models import (
     CodeAgentEnsureSourceResponse,
     CodeAgentNodeRefPayload,
@@ -23,10 +19,8 @@ from core.sandbox.guest.models import (
     GuestInvokeKind,
     GuestLanguage,
 )
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 from tests.fixtures.s3 import require_s3_configured
 from tests.sandbox.guest.http_helpers import (
     code_agent_headers,
@@ -34,23 +28,6 @@ from tests.sandbox.guest.http_helpers import (
 )
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(90)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-            active_namespace="default",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_code_agent_ensure_and_status_rest_match_op(
@@ -95,7 +72,7 @@ async def test_code_agent_ensure_and_status_rest_match_op(
     status = CodeAgentNodeStatusResponse.model_validate(status_http.json())
     assert status.catalog_id == ensured.catalog_id
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         ref = CodeAgentNodeRefPayload(flow_id=flow_id, node_id=node_id, branch_id="default")
         op_ensured = await op_flows_code_agent_ensure_source(ref, user=user, di=di)
         assert op_ensured.model_dump(mode="json") == ensure_http.json()
@@ -109,7 +86,7 @@ async def test_code_agent_ensure_and_status_rest_match_op(
     assert missing.status_code == 403, missing.text
     assert missing.json()["error_code"] == "forbidden"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as exc_info:
             _ = await op_flows_code_agent_status(
                 CodeAgentNodeRefPayload(
@@ -164,7 +141,7 @@ async def test_code_agent_rebuild_empty_argv_via_op(
     )
     assert rebuild_http.status_code == 400, rebuild_http.text
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as exc_info:
             _ = await op_flows_code_agent_rebuild(
                 CodeAgentRebuildRequest(

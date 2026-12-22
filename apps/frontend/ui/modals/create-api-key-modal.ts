@@ -1,23 +1,30 @@
 /**
  * Модалка создания API-ключа — открывается через `this.openModal(FrontendCreateApiKeyModal)`.
  *
- * Скоупы соответствуют backend whitelist VALID_SCOPES в apps/frontend/api/api_keys.py.
- * После create() модалка закрывается; секрет показывается на странице
+ * Форма всегда требует явного подтверждения прав перед выпуском ключа.
+ * После подтверждения команды модалка закрывается; секрет показывается на странице
  * (state.frontend.apiKeys.lastSecret) — это инвариант: поток данных идёт
  * через стейт, а не через локальные переменные модалки.
  */
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
+import type { RouterKeyPolicy, RouterMethod } from '@platform/lib/events/wire/frontend.gen.js';
+import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
+import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
+import { ROUTER_METHODS, routerMethods, validDailyAmount } from '../_helpers/router-key.js';
+
+type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
+
 const SCOPE_DEFS = Object.freeze([
     { id: 'agents:read',  name_key: 'api_key_modal.scope_agents_read_name',  desc_key: 'api_key_modal.scope_agents_read_desc' },
     { id: 'agents:write', name_key: 'api_key_modal.scope_agents_write_name', desc_key: 'api_key_modal.scope_agents_write_desc' },
-    { id: 'crm:read',     name_key: 'api_key_modal.scope_crm_read_name',     desc_key: 'api_key_modal.scope_crm_read_desc' },
-    { id: 'crm:write',    name_key: 'api_key_modal.scope_crm_write_name',    desc_key: 'api_key_modal.scope_crm_write_desc' },
+    { id: 'networkle:read',     name_key: 'api_key_modal.scope_networkle_read_name',     desc_key: 'api_key_modal.scope_networkle_read_desc' },
+    { id: 'networkle:write',    name_key: 'api_key_modal.scope_networkle_write_name',    desc_key: 'api_key_modal.scope_networkle_write_desc' },
     { id: 'rag:read',     name_key: 'api_key_modal.scope_rag_read_name',     desc_key: 'api_key_modal.scope_rag_read_desc' },
     { id: 'rag:write',    name_key: 'api_key_modal.scope_rag_write_name',    desc_key: 'api_key_modal.scope_rag_write_desc' },
     { id: 'billing:read', name_key: 'api_key_modal.scope_billing_read_name', desc_key: 'api_key_modal.scope_billing_read_desc' },
@@ -29,46 +36,111 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
+            .router-form { display: grid; gap: var(--space-4); overflow-wrap: anywhere; }
+            .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
+            .key-terms > * { min-width: 0; }
             .scopes-list { display: flex; flex-direction: column; gap: var(--space-3); }
         `,
     ];
 
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
+        preset: { attribute: false },
         _name: { state: true },
+        _mode: { state: true },
+        _project: { state: true },
+        _models: { state: true },
+        _methods: { state: true },
+        _limit: { state: true },
+        _days: { state: true },
         _scopes: { state: true },
-    }
+    };
+    declare preset?: 'memory' | RouterKeyPolicy['billing_mode'];
     declare _name: string;
+    declare _mode: KeyMode;
+    declare _project: string;
+    declare _models: string;
+    declare _methods: RouterMethod[];
+    declare _limit: string;
+    declare _days: string;
     declare _scopes: Set<string>;
-;
 
     constructor() {
         super();
         this._name = '';
+        this._mode = 'platform';
+        this._project = '';
+        this._models = '';
+        this._methods = [];
+        this._limit = '';
+        this._days = '30';
         this._scopes = new Set();
         this.size = 'md';
         this._keys = this.useResource('frontend/api_keys');
     }
     private _keys: ResourceController;
+    private readonly _catalog = this.useResource('frontend/router_project_models');
+    private readonly _projects = this.useResource('frontend/router_project_limits');
 
+
+    override connectedCallback(): void {
+        super.connectedCallback();
+        if (this.hasUpdated) return;
+        if (this.preset === 'memory') {
+            this._name = 'Memory';
+            this._scopes = new Set(['networkle:read']);
+        } else if (this.preset) {
+            this._mode = this.preset;
+            this._loadProjects();
+        }
+    }
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         this.title = this.t('api_key_modal.header_create');
+        if (this.preset && this.preset !== 'memory') this.title += ' · ' + this.t('router_console.' + this.preset);
+        if (Object.keys(this.formErrors).length) this.formErrors = this.validateForm();
+    }
+
+    private _modelIds(): string[] {
+        return [...new Set(this._models.split(/[,\s]+/).filter(Boolean))];
     }
 
     override validateForm() {
         const errors: Record<string, string> = {};
         if (!this._name.trim()) errors.name = this.t('api_key_modal.err_name');
-        if (this._scopes.size === 0) errors.scopes = this.t('api_key_modal.err_scopes');
+        if (this._mode === 'platform') {
+            if (!this._scopes.size) errors.scopes = this.t('api_key_modal.err_scopes');
+            return errors;
+        }
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(this._project.trim())) {
+            errors.project = this.t('api_key_modal.err_project');
+        }
+        const models = this._modelIds();
+        if (!models.length || models.length > 256 || models.some(m => m.includes('*') || [...m].length > 255)) {
+            errors.models = this.t('api_key_modal.err_models');
+        }
+        if (!this._methods.length) errors.methods = this.t('api_key_modal.err_methods');
+        if (this._mode === 'managed' && this._limit && !validDailyAmount(this._limit)) {
+            errors.limit = this.t('api_key_modal.err_limit');
+        }
         return errors;
     }
 
     override async handleSubmit() {
-        this._keys.create({
-            name: this._name.trim(),
-            scopes: Array.from(this._scopes),
-        });
+        const name = this._name.trim();
+        if (this._mode === 'platform') {
+            if (await this._keys.createAndWait({ name, scopes: Array.from(this._scopes) }) === null) return;
+        } else {
+            const policy: RouterKeyPolicy = {
+                billing_mode: this._mode, project_id: this._project.trim(),
+                models: this._modelIds(), methods: this._methods,
+                expires_at: utcFromMilliseconds(Date.now() + Number(this._days) * 86_400_000),
+                ...(this._mode === 'managed' && this._limit ? { daily_limit_rub: this._limit.replace(',', '.') } : {}),
+            };
+            if (await this._keys.createAndWait({ name, scopes: ['router:invoke'], router_policy: policy }) === null) return;
+            this._projects.load();
+        }
         this.closeAfterSave();
     }
 
@@ -79,9 +151,118 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this.isDirty = true;
     }
 
+    private _loadProjects() {
+        this._projects.load();
+        this._catalog.load();
+    }
+
+    private _available(): Record<string, RouterMethod[]> {
+        if (this._mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return {};
+        return this._catalog.items.find(row => row.project_id === this._project.trim())?.[this._mode] ?? {};
+    }
+
+    private _suggestions(field: string, value: string) {
+        if (field === 'project') {
+            const projects = new Set<string>();
+            const mode = this._mode;
+            if (mode !== 'platform' && !this._catalog.error && !this._catalog.loading && !this._catalog.refreshing) {
+                for (const row of this._catalog.items) if (Object.keys(row[mode]).length) projects.add(row.project_id);
+            }
+            if (!this._projects.error) for (const row of this._projects.items) projects.add(row.project_id);
+            return [...projects].filter(id => id.includes(value.trim()));
+        }
+        if (field !== 'models') return [];
+        const tokens = value.split(/[,\s]+/);
+        const query = tokens.pop()?.toLowerCase() ?? '';
+        const chosen = new Set(tokens.filter(Boolean));
+        return Object.entries(this._available())
+            .filter(([id]) => !chosen.has(id) && id.toLowerCase().includes(query))
+            .map(([id, methods]) => ({ value: [...chosen, id].join(', '), label: methods.join(' · ') }));
+    }
+
+    private _modelHint() {
+        if (this._catalog.error) return html`<div role="alert">${this.t('api_key_modal.catalog_failed')}</div>`;
+        if (!this._project.trim()) return nothing;
+        if (this._catalog.loading || this._catalog.refreshing) {
+            return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_loading')}</div>`;
+        }
+        const available = this._available();
+        const ids = this._modelIds();
+        if (!Object.keys(available).length || ids.some(id => !Object.hasOwn(available, id))) {
+            return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_missing')}</div>`;
+        }
+        if (!ids.length) return nothing;
+        const methods = [...new Set(ids.flatMap(id => available[id] ?? []))];
+        return html`<div class="form-hint" role="status" data-model-methods>
+            ${this.t('api_key_modal.catalog_methods')} · ${methods.join(' · ')}
+        </div>`;
+    }
+
+    private _field(field: 'project' | 'models' | 'limit', value: string) {
+        return html`<div class="form-group">
+            <platform-field type="string" mode="edit" data-field=${field}
+                .suggestions=${this._suggestions(field, value)}
+                .label=${this.t('api_key_modal.' + field)}
+                .placeholder=${this.t('api_key_modal.' + field + '_placeholder')}
+                .value=${value} .error=${this.fieldError(field)}
+                @focusout=${() => {
+                    if (field === 'models') this._models = this._modelIds().join(', ');
+                }}
+                @change=${(e: CustomEvent<{ value: string }>) => {
+                    if (field === 'project') this._project = e.detail.value;
+                    if (field === 'models') this._models = e.detail.value;
+                    if (field === 'limit') this._limit = e.detail.value.trim();
+                    this.isDirty = true;
+                }}></platform-field>
+            ${field === 'project' ? this._projectHint() : field === 'models' ? this._modelHint() : nothing}
+        </div>`;
+    }
+
+    private _projectHint() {
+        if (this._projects.error) return html`<div role="alert">${this.t('router_limits.load_failed')}</div>`;
+        const project = this._projects.items.find(row => row.project_id === this._project.trim());
+        if (!project) return nothing;
+        const remaining = this._mode === 'byok' ? project.byok_remaining : project.managed.remaining_rub;
+        if (remaining === null) return nothing;
+        return html`<div class="form-hint" role="status">
+            ${this.t('router_limits.' + this._mode + '_left')} · ${this._mode === 'byok' ? remaining
+                : formatPlatformCurrencyRub(Number(remaining), this.platformLocale, { maximumFractionDigits: 12 })}
+            <br>${this.t('router_limits.shared')}
+        </div>`;
+    }
+
+    private _routerFields() {
+        return html`
+            <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
+            ${this._field('project', this._project)}
+            ${this._field('models', this._models)}
+            <div class="form-group">
+                <platform-field type="array" mode="edit" data-field="methods"
+                    .label=${this.t('api_key_modal.methods')}
+                    .placeholder=${this.t('api_key_modal.add_method')}
+                    .config=${{ allowed_values: ROUTER_METHODS }} .value=${this._methods}
+                    .error=${this.fieldError('methods')}
+                    @change=${(e: CustomEvent<{ value: unknown }>) => {
+                        this._methods = routerMethods(e.detail.value);
+                        this.isDirty = true;
+                    }}></platform-field>
+            </div>
+            <div class="key-terms">
+                <platform-field type="enum" mode="edit" data-field="days"
+                    .label=${this.t('api_key_modal.duration')} .value=${this._days}
+                    .config=${{ values: ['7', '30', '60', '90'] }}
+                    @change=${(e: CustomEvent<{ value: string }>) => {
+                        this._days = e.detail.value;
+                        this.isDirty = true;
+                    }}></platform-field>
+                ${this._mode === 'managed' ? this._field('limit', this._limit) : nothing}
+            </div>
+        `;
+    }
+
     override renderBody() {
         return html`
-            <form @submit=${this._onSubmit}>
+            <form class=${this._mode === 'platform' ? '' : 'form-grid router-form'} @submit=${this._onSubmit}>
                 <div class="form-group">
                     <platform-field
                         type="string"
@@ -99,7 +280,19 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         }}
                     ></platform-field>
                 </div>
-                <div class="form-group">
+                ${this.preset ? nothing : html`<div class="form-group">
+                    <platform-field type="enum" mode="edit" data-field="mode"
+                        .label=${this.t('api_key_modal.mode')} .value=${this._mode}
+                        .config=${{ values: ['platform', 'byok', 'managed'].map(value => ({
+                            value, label: this.t('api_key_modal.' + value),
+                        })) }}
+                        @change=${(e: CustomEvent<{ value: KeyMode }>) => {
+                            if (this._mode === 'platform' && e.detail.value !== 'platform') this._loadProjects();
+                            this._mode = e.detail.value;
+                            this.isDirty = true;
+                        }}></platform-field>
+                </div>`}
+                ${this._mode !== 'platform' ? this._routerFields() : html`<div class="form-group">
                     <label class="form-label">${this.t('api_key_modal.label_scopes')}</label>
                     <div class="scopes-list">
                         ${SCOPE_DEFS.map((s) => html`
@@ -119,7 +312,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         `)}
                     </div>
                     ${this.renderFieldError('scopes')}
-                </div>
+                </div>`}
             </form>
         `;
     }
@@ -127,7 +320,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     protected override footerSubmit() {
         return {
             label: this.t('api_key_modal.submit'),
-            disabled: !this._name.trim() || this._scopes.size === 0,
+            disabled: !this._name.trim() || (this._mode === 'platform' && !this._scopes.size),
         };
     }
 }

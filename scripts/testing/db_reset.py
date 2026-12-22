@@ -4,8 +4,8 @@
 Назначение: устранить накопленный мусор в `agentlab_postgres_test` и
 `agentlab_redis_test` между прогонами тестов. Без этого:
   - dedup pgvector-поиск замедляется на накопленных vector_documents
-    (см. `apps/crm/services/entity_service.py::_deduplicate_entities`)
-  - 60-секундный polling task'ов (`tests/crm/knowledge_import_helpers.py`)
+    (см. `apps/networkle/services/entity_service.py::_deduplicate_entities`)
+  - 60-секундный polling task'ов (`tests/networkle/knowledge_import_helpers.py`)
     не успевает дождаться завершения analyze, тесты падают по timeout
   - flaky-эффекты на test_02_entity_types / test_17_company_init из-за
     отсутствия ORDER BY и накопленного списка типов company `system`
@@ -45,6 +45,7 @@ from asyncpg.exceptions import (
 )
 
 from core.db.migration_manifest import load_migration_manifest
+from core.db.parallel import across_databases
 from core.utils.time import utcnow_iso
 
 # OpenFGA владеет своей схемой. TRUNCATE ломает migrate:
@@ -100,46 +101,15 @@ def _assert_test_redis(host: str, port: int) -> None:
 
 
 async def _terminate_other_sessions(conn: asyncpg.Connection) -> int:
-    """Закрывает все прочие подключения к текущей БД (кроме этого соединения).
-
-    1. Терминируем ВСЕХ других.
-    2. ЖДЁМ (до 30s), пока pg_locks не покажет 0 сторонних granted lock'ов.
-    Возвращает суммарное число терминированных.
-    """
-    total = 0
-    rows = await conn.fetch(
+    total = await conn.fetchval(
         """
-        SELECT pid
+        SELECT count(*) FILTER (WHERE pg_terminate_backend(pid))
         FROM pg_stat_activity
-        WHERE datname = current_database()
-          AND pid <> pg_backend_pid()
+        WHERE datname = current_database() AND pid <> pg_backend_pid()
         """
     )
-    pids = [row["pid"] for row in rows]
-    for pid in pids:
-        terminated = await conn.fetchval(
-            "SELECT pg_terminate_backend($1)", pid
-        )
-        if terminated:
-            total += 1
-
-    if total:
-        attempts = max(1, int(_TERMINATE_WAIT_SECONDS / 0.05))
-        for _ in range(attempts):
-            locks = await conn.fetch(
-                """
-                SELECT 1
-                FROM pg_locks l
-                LEFT JOIN pg_stat_activity a ON l.pid = a.pid
-                WHERE l.pid <> pg_backend_pid()
-                  AND l.granted = true
-                  AND a.datname = current_database()
-                LIMIT 1
-                """
-            )
-            if not locks:
-                break
-            await asyncio.sleep(0.05)
+    if not isinstance(total, int):
+        raise TypeError("Postgres did not return a session count")
     return total
 
 
@@ -202,28 +172,31 @@ async def _wait_test_postgres_ready(
     ) from last_error
 
 
+class _SessionsStuck(RuntimeError):
+    """The cluster still has owners after all termination attempts."""
+
+
 async def _drain_other_sessions(conn: asyncpg.Connection, *, db_name: str) -> int:
     """Терминирует чужие backend'и до полного исчезновения granted lock'ов."""
     total = 0
     for _ in range(_SESSION_DRAIN_ATTEMPTS):
         killed = await _terminate_other_sessions(conn)
         total += killed
-        locks = await conn.fetch(
-            """
-            SELECT 1
-            FROM pg_locks l
-            LEFT JOIN pg_stat_activity a ON l.pid = a.pid
-            WHERE l.pid <> pg_backend_pid()
-              AND l.granted = true
-              AND a.datname = current_database()
-            LIMIT 1
-            """
-        )
-        if not locks:
-            return total
-        await asyncio.sleep(0.25)
+        polls = max(1, int(_TERMINATE_WAIT_SECONDS / 0.05)) if killed else 1
+        for _ in range(polls):
+            if not await conn.fetchval(
+                """
+                SELECT EXISTS (
+                    SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON l.pid = a.pid
+                    WHERE l.pid <> pg_backend_pid() AND l.granted
+                      AND a.datname = current_database()
+                )
+                """
+            ):
+                return total
+            await asyncio.sleep(0.05 if killed else 0.25)
     remaining = await _print_lock_diagnostics(conn, db_name)
-    raise RuntimeError(
+    raise _SessionsStuck(
         f"db_test_reset: не удалось снять lock'и в {db_name!r} "
         + f"после terminate (pids={remaining}). Остановите test_stack: "
         + "uv run python -m scripts.testing.stack down"
@@ -259,16 +232,6 @@ async def _print_lock_diagnostics(conn: asyncpg.Connection, db_name: str) -> lis
     return sorted(blocker_pids)
 
 
-async def _terminate_pids(conn: asyncpg.Connection, pids: list[int]) -> int:
-    """Best-effort terminate для конкретных pid. Возвращает число успешно завершённых."""
-    total = 0
-    for pid in pids:
-        terminated = await conn.fetchval("SELECT pg_terminate_backend($1)", pid)
-        if terminated:
-            total += 1
-    return total
-
-
 async def _truncate_with_retries(
     conn: asyncpg.Connection,
     *,
@@ -284,10 +247,8 @@ async def _truncate_with_retries(
                 _ = await conn.execute(f"TRUNCATE TABLE {quoted_tables} RESTART IDENTITY CASCADE")
             return True
         except (QueryCanceledError, LockNotAvailableError):
-            blocker_pids = await _print_lock_diagnostics(conn, db_name)
-            killed_blockers = await _terminate_pids(conn, blocker_pids)
-            killed_sessions = await _terminate_other_sessions(conn)
-            killed_total = killed_blockers + killed_sessions
+            _ = await _print_lock_diagnostics(conn, db_name)
+            killed_total = await _terminate_other_sessions(conn)
             if killed_total:
                 print(
                     f"  [{db_name}] TRUNCATE retry {attempt}/{_TRUNCATE_ATTEMPTS}: "
@@ -324,21 +285,8 @@ async def _delete_tables_fallback(
         _ = await conn.execute(f"ALTER SEQUENCE {_quote_ident(str(row['sequence_name']))} RESTART WITH 1")
 
 
-async def _truncate_database(
-    base_dsn: str,
-    db_name: str,
-    *,
-    postgres_restarted: bool,
-) -> tuple[int, bool]:
-    """Truncate всех user-таблиц одной БД. Возвращает (число таблиц, postgres_restarted).
-
-    Принцип: каждый TRUNCATE <5s (statement_timeout + lock_timeout = 5s).
-    Для надёжности:
-    1. Повторяем terminate сессий пока не убьём все.
-    2. SET session_replication_role = replica — отключает FK-триггеры,
-       TRUNCATE ... CASCADE выполняется без блокировок по FK.
-    3. Диагностика и поштучный DELETE используют отдельный лимит в 60 секунд.
-    """
+async def _truncate_database(base_dsn: str, db_name: str) -> int:
+    """Clean one service database. Only the cluster owner may restart Postgres."""
     parsed = urlparse(base_dsn)
     user = parsed.username
     password = parsed.password
@@ -355,34 +303,10 @@ async def _truncate_database(
         )
     except InvalidCatalogNameError:
         print(f"  [{db_name}] БД отсутствует, пропуск")
-        return 0, postgres_restarted
+        return 0
 
     try:
-        total_killed = 0
-        for drain_attempt in range(2):
-            try:
-                total_killed = await _drain_other_sessions(conn, db_name=db_name)
-                break
-            except RuntimeError:
-                if drain_attempt == 1 or postgres_restarted:
-                    raise
-                await conn.close()
-                _restart_test_postgres_container()
-                await _wait_test_postgres_ready(
-                    user=user,
-                    password=password,
-                    host=host,
-                    port=port,
-                    database=db_name,
-                )
-                postgres_restarted = True
-                conn = await asyncpg.connect(
-                    user=user,
-                    password=password,
-                    host=host,
-                    port=port,
-                    database=db_name,
-                )
+        total_killed = await _drain_other_sessions(conn, db_name=db_name)
         if total_killed:
             print(f"  [{db_name}] завершено сторонних сессий: {total_killed}")
 
@@ -398,7 +322,7 @@ async def _truncate_database(
         tables = [str(row["table_name"]) for row in rows]
         if not tables:
             print(f"  [{db_name}] нет user-таблиц, пропуск")
-            return 0, postgres_restarted
+            return 0
 
         # `session_replication_role = replica` отключает FK enforcement.
         # TRUNCATE ... CASCADE не проверяет FK и не ждёт блокировок.
@@ -412,7 +336,7 @@ async def _truncate_database(
             await _delete_tables_fallback(conn, db_name=db_name, tables=tables)
         mode = "TRUNCATE" if truncated else "DELETE fallback"
         print(f"  [{db_name}] {mode}: {len(tables)} таблиц")
-        return len(tables), postgres_restarted
+        return len(tables)
     finally:
         await conn.close()
 
@@ -440,26 +364,37 @@ async def _main() -> int:
     databases = load_migration_manifest().postgres.databases
     if not databases:
         raise RuntimeError("migrations/services.json не содержит postgres.databases")
-    total_tables = 0
-    postgres_restarted = False
-    for db_name in databases:
-        if db_name in _SKIP_TRUNCATE_DATABASES:
-            print(f"  [{db_name}] пропуск (не platform Alembic schema)")
-            continue
-        table_count, postgres_restarted = await _truncate_database(
-            base_dsn,
-            db_name,
-            postgres_restarted=postgres_restarted,
+    targets = [name for name in databases if name not in _SKIP_TRUNCATE_DATABASES]
+
+    async def clean(name: str) -> int | None:
+        try:
+            return await _truncate_database(base_dsn, name)
+        except _SessionsStuck as exc:
+            print(exc, file=sys.stderr)
+            return None
+
+    counts = await across_databases(targets, clean)
+    blocked = [name for name, count in counts.items() if count is None]
+    if blocked:
+        # Every connection from the first pass has closed. Retry only blocked databases.
+        _restart_test_postgres_container()
+        parsed = urlparse(base_dsn)
+        await _wait_test_postgres_ready(
+            user=parsed.username, password=parsed.password, host=parsed.hostname,
+            port=parsed.port, database=blocked[0],
         )
-        total_tables += table_count
-    truncated_db_count = sum(
-        1 for name in databases if name not in _SKIP_TRUNCATE_DATABASES
-    )
-    print(f"Postgres: очищено {total_tables} таблиц в {truncated_db_count} БД")
+
+        async def retry(name: str) -> int:
+            return await _truncate_database(base_dsn, name)
+
+        counts.update(await across_databases(blocked, retry))
+    total = sum(count for count in counts.values() if count is not None)
+    print(f"Postgres: очищено {total} таблиц в {len(counts)} БД")
 
     print(f"Сброс тестового Redis: {redis_host}:{redis_port}")
-    for db in (0, 1):
-        await _flush_redis(redis_host, redis_port, db)
+    async with asyncio.TaskGroup() as tasks:
+        for db in (0, 1):
+            _ = tasks.create_task(_flush_redis(redis_host, redis_port, db))
 
     _ = _TEST_INFRA_EPOCH_FILE.write_text(utcnow_iso(), encoding="utf-8")
     print("db_test_reset: готово")

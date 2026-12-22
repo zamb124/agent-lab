@@ -6,10 +6,16 @@ Integration тесты для API биллинга.
 """
 
 
+from decimal import Decimal
+
 import pytest
 from httpx2 import AsyncClient
 
+from apps.frontend.di import FrontendDi
+from core.billing.router import RouterAdmission
 from core.models.identity_models import Company
+from core.types import parse_json_object, require_json_object
+from tests.fixtures.router_billing import AGE, admit, service
 
 
 @pytest.mark.asyncio
@@ -19,9 +25,8 @@ class TestBillingAPI:
     async def test_get_subscription_success(
         self,
         frontend_client: AsyncClient,
-        auth_headers,
-        frontend_di
-    ):
+        auth_headers: dict[str, str],
+    ) -> None:
         """Получение информации о подписке"""
         response = await frontend_client.get(
             "/frontend/api/billing/subscription",
@@ -29,26 +34,29 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 200
-        data = response.json()
+        data = parse_json_object(response.content)
 
         # Проверяем обязательные поля
         assert "plan" in data
         assert "balance" in data
+        assert isinstance(data["balance"], (int, float))
+        assert isinstance(data["router_held"], (int, float)) and data["router_held"] >= 0
+        assert data["available_balance"] == pytest.approx(data["balance"] - data["router_held"])
         assert "monthly_budget" in data
         assert "current_month_spent" in data
         assert "billing_period_start" in data
-        quota = data["sandbox"]
-        assert quota["included_ms"] == 600_000
+        quota = require_json_object(data["sandbox"])
+        assert isinstance(quota["remaining_ms"], int)
+        assert isinstance(quota["renews_at"], str)
+        assert isinstance(quota["included_ms"], int) and quota["included_ms"] == 600_000
         assert 0 <= quota["remaining_ms"] <= quota["included_ms"]
         assert quota["price_per_second"] == 0.01
         assert quota["renews_at"][8:19] == "01T00:00:00"
 
-        # Проверяем типы
-        assert isinstance(data["balance"], (int, float))
         assert isinstance(data["monthly_budget"], (int, float))
         assert isinstance(data["current_month_spent"], (int, float))
 
-    async def test_get_subscription_unauthorized(self, frontend_client: AsyncClient):
+    async def test_get_subscription_unauthorized(self, frontend_client: AsyncClient) -> None:
         """Попытка получить подписку без авторизации"""
         response = await frontend_client.get("/frontend/api/billing/subscription")
 
@@ -57,9 +65,8 @@ class TestBillingAPI:
     async def test_get_usage_stats_success(
         self,
         frontend_client: AsyncClient,
-        auth_headers,
-        frontend_di
-    ):
+        auth_headers: dict[str, str],
+    ) -> None:
         """Получение статистики использования"""
         import uuid
 
@@ -73,8 +80,9 @@ class TestBillingAPI:
         user_id = token_data.user_id
 
         # Контекст компании нужен фильтрам usage.
-        from core.context import clear_context, set_context
-        from core.models.context_models import Context, Language
+        from core.context import reset_context, set_context
+        from core.models.context_models import Context
+        from core.models.i18n_models import Language
         from core.models.identity_models import User
 
         company = await Company.get(company_id)
@@ -89,35 +97,34 @@ class TestBillingAPI:
             channel="test",
             language=Language.RU
         )
-        set_context(context)
+        token = set_context(context)
+        try:
+            # Создаем записи использования
+            usage1 = UsageRecord(
+                usage_id=str(uuid.uuid4()),
+                user_id=user_id,
+                company_id=company_id,
+                session_id="test_session",
+                usage_type=UsageType.TOOL_CALL,
+                resource_name="tool:calculator",
+                cost=10.5,
+                quantity=5
+            )
+            usage2 = UsageRecord(
+                usage_id=str(uuid.uuid4()),
+                user_id=user_id,
+                company_id=company_id,
+                session_id="test_session",
+                usage_type=UsageType.LLM_REQUEST,
+                resource_name="llm:gpt4",
+                cost=25.0,
+                quantity=2
+            )
 
-        # Создаем записи использования
-        usage1 = UsageRecord(
-            usage_id=str(uuid.uuid4()),
-            user_id=user_id,
-            company_id=company_id,
-            session_id="test_session",
-            usage_type=UsageType.TOOL_CALL,
-            resource_name="tool:calculator",
-            cost=10.5,
-            quantity=5
-        )
-        usage2 = UsageRecord(
-            usage_id=str(uuid.uuid4()),
-            user_id=user_id,
-            company_id=company_id,
-            session_id="test_session",
-            usage_type=UsageType.LLM_REQUEST,
-            resource_name="llm:gpt4",
-            cost=25.0,
-            quantity=2
-        )
-
-        await UsageRecord.set(usage1)
-        await UsageRecord.set(usage2)
-
-        # Очищаем контекст
-        clear_context()
+            assert await UsageRecord.set(usage1)
+            assert await UsageRecord.set(usage2)
+        finally:
+            reset_context(token)
 
         response = await frontend_client.get(
             "/frontend/api/billing/usage",
@@ -125,7 +132,7 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 200
-        data = response.json()
+        data = parse_json_object(response.content)
 
         # Проверяем структуру
         assert "total_cost" in data
@@ -134,14 +141,14 @@ class TestBillingAPI:
         assert "by_user" in data
 
         # Проверяем данные
-        assert data["total_cost"] >= 35.5  # Наши записи
-        assert data["total_calls"] >= 7
+        assert isinstance(data["total_cost"], (int, float)) and data["total_cost"] >= 35.5  # Наши записи
+        assert isinstance(data["total_calls"], int) and data["total_calls"] >= 7
 
     async def test_create_topup_invalid_amount_too_small(
         self,
         frontend_client: AsyncClient,
-        auth_headers
-    ):
+        auth_headers: dict[str, str],
+    ) -> None:
         """Попытка пополнить на слишком маленькую сумму"""
         response = await frontend_client.post(
             "/frontend/api/billing/topup",
@@ -157,8 +164,8 @@ class TestBillingAPI:
     async def test_create_topup_invalid_amount_too_large(
         self,
         frontend_client: AsyncClient,
-        auth_headers
-    ):
+        auth_headers: dict[str, str],
+    ) -> None:
         """Попытка пополнить на слишком большую сумму"""
         response = await frontend_client.post(
             "/frontend/api/billing/topup",
@@ -174,8 +181,7 @@ class TestBillingAPI:
     async def test_create_topup_as_viewer_forbidden(
         self,
         frontend_client: AsyncClient,
-        frontend_di
-    ):
+    ) -> None:
         """Попытка пополнить баланс с ролью viewer"""
         import uuid
 
@@ -189,7 +195,7 @@ class TestBillingAPI:
             owner_user_id="owner_user",
             members={"viewer_user": ["viewer"]}
         )
-        await Company.set(company)
+        assert await Company.set(company)
 
         user = User(
             user_id="viewer_user",
@@ -197,7 +203,7 @@ class TestBillingAPI:
             companies={company_id: ["viewer"]},
             active_company_id=company_id
         )
-        await User.set(user)
+        assert await User.set(user)
 
         token_service = get_token_service()
         token = token_service.create_token("viewer_user", company_id=company_id)
@@ -216,9 +222,9 @@ class TestBillingAPI:
     async def test_change_plan_success(
         self,
         frontend_client: AsyncClient,
-        auth_headers,
-        frontend_di
-    ):
+        auth_headers: dict[str, str],
+        frontend_di: FrontendDi,
+    ) -> None:
         """Смена тарифного плана"""
         from core.utils.tokens import get_token_service
         from tests.fixtures.auth import set_test_company_member_roles
@@ -234,7 +240,7 @@ class TestBillingAPI:
         assert company is not None
         if user_id not in company.members or "owner" not in company.members[user_id]:
             company.owner_user_id = user_id
-            await Company.set(company)
+            assert await Company.set(company)
             await set_test_company_member_roles(
                 frontend_di.authz_service,
                 company_id=company_id,
@@ -249,7 +255,7 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 200
-        data = response.json()
+        data = parse_json_object(response.content)
 
         assert data["success"] is True
         assert data["plan"] == "premium"
@@ -262,9 +268,9 @@ class TestBillingAPI:
     async def test_change_plan_invalid_plan(
         self,
         frontend_client: AsyncClient,
-        auth_headers,
-        frontend_di
-    ):
+        auth_headers: dict[str, str],
+        frontend_di: FrontendDi,
+    ) -> None:
         """Попытка сменить на недопустимый тариф"""
         from core.utils.tokens import get_token_service
         from tests.fixtures.auth import set_test_company_member_roles
@@ -279,7 +285,7 @@ class TestBillingAPI:
         company = await Company.get(company_id)
         assert company is not None
         company.owner_user_id = user_id
-        await Company.set(company)
+        assert await Company.set(company)
         await set_test_company_member_roles(
             frontend_di.authz_service,
             company_id=company_id,
@@ -294,13 +300,14 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 400
-        assert "invalid tariff" in response.json()["detail"]
+        detail = parse_json_object(response.content)["detail"]
+        assert isinstance(detail, str) and "invalid tariff" in detail
 
     async def test_change_plan_only_owner(
         self,
         frontend_client: AsyncClient,
-        frontend_di
-    ):
+        frontend_di: FrontendDi,
+    ) -> None:
         """Только owner может менять тариф"""
         import uuid
 
@@ -315,7 +322,7 @@ class TestBillingAPI:
             owner_user_id="owner_user",
             members={"admin_user": ["admin"]},
         )
-        await Company.set(company)
+        assert await Company.set(company)
         await set_test_company_member_roles(
             frontend_di.authz_service,
             company_id=company_id,
@@ -335,7 +342,7 @@ class TestBillingAPI:
             companies={company_id: ["admin"]},
             active_company_id=company_id
         )
-        await User.set(user)
+        assert await User.set(user)
 
         token_service = get_token_service()
         token = token_service.create_token("admin_user", company_id=company_id)
@@ -347,15 +354,17 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 403
-        detail = response.json()["detail"].lower()
+        detail = parse_json_object(response.content)["detail"]
+        assert isinstance(detail, str)
+        detail = detail.lower()
         assert "owner" in detail or "владелец" in detail
 
     async def test_change_plan_same_plan(
         self,
         frontend_client: AsyncClient,
-        auth_headers,
-        frontend_di
-    ):
+        auth_headers: dict[str, str],
+        frontend_di: FrontendDi,
+    ) -> None:
         """Попытка сменить на текущий тариф"""
         from core.models.billing_models import TariffPlan
         from core.utils.tokens import get_token_service
@@ -371,7 +380,7 @@ class TestBillingAPI:
         assert company is not None
         company.owner_user_id = user_id
         company.tariff_plan = TariffPlan.FREE
-        await Company.set(company)
+        assert await Company.set(company)
         await set_test_company_member_roles(
             frontend_di.authz_service,
             company_id=company_id,
@@ -386,13 +395,14 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 400
-        assert "already uses this tariff" in response.json()["detail"].lower()
+        detail = parse_json_object(response.content)["detail"]
+        assert isinstance(detail, str) and "already uses this tariff" in detail.lower()
 
     async def test_get_payment_history(
         self,
         frontend_client: AsyncClient,
-        auth_headers
-    ):
+        auth_headers: dict[str, str],
+    ) -> None:
         """Получение истории платежей"""
         response = await frontend_client.get(
             "/frontend/api/billing/history",
@@ -400,15 +410,14 @@ class TestBillingAPI:
         )
 
         assert response.status_code == 200
-        data = response.json()
+        data = parse_json_object(response.content)
 
         assert "items" in data
 
     async def test_billing_isolation_between_companies(
         self,
         frontend_client: AsyncClient,
-        frontend_di
-    ):
+    ) -> None:
         """Проверка изоляции биллинга между компаниями"""
         import uuid
 
@@ -439,8 +448,8 @@ class TestBillingAPI:
             monthly_budget=10000.0
         )
 
-        await Company.set(company1)
-        await Company.set(company2)
+        assert await Company.set(company1)
+        assert await Company.set(company2)
 
         user1 = User(
             user_id="user1",
@@ -455,14 +464,23 @@ class TestBillingAPI:
             active_company_id=company2_id
         )
 
-        await User.set(user1)
-        await User.set(user2)
+        assert await User.set(user1)
+        assert await User.set(user2)
 
         token_service = get_token_service()
         token1 = token_service.create_token("user1", company_id=company1_id)
         token2 = token_service.create_token("user2", company_id=company2_id)
 
         # Проверяем что каждая компания видит только свои данные
+        _ = await admit(
+            service(),
+            RouterAdmission(
+                operation_id=uuid.uuid4(), request_digest="a" * 64, company_id=company1_id, project_id="p",
+                principal_id="key", user_id=user1.user_id, connection_revision="one", model_id="test/chat",
+                endpoint="chat/completions", cost_origin="platform", maximum_token_rub=Decimal("12.34"),
+            ),
+            max_age=AGE,
+        )
         response1 = await frontend_client.get(
             "/frontend/api/billing/subscription",
             headers={"Authorization": f"Bearer {token1}"}
@@ -475,13 +493,15 @@ class TestBillingAPI:
         assert response1.status_code == 200
         assert response2.status_code == 200
 
-        data1 = response1.json()
-        data2 = response2.json()
+        data1 = parse_json_object(response1.content)
+        data2 = parse_json_object(response2.content)
 
         # Данные должны быть разными
         assert data1["plan"] == "free"
         assert data2["plan"] == "premium"
         assert data1["balance"] == 100.0
         assert data2["balance"] == 5000.0
+        assert data1["router_held"] == 12.34 and data1["available_balance"] == 87.66
+        assert data2["router_held"] == 0 and data2["available_balance"] == 5000
         assert data1["monthly_budget"] == 1000.0
         assert data2["monthly_budget"] == 10000.0

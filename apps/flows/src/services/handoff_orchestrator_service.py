@@ -21,6 +21,8 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.observability.handoff_timing import maybe_record_handoff_wall_time
 from apps.flows.src.runtime.a2a_messages import build_tool_result_message
+from apps.flows.src.services.execution_identity import resolve_handback_identity
+from apps.flows.src.services.flow_access_service import require_visible_flow
 from apps.flows.src.services.flow_ui_cards import card_block_id, show_activity
 from apps.flows.src.services.handoff_context_service import (
     HandoffContextService,
@@ -36,7 +38,9 @@ from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.streaming.emitter import Emitter
 from apps.flows.src.tasks.dispatch import enqueue_continuation
 from apps.flows.src.tools.json_schema_parameters import validate_tool_args_against_parameters_schema
+from core.authz.service import AuthzService
 from core.clients.redis_client import RedisClient
+from core.context import require_context
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.tracing.context import TraceContext
@@ -56,11 +60,13 @@ class HandoffOrchestratorService:
     def __init__(
         self,
         *,
+        authz_service: AuthzService,
         workflow_runtime: DurableWorkflowRuntime,
         redis_client: RedisClient,
         handoff_context_service: HandoffContextService,
         a2a_task_projection_service: A2ATaskProjectionService,
     ) -> None:
+        self._authz: AuthzService = authz_service
         self._workflow_runtime = workflow_runtime
         self._redis = redis_client
         self._handoff_context_service = handoff_context_service
@@ -76,17 +82,18 @@ class HandoffOrchestratorService:
         return child_context_id, child_session_id
 
     async def validate_handoff_target(self, body: HandoffInterrupt) -> HandoffInterrupt:
+        flow_id = body.target_flow_id
         if body.target_kind == "external":
             if body.remote_flow_id is None:
                 raise ValueError("external handoff requires remote_flow_id")
-            remote_config = await FlowConfig.current_for_flow(body.remote_flow_id)
-            if remote_config is None:
-                raise ValueError(f"remote flow not found: {body.remote_flow_id}")
-            return body.model_copy(update={"target_name": remote_config.name})
-        flow_config = await FlowConfig.current_for_flow(body.target_flow_id)
+            flow_id = body.remote_flow_id
+        flow_config = await require_visible_flow(
+            self._authz, flow_id=flow_id, branch_id=body.target_branch_id,
+            user_id=require_context().user.user_id,
+        )
         if flow_config is None:
             raise ValueError(
-                f"target flow not found: {body.target_flow_id} "
+                f"target flow not found: {flow_id} "
                 + "(dependency flow is not installed in the company; for bundle agents — "
                 + "reload-from-bundle of the parent with depends_on_flow_ids)"
             )
@@ -245,6 +252,7 @@ class HandoffOrchestratorService:
             context_id=child_context_id,
             metadata={},
             context=context,
+            initiator_user_id=child_state.initiator_user_id,
             trace_context=child_trace_payload,
             background_kind="flow_handoff_child",
         ))
@@ -331,6 +339,19 @@ class HandoffOrchestratorService:
         )
 
         parent_flow_id = parent_state.session_flow_id
+        parent_flow_config = await require_visible_flow(
+            self._authz, flow_id=parent_flow_id, branch_id=parent_state.branch_id,
+            user_id=parent_state.user_id,
+        )
+        if parent_flow_config is None:
+            raise ValueError("Parent flow is unavailable")
+        parent_identity = await resolve_handback_identity(
+            flow_config=parent_flow_config,
+            child_context=context,
+            initiator_user_id=parent_state.initiator_user_id or parent_state.user_id,
+            executor_user_id=parent_state.user_id,
+            session_id=parent_session_id,
+        )
         tool_call = (
             parent_state.interrupt.system.tool_call
             if parent_state.interrupt is not None
@@ -365,10 +386,7 @@ class HandoffOrchestratorService:
 
         handoff_trace_id = child_state.handoff_trace_id or parent_state.handoff_trace_id
 
-        parent_flow_config = await FlowConfig.current_for_flow(parent_flow_id)
-        parent_flow_name = parent_flow_id
-        if parent_flow_config is not None:
-            parent_flow_name = parent_flow_config.name
+        parent_flow_name = parent_flow_config.name
 
         child_flow_config = await FlowConfig.current_for_flow(child_state.session_flow_id)
         child_flow_name = child_state.session_flow_id
@@ -444,7 +462,8 @@ class HandoffOrchestratorService:
             task_id=parent_state.task_id,
             context_id=parent_state.context_id,
             metadata={},
-            context=context,
+            context=parent_identity.context,
+            initiator_user_id=parent_identity.initiator_user_id,
             trace_context=parent_trace_payload,
             background_kind="flow_handback_parent",
         ))

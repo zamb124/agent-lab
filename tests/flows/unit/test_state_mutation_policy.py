@@ -33,20 +33,11 @@ from core.errors import FrozenStateFieldError
 from core.files.file_ref import FileRef
 from core.types import JsonObject
 from core.ui_document.document import FlowUIMarkdownText
-
-
-def _minimal_state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task_1",
-        context_id="ctx_1",
-        user_id="user_1",
-        session_id="flow_a:ctx_1",
-        content="hi",
-    )
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_user_guard_blocks_frozen_setattr() -> None:
-    state = _minimal_state()
+    state = workflow_state(content="hi")
     with user_code_state_mutation_guard():
         with pytest.raises(FrozenStateFieldError) as exc:
             state.task_id = "other"
@@ -54,13 +45,13 @@ def test_user_guard_blocks_frozen_setattr() -> None:
 
 
 def test_runtime_allows_frozen_setattr() -> None:
-    state = _minimal_state()
+    state = workflow_state(content="hi")
     state.task_id = "task_2"
     assert state.task_id == "task_2"
 
 
 def test_snapshot_detects_in_place_mutation() -> None:
-    state = _minimal_state()
+    state = workflow_state(content="hi")
     state.node_history["n1"] = {"calls": []}
     snap = snapshot_frozen_fields(state)
     calls = cast(list[JsonObject], state.node_history["n1"]["calls"])
@@ -83,13 +74,13 @@ class _DummyNode(BaseNode):
 def test_apply_output_mapping_rejects_frozen_key(app, di) -> None:
     _ = app
     node = _DummyNode("n1", config={"node_type": "test_dummy"}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)  # pyright: ignore[reportArgumentType]
-    state = _minimal_state()
+    state = workflow_state(content="hi")
     with pytest.raises(FrozenStateFieldError):
         node.apply_output_mapping_for_test(state, {"session_id": "x:y"})
 
 
 def test_merge_from_preserves_target_identity_when_not_full_trust() -> None:
-    tgt = _minimal_state()
+    tgt = workflow_state(task_id="task_1", content="hi")
     src_dict = tgt.model_dump(exclude_none=False)
     src_dict["task_id"] = "forged"
     src_dict["variables"] = {"k": 1}
@@ -116,7 +107,7 @@ def test_runtime_node_merge_propagates_handback_terminal_state() -> None:
 
 def test_merge_from_forwards_pending_ui_events() -> None:
     """Очередь ui-событий — PrivateAttr; merge_from переносит её в целевой state и очищает исходный."""
-    target = _minimal_state()
+    target = workflow_state(content="hi")
     source = target.model_copy(deep=True)
     render = render_conversation(source, [FlowUIMarkdownText(block_id="card", markdown="preview")])
     target.merge_from(source, full_trust=True)
@@ -126,7 +117,7 @@ def test_merge_from_forwards_pending_ui_events() -> None:
 
 @pytest.mark.parametrize("from_tool", [True, False])
 def test_parallel_branches_do_not_restore_unchanged_keys(from_tool: bool) -> None:
-    base = _minimal_state()
+    base = workflow_state(content="hi")
     base.variables = {"x": 0, "y": 0, "delete": 1}
     base.tool_results = {"a": 0, "b": 0}
     base.response = "unchanged"
@@ -152,7 +143,7 @@ def test_parallel_branches_do_not_restore_unchanged_keys(from_tool: bool) -> Non
 
 
 def test_typed_messages_survive_snapshot_and_child_fork() -> None:
-    parent = _minimal_state()
+    parent = workflow_state(content="hi")
     message = Message(message_id="msg", role=Role.ROLE_USER, parts=[Part(text="before")])
     parent.messages = [message]
     parent.attach_durable_node_context(execution_branch_id="branch", node_schedule_sequence=7, superstep_sequence=2)
@@ -168,7 +159,7 @@ def test_typed_messages_survive_snapshot_and_child_fork() -> None:
 
 
 def test_activity_replay_applies_deletions_and_rejects_incomplete_records() -> None:
-    state = _minimal_state()
+    state = workflow_state(content="hi")
     state["removed"] = "data"
     updated = state.fork()
     del updated.removed
@@ -185,7 +176,7 @@ def test_activity_replay_applies_deletions_and_rejects_incomplete_records() -> N
 
 @pytest.mark.parametrize("from_tool", [True, False])
 def test_parallel_merge_uses_journal_value_semantics(from_tool: bool) -> None:
-    base = _minimal_state()
+    base = workflow_state(content="hi")
     base.variables["flag"] = {"values": [1]}
     base.tool_results["amount"] = 0.0
     base["extra_value"] = {"number": 1}
@@ -204,7 +195,7 @@ def test_parallel_merge_uses_journal_value_semantics(from_tool: bool) -> None:
 
 
 def test_parallel_nodes_merge_cursors_and_publication_revisions_per_bank() -> None:
-    base = _minimal_state()
+    base = workflow_state(content="hi")
     target = base.model_copy(deep=True)
     for key, revision in (("a", 1), ("b", 2)):
         branch = base.fork()

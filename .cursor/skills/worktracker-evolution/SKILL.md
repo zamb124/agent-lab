@@ -83,7 +83,7 @@ LOOP:
 
 Все потребители контракта `WorkItem` входят в срез (`main.mdc` § Принципы, п. 6):
 
-- `apps/crm/services/crm_work_item_service.py`;
+- `apps/networkle/services/networkle_work_item_service.py`;
 - `apps/flows/tools/worktracker/` и агентские скилы `apps/flows/bundles/_seed/agent_skills/work-*/SKILL.md`;
 - `apps/flows/src/services/hitl_work_item_service.py`, `apps/flows/src/services/employee_inbox_service.py`, `apps/flows/src/services/platform_event_consumer.py`;
 - `core/frontend/static/lib/components/` (`platform-work-item-*`) и `core/frontend/static/lib/events/resources/work-items.resource.ts`.
@@ -123,7 +123,7 @@ LOOP:
 - Типовые корни backend:
   - алиас `worktracker` в `LANE_DATABASES` (`core/lanes/databases.py`) до первой мутации через `run_in_lanes` → `database.mdc` § Полосы;
   - язык фильтра задач: сначала проверяется расширение `core/events/payload_filter_fields.py`, второй язык предикатов не заводится;
-  - разбор упоминаний — один механизм для Sync, CRM, wiki и worktracker;
+  - разбор упоминаний — один механизм для Sync, NetWorkle, wiki и worktracker;
   - рабочее время для SLA — общий модуль `core/` вместе с рабочим временем витрины `apps/shop/services/hours.py` (`shop_open_state`);
   - контекст задачи для Lara — компактные id в контексте экрана, тело и история задачи — через builtin tools (`frontend.mdc` § Lara); новый источник `core/llm_context/sources.py` — только развилкой по `ai_models.mdc` § Контекстный слой.
 - Типовые корни UI (общая планка `.cursor/skills/frontend-engineer/references/ui-bar.md`):
@@ -159,7 +159,7 @@ LOOP:
 Сверь обе доски с инспектором и второй сессией по `references/ui-bar.md`. Пробел в общем поведении устрани у владельца → `ui_components.mdc` § WorkItem в чужом UI.
 
 - Инвариант среза доказан тестом на реальной инфраструктуре → `testing.mdc` § Канон: `make test-up`, затем `uv run pytest tests/worktracker/ -q`; новая команда — кейс тождества WS и REST в `tests/realtime/test_worktracker_commands.py`.
-- Затронуты HITL, flow-сотрудник или CRM — их тесты из `worktracker.mdc` § Гейты.
+- Затронуты HITL, flow-сотрудник или NetWorkle — их тесты из `worktracker.mdc` § Гейты.
 - `make lint <path>` по своим файлам во время работы, `make lint` перед отчётом; UI — `make ui`; события — `make check-events-canon`; OpenFGA — `uv run python -m scripts.gates.authz.canon` и `uv run python -m scripts.gates.authz.dual_write`.
 - Экран — приёмка по общей планке и дополнениям `references/ui-bar.md`: каждый закон «да» с доказательством, каждый бюджет выполнен в каждом сценарии, скриншоты desktop `1440x1024` и mobile `390x844` в light и dark до и после, кадры четырёх исходов мутации — в отчёте.
 - Красное из-за среза чинится до зелёного; красное не из-за среза показывается отдельно с доказательством из baseline preflight.
@@ -182,7 +182,7 @@ LOOP:
 
 - `rule_conflict` — нормы правил несовместимы для этой возможности;
 - `rule_change_required` — честная форма требует изменить действующую норму правила, а не добавить новую; сюда же — превышение бюджета `worktracker.mdc` в 150 строк → `rules.mdc` § Файл;
-- `ambiguous_owner` — неясно, чей домен: worktracker, Sync, Flows, CRM или core;
+- `ambiguous_owner` — неясно, чей домен: worktracker, Sync, Flows, NetWorkle или core;
 - `source_unavailable` — нет доступа к imanloc: статус и план строятся по каталогу, дельта источника помечается непроверенной;
 - `product_decision_pending` — продуктовое решение не получено;
 - `infra_unavailable` — тестовый стек, браузер или сборка не поднимаются; срез и приёмка планки UI не объявляются закрытыми.

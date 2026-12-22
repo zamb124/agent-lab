@@ -54,6 +54,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-mini-bar-chart/contract.spec.ts
+npm run test:core-browser -- --files tests/ui/design-system/components/platform-mini-bar-chart/contract.spec.ts
 uv run pytest tests/ui/design-system/components/platform-mini-bar-chart/playwright.spec.py -v
 ```

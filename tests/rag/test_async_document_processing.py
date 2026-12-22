@@ -90,15 +90,14 @@ async def test_document_status_endpoint(
 
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
+@pytest.mark.usefixtures("rag_worker")
 async def test_async_document_processing_completes(
     frontend_client,
     rag_client,
     unique_namespace_name,
-    taskiq_broker,
     auth_headers_system,
 ):
     """Документ успешно обрабатывается через worker и статус меняется на completed"""
-    _ = taskiq_broker
     ns_response = await rag_client.post(
         "/rag/api/v1/namespaces",
         json={"name": unique_namespace_name},
@@ -180,15 +179,14 @@ async def test_document_status_not_found(rag_client, auth_headers_system):
 
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
+@pytest.mark.usefixtures("rag_worker")
 async def test_documents_statuses_batch_returns_found_and_null(
     frontend_client,
     rag_client,
     unique_namespace_name,
-    taskiq_broker,
     auth_headers_system,
 ):
     """POST /documents/statuses: найденные id → status, отсутствующие → null."""
-    _ = taskiq_broker
     ns_response = await rag_client.post(
         "/rag/api/v1/namespaces",
         json={"name": unique_namespace_name},
@@ -224,15 +222,14 @@ async def test_documents_statuses_batch_returns_found_and_null(
 
 @pytest.mark.asyncio
 @pytest.mark.real_taskiq
+@pytest.mark.usefixtures("rag_worker")
 async def test_multiple_documents_processing(
     frontend_client,
     rag_client,
     unique_namespace_name,
-    taskiq_broker,
     auth_headers_system,
 ):
     """Несколько документов могут обрабатываться параллельно"""
-    _ = taskiq_broker
     ns_response = await rag_client.post(
         "/rag/api/v1/namespaces",
         json={"name": unique_namespace_name},

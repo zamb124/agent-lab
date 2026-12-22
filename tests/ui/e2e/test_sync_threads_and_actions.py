@@ -12,11 +12,10 @@ from tests.ui.e2e.sync_e2e_helpers import (
     sync_e2e_click_message_context_item,
     sync_e2e_create_topic_channel_and_open,
     sync_e2e_dismiss_pwa_install_banner,
-    sync_e2e_expect_ws_open,
     sync_e2e_open_message_context_menu,
     sync_sidebar_channel_nav,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_wait_ws_open
 
 
 async def _seed_topic_channel(
@@ -27,7 +26,7 @@ async def _seed_topic_channel(
     await sync_ui.open(page)
     await sync_ui.expect_shell(page)
     await sync_e2e_dismiss_pwa_install_banner(page)
-    await sync_e2e_expect_ws_open(page)
+    await ui_wait_ws_open(page)
     await expect(page.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(
         page.locator("sync-chat-list platform-sidebar-namespace-select")

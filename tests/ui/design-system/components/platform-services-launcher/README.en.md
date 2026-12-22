@@ -1,6 +1,6 @@
 # Services Launcher
 
-`platform-services-launcher` is imported from `@platform/lib/components/platform-services-launcher.js`. Contract sources: `core/frontend/static/lib/components/platform-services-launcher.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-services-launcher` is imported from `@platform/lib/components/platform-services-launcher.js`. Contract sources: `core/frontend/static/lib/components/platform-services-launcher.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-service-shell.spec.ts`.
 
 ## Purpose
 
@@ -55,6 +55,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-services-launcher/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-service-shell.spec.ts
 uv run pytest tests/ui/design-system/components/platform-services-launcher/playwright.spec.py -v
 ```

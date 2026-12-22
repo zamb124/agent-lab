@@ -28,7 +28,7 @@
 | Плохо | Хорошо | Детектор |
 |---|---|---|
 | `(flow: any)`, `Record<string, any>`, `any[]` | тип элемента или результата фабрики; `unknown` сужается только на границе | `ts_explicit_any` |
-| `this.useSlice('crm/daily_notes_ui') as CrmDailyNotesUiController` | тип контроллера выводится из имени: `use*` по `PlatformFactoryRegistry` | `ts_controller_cast` |
+| `this.useSlice('networkle/daily_notes_ui') as NetworkleDailyNotesUiController` | тип контроллера выводится из имени: `use*` по `PlatformFactoryRegistry` | `ts_controller_cast` |
 | `interface XController extends SliceController { value: XSlice \| undefined; doX: (p?: unknown) => void }` | `ControllerFor<'<svc>/<entity>'>`; `S` — аннотация `state` в `extraReducer` | `tsc` (`value` без `undefined`, payload действия обязателен) |
 | `(this._x.doX as (...args: any[]) => any)()` | `this._x.doX(null)` — действие типизировано по `actions` фабрики | `ts_explicit_any` |
 | фабрика объявлена без блока `declare module '@platform/lib/events/factory-registry.js'` | запись `'<svc>/<entity>': typeof <factory>` в `PlatformFactoryRegistry` | `tsc` |
@@ -140,9 +140,9 @@ private readonly _keys = this.useResource('frontend/api_keys', { autoload: true 
 
 ```ts
 // плохо: псевдо-slice на push
-this.useEvent(CRM_NOTE_CREATED, (event) => { this._notes.push(event.payload.note); this.requestUpdate(); });
-// хорошо: extraReducer фабрики crm/notes
-extraReducer: (state, event) => (event.type === CRM_NOTE_CREATED ? upsertItem(state, event.payload.note, 'entity_id') : state),
+this.useEvent(NETWORKLE_NOTE_CREATED, (event) => { this._notes.push(event.payload.note); this.requestUpdate(); });
+// хорошо: extraReducer фабрики networkle/notes
+extraReducer: (state, event) => (event.type === NETWORKLE_NOTE_CREATED ? upsertItem(state, event.payload.note, 'entity_id') : state),
 ```
 Детектор: нет (reload ловит `_check_push_reload`, локальный массив — нет).
 
@@ -225,7 +225,7 @@ override render(): TemplateResult {
 
 ```ts
 // плохо: fake await и цепочка без id
-await this.dispatch('crm/notes/create_requested', { text });
+await this.dispatch('networkle/notes/create_requested', { text });
 this._entities.create(task); this._relationships.create({ to_entity_id: '???' });
 // хорошо
 const note = await this._createNote.run({ text });
@@ -237,7 +237,7 @@ await this._createRelationship.run({ from_entity_id: note.entity_id, to_entity_i
 
 ```ts
 // плохо: чужой ответ перезаписывает свежий результат
-this.useEvent('crm/note_search/succeeded', (event) => { this._results = event.payload.result.items; });
+this.useEvent('networkle/note_search/succeeded', (event) => { this._results = event.payload.result.items; });
 // хорошо
 this.useEvent(this._search.op.events.SUCCEEDED, (event) => {
     if (event.meta.causation_id !== this._search.lastRequestId) return;
@@ -261,9 +261,9 @@ this.useEvent(this._search.op.events.SUCCEEDED, (event) => {
 
 ```ts
 // плохо: страница перезагружает коллекцию на push
-this.useEvent(CRM_NOTE_UPDATED, () => this._notes.load());
+this.useEvent(NETWORKLE_NOTE_UPDATED, () => this._notes.load());
 // хорошо: фабрика мержит; страница реагирует только UI
-extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(state, event.payload.note, 'entity_id') : state),
+extraReducer: (state, event) => (event.type === NETWORKLE_NOTE_UPDATED ? upsertItem(state, event.payload.note, 'entity_id') : state),
 ```
 Детектор: `scripts/gates/backend/platform_events.py` (`_check_push_reload`).
 
@@ -271,7 +271,7 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 |---|---|---|
 | `useEvent(WS_CONNECTED, () => this._tasks.load())` в странице | `extraEffect` фабрики на `CoreEvents.WS_CONNECTED` → `reloadLastList(ctx, resource)` | `_check_push_reload` |
 | `useEvent(NS_UPDATE_SUCCEEDED, () => this._graph.run(q))` | `onSuccess: (ctx) => rerunLastRequest(ctx, graphOp, { when })` | `_check_push_reload` |
-| литерал `'crm/task/updated'` в странице | константа `CRM_TASK_UPDATED` из `../events/types.js` | `scripts/gates/backend/platform_events.py` |
+| литерал `'networkle/task/updated'` в странице | константа `NETWORKLE_TASK_UPDATED` из `../events/types.js` | `scripts/gates/backend/platform_events.py` |
 | `setInterval(() => this._load.run(), 5000)` | push через фабрику; поллинг — только внешний источник без push, с причиной в коде | `setinterval_poll` |
 | `window.addEventListener('keydown', …)` в компоненте сервиса | helper базы или core-компонент (`<platform-command-palette>`, `<platform-popover>`) | `window_listeners` |
 
@@ -279,8 +279,8 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 
 | Плохо | Хорошо | Детектор |
 |---|---|---|
-| `this.dispatch('foo/bar', …)`, `'Foo/Bar/Baz'`, `'foo-bar/baz/qux'` | `'crm/note/created'` — не меньше трёх сегментов snake_case | п.12, `assertEventType` |
-| `name: 'crm.notes.create'`, `'notes/create'` | `name: 'crm/note_create'` | `scripts/gates/frontend/ui_factories.py`, `assertResourceName` |
+| `this.dispatch('foo/bar', …)`, `'Foo/Bar/Baz'`, `'foo-bar/baz/qux'` | `'networkle/note/created'` — не меньше трёх сегментов snake_case | п.12, `assertEventType` |
+| `name: 'networkle.notes.create'`, `'notes/create'` | `name: 'networkle/note_create'` | `scripts/gates/frontend/ui_factories.py`, `assertResourceName` |
 | `successToastKey: 'foo.bar'` | `'frontend:foo.bar'` | `scripts/gates/frontend/ui_factories.py`, `requireI18nKey` |
 | `this.t('foo.' + status)` | `status === 'forbidden' ? this.t('foo.forbidden') : …` + `throw` на неизвестном | нет (`scripts/gates/frontend/i18n_keys.py` пропускает динамику) |
 | `` html`<button>Сохранить</button>` `` | `this.t('action_save', null, 'common')` + ключи ru/en | `scripts/tools/report_ui_i18n_gaps.py` (отчёт) |
@@ -320,8 +320,8 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 .daily-summary { background: rgba(153, 166, 249, 0.2); border-radius: 16px; padding: 20px; }
 .tag-orange { background: #FF885C; }
 /* хорошо: semantic tokens */
-.daily-summary { background: var(--crm-summary-bg); border: 1px solid var(--crm-summary-stroke); border-radius: var(--radius-lg); padding: var(--space-5); }
-.tag-orange { background: var(--crm-note-related-orange-bg); }
+.daily-summary { background: var(--networkle-summary-bg); border: 1px solid var(--networkle-summary-stroke); border-radius: var(--radius-lg); padding: var(--space-5); }
+.tag-orange { background: var(--networkle-note-related-orange-bg); }
 ```
 Детектор: `hex_colors`; п.23 — только flows UI. Карта компонентов и токенов — `references/design-standard.md`.
 
@@ -332,9 +332,9 @@ extraReducer: (state, event) => (event.type === CRM_NOTE_UPDATED ? upsertItem(st
 | локальный `.btn { color: white; … }` в странице | `<platform-button>` или классы `buttonStyles` из `PlatformElement.styles` | нет |
 | `customElements.define('<svc>-dropdown', …)` | kit-примитив; нет в kit — срез kit | `custom_primitive` |
 | `position: fixed` + свой расчёт координат, `z-index: 9999` у dropdown | `<platform-popover>` / `<platform-menu>` | нет |
-| `customElements.define('crm-mobile-app-header', …)`, гамбургер | `static bottomNavItems` + `<platform-top-bar>` | п.20 (header), гамбургер — нет |
+| `customElements.define('networkle-mobile-app-header', …)`, гамбургер | `static bottomNavItems` + `<platform-top-bar>` | п.20 (header), гамбургер — нет |
 | `<platform-bottom-nav>` в разметке сервиса | статические поля `PlatformApp`, рендер — `PlatformApp.render()` | п.20 |
-| `<sync-user-row>`, `<crm-user-avatar>`, `${user_id}` в таблице | `<platform-user-chip user-id=${id}>` | нет |
+| `<sync-user-row>`, `<networkle-user-avatar>`, `${user_id}` в таблице | `<platform-user-chip user-id=${id}>` | нет |
 | своя модалка профиля | `this.openModal('platform.user_info', { userId })` | нет |
 | `user.companies[0].roles.includes('admin')` | `state.auth.user.canAdmin` из `GET /auth/me` | нет |
 | hero-секция на рабочей странице | workspace: `<page-header>`, фильтры, список, панель действий | нет |

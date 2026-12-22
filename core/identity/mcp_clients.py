@@ -53,6 +53,7 @@ class ClientSettings(BaseModel, extra="forbid", frozen=True):
 class _Registry(BaseModel, extra="forbid", frozen=True):
     resource_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
     oauth_path: str = Field(pattern=r"^/[a-z0-9/-]+$")
+    plugin_repository: str = Field(pattern=r"^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9_-]+$")
     hosted: dict[Annotated[str, Field(pattern=r"^https://[a-z0-9.-]+/[a-zA-Z0-9_/.-]+$")], _Word]
     editors: dict[str, Editor]
     commands: dict[str, ClientCommand]
@@ -64,5 +65,6 @@ HOSTED = _REGISTRY.hosted
 CLIENTS = _REGISTRY.commands
 RESOURCE_PATH = _REGISTRY.resource_path
 OAUTH_PATH = _REGISTRY.oauth_path
+PLUGIN_REPOSITORY = _REGISTRY.plugin_repository
 EDITORS = _REGISTRY.editors
 SETTINGS = _REGISTRY.settings

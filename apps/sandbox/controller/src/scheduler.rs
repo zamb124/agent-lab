@@ -320,8 +320,25 @@ impl Node {
             error(&mut job.peer, &e).await;
         }
         drop(job);
-        timeout(Duration::from_secs(45), vm.cleanup()).await??;
+        finish_cleanup(&id, vm.cleanup(), Duration::from_secs(45)).await?;
         Ok(ReleasedSlot { id, waiting })
+    }
+}
+
+// Dropping a pending DeleteTask RPC can strand a Kata shim and its lease.
+// Keep the slot occupied until destruction is confirmed. Other slots keep running.
+async fn finish_cleanup(
+    id: &str,
+    cleanup: impl Future<Output = Result<()>>,
+    warn_after: Duration,
+) -> Result<()> {
+    tokio::pin!(cleanup);
+    match timeout(warn_after, &mut cleanup).await {
+        Ok(result) => result,
+        Err(_) => {
+            eprintln!("slow VM cleanup: {id}, slot still reserved");
+            cleanup.await
+        }
     }
 }
 
@@ -416,55 +433,67 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
     let mut refills = Refills::default();
     let mut idle = Pool::default();
     let mut shutdown = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    loop {
-        tokio::select! {
-            result=&mut ingress=>return result,
-            _=shutdown.recv()=>break,
-            Some(done)=active.join_next(),if !active.is_empty()=>{
-                let ReleasedSlot { id, waiting } = done??;
-                idle.retire(&id);
-                let unassigned = waiting.filter(Job::pending).and_then(|job| idle.assign(job));
-                if let Some(job)=unassigned.or_else(||queue.pop()).or_else(||refills.next()){
-                    node.launch(job,&mut active,&mut idle);
+    // Never abort neighbouring VMs by dropping their JoinSet on a worker error.
+    let result: Result<()> = async {
+        loop {
+            tokio::select! {
+                result=&mut ingress=>return result,
+                _=shutdown.recv()=>break,
+                Some(done)=active.join_next(),if !active.is_empty()=>{
+                    let ReleasedSlot { id, waiting } = done??;
+                    idle.retire(&id);
+                    let unassigned = waiting.filter(Job::pending).and_then(|job| idle.assign(job));
+                    if let Some(job)=unassigned.or_else(||queue.pop()).or_else(||refills.next()){
+                        node.launch(job,&mut active,&mut idle);
+                    }
                 }
-            }
-            Some(done)=installs.join_next(),if !installs.is_empty()=>{done??;}
-            Some(job)=rx.recv()=>{
-                let op=job.request.operation;
-                if op==Operation::Install{
-                    let owner=node.clone();
-                    if installs.len()>=limits.queue.max(1){reject(job).await;}
-                    else{installs.spawn(async move{owner.install(job).await});}
-                    continue
-                }
-                let Some(job) = idle.assign(job) else { continue };
-                if active.len()<limits.slots{
-                    node.launch(job,&mut active,&mut idle);
-                }else if op==Operation::Warm{
-                    if idle.contains(&job.request.image){
+                Some(done)=installs.join_next(),if !installs.is_empty()=>{done??;}
+                Some(job)=rx.recv()=>{
+                    let op=job.request.operation;
+                    if op==Operation::Install{
+                        let owner=node.clone();
+                        if installs.len()>=limits.queue.max(1){reject(job).await;}
+                        else{installs.spawn(async move{owner.install(job).await});}
+                        continue
+                    }
+                    let Some(job) = idle.assign(job) else { continue };
+                    if active.len()<limits.slots{
+                        node.launch(job,&mut active,&mut idle);
+                    }else if op==Operation::Warm{
+                        if idle.contains(&job.request.image){
+                            reject(job).await;
+                        }else{
+                            refills.request(job,limits.slots).await;
+                        }
+                    }else if queue.len>=limits.queue{
                         reject(job).await;
                     }else{
-                        refills.request(job,limits.slots).await;
+                        queue.push(job);
+                        idle.evict();
                     }
-                }else if queue.len>=limits.queue{
-                    reject(job).await;
-                }else{
-                    queue.push(job);
-                    idle.evict();
                 }
             }
         }
+        Ok(())
     }
+    .await;
+    rx.close();
     drop(refills);
     drop(idle);
     drop(queue);
-    while let Some(job) = active.join_next().await {
-        job??;
+    let (running, installing) = tokio::join!(drain(active), drain(installs));
+    result.and(running).and(installing)
+}
+
+async fn drain<T: 'static>(mut jobs: JoinSet<Result<T>>) -> Result<()> {
+    let mut result = Ok(());
+    while let Some(job) = jobs.join_next().await {
+        result = result.and(
+            job.map_err(anyhow::Error::from)
+                .and_then(|outcome| outcome.map(drop)),
+        );
     }
-    while let Some(job) = installs.join_next().await {
-        job??;
-    }
-    Ok(())
+    result
 }
 
 #[cfg(test)]
@@ -490,6 +519,41 @@ mod tests {
             client,
         )
     }
+    #[tokio::test]
+    async fn drain_finishes_neighbours_after_one_failure() {
+        let (send, received) = oneshot::channel();
+        let mut tasks = JoinSet::new();
+        tasks.spawn(async { bail!("broken") });
+        tasks.spawn(async {
+            tokio::task::yield_now().await;
+            send.send(()).unwrap();
+            Ok(())
+        });
+        assert_eq!(drain(tasks).await.unwrap_err().to_string(), "broken");
+        received.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn slow_cleanup_keeps_its_slot_and_propagates_the_original_result() {
+        let (release, finished) = oneshot::channel();
+        let cleanup = finish_cleanup(
+            "attempt",
+            async {
+                finished.await?;
+                bail!("delete failed")
+            },
+            Duration::ZERO,
+        );
+        tokio::pin!(cleanup);
+        assert!(
+            timeout(Duration::from_millis(10), &mut cleanup)
+                .await
+                .is_err()
+        );
+        release.send(()).unwrap();
+        assert_eq!(cleanup.await.unwrap_err().to_string(), "delete failed");
+    }
+
     #[tokio::test]
     async fn ready_before_starting_and_fifo_among_ready_guests() {
         let mut pool = Pool::default();

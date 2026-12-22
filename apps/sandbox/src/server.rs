@@ -58,7 +58,7 @@ impl IntoResponse for Fault {
                 || self.0.is::<std::io::Error>()
                 || self.0.is::<reqwest::Error>() =>
             {
-                eprintln!("service dependency: {:#}", self.0);
+                log_dependency("request", &self.0);
                 return (
                     StatusCode::SERVICE_UNAVAILABLE,
                     Json(json!({"detail":"Service unavailable","error_code":"unavailable"})),
@@ -88,6 +88,20 @@ pub fn number<T: std::str::FromStr>(key: &str, default: T) -> Result<T> {
         Err(e) => Err(e.into()),
     }
 }
+// Keep storage paths, credentials and customer payloads out of logs and responses.
+fn log_dependency(stage: &str, error: &anyhow::Error) {
+    if let Some(e) = error.downcast_ref::<tokio_postgres::Error>() {
+        let code = e.code().map_or("unknown", |code| code.code());
+        eprintln!("sandbox dependency stage={stage} postgres={code}");
+    } else if let Some(e) = error.downcast_ref::<std::io::Error>() {
+        eprintln!("sandbox dependency stage={stage} io={:?}", e.kind());
+    } else if let Some(e) = error.downcast_ref::<redis::RedisError>() {
+        eprintln!("sandbox dependency stage={stage} redis={:?}", e.kind());
+    } else if error.is::<reqwest::Error>() {
+        eprintln!("sandbox dependency stage={stage} http");
+    }
+}
+
 fn failure(ctx: &Value, stage: &str, error: &anyhow::Error) -> Value {
     let (stage, kind) = if error.is::<crate::syntax::PolicyViolation>() {
         ("security", "SandboxPolicyViolation")
@@ -107,6 +121,7 @@ fn failure(ctx: &Value, stage: &str, error: &anyhow::Error) -> Value {
         || error.is::<std::io::Error>()
         || error.is::<redis::RedisError>()
     {
+        log_dependency(stage, error);
         ("infrastructure", "ServiceUnavailable")
     } else {
         (stage, "RuntimeError")
@@ -361,6 +376,7 @@ pub fn settings() -> Result<Settings> {
         limit: number("SANDBOX_EXEC__MAX_IMAGE_BYTES", 1 << 30)?,
         build_seconds: number("SANDBOX_EXEC__BUILD_TIMEOUT_SECONDS", 240)?,
         concurrency: number("SANDBOX_EXEC__BUILD_CONCURRENCY", 2)?,
+        speculative_warmup: number("SANDBOX_EXEC__SPECULATIVE_WARMUP", true)?,
         database: required("DATABASE__SHARED_URL")?.replacen(
             "postgresql+asyncpg://",
             "postgresql://",

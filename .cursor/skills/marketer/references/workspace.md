@@ -1,6 +1,6 @@
 # Рабочее пространство в Linnex
 
-Маркетинг Linnex ведётся в самом Linnex. Одно пространство компании — общее для NetWorkle, Документов и Worktracker (`namespace.mdc`). Модель CRM — системный шаблон `marketing` («Маркетинг», `_SEED_MARKETING` в `apps/crm/system_templates.py`). Работа с консолью — через браузер ([browser.md](browser.md)), с Документами — через CLI `platform`.
+Маркетинг Linnex ведётся в самом Linnex. Одно пространство компании — общее для NetWorkle, Документов и Worktracker (`namespace.mdc`). Модель NetWorkle — системный шаблон `marketing` («Маркетинг», `_SEED_MARKETING` в `apps/networkle/system_templates.py`). Работа с консолью — через браузер ([browser.md](browser.md)), с Документами — через CLI `platform`.
 
 ## Модель
 
@@ -23,7 +23,7 @@
 
 - `content` → `campaign` и `contact` → `organization`: «Принадлежит» (`belongs_to`).
 - `content` → `channel`: «Связан с» (`related_to`).
-- Заметка о касании упоминает издание и человека токеном `[@Имя](entity:UUID)`; анализ заметки строит связи сам (`crm.mdc` § Заметки и AI).
+- Заметка о касании упоминает издание и человека токеном `[@Имя](entity:UUID)`; анализ заметки строит связи сам (`networkle.mdc` § Заметки и AI).
 - Задача на следующий шаг — «Продолжение» (`follows_up`) к заметке.
 
 ## Документы
@@ -54,7 +54,7 @@ platform files-download <file_id> --segment documents -o <путь>
 
 ## Worktracker
 
-- У записи `campaign`, `content` и задачи CRM есть ровно одна парная карточка (`WorkItem` вида `crm_activity`) на доске подтипа `task:<подтип>`: `CrmWorkItemService` (`apps/crm/services/crm_work_item_service.py`).
+- У записи `campaign`, `content` и задачи NetWorkle есть ровно одна парная карточка (`WorkItem` вида `networkle_activity`) на доске подтипа `task:<подтип>`: `NetworkleWorkItemService` (`apps/networkle/services/networkle_work_item_service.py`).
 - Статусы `content` и `campaign` не входят в `_STATUS_STATE_MAP` того же файла: карточка создаётся в `open` и за стадией не следует. Агент ведёт её сам: `in_review` — карточка назначена автору со сроком ревью; `published` и `archived` — карточка закрыта.
 - Метки карточки: `площадка:<channel>`, `формат:<format>`, `продукт:<ключ>`, `автор:<имя>`.
 - Переменные карточки: `utm_campaign`; `erid` — у рекламы.

@@ -50,9 +50,8 @@ async def test_code_lsp_language_server_jsonrpc(
     auth_headers_system: Mapping[str, str],
     auth_token_system: str,
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
+    _ = sandbox_services
     request = session_request(language, unique_id)
     source = request.source
     session = await create_code_lsp_session(flows_client_http, auth_headers_system, request)
@@ -64,14 +63,7 @@ async def test_code_lsp_language_server_jsonrpc(
     async with connect_code_lsp_ws(auth_token_system, session.ws_path) as rpc:
         _ = await rpc.initialize(session)
         await rpc.did_open(session, source)
-        for needle, expected in _COMPLETION_AFTER[language]:
-            labels = await rpc.wait_completion_containing(
-                session.document_uri,
-                source,
-                needle,
-                expected,
-            )
-            assert labels
+        await rpc.wait_completions(session.document_uri, source, _COMPLETION_AFTER[language])
         hover = await rpc.wait_hover_text(
             session.document_uri,
             source,
@@ -90,9 +82,8 @@ async def test_code_lsp_ws_without_cookie_closes_1008(
     flows_client_http: AsyncClient,
     auth_headers_system: Mapping[str, str],
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
+    _ = sandbox_services
     session = await create_code_lsp_session(
         flows_client_http,
         auth_headers_system,
@@ -105,9 +96,8 @@ async def test_code_lsp_ws_without_cookie_closes_1008(
 async def test_code_lsp_ws_unknown_session_closes_1008(
     sandbox_services: dict[str, str],
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
+    _ = sandbox_services
     await assert_lsp_ws_closed_policy(
         None,
         f"/flows/api/v1/code/lsp/ws/python/{unique_id}",
@@ -119,9 +109,8 @@ async def test_code_lsp_ws_unknown_session_with_cookie_closes_1008(
     sandbox_services: dict[str, str],
     auth_token_system: str,
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
+    _ = sandbox_services
     await assert_lsp_ws_closed_policy(
         auth_token_system,
         f"/flows/api/v1/code/lsp/ws/python/{unique_id}",
@@ -133,9 +122,8 @@ async def test_code_lsp_session_post_without_auth(
     sandbox_services: dict[str, str],
     flows_client_http: AsyncClient,
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
+    _ = sandbox_services
     response = await flows_client_http.post(
         "/flows/api/v1/code/lsp/session",
         json={

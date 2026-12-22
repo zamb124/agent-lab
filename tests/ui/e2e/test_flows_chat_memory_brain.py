@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.crm_activity_tasks_helpers import crm_api_create_entity, crm_api_ensure_namespace
+from tests.ui.e2e.networkle_activity_tasks_helpers import networkle_api_create_entity, networkle_api_ensure_namespace
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_chat_send_message,
@@ -24,11 +24,7 @@ from tests.ui.scenario_doc import ScenarioRecorder
 _DESKTOP = ViewportSize(width=1440, height=900)
 
 
-@pytest.fixture
-def flows_chat_browser_stack_ready(flows_service, taskiq_worker):
-    """HTTP flows + TaskIQ worker перед browser-сценарием чата с памятью."""
-    _ = flows_service, taskiq_worker
-    yield
+pytestmark = pytest.mark.usefixtures("flows_service", "taskiq_worker")
 
 
 def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
@@ -73,15 +69,13 @@ def _memory_payload(flow_id: str, bank_a: str, bank_b: str) -> dict:
 @pytest.mark.e2e
 @pytest.mark.timeout(300, func_only=True)
 async def test_flows_chat_memory_brain(
-    flows_chat_browser_stack_ready,
     flows_ui: AppUI,
-    crm_ui: AppUI,
+    networkle_ui: AppUI,
     ui_page_system: Page,
     auth_token_system: str,
     unique_id: str,
     scenario: ScenarioRecorder,
 ) -> None:
-    _ = flows_chat_browser_stack_ready
     page = ui_page_system
     page.set_default_timeout(45_000)
     console_msgs: list[str] = []
@@ -105,22 +99,22 @@ async def test_flows_chat_memory_brain(
         auth_token_system,
         _memory_payload(flow_id, bank_a, bank_b),
     )
-    await crm_api_ensure_namespace(
-        crm_ui.origin, auth_token_system, namespace=bank_a, template_id="agent_memory"
+    await networkle_api_ensure_namespace(
+        networkle_ui.origin, auth_token_system, namespace=bank_a, template_id="agent_memory"
     )
-    await crm_api_ensure_namespace(
-        crm_ui.origin, auth_token_system, namespace=bank_b, template_id="agent_memory"
+    await networkle_api_ensure_namespace(
+        networkle_ui.origin, auth_token_system, namespace=bank_b, template_id="agent_memory"
     )
-    # CRM groups mental models before facts. The chip previews three entries,
+    # NetWorkle groups mental models before facts. The chip previews three entries,
     # so seed the rule as a question and answer in the first group.
     question = "Когда сдавать пятничную сводку?"
     deadline = "Каждую пятницу агент напоминает про регламент отчётности: сводка до полудня."
-    await crm_api_create_entity(
-        crm_ui.origin, auth_token_system, namespace=bank_a, entity_type="mental_model",
+    await networkle_api_create_entity(
+        networkle_ui.origin, auth_token_system, namespace=bank_a, entity_type="mental_model",
         name=question, description=deadline, attributes={"question": question, "answer": deadline},
     )
-    await crm_api_create_entity(
-        crm_ui.origin, auth_token_system, namespace=bank_b, entity_type="fact",
+    await networkle_api_create_entity(
+        networkle_ui.origin, auth_token_system, namespace=bank_b, entity_type="fact",
         name="Клиент Иван предпочитает звонки",
         description="Иван просит звонить вместо переписки по важным вопросам.",
         attributes={"kind": "world"},

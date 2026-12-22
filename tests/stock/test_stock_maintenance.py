@@ -20,17 +20,10 @@ from apps.stock.models import (
 )
 from apps.stock.models.common import StockMoveSpec
 from core.utils.time import utcnow
-from tests.stock.test_stock_domain import (
-    StockEnv,
-    _make_env,
-    _receipt,
+from tests.stock.builders import (
+    receipt,
+    stock_env,
 )
-
-
-async def _env(stock_di, unique_id: str) -> StockEnv:
-    return await _make_env(
-        stock_di, f"co-{unique_id}", unique_id, ValuationMethod.STANDARD
-    )
 
 
 class TestReconcile:
@@ -38,8 +31,8 @@ class TestReconcile:
         self, stock_di, unique_id: str
     ) -> None:
         """Резерв на quant «уплыл» от суммы открытых строк — тик чинит."""
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("10"), Decimal("5"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("10"), Decimal("5"))
         # Доставка: резерв по открытым строкам появится на quant.
         op = env.op_types[StockOperationCode.OUTGOING]
         transfer = await env.di.move_engine.create_transfer(
@@ -91,8 +84,8 @@ class TestClaimsGc:
     async def test_releases_stale_claims(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("5"), Decimal("2"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("5"), Decimal("2"))
         op = env.op_types[StockOperationCode.OUTGOING]
         transfer = await env.di.move_engine.create_transfer(
             company_id=env.company_id,
@@ -146,7 +139,7 @@ class TestReorder:
     async def test_creates_draft_when_below_min(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
         incoming = env.op_types[StockOperationCode.INCOMING]
         rule = await StockReorderRule.create(
             company_id=env.company_id,
@@ -176,8 +169,8 @@ class TestReorder:
     async def test_skips_when_above_min(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("50"), Decimal("1"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("50"), Decimal("1"))
         incoming = env.op_types[StockOperationCode.INCOMING]
         _ = await StockReorderRule.create(
             company_id=env.company_id,
@@ -198,8 +191,8 @@ class TestCycleCount:
     async def test_schedules_count_lines(
         self, stock_di, unique_id: str
     ) -> None:
-        env = await _env(stock_di, unique_id)
-        await _receipt(env, Decimal("7"), Decimal("3"))
+        env = await stock_env(stock_di, unique_id, ValuationMethod.STANDARD)
+        await receipt(env, Decimal("7"), Decimal("3"))
         # Ячейка ни разу не считалась → попадает в очередь.
         report = await env.di.maintenance_service.cycle_count_warehouse(
             company_id=env.company_id,

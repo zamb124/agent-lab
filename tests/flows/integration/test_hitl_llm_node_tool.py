@@ -17,7 +17,8 @@ from core.context import get_context, reset_context, set_context
 from core.types import JsonObject
 from core.worktracker.models import UserActor, WorkItem, WorkItemState
 from tests.flows._a2a_v1 import A2A_HEADERS, SEND_MESSAGE, a2a_rpc, a2a_text_message
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 from tests.flows.hitl_test_harness import assert_operator_task, llm_hitl_flow_create_payload
 
 pytestmark = [
@@ -204,24 +205,22 @@ async def test_llm_node_hitl_takeover_user_append_operator_ask_then_empty_comple
         mock_llm_redis=mock_llm_redis,
     )
     user_text = f"покупатель {unique_id}"
-    send = await client.post(
-        f"/flows/api/v1/{parked.session_flow_id}",
-        headers=A2A_HEADERS,
-        json=a2a_rpc(
-            SEND_MESSAGE,
-            {
-                "message": a2a_text_message(
-                    user_text,
-                    task_id=parked.task_id,
-                    context_id=parked.context_id,
-                )
-            },
-        ),
-    )
-    assert send.status_code == 200, send.text
-    body = send.json()
-    assert "error" not in body, body
-    assert_operator_task(body["result"]["task"])
+    message = a2a_text_message(user_text, task_id=parked.task_id, context_id=parked.context_id)
+    for _ in range(2):
+        send = await client.post(
+            f"/flows/api/v1/{parked.session_flow_id}",
+            headers=A2A_HEADERS,
+            json=a2a_rpc(SEND_MESSAGE, {"message": message}),
+        )
+        assert send.status_code == 200, send.text
+        body = send.json()
+        assert "error" not in body, body
+        task = body["result"]["task"]
+        assert_operator_task(task)
+        accepted = [entry for entry in task["history"] if entry["messageId"] == message["messageId"]]
+        assert accepted == [message]
+        echoes = [item for item in task["artifacts"] if item.get("name") == "user_message"]
+        assert [item["metadata"]["source_message_id"] for item in echoes] == [message["messageId"]]
 
     operator_text = f"уточнение {unique_id}"
     ask = await client.post(
@@ -235,7 +234,7 @@ async def test_llm_node_hitl_takeover_user_append_operator_ask_then_empty_comple
     snapshot = await client.get(f"{HITL_API}/{item.work_item_id}/conversation")
     assert snapshot.status_code == 200, snapshot.text
     turns = snapshot.json()["turns"]
-    assert any(turn["role"] == "user" and turn["text"] == user_text for turn in turns)
+    assert sum(turn["role"] == "user" and turn["text"] == user_text for turn in turns) == 1
     assert any(
         turn["role"] == "operator" and turn["text"] == operator_text for turn in turns
     )

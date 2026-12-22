@@ -1,6 +1,6 @@
 # File Viewer Modal
 
-`platform-file-viewer-modal` импортируется из `@platform/lib/components/platform-file-viewer-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-file-viewer-modal.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-file-viewer-modal` импортируется из `@platform/lib/components/platform-file-viewer-modal.js`. Источник контракта: `core/frontend/static/lib/components/platform-file-viewer-modal.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts`.
 
 ## Назначение
 
@@ -8,7 +8,7 @@
 
 ## Когда использовать
 
-Для вложений из чата, заметки или карточки CRM вызывайте `this.openFile(file)`. Платформа запросит конфигурацию и откроет окно через стек модалок.
+Для вложений из чата, заметки или карточки NetWorkle вызывайте `this.openFile(file)`. Платформа запросит конфигурацию и откроет окно через стек модалок.
 
 ## Когда не использовать
 
@@ -35,7 +35,7 @@
 ## Короткий пример
 
 ```js
-this.openFile(file, { source: 'crm' });
+this.openFile(file, { source: 'networkle' });
 ```
 
 ## Визуальная демонстрация
@@ -45,6 +45,6 @@ this.openFile(file, { source: 'crm' });
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-file-viewer-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-viewer-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-file-viewer-modal/playwright.spec.py -v
 ```

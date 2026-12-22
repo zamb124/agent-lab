@@ -15,11 +15,11 @@ import httpx2
 import pytest_asyncio
 from playwright.async_api import Page, expect
 
-from tests.fixtures.shop import PUBLIC_PREFIX
 from tests.ui.apps import SERVICE_UI_REGISTRY
-from tests.ui.e2e.test_shop_storefront_desktop import (
+from tests.ui.e2e.storefront import (
     Storefront,
-    _create_storefront,
+    _create_order,
+    create_storefront,
 )
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
@@ -35,28 +35,6 @@ def _board_url(shop_id: str) -> str:
 
 def _menu_url(shop_id: str) -> str:
     return f"{_SHOP_UI.spa_url()}{shop_id}/menu"
-
-
-def _order_body(product_ids: list[str], **overrides: object) -> dict[str, object]:
-    return {
-        "items": [{"product_id": pid, "qty": 1} for pid in product_ids],
-        "customer_name": "Иван",
-        "delivery_type": "pickup",
-        **overrides,
-    }
-
-
-async def _create_order(
-    public_client: httpx2.AsyncClient,
-    slug: str,
-    product_ids: list[str],
-    **overrides: object,
-) -> dict[str, object]:
-    resp = await public_client.post(
-        f"{PUBLIC_PREFIX}/storefront/{slug}/orders", json=_order_body(product_ids, **overrides)
-    )
-    assert resp.status_code == 200, resp.text
-    return dict(resp.json())
 
 
 async def _product_ids(client: httpx2.AsyncClient, headers: dict[str, str], shop_id: str) -> list[str]:
@@ -76,7 +54,7 @@ async def board_storefront(
     """Опубликованная витрина с шестью товарами + список product_id."""
     _ = shop_worker
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
-    storefront: Storefront = await _create_storefront(
+    storefront: Storefront = await create_storefront(
         shop_client_http,
         headers,
         f"board-{unique_id[:8]}",

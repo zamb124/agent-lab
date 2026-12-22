@@ -7,9 +7,16 @@
 
 from __future__ import annotations
 
-import pytest
+import asyncio
+from itertools import batched
 
-from core.utils.tokens import get_token_service
+import pytest
+from httpx2 import AsyncClient
+
+from apps.sync.models.messages import MessageRead
+from core.types import JsonObject, require_json_object
+from tests.fixtures.auth import Principal
+from tests.fixtures.json_fields import object_rows, required_string
 from tests.sync.api._helpers import create_topic_channel_via_http
 from tests.sync.api._realtime_helpers import (
     add_member_via_http,
@@ -18,11 +25,30 @@ from tests.sync.api._realtime_helpers import (
 )
 
 
-def _user_id_from_token(token: str) -> str:
-    data = get_token_service().validate_token(token)
-    if data is None:
-        raise AssertionError("invalid token")
-    return data.user_id
+def _text(message: JsonObject) -> str:
+    block = next(c for c in object_rows(message, "contents") if c["type"] == "text/plain")
+    return required_string(require_json_object(block["data"]), "body")
+
+
+async def _send_page(client: AsyncClient, channel_id: str, numbers: range) -> list[tuple[str, str]]:
+    """Keep page boundaries ordered. Concurrent POSTs are ordered by their server receipts."""
+    async def send(number: int) -> tuple[MessageRead, str]:
+        text = f"m{number:02d}"
+        receipt = await send_text_message(client, channel_id=channel_id, text=text)
+        return MessageRead.model_validate(receipt), text
+
+    sent = [await send(numbers[0])]
+    for batch in batched(numbers[1:-1], 4):
+        async with asyncio.TaskGroup() as group:
+            tasks = [group.create_task(send(number)) for number in batch]
+        sent.extend(task.result() for task in tasks)
+    sent.append(await send(numbers[-1]))
+    sent.sort(key=lambda item: (item[0].sent_at, item[0].message_id))
+    return [(message.message_id, text) for message, text in sent]
+
+
+def _page_items(page: JsonObject) -> list[tuple[str, str]]:
+    return [(required_string(row, "message_id"), _text(row)) for row in object_rows(page, "items")]
 
 
 @pytest.mark.asyncio
@@ -32,7 +58,7 @@ async def test_history_visible_in_fresh_http_client_after_send(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -40,7 +66,6 @@ async def test_history_visible_in_fresh_http_client_after_send(
     async with http_owner(sync_auth_token) as http_send:
         channel_id = await create_topic_channel_via_http(
             http_send,
-            http_send.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="hist1",
@@ -50,7 +75,6 @@ async def test_history_visible_in_fresh_http_client_after_send(
         for i in range(3):
             sent = await send_text_message(
                 http_send,
-                http_send.headers,
                 channel_id=channel_id,
                 text=f"msg{i:02d} {unique_id}",
             )
@@ -61,9 +85,7 @@ async def test_history_visible_in_fresh_http_client_after_send(
     assert r.status_code == 200, r.text
     items = r.json()["items"]
     assert [m["message_id"] for m in items] == sent_ids
-    bodies = [
-        next(c["data"]["body"] for c in m["contents"] if c["type"] == "text/plain") for m in items
-    ]
+    bodies = [_text(m) for m in items]
     assert bodies == [f"msg{i:02d} {unique_id}" for i in range(3)]
 
 
@@ -75,26 +97,24 @@ async def test_history_visible_for_other_member_in_fresh_http_client(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """User2 заходит в канал «впервые» (новый HTTP-клиент) и видит ленту."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="hist2",
             channel_name="hist2_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
         for i in range(5):
             await send_text_message(
                 http,
-                http.headers,
                 channel_id=channel_id,
                 text=f"o{i} {unique_id}",
             )
@@ -104,9 +124,7 @@ async def test_history_visible_for_other_member_in_fresh_http_client(
     assert r.status_code == 200
     items = r.json()["items"]
     assert len(items) == 5
-    bodies = [
-        next(c["data"]["body"] for c in m["contents"] if c["type"] == "text/plain") for m in items
-    ]
+    bodies = [_text(m) for m in items]
     assert bodies == [f"o{i} {unique_id}" for i in range(5)]
 
 
@@ -117,7 +135,7 @@ async def test_history_pagination_loads_older_messages_with_before(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -125,19 +143,13 @@ async def test_history_pagination_loads_older_messages_with_before(
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="page",
             channel_name="page_ch",
         )
-        for i in range(30):
-            await send_text_message(
-                http,
-                http.headers,
-                channel_id=channel_id,
-                text=f"m{i:02d}",
-            )
+        older = await _send_page(http, channel_id, range(10))
+        newer = await _send_page(http, channel_id, range(10, 30))
 
     async with http_owner(sync_auth_token) as http_read:
         page1 = await http_read.get(f"/sync/api/v1/channels/{channel_id}/messages?limit=20")
@@ -145,10 +157,9 @@ async def test_history_pagination_loads_older_messages_with_before(
         body1 = page1.json()
         assert len(body1["items"]) == 20
         assert isinstance(body1["next_cursor"], str) and body1["next_cursor"] != ""
-        first_text = next(c for c in body1["items"][0]["contents"] if c["type"] == "text/plain")
-        last_text = next(c for c in body1["items"][-1]["contents"] if c["type"] == "text/plain")
-        assert first_text["data"]["body"] == "m10"
-        assert last_text["data"]["body"] == "m29"
+        items = _page_items(body1)
+        assert items == newer
+        assert (items[0][1], items[-1][1]) == ("m10", "m29")
 
         page2 = await http_read.get(
             f"/sync/api/v1/channels/{channel_id}/messages?before={body1['next_cursor']}&limit=20"
@@ -157,10 +168,9 @@ async def test_history_pagination_loads_older_messages_with_before(
         body2 = page2.json()
         assert len(body2["items"]) == 10
         assert body2["next_cursor"] is None
-        first2 = next(c for c in body2["items"][0]["contents"] if c["type"] == "text/plain")
-        last2 = next(c for c in body2["items"][-1]["contents"] if c["type"] == "text/plain")
-        assert first2["data"]["body"] == "m00"
-        assert last2["data"]["body"] == "m09"
+        items = _page_items(body2)
+        assert items == older
+        assert (items[0][1], items[-1][1]) == ("m00", "m09")
 
 
 @pytest.mark.asyncio
@@ -170,14 +180,13 @@ async def test_history_excludes_deleted_messages(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="del",
@@ -185,17 +194,17 @@ async def test_history_excludes_deleted_messages(
         )
         m1 = (
             await send_text_message(
-                http, http.headers, channel_id=channel_id, text=f"keep1 {unique_id}"
+                http, channel_id=channel_id, text=f"keep1 {unique_id}"
             )
         )["message_id"]
         m2 = (
             await send_text_message(
-                http, http.headers, channel_id=channel_id, text=f"to-delete {unique_id}"
+                http, channel_id=channel_id, text=f"to-delete {unique_id}"
             )
         )["message_id"]
         m3 = (
             await send_text_message(
-                http, http.headers, channel_id=channel_id, text=f"keep2 {unique_id}"
+                http, channel_id=channel_id, text=f"keep2 {unique_id}"
             )
         )["message_id"]
         r = await http.delete(f"/sync/api/v1/channels/{channel_id}/messages/{m2}")
@@ -218,24 +227,23 @@ async def test_history_reflects_edits_and_reactions(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """После edit и react в GET ленте — новый текст и реакции."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="edreact",
             channel_name="edreact_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
         sent = await send_text_message(
-            http, http.headers, channel_id=channel_id, text=f"v1 {unique_id}"
+            http, channel_id=channel_id, text=f"v1 {unique_id}"
         )
         message_id = sent["message_id"]
         e = await http.patch(

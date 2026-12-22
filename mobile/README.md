@@ -1,13 +1,14 @@
-# Сборки магазинов (iOS + Android, обе на Capacitor)
+# Мобильные приложения Linnex
 
-Каталог **`mobile/`** — оболочки, конфиги и документация для упаковки PWA в магазины приложений. **UI и бизнес-логика** — в `core/` и `apps/*/ui/`. iOS и Android используют один и тот же стек (Capacitor 8), общий [`capacitor.config.json`](capacitor.config.json) и общий веб-код; различия — только нативная подложка под каждую платформу.
+Общий веб-интерфейс и бизнес-логика живут в `core/` и `apps/*/ui/`. iOS и Android используют Capacitor 8, Аврора — Qt и Chromium WebView. Все три платформы берут параметры запуска из [LinnexShell](capacitor.config.json) и [каталога продуктов](config/products.json). Статус порта Авроры и порядок проверки указаны в [плане выпуска](docs/AURORA.md).
 
-**Следующий выпуск** — из корня `make mobile` для справки и `make mobile-check` для проверки окружения. **Сборка вариантов и релиз** → [mobile-engineer](../.cursor/skills/mobile-engineer/SKILL.md). Профили → [products.json](config/products.json).
+**Следующий выпуск** — из корня `make mobile` для справки и `make mobile-check` для проверки окружения iOS и Android. **Сборка вариантов и релиз** → [mobile-engineer](../.cursor/skills/mobile-engineer/SKILL.md). Профили → [products.json](config/products.json).
 
 ## Операционные гиды
 
 | Тема | Документ |
 |------|----------|
+| **Аврора** — окружение, эмулятор, подпись RPM и RuStore | [План выпуска и приёмка](docs/AURORA.md) |
 | **ASO** — названия, тексты, запросы и снимки для всех магазинов | [Каталог RU/EN](config/aso.json) · [автоматически при сборке](docs/ASO.md) |
 | **iOS** — Capacitor, Xcode, safe area, иконки, OAuth | [`docs/IOS_CAPACITOR.md`](docs/IOS_CAPACITOR.md) |
 | **Android** — Capacitor, AndroidManifest, App Links, FCM | [`android/README.md`](android/README.md) |

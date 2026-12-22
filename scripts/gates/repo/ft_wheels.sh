@@ -14,7 +14,7 @@ TMPDIR=$(mktemp -d)
 trap 'rm -rf "$TMPDIR"' EXIT
 
 uv export --frozen --no-dev --no-default-groups \
-  --group core --group agents --group worker-base --group crm --group sync \
+  --group core --group agents --group worker-base --group networkle --group sync \
   --no-annotate --no-header --no-emit-project \
   -o "$TMPDIR/req.txt"
 

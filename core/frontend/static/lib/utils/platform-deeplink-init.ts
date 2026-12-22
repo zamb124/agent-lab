@@ -1,7 +1,7 @@
 /**
  * Повторное открытие по ссылке (Mail / Safari): Capacitor App → тот же WebView.
  */
-import { ownsMobileLink } from './mobile-product.js';
+import { ownsMobileLink, shellProductKey } from './mobile-product.js';
 import { hrefForDeepLinkNavigation, navigateIfChanged } from './platform-deeplink-paths.js';
 import {
     isInternalProductNavigationUrl,
@@ -21,7 +21,7 @@ function _handleDeepLink(urlString: string | null | undefined): void {
         if (error instanceof TypeError) return;
         throw error;
     }
-    const product = navigator.userAgent.match(/\bLinnexProduct\/([a-z0-9_-]+)/)?.[1];
+    const product = shellProductKey(navigator.userAgent);
     if (product && !ownsMobileLink(product, parsed)) return;
     if (!isInternalProductNavigationUrl(parsed)) {
         return;

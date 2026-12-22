@@ -1,6 +1,6 @@
 """Единственная точка входа для получения STT/TTS/VAD клиентов.
 
-Любой сервис платформы (apps/voice, apps/flows, apps/sync, apps/crm, eval-
+Любой сервис платформы (apps/voice, apps/flows, apps/sync, apps/networkle, eval-
 sandbox внутри flows tools и т.д.) **обязан** получать клиента речи через
 функции этого модуля. Прямой импорт классов из `core.clients.stt_client`,
 `core.clients.tts_client`, `core.clients.vad_client` в `apps/**` запрещён

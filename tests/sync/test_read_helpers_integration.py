@@ -23,7 +23,7 @@ from core.models.identity_models import User
 
 @pytest.mark.asyncio
 async def test_channel_read_direct_peer_without_user_repo(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     sync_di,
@@ -63,8 +63,7 @@ async def test_channel_read_direct_peer_without_user_repo(
 
 @pytest.mark.asyncio
 async def test_channel_read_direct_peer_with_user_repository(
-    sync_user_repository,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     sync_di,
@@ -114,7 +113,7 @@ async def test_channel_read_direct_peer_with_user_repository(
 
 @pytest.mark.asyncio
 async def test_channel_read_topic_no_peer_lane_summary(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     sync_di,

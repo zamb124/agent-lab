@@ -6,8 +6,6 @@ Company `system` mail connection read-only — отдельная company на �
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
 from httpx2 import ASGITransport, AsyncClient
 
@@ -33,24 +31,11 @@ from core.mail.service import MailService
 from core.models.identity_models import Company
 from core.types import require_json_object
 from core.utils.tokens import get_token_service
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 from tests.core.mail.fakes import RecordingMailServerPort
 from tests.fixtures.ai_provider_defaults import company_with_test_ai_provider_defaults
-from tests.flows.conftest import persist_owned_flow
-
-
-async def _await_completed_state(di, session_id: str, *, timeout_sec: float = 20.0):
-    deadline = asyncio.get_running_loop().time() + timeout_sec
-    last_state = None
-    while asyncio.get_running_loop().time() < deadline:
-        last_state = await di.workflow_runtime.get_state(session_id)
-        if last_state is not None and last_state.terminal_task_state == "completed":
-            return last_state
-        await asyncio.sleep(0.1)
-    raise AssertionError(
-        f"session {session_id!r} not completed in {timeout_sec}s; "
-        f"terminal={getattr(last_state, 'terminal_task_state', None)!r}"
-    )
+from tests.flows._flow_versions import persist_owned_flow
+from tests.flows.fixtures.durable import await_completed_state
 
 
 def _mail_service_with_port(di, port: RecordingMailServerPort) -> MailService:
@@ -248,7 +233,7 @@ async def test_dispatch_match_fires_completed_and_dedups(
         mail_uid=message.uid,
     )
     session_id = f"{flow_id}:{run_id}"
-    state = await _await_completed_state(di, session_id)
+    state = await await_completed_state(di, session_id)
     assert state.content == "Hello email trigger"
     assert state.response == "Email processed"
 
@@ -446,7 +431,7 @@ async def test_sync_binding_new_mail_dispatches(
         trigger_id=trigger_id,
         mail_uid=received_message.uid,
     )
-    state = await _await_completed_state(di, f"{flow_id}:{run_id}")
+    state = await await_completed_state(di, f"{flow_id}:{run_id}")
     assert state.content == "New after sync"
     assert state.response == "Synced mail ok"
 

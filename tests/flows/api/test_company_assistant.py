@@ -7,7 +7,7 @@ import pytest
 from httpx2 import AsyncClient
 from pydantic import ValidationError
 
-from apps.crm.di import CrmDi
+from apps.networkle.di import NetworkleDi
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import (
     graph_nodes_payload,
@@ -43,7 +43,8 @@ from core.models.identity_models import Company, User
 from core.types import JsonObject, require_json_object
 from core.ui_document.interface import FlowInterfaceResponse
 from core.variables.resolver import VariableResolver
-from tests.flows.agent_skills_harness import company_context, make_skill_state
+from tests.flows.agent_skills_harness import company_context
+from tests.flows.fixtures.state import workflow_state
 
 _BUNDLES = Path(__file__).resolve().parents[3] / "apps/flows/bundles"
 _ROLE = "Сравнивай две недели. Формат ответа {отчёт}."
@@ -177,7 +178,7 @@ async def test_assistant_created_in_company_catalog(client: AsyncClient, unique_
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_member_can_create_independent_assistants(
-    di: FlowsDi, crm_di: CrmDi, unique_id: str,
+    di: FlowsDi, networkle_di: NetworkleDi, unique_id: str,
 ) -> None:
     company_id = f"agents_{unique_id}"
     company = Company(
@@ -196,7 +197,7 @@ async def test_member_can_create_independent_assistants(
 
     token = set_context(ctx.model_copy(update={"user": owner}))
     try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
+        _ = await networkle_di.company_init_service.initialize_company(company_id)
         _ = await AgentSkill.create(AgentSkill(
             agent_skill_id="console-platform", name="console-platform",
             description="Company policy", body_markdown="Company procedure",
@@ -216,12 +217,14 @@ async def test_member_can_create_independent_assistants(
         assert first.flow_id != second.flow_id
         runtime = await di.flow_factory.get_flow(first.flow_id, branch_id="default", tool_registry=di.tool_registry)
         assert isinstance(runtime, Flow)
-        state = make_skill_state(flow_id=first.flow_id, unique_id=unique_id)
+        state = workflow_state(
+            flow_id=first.flow_id, user_id=ctx.user.user_id, unique_id=unique_id, content="run",
+        )
         node = runtime.nodes["main"]
         assert isinstance(node, LlmNode)
         tools = {tool.name for tool in await node.get_tools(state)}
         assert {"ask_user", "load_agent_skill", "read_agent_skill_reference"} <= tools
-        assert "local_read" not in tools and "crm_memory_reflect" in tools
+        assert "local_read" not in tools and "networkle_memory_reflect" in tools
         isolated = await di.flow_factory.get_flow(
             first.flow_id, config_version=first.version, assistant_trial=True, tool_registry=di.tool_registry,
         )
@@ -232,7 +235,7 @@ async def test_member_can_create_independent_assistants(
         assert not trial_node.agent_skill_ids and not isolated.config["resources"]
         assert await trial_node.resolve_resource_maps(state) == ({}, None)
         assert await node.resolve_resource_maps(state) != ({}, None)
-        assert "crm_memory_reflect" in {tool.name for tool in await node.get_tools(state)}
+        assert "networkle_memory_reflect" in {tool.name for tool in await node.get_tools(state)}
         roots = list(LARA_PLATFORM_SKILL_ROOTS)
         assert first.nodes and first.nodes["main"]["agent_skills"] == roots
         host = AgentSkillRuntimeHost(
@@ -266,7 +269,7 @@ async def test_member_can_create_independent_assistants(
             )
             bank = agent.variables["assistant_memory_namespace"].value
             assert isinstance(bank, str) and bank != "lara-memory"
-            assert await crm_di.namespace_service.get(bank) is not None
+            assert await networkle_di.namespace_service.get(bank) is not None
             banks.add(bank)
         assert len(banks) == 2
     finally:

@@ -300,6 +300,12 @@ async def agent_mcp(req: MCPJsonRpcRequest, request: Request, di: Di) -> Respons
     if claims.company_id != scope.company_id or claims.user_id != scope.user_id:
         return Response(status_code=403)
     methods = di.platform_domains.connected
+    if claims.metadata.get("auth_kind") == "api_key":
+        scopes = claims.metadata.get("api_key_scopes")
+        methods = {
+            key: op for key, op in methods.items()
+            if op.api_key_scope is None or (isinstance(scopes, list) and op.api_key_scope in scopes)
+        }
     handle = claims.metadata.get("mcp_grant")
     if claims.metadata.get("auth_kind") == "mcp":
         if not isinstance(handle, str) or not handle:

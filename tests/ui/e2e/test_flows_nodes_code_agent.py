@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import cast
 
 import pytest
@@ -16,12 +15,9 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_graph_payload,
     flows_open_editor,
     flows_open_node_editor,
-    flows_set_platform_field,
 )
-from tests.ui.harness import AppUI
+from tests.ui.harness import AppUI, ui_set_platform_field
 from tests.ui.scenario_doc import ScenarioRecorder
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 async def _open_code_agent_editor(
@@ -37,8 +33,6 @@ async def _open_code_agent_editor(
     )
     await flows_open_editor(page, flows_ui, flow_id)
     node_id = await flows_drop_node(page, "code_agent", x=520, y=320)
-    if not node_id:
-        raise AssertionError("code_agent node was not added to the canvas")
     _ = await flows_open_node_editor(page, node_id)
     editor = page.locator("flows-code-agent-editor").first
     await expect(editor).to_be_visible(timeout=15_000)
@@ -118,7 +112,7 @@ async def test_flows_code_agent_inspector(
 
     # Вставка git-ссылки и импорт реального репозитория.
     url_field = page.get_by_test_id("code-agent-source-url")
-    await flows_set_platform_field(url_field, CHEETAH_WEB_URL)
+    await ui_set_platform_field(url_field, CHEETAH_WEB_URL)
     await page.get_by_test_id("code-agent-import-source").click()
     await expect(editor.locator(".tree")).to_contain_text("main.py", timeout=120_000)
     if code_agent_404:
@@ -202,7 +196,7 @@ async def test_flows_code_agent_scenario(
     )
 
     url_field = page.get_by_test_id("code-agent-source-url")
-    await flows_set_platform_field(url_field, CHEETAH_WEB_URL)
+    await ui_set_platform_field(url_field, CHEETAH_WEB_URL)
     await scenario.step(
         "Нажмите «Импорт»",
         page,

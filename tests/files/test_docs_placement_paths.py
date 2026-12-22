@@ -64,7 +64,7 @@ def test_every_source_kind_is_placed_or_exempt() -> None:
             ["Flows", "my-flow"],
         ),
         (
-            FileSourceKind.CRM_ENTITY,
+            FileSourceKind.NETWORKLE_ENTITY,
             FileSourceRef(entity_type="person", entity_id="e1", entity_title="Ada Lovelace"),
             ["Networkle", "person", "ada-lovelace"],
         ),
@@ -135,7 +135,7 @@ def test_code_agent_source_requires_explicit_branch() -> None:
 
 
 @pytest.mark.parametrize(("kind", "field"), [
-    ("crm_entity", "entity_id"),
+    ("networkle_entity", "entity_id"),
     ("stock_entity", "entity_id"),
     ("office_document", "placement"),
 ])

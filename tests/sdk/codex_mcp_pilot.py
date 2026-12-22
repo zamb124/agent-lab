@@ -1,14 +1,12 @@
-"""Local compatibility run. Build sdk/typescript first. No model calls."""
+"""Local compatibility run. No model calls."""
 
 import asyncio
 import json
 import os
 import re
-import shutil
 import socket
 import sys
 import tomllib
-from collections.abc import MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,56 +14,28 @@ from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
-import uvicorn
 from platform_sdk import oauth
 from platform_sdk.actions import ActionReceipt, AgentClient, MeetingSchedule, MeetingWindow
 from platform_sdk.context_store import ContextsFile, PlatformContext
 from platform_sdk.errors import EXIT_INVALID, PlatformCliError
 from platform_sdk.http import PlatformClient
-from playwright.async_api import async_playwright
+from playwright.async_api import Browser
 from pydantic import TypeAdapter
-from starlette.types import ASGIApp, Message, Receive, Send
+from starlette.types import ASGIApp
 
 from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
-
-
-@asynccontextmanager
-async def _codex(root: Path, *args: str):
-    binary = shutil.which("codex")
-    assert binary is not None, "Codex CLI must be installed to run this explicit pilot"
-    process = await asyncio.create_subprocess_exec(
-        binary,
-        *args,
-        cwd=root,
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(root),
-            "CODEX_HOME": str(root),
-            "NO_PROXY": "*",
-            "BROWSER": "/usr/bin/false",
-            "TERM": "dumb",
-            "RUST_LOG": "off",
-        },
-        stdin=asyncio.subprocess.PIPE,
-        stdout=asyncio.subprocess.PIPE,
-        stderr=asyncio.subprocess.STDOUT,
-    )
-    try:
-        yield process
-    finally:
-        if process.returncode is None:
-            process.kill()
-            _ = await process.wait()
-
-
-def configure_codex(root: Path) -> None:
-    root.mkdir(exist_ok=True)
-    _ = (root / "config.toml").write_text(
-        'mcp_oauth_credentials_store = "file"\ncli_auth_credentials_store = "file"\n',
-        encoding="utf-8",
-    )
+from tests.fixtures.chromium import Browsers
+from tests.fixtures.shared_setup import SharedSetup
+from tests.sdk.codex_client import (
+    codex_catalog,
+    codex_process,
+    codex_request,
+    configure_codex,
+    serve_platform,
+)
+from tests.sdk.typescript import SDK, build_sdk
 
 
 async def _register(root: Path, base: str) -> None:
@@ -74,13 +44,13 @@ async def _register(root: Path, base: str) -> None:
     command = CLIENTS["Codex"].registration
     assert CLIENTS["Codex"].binary == "codex"
     async with asyncio.timeout(45):
-        async with _codex(root, "mcp", "get", "linnex", "--json") as lookup:
-            absent, _ = await lookup.communicate()
-            assert lookup.returncode and b"No MCP server named 'linnex' found" in absent
-        async with _codex(root, *command, base + RESOURCE_PATH) as register:
+        async with codex_process(root, "mcp", "get", "linnex", "--json") as lookup:
+            _, error = await lookup.communicate()
+            assert lookup.returncode and b"No MCP server named 'linnex' found" in error
+        async with codex_process(root, *command, base + RESOURCE_PATH) as register:
             _ = await register.communicate()
             assert register.returncode == 0
-        async with _codex(root, "mcp", "get", "linnex", "--json") as lookup:
+        async with codex_process(root, "mcp", "get", "linnex", "--json") as lookup:
             registered, _ = await lookup.communicate()
             assert lookup.returncode == 0
             server = parse_json_object(registered)
@@ -90,49 +60,6 @@ async def _register(root: Path, base: str) -> None:
             )
 
 
-async def _request(
-    process: asyncio.subprocess.Process, index: int | None, method: str, params: JsonObject
-) -> JsonObject:
-    assert process.stdin and process.stdout
-    data: JsonObject = {"method": method, "params": params}
-    if index is not None:
-        data["id"] = index
-    process.stdin.write(json.dumps(data).encode() + b"\n")
-    await process.stdin.drain()
-    if index is None:
-        return {}
-    while raw := await process.stdout.readline():
-        if not raw.startswith(b"{"):
-            continue
-        reply = parse_json_object(raw)
-        if reply.get("id") == index and "method" not in reply:
-            if "error" in reply:
-                raise AssertionError(
-                    f"{method}: RPC error {require_json_object(reply['error'])['code']}"
-                )
-            return require_json_object(reply["result"])
-    raise AssertionError(f"Codex closed the pipe during {method}")
-
-
-async def _catalog(rpc: asyncio.subprocess.Process) -> JsonObject:
-    _ = await _request(
-        rpc,
-        1,
-        "initialize",
-        {"clientInfo": {"name": "mcp_pilot", "version": "1.0.0"}},
-    )
-    _ = await _request(rpc, None, "initialized", {})
-    catalog = await _request(rpc, 2, "mcpServerStatus/list", {"detail": "full"})
-    entries = (require_json_object(row) for row in require_json_array(catalog["data"]))
-    entry = next(row for row in entries if row["name"] == "linnex")
-    return require_json_object(entry["tools"])
-
-
-async def check_native_codex(home: Path) -> None:
-    async with _codex(home / ".codex", "app-server") as rpc:
-        assert set(await _catalog(rpc)) == {"calendar_list", "linnex_help"}
-
-
 @asynccontextmanager
 async def _platform(root: Path, *args: str):
     process = await asyncio.create_subprocess_exec(
@@ -140,7 +67,9 @@ async def _platform(root: Path, *args: str):
         "-m",
         "platform_sdk.cli",
         *args,
-        cwd=root,
+        # The absolute config isolates the CLI. On macOS use posix_spawn:
+        # fork handlers in the parent's gRPC runtime otherwise write to CLI stderr.
+        close_fds=sys.platform != "darwin",
         env={
             "PATH": os.environ["PATH"],
             "NO_PROXY": "*",
@@ -159,30 +88,28 @@ async def _platform(root: Path, *args: str):
 
 
 @asynccontextmanager
-async def _agent_browser(credential: str):
-    async with async_playwright() as runtime:
-        engine = await runtime.chromium.launch()
-        try:
-            context = await engine.new_context(locale="en", viewport={"width": 390, "height": 844})
-            await context.add_cookies(
-                [
-                    {
-                        "name": "auth_token",
-                        "value": credential,
-                        "domain": "127.0.0.1",
-                        "path": OAUTH_PATH,
-                        "httpOnly": True,
-                        "sameSite": "Lax",
-                    }
-                ]
-            )
-            page = await context.new_page()
-            yield page
-        finally:
-            await engine.close()
+async def _agent_browser(credential: str, engine: Browser):
+    context = await engine.new_context(locale="en", viewport={"width": 390, "height": 844})
+    try:
+        await context.add_cookies(
+            [
+                {
+                    "name": "auth_token",
+                    "value": credential,
+                    "domain": "127.0.0.1",
+                    "path": OAUTH_PATH,
+                    "httpOnly": True,
+                    "sameSite": "Lax",
+                }
+            ]
+        )
+        page = await context.new_page()
+        yield page
+    finally:
+        await context.close()
 
 
-async def _check_cli(base: str, credential: str, root: Path) -> None:
+async def _check_cli(base: str, credential: str, root: Path, engine: Browser) -> None:
     async with httpx.AsyncClient(
         base_url=base, trust_env=False, timeout=15, cookies={"auth_token": credential}
     ) as browser:
@@ -191,7 +118,7 @@ async def _check_cli(base: str, credential: str, root: Path) -> None:
             redirect = parse_qs(urlsplit(url).query)["redirect_uri"][0]
             async with httpx.AsyncClient(trust_env=False) as callback:
                 assert (await callback.get(redirect + "?state=invalid")).status_code == 400
-            async with _agent_browser(credential) as page:
+            async with _agent_browser(credential, engine) as page:
                 _ = await page.goto(url)
                 assert await page.locator("html").get_attribute("lang") == "en"
                 assert await page.locator("input:checked").count() == 0
@@ -214,7 +141,10 @@ async def _check_cli(base: str, credential: str, root: Path) -> None:
                 assert cli.stderr is not None
                 line = (await cli.stderr.readline()).decode().strip()
                 if not line.startswith(base + OAUTH_PATH + "/authorize?"):
-                    raise AssertionError("CLI did not produce an authorization URL")
+                    # Only expose the diagnostic category. stderr may contain a private login URL.
+                    code = re.search(r'"error_code":\s*"([a-zA-Z0-9_]+)"', line)
+                    category = code[1] if code else ("unexpected stderr" if line else "EOF")
+                    raise AssertionError(f"CLI did not produce an authorization URL ({category})")
                 await approve(line, action)
                 output, _ = await cli.communicate()
                 assert cli.returncode == 0 and parse_json_object(output)["host"] == base
@@ -283,7 +213,7 @@ async def _check_cli(base: str, credential: str, root: Path) -> None:
                 assert cli.returncode == 0
                 draft = TypeAdapter(ActionReceipt).validate_json(output, strict=True)
             assert draft["status"] == "pending_approval"
-            async with _agent_browser(credential) as page:
+            async with _agent_browser(credential, engine) as page:
                 _ = await page.goto(draft["review_url"])
                 assert await page.locator("pre").inner_text() == "<img src=x> " + "W" * 200
                 assert await page.locator("img").count() == 0
@@ -355,8 +285,6 @@ async def _check_sdks(
         await client.close()
 
     # Pass the short-lived test fixture on stdin only.
-    root = Path(__file__).resolve().parents[2] / "sdk/typescript"
-    assert (root / "dist/index.js").is_file(), "Run npm --prefix sdk/typescript run build"
     node = await asyncio.create_subprocess_exec(
         "node",
         "--input-type=module",
@@ -371,7 +299,7 @@ deepStrictEqual(await service.calendar.list(window), schedule)
 await rejects(service.calendar.list(invalid), e => e instanceof AgentError && e.code === code)
 """,
         env={"PATH": os.environ["PATH"], "NO_PROXY": "*"},
-        cwd=root,
+        cwd=SDK,
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.DEVNULL,
         stderr=asyncio.subprocess.DEVNULL,
@@ -396,53 +324,16 @@ await rejects(service.calendar.list(invalid), e => e instanceof AgentError && e.
             _ = await node.wait()
 
 
-@asynccontextmanager
-async def serve_platform(
-    app: ASGIApp,
-    frontend_app: ASGIApp,
-    sock: socket.socket,
-    *,
-    consent_requests: asyncio.Queue[str] | None = None,
-):
-    statuses: list[tuple[str, str, int]] = []
-
-    async def ingress(scope: MutableMapping[str, object], receive: Receive, send: Send) -> None:
-        path = scope["path"]
-        method = scope["method"]
-        assert isinstance(path, str) and isinstance(method, str)
-        if consent_requests is not None and path == OAUTH_PATH + "/authorize":
-            query = scope["query_string"]
-            assert isinstance(query, bytes)
-            consent_requests.put_nowait(query.decode("ascii"))
-
-        async def trace(message: Message) -> None:
-            if message["type"] == "http.response.start":
-                if path.startswith(("/.well-known/", OAUTH_PATH, RESOURCE_PATH)):
-                    statuses.append((method, path, message["status"]))
-            await send(message)
-
-        target = app if path.startswith("/flows/") else frontend_app
-        await target(scope, receive, trace)
-
-    config = uvicorn.Config(
-        ingress, lifespan="off", access_log=False, log_config=None, proxy_headers=False, ws="none"
-    )
-    server = uvicorn.Server(config)
-    task = asyncio.create_task(server.serve(sockets=[sock]))
-    try:
-        while not server.started:
-            if task.done():
-                await task
-            await asyncio.sleep(0.05)
-        yield statuses
-    finally:
-        server.should_exit = True
-        await task
+@pytest.fixture(scope="session")
+async def typescript_sdk(shared_setup: SharedSetup) -> None:
+    await build_sdk(shared_setup)
 
 
+@pytest.mark.usefixtures("typescript_sdk")
 @pytest.mark.asyncio
 @pytest.mark.timeout(340)
 async def test_real_codex_oauth_and_tools(
+    browsers: Browsers,
     app: ASGIApp,
     frontend_app: ASGIApp,
     auth_token_system: str,
@@ -456,11 +347,11 @@ async def test_real_codex_oauth_and_tools(
         await _register(root, base)
         async with asyncio.timeout(300), serve_platform(app, frontend_app, sock) as statuses:
             try:
-                await _check_cli(base, auth_token_system, root)
+                await _check_cli(base, auth_token_system, root, await browsers.get("chromium-no-media"))
             except AssertionError as exc:
                 exc.add_note(f"Local OAuth and MCP responses: {statuses}")
                 raise
-            async with _codex(root, *CLIENTS["Codex"].login, "--no-browser") as login:
+            async with codex_process(root, *CLIENTS["Codex"].login, "--no-browser") as login:
                 assert login.stdin and login.stdout
                 while line := await login.stdout.readline():
                     match = re.search(r"http://127\.0\.0\.1:\d+/\S+", line.decode())
@@ -500,16 +391,16 @@ async def test_real_codex_oauth_and_tools(
                     login.stdin.close()
                     _ = await login.stdout.read()
                     assert await login.wait() == 0, f"Codex exchange failed {statuses}"
-                    async with _codex(root, "app-server") as rpc:
-                        assert set(await _catalog(rpc)) == {
+                    async with codex_process(root, "app-server") as rpc:
+                        assert set(await codex_catalog(rpc)) == {
                             "calendar_list",
                             "linnex_help",
                             "wiki_get_markdown",
                         }, statuses
-                        thread = await _request(
+                        thread = await codex_request(
                             rpc, 3, "thread/start", {"ephemeral": True, "sandbox": "read-only"}
                         )
-                        result = await _request(
+                        result = await codex_request(
                             rpc,
                             4,
                             "mcpServer/tool/call",
@@ -534,7 +425,7 @@ async def test_real_codex_oauth_and_tools(
                                 "wiki_page_id": base + "/wiki/p/" + wiki_page["wiki_page_id"]
                             },
                         }
-                        document = await _request(rpc, 5, "mcpServer/tool/call", read_page)
+                        document = await codex_request(rpc, 5, "mcpServer/tool/call", read_page)
                         assert not document.get("isError"), statuses
                         markdown = require_json_object(document["structuredContent"])["markdown"]
                         assert isinstance(markdown, str) and "Заголовок" in markdown
@@ -549,7 +440,7 @@ async def test_real_codex_oauth_and_tools(
                         assert result.status_code == 303
                         after = len(statuses)
                         try:
-                            denied = await _request(rpc, 6, "mcpServer/tool/call", read_page)
+                            denied = await codex_request(rpc, 6, "mcpServer/tool/call", read_page)
                         except AssertionError as exc:
                             if "RPC error" not in str(exc):
                                 raise

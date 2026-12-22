@@ -12,26 +12,9 @@ from httpx2 import AsyncClient
 
 from core.types import JsonObject, parse_json_object
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX, auth_customer
+from tests.shop.builders import create_product, field_id, published_shop
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-def _id(obj: JsonObject, key: str) -> str:
-    value = obj[key]
-    assert isinstance(value, str)
-    return value
-
-
-async def _published_shop(client: AsyncClient, slug: str) -> JsonObject:
-    resp = await client.post(
-        _SHOPS,
-        json={"slug": slug, "name": f"LY {slug}", "kind": "cafe", "lat": 55.7512, "lng": 37.6184},
-    )
-    assert resp.status_code == 200, resp.text
-    shop = parse_json_object(resp.text, "shop")
-    resp = await client.post(f"{_SHOPS}/{_id(shop, 'shop_id')}/publish")
-    assert resp.status_code == 200, resp.text
-    return shop
 
 
 async def _enable_loyalty(
@@ -44,15 +27,6 @@ async def _enable_loyalty(
         json={"orders_goal": goal, "reward_kind": kind, "reward_value": value},
     )
     assert resp.status_code == 200, resp.text
-
-
-async def _product(client: AsyncClient, shop_id: str, name: str) -> JsonObject:
-    resp = await client.post(
-        f"{_SHOPS}/{shop_id}/products",
-        json={"name": name, "price_minor": 25000},
-    )
-    assert resp.status_code == 200, resp.text
-    return parse_json_object(resp.text, "product")
 
 
 async def _order(
@@ -114,8 +88,8 @@ class TestLoyalty:
     ) -> None:
         """GET — дефолты без строки в БД; PUT — запись программы."""
         slug = f"lyp-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         resp = await shop_client.get(f"{_SHOPS}/{shop_id}/loyalty")
         assert resp.status_code == 200, resp.text
         program = resp.json()
@@ -139,14 +113,14 @@ class TestLoyalty:
     ) -> None:
         """goal=2: done → progress 1; второй done → награда и сброс прогресса."""
         slug = f"lya-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(shop_client, shop_id, goal=2)
-        product = await _product(shop_client, shop_id, "Латте")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
 
         _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         loyalty = await _loyalty_of(shop_public_client, slug)
         assert loyalty is not None
@@ -155,7 +129,7 @@ class TestLoyalty:
         assert loyalty["orders_goal"] == 2
 
         _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         loyalty = await _loyalty_of(shop_public_client, slug)
         assert loyalty is not None
@@ -167,14 +141,14 @@ class TestLoyalty:
     ) -> None:
         """goal=1 — краевой случай: каждый done сразу даёт награду."""
         slug = f"lyg-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(shop_client, shop_id, goal=1)
-        product = await _product(shop_client, shop_id, "Чай")
+        product = await create_product(shop_client, shop_id, "Чай")
         _ = await auth_customer(shop_public_client, slug)
 
         _ = await _order_done(
-            shop_client, shop_public_client, slug, shop_id, _id(product, "product_id")
+            shop_client, shop_public_client, slug, shop_id, field_id(product, "product_id")
         )
         loyalty = await _loyalty_of(shop_public_client, slug)
         assert loyalty is not None
@@ -186,12 +160,12 @@ class TestLoyalty:
     ) -> None:
         """claim: cart/price показывает скидку, заказ пишет loyalty_reward_minor."""
         slug = f"lyc-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(shop_client, shop_id, goal=1, value=10000)
-        product = await _product(shop_client, shop_id, "Латте")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
-        pid = _id(product, "product_id")
+        pid = field_id(product, "product_id")
         _ = await _order_done(shop_client, shop_public_client, slug, shop_id, pid)
 
         # Предпросмотр корзины — скидка видна до заказа, награда не списана.
@@ -226,17 +200,17 @@ class TestLoyalty:
     ) -> None:
         """use_loyalty_reward без наград — 409 loyalty_reward_unavailable."""
         slug = f"lyn-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(shop_client, shop_id, goal=5)
-        product = await _product(shop_client, shop_id, "Латте")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/orders",
             json={
                 "customer_name": "Тест",
                 "delivery_type": "pickup",
-                "items": [{"product_id": _id(product, "product_id"), "qty": 1}],
+                "items": [{"product_id": field_id(product, "product_id"), "qty": 1}],
                 "use_loyalty_reward": True,
             },
         )
@@ -248,12 +222,12 @@ class TestLoyalty:
     ) -> None:
         """Отмена заказа с наградой возвращает её на счёт покупателя."""
         slug = f"lyr-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(shop_client, shop_id, goal=1)
-        product = await _product(shop_client, shop_id, "Латте")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
-        pid = _id(product, "product_id")
+        pid = field_id(product, "product_id")
         _ = await _order_done(shop_client, shop_public_client, slug, shop_id, pid)
 
         code, _ = await _order(shop_public_client, slug, pid, reward=True)
@@ -272,9 +246,9 @@ class TestLoyalty:
     ) -> None:
         """Флаг выключен: personal без loyalty, claim — 409, снапшот пуст."""
         slug = f"lyd-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
-        product = await _product(shop_client, shop_id, "Латте")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
 
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}/personal")
@@ -286,7 +260,7 @@ class TestLoyalty:
             json={
                 "customer_name": "Тест",
                 "delivery_type": "pickup",
-                "items": [{"product_id": _id(product, "product_id"), "qty": 1}],
+                "items": [{"product_id": field_id(product, "product_id"), "qty": 1}],
                 "use_loyalty_reward": True,
             },
         )
@@ -296,7 +270,7 @@ class TestLoyalty:
         resp = await shop_public_client.post(
             f"{PUBLIC_PREFIX}/storefront/{slug}/cart/price",
             json={
-                "items": [{"product_id": _id(product, "product_id"), "qty": 1}],
+                "items": [{"product_id": field_id(product, "product_id"), "qty": 1}],
                 "delivery_type": "pickup",
                 "use_loyalty_reward": True,
             },
@@ -314,8 +288,8 @@ class TestLoyalty:
     ) -> None:
         """При включённой фиче снапшот несёт параметры программы для UI."""
         slug = f"lys-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(
             shop_client, shop_id, goal=7, kind="discount_percent", value=20
         )
@@ -333,14 +307,14 @@ class TestLoyalty:
     ) -> None:
         """Процентная награда считается от суммы позиций, без доставки."""
         slug = f"lyv-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
-        shop_id = _id(shop, "shop_id")
+        shop = await published_shop(shop_client, slug)
+        shop_id = field_id(shop, "shop_id")
         await _enable_loyalty(
             shop_client, shop_id, goal=1, kind="discount_percent", value=50
         )
-        product = await _product(shop_client, shop_id, "Латте")
+        product = await create_product(shop_client, shop_id, "Латте")
         _ = await auth_customer(shop_public_client, slug)
-        pid = _id(product, "product_id")
+        pid = field_id(product, "product_id")
         _ = await _order_done(shop_client, shop_public_client, slug, shop_id, pid)
 
         resp = await shop_public_client.post(

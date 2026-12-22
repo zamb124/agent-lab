@@ -183,9 +183,9 @@ CATEGORY_META: dict[str, JsonObject] = {
         "title": "Документы",
         "description": "Офисные документы и электронные таблицы: ячейки, текст, структура.",
     },
-    "crm": {
-        "title": "CRM",
-        "description": "Сущности и связи CRM: контакты, сделки, активности, анализ заметок.",
+    "networkle": {
+        "title": "NETWORKLE",
+        "description": "Сущности и связи NETWORKLE: контакты, сделки, активности, анализ заметок.",
     },
     "worktracker": {
         "title": "Задачи и трекер",
@@ -218,7 +218,7 @@ _TOOL_CATEGORY_PREFIXES: tuple[tuple[str, str], ...] = (
     ("documents_", "documents"),
     ("gdocs_", "documents"),
     ("sheets_", "documents"),
-    ("crm_", "crm"),
+    ("networkle_", "networkle"),
     ("work_", "worktracker"),
     ("mail_", "mail"),
     ("stock_", "stock"),
@@ -236,7 +236,7 @@ _TOOL_CATEGORY_EXACT: dict[str, str] = {
 def platform_tool_category(tool_id: str) -> str:
     """Доменная категория generated platform-tool примера по префиксу tool_id.
 
-    Большие namespace (wiki, crm, mail…) получают свои категории витрины,
+    Большие namespace (wiki, networkle, mail…) получают свои категории витрины,
     domain-инструменты files/tables/sync/rag попадают в curated-категории
     после hand-crafted примеров, остальное остаётся в platform_tools.
     """
@@ -2387,7 +2387,7 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 
 _DATA_DEDUPE_CODE: dict[CapabilityLanguage, str] = {
     "python": """# Слияние двух источников с дедупликацией по ключу: контакты primary
-# выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+# выигрывают конфликты, secondary дополняет — паттерн NETWORKLE-синхронизаций.
 async def run(args, state):
     primary = args.get("primary") or [
         {"email": "ann@example.com", "name": "Ann Primary", "phone": "+100"},
@@ -2419,7 +2419,7 @@ async def run(args, state):
     return {"contacts": contacts, "unique": len(contacts), **stats}
 """,
     "javascript": """// Слияние двух источников с дедупликацией по ключу: контакты primary
-// выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+// выигрывают конфликты, secondary дополняет — паттерн NETWORKLE-синхронизаций.
 async function run(args, state) {
   const primary = args.primary || [
     { email: "ann@example.com", name: "Ann Primary", phone: "+100" },
@@ -2453,7 +2453,7 @@ async function run(args, state) {
 }
 """,
     "typescript": """// Слияние двух источников с дедупликацией по ключу: контакты primary
-// выигрывают конфликты, secondary дополняет — паттерн CRM-синхронизаций.
+// выигрывают конфликты, secondary дополняет — паттерн NETWORKLE-синхронизаций.
 interface Contact {
   email?: string;
   name?: string;
@@ -8169,8 +8169,8 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
 }
 
 
-_CRM_CREATE_CONTACT_CODE: dict[CapabilityLanguage, str] = {
-    "python": """# Создание контакта в CRM из входящих данных: вебхук формы или письмо
+_NETWORKLE_CREATE_CONTACT_CODE: dict[CapabilityLanguage, str] = {
+    "python": """# Создание контакта в NETWORKLE из входящих данных: вебхук формы или письмо
 # превращается в карточку с тегами и атрибутами — без ручного ввода.
 async def run(args, state):
     contact = args.get("contact") or {
@@ -8182,7 +8182,7 @@ async def run(args, state):
     }
     if not str(contact.get("name") or "").strip():
         raise ValueError("contact.name обязателен")
-    created = await crm.create_entity(
+    created = await networkle.create_entity(
         entity_type="contact",
         name=str(contact["name"]),
         description="Создано flow из источника: " + str(contact.get("source") or "не указан"),
@@ -8195,7 +8195,7 @@ async def run(args, state):
     )
     entity_obj = created.get("entity") or {}
     entity_id = entity_obj.get("entity_id") or created.get("entity_id") or created.get("id")
-    state["crm_contact_id"] = entity_id
+    state["networkle_contact_id"] = entity_id
     return {
         "entity_id": entity_id,
         "name": contact["name"],
@@ -8203,7 +8203,7 @@ async def run(args, state):
         "raw_keys": sorted(created.keys()) if isinstance(created, dict) else [],
     }
 """,
-    "javascript": """// Создание контакта в CRM из входящих данных: вебхук формы или письмо
+    "javascript": """// Создание контакта в NETWORKLE из входящих данных: вебхук формы или письмо
 // превращается в карточку с тегами и атрибутами — без ручного ввода.
 async function run(args, state) {
   const contact = args.contact || {
@@ -8214,7 +8214,7 @@ async function run(args, state) {
     source: "форма на сайте",
   };
   if (!String(contact.name || "").trim()) throw new Error("contact.name обязателен");
-  const created = await crm.create_entity({
+  const created = await networkle.create_entity({
     entity_type: "contact",
     name: String(contact.name),
     description: "Создано flow из источника: " + String(contact.source || "не указан"),
@@ -8227,7 +8227,7 @@ async function run(args, state) {
   });
   const entityObj = created.entity || {};
   const entityId = entityObj.entity_id || created.entity_id || created.id;
-  state.crm_contact_id = entityId;
+  state.networkle_contact_id = entityId;
   return {
     entity_id: entityId,
     name: contact.name,
@@ -8236,7 +8236,7 @@ async function run(args, state) {
   };
 }
 """,
-    "typescript": """// Создание контакта в CRM из входящих данных: вебхук формы или письмо
+    "typescript": """// Создание контакта в NETWORKLE из входящих данных: вебхук формы или письмо
 // превращается в карточку с тегами и атрибутами — без ручного ввода.
 async function run(args: Record<string, unknown>, state: Record<string, unknown>) {
   const contact = (args.contact as Record<string, string>) || {
@@ -8247,7 +8247,7 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
     source: "форма на сайте",
   };
   if (!String(contact.name || "").trim()) throw new Error("contact.name обязателен");
-  const created = await crm.create_entity({
+  const created = await networkle.create_entity({
     entity_type: "contact",
     name: String(contact.name),
     description: "Создано flow из источника: " + String(contact.source || "не указан"),
@@ -8260,7 +8260,7 @@ async function run(args: Record<string, unknown>, state: Record<string, unknown>
   }) as Record<string, unknown>;
   const entityObj = created.entity || {};
   const entityId = entityObj.entity_id || created.entity_id || created.id;
-  state.crm_contact_id = entityId;
+  state.networkle_contact_id = entityId;
   return {
     entity_id: entityId,
     name: contact.name,
@@ -8277,7 +8277,7 @@ import (
     "strings"
 )
 
-// Создание контакта в CRM из входящих данных — без ручного ввода.
+// Создание контакта в NETWORKLE из входящих данных — без ручного ввода.
 func run(args map[string]any, state map[string]any) (any, error) {
     contact, ok := args["contact"].(map[string]any)
     if !ok || len(contact) == 0 {
@@ -8297,7 +8297,7 @@ func run(args map[string]any, state map[string]any) (any, error) {
     if source == "" {
         source = "не указан"
     }
-    created, err := crm.CreateEntity(map[string]any{
+    created, err := networkle.CreateEntity(map[string]any{
         "entity_type": "contact",
         "name":        name,
         "description": "Создано flow из источника: " + source,
@@ -8325,7 +8325,7 @@ func run(args map[string]any, state map[string]any) (any, error) {
         keys = append(keys, key)
     }
     sort.Strings(keys)
-    state["crm_contact_id"] = entityID
+    state["networkle_contact_id"] = entityID
     return map[string]any{
         "entity_id": entityID,
         "name":      name,
@@ -8339,7 +8339,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-// Создание контакта в CRM из входящих данных — без ручного ввода.
+// Создание контакта в NETWORKLE из входящих данных — без ручного ввода.
 async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, object?> state)
 {
     Dictionary<string, object?> contact;
@@ -8362,7 +8362,7 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
     if (name.Trim().Length == 0) throw new InvalidOperationException("contact.name обязателен");
     var source = contact.TryGetValue("source", out var s) ? s?.ToString() ?? "" : "";
     if (source.Length == 0) source = "не указан";
-    var created = (Dictionary<string, object?>)(await crm.CreateEntity(new Dictionary<string, object?>
+    var created = (Dictionary<string, object?>)(await networkle.CreateEntity(new Dictionary<string, object?>
     {
         ["entity_type"] = "contact",
         ["name"] = name,
@@ -8385,7 +8385,7 @@ async Task<object?> run(Dictionary<string, object?> args, Dictionary<string, obj
     {
         entityId = created.TryGetValue("entity_id", out var eid) ? eid?.ToString() : created.TryGetValue("id", out var id2) ? id2?.ToString() : null;
     }
-    state["crm_contact_id"] = entityId;
+    state["networkle_contact_id"] = entityId;
     return new Dictionary<string, object?>
     {
         ["entity_id"] = entityId,
@@ -10740,13 +10740,13 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
             id=f"{language}-data-dedupe-merge",
             name="Слияние источников с дедупликацией",
             description=(
-                "CRM-паттерн: слияние двух списков контактов по email — "
+                "NETWORKLE-паттерн: слияние двух списков контактов по email — "
                 "primary выигрывает конфликты, статистика мержа в результате."
             ),
             code=_DATA_DEDUPE_CODE[language],
             category="data",
             node_type="code",
-            tags=["data", "merge", "dedupe", "crm", "sync"],
+            tags=["data", "merge", "dedupe", "networkle", "sync"],
             language=language,
             parameters_schema={
                 "type": "object",
@@ -11013,7 +11013,7 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
             code=_DATA_NORMALIZE_CODE[language],
             category="data",
             node_type="code",
-            tags=["data", "normalize", "etl", "validation", "crm"],
+            tags=["data", "normalize", "etl", "validation", "networkle"],
             language=language,
             parameters_schema={
                 "type": "object",
@@ -11327,16 +11327,16 @@ def curated_example_templates(language: CapabilityLanguage) -> list[CodeTemplate
             },
         ),
         CodeTemplate(
-            id=f"{language}-crm-create-contact",
-            name="Создание контакта в CRM",
+            id=f"{language}-networkle-create-contact",
+            name="Создание контакта в NETWORKLE",
             description=(
                 "Вебхук формы или письмо превращается в карточку контакта "
-                "с тегами и атрибутами — CRM наполняется без ручного ввода."
+                "с тегами и атрибутами — NETWORKLE наполняется без ручного ввода."
             ),
-            code=_CRM_CREATE_CONTACT_CODE[language],
-            category="crm",
+            code=_NETWORKLE_CREATE_CONTACT_CODE[language],
+            category="networkle",
             node_type="code",
-            tags=["crm", "contact", "create", "integration", "automation"],
+            tags=["networkle", "contact", "create", "integration", "automation"],
             language=language,
             parameters_schema={
                 "type": "object",

@@ -7,7 +7,8 @@ from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, CodeNode, NodeInputs, NodeRunResult, create_node
 from apps.flows.src.state import ExecutionState
-from tests.flows.durable_runtime_harness import run_flow, workflow_state
+from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 class _PureNode(BaseNode):
@@ -20,15 +21,6 @@ class _PureNode(BaseNode):
 class _TimeoutNode(BaseNode):
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
         raise TimeoutError()
-
-
-def _state() -> ExecutionState:
-    return ExecutionState(
-        task_id="task",
-        context_id="ctx",
-        user_id="user",
-        session_id="strict_flow:ctx",
-    )
 
 
 @pytest.mark.asyncio
@@ -59,7 +51,7 @@ def test_side_effect_node_constructor_requires_execution() -> None:
 @pytest.mark.asyncio
 async def test_flow_run_requires_existing_workflow_instance(di) -> None:
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-        _ = await _flow(di, _PureNode).run(_state())
+        _ = await _flow(di, _PureNode).run(workflow_state(flow_id="strict_flow"))
 
 
 @pytest.mark.asyncio
@@ -98,4 +90,4 @@ async def test_side_effect_node_run_requires_existing_workflow_instance(di) -> N
     )
 
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):
-        _ = await node.execute(_state())
+        _ = await node.execute(workflow_state(flow_id="strict_flow"))

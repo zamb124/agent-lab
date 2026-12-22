@@ -14,11 +14,10 @@ from apps.sync.models.speech_egress import SyncCallSpeechEgressTrack
 
 @pytest.mark.asyncio
 async def test_speech_egress_crud_and_list(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    _ = sync_db_clean
     actor = f"u_{unique_id}"
     channel = SyncChannel(
         channel_id=f"ch_{unique_id}",

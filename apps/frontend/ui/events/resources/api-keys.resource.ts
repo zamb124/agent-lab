@@ -10,20 +10,22 @@
  * чтобы страница смогла показать баннер до явного `secret_dismissed`.
  *
  * Команды `frontend/api_keys/{list,create,update,remove}_requested`
- * (REST-зеркало `apps/frontend/api/api_keys.py`); скоупы — backend whitelist VALID_SCOPES.
+ * (REST-зеркало `apps/frontend/api/api_keys.py`); скоупы — backend whitelist API_KEY_SCOPES.
  */
 
-import { createResourceCollection } from '@platform/lib/events/index.js';
+import { createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-import type { ResourceCollectionSlice, ResourceItem } from '@platform/lib/events/factories/resource-collection.js';
-import type { ApiKeyListItem } from '@platform/lib/events/wire/frontend.gen.js';
+import type { ResourceCollectionSlice } from '@platform/lib/events/factories/resource-collection.js';
+import type { ApiKeyListItem, RouterProjectBudget, RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { requireUtcInstant } from '@platform/lib/utils/instant.js';
+
+import { readRouterBudget, readRouterPolicy, readRouterProject, readRouterCatalog } from '../../_helpers/router-key.js';
 
 interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
     lastSecret: { key_id: string; secret: string } | null;
 }
 
-function mapApiKeyItem(raw: ResourceItem): ApiKeyListItem {
+function mapApiKeyItem(raw: ApiKeyListItem): ApiKeyListItem {
     const { key_id, name, scopes, key_prefix, created_at, last_used } = raw;
     if (typeof key_id !== 'string' || !key_id || typeof name !== 'string'
         || typeof key_prefix !== 'string' || !key_prefix || !Array.isArray(scopes)
@@ -32,6 +34,9 @@ function mapApiKeyItem(raw: ResourceItem): ApiKeyListItem {
     }
     return {
         key_id, name, scopes, key_prefix,
+        ...(raw.router_policy ? { router_policy: readRouterPolicy(raw.router_policy) } : {}),
+        ...(raw.router_budget && raw.router_policy?.billing_mode === 'managed'
+            ? { router_budget: readRouterBudget(raw.router_budget) } : {}),
         created_at: requireUtcInstant(created_at),
         last_used: last_used === null ? null : requireUtcInstant(last_used),
     };
@@ -44,7 +49,7 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
     operations: ['list', 'create', 'update', 'remove'],
     transport: 'ws',
     wsTimeoutMs: 8_000,
-    listQuery: () => ({ limit: 200, offset: 0 }),
+    listFetchAllPages: true,
     toastKeys: {
         create: 'frontend:api_key_modal.toast_created',
         create_error: 'frontend:api_key_modal.err_create_failed',
@@ -63,6 +68,10 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
             }
             return state;
         }
+        if (state.lastSecret && (event.type === events.REMOVED || event.type === events.LIST_LOADED)
+            && !state.items.some(key => key.key_id === state.lastSecret?.key_id)) {
+            return { ...state, lastSecret: null };
+        }
         if (event.type === events.SECRET_DISMISSED) {
             return { ...state, lastSecret: null };
         }
@@ -70,8 +79,46 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
     },
 });
 
+export const routerCatalogResource = createResourceCollection<RouterProjectCatalog>({
+    name: 'frontend/router_project_models',
+    baseUrl: '/frontend/api/api-keys/project-models',
+    idField: 'project_id',
+    operations: ['list'],
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    listFetchAllPages: true,
+    mapItem: readRouterCatalog,
+});
+
+export const routerProjectsResource = createResourceCollection<RouterProjectBudget>({
+    name: 'frontend/router_project_limits',
+    baseUrl: '/frontend/api/api-keys/project-limits',
+    idField: 'project_id',
+    operations: ['list'],
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    listFetchAllPages: true,
+    mapItem: readRouterProject,
+});
+
+export const updateRouterLimitsOp = createAsyncOp({
+    name: 'frontend/router_project_limits_update',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'frontend/router_project_limits/update_requested',
+    restMirror: { method: 'PUT', path: '/frontend/api/api-keys/project-limits' },
+    successToastKey: 'frontend:router_limits.saved',
+    errorToastKey: 'frontend:router_limits.failed',
+    onSuccess: (ctx) => {
+        ctx.dispatch(routerProjectsResource.events.LIST_REQUESTED, null, { source: 'local' });
+    },
+});
+
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/router_project_models': typeof routerCatalogResource;
+        'frontend/router_project_limits': typeof routerProjectsResource;
+        'frontend/router_project_limits_update': typeof updateRouterLimitsOp;
         'frontend/api_keys': typeof apiKeysResource;
     }
 }

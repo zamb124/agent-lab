@@ -8,18 +8,21 @@ import time
 import psutil
 import pytest
 
+from scripts.dev.sandbox_cargo import SANDBOX_BINARY
 from scripts.testing.process_preflight_cleanup import (
     ProcessCatalog,
     busy_ports_for_catalog,
     conflicts_with_http_bind,
-    is_live,
+    owns_sandbox,
 )
+from scripts.testing.processes import is_live
 
 
 def test_exited_child_waiting_for_reap_does_not_hold_stack() -> None:
     with subprocess.Popen([sys.executable, "-c", "input()"], stdin=subprocess.PIPE) as child:
         process = psutil.Process(child.pid)
         assert is_live(process)
+        assert is_live(child.pid)
         assert child.stdin is not None
         _ = child.stdin.write(b"done\n")
         child.stdin.flush()
@@ -27,6 +30,7 @@ def test_exited_child_waiting_for_reap_does_not_hold_stack() -> None:
         while is_live(process) and time.monotonic() < deadline:
             time.sleep(0.01)
         assert not is_live(process)
+        assert not is_live(child.pid)
         assert child.wait(timeout=2) == 0
 
 
@@ -41,16 +45,29 @@ def test_unrelated_interface_does_not_block_preflight(address: str) -> None:
 
 
 @pytest.mark.parametrize("address", ["127.0.0.1", "0.0.0.0"])
-def test_preflight_checks_real_listener_without_disturbing_it(address: str, unused_tcp_port: int) -> None:
+def test_preflight_checks_real_listener_without_disturbing_it(address: str) -> None:
     with socket.socket() as server:
         server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        server.bind((address, unused_tcp_port))
+        server.bind((address, 0))
+        port = server.getsockname()[1]
         server.listen()
-        catalog = ProcessCatalog(ports={unused_tcp_port}, granian=(), taskiq=())
-        assert busy_ports_for_catalog(catalog) == {unused_tcp_port}
+        catalog = ProcessCatalog(ports={port}, granian=(), taskiq=())
+        assert busy_ports_for_catalog(catalog) == {port}
         server.settimeout(2)
         connection = server.accept()[0]
         with connection:
             connection.settimeout(2)
             assert connection.recv(1) == b""
     assert busy_ports_for_catalog(catalog) == set()
+
+
+def test_only_the_test_sandbox_from_this_checkout_can_be_reaped() -> None:
+    env = {"TESTING": "true", "SERVER__HOST": "127.0.0.1", "SERVER__PORT": "9029"}
+    command = [str(SANDBOX_BINARY), "serve"]
+    assert owns_sandbox(command, env, 9029)
+    assert not owns_sandbox(command, {}, 9029)
+    assert not owns_sandbox(command, env | {"TESTING": "false"}, 9029)
+    assert not owns_sandbox(command, env | {"SERVER__HOST": "0.0.0.0"}, 9029)
+    assert not owns_sandbox(command, env, 9030)
+    assert not owns_sandbox(["/other/sandbox", "serve"], env, 9029)
+    assert not owns_sandbox([str(SANDBOX_BINARY), "check"], env, 9029)

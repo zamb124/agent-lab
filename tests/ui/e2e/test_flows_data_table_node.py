@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -13,15 +12,11 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_create_flow,
     flows_doc_flow_id,
     flows_drop_resource_type,
-    flows_e2e_ensure_canvas_layout,
     flows_llm_payload,
     flows_open_editor,
     flows_open_node_editor,
 )
-from tests.ui.e2e.office_e2e_helpers import office_e2e_set_locale_ru
-from tests.ui.harness import AppUI
-
-os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
+from tests.ui.harness import AppUI, ui_set_locale_ru
 
 _OPEN = re.compile(r"^(Открыть|Open)$")
 _DOWNLOAD_CSV = re.compile(r"^(Скачать CSV|Download CSV)$")
@@ -75,9 +70,8 @@ async def test_flows_data_table_node_opens_documents_viewer(
     file_id = create_response.json()["file_id"]
 
     page = ui_page_system
-    await office_e2e_set_locale_ru(page)
+    await ui_set_locale_ru(page)
     await flows_open_editor(page, flows_ui, flow_id)
-    await flows_e2e_ensure_canvas_layout(page)
     node_id = await flows_drop_resource_type(
         page,
         "data_table",

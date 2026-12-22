@@ -103,15 +103,11 @@ echo orphan > parent-leak"#;
         let script = "echo ready > sibling; while (!(Test-Path finish)) { Start-Sleep -Milliseconds 100 }; echo survived";
         run(script, &other, false, Duration::from_secs(30))
     });
-    let mut owner = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "os_sandbox::tests::owner_crash_stops_shell_and_grandchild",
-            "--nocapture",
-        ])
-        .env(PROBE, dir.path())
-        .spawn()
-        .unwrap();
+    let mut owner =
+        crate::test_env::isolated_case("os_sandbox::tests::owner_crash_stops_shell_and_grandchild")
+            .env(PROBE, dir.path())
+            .spawn()
+            .unwrap();
     let start = Instant::now();
     while !dir.path().join("nested").is_file()
         || !dir.path().join("sibling").is_file()

@@ -64,7 +64,7 @@ async def op_namespaces_sync_settings_update(
     user: User,
     di: PlatformDi,
 ) -> Namespace:
-    """Sync владеет только секцией `Namespace.sync_settings`; имя/описание/crm_settings — CRM."""
+    """Sync владеет только секцией `Namespace.sync_settings`; имя/описание/networkle_settings — NETWORKLE."""
     _ = user
     scope = require_company()
     try:

@@ -12,7 +12,7 @@ import { localMinute, resolveMinute } from '../../utils/instant.js';
 import { formatFileSize } from '../../utils/format-file-size.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import type { FlowUiBlock, FlowUiBlockRenderer, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
-import { isPlainRecord } from '../../events/payload.js';
+import { fileRecord } from './data.js';
 
 function controlValue(event: Event): string {
     const target = event.target;
@@ -33,12 +33,6 @@ function selectElement(event: Event): HTMLSelectElement {
     if (!(target instanceof HTMLSelectElement)) throw new Error('flow-ui input: select required');
     return target;
 }
-
-function fileRecord(file: unknown): Record<string, unknown> {
-    if (!isPlainRecord(file)) throw new Error('flow-ui input: file must be an object');
-    return file;
-}
-
 
 function fieldShell(block: FlowUiBlock, ctx: FlowUiRenderContext, control: unknown, { inline = false, invalid = false } = {}) {
     const label = shown(text(ctx, block.label));

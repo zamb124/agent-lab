@@ -1,9 +1,10 @@
 {{- if .Values.ingress.enabled }}
 {{- $platformDomains := .Values.ingress.platformDomains | default (list (dict "apexHost" .Values.ingress.apexHost "wildcardHost" .Values.ingress.wildcardHost)) }}
 {{- /*
-  Два Ingress объекта вместо одного:
-  - platform-services (router.priority=10) — все доменные сервисы (/flows, /crm, …)
-  - platform-frontend (router.priority=1)  — catch-all / на frontend
+  Раздельные Ingress для статики, сервисов и frontend:
+  - platform-static-core (router.priority=20) — публичная статика
+  - platform-services (router.priority=10) — все доменные сервисы (/flows, /networkle, …)
+  - platform-frontend (router.priority=-100)  — catch-all / на frontend
   Аннотация traefik.ingress.kubernetes.io/router.priority применяется на ВЕСЬ
   Ingress, поэтому без разделения все routers получают равный приоритет 1
   и порядок выбора маршрута становится недетерминированным (выигрывает /).
@@ -12,6 +13,18 @@
   platform-frontend: priority=-100 — иначе Traefik отдаёт wildcard *.apex выше
   точного host (grafana.<apex> и т.д.), см. traefik/traefik#4161.
 */}}
+{{- $edge := printf "%s-public-headers@kubernetescrd" .Values.namespace }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: public-headers
+  namespace: {{ .Values.namespace }}
+spec:
+  headers:
+    customRequestHeaders:
+      # Only the private data plane may supply the Router service identity.
+      X-Linnex-Service: ""
 {{- if .Values.applications.frontend.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -22,7 +35,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.priority: "20"
     # /static/core отдаётся granian static-path до ASGI, поэтому CORS нужен на ingress.
-    traefik.ingress.kubernetes.io/router.middlewares: "{{ .Values.namespace }}-static-core-cors@kubernetescrd,{{ .Values.namespace }}-compress@kubernetescrd"
+    traefik.ingress.kubernetes.io/router.middlewares: "{{ $edge }},{{ .Values.namespace }}-static-core-cors@kubernetescrd,{{ .Values.namespace }}-compress@kubernetescrd"
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   tls:
@@ -57,7 +70,7 @@ metadata:
   annotations:
     traefik.ingress.kubernetes.io/router.priority: "10"
     # gzip+brotli compression для UI bundles (см. compression-middleware.yaml)
-    traefik.ingress.kubernetes.io/router.middlewares: {{ .Values.namespace }}-compress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: "{{ $edge }},{{ .Values.namespace }}-compress@kubernetescrd"
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   tls:
@@ -83,14 +96,14 @@ spec:
                   number: {{ $.Values.applications.flows.port }}
           {{- end }}
 
-          {{- if $.Values.applications.crm.enabled }}
-          - path: /crm
+          {{- if $.Values.applications.networkle.enabled }}
+          - path: /networkle
             pathType: Prefix
             backend:
               service:
-                name: {{ $.Values.applications.crm.serviceName }}
+                name: {{ $.Values.applications.networkle.serviceName }}
                 port:
-                  number: {{ $.Values.applications.crm.port }}
+                  number: {{ $.Values.applications.networkle.port }}
           {{- end }}
 
           {{- if $.Values.applications.rag.enabled }}
@@ -240,7 +253,7 @@ metadata:
   namespace: {{ .Values.namespace }}
   annotations:
     traefik.ingress.kubernetes.io/router.priority: "-100"
-    traefik.ingress.kubernetes.io/router.middlewares: {{ .Values.namespace }}-compress@kubernetescrd
+    traefik.ingress.kubernetes.io/router.middlewares: "{{ $edge }},{{ .Values.namespace }}-compress@kubernetescrd"
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   tls:

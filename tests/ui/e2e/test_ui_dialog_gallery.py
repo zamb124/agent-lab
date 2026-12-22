@@ -12,8 +12,11 @@ import pytest
 from playwright.async_api import Page, expect
 
 from tests.fixtures.shop import API_PREFIX as SHOP_API
-from tests.fixtures.test_database_env import TEST_CRM_PORT, TEST_RAG_PORT
-from tests.ui.e2e.crm_activity_tasks_helpers import crm_api_create_entity, crm_api_ensure_namespace
+from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT, TEST_RAG_PORT
+from tests.ui.e2e.networkle_activity_tasks_helpers import (
+    networkle_api_create_entity,
+    networkle_api_ensure_namespace,
+)
 from tests.ui.e2e.office_e2e_helpers import office_api_create_catalog
 from tests.ui.e2e.sync_e2e_helpers import sync_api_create_group_channel
 from tests.ui.e2e.ui_gallery import CO, VIEWPORTS, capture_dialog
@@ -27,7 +30,7 @@ from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_scope_headers
 pytestmark = [pytest.mark.asyncio, pytest.mark.e2e, pytest.mark.timeout(90)]
 
 _HOSTS = {
-    "crm": f"{TEST_CRM_PORT}/crm/entities",
+    "networkle": f"{TEST_NETWORKLE_PORT}/networkle/entities",
     "frontend": "9004/dashboard",
     "flows": "9001/flows/example_react/editor",
     "stock": "9026/stock/products",
@@ -47,8 +50,8 @@ _PROFILE = {
     "denylist_domains": [], "include_url_patterns": [], "exclude_url_patterns": [], "exclude_extensions": [],
 }
 _PROPS: dict[str, dict[str, object]] = {
-    "crm.activity_task_create": {"namespace": "default"},
-    "crm.namespace": {"mode": "create"},
+    "networkle.activity_task_create": {"namespace": "default"},
+    "networkle.namespace": {"mode": "create"},
     "flows.raw_json": {"value": {"status": "ready", "orders": [{"title": "Отгрузка", "count": 12}]}},
     "sync.channel_create": {"namespace": "default"},
     "sync.namespace_settings": {"name": "default"},
@@ -84,18 +87,18 @@ _PROPS: dict[str, dict[str, object]] = {
 
 # Привязка к настоящему тегу ловит случай, когда по kind открылось другое окно.
 _DIALOGS = {
-    "crm.access_request": "crm-access-request-modal",
-    "crm.activity_task_create": "crm-activity-task-create-modal",
-    "crm.entity_delete": "crm-entity-delete-modal",
-    "crm.entity_merge": "crm-entity-merge-modal",
-    "crm.entity_type_create_mode": "crm-entity-type-create-mode-modal",
-    "crm.entity_type_preset_picker": "crm-entity-type-preset-picker-modal",
-    "crm.knowledge_import": "crm-knowledge-import-modal",
-    "crm.linked_task": "crm-linked-task-modal",
-    "crm.namespace": "crm-namespace-modal",
-    "crm.note_graph": "crm-note-graph-modal",
-    "crm.share": "crm-share-modal",
-    "crm.workspace_picker": "crm-workspace-picker-sheet",
+    "networkle.access_request": "networkle-access-request-modal",
+    "networkle.activity_task_create": "networkle-activity-task-create-modal",
+    "networkle.entity_delete": "networkle-entity-delete-modal",
+    "networkle.entity_merge": "networkle-entity-merge-modal",
+    "networkle.entity_type_create_mode": "networkle-entity-type-create-mode-modal",
+    "networkle.entity_type_preset_picker": "networkle-entity-type-preset-picker-modal",
+    "networkle.knowledge_import": "networkle-knowledge-import-modal",
+    "networkle.linked_task": "networkle-linked-task-modal",
+    "networkle.namespace": "networkle-namespace-modal",
+    "networkle.note_graph": "networkle-note-graph-modal",
+    "networkle.share": "networkle-share-modal",
+    "networkle.workspace_picker": "networkle-workspace-picker-sheet",
     "flows.agent_skill_create": "flows-agent-skill-create-modal",
     "flows.agent_skill_import": "flows-agent-skill-import-modal",
     "flows.agent_skill_picker": "flows-agent-skill-picker-modal",
@@ -220,25 +223,25 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
             }});
         }""")
         return {"crawl_url_id": "delivery"}
-    if kind == "crm.knowledge_import":
-        await page.locator("crm-app").evaluate(
+    if kind == "networkle.knowledge_import":
+        await page.locator("networkle-app").evaluate(
             """(app, company) => app.dispatch('ui/namespace/select_requested', {
                 company_id: company, selection: 'default',
             })""", ui_e2e_company_id(),
         )
-    if kind in {"crm.entity_delete", "crm.entity_merge", "crm.access_request", "crm.share", "crm.note_graph"}:
+    if kind in {"networkle.entity_delete", "networkle.entity_merge", "networkle.access_request", "networkle.share", "networkle.note_graph"}:
         namespace = f"gallery_{uid}"
-        await crm_api_ensure_namespace(origin, auth_token, namespace=namespace)
-        entity = await crm_api_create_entity(
+        await networkle_api_ensure_namespace(origin, auth_token, namespace=namespace)
+        entity = await networkle_api_create_entity(
             origin, auth_token, entity_type="note", namespace=namespace, name="График поставок",
         )
-        if kind == "crm.entity_merge":
-            other = await crm_api_create_entity(
+        if kind == "networkle.entity_merge":
+            other = await networkle_api_create_entity(
                 origin, auth_token, entity_type="note", namespace=namespace, name="План поставок",
             )
             return {"entityIdA": entity, "entityIdB": other}
-        return {"noteId" if kind == "crm.note_graph" else "entityId": entity}
-    if kind in {"crm.linked_task", "worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
+        return {"noteId" if kind == "networkle.note_graph" else "entityId": entity}
+    if kind in {"networkle.linked_task", "worktracker.board_settings", "worktracker.work_item_create", "worktracker.task_properties"}:
         board = await worktracker_api_create_board(origin, auth_token, name=f"Поставки {uid}")
         if kind in {"worktracker.board_settings", "worktracker.work_item_create"}:
             return {"boardId": board["board_id"]}
@@ -282,7 +285,7 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
         assert response.ok, response.status
         return {"shopId": (await response.json())["shop_id"]}
     if kind in {"sync.channel_members_add", "sync.channel_notifications", "sync.channel_edit", "sync.forward"}:
-        channel = await sync_api_create_group_channel(origin, auth_token, "default", f"Поставки {uid}")
+        channel = await sync_api_create_group_channel(origin, auth_token, f"Поставки {uid}")
         await page.goto(f"{origin}/sync/c/{channel}", wait_until="domcontentloaded")
         await page.locator("sync-app platform-modal-stack").first.wait_for(state="attached")
         await page.wait_for_load_state("networkidle")
@@ -351,13 +354,13 @@ async def test_dialog(ui_page_system: Page, kind: str, auth_token_system: str, u
     await panel.locator("platform-empty-state[loading]:visible, platform-spinner:visible").first.wait_for(
         state="hidden", timeout=12_000,
     )
-    if kind == "crm.linked_task":
+    if kind == "networkle.linked_task":
         await expect(panel.locator("platform-work-item-detail .title-block platform-field")).to_be_visible()
     if kind == "platform.zone_editor":
         await panel.locator("platform-map .pm-loading").wait_for(state="hidden", timeout=15_000)
     if kind == "office.workspace_picker":
         await expect(panel.locator(".ws-item, platform-empty-state[title]:not([icon=alert-circle])").first).to_be_visible()
-    if kind == "crm.share":
+    if kind == "networkle.share":
         await expect(panel.locator(".grant-role").first).to_have_text("Владелец")
     issues: list[str] = []
     for size in (("mobile",) if sheet else ("desktop", "mobile")):

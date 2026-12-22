@@ -30,4 +30,4 @@ html`<platform-elapsed-time .startedAt=${connectedAt}></platform-elapsed-time>`
 В галерее показаны начало разговора и звонок дольше часа.
 
 ## Запуск тестов
-`npm run test:ui-components -- --files tests/ui/design-system/components/platform-elapsed-time/contract.spec.ts`
+`npm run test:core-browser -- --files tests/ui/design-system/components/platform-elapsed-time/contract.spec.ts`

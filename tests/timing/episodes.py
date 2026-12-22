@@ -53,7 +53,8 @@ def classify_episode(
         for snapshot in snapshots
         if snapshot["phase"] == "idle" and snapshot["age_s"] >= live_seconds
     ]
-    if idle and tests_remaining > 0:
+    running = sum(snapshot["phase"] in _ACTIVE_PHASES for snapshot in snapshots)
+    if idle and tests_remaining > running:
         if dist == "load":
             return "scheduler_hold"
         if dist == "loadfile":

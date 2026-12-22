@@ -35,9 +35,10 @@ async def list_search_indexes(
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
     enabled: Annotated[bool | None, Query()] = None,
+    search_index_id: Annotated[str | None, Query(min_length=1, max_length=64)] = None,
 ) -> OffsetPage[SearchIndexDefinition]:
     return await op_indexes_list(
-        SearchIndexesListPayload(limit=limit, offset=offset, enabled=enabled),
+        SearchIndexesListPayload(limit=limit, offset=offset, enabled=enabled, search_index_id=search_index_id),
         user=require_context().user,
         di=di,
     )

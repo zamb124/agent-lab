@@ -40,7 +40,7 @@ const EVENT_COLOR_OPTIONS = COLOR_PALETTE;
 
 const SERVICE_APP_TAG_SELECTORS = [
     'flows-app',
-    'crm-app',
+    'networkle-app',
     'frontend-app',
     'rag-app',
     'sync-app',
@@ -1428,7 +1428,7 @@ export class PlatformCalendar extends PlatformElement {
                 border-color: color-mix(in srgb, currentColor 35%, var(--border-subtle));
             }
 
-            .event-badge[data-source='crm'] { color: var(--text-purple); }
+            .event-badge[data-source='networkle'] { color: var(--text-purple); }
             .event-badge[data-source='sync'],
             .event-badge[data-source='google'] { color: var(--text-blue); }
             .event-badge[data-source='yandex'] { color: var(--error); }
@@ -3062,7 +3062,7 @@ export class PlatformCalendar extends PlatformElement {
         if (key === 'platform') {
             return this._calT('source_platform');
         }
-        if (key === 'crm') {
+        if (key === 'networkle') {
             return 'NetWorkle';
         }
         if (key === 'sync') {

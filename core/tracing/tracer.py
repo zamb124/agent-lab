@@ -544,7 +544,7 @@ class PlatformTracer:
         extra_attributes: OtelAttributes | None = None,
     ) -> AsyncGenerator[OtelSpan, None]:
         """
-        Универсальный span значимой операции сервиса (RAG, Sync, CRM, …).
+        Универсальный span значимой операции сервиса (RAG, Sync, NETWORKLE, …).
         operation_name: стабильный идентификатор вида service.area.action.
         """
         start_time = utcnow()
@@ -754,11 +754,17 @@ class PlatformTracer:
         output_tokens_per_second: float | None = None,
         provider_reported_cost: float | None = None,
         provider_upstream_inference_cost: float | None = None,
-        settlement_quantity_rub: int | None = None,
         billing_resource_name: str | None = None,
         cost_origin: str | None = None,
         custom_provider_id: str | None = None,
         llm_context: JsonObject | None = None,
+        settlement_issue: str | None = None,
+        cache_read_tokens: int | None = None,
+        cache_write_tokens: int | None = None,
+        cache_write_5m_tokens: int | None = None,
+        cache_write_1h_tokens: int | None = None,
+        cache_write_30m_tokens: int | None = None,
+        cache_write_12h_tokens: int | None = None,
     ) -> None:
         """Записывает результат LLM вызова в span и помечает для billing settlement."""
         total_tokens = input_tokens + output_tokens
@@ -782,6 +788,18 @@ class PlatformTracer:
             span.set_attribute(attr.ATTR_LLM_PROVIDER, llm_provider)
         if candidate_source:
             span.set_attribute(attr.ATTR_LLM_CANDIDATE_SOURCE, candidate_source)
+        if cache_read_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_READ_TOKENS, cache_read_tokens)
+        if cache_write_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_WRITE_TOKENS, cache_write_tokens)
+        if cache_write_5m_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS, cache_write_5m_tokens)
+        if cache_write_1h_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS, cache_write_1h_tokens)
+        if cache_write_30m_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS, cache_write_30m_tokens)
+        if cache_write_12h_tokens is not None:
+            span.set_attribute(attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS, cache_write_12h_tokens)
         if provider_reported_cost is not None:
             span.set_attribute(attr.ATTR_LLM_PROVIDER_REPORTED_COST, provider_reported_cost)
         if provider_upstream_inference_cost is not None:
@@ -789,11 +807,6 @@ class PlatformTracer:
                 attr.ATTR_LLM_PROVIDER_UPSTREAM_INFERENCE_COST,
                 provider_upstream_inference_cost,
             )
-        if settlement_quantity_rub is not None:
-            if settlement_quantity_rub < 1:
-                raise ValueError('settlement_quantity_rub must be >= 1')
-            span.set_attribute(attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB, settlement_quantity_rub)
-
         model_attribute = _span_attribute(span, attr.ATTR_LLM_MODEL)
         model = resolved_model
         if model is None and isinstance(model_attribute, str) and model_attribute:
@@ -806,9 +819,11 @@ class PlatformTracer:
                 attr.ATTR_BILLING_USAGE_TYPE: "llm_request",
                 attr.ATTR_BILLING_RESOURCE_NAME: resource_name,
                 attr.ATTR_BILLING_QUANTITY: total_tokens,
-                attr.ATTR_BILLING_PENDING_SETTLEMENT: True,
+                attr.ATTR_BILLING_PENDING_SETTLEMENT: settlement_issue is None,
             }
         )
+        if settlement_issue is not None:
+            span.set_attribute(attr.ATTR_BILLING_RECONCILIATION_REASON, settlement_issue)
         if cost_origin is not None:
             span.set_attribute(attr.ATTR_BILLING_COST_ORIGIN, cost_origin)
         if custom_provider_id is not None:

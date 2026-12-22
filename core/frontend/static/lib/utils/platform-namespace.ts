@@ -10,7 +10,7 @@ import { getPlatformBus } from '../events/bus-singleton.js';
 import { platformStorageKey } from './storage-keys.js';
 import { storageGet } from './platform-storage.js';
 
-export const LAST_NAMESPACE_STORAGE_KEY = platformStorageKey('crm', 'last_namespace_by_company');
+export const LAST_NAMESPACE_STORAGE_KEY = platformStorageKey('networkle', 'last_namespace_by_company');
 const ALL_NAMESPACES_SENTINEL = '__ALL__';
 
 export function requireNamespaceName(value: unknown): string {
@@ -36,7 +36,7 @@ function readNamespaceMap(): Record<string, string> | null {
 }
 
 /**
- * Режим сайдбара как в CRM: «все пространства» (пустое значение в select) или конкретное имя.
+ * Режим сайдбара как в NETWORKLE: «все пространства» (пустое значение в select) или конкретное имя.
  *
  * @param {string | null | undefined} companyId
  * @returns {'all' | string}
@@ -66,15 +66,15 @@ export function getPlatformNamespaceSidebarSelection(companyId: string | null | 
 }
 
 /**
- * Имя пространства для фильтрации CRM API (query/body): null — все пространства.
- * Если для компании в bus ещё нет ключа (до гидратации в crm-app), берётся тот же
- * localStorage, что и у CRM-сайдбара — иначе первый запрос после F5 уходит без namespace.
+ * Имя пространства для фильтрации NETWORKLE API (query/body): null — все пространства.
+ * Если для компании в bus ещё нет ключа (до гидратации в networkle-app), берётся тот же
+ * localStorage, что и у NETWORKLE-сайдбара — иначе первый запрос после F5 уходит без namespace.
  *
  * @param {string} companyId
  * @param {Record<string, string> | null | undefined} selectionByCompany
  * @returns {string | null}
  */
-export function getEffectiveCrmNamespaceApiFilter(companyId: string, selectionByCompany: Record<string, string> | null | undefined): string | null {
+export function getEffectiveNetworkleNamespaceApiFilter(companyId: string, selectionByCompany: Record<string, string> | null | undefined): string | null {
     if (typeof companyId !== 'string' || companyId.trim().length === 0) {
         return null;
     }
@@ -82,7 +82,7 @@ export function getEffectiveCrmNamespaceApiFilter(companyId: string, selectionBy
     return sidebar === 'all' ? null : sidebar;
 }
 
-/** Shared reactive selector. An empty value represents CRM's company-wide view. */
+/** Shared reactive selector. An empty value represents NETWORKLE's company-wide view. */
 export function selectWorkspaceName(state: PlatformBusState): string {
     const id = state.auth.user?.company_id;
     const value = getPlatformNamespaceSidebarSelection(typeof id === 'string' ? id : null, state.ui.namespace.selectionByCompany);

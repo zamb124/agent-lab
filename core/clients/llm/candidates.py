@@ -43,7 +43,7 @@ def candidate_supports_request(
     *,
     has_files: bool,
     has_tools: bool,
-    has_response_format: bool,
+    response_format: JsonObject | None,
     requires_image_output: bool,
 ) -> bool:
     # Пустые metadata означают "unknown" для explicit-моделей. Verified free-pool
@@ -61,24 +61,15 @@ def candidate_supports_request(
                 return False
         elif candidate.source == PLATFORM_PAID_FALLBACK_SOURCE:
             return False
-    if has_tools and (
-        (strict_metadata and "tools" not in candidate.supported_parameters)
-        or (candidate.supported_parameters and "tools" not in candidate.supported_parameters)
-    ):
-        return False
-    if has_response_format and (
-        (
-            strict_metadata
-            and "structured_outputs" not in candidate.supported_parameters
-            and "json_schema" not in candidate.supported_parameters
-        )
-        or (
-            candidate.supported_parameters
-            and "structured_outputs" not in candidate.supported_parameters
-            and "json_schema" not in candidate.supported_parameters
-        )
-    ):
-        return False
+    parameters = candidate.supported_parameters
+    if strict_metadata or parameters:
+        if has_tools and "tools" not in parameters:
+            return False
+        if response_format and response_format.get("type") != "text":
+            structured = "structured_outputs" in parameters or "json_schema" in parameters
+            json_mode = response_format.get("type") == "json_object" and "response_format" in parameters
+            if not (structured or json_mode):
+                return False
     if requires_image_output:
         if "image" not in candidate.output_modalities and (
             candidate.output_modalities

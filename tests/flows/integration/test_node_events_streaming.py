@@ -13,11 +13,11 @@ from a2a.types import TaskArtifactUpdateEvent
 
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import EventSubscriber
 from core.a2a import get_part_data
 from core.errors import CodeExecutionRuntimeError
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.mark.real_taskiq
@@ -48,11 +48,11 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
-            session_id=f"{flow_id}:{context_id}",
             content="test input",
         )
         subscriber = EventSubscriber(redis_client)
@@ -126,11 +126,11 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
-            session_id=f"{flow_id}:{context_id}",
             content="test",
         )
         subscriber = EventSubscriber(redis_client)
@@ -214,12 +214,12 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
-            user_id=f"user-{unique_id}",
-            session_id=f"{flow_id}:{context_id}",
             content="test input",
+            unique_id=unique_id,
         )
         subscriber = EventSubscriber(redis_client)
         ready_event = asyncio.Event()
@@ -289,11 +289,11 @@ class TestNodeEventsStreaming:
             },
             node_constructor=di.node_constructor, tool_registry=di.tool_registry, flow_factory=di.flow_factory,
         )
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id=flow_id,
             task_id=task_id,
             context_id=context_id,
             user_id="test-user",
-            session_id=f"{flow_id}:{context_id}",
             content="test",
         )
         subscriber = EventSubscriber(redis_client)

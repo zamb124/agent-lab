@@ -1,22 +1,17 @@
 """loaded_agent_skill_ids остаётся у своего state и не переезжает в чужой."""
 
-from apps.flows.src.state.execution_state import ExecutionState
 from apps.flows.src.state.interrupt_manager import InterruptManager
 from apps.flows.src.state.mutation_policy import should_skip_field_on_user_returned_state_copy
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_nested_llm_keeps_loaded_skills_and_child_copy_does_not() -> None:
-    parent = ExecutionState(
+    parent = workflow_state(flow_id="flow", task_id="task", context_id="ctx", user_id="user")
+    nested = workflow_state(
+        flow_id="flow",
         task_id="task",
         context_id="ctx",
         user_id="user",
-        session_id="flow:ctx",
-    )
-    nested = ExecutionState(
-        task_id="task",
-        context_id="ctx",
-        user_id="user",
-        session_id="flow:ctx",
         loaded_agent_skill_ids={"sub": ["work-tracking"]},
     )
     InterruptManager.save_nested_state(parent, "sub", nested)

@@ -7,6 +7,8 @@ description: "Автономный рефакторинг Платформы п�
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+Для Router сверь граф, конфигурации, динамические регистрации, задания и SDK с наблюдаемыми вызовами. После переключения удали дублирующие обработчики, секреты у потребителей, флаги и схемы совместимости. Подтверди отсутствие обхода при отключении шлюза → `ai_models.mdc` § Единый путь Linnex AI Router.
+
 При работе со временем → `database.mdc` § Время и часовые пояса. Проследи источник пояса до каждого потребителя. Сначала докажи сохранность данных, затем удали обходы. Проверь также текстовые колонки с именами сроков и сериализацию очередей. Запусти `backend.instants`. Проверяй UTC с Z на выходе браузера и UTCInput в запросах UI до разбора смещения.
 
 Один запуск — один логический срез: найти нарушение канона, при отсутствии детектора добавить его, протянуть исправление через весь call stack и доказать гейтами и тестами. Канон — `.cursor/rules/`: `main.mdc`, `architecture.mdc`, `rules.mdc` и правило-владелец домена. Этот скил — только процедура; норму он не формулирует и не пересказывает.
@@ -91,7 +93,8 @@ description: "Автономный рефакторинг Платформы п�
 - Детектор среза: 0 в границе. Повторный discovery границы не находит заменённое имя или путь.
 - `uv run python .cursor/skills/refactor-engineer/scripts/gates_report.py /tmp/refactor_gates_after` — новых падений относительно baseline нет; `make lint` зелёный, если baseline был зелёным.
 - Ratchet снизился — `uv run python -m scripts.gates.backend.ratchet_counts --update` (только вниз).
-- Тесты: `make test-up` один раз, затем `uv run pytest tests/<домен>/ -q` и архитектурные тесты (`tests/core/di/test_service_kit.py`, `tests/core/realtime/test_command_owners.py`, `tests/realtime/test_<svc>_commands.py`); UI — `make ui`.
+- При изменении тестов или фикстур пройди [приёмку нового теста](../backend-engineer/references/testing.md#новый-тест).
+- На подготовленном через `make test-up` стенде выполни `uv run pytest tests/<домен>/ -q` и архитектурные тесты (`tests/core/di/test_service_kit.py`, `tests/core/realtime/test_command_owners.py`, `tests/realtime/test_<svc>_commands.py`); UI — `make ui`.
 - Красное из-за среза чинится до зелёного. Красное не из-за среза показывается отдельно с доказательством из baseline.
 
 ### 8. Правило-владелец

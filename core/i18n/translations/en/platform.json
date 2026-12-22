@@ -1,4 +1,96 @@
 {
+    "memory_catalog": {
+        "create": "Create public bank",
+        "next": "New edition",
+        "withdraw": "Withdraw",
+        "withdraw_hint": "All editions will become unavailable in every company, including active conversations.",
+        "edition_notice": "Every company will see these materials. Use public sources only. Each edition replaces the previous one for new conversations.",
+        "id": "Bank ID · a–z, 0–9, - and _",
+        "title": "Bank title",
+        "summary": "Bank description",
+        "article": "Article title",
+        "content": "Article text",
+        "url": "Source URL",
+        "more": "Add article",
+        "publish_failed": "Publication failed. Check the fields, bank ID and edition number.",
+        "preview": "Review edition",
+        "back": "Edit",
+        "publish": "Publish for everyone",
+        "choose": "Choose banks from catalog",
+        "all": "All",
+        "public": "Public",
+        "company": "Company",
+        "search": "Search banks",
+        "added": "Connected",
+        "add": "Connect",
+        "locked": "Read only",
+        "edition": "{publisher} · Edition {revision}",
+        "lock": "Lock bank",
+        "unlock": "Unlock bank",
+        "confirm": "Confirm",
+        "lock_hint": "Changes will be blocked for all agents and editors in the company.",
+        "unlock_hint": "All agents with capture enabled will be able to write again.",
+        "loading": "Loading banks…",
+        "error": "Could not update the catalog.",
+        "retry": "Retry",
+        "empty": "No matches. Try a different word or remove the filter.",
+        "placeholder": "Name, topic or publisher",
+        "reset": "Show all",
+        "found": "Banks found — {count}",
+        "empty_company": "Your company has no memory banks yet.",
+        "empty_public": "No public banks yet.",
+        "empty_all": "The catalog is empty.",
+        "cancel": "Cancel",
+        "delete": "Delete",
+        "collapse": "Collapse",
+        "connect": "Test and connect"
+    },
+    "memory_probe": {
+        "reuse": "Run this search through MCP or API",
+        "share_hint": "These examples include your question and search settings. Review them before sharing. Copying is free. Running a search again uses one search from your allowance.",
+        "channel_graph": "Graph",
+        "channel_semantic": "Semantic",
+        "channel_text": "Text",
+        "channel_time": "Time",
+        "empty": "No matches. Check the selected bank and allow time for new notes to finish processing.",
+        "error": "Search failed. Check access to the bank and your remaining allowance.",
+        "placeholder": "For example, when is the report due?",
+        "query_label": "Test query",
+        "run": "Check",
+        "title": "Search this bank",
+        "type_fact": "Fact",
+        "type_mental_model": "Model",
+        "type_observation": "Observation",
+        "type_reference": "Reference",
+        "source": "Open source",
+        "cost": "Each query uses one search. Results are records from memory, without a model-generated answer.",
+        "count": "Records found · {count}",
+        "mission": "What this bank looks for",
+        "excerpt": "Source excerpt"
+    },
+    "memory_connect": {
+        "replay": "This command repeats your last tested search. Set PLATFORM_TOKEN with networkle:read access. Running it uses one search.",
+        "copy_tool": "Copy JSON",
+        "install": "Open in your app",
+        "title": "Connect via MCP or API",
+        "query": "What do we know about order 417?",
+        "copy_api": "Copy cURL",
+        "copy_mcp": "Copy URL",
+        "copied": "Copied",
+        "select": "Select the text and copy it manually.",
+        "oauth": "Choose your app or paste the URL into its MCP settings. Sign in to {platformName}, select a bank and confirm permissions.",
+        "catalog": "To list available banks, set PLATFORM_TOKEN in your shell. The key needs networkle:read.",
+        "search": "Set PLATFORM_TOKEN with networkle:read and replace the question with yours. This uses one search. The request targets one bank. The key can read other NetWorkle data you have access to.",
+        "keys": "Create a read key ↗",
+        "guide": "Instructions"
+    },
+    "memory_allowance": {
+        "title": "Company free allowance",
+        "searches": "Searches",
+        "writes": "Writes",
+        "storage": "Used, MiB",
+        "terms": "Searches and writes reset on the first of each month at 00:00 UTC. Each operation stops at its limit without charges."
+    },
     "sandbox_time": {
         "resource": "Code builds and runs",
         "title": "Code · {minutes} free minutes every month",
@@ -17,7 +109,7 @@
         "title": "Plan"
     },
     "apps": {
-        "crm": {
+        "networkle": {
             "description": "NetWorkle plus a knowledge graph: contacts, relationships, and deal context in one network so nothing falls through the cracks",
             "menu_description": "NetWorkle and deal knowledge graph",
             "name": "NetWorkle"
@@ -83,7 +175,7 @@
             "name": "Wiki"
         },
         "worktracker": {
-            "description": "Unified task hub: inbox, kanban boards, operator queues, CRM and agent tasks in one place",
+            "description": "Unified task hub: inbox, kanban boards, operator queues, NetWorkle and agent tasks in one place",
             "menu_description": "Inbox, boards, queues, HITL",
             "name": "Tasks"
         }
@@ -252,7 +344,7 @@
         "mention": {
             "empty": "Nothing found",
             "kind": {
-                "crm_entity": "Entity",
+                "networkle_entity": "Entity",
                 "file": "Document",
                 "user": "Person",
                 "wiki_page": "Page"
@@ -303,6 +395,9 @@
         "address_unknown": "Saved address not found",
         "address_unverifiable": "Could not verify the address — please refine it",
         "agent_memory_analysis_active": "Note analysis is already running for note {note_id}.",
+        "memory_search_limit": "Monthly free searches exhausted. No charge was made.",
+        "memory_write_limit": "Monthly free writes exhausted. No charge was made.",
+        "memory_storage_limit": "Storage full. Free space in company memory banks.",
         "agent_memory_read_only": "Memory bank {namespace} is read-only.",
         "agent_memory_namespace_conflict": "Namespace {namespace} already exists and is not an agent memory bank.",
         "agent_memory_namespace_not_found": "Memory namespace {namespace} not found.",
@@ -1273,7 +1368,7 @@
     "work_item_badge": {
         "kind": {
             "agent_job": "Agent",
-            "crm_activity": "CRM",
+            "networkle_activity": "NetWorkle",
             "generic": "Task",
             "operator_handoff": "Operator"
         },

@@ -2,37 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.realtime.operations import FlowDataflowInspectRequest, op_flows_dataflow_inspect
 from apps.flows.src.models import DataflowInspectResult
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_dataflow_inspect_inline_payload(client: AsyncClient, unique_id: str) -> None:
@@ -194,7 +172,7 @@ async def test_dataflow_inspect_rest_and_op_share_payload(
         json=payload.model_dump(mode="json"),
     )
     assert http_res.status_code == 200, http_res.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_res = await op_flows_dataflow_inspect(
             payload,
             user=user,

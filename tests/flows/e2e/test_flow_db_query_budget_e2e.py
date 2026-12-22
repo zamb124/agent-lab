@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from apps.flows.config import get_settings
 from apps.flows.src.durable_execution import WorkflowEventType
+from tests.flows._flow_ui_session import task_from_json_rpc
 
 pytestmark = [pytest.mark.e2e, pytest.mark.real_taskiq, pytest.mark.timeout(120, func_only=True)]
 
@@ -32,13 +33,6 @@ def _msg(text_value: str, context_id: str) -> dict[str, Any]:
         "role": "ROLE_USER",
         "parts": [{"text": text_value}],
     }
-
-
-def _task_from_json_rpc(data: dict[str, Any]) -> dict[str, Any]:
-    assert "error" not in data, data.get("error")
-    task = data["result"]["task"]
-    assert isinstance(task, dict)
-    return task
 
 
 async def _count_session_workflow_events(db_url: str, session_id: str) -> int:
@@ -102,7 +96,7 @@ async def _execute_flow_once(client, flow_id: str, context_id: str) -> dict[str,
         },
     )
     assert response.status_code == 200, response.text
-    return _task_from_json_rpc(response.json())
+    return task_from_json_rpc(response.json())
 
 
 @pytest.mark.asyncio

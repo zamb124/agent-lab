@@ -1,6 +1,6 @@
 # Palette Color Picker
 
-`platform-palette-color-picker` импортируется из `@platform/lib/components/platform-palette-color-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-palette-color-picker.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-palette-color-picker` импортируется из `@platform/lib/components/platform-palette-color-picker.js`. Источник контракта: `core/frontend/static/lib/components/platform-palette-color-picker.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/palette-color-opacity.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-palette-color-picker/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/palette-color-opacity.spec.ts
 uv run pytest tests/ui/design-system/components/platform-palette-color-picker/playwright.spec.py -v
 ```

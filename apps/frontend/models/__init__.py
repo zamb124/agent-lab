@@ -15,19 +15,23 @@ from apps.frontend.models.cookie_consent import (
 from apps.frontend.seo.pages import ProductKey
 from core.ai.company_settings import CapabilityLiteral
 from core.ai.llm_config import LLMCallConfig
+from core.billing.router import RouterDailyBudget
 from core.billing.settlement_rules import SettlementRulesDocument
 from core.config.models import LegalConfig, PublicSiteConfig
 from core.models.api_key import ApiKeyRecord
+from core.models.base import StrictBaseModel
+from core.models.router_key import RouterKeyPolicy
 from core.models.sandbox_month import SandboxAllowance
 from core.tracing.models import Span
 from core.types import JsonObject
 from core.utils.time import Instant, InstantText
 
 
-class ApiKeyCreate(BaseModel):
+class ApiKeyCreate(StrictBaseModel):
     """Запрос на создание API ключа"""
     name: str = Field(description="Название ключа")
     scopes: list[str] = Field(description="Разрешения")
+    router_policy: RouterKeyPolicy | None = None
 
 
 class ApiKeyUpdate(BaseModel):
@@ -41,6 +45,8 @@ class ApiKeyListItem(BaseModel):
     name: str
     key_prefix: str
     scopes: list[str]
+    router_policy: RouterKeyPolicy | None = None
+    router_budget: RouterDailyBudget | None = None
     created_at: Instant
     last_used: Instant | None
 
@@ -53,7 +59,12 @@ class ApiKeyCreated(ApiKeyListItem):
     @classmethod
     def from_record(cls, record: ApiKeyRecord, secret: str) -> Self:
         public = record.model_dump(include=set(ApiKeyListItem.model_fields))
-        return cls.model_validate({**public, "secret": secret})
+        result = cls.model_validate({**public, "secret": secret})
+        if result.router_policy and result.router_policy.billing_mode == "managed":
+            # A newly issued key has no operations. Avoid a fallible read after the one-time issuance.
+            _, reset = RouterDailyBudget.window(record.created_at)
+            result.router_budget = RouterDailyBudget.from_totals(result.router_policy.daily_limit_rub, reset)
+        return result
 
 
 class TeamMemberUpdate(BaseModel):
@@ -338,6 +349,8 @@ class BillingSubscription(BaseModel):
     """Информация о подписке"""
     plan: str
     balance: float
+    available_balance: float
+    router_held: float
     monthly_budget: float
     current_month_spent: float
     billing_period_start: Instant
@@ -445,6 +458,7 @@ class PlatformBillingCompanyPricesResponse(BaseModel):
     unit_effective: dict[str, dict[str, float]] | None = None
     tariff_plan: str | None = None
     tariff_multipliers: dict[str, dict[str, float]] = Field(default_factory=dict)
+    managed_usd_multiplier: float | None = None
     storage_override: dict[str, dict[str, float]] | None = None
 
 

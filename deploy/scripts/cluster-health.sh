@@ -53,8 +53,8 @@ fi
 # При отключении компонента через Helm (*.enabled: false) уберите имя отсюда (см. deploy/README.md
 # «Состав приложений: Helm и cluster-health»).
 EXPECTED_DEPLOYMENTS=(
-  flows frontend crm rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets shop geo
-  flows-worker scheduler rag-worker sync-worker crm-worker crm-summary-worker idle-worker search-worker shop-worker geo-worker
+  flows frontend networkle rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets shop geo
+  flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker shop-worker geo-worker
   livekit livekit-egress onlyoffice grafana provider-litserve openfga centrifugo
   prometheus kube-state-metrics
 )
@@ -241,7 +241,7 @@ fi
 if [ "$CHECK_PUBLIC" = "1" ]; then
   log_section "13) Public health endpoints (через Ingress)"
   for apex in $PLATFORM_APEX_HOSTS; do
-    for path in "/flows/health" "/crm/health" "/sync/health" "/worktracker/health" "/secrets/health" "/wiki/health"; do
+    for path in "/flows/health" "/networkle/health" "/sync/health" "/worktracker/health" "/secrets/health" "/wiki/health"; do
       check_step \
         "https://${apex}${path}" \
         "curl -fsS --max-time 10 https://${apex}${path} >/dev/null"
@@ -274,25 +274,53 @@ check_step \
   "нет Service с traefik serversscheme=h2c в $PLATFORM_NS" \
   "! $K get svc -n $PLATFORM_NS -o jsonpath='{range .items[*]}{.metadata.annotations.traefik\\.ingress\\.kubernetes\\.io/service\\.serversscheme}{\"\\n\"}{end}' 2>/dev/null | grep -q '^h2c$'"
 
-# 16. Provider Litserve (in-cluster: runtime + embedding smoke)
+running_pods() {
+  local pods
+  pods=$($K get pods -n "$PLATFORM_NS" -l "app=$1" --field-selector=status.phase=Running \
+    -o go-template='{{range .items}}{{if not .metadata.deletionTimestamp}}{{.metadata.name}}{{"\n"}}{{end}}{{end}}') || return 1
+  [[ -n "$pods" ]] || return 1
+  printf '%s\n' "$pods"
+}
+
+check_container() {
+  local pod=$1 name=$2 limit=$3 status ready restarts reason
+  if ! status=$($K get pod "$pod" -n "$PLATFORM_NS" \
+      -o jsonpath="{range .status.containerStatuses[?(@.name=='$name')]}{.ready}{' '}{.restartCount}{' '}{.lastState.terminated.reason}{end}"); then
+    log_error "$pod/$name не удалось получить состояние"
+    return
+  fi
+  read -r ready restarts reason <<<"$status"
+  if [[ $ready != true || ! $restarts =~ ^[0-9]+$ ]]; then
+    log_error "$pod/$name не готов или отсутствует"
+  elif (( restarts > limit )); then
+    log_error "$pod/$name рестартов $restarts (> $limit)"
+  else
+    log_ok "$pod/$name готов, рестартов $restarts (<= $limit)"
+  fi
+  case $reason in
+    OOMKilled) log_error "$pod/$name lastState OOMKilled" ;;
+    ?*) log_warn "$pod/$name lastState $reason" ;;
+  esac
+}
+
 log_section "16) Provider Litserve (runtime + embedding smoke)"
-LITSERVE_POD=$($K get pod -n "$PLATFORM_NS" -l app=provider-litserve \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$LITSERVE_POD" ]; then
-  log_warn "под provider-litserve не найден — секция пропущена"
+if ! LITSERVE_PODS=$(running_pods provider-litserve); then
+  log_error "Нет доступных подов provider-litserve"
 else
-  # GPU-образ provider-litserve кладёт runtime Python в venv, но не создаёт /usr/bin/python.
-  check_step_with_output \
-    "litserve GET /v1/health/inference is healthy (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
-      curl -fsS --max-time 15 http://127.0.0.1:8014/v1/health/inference >/dev/null"
-  check_step_with_output \
-    "litserve GET /v1/models is healthy (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
-      curl -fsS --max-time 15 http://127.0.0.1:8014/v1/models >/dev/null"
-  check_step_with_output \
-    "litserve POST /v1/embeddings returns an embedding (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $LITSERVE_POD -- sh -lc 'PY=/opt/venv/bin/python; MODEL=\$(\"\$PY\" -c \"from apps.provider_litserve.config import get_provider_litserve_settings as g; print(g().provider_litserve.infra.embedding_openai_model_id)\"); curl -fsS --max-time 300 -H \"Content-Type: application/json\" -d \"{\\\"model\\\":\\\"\${MODEL}\\\",\\\"input\\\":\\\"litserve healthcheck\\\"}\" http://127.0.0.1:8014/v1/embeddings | \"\$PY\" -c \"import json, sys; body=json.load(sys.stdin); vec=body[\\\"data\\\"][0][\\\"embedding\\\"]; assert isinstance(vec, list) and len(vec) > 0\"'"
+  for LITSERVE_POD in $LITSERVE_PODS; do
+    # GPU-образ provider-litserve кладёт runtime Python в venv, но не создаёт /usr/bin/python.
+    check_step_with_output \
+      "litserve GET /v1/health/inference is healthy (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
+        curl -fsS --max-time 15 http://127.0.0.1:8014/v1/health/inference >/dev/null"
+    check_step_with_output \
+      "litserve GET /v1/models is healthy (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
+        curl -fsS --max-time 15 http://127.0.0.1:8014/v1/models >/dev/null"
+    check_step_with_output \
+      "litserve POST /v1/embeddings returns an embedding (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- sh -lc 'PY=/opt/venv/bin/python; MODEL=\$(\"\$PY\" -c \"from apps.provider_litserve.config import get_provider_litserve_settings as g; print(g().provider_litserve.infra.embedding_openai_model_id)\"); curl -fsS --max-time 300 -H \"Content-Type: application/json\" -d \"{\\\"model\\\":\\\"\${MODEL}\\\",\\\"input\\\":\\\"litserve healthcheck\\\"}\" http://127.0.0.1:8014/v1/embeddings | \"\$PY\" -c \"import json, sys; body=json.load(sys.stdin); vec=body[\\\"data\\\"][0][\\\"embedding\\\"]; assert isinstance(vec, list) and len(vec) > 0\"'"
+  done
 fi
 
 # 17. Platform brand API (multi-apex)
@@ -307,129 +335,69 @@ fi
 
 # 18. Browser runtime (in-cluster: CDP sidecar + app readiness + рестарты)
 log_section "18) Browser runtime (CDP + рестарты)"
-BROWSER_POD=$($K get pod -n "$PLATFORM_NS" -l app=browser \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$BROWSER_POD" ]; then
-  log_warn "под browser не найден — секция пропущена"
+if ! BROWSER_PODS=$(running_pods browser); then
+  log_error "Нет доступных подов browser"
 else
-  # Та же проверка, что в Helm startupProbe. Оба контейнера используют общий loopback пода.
-  check_step_with_output \
-    "chromium-cdp GET /json/version (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
-      curl -fsS --max-time 15 http://127.0.0.1:9222/json/version >/dev/null"
-  check_step_with_output \
-    "browser app GET /browser/api/v1/health/cdp (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
-      curl -fsS --max-time 15 http://127.0.0.1:8009/browser/api/v1/health/cdp >/dev/null"
-  # Высокий счётчик рестартов = death-loop (OOM app / segfault Chromium). Порог 5.
-  for c in browser chromium-cdp; do
-    RESTARTS=$($K get pod "$BROWSER_POD" -n "$PLATFORM_NS" \
-      -o jsonpath="{.status.containerStatuses[?(@.name=='$c')].restartCount}" 2>/dev/null || echo "")
-    if [ -z "$RESTARTS" ]; then
-      log_error "browser pod: контейнер $c не найден"
-    elif [ "$RESTARTS" -le 5 ]; then
-      log_ok "контейнер $c рестартов: $RESTARTS (<= 5)"
-    else
-      log_error "контейнер $c рестартов: $RESTARTS (> 5 — death-loop?)"
-    fi
+  for BROWSER_POD in $BROWSER_PODS; do
+    # Та же проверка, что в Helm startupProbe. Оба контейнера используют общий loopback пода.
+    check_step_with_output \
+      "chromium-cdp GET /json/version (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
+        curl -fsS --max-time 15 http://127.0.0.1:9222/json/version >/dev/null"
+    check_step_with_output \
+      "browser app GET /browser/api/v1/health/cdp (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $BROWSER_POD -c browser -- \
+        curl -fsS --max-time 15 http://127.0.0.1:8009/browser/api/v1/health/cdp >/dev/null"
+    check_container "$BROWSER_POD" browser 5
+    check_container "$BROWSER_POD" chromium-cdp 5
   done
 fi
 
-# 18. Sandbox: один адрес исполнения.
-log_section "18) Sandbox (рестарты / health / SDK)"
-SANDBOX_POD=$($K get pod -n "$PLATFORM_NS" -l app=sandbox \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$SANDBOX_POD" ]; then
-  log_error "под sandbox не найден"
-else
-  RESTARTS=$($K get pod "$SANDBOX_POD" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[?(@.name=='sandbox')].restartCount}" 2>/dev/null || echo "")
-  LAST_REASON=$($K get pod "$SANDBOX_POD" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[?(@.name=='sandbox')].lastState.terminated.reason}" 2>/dev/null || echo "")
-  if [ -z "$RESTARTS" ]; then
-    log_error "sandbox pod: контейнер sandbox не найден"
-  elif [ "$RESTARTS" -le 3 ]; then
-    log_ok "sandbox рестартов: $RESTARTS (<= 3)"
-  else
-    log_error "sandbox рестартов: $RESTARTS (> 3 — death-loop?)"
-  fi
-  if [ -n "$LAST_REASON" ] && [ "$LAST_REASON" = "OOMKilled" ]; then
-    log_error "sandbox lastState: OOMKilled"
-  elif [ -n "$LAST_REASON" ]; then
-    log_warn "sandbox lastState reason: $LAST_REASON"
-  else
-    log_ok "sandbox lastState: clean"
-  fi
-  check_step_with_output \
-    "sandbox GET :8029/health (in-cluster)" \
-    "$K exec -n $PLATFORM_NS $SANDBOX_POD -- \
-      curl -fsS --max-time 15 http://127.0.0.1:8029/health >/dev/null"
-  if $K exec -i -n "$PLATFORM_NS" "$SANDBOX_POD" -c sandbox -- \
-      sh -ec 'cd "${SANDBOX_EXEC__ENVIRONMENTS_DIR:?}" && sha256sum --strict --quiet --check -' \
-      < "$SCRIPT_DIR/../sandbox/environments-amd64.sha256"; then
-    log_ok "Sandbox SDK совпадает с манифестом релиза"
-  else
-    log_error "не подтверждены контрольные суммы SDK в поде Sandbox"
-  fi
-fi
-
-# 19. TaskIQ workers: K8s Ready маскирует внутренний process-manager death-loop и OOM.
-log_section "19) TaskIQ workers (рестарты / OOM / death-loop)"
-check_taskiq_worker_pod() {
-  local app_name="$1"
-  local max_restarts="$2"
-  local worker_pod
-  worker_pod=$($K get pod -n "$PLATFORM_NS" -l "app=${app_name}" \
-    -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-  if [ -z "$worker_pod" ]; then
-    log_error "${app_name}: под не найден"
-    return 1
-  fi
-  local restarts last_reason
-  restarts=$($K get pod "$worker_pod" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[0].restartCount}" 2>/dev/null || echo "")
-  last_reason=$($K get pod "$worker_pod" -n "$PLATFORM_NS" \
-    -o jsonpath="{.status.containerStatuses[0].lastState.terminated.reason}" 2>/dev/null || echo "")
-  if [ -z "$restarts" ]; then
-    log_error "${app_name}: restartCount недоступен"
-  elif [ "$restarts" -le "$max_restarts" ]; then
-    log_ok "${app_name} рестартов: $restarts (<= ${max_restarts})"
-  else
-    log_error "${app_name} рестартов: $restarts (> ${max_restarts})"
-  fi
-  if [ -n "$last_reason" ] && [ "$last_reason" = "OOMKilled" ]; then
-    log_error "${app_name} lastState: OOMKilled"
-  elif [ -n "$last_reason" ]; then
-    log_warn "${app_name} lastState reason: $last_reason"
-  else
-    log_ok "${app_name} lastState: clean"
-  fi
-}
-
-check_taskiq_worker_pod idle-worker 3
-check_taskiq_worker_pod search-worker 3
-
-log_section "20) Sandbox"
+log_section "19) Sandbox (готовность / рестарты / SDK)"
 if $K rollout status deployment/sandbox -n "$PLATFORM_NS" --timeout=15s; then
   log_ok "sandbox готов"
 else
   log_error "sandbox не готов"
 fi
-
-SEARCH_WORKER_POD=$($K get pod -n "$PLATFORM_NS" -l app=search-worker \
-  -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-if [ -z "$SEARCH_WORKER_POD" ]; then
-  log_error "search-worker: под не найден для проверки логов"
+if ! SANDBOX_PODS=$(running_pods sandbox); then
+  log_error "Нет доступных подов sandbox"
 else
-  SEARCH_WORKER_LOGS=$($K logs -n "$PLATFORM_NS" "$SEARCH_WORKER_POD" --since=5m --tail=200 2>/dev/null || true)
-  if printf '%s\n' "$SEARCH_WORKER_LOGS" | grep -q 'worker-0 is dead'; then
-    log_error "search-worker: TaskIQ worker-0 is dead за последние 5 мин"
-  elif printf '%s\n' "$SEARCH_WORKER_LOGS" | grep -q 'enqueue: вне request-скоупа'; then
-    log_error "search-worker: enqueue без background_kind на startup"
-  else
-    log_ok "search-worker: нет death-loop в логах за 5 мин"
-  fi
+  for SANDBOX_POD in $SANDBOX_PODS; do
+    check_container "$SANDBOX_POD" sandbox 3
+    check_step_with_output \
+      "sandbox GET :8029/health (in-cluster)" \
+      "$K exec -n $PLATFORM_NS $SANDBOX_POD -- \
+        curl -fsS --max-time 15 http://127.0.0.1:8029/health >/dev/null"
+    if $K exec -i -n "$PLATFORM_NS" "$SANDBOX_POD" -c sandbox -- \
+        sh -ec 'cd "${SANDBOX_EXEC__ENVIRONMENTS_DIR:?}" && sha256sum --strict --quiet --check -' \
+        < "$SCRIPT_DIR/../sandbox/environments-amd64.sha256"; then
+      log_ok "Sandbox SDK совпадает с манифестом релиза"
+    else
+      log_error "не подтверждены контрольные суммы SDK в поде Sandbox"
+    fi
+  done
 fi
+
+log_section "20) TaskIQ workers (рестарты / OOM / death-loop)"
+for app in idle-worker search-worker; do
+  if ! pods=$(running_pods "$app"); then
+    log_error "Нет доступных подов $app"
+    continue
+  fi
+  for pod in $pods; do
+    check_container "$pod" worker 3
+    [[ $app == search-worker ]] || continue
+    if ! logs=$($K logs -n "$PLATFORM_NS" "$pod" --since=5m --tail=200); then
+      log_error "$pod не удалось получить логи"
+    elif [[ $logs == *'worker-0 is dead'* ]]; then
+      log_error "$pod TaskIQ worker-0 is dead за последние 5 мин"
+    elif [[ $logs == *'enqueue: вне request-скоупа'* ]]; then
+      log_error "$pod enqueue без background_kind на startup"
+    else
+      log_ok "$pod нет death-loop в логах за 5 мин"
+    fi
+  done
+done
 
 # Итог
 print_summary

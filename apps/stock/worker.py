@@ -24,7 +24,7 @@ set_settings(_settings)
 set_files_route_segment(resolve_files_route_segment("stock_worker"))
 
 from apps.stock.di import StockDi
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.tasks.worker_bootstrap import build_worker
 
 broker = wire_worker("stock")

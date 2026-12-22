@@ -12,132 +12,55 @@
 - недостижимые ячейки матрицы — None, а не мусор;
 - изохрона: достижимость ограничена cutoff'ом.
 
-``xdist_group("geo")`` — сид и поколение общие с остальными geo-модулями.
+Каждый воркер использует отдельное поколение графа.
 """
 
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 from oxyde import execute_raw
 
-from apps.geo.config import GeoSettings
-from apps.geo.models.geo_import_state import GeoImportState
 from apps.geo.services.geo_admin_service import GeoAdminService
 from apps.geo.services.geo_routing_service import GeoRoutingService
-from apps.geo.services.routing.engine import GeoRoutingEngine
+from apps.geo.services.routing.engine import EdgePoint, GeoRoutingEngine
 from core.errors.boundary import PlatformUnavailableError
+from tests.fixtures.geo import seed_grid
+from tests.geo.generation import use_generation, worker_generation
 
-_GEN = 990_000_003
+_GEN = worker_generation(3)
 _USER = "test-admin"
 
-# Сетка 2x3 + изолированная пара (9,10) в радиусе snap, но не связанная с
-# графом — носитель недостижимых ячеек матрицы.
-_NODES = {
-    1: (55.75000, 37.61700),
-    2: (55.75000, 37.61800),
-    3: (55.75000, 37.61900),
-    4: (55.75100, 37.61700),
-    5: (55.75100, 37.61800),
-    6: (55.75100, 37.61900),
-    9: (55.75000, 37.62100),
-    10: (55.75050, 37.62150),
-}
-
-# (src, dst, car_f, car_r, osm_way_id)
-# way 3 (1→4) дешевле (5s) — прямой маршрут идёт через него, иначе 30-40s.
-_EDGES = [
-    (1, 2, 10, 10, 1001),
-    (2, 3, 10, -1, 1002),   # oneway car
-    (1, 4, 5, 5, 1003),
-    (4, 5, 10, 10, 1004),
-    (2, 5, 10, 10, 1005),
-    (5, 6, 10, 10, 1006),
-    (6, 3, 10, 10, 1007),
-    (9, 10, 10, 10, 1009),
-]
-
-
-@pytest.fixture(autouse=True)
-def _test_generation(monkeypatch: pytest.MonkeyPatch):
-    """Сервисы читают тестовое поколение, глобальная строка не трогается."""
-
-    async def _gen(_cls: type[GeoImportState]) -> int:
-        return _GEN
-
-    monkeypatch.setattr(GeoImportState, "active_generation", classmethod(_gen))
+_test_generation = use_generation(_GEN)
 
 
 @pytest.fixture(scope="module", autouse=True)
-async def _engine_seed(worker_id: str):
-    """Поколение _GEN: асимметричный car-граф + изолированная компонента.
+async def _engine_seed() -> None:
+    await seed_grid(_GEN, profile="matrix")
 
-    Module-seed исполняется в каждом xdist-воркере: поколение сдвигается
-    по индексу воркера, иначе параллельные DELETE+INSERT одних строк гоняются.
-    """
-    global _GEN
-    if worker_id != "master":
-        _GEN = _GEN + int(worker_id[2:]) * 1000
-    for table in (
-        "geo_road_edges",
-        "geo_road_vertices",
-        "geo_turn_restrictions",
-        "geo_barriers",
-        "geo_traffic_signals",
-    ):
-        _ = await execute_raw(
-            f"DELETE FROM {table} WHERE generation = $1", [_GEN], using="geo"
-        )
-    # Overlay-таблицы глобальны (без поколения): чистим только свои ключи —
-    # wipe-all ломает параллельные geo-модули (testing.mdc: shared state архитектурно).
-    _ = await execute_raw("DELETE FROM geo_edge_overrides WHERE osm_way_id = 1003", using="geo")
-    _ = await execute_raw("DELETE FROM geo_suppressions WHERE osm_id = 3", using="geo")
-    _ = await execute_raw(
-        """
-        INSERT INTO geo_road_vertices (node_id, lat, lng, generation)
-        SELECT node_id, lat, lng, $1
-        FROM (VALUES (1,55.75000,37.61700),(2,55.75000,37.61800),(3,55.75000,37.61900),
-                    (4,55.75100,37.61700),(5,55.75100,37.61800),(6,55.75100,37.61900),
-                    (9,55.75000,37.62100),(10,55.75050,37.62150)
-             ) AS v(node_id, lat, lng)
-        """,
-        [_GEN],
-        using="geo",
+
+async def _car_point(routing: GeoRoutingService, lat: float, lng: float) -> EdgePoint:
+    snap = await routing._snap_edge(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        lat, lng, mode="car", generation=_GEN
     )
-    for src, dst, cf, cr, way_id in _EDGES:
-        a, b = _NODES[src], _NODES[dst]
-        _ = await execute_raw(
-            """
-            INSERT INTO geo_road_edges (
-                source, target, src_lat, src_lng, dst_lat, dst_lng, length_m,
-                car_cost, car_reverse_cost, foot_cost, foot_reverse_cost,
-                bike_cost, bike_reverse_cost, scooter_cost, scooter_reverse_cost,
-                oneway, highway, name, osm_way_id, generation
-            ) VALUES (
-                $1,$2,$3,$4,$5,$6,100.0,
-                $7,$8,90,90,22,22,20,20,
-                0,'residential','тест',$9,$10
-            )
-            """,
-            [src, dst, a[0], a[1], b[0], b[1], cf, cr, way_id, _GEN],
-            using="geo",
-        )
+    return routing._edge_point(snap)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
 
 
-@pytest.fixture
-def engine() -> GeoRoutingEngine:
-    return GeoRoutingEngine(GeoSettings())
-
-
-@pytest.fixture
-def routing(engine: GeoRoutingEngine) -> GeoRoutingService:
-    return GeoRoutingService(GeoSettings(), engine)
-
-
-@pytest.fixture
-def admin(engine: GeoRoutingEngine) -> GeoAdminService:
-    return GeoAdminService(GeoSettings(), engine)
+@pytest.mark.parametrize(("fraction", "cost"), [(0.0, 20.0), (0.5, 25.0), (1.0, 10.0)])
+async def test_oneway_endpoint_allows_other_incident_roads(
+    engine: GeoRoutingEngine, routing: GeoRoutingService, fraction: float, cost: float
+) -> None:
+    """Привязка к 2→3 принудительна. Из 6 в 3 можно въехать напрямую, в середину только через 2."""
+    graph = await engine.graph("car", _GEN)
+    start = await _car_point(routing, 55.751, 37.619)
+    oneway = await _car_point(routing, 55.750, 37.6185)
+    assert (oneway.source, oneway.target, oneway.rcost) == (2, 3, -1)
+    end = replace(oneway, fraction=fraction)
+    path = engine.path(graph, start, end)
+    assert path is not None
+    assert path.total_cost == pytest.approx(cost)
 
 
 async def test_graph_cached_then_invalidate_rebuilds(
@@ -285,18 +208,9 @@ async def test_path_legs_are_real_edges_only(
         graph = await engine.graph("car", _GEN)
         # Маршрут пересекает узел 5 (барьер без блокировок — гаджет есть,
         # переходы нулевые): половина way3 + way4 + половина way6.
-        start_snap = await routing._snap_edge(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            55.75050, 37.61700, mode="car", generation=_GEN
-        )
-        end_snap = await routing._snap_edge(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            55.75100, 37.61850, mode="car", generation=_GEN
-        )
-        path = await asyncio.to_thread(
-            engine.path,
-            graph,
-            GeoRoutingService._edge_point(start_snap),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-            GeoRoutingService._edge_point(end_snap),  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-        )
+        start = await _car_point(routing, 55.75050, 37.61700)
+        end = await _car_point(routing, 55.75100, 37.61850)
+        path = await asyncio.to_thread(engine.path, graph, start, end)
         assert path is not None
         assert path.total_cost == pytest.approx(17.5)  # .5*5 + 10 + .5*10
         assert len(path.legs) == 3  # полу-плечи + полное ребро через гаджет

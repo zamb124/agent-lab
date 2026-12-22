@@ -13,9 +13,9 @@ from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
 from core.files.selection import FileSelection
 from core.rag.models import VectorDocument
-from tests.core.files.corpus.e2e_helpers import execution_state_for_files
-from tests.crm.memory_test_helpers import ensure_memory_namespace
+from tests.networkle.memory_test_helpers import ensure_memory_namespace
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.flows.fixtures.state import workflow_state
 from tests.office.access_helpers import create_public_catalog, upload_txt_document
 from tests.office.helpers import enable_catalog_rag_index
 from tests.rag.helpers import wait_rag_document_status
@@ -72,7 +72,9 @@ async def test_selected_files_reuse_catalog_index(
     with service_client_asgi_auth_context(headers):
         client = DocumentsClient(ServiceClient())
         tool = builtin_tools()["documents_find"].with_dependencies([SandboxClient(ServiceClient())])
-        state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
+        state = workflow_state(
+            flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
+        )
         args = {"query": "Payment due", "catalog_id": catalog, "refs": [{"file_id": second}]}
         for found in (
             await tool.run(args, state),
@@ -99,7 +101,7 @@ async def test_selected_files_reuse_catalog_index(
 @pytest.mark.usefixtures("app")
 @pytest.mark.timeout(180)
 async def test_same_passage_in_preview_rag_chat_and_memory(
-    office_client, rag_client, rag_service, rag_worker, crm_client, auth_headers_system, unique_id,
+    office_client, rag_client, rag_service, rag_worker, networkle_client, auth_headers_system, unique_id,
 ):
     headers = auth_headers_system
     catalog = await create_public_catalog(office_client, headers, unique_id)
@@ -131,7 +133,9 @@ async def test_same_passage_in_preview_rag_chat_and_memory(
     assert hits and all(FileSelection.model_validate(hit["ref"]) == selection for hit in hits), hits
     citation = next(hit["ref"] for hit in hits if clause in hit["snippet"])
     with service_client_asgi_auth_context(headers):
-        state = execution_state_for_files(files=[], user_id=require_context().user.user_id)
+        state = workflow_state(
+            flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
+        )
         response = await read_file.with_dependencies([SandboxClient(ServiceClient())]).run(
             {"refs": [citation], "allow_models": False}, state,
         )
@@ -141,8 +145,8 @@ async def test_same_passage_in_preview_rag_chat_and_memory(
     part, = document["results"]
     assert part["page"] == selection.page_start and part["result"] == page
     namespace = f"memblock-{unique_id}"
-    await ensure_memory_namespace(crm_client, headers, namespace)
-    review = await crm_client.post("/crm/api/v1/memory/import", headers=headers, json={
+    await ensure_memory_namespace(networkle_client, headers, namespace)
+    review = await networkle_client.post("/networkle/api/v1/memory/import", headers=headers, json={
         "namespace": namespace,
         "selections": [{"ref": citation, "subject": "Договор", "start": 0, "end": len(page)}],
     })

@@ -180,16 +180,13 @@ def _resolve_llm_fallback_models(
     for idx, fallback in enumerate(fallback_models):
         if fallback.provider is None:
             raise ValueError(f"capability {capability.value}: fallback_models[{idx}].provider is required")
-        if (
-            primary.cost_origin == COST_ORIGIN_COMPANY
-            and not fallback.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX)
-        ):
+        is_custom = fallback.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX)
+        if is_custom != (primary.cost_origin == COST_ORIGIN_COMPANY):
             raise ValueError(
-                f"capability {capability.value}: fallback_models[{idx}] sets a platform "
-                + f"provider={fallback.provider!r} after BYOK/custom primary. This mixes "
-                + 'company-cost and platform-cost in one failover; use custom:<id>.'
+                f"capability {capability.value}: fallback_models[{idx}] mixes company-cost and platform-cost. "
+                + "All fallbacks must use the same payer as the primary."
             )
-        if fallback.provider and fallback.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+        if is_custom:
             custom = _resolve_custom_provider(aip, fallback.provider)
             if capability.value not in custom.capabilities:
                 raise ValueError(

@@ -17,6 +17,7 @@ from core.mail.models import (
 )
 from core.mail.service import MailService
 from core.models.identity_models import Company, User
+from core.utils.tokens import get_token_service
 from tests.core.mail.fakes import RecordingMailServerPort
 
 MailMemberSeed = Callable[..., Awaitable[tuple[Company, User]]]
@@ -117,3 +118,12 @@ def inbox_message(
         flagged=flagged,
         date=datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc),
     )
+
+
+def mail_auth_headers(*, user_id: str, company_id: str) -> dict[str, str]:
+    token = get_token_service().create_token(
+        user_id,
+        company_id=company_id,
+        roles=["owner", "admin"],
+    )
+    return {"Authorization": f"Bearer {token}"}

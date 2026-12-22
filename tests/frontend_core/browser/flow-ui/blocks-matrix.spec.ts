@@ -8,6 +8,7 @@ import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from
 import { installFetchMock } from '../helpers/fake-fetch.js';
 import '@platform/lib/flow-ui/components/platform-flow-ui.js';
 import { blockElement, pageRenderRoot } from '@platform/lib/flow-ui/editor/selection.js';
+import { fileRecord } from '@platform/lib/flow-ui/blocks/data.js';
 import { FLOW_UI_BLOCK_RENDERERS } from '@platform/lib/flow-ui/blocks/registry.js';
 import { CONTAINER_TYPES, blockCatalog, catalogEntry, defaultBlock, uniqueBlockId } from '../../../../apps/flows/ui/_helpers/interface-editor-domain.js';
 import flowsEn from '../../../../core/i18n/translations/en/flows.json' with { type: 'json' };
@@ -80,6 +81,14 @@ describe('flow-ui blocks matrix', function () {
     this.timeout(20_000);
 
     afterEach(() => fixtureCleanup());
+
+    it('shares the FileRef contract across uploaded files, lists and cards', () => {
+        const file = { original_name: 'statement.pdf', file_size: 120 };
+        expect(fileRecord(file)).to.equal(file);
+        for (const invalid of [null, [], 'statement.pdf', {}, { original_name: false }]) {
+            expect(() => fileRecord(invalid)).to.throw('original_name');
+        }
+    });
 
     it('registry covers exactly the grammar block types', () => {
         const grammarTypes = catalog.map((entry) => entry.type).sort();

@@ -14,7 +14,7 @@ import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
 from tests.ui.e2e.stock_e2e_helpers import stock_e2e_nav, stock_e2e_open
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import create_storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 
@@ -88,7 +88,7 @@ async def test_stock_products_live_attach_from_shop(
     _ = shop_worker
     page = ui_page_system
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         headers,
         f"at{unique_id[:8]}",
@@ -142,7 +142,7 @@ async def test_shop_menu_live_master_rename_from_stock(
     _ = shop_worker, stock_service
     page = ui_page_system
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         headers,
         f"rt{unique_id[:8]}",
@@ -256,7 +256,7 @@ async def test_shop_menu_live_listing_price_and_archive(
     _ = shop_worker, stock_service
     page = ui_page_system
     headers = {**auth_headers_system, **ui_e2e_scope_headers()}
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         headers,
         f"pa{unique_id[:8]}",

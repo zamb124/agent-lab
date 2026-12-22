@@ -183,6 +183,8 @@ async def invoke_operation(
         if exc.status_code is not None and 400 <= exc.status_code < 500:
             raise HTTPException(status_code=exc.status_code, detail=exc.http_detail()) from exc
         raise PlatformUnavailableError("Capability service unavailable") from exc
+    except TimeoutError as exc:
+        raise HTTPException(status_code=504, detail="Capability execution timed out") from exc
     except MailError as exc:
         raise_http_for_mail_error(exc)
     except InvalidOperationArguments as exc:

@@ -1,5 +1,6 @@
 """DI процесса frontend: консоль компании, публичный сайт и биллинг."""
 
+from datetime import timedelta
 from typing import Annotated
 
 from apps.frontend.config import DesktopReleaseConfig, FrontendSettings
@@ -10,6 +11,11 @@ from apps.frontend.services.desktop_release_service import DesktopReleaseService
 from apps.frontend.services.public_search_favicon_service import PublicSearchFaviconService
 from apps.frontend.services.seo_snapshot_service import SeoSnapshotService
 from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.router_access import RouterApplicationAccess
+from core.ai.router_control import RouterControl
+from core.api.router_control import RouterControlHttp
+from core.authz.service import AuthzService
+from core.billing.service import BillingService
 from core.capabilities.catalog import PlatformDomains
 from core.capabilities.platform_operations import PlatformOperations
 from core.capabilities.reviews import ActionReviews
@@ -18,6 +24,9 @@ from core.clients.service_client import ServiceClient
 from core.di import http_di, recipe, task_di
 from core.di.platform import PlatformDi
 from core.files.company_storage_service import CompanyStorageService
+from core.http.egress_route_preference import EgressRoutePreference
+from core.http.proxy_pool import proxy_pool
+from core.http.router_egress import RouterEgress
 from core.payments import PaymentService
 from core.short_links.service import ShortLinkService
 
@@ -28,7 +37,23 @@ def desktop_release_config(settings: FrontendSettings) -> DesktopReleaseConfig:
     return settings.desktop_release
 
 
-class FrontendDi(PlatformDi, recipes=(desktop_release_config,)):
+@recipe
+def router_control_http(
+    settings: FrontendSettings, authz_service: AuthzService, billing_service: BillingService,
+    egress_route_preference: EgressRoutePreference,
+) -> RouterControlHttp:
+    deployment = settings.router_control
+    if deployment is None:
+        return RouterControlHttp(None)
+    control = RouterControl(
+        billing_service, RouterEgress(deployment.network, proxy_pool, egress_route_preference),
+        max_rate_age=timedelta(hours=settings.billing.cbr_rate_max_age_hours),
+    )
+    return RouterControlHttp(RouterApplicationAccess(authz_service, control, deployment, settings.llm, settings.proxy))
+
+
+class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_http)):
+    router_http: RouterControlHttp
     action_reviews: ActionReviews
     platform_operations: PlatformOperations
     platform_domains: PlatformDomains

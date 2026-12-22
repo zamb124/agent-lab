@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 
 import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
-from playwright.async_api import Locator, Page, async_playwright
+from playwright.async_api import Locator, Page
 
 from core.clients.payment.base_provider import PaymentRequest
 from core.clients.payment.factory import PaymentProviderFactory
@@ -28,6 +29,7 @@ from core.short_links.service import require_platform_public_base_url
 from core.types import JsonObject
 from core.utils.tokens import get_token_service
 from tests.fixtures.auth import set_test_company_member_roles
+from tests.fixtures.chromium import Browsers
 
 TINKOFF_LIVE_AMOUNT = 100.0
 DEMO_CARD_SUCCESS = "4300000000000777"
@@ -426,11 +428,11 @@ async def tinkoff_pay_company(
 
 
 @pytest_asyncio.fixture
-async def tinkoff_payment_page() -> Page:
-    async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(headless=True)
-        # Chromium не содержит НУЦ Минцифры; extra server-CA в Playwright нет
-        context = await browser.new_context(ignore_https_errors=True)
-        page = await context.new_page()
-        yield page
-        await browser.close()
+async def tinkoff_payment_page(browsers: Browsers) -> AsyncIterator[Page]:
+    browser = await browsers.get("chromium-no-media")
+    # Chromium не содержит НУЦ Минцифры; extra server-CA в Playwright нет
+    context = await browser.new_context(ignore_https_errors=True)
+    try:
+        yield await context.new_page()
+    finally:
+        await context.close()

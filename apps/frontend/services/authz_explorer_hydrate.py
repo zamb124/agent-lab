@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from apps.crm.models.crm_entity import CRMEntity
 from apps.flows.src.models.flow_config import FlowConfig
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.sync.models.channel import SyncChannel
 from apps.wiki.models.page import WikiPage
 from core.authz.explorer import AuthzExplorerObjectHit, AuthzTitleStatus
@@ -46,12 +46,12 @@ def explorer_hrefs(
     if object_type is AuthzObjectType.WIKI_PAGE:
         href = f"/wiki/p/{object_key}"
         return href, f"{href}?access=1"
-    if object_type is AuthzObjectType.CRM_ENTITY:
-        href = f"/crm/entities/{object_key}"
+    if object_type is AuthzObjectType.NETWORKLE_ENTITY:
+        href = f"/networkle/entities/{object_key}"
         return href, f"{href}?access=1"
-    if object_type is AuthzObjectType.CRM_NAMESPACE:
+    if object_type is AuthzObjectType.NETWORKLE_NAMESPACE:
         _company_id, ns = parse_namespace_key(object_key)
-        href = f"/crm/namespaces/{ns}"
+        href = f"/networkle/namespaces/{ns}"
         return href, ""
     if object_type is AuthzObjectType.DOCUMENT_FILE:
         href = f"/documents/edit/{object_key}"
@@ -143,12 +143,12 @@ class AuthzExplorerHydrator:
         *,
         company_id: str,
     ) -> AuthzHydratedObject:
-        if object_type in (AuthzObjectType.PLATFORM_NAMESPACE, AuthzObjectType.CRM_NAMESPACE):
+        if object_type in (AuthzObjectType.PLATFORM_NAMESPACE, AuthzObjectType.NETWORKLE_NAMESPACE):
             return self._hydrate_namespace(object_type, object_key, company_id)
         if object_type is AuthzObjectType.WIKI_PAGE:
             return await self._hydrate_wiki_page(object_key, company_id)
-        if object_type is AuthzObjectType.CRM_ENTITY:
-            return await self._hydrate_crm_entity(object_key, company_id)
+        if object_type is AuthzObjectType.NETWORKLE_ENTITY:
+            return await self._hydrate_networkle_entity(object_key, company_id)
         if object_type is AuthzObjectType.DOCUMENT_CATALOG:
             return await self._hydrate_office_catalog(object_key, company_id)
         if object_type is AuthzObjectType.DOCUMENT_FILE:
@@ -195,13 +195,13 @@ class AuthzExplorerHydrator:
             company_id=company_id,
         )
 
-    async def _hydrate_crm_entity(self, entity_id: str, company_id: str) -> AuthzHydratedObject:
-        entity = await CRMEntity.by_entity_id(company_id, entity_id)
+    async def _hydrate_networkle_entity(self, entity_id: str, company_id: str) -> AuthzHydratedObject:
+        entity = await NetworkleEntity.by_entity_id(company_id, entity_id)
         if entity is None:
-            return _missing(AuthzObjectType.CRM_ENTITY, entity_id)
+            return _missing(AuthzObjectType.NETWORKLE_ENTITY, entity_id)
         title = _clean_title(entity.name)
         return _hydrated(
-            AuthzObjectType.CRM_ENTITY,
+            AuthzObjectType.NETWORKLE_ENTITY,
             entity_id,
             title=title,
             status=_title_status(title),
@@ -333,7 +333,7 @@ class AuthzExplorerHydrator:
         else:
             types = (
                 AuthzObjectType.WIKI_PAGE,
-                AuthzObjectType.CRM_ENTITY,
+                AuthzObjectType.NETWORKLE_ENTITY,
                 AuthzObjectType.DOCUMENT_FILE,
                 AuthzObjectType.FLOW,
                 AuthzObjectType.SYNC_CHANNEL,
@@ -354,8 +354,8 @@ class AuthzExplorerHydrator:
     ) -> list[AuthzExplorerObjectHit]:
         if object_type is AuthzObjectType.WIKI_PAGE:
             return await self._search_wiki(company_id, query)
-        if object_type is AuthzObjectType.CRM_ENTITY:
-            return await self._search_crm(company_id, query)
+        if object_type is AuthzObjectType.NETWORKLE_ENTITY:
+            return await self._search_networkle(company_id, query)
         if object_type is AuthzObjectType.DOCUMENT_FILE:
             return await self._search_office_documents(company_id, query)
         if object_type is AuthzObjectType.DOCUMENT_CATALOG:
@@ -375,14 +375,14 @@ class AuthzExplorerHydrator:
             for page in pages
         ]
 
-    async def _search_crm(self, company_id: str, query: str) -> list[AuthzExplorerObjectHit]:
-        entities = await CRMEntity.list_by_name_asc(
+    async def _search_networkle(self, company_id: str, query: str) -> list[AuthzExplorerObjectHit]:
+        entities = await NetworkleEntity.list_by_name_asc(
             company_id,
             query,
             limit=_SEARCH_LIMIT,
         )
         return [
-            _hit(AuthzObjectType.CRM_ENTITY, entity.entity_id, _clean_title(entity.name), entity.namespace)
+            _hit(AuthzObjectType.NETWORKLE_ENTITY, entity.entity_id, _clean_title(entity.name), entity.namespace)
             for entity in entities
         ]
 

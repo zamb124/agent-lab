@@ -5,8 +5,6 @@
 
 from __future__ import annotations
 
-from urllib.parse import urlparse
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -15,23 +13,7 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, NamespaceKind, User
 from core.namespace import personal_namespace_name
 from core.utils.tokens import get_token_service
-
-
-def _short_code_from_invite_url(invite_url: str) -> str:
-    parsed = urlparse(invite_url)
-    path = parsed.path or ""
-    segments = [s for s in path.split("/") if s]
-    if len(segments) < 2 or segments[0] != "l":
-        raise ValueError(f"Ожидался путь /l/{{code}}: {path}")
-    return segments[1]
-
-
-async def _jwt_from_invite_url(frontend_di, invite_url: str) -> str:
-    code = _short_code_from_invite_url(invite_url)
-    raw = await frontend_di.short_link_service.get_invite_jwt_by_code(code)
-    if raw is None:
-        raise ValueError("JWT не найден по короткому коду")
-    return raw
+from tests.frontend.api.invites import invite_code, resolve_invite_jwt
 
 
 async def _create_invitee_no_company(
@@ -70,8 +52,8 @@ async def test_accept_invite_creates_personal_namespace(
     )
     assert gen.status_code == 200, gen.text
     invite_url = gen.json()["invite_url"]
-    short_code = _short_code_from_invite_url(invite_url)
-    _ = await _jwt_from_invite_url(frontend_di, invite_url)
+    short_code = invite_code(invite_url)
+    _ = await resolve_invite_jwt(frontend_di, invite_url)
 
     invitee_name = f"Invitee Personal {unique_id}"
     invitee_id, invitee_headers = await _create_invitee_no_company(

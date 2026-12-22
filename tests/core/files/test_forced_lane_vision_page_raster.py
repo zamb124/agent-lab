@@ -2,31 +2,19 @@
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from core.files.file_ref import FileRef
 from core.files.reader import FileReader, NestedMode, ReadLane
 from core.files.reader.models import ReadAssetKind, ReadFileArgs
 from core.files.reader.nested import page_raster_bytes_from_extract
+from tests.core.files.builders import bytes_file_ref
 from tests.core.files.golden.bytes import pdf_text_and_embedded_image
 
 _MOCK_VISION = "MOCK_VISION"
 _TEXT_MARKER = "VISION_PAGE_RASTER_MARKER"
-
-
-def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
-    path = Path(tempfile.mkdtemp()) / name
-    _ = path.write_bytes(raw)
-    return FileRef(
-        original_name=name,
-        url=str(path),
-        content_type=content_type,
-        file_size=len(raw),
-    )
 
 
 @pytest.mark.asyncio
@@ -34,7 +22,7 @@ def _bytes_file_ref(raw: bytes, name: str, content_type: str) -> FileRef:
 async def test_forced_lane_vision_pdf_page_raster_bytes(
     mock_llm_with_queue: Callable[[list[str]], None],
 ) -> None:
-    file_ref = _bytes_file_ref(
+    file_ref = bytes_file_ref(
         pdf_text_and_embedded_image(_TEXT_MARKER),
         "vision_page.pdf",
         "application/pdf",

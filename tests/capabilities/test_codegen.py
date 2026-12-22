@@ -1,7 +1,5 @@
 """Контракт и выполнение функций codegen через реальный реестр Sandbox."""
 
-import json
-
 import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
@@ -10,14 +8,16 @@ from apps.flows.realtime.tool_runtime_operations import collect_tool_runtime_cap
 from apps.flows.tools.misc.sandbox_codegen import SandboxCodegenArgs, sandbox_codegen
 from core.capabilities import (
     CAPABILITY_LANGUAGES,
+    CapabilityDocumentation,
     CapabilityLanguage,
+    CapabilityManifest,
 )
 from core.capabilities.codegen import SandboxCodegenCapabilityArgs
 from core.capabilities.models import function_sandbox_policy
 from core.capabilities.sandbox_codegen import _result_validator
 from core.clients.service_client import ServiceClientError
-from core.types import require_json_object
-from tests.capabilities.test_new_capability_handlers import _request
+from core.types import JsonObject, require_json_object
+from tests.capabilities.requests_factory import capability_request, python_codegen_responses
 
 pytestmark = [pytest.mark.no_test_doubles(allow_mock_llm=True), pytest.mark.no_service_client_patch]
 
@@ -31,8 +31,9 @@ def test_source_is_unambiguous(payload: dict[str, str]) -> None:
 
 @pytest.mark.parametrize("ready", [True, False])
 def test_codegen_strict_provider_round_trip(ready: bool) -> None:
-    schema = sandbox_codegen.to_openai_schema()["function"]["parameters"]
-    payload = dict.fromkeys(schema["properties"])
+    function = require_json_object(sandbox_codegen.to_openai_schema()["function"])
+    schema = require_json_object(function["parameters"])
+    payload: JsonObject = dict.fromkeys(require_json_object(schema["properties"]))
     payload.update(run_args='{"x":42}')
     if ready:
         payload.update(code="async def run(args, state): return args['x']")
@@ -89,14 +90,16 @@ def test_schema_distinguishes_property_names_from_keywords() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
-async def test_docs_use_whole_entries_and_only_the_published_manifest(sandbox_client, language: CapabilityLanguage) -> None:
-    allowed = frozenset(cap.name for cap in (await sandbox_client.manifest()).capabilities)
+async def test_docs_use_whole_entries_and_only_the_published_manifest(
+    sandbox_client, language: CapabilityLanguage, sdk_manifest: CapabilityManifest,
+    sdk_documentation: CapabilityDocumentation,
+) -> None:
+    allowed = frozenset(cap.name for cap in sdk_manifest.capabilities)
     snapshot = await sandbox_client.codegen_snapshot(language, allowed)
     manifest = snapshot.manifest
     methods = snapshot.methods
-    editor = await sandbox_client.get_documentation(language)
-    assert editor.version == manifest.version
-    for entry in editor.capabilities:
+    assert sdk_documentation.version == manifest.version
+    for entry in sdk_documentation.capabilities:
         if entry.capability_name in methods:
             usage = methods[entry.capability_name]
             assert usage.model_dump() == entry.model_dump(include=set(usage.model_dump()))
@@ -119,8 +122,8 @@ async def test_docs_use_whole_entries_and_only_the_published_manifest(sandbox_cl
 
 
 @pytest.mark.asyncio
-async def test_codegen_finds_natural_language_signatures(sandbox_client, di) -> None:
-    allowed = frozenset(cap.name for cap in (await sandbox_client.manifest()).capabilities)
+async def test_codegen_finds_natural_language_signatures(sandbox_client, di, sdk_manifest: CapabilityManifest) -> None:
+    allowed = frozenset(cap.name for cap in sdk_manifest.capabilities)
     snapshot = await sandbox_client.codegen_snapshot("python", allowed)
     for task, targets in (
         ("Прочитай файл и найди в интернете информацию о поставщике", ("files.read", "tools.web_search")),
@@ -135,9 +138,8 @@ async def test_codegen_finds_natural_language_signatures(sandbox_client, di) -> 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-async def test_ready_code_is_pure_and_skips_llm(sandbox_client, sandbox_service, system_user_id: str) -> None:
-    _ = sandbox_service
-    response = await sandbox_client.call(_request(
+async def test_ready_code_is_pure_and_skips_llm(sandbox_client, system_user_id: str) -> None:
+    response = await sandbox_client.call(capability_request(
         "sandbox.codegen",
         {
             "code": 'async def run(args, state):\n    return {"total": sum(args["numbers"]), "hidden": "private" in state}',
@@ -155,14 +157,26 @@ async def test_ready_code_is_pure_and_skips_llm(sandbox_client, sandbox_service,
 
 
 @pytest.mark.asyncio
+async def test_codegen_execution_deadline_is_a_gateway_timeout(sandbox_client, system_user_id: str) -> None:
+    # The delay is the payload under test. The guest deadline must interrupt it.
+    request = capability_request(
+        "sandbox.codegen",
+        {"code": "import time\nasync def run(args, state):\n    time.sleep(5)", "wall_time_limit_seconds": 1},
+        user_id=system_user_id,
+    )
+    with pytest.raises(ServiceClientError) as rejected:
+        await sandbox_client.call(request)
+    assert rejected.value.status_code == 504
+    assert rejected.value.http_detail() == "Capability execution timed out"
+
+
+@pytest.mark.asyncio
 @pytest.mark.timeout(240)
-async def test_invalid_result_retries_pure_function(sandbox_client, sandbox_service, mock_llm_redis, system_user_id: str) -> None:
-    _ = sandbox_service
-    await mock_llm_redis([
-        {"type": "text", "content": json.dumps({"code": f"async def run(args, state):\n    {body}"})}
-        for body in ('raise ValueError(args["private"])', 'return "wrong"', "return 42")
-    ])
-    response = await sandbox_client.call(_request(
+async def test_invalid_result_retries_pure_function(sandbox_client, mock_llm_redis, system_user_id: str) -> None:
+    await mock_llm_redis(python_codegen_responses(
+        'raise ValueError(args["private"])', 'return "wrong"', "return 42",
+    ))
+    response = await sandbox_client.call(capability_request(
         "sandbox.codegen",
         {
             "task": "return integer", "output_json_schema": '{"type":"integer"}',
@@ -180,17 +194,13 @@ async def test_invalid_result_retries_pure_function(sandbox_client, sandbox_serv
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_no_automatic_replay_after_gateway_call(
-    sandbox_client, sandbox_service, mock_llm_redis, mock_llm_capture, system_user_id: str,
+    sandbox_client, mock_llm_redis, mock_llm_capture, system_user_id: str,
 ) -> None:
-    _ = sandbox_service
-    await mock_llm_redis([
-        {"type": "text", "content": json.dumps({"code": code})} for code in (
-            'async def run(args, state):\n    await files.list(limit=1)\n    raise ValueError("after gateway")',
-            "async def run(args, state):\n    return 42",
-        )
-    ])
+    await mock_llm_redis(python_codegen_responses(
+        'await files.list(limit=1)\nraise ValueError("after gateway")', "return 42",
+    ))
     with pytest.raises(ServiceClientError) as failed:
-        await sandbox_client.call(_request(
+        await sandbox_client.call(capability_request(
             "sandbox.codegen", {"task": "files.list then fail", "max_iterations": 2},
             user_id=system_user_id, allowed_capabilities=["sandbox.codegen", "files.list"],
         ))
@@ -218,18 +228,15 @@ async def test_codegen_scoped_catalog(sandbox_client, di) -> None:
 @pytest.mark.timeout(180)
 @pytest.mark.parametrize("grants", [[], ["sandbox.codegen"], ["sandbox.codegen", "files.read"]])
 async def test_task_cannot_grant_itself_tools(
-    sandbox_client, sandbox_service, mock_llm_redis, system_user_id: str, grants: list[str],
+    sandbox_client, mock_llm_redis, system_user_id: str, grants: list[str],
 ) -> None:
-    _ = sandbox_service
-    code = (
-        "async def run(args, state):\n"
-        "    try:\n"
-        '        return await tools.calculator(expression="6 * 7")\n'
-        "    except (NameError, AttributeError):\n"
-        '        return "method absent"'
-    )
-    await mock_llm_redis([{"type": "text", "content": json.dumps({"code": code})}])
-    response = await sandbox_client.call(_request(
+    await mock_llm_redis(python_codegen_responses(
+        "try:\n"
+        '    return await tools.calculator(expression="6 * 7")\n'
+        "except (NameError, AttributeError):\n"
+        '    return "method absent"'
+    ))
+    response = await sandbox_client.call(capability_request(
         "sandbox.codegen",
         {"task": "Use tools.calculator", "state": {"allowed_capabilities": ["tools.calculator"]}, "max_iterations": 1},
         user_id=system_user_id, allowed_capabilities=grants,

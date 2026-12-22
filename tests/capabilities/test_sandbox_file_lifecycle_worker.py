@@ -24,7 +24,7 @@ from core.capabilities.models import SANDBOX_EXEC_PATH
 from core.files.reader.models import DEFAULT_VIRTUAL_PAGE_SIZE
 from core.types import JsonObject, JsonValue, model_json_object, require_json_object
 from core.utils.tokens import get_token_service
-from tests.capabilities.capability_language_helpers import fetch_manifest
+from tests.fixtures.json_fields import required_string
 from tests.flows._flow_ui_session import a2a_send, text_message
 from tests.sandbox.publication import publish_function
 
@@ -83,6 +83,7 @@ async def _runner_request(
 
 @pytest.mark.asyncio
 async def test_worker_mixed_graph_file_create_replace_and_company_denial(
+    sdk_manifest: CapabilityManifest,
     flows_service: None,
     sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
@@ -181,7 +182,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
             message=text_message(context_id=session_id.split(":", 1)[1], text='run file lifecycle'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
+        assert required_string(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
             params={"session_id": session_id},
@@ -190,12 +191,11 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         assert state_response.status_code == 200, state_response.text
         state = _response_object(state_response)
     assert _string_list(state["pipeline"]) == ["python", "javascript", "go"]
-    assert _string_field(state, "response") == "beta"
-    file_id = _string_field(state, "file_id")
+    assert required_string(state, "response") == "beta"
+    file_id = required_string(state, "file_id")
 
     company2 = get_token_service().validate_token(auth_token_company2)
     assert company2 is not None
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
     denial_code = (
         "async def run(args, state):\n"
         "    errors = []\n"
@@ -216,7 +216,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         code=denial_code,
         company_id="company2",
         user_id=company2.user_id,
-        manifest=manifest,
+        manifest=sdk_manifest,
         args={"file_id": file_id},
     )
     async with AsyncClient(timeout=60.0) as client:
@@ -249,7 +249,7 @@ async def test_worker_mixed_graph_file_create_replace_and_company_denial(
         ),
         company_id="system",
         user_id=system_user_id,
-        manifest=manifest,
+        manifest=sdk_manifest,
         args={"file_id": file_id},
     )
     async with AsyncClient(timeout=120.0) as client:
@@ -413,9 +413,9 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 
 @pytest.mark.asyncio
 async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
+    sdk_manifest: CapabilityManifest,
     sandbox_services: dict[str, str],
 ) -> None:
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run_language(language: CapabilityLanguage, code: str) -> JsonObject:
         payload = await _runner_request(
@@ -423,7 +423,7 @@ async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
             code=code,
             company_id="system",
             user_id="test_user",
-            manifest=manifest,
+            manifest=sdk_manifest,
             args={},
         )
         async with AsyncClient(timeout=120.0) as client:
@@ -441,12 +441,12 @@ async def test_files_edit_ambiguous_and_replace_all_on_every_runner(
     languages: tuple[CapabilityLanguage, ...] = ("python", "javascript", "go", "csharp")
     for language in languages:
         result = await run_language(language, _EDIT_CODES[language])
-        assert "matched" in _string_field(result, "ambiguous")
+        assert "matched" in required_string(result, "ambiguous")
         replacements = result["replacements"]
         if isinstance(replacements, bool) or not isinstance(replacements, int):
             raise AssertionError("replacements must be an int")
         assert replacements == 2
-        assert base64.b64decode(_string_field(result, "body")) == b"beta beta"
+        assert base64.b64decode(required_string(result, "body")) == b"beta beta"
 
 
 
@@ -463,13 +463,6 @@ def _object_field(payload: JsonObject, key: str) -> JsonObject:
     if not isinstance(value, dict):
         raise AssertionError(f"{key} must be an object")
     return require_json_object(value, key)
-
-
-def _string_field(payload: JsonObject, key: str) -> str:
-    value = payload[key]
-    if not isinstance(value, str) or value == "":
-        raise AssertionError(f"{key} must be a non-empty string")
-    return value
 
 
 def _string_list(value: JsonValue) -> list[str]:
@@ -496,6 +489,7 @@ def _denial_message(parsed: CodeExecutionResponse) -> str:
 @pytest.mark.asyncio
 @pytest.mark.timeout(600)
 async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_bytes(
+    sdk_manifest: CapabilityManifest,
     flows_service: None,
     sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
@@ -585,7 +579,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
             message=text_message(context_id=session_id.split(":", 1)[1], text='run file scope'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
+        assert required_string(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
             params={"session_id": session_id},
@@ -593,9 +587,9 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
         )
         assert state_response.status_code == 200, state_response.text
         state = _response_object(state_response)
-        file_id = _string_field(state, "file_id")
+        file_id = required_string(state, "file_id")
         assert _string_list(state["pipeline"]) == ["python", "typescript"]
-        assert marker in _string_field(state, "read_text")
+        assert marker in required_string(state, "read_text")
         owner_download = await client.get(
             f"/flows/api/v1/files/download/{file_id}",
             headers=auth_headers_system,
@@ -616,7 +610,6 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
 
     company2 = get_token_service().validate_token(auth_token_company2)
     assert company2 is not None
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
     replace_code = (
         "async def run(args, state):\n"
         "    return await files.replace(file_id=args['file_id'], content='stolen', content_mode='raw')\n"
@@ -634,7 +627,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
                     code=code,
                     company_id="company2",
                     user_id=company2.user_id,
-                    manifest=manifest,
+                    manifest=sdk_manifest,
                     args={"file_id": file_id},
                 ),
             )
@@ -679,7 +672,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
             message=text_message(context_id=delete_session.split(":", 1)[1], text='delete file'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(deleted_task, "status"), "state") == "TASK_STATE_COMPLETED"
+        assert required_string(_object_field(deleted_task, "status"), "state") == "TASK_STATE_COMPLETED"
         gone = await client.get(
             f"/flows/api/v1/files/download/{file_id}",
             headers=auth_headers_system,
@@ -697,7 +690,7 @@ async def test_worker_typescript_replace_is_company_scoped_and_delete_removes_by
                 ),
                 company_id="system",
                 user_id=system_user_id,
-                manifest=manifest,
+                manifest=sdk_manifest,
                 args={"file_id": file_id},
             ),
         )
@@ -716,12 +709,13 @@ def _listed_ids(payload: JsonObject, key: str) -> list[str]:
     for item in raw:
         if not isinstance(item, dict):
             raise AssertionError(f"{key} items must be objects")
-        file_ids.append(_string_field(require_json_object(item, key), "file_id"))
+        file_ids.append(required_string(require_json_object(item, key), "file_id"))
     return file_ids
 
 
 @pytest.mark.asyncio
 async def test_files_list_glob_grep_stay_inside_company(
+    sdk_manifest: CapabilityManifest,
     sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
     auth_token_company2: str,
@@ -797,7 +791,7 @@ async def test_files_list_glob_grep_stay_inside_company(
             message=text_message(context_id=session_id.split(":", 1)[1], text='search files'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
+        assert required_string(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
             params={"session_id": session_id},
@@ -806,10 +800,9 @@ async def test_files_list_glob_grep_stay_inside_company(
         assert state_response.status_code == 200, state_response.text
         state = _response_object(state_response)
     assert _string_list(state["pipeline"]) == ["python", "typescript"]
-    assert _string_field(state, "response") == "found"
-    file_id = _string_field(state, "file_id")
+    assert required_string(state, "response") == "found"
+    file_id = required_string(state, "file_id")
 
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run(
         language: CapabilityLanguage,
@@ -827,7 +820,7 @@ async def test_files_list_glob_grep_stay_inside_company(
                     code=code,
                     company_id=company_id,
                     user_id=user_id,
-                    manifest=manifest,
+                    manifest=sdk_manifest,
                     args=args,
                 ),
             )
@@ -949,13 +942,6 @@ def _completed_result_from(parsed: CodeExecutionResponse) -> JsonObject:
     return require_json_object(parsed.result, "result")
 
 
-def _child_object(payload: JsonObject, key: str) -> JsonObject:
-    value = payload[key]
-    if not isinstance(value, dict):
-        raise AssertionError(f"{key} must be an object")
-    return require_json_object(value, key)
-
-
 def _match_line(payload: JsonObject, file_id: str) -> int | None:
     raw = payload["matches"]
     if not isinstance(raw, list):
@@ -965,7 +951,7 @@ def _match_line(payload: JsonObject, file_id: str) -> int | None:
         if not isinstance(item, dict):
             raise AssertionError("match must be an object")
         row = require_json_object(item, "match")
-        if _string_field(row, "file_id") != file_id:
+        if required_string(row, "file_id") != file_id:
             continue
         line = row["line"]
         if isinstance(line, bool) or not isinstance(line, int):
@@ -980,18 +966,18 @@ def _assert_name_search(
     file_id: str,
     binary_file_id: str,
 ) -> None:
-    listed = _listed_ids(_child_object(payload, "listed"), "items")
+    listed = _listed_ids(_object_field(payload, "listed"), "items")
     assert file_id in listed
     assert binary_file_id in listed
-    globbed = _listed_ids(_child_object(payload, "globbed"), "items")
+    globbed = _listed_ids(_object_field(payload, "globbed"), "items")
     assert file_id in globbed
     assert binary_file_id not in globbed
-    upper = _listed_ids(_child_object(payload, "upper"), "items")
+    upper = _listed_ids(_object_field(payload, "upper"), "items")
     assert file_id not in upper
-    matches = _child_object(payload, "matches")
+    matches = _object_field(payload, "matches")
     assert _match_line(matches, file_id) == 2
     assert _match_line(matches, binary_file_id) is None
-    missed = _child_object(payload, "missed")
+    missed = _object_field(payload, "missed")
     assert _listed_ids(missed, "matches") == []
 
 
@@ -1124,6 +1110,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
 
 @pytest.mark.asyncio
 async def test_files_search_variations_on_every_language(
+    sdk_manifest: CapabilityManifest,
     sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
     auth_token_company2: str,
@@ -1234,7 +1221,7 @@ async def test_files_search_variations_on_every_language(
             message=text_message(context_id=session_id.split(":", 1)[1], text='vary files'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
+        assert required_string(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED"
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
             params={"session_id": session_id},
@@ -1243,9 +1230,9 @@ async def test_files_search_variations_on_every_language(
         assert state_response.status_code == 200, state_response.text
         state = _response_object(state_response)
     assert _string_list(state["pipeline"]) == ["python", "typescript"]
-    assert _string_field(state, "response") == "varied"
-    file_id = _string_field(state, "file_id")
-    binary_file_id = _string_field(state, "binary_file_id")
+    assert required_string(state, "response") == "varied"
+    file_id = required_string(state, "file_id")
+    binary_file_id = required_string(state, "binary_file_id")
     search_args: JsonObject = {
         "upper_name": upper_name,
         "question_glob": question_glob,
@@ -1255,7 +1242,6 @@ async def test_files_search_variations_on_every_language(
         "file_id": file_id,
         "binary_file_id": binary_file_id,
     }
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
         async with AsyncClient(timeout=120.0) as client:
@@ -1266,7 +1252,7 @@ async def test_files_search_variations_on_every_language(
                     code=code,
                     company_id=company_id,
                     user_id=user_id,
-                    manifest=manifest,
+                    manifest=sdk_manifest,
                     args=args,
                 ),
             )
@@ -1283,8 +1269,8 @@ async def test_files_search_variations_on_every_language(
     assert python_search.status == "completed", python_search.error
     python_result = _completed_result_from(python_search)
     _assert_name_search(python_result, file_id=file_id, binary_file_id=binary_file_id)
-    assert "limit" in _string_field(python_result, "limit_error")
-    assert "pattern" in _string_field(python_result, "glob_error")
+    assert "limit" in required_string(python_result, "limit_error")
+    assert "pattern" in required_string(python_result, "glob_error")
 
     searches: tuple[tuple[CapabilityLanguage, str], ...] = (
         ("javascript", _SEARCH_JAVASCRIPT),
@@ -1355,6 +1341,7 @@ def _virtual_pages() -> str:
 
 @pytest.mark.asyncio
 async def test_files_read_walks_virtual_pages_across_languages(
+    sdk_manifest: CapabilityManifest,
     sandbox_services: dict[str, str],
     auth_headers_system: dict[str, str],
     auth_token_company2: str,
@@ -1510,7 +1497,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
             message=text_message(context_id=session_id.split(":", 1)[1], text='walk pages'),
             auth_headers=auth_headers_system,
         )
-        assert _string_field(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED", task
+        assert required_string(_object_field(task, "status"), "state") == "TASK_STATE_COMPLETED", task
         state_response = await client.get(
             "/flows/api/v1/tasks/state",
             params={"session_id": session_id},
@@ -1523,9 +1510,8 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
     assert state["saw1"] is True
     assert state["saw2"] is True
     assert state["saw_range"] is True
-    file_id = _string_field(state, "file_id")
+    file_id = required_string(state, "file_id")
 
-    manifest = CapabilityManifest.model_validate(await fetch_manifest(sandbox_services))
 
     async def run(language: CapabilityLanguage, code: str, *, company_id: str, user_id: str, args: JsonObject) -> CodeExecutionResponse:
         async with AsyncClient(timeout=120.0) as client:
@@ -1536,7 +1522,7 @@ async Task<object?> Run(Dictionary<string, object?> args, Dictionary<string, obj
                     code=code,
                     company_id=company_id,
                     user_id=user_id,
-                    manifest=manifest,
+                    manifest=sdk_manifest,
                     args=args,
                 ),
             )
@@ -1575,7 +1561,7 @@ async function run(args, state) {
     )
     assert walked.status == "completed", walked.error
     walked_result = _completed_result_from(walked)
-    walked_text = _string_field(walked_result, "text")
+    walked_text = required_string(walked_result, "text")
     assert "PAGE0" in walked_text
     assert "PAGE1" in walked_text
     assert "PAGE2-END" in walked_text

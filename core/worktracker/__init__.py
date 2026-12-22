@@ -2,8 +2,8 @@
 WorkItem — платформенное ядро задач.
 
 Нейтральный домен: модели, репозиторий и чистый `WorkItemService` (стейт-машина и
-валидация). Не зависит от конкретных сервисов (flows/crm) и не делает кросс-сервисных
-вызовов. Потребители (apps/worktracker, apps/flows, apps/crm) импортируют отсюда.
+валидация). Не зависит от конкретных сервисов (flows/networkle) и не делает кросс-сервисных
+вызовов. Потребители (apps/worktracker, apps/flows, apps/networkle) импортируют отсюда.
 
 Контракт и архитектура — `.cursor/rules/worktracker.mdc`.
 """
@@ -20,9 +20,9 @@ from core.worktracker.models import (
     Board,
     BoardColumn,
     CalendarEventLink,
-    CrmEntityLink,
     FileLink,
     FlowSessionLink,
+    NetworkleEntityLink,
     QueueAssignment,
     RagDocumentLink,
     StockLocationLink,
@@ -55,7 +55,7 @@ __all__ = [
     "Board",
     "BoardColumn",
     "CalendarEventLink",
-    "CrmEntityLink",
+    "NetworkleEntityLink",
     "FileLink",
     "FlowSessionLink",
     "QueueAssignment",

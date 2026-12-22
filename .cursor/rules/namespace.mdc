@@ -12,12 +12,12 @@ alwaysApply: false
 ## Модель
 
 - `Namespace` (`core/models/identity_models/namespace.py`) — таблица `namespaces`, алиас `shared`; первичный ключ `namespace_id` = `{company_id}:{name}`, уникальность `(company_id, name)`; адрес внутри компании — `name`. `partial_company_rows_by_namespace_id_asc(*, limit) -> list[Namespace]` — строки с `company_id IS NOT NULL`, только `name`, `company_id`, `kind`, `owner_user_id`, `ORDER BY namespace_id ASC`. `limit is None` не ограничивает. `Namespace.list_for_kinds_by_name_asc(kinds, *, limit, offset) -> list[Namespace]` — окно пространств этих `kind`, `ORDER BY name ASC`. Сырой SQL обходит scope менеджера.
-- Поля домена: `kind`, `owner_user_id` (обязателен при `kind=personal`, иначе `null`), `is_default`, `sync_settings`, `crm_settings`.
+- Поля домена: `kind`, `owner_user_id` (обязателен при `kind=personal`, иначе `null`), `is_default`, `sync_settings`, `networkle_settings`.
 - `kind`:
 
 | `kind` | Смысл | Создание |
 |---|---|---|
-| `company_workspace` | отдел или проект | admin, CRM-шаблон, lightweight create |
+| `company_workspace` | отдел или проект | admin, NetWorkle-шаблон, lightweight create |
 | `personal` | личный каталог пользователя (почта, private RAG) | только `ensure_personal_namespace` |
 | `technical` | системные слоты (`office-catalog-*`, `llm-memory-*`, `wiki-restricted-*`) | `get_or_create(..., kind=technical)` в сервисах |
 
@@ -28,15 +28,15 @@ alwaysApply: false
 3. OpenFGA type — `platform_namespace:{company_id}/{name}`; Check до existence (`AuthzService.require_can_view`): нет права — 403, 404 — только после успешного Check → `authorization.mdc`.
 4. Почта и личная семантика пишут только в personal namespace владельца; несколько `MailboxBinding` пользователя — один personal namespace с `mailbox_binding_id` в metadata. `[без гейта]`
 5. RAG `namespace_id` для `company_workspace` и `personal` — `Namespace.name` плюс фильтр `company_id` в поиске; `technical` — свой slug в том же реестре; запись и поиск RAG требуют строки реестра (`require_registered_rag_namespace`) → `rag.mdc`.
-6. Списки: `list_company_workspaces` — продуктовые пикеры (CRM, Sync, Office); `NamespaceService.list()` без `kinds` — консоль (`company_workspace` + `personal`, без `technical`).
-7. Personal namespace — не CRM-сущность `member`: CRM-сущности живут в `company_workspace`.
+6. Списки: `list_company_workspaces` — продуктовые пикеры (NetWorkle, Sync, Office); `NamespaceService.list()` без `kinds` — консоль (`company_workspace` + `personal`, без `technical`).
+7. Personal namespace — не NetWorkle-сущность `member`: NetWorkle-сущности живут в `company_workspace`.
 
 ### Пространства памяти
-Память агента не получает отдельный `NamespaceKind`, префикс или имя от `flow_id`. Это обычный `company_workspace` namespace с явным именем, созданный через CRM-шаблон `agent_memory`; признак банка живёт в `NamespaceCRMSettings`.
+Память агента не получает отдельный `NamespaceKind`, префикс или имя от `flow_id`. Это обычный `company_workspace` namespace с явным именем, созданный через NetWorkle-шаблон `agent_memory`; признак банка живёт в `NamespaceNetworkleSettings`.
 
 ## Интеграции
 
-- Sync хранит только `Namespace.sync_settings`; имя, описание и `crm_settings` меняет CRM → `sync.mdc`, `crm.mdc`.
+- Sync хранит только `Namespace.sync_settings`; имя, описание и `networkle_settings` меняет NetWorkle → `sync.mdc`, `networkle.mdc`.
 - Выбор пространства в UI — `setPlatformNamespaceSelection`; в запросе — заголовок `X-Platform-Namespace` или `PlatformEvent.meta.namespace` → `office.mdc`, `wiki.mdc`.
 - Общий `op_namespaces_list` (`core/namespace/operations.py`) регистрируют каталоги office, rag и wiki → `architecture.mdc` § Операция op_*.
 

@@ -151,18 +151,28 @@ def test_company_fallback_models_require_explicit_provider() -> None:
         )
 
 
-async def test_byok_company_primary_rejects_platform_cost_fallback(di: FlowsDi) -> None:
+@pytest.mark.parametrize(
+    ("primary", "base_url", "fallback"),
+    [
+        ("openrouter", "https://openrouter.ai/api/v1", "openrouter"),
+        ("custom:corp", None, "openrouter"),
+        ("openrouter", None, "custom:corp"),
+        (LINNEX_LLM_PROVIDER, None, "custom:corp"),
+    ],
+)
+async def test_company_fallback_cannot_switch_payer(
+    di: FlowsDi, primary: str, base_url: str | None, fallback: str,
+) -> None:
     _set_company(
         {
             METADATA_KEY: CompanyAIProviders(
+                custom_providers=[_corp_custom_provider()],
                 llm_chat=CompanyLLMOverride(
-                    provider="openrouter",
-                    model="company/primary",
-                    base_url="https://openrouter.ai/api/v1",
-                    fallback_models=[
-                        LLMCallConfig(provider="openrouter", model="platform/fallback"),
-                    ],
-                )
+                    provider=primary,
+                    base_url=base_url,
+                    model="auto" if primary == LINNEX_LLM_PROVIDER else "company/primary",
+                    fallback_models=[LLMCallConfig(provider=fallback, model="company/fallback")],
+                ),
             ).to_metadata_dict()
         }
     )

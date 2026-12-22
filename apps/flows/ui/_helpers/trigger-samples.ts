@@ -150,7 +150,7 @@ export const CRON_SAMPLE_PAYLOAD = Object.freeze({
 /** Sample platform_event trigger payload (bus envelope fields for mapping). */
 export const PLATFORM_EVENT_SAMPLE_PAYLOAD = Object.freeze({
     event_id: 'evt_example_001',
-    event_type: 'crm/entity/created',
+    event_type: 'networkle/entity/created',
     company_id: 'company_example',
     actor_user_id: 'user_example',
     occurred_ts: 1753362000,

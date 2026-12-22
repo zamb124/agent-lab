@@ -14,14 +14,15 @@ import pytest
 from core.identity.mcp_access import grant_reference
 from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
 from core.identity.pkce import pkce_challenge_s256
-from tests.sdk.client_oauth_pilot import (
+from tests.fixtures.shared_setup import exclusive_slot
+from tests.sdk.codex_client import configure_codex, serve_platform
+from tests.sdk.oauth_client import (
     approve_calendar,
     clean_profile,
     prepare_keychain,
     verify_catalog,
 )
-from tests.sdk.codex_mcp_pilot import configure_codex, serve_platform
-from tests.ui.desktop.native import native_window_lock, start_native_app
+from tests.ui.desktop.native import start_native_app
 
 
 @pytest.mark.asyncio
@@ -65,7 +66,7 @@ async def test_one_click_registers_client(
         origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
         consent = asyncio.Queue()
         async with (
-            native_window_lock(),
+            exclusive_slot("desktop-e2e"),
             serve_platform(app, frontend_app, sock, consent_requests=consent) as statuses,
         ):
             async with httpx.AsyncClient(base_url=origin, trust_env=False, timeout=45) as session:

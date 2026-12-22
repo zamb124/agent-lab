@@ -1,7 +1,7 @@
 flow_id: deal_brief
 name: Подготовка к переговорам
 description: Справка Word по карточке сделки в NetWorkle. Уточните дату встречи и обновите факты перед разговором.
-tags: [crm, documents]
+tags: [networkle, documents]
 permission: []
 entry: brief
 nodes:
@@ -16,7 +16,7 @@ nodes:
 
       GUIDE = ("Вставьте ссылку на карточку сделки в NetWorkle. "
                "На следующей строке укажите дату и время по Москве, например 18.12.2026 14:30.")
-      LINK = r"(?:https?://[^/?#\s]+)?/crm/entities/([a-zA-Z0-9_-]+)/?"
+      LINK = r"(?:https?://[^/?#\s]+)?/networkle/entities/([a-zA-Z0-9_-]+)/?"
       QUESTIONS = [
           "Что изменилось после последней договорённости?",
           "Какие условия ещё мешают принять решение?",
@@ -51,7 +51,7 @@ nodes:
               except ValueError:
                   return {"response": GUIDE}
           try:
-              response = await crm.get_entity(entity_id=eid)
+              response = await networkle.get_entity(entity_id=eid)
           except RuntimeError:
               return {"response": "Карточка недоступна. Проверьте доступ в NetWorkle и ссылку на сделку."}
           card = response["entity"]
@@ -65,18 +65,18 @@ nodes:
           snapshot = {"eid": eid, "name": name, "facts": facts, "when": when}
           same = previous and all(previous[key] == value for key, value in snapshot.items())
           blocks = [{"type": "heading", "block_id": "meeting", "text": f"{name} · {when} МСК"},
-                    {"type": "link", "block_id": "deal", "url": "/crm/entities/" + eid, "label": "Открыть сделку"}]
+                    {"type": "link", "block_id": "deal", "url": "/networkle/entities/" + eid, "label": "Открыть сделку"}]
           result = {}
           if same:
               fid = previous["fid"]
               note = "Время и карточка без изменений. Справка уже готова."
           else:
               lines = ["# " + name, when + " МСК", "## Из карточки сделки", *facts,
-                       "## Вопросы для разговора", *["- " + q for q in QUESTIONS], "Источник · /crm/entities/" + eid]
+                       "## Вопросы для разговора", *["- " + q for q in QUESTIONS], "Источник · /networkle/entities/" + eid]
               doc = await files.create(content="\n\n".join(lines), original_name=f"Переговоры-{when[:10]}.docx",
                                        content_mode="markdown", docx_language="ru")
               fid = doc["file_id"]
-              note = "Справка готова. Вопросы для разговора приведены отдельно от записи в CRM."
+              note = "Справка готова. Вопросы для разговора приведены отдельно от записи в NETWORKLE."
               result["files"] = [doc]
           ticket = state["task_id"]
           blocks.extend([

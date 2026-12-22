@@ -1,6 +1,6 @@
 # Deployment Version
 
-`platform-deployment-version` импортируется из `@platform/lib/components/platform-deployment-version.js`. Источник контракта: `core/frontend/static/lib/components/platform-deployment-version.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-deployment-version` импортируется из `@platform/lib/components/platform-deployment-version.js`. Источник контракта: `core/frontend/static/lib/components/platform-deployment-version.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-media-surfaces.spec.ts`.
 
 ## Назначение
 
@@ -54,6 +54,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-deployment-version/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-media-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-deployment-version/playwright.spec.py -v
 ```

@@ -1,36 +1,36 @@
 capability,builtin,sdk_namespace,sdk_method,languages,input_required,output_type
 channel.send,,channel,send,python javascript typescript go csharp,content,object
 channel.send_with_buttons,,channel,send_with_buttons,python javascript typescript go csharp,content buttons,object
-crm.analyze_note_text,crm_analyze_note_text,crm,analyze_note_text,python javascript typescript go csharp,note_id,object
-crm.apply_analysis_draft,crm_apply_analysis_draft,crm,apply_analysis_draft,python javascript typescript go csharp,note_id,object
-crm.create_activity_task,crm_create_activity_task,crm,create_activity_task,python javascript typescript go csharp,title,object
-crm.create_entity,crm_create_entity,crm,create_entity,python javascript typescript go csharp,entity_type name,object
-crm.create_note,,crm,create_note,python javascript typescript go csharp,name description,object
-crm.create_note_and_analyze,crm_create_note_and_analyze,crm,create_note_and_analyze,python javascript typescript go csharp,name description,object
-crm.create_relationship,crm_create_relationship,crm,create_relationship,python javascript typescript go csharp,source_entity_id target_entity_id relationship_type,object
-crm.daily_summary,crm_daily_summary,crm,daily_summary,python javascript typescript go csharp,date,object
-crm.delete_entity,crm_delete_entity,crm,delete_entity,python javascript typescript go csharp,entity_id,object
-crm.delete_relationship,crm_delete_relationship,crm,delete_relationship,python javascript typescript go csharp,relationship_id,object
-crm.discard_analysis_draft,crm_discard_analysis_draft,crm,discard_analysis_draft,python javascript typescript go csharp,note_id,object
-crm.dismiss_suggest,crm_dismiss_suggest,crm,dismiss_suggest,python javascript typescript go csharp,suggest_id,object
-crm.entity_related,crm_entity_related,crm,entity_related,python javascript typescript go csharp,entity_id,object
-crm.get_entity,crm_get_entity,crm,get_entity,python javascript typescript go csharp,entity_id,object
-crm.import_memory,crm_memory_import,crm,import_memory,python javascript typescript go csharp,namespace selections,object
-crm.knowledge_import_status,crm_knowledge_import_status,crm,knowledge_import_status,python javascript typescript go csharp,,object
-crm.list_activity_tasks,crm_list_activity_tasks,crm,list_activity_tasks,python javascript typescript go csharp,,object
-crm.list_entity_types,crm_list_entity_types,crm,list_entity_types,python javascript typescript go csharp,,object
-crm.list_notes,crm_list_notes,crm,list_notes,python javascript typescript go csharp,date_from,object
-crm.list_relationship_types,crm_list_relationship_types,crm,list_relationship_types,python javascript typescript go csharp,,object
-crm.list_relationships,crm_list_relationships,crm,list_relationships,python javascript typescript go csharp,,object
-crm.list_suggests,crm_list_suggests,crm,list_suggests,python javascript typescript go csharp,,object
-crm.merge_entities,crm_merge_entities,crm,merge_entities,python javascript typescript go csharp,survivor_entity_id source_entity_id,object
-crm.period_summary,crm_period_summary,crm,period_summary,python javascript typescript go csharp,date_from date_to,object
-crm.recall_memory,crm_memory_recall,crm,recall_memory,python javascript typescript go csharp,namespace query,object
-crm.resolve_suggest,crm_resolve_suggest,crm,resolve_suggest,python javascript typescript go csharp,suggest_id,object
-crm.retain_memory,crm_memory_retain,crm,retain_memory,python javascript typescript go csharp,namespace content idempotency_key,object
-crm.search_entities,crm_search_entities,crm,search_entities,python javascript typescript go csharp,query,object
-crm.shortest_path,crm_shortest_path,crm,shortest_path,python javascript typescript go csharp,from_entity_id to_entity_id,object
-crm.update_entity,crm_update_entity,crm,update_entity,python javascript typescript go csharp,entity_id,object
+networkle.analyze_note_text,networkle_analyze_note_text,networkle,analyze_note_text,python javascript typescript go csharp,note_id,object
+networkle.apply_analysis_draft,networkle_apply_analysis_draft,networkle,apply_analysis_draft,python javascript typescript go csharp,note_id,object
+networkle.create_activity_task,networkle_create_activity_task,networkle,create_activity_task,python javascript typescript go csharp,title,object
+networkle.create_entity,networkle_create_entity,networkle,create_entity,python javascript typescript go csharp,entity_type name,object
+networkle.create_note,,networkle,create_note,python javascript typescript go csharp,name description,object
+networkle.create_note_and_analyze,networkle_create_note_and_analyze,networkle,create_note_and_analyze,python javascript typescript go csharp,name description,object
+networkle.create_relationship,networkle_create_relationship,networkle,create_relationship,python javascript typescript go csharp,source_entity_id target_entity_id relationship_type,object
+networkle.daily_summary,networkle_daily_summary,networkle,daily_summary,python javascript typescript go csharp,date,object
+networkle.delete_entity,networkle_delete_entity,networkle,delete_entity,python javascript typescript go csharp,entity_id,object
+networkle.delete_relationship,networkle_delete_relationship,networkle,delete_relationship,python javascript typescript go csharp,relationship_id,object
+networkle.discard_analysis_draft,networkle_discard_analysis_draft,networkle,discard_analysis_draft,python javascript typescript go csharp,note_id,object
+networkle.dismiss_suggest,networkle_dismiss_suggest,networkle,dismiss_suggest,python javascript typescript go csharp,suggest_id,object
+networkle.entity_related,networkle_entity_related,networkle,entity_related,python javascript typescript go csharp,entity_id,object
+networkle.get_entity,networkle_get_entity,networkle,get_entity,python javascript typescript go csharp,entity_id,object
+networkle.import_memory,networkle_memory_import,networkle,import_memory,python javascript typescript go csharp,namespace selections,object
+networkle.knowledge_import_status,networkle_knowledge_import_status,networkle,knowledge_import_status,python javascript typescript go csharp,,object
+networkle.list_activity_tasks,networkle_list_activity_tasks,networkle,list_activity_tasks,python javascript typescript go csharp,,object
+networkle.list_entity_types,networkle_list_entity_types,networkle,list_entity_types,python javascript typescript go csharp,,object
+networkle.list_notes,networkle_list_notes,networkle,list_notes,python javascript typescript go csharp,date_from,object
+networkle.list_relationship_types,networkle_list_relationship_types,networkle,list_relationship_types,python javascript typescript go csharp,,object
+networkle.list_relationships,networkle_list_relationships,networkle,list_relationships,python javascript typescript go csharp,,object
+networkle.list_suggests,networkle_list_suggests,networkle,list_suggests,python javascript typescript go csharp,,object
+networkle.merge_entities,networkle_merge_entities,networkle,merge_entities,python javascript typescript go csharp,survivor_entity_id source_entity_id,object
+networkle.period_summary,networkle_period_summary,networkle,period_summary,python javascript typescript go csharp,date_from date_to,object
+networkle.memory_recall,networkle_memory_recall,networkle,memory_recall,python javascript typescript go csharp,namespace query,object
+networkle.resolve_suggest,networkle_resolve_suggest,networkle,resolve_suggest,python javascript typescript go csharp,suggest_id,object
+networkle.memory_retain,networkle_memory_retain,networkle,memory_retain,python javascript typescript go csharp,namespace content idempotency_key,object
+networkle.search_entities,networkle_search_entities,networkle,search_entities,python javascript typescript go csharp,query,object
+networkle.shortest_path,networkle_shortest_path,networkle,shortest_path,python javascript typescript go csharp,from_entity_id to_entity_id,object
+networkle.update_entity,networkle_update_entity,networkle,update_entity,python javascript typescript go csharp,entity_id,object
 db.execute,db_execute,db,execute,python javascript typescript go csharp,sql datasource_id,object
 db.query,db_query,db,query,python javascript typescript go csharp,sql datasource_id,object
 db.schema,db_schema,db,schema,python javascript typescript go csharp,datasource_id,object

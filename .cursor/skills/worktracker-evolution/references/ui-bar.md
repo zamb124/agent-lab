@@ -6,7 +6,7 @@ Worktracker — витрина Платформы: его интерфейс —
 
 ## Дополнения к законам
 
-- **Закон 1, перенос карточки.** В Worktracker перенеси по `board_column_id`, в CRM по `state`. Выполни мышью и клавиатурой. Проверь независимость двух карточек, повторную смену цели до ответа, поздний отказ и новое событие после подтверждения. Сверь обе сессии, строку и инспектор → `worktracker.mdc` § Инварианты, `ui_factories.mdc` § Намерение и исход.
+- **Закон 1, перенос карточки.** В Worktracker перенеси по `board_column_id`, в NetWorkle по `state`. Выполни мышью и клавиатурой. Проверь независимость двух карточек, повторную смену цели до ответа, поздний отказ и новое событие после подтверждения. Сверь обе сессии, строку и инспектор → `worktracker.mdc` § Инварианты, `ui_factories.mdc` § Намерение и исход.
 
 ![Доска: каждая карточка в своём «Moving…»](../../frontend-engineer/references/immediate-intent/board-moving.png)
 
@@ -29,7 +29,7 @@ Worktracker — витрина Платформы: его интерфейс —
 | очереди | список, участники: добавить и убрать |
 | палитра | ⌘K → ключ задачи → карточка |
 | mobile | bottom nav, sheet свойств, edge-swipe назад |
-| чужой SPA | `platform-work-item-board`, `platform-work-item-row` и `platform-work-item-detail` в CRM |
+| чужой SPA | `platform-work-item-board`, `platform-work-item-row` и `platform-work-item-detail` в NetWorkle |
 
 Каждая мутация сценария проходит четыре исхода по разделу «Проверка экрана» `.cursor/skills/frontend-engineer/references/immediate-intent.md`. Новый экран среза добавляет строку в таблицу в том же изменении.
 

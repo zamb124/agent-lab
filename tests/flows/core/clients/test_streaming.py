@@ -33,13 +33,13 @@ from a2a.types.a2a_pb2 import (
 from apps.flows.config import get_settings
 from apps.flows.src.a2a import A2ATaskProjectionService
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.streaming import Emitter, EventSubscriber, InMemoryEmitter, StreamEvent
 from apps.flows.src.streaming.subscriber import event_platform_sequence, is_final_event
 from core.a2a import TERMINAL_A2A_TASK_STATES, mapping_from_struct, struct_from_mapping
 from core.a2a.task_stream import parse_event
 from core.clients.redis_client import RedisClient
 from core.types import JsonObject
+from tests.flows.fixtures.state import workflow_state
 
 
 def _status_event(
@@ -103,11 +103,8 @@ class TestIsFinalEvent:
     @pytest.mark.asyncio
     async def test_ping_event_is_working_non_final(self):
         """Heartbeat идет как statusUpdate WORKING и не закрывает stream."""
-        state = ExecutionState(
-            task_id="task-ping",
-            context_id="ctx-ping",
-            user_id="test-user",
-            session_id="test-agent:ctx-ping",
+        state = workflow_state(
+            flow_id="test-agent", task_id="task-ping", context_id="ctx-ping", user_id="test-user"
         )
         emitter = InMemoryEmitter(state)
 
@@ -189,11 +186,11 @@ class TestInMemoryEmitterArtifacts:
 
     @pytest.mark.asyncio
     async def test_text_chunks_share_artifact_id_until_last_chunk(self):
-        state = ExecutionState(
+        state = workflow_state(
+            flow_id="test-flow",
             task_id="task-stable-artifact",
             context_id="context-stable-artifact",
             user_id="test-user",
-            session_id="test-flow:context-stable-artifact",
         )
         emitter = InMemoryEmitter(state)
 
@@ -301,11 +298,8 @@ class TestStreamingWithToolCalls:
         task_id = f"test-tool-call-flow-{suffix}"
         context_id = f"test-context-{suffix}"
 
-        state = ExecutionState(
-            task_id=task_id,
-            context_id=context_id,
-            user_id="test-user",
-            session_id=f"test-agent:{context_id}",
+        state = workflow_state(
+            flow_id="test-agent", task_id=task_id, context_id=context_id, user_id="test-user"
         )
         projection_service = A2ATaskProjectionService(redis_client=redis_client)
         _ = await A2ATaskProjection.ensure_task(

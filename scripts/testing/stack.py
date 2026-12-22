@@ -3,8 +3,8 @@
 
 `make test-up` вызывает `scripts.testing.stack up --infra`: параллельно стартует все granian
 HTTP-сервисы и TaskIQ-воркеры, параллельно ждёт их readiness и пишет манифест
-`/tmp/platform_test_stack.json`. pytest-воркеры процессы не стартуют и не
-убивают — фикстуры в `tests/fixtures/services.py` только проверяют готовность.
+`/tmp/platform_test_stack.json`. По запросу фикстуры стек добавляет один TaskIQ
+scheduler под межпроцессной блокировкой. Остановка всех процессов общая.
 
 Команды:
     uv run python -m scripts.testing.stack up
@@ -17,6 +17,7 @@ HTTP-сервисы и TaskIQ-воркеры, параллельно ждёт и
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import math
 import os
@@ -25,19 +26,22 @@ import subprocess
 import sys
 import threading
 import time
-from concurrent.futures import Future, ThreadPoolExecutor
+from collections.abc import Callable
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, as_completed, wait
 from dataclasses import dataclass, field
 from http.client import HTTPResponse
 from pathlib import Path
-from typing import cast
+from typing import cast, get_args
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
 
+import psutil
 import redis
 import redis.exceptions as redis_exceptions
-from pydantic import TypeAdapter
+from pydantic import BaseModel
 
+from apps.worker_manifest import WORKERS
 from core.capabilities import (
     CapabilityExecutionContext,
     CapabilityExecutionTokenClaims,
@@ -59,14 +63,15 @@ from core.types import (
 from core.utils.time import utcnow_iso
 from mobile.scripts.firebase_profile import stack_fcm_env
 from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCatalog, cleanup
-from scripts.testing.stack_lock import STACK_LOCK_FD, acquire_stack
+from scripts.testing.processes import is_live
+from scripts.testing.resources import FlowSeedStage, stack_stage
+from scripts.testing.stack_lock import acquire_stack
 from tests.fixtures.test_database_env import (
-    TEST_CRM_PORT,
     TEST_DATABASE_ENV,
-    TEST_LIVEKIT_API_SECRET,
-    TEST_OFFICE_JWT_SECRET,
+    TEST_NETWORKLE_PORT,
     TEST_RAG_PORT,
     TEST_SANDBOX_PORT,
+    configure_test_process,
     ensure_local_no_proxy,
     load_openfga_test_env_overlay,
 )
@@ -96,7 +101,7 @@ STACK_READINESS_TIMEOUT_SEC = float(
     os.environ.get("TEST_STACK_READINESS_TIMEOUT_SEC", "180")
 )
 
-_TASKIQ_REDIS_URL = "redis://localhost:63792/1"
+_TASKIQ_REDIS_URL = TEST_DATABASE_ENV["TASKS__BROKER_URL"]
 _TASKIQ_CONSUMER_GROUP = "taskiq"
 
 # Общие env переменные для всех сервисов стека (те же БД, что в conftest и миграциях).
@@ -106,37 +111,12 @@ COMMON_TEST_ENV: dict[str, str] = {
     "PYTHONUNBUFFERED": "1",
     # Статический scope для запросов без X-Test-Scope (браузер/Electron в E2E-фазах -n0).
     TEST_SCOPE_DEFAULT_ENV: TEST_SCOPE_STATIC_E2E,
-    "DATABASE__REDIS_URL": "redis://localhost:63792/0",
-    "TASKS__BROKER_URL": "redis://localhost:63792/1",
-    # DevInterServiceProxy: браузер на :9021 с путём /flows/... → flows_service_url (см. integrations.mdc).
-    "SERVER__ENV": "test",
-    "SERVER__DEFAULT_TENANT_ID": "test_tenant",
     # В TESTING генерация картинок идёт через MockLLM — фича обязана быть включена
     # независимо от машинного conf.local.json разработчика (ENV выше его в каскаде).
     "IMAGE_GEN__ENABLED": "true",
     "IMAGE_GEN__MODEL": "auto",
-    "SERVER__FLOWS_SERVICE_URL": "http://localhost:9001",
-    "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
-    "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
-    "SERVER__WIKI_SERVICE_URL": "http://localhost:9023",
-    "SERVER__SEARCH_SERVICE_URL": "http://localhost:9010",
-    "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
-    "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
-    "SERVER__WORKTRACKER_SERVICE_URL": "http://localhost:9021",
-    "SERVER__SECRETS_SERVICE_URL": "http://localhost:9022",
-    "SERVER__SHOP_SERVICE_URL": "http://localhost:9027",
-    "SERVER__SCHEDULER_SERVICE_URL": "http://localhost:9006",
-    "SERVER__OFFICE_SERVICE_URL": "http://localhost:9008",
-    "OFFICE__JWT_SECRET": TEST_OFFICE_JWT_SECRET,
-    "OFFICE__DOCUMENT_SERVER_PUBLIC_URL": "http://localhost:18088",
-    "OFFICE__CALLBACK_PUBLIC_BASE_URL": "http://host.docker.internal:9008",
-    "SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL": "http://localhost:18088",
-    "VOICE__STT__PROVIDER": "mock",
-    "VOICE__STT__MOCK_TRANSCRIPT_TEXT": "Тестовая транскрипция sync worker",
-    "CALLS__LIVEKIT_URL": "ws://localhost:7890",
+    "SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL": TEST_DATABASE_ENV["OFFICE__DOCUMENT_SERVER_PUBLIC_URL"],
     "CALLS__LIVEKIT_PUBLIC_URL": "http://localhost:7890",
-    "CALLS__LIVEKIT_API_KEY": "devkey",
-    "CALLS__LIVEKIT_API_SECRET": TEST_LIVEKIT_API_SECRET,
     # Реальный GreenMail MTA (docker-compose): IMAPS-cert — self-signed из образа,
     # PEM закоммичен в tests/certs/greenmail-test-ca.pem; hostname-check off,
     # потому что CN серта не содержит localhost (цепочка всё равно верифицируется).
@@ -144,33 +124,16 @@ COMMON_TEST_ENV: dict[str, str] = {
         Path(__file__).resolve().parents[2] / "tests/certs/greenmail-test-ca.pem"
     ),
     "MAIL__TLS__CHECK_HOSTNAME": "false",
-    "S3__ENABLED": "true",
-    "S3__ENDPOINT_URL": "http://localhost:19002",
-    "S3__BUCKET_NAME": "test-bucket",
-    "S3__ACCESS_KEY_ID": "s3admin",
-    "S3__SECRET_ACCESS_KEY": "s3admin",
-    "S3__REGION_NAME": "us-east-1",
-    "S3__PROVIDER": "seaweedfs",
-    "S3__PATH_STYLE": "true",
     "PUSH__ENABLED": "true",
     "PUSH__VAPID_PUBLIC_KEY": "BP1OB4uP0WSgQqumAOefg1PdsN9S7qA1-UK26qjSPa11ylB1HgbcrVi6peEUkhkdfrADeTa_dwypXYiucfbu3JQ",
     "PUSH__VAPID_PRIVATE_KEY": "lwzkecdrLZYcyUVhYUQuAnXYk92xup132qCCk5BtUEs",
     "PUSH__VAPID_EMAIL": "test@linnex.io",
-    "RAG__ENABLED": "true",
-    "RAG__DEFAULT_PROVIDER": "pgvector",
-    "RAG__PROVIDERS__PGVECTOR__ENABLED": "true",
-    "RAG__EMBEDDING__PROVIDER": "provider_litserve",
-    "RAG__EMBEDDING__API__MODEL": "qwen/qwen3-embedding-0.6b",
-    "RAG__EMBEDDING__API__DIMENSION": "1024",
-    "RAG__EMBEDDING__API__MRL_OUTPUT_DIMENSION": "1024",
-    "LLM__OPENROUTER__API_KEY": "sk-test-key",
     # Геокодинг провайдера — эмулятор Nominatim стека (не внешний OSM):
     # неизвестный адрес → [] → address_unverifiable, "lat,lng" → точка.
     "GEOCODING__NOMINATIM_BASE_URL": "http://127.0.0.1:18098",
-    "SERVER__GEO_SERVICE_URL": "http://127.0.0.1:9028",
     # DownloadService ФИАС — эмулятор стека (не внешний fias.nalog.ru).
     "GAR_INFO_URL": "http://127.0.0.1:18101/WebServices/Public",
-    # Observability-бэкенды в стеке отсутствуют: flows logs/traces ops ждут
+    # Чтение логов и трейсов из Flows изолировано от экспорта OTLP. Эти операции ждут
     # *_failed (unavailable), а не пустой succeeded от чужого dev-стека
     # на localhost:3100/3200. Порт 1 — гарантированный ConnectError.
     "LOGGING__LOKI_URL": "http://127.0.0.1:1/loki/api/v1/push",
@@ -217,75 +180,43 @@ def bootstrap_test_environment() -> None:
     """Probe-токены подписываются в родительском процессе test_stack — env как у дочерних сервисов."""
     from core.config.base import BaseSettings, set_settings
 
-    _ = os.environ.setdefault("TESTING", "true")
-    for key, value in TEST_DATABASE_ENV.items():
-        _ = os.environ.setdefault(key, value)
+    configure_test_process()
     set_settings(BaseSettings())
 
 
-def default_pytest_workers() -> int:
-    """xdist-воркеров по ресурсам машины: min(BASELINE, cpu-бюджет, ram_gb//4), минимум 2.
-
-    cpu//2 — половина ядер остаётся стеку granian/TaskIQ/Docker/IDE. Под coverage
-    (TEST_COVERAGE=1) воркер жрёт ~1.5-2 ядра — cpu//3, иначе connect() к сервисам
-    и docker-портам вылетает за клиентский таймаут от CPU starvation. ram_gb//4 —
-    пик RSS воркера ~1GB (импорт платформы), иначе swap. Больше BASELINE машина
-    тоже не получает: таймаут-политика набрана под -n10.
-    """
-    cpu = os.process_cpu_count() or os.cpu_count() or 4
-    cpu_budget = 3 if os.environ.get("TEST_COVERAGE") == "1" else 2
-    bounds = [cpu // cpu_budget]
-    try:
-        ram_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1 << 30)
-    except (ValueError, OSError, AttributeError):
-        ram_gb = 0
-    if ram_gb > 0:
-        bounds.append(int(ram_gb) // 4)
-    return max(2, min(BASELINE_PYTEST_WORKERS, *bounds))
-
-
-def resolve_pytest_workers() -> int:
+def resolve_pytest_workers(*, coverage: bool | None = None, ui: bool = False) -> int:
+    """Budget once for the shared stack, browser, and xdist processes."""
     raw = os.environ.get("WORKERS", "").strip()
-    if raw == "" or raw == "auto":
-        return default_pytest_workers()
-    return int(raw)
-
-
-BASELINE_UI_E2E_WORKERS = 8
-
-
-def default_ui_e2e_workers() -> int:
-    """xdist-воркеров UI E2E по ресурсам машины: min(8, cpu//2, ram_gb//3), минимум 2.
-
-    UI-воркер — это pytest-процесс + отдельный Chromium (~2-3GB RSS на пару
-    под нагрузкой), поэтому ram-бюджет жёстче, чем у unit-воркеров (//4 там,
-    //3 здесь — браузер тяжелее платформенного импорта). cpu//2 оставляет
-    половину ядер стеку granian/TaskIQ/Docker. Выше BASELINE машина не
-    получает: --dist=loadfile таймаут-политика набрана под -n5..-n8.
-    """
+    if raw not in ("", "auto"):
+        workers = int(raw)
+        if workers < 1:
+            raise ValueError("WORKERS должен быть положительным")
+        return workers
+    if coverage is None:
+        coverage = os.environ.get("TEST_COVERAGE") == "1"
     cpu = os.process_cpu_count() or os.cpu_count() or 4
-    bounds = [cpu // 2]
+    bounds = [8 if ui else BASELINE_PYTEST_WORKERS, cpu // (3 if coverage or ui else 2)]
     try:
-        ram_gb = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") / (1 << 30)
+        pages = os.sysconf("SC_PHYS_PAGES")
+        page_size = os.sysconf("SC_PAGE_SIZE")
     except (ValueError, OSError, AttributeError):
-        ram_gb = 0
-    if ram_gb > 0:
-        bounds.append(int(ram_gb) // 3)
-    return max(2, min(BASELINE_UI_E2E_WORKERS, *bounds))
+        pass
+    else:
+        if pages > 0 and page_size > 0:
+            bounds.append(pages * page_size // (4 << 30))
+    return max(2, min(bounds))
 
 
 def stack_scale_factor(pytest_workers: int | None = None) -> float:
     workers = pytest_workers if pytest_workers is not None else resolve_pytest_workers()
-    if workers <= BASELINE_PYTEST_WORKERS:
-        return 1.0
+    if workers < 1:
+        raise ValueError("WORKERS должен быть положительным")
     return workers / BASELINE_PYTEST_WORKERS
 
 
 def scale_stack_workers(baseline: int, pytest_workers: int | None = None) -> int:
-    workers = pytest_workers if pytest_workers is not None else resolve_pytest_workers()
-    if workers <= BASELINE_PYTEST_WORKERS:
-        return baseline
-    return max(baseline, math.ceil(baseline * workers / BASELINE_PYTEST_WORKERS))
+    """Keep capacity for nested service calls without booting a ten-worker stack for a small slice."""
+    return max(min(2, baseline), math.ceil(baseline * stack_scale_factor(pytest_workers)))
 
 
 def stress_profile_enabled() -> bool:
@@ -322,9 +253,9 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
     """Параллельные process_flow_task: OCC ledger per-session, не глобальный lock.
 
     Раньше при WORKERS>1 оставляли 1 consumer «против гонок projection hash».
-    Это сериализовало все A2A (включая CRM note-analyze) в одну очередь: под
+    Это сериализовало все A2A (включая NETWORKLE note-analyze) в одну очередь: под
     -n10 SendMessage collect ждёт, пока единственный worker доест чужие графы,
-    CRM-задача остаётся running без error до poll 90 с. Hash mismatch —
+    NETWORKLE-задача остаётся running без error до poll 90 с. Hash mismatch —
     per session_id; разные context_id не делят head. Baseline 8.
     """
     if stress_profile_enabled():
@@ -333,12 +264,11 @@ def _test_flows_worker_concurrency(pytest_workers: int | None = None) -> int:
 
 
 def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianService, ...]:
-    from scripts.testing.sandbox_kata import local_sandbox_env
-
     concurrency = service_worker_count("sandbox", 6, pytest_workers, stress_default=4)
     sandbox_env: dict[str, str] = {
-        **local_sandbox_env(testing=True),
         "SANDBOX_EXEC__BUILD_CONCURRENCY": str(concurrency),
+        # One-shot programs compete for the same physical slots as speculative VMs.
+        "SANDBOX_EXEC__SPECULATIVE_WARMUP": "false",
         "SERVER__HOST": TEST_HTTP_HOST,
         "SERVER__PORT": str(TEST_SANDBOX_PORT),
     }
@@ -361,11 +291,11 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
     ),
     GranianService(name="rag", app_path="apps.rag.main:app", port=TEST_RAG_PORT, readiness_timeout=STACK_READINESS_TIMEOUT_SEC),
     GranianService(
-        name="crm",
-        app_path="apps.crm.main:app",
-        port=TEST_CRM_PORT,
+        name="networkle",
+        app_path="apps.networkle.main:app",
+        port=TEST_NETWORKLE_PORT,
         readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        workers=service_worker_count("crm", 6, pytest_workers, stress_default=8),
+        workers=service_worker_count("networkle", 6, pytest_workers, stress_default=8),
     ),
     GranianService(
         name="frontend",
@@ -516,98 +446,44 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
 
 
 def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[TaskiqWorkerService, ...]:
-    return (
-    TaskiqWorkerService(
-        name="flows_worker",
-        worker_module="apps.flows.worker:worker_app",
-        stream_name="flows_worker",
-        workers=_test_flows_worker_concurrency(pytest_workers),
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    TaskiqWorkerService(
-        name="rag_worker",
-        worker_module="apps.rag.worker:worker_app",
-        stream_name="rag",
-        workers=1,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    TaskiqWorkerService(
-        name="search_worker",
-        worker_module="apps.search.worker:worker_app",
-        stream_name="search",
-        workers=scale_stack_workers(2, pytest_workers),
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        env={
+    concurrency = {
+        "flows_worker": _test_flows_worker_concurrency(pytest_workers),
+        "search": scale_stack_workers(2, pytest_workers),
+        "sync": scale_stack_workers(2, pytest_workers),
+        "networkle": scale_stack_workers(8, pytest_workers),
+        "networkle_summary": scale_stack_workers(2, pytest_workers),
+        "idle": 2,
+    }
+    environments = {
+        "search": {
             "CRAWL__MIN_EXTRACT_CHARS": "50",
             "CRAWL__BOOTSTRAP_TRANCO_ON_EMPTY": "false",
         },
-    ),
-    TaskiqWorkerService(
-        name="sync_worker",
-        worker_module="apps.sync.worker:worker_app",
-        stream_name="sync",
-        workers=scale_stack_workers(2, pytest_workers),
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        env={
+        "sync": {
             "SERVER__SYNC_SERVICE_URL": "http://127.0.0.1:9005",
             "CALLS__SPEECH_TO_CHAT__SEGMENT_SECONDS": "2",
             "CALLS__SPEECH_TO_CHAT__POLL_INITIAL_DELAY_SECONDS": "0.5",
             "CALLS__SPEECH_TO_CHAT__POLL_INTERVAL_SECONDS": "1",
         },
-    ),
-    TaskiqWorkerService(
-        name="crm_worker",
-        worker_module="apps.crm.worker:worker_app",
-        stream_name="crm",
-        workers=scale_stack_workers(8, pytest_workers),
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    TaskiqWorkerService(
-        name="crm_summary_worker",
-        worker_module="apps.crm.worker_summary:worker_app",
-        stream_name="crm_summary",
-        workers=scale_stack_workers(2, pytest_workers),
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    TaskiqWorkerService(
-        name="idle_worker",
-        worker_module="apps.idle.worker:worker_app",
-        stream_name="idle",
-        workers=2,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
-    TaskiqWorkerService(
-        name="shop_worker",
-        worker_module="apps.shop.worker:worker_app",
-        stream_name="shop",
-        workers=1,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        env={
+        "shop": {
             "STOREFRONT_DOMAIN_SUFFIX": "lvh.me",
             "AGGREGATOR_HOST": "shop.lvh.me",
         },
-    ),
-    TaskiqWorkerService(
-        name="geo_worker",
-        worker_module="apps.geo.worker:worker_app",
-        stream_name="geo",
-        workers=1,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-        env={
-            # Бутстрап-импорт пустого справочника — микро-экстракт из репо:
-            # реальный pyosmium-парс за секунды, без внешней сети.
-            "OSM_EXTRACT_URLS": json.dumps(
-                [f"file://{_MICRO_OSM_FIXTURE}"]
-            ),
-        },
-    ),
-    TaskiqWorkerService(
-        name="a2a_push_worker",
-        worker_module="apps.idle.worker_a2a_push:worker_app",
-        stream_name="a2a_push",
-        workers=1,
-        readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
-    ),
+        "geo": {"OSM_EXTRACT_URLS": json.dumps([f"file://{_MICRO_OSM_FIXTURE}"])},
+    }
+    unknown = (concurrency.keys() | environments.keys()) - WORKERS.keys()
+    if unknown:
+        raise ValueError(f"Unknown TaskIQ queues in test configuration: {sorted(unknown)}")
+    return tuple(
+        TaskiqWorkerService(
+            name=worker.service,
+            worker_module=worker.target,
+            stream_name=queue,
+            workers=concurrency.get(queue, 1),
+            readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
+            env=environments.get(queue, {}),
+        )
+        for queue, worker in WORKERS.items()
     )
 
 
@@ -623,7 +499,11 @@ def _stack_capacity_snapshot(
     return capacity
 
 
+CENTRIFUGO_ORIGIN = TEST_DATABASE_ENV["REALTIME__CENTRIFUGO_API_URL"].removesuffix("/api")
 EXTERNAL_READINESS: tuple[ExternalReadiness, ...] = (
+    ExternalReadiness(
+        name="centrifugo", url=f"{CENTRIFUGO_ORIGIN}/health", readiness_timeout=STACK_READINESS_TIMEOUT_SEC,
+    ),
     ExternalReadiness(
         name="browser",
         url=f"{TEST_DATABASE_ENV['BROWSER__CDP_URL']}/json/version",
@@ -654,11 +534,11 @@ def _build_process_env(service_env: dict[str, str]) -> dict[str, str]:
     return process_env
 
 
-def _http_command(service: GranianService) -> list[str]:
+def _http_command(service: GranianService, sandbox: Path | None) -> list[str]:
     if service.app_path is None:
-        from scripts.testing.sandbox_kata import sandbox_binary
-
-        return [str(sandbox_binary()), "serve"]
+        if service.name != "sandbox" or sandbox is None:
+            raise ValueError(f"Missing executable for {service.name}")
+        return [str(sandbox), "serve"]
     return [
         sys.executable,
         "-m",
@@ -690,6 +570,8 @@ def _taskiq_command(service: TaskiqWorkerService) -> list[str]:
         "taskiq",
         "worker",
         service.worker_module,
+        "--max-fails",
+        "1",
         "-w",
         str(service.workers),
     ]
@@ -707,7 +589,7 @@ def _tail_file(path: Path, lines: int = 40) -> str:
     return "\n".join(content.splitlines()[-lines:]) or "(пусто)"
 
 
-def _http_ready(url: str) -> bool:
+def http_ready(url: str) -> bool:
     try:
         with cast(HTTPResponse, urlopen(url, timeout=1.0)) as response:
             return 200 <= response.status < 300
@@ -814,36 +696,33 @@ def _probe_sandbox_python_execute() -> str | None:
     return None
 
 
-def _prepare_editor_packages() -> list[str]:
+def _prepare_editor_packages() -> str | None:
     """Установить пакеты редактора один раз до запуска параллельных тестов."""
     from scripts.dev.editor_packages import ensure_editor_packages
 
     try:
         ensure_editor_packages()
     except (OSError, RuntimeError, ValueError) as exc:
-        return [f"editor packages: {exc}"]
-    return []
+        return f"editor packages: {exc}"
+    return None
 
 
-def _run_sandbox_execute_probes() -> list[str]:
-    # Backoff до ~60s суммарно: под memory pressure сервисы биндят порт десятки
-    # секунд после readiness-сигнала, односекундный ретрай не покрывает реальный boot.
-    errors: list[str] = []
-    delays = (1.0, 2.0, 4.0, 8.0, 12.0, 16.0)
-    for attempt, delay in enumerate(delays):
-        if attempt > 0:
-            time.sleep(delay)
-        errors = []
-        for probe in (_probe_sandbox_capabilities_manifest, _probe_sandbox_python_execute):
+def _probe_sandbox(cancel: threading.Event) -> str | None:
+    """Check manifest and one real guest as soon as Sandbox starts serving HTTP."""
+    for probe in (_probe_sandbox_capabilities_manifest, _probe_sandbox_python_execute):
+        for delay in (0, 2, 4, 8, 12, 16):
+            if cancel.wait(delay):
+                return "sandbox: readiness прерван"
             failure = probe()
-            if failure is not None:
-                errors.append(failure)
-        if not errors:
-            return []
-    return errors
+            if failure is None:
+                break
+        else:
+            return failure
+    return None
 
 
-def _redis_client(redis_url: str) -> redis.Redis:
+def taskiq_redis() -> redis.Redis:
+    redis_url = _TASKIQ_REDIS_URL
     parsed = urlparse(redis_url)
     if parsed.hostname is None or parsed.port is None:
         raise ValueError(f"Некорректный Redis URL: {redis_url}")
@@ -852,14 +731,12 @@ def _redis_client(redis_url: str) -> redis.Redis:
         host=parsed.hostname,
         port=parsed.port,
         db=int(db_part) if db_part else 0,
-        decode_responses=True,
+        decode_responses=True, socket_connect_timeout=1, socket_timeout=1,
     )
 
 
-def _taskiq_stream_ready(client: redis.Redis, stream_name: str) -> bool:
+def taskiq_stream_ready(client: redis.Redis, stream_name: str) -> bool:
     """Consumer группы taskiq подключился к стриму — воркер реально слушает очередь."""
-    if not client.exists(stream_name):
-        return False
     try:
         groups_response = client.xinfo_groups(stream_name)
     except redis_exceptions.ResponseError:
@@ -884,49 +761,58 @@ class StackProcess:
     log_file: str
     err_file: str
 
+    def alive(self) -> bool:
+        return _scheduler_alive(self.pid) if self.kind == "scheduler" else is_live(self.pid)
 
-def _spawn_granian(service: GranianService) -> tuple[subprocess.Popen[bytes], StackProcess]:
-    log_path, err_path = _log_paths(service.name)
-    log_handle = open(log_path, "w", buffering=1, encoding="utf-8", errors="replace")
-    err_handle = open(err_path, "w", buffering=1, encoding="utf-8", errors="replace")
-    process = subprocess.Popen(
-        _http_command(service),
-        stdout=log_handle,
-        stderr=err_handle,
-        env=_build_process_env(service.env),
-        start_new_session=True,
-    )
-    return process, StackProcess(
-        name=service.name,
-        kind="granian",
-        pid=process.pid,
-        port=service.port,
-        stream_name=None,
-        log_file=str(log_path),
-        err_file=str(err_path),
-    )
+    def origin(self) -> str:
+        if self.kind != "granian" or self.port is None:
+            raise ValueError(f"{self.name} is not an HTTP service")
+        return f"http://127.0.0.1:{self.port}"
 
 
-def _spawn_taskiq(service: TaskiqWorkerService) -> tuple[subprocess.Popen[bytes], StackProcess]:
-    log_path, err_path = _log_paths(service.name)
-    log_handle = open(log_path, "w", buffering=1, encoding="utf-8", errors="replace")
-    err_handle = open(err_path, "w", buffering=1, encoding="utf-8", errors="replace")
-    process = subprocess.Popen(
-        _taskiq_command(service),
-        stdout=log_handle,
-        stderr=err_handle,
-        env=_build_process_env(service.env),
-        start_new_session=True,
-    )
-    return process, StackProcess(
-        name=service.name,
-        kind="taskiq",
-        pid=process.pid,
-        port=None,
-        stream_name=service.stream_name,
-        log_file=str(log_path),
-        err_file=str(err_path),
-    )
+def _spawn(
+    name: str, kind: str, command: list[str], env: dict[str, str], *,
+    port: int | None = None, stream_name: str | None = None,
+) -> tuple[subprocess.Popen[bytes], StackProcess]:
+    log_path, err_path = _log_paths(name)
+    with log_path.open("wb") as stdout, err_path.open("wb") as stderr:
+        process = subprocess.Popen(
+            command, stdout=stdout, stderr=stderr, env=_build_process_env(env), start_new_session=True,
+        )
+    return process, StackProcess(name, kind, process.pid, port, stream_name, str(log_path), str(err_path))
+
+
+type Probes = dict[Future[str | None], str]
+
+
+def first_readiness_failure(
+    probes: Probes, *, start_seeds: Callable[[], Probes] | None = None
+) -> str | None:
+    """Surface failures immediately and name dependencies still on the critical path."""
+    started = time.monotonic()
+    # Neither catalog nor reconcile uses a VM, speech inference or editor packages.
+    # Keep monitoring their probes. A failed probe still invalidates the whole stack.
+    independent = {"http/sandbox", "http/provider_litserve", "editor"}
+    pending = set(probes)
+    while pending or start_seeds is not None:
+        if start_seeds is not None and all(probes[probe] in independent for probe in pending):
+            seeds = start_seeds()
+            start_seeds = None
+            probes.update(seeds)
+            pending.update(seeds)
+            if not pending:
+                break
+        done, pending = wait(pending, timeout=10, return_when=FIRST_COMPLETED)
+        elapsed = time.monotonic() - started
+        if not done:
+            names = ", ".join(sorted(probes[probe] for probe in pending))
+            print(f"readiness {elapsed:.1f}s waiting for {names}", flush=True)
+        for probe in done:
+            failure = probe.result()
+            if failure is not None:
+                return failure
+            print(f"readiness {elapsed:.1f}s ready {probes[probe]}", flush=True)
+    return None
 
 
 def _wait_granian_ready(
@@ -944,9 +830,9 @@ def _wait_granian_ready(
                 f"stderr tail:\n{_tail_file(err_path)}\n"
                 f"stdout tail:\n{_tail_file(log_path)}"
             )
-        if _http_ready(url):
-            return None
-        time.sleep(0.25)
+        if http_ready(url):
+            return _probe_sandbox(cancel) if service.name == "sandbox" else None
+        _ = cancel.wait(0.25)
     if cancel.is_set():
         return f"{service.name}: readiness прерван"
     log_path, err_path = _log_paths(service.name)
@@ -960,7 +846,7 @@ def _wait_granian_ready(
 def _wait_taskiq_ready(
     service: TaskiqWorkerService, process: subprocess.Popen[bytes], cancel: threading.Event
 ) -> str | None:
-    client = _redis_client(_TASKIQ_REDIS_URL)
+    client = taskiq_redis()
     deadline = time.monotonic() + service.readiness_timeout
     try:
         while time.monotonic() < deadline and not cancel.is_set():
@@ -973,7 +859,7 @@ def _wait_taskiq_ready(
                     f"stdout tail:\n{_tail_file(log_path)}"
                 )
             try:
-                if _taskiq_stream_ready(client, service.stream_name):
+                if taskiq_stream_ready(client, service.stream_name):
                     return None
             except (redis_exceptions.TimeoutError, redis_exceptions.ConnectionError):
                 # A transient Redis probe failure during cold startup is not
@@ -981,7 +867,7 @@ def _wait_taskiq_ready(
                 if cancel.wait(1.0):
                     break
                 continue
-            time.sleep(0.25)
+            _ = cancel.wait(0.25)
         if cancel.is_set():
             return f"{service.name}: readiness прерван"
         log_path, err_path = _log_paths(service.name)
@@ -998,9 +884,9 @@ def _wait_taskiq_ready(
 def _wait_external_ready(external: ExternalReadiness, cancel: threading.Event) -> str | None:
     deadline = time.monotonic() + external.readiness_timeout
     while time.monotonic() < deadline and not cancel.is_set():
-        if _http_ready(external.url):
+        if http_ready(external.url):
             return None
-        time.sleep(0.5)
+        _ = cancel.wait(0.5)
     if cancel.is_set():
         return f"{external.name}: readiness прерван"
     return f"{external.name}: readiness {external.url} не прошёл за {external.readiness_timeout}s (docker-compose)."
@@ -1028,39 +914,120 @@ def _terminate_process_group(pid: int, *, graceful_timeout: float = 3.0) -> None
         pass
 
 
+def _stop_groups(pids: list[int]) -> None:
+    if pids:
+        with ThreadPoolExecutor(max_workers=len(pids)) as pool:
+            _ = list(pool.map(_terminate_process_group, pids))
+
+
 def _write_manifest(
     processes: list[StackProcess],
     *,
     granian_services: tuple[GranianService, ...],
     taskiq_services: tuple[TaskiqWorkerService, ...],
+    external_services: tuple[ExternalReadiness, ...],
 ) -> None:
     pytest_workers = resolve_pytest_workers()
     manifest = {
         "created_at": utcnow_iso(),
         "controller_pid": os.getpid(),
+        "external": {probe.name: probe.url for probe in external_services},
         "pytest_workers_requested": pytest_workers,
         "stack_scale_factor": stack_scale_factor(pytest_workers),
         "stack_capacity": _stack_capacity_snapshot(granian_services, taskiq_services),
         "processes": [vars(stack_process) for stack_process in processes],
     }
-    _ = STACK_MANIFEST_PATH.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
-    )
+    _publish_manifest(manifest)
+
+
+def _publish_manifest(manifest: object) -> None:
+    pending = STACK_MANIFEST_PATH.with_suffix(".tmp")
+    _ = pending.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    _ = pending.replace(STACK_MANIFEST_PATH)
+
+
+class StackManifest(BaseModel):
+    controller_pid: int
+    processes: list[StackProcess]
+    external: dict[str, str]
+
+    @classmethod
+    def load(cls) -> "StackManifest":
+        try:
+            return cls.model_validate_json(STACK_MANIFEST_PATH.read_bytes(), strict=True)
+        except FileNotFoundError as exc:
+            raise RuntimeError("Test stack is missing. Run make test-up") from exc
+
+    def require(self, name: str) -> StackProcess:
+        """A stale endpoint or Redis consumer cannot substitute for the live process."""
+        matches = [row for row in self.processes if row.name == name]
+        if len(matches) != 1 or not matches[0].alive():
+            raise RuntimeError(f"Expected one running {name} in the test stack. Run make test-up")
+        return matches[0]
 
 
 def _read_manifest_processes() -> list[StackProcess]:
-    if not STACK_MANIFEST_PATH.exists():
-        return []
-    manifest = parse_json_object(STACK_MANIFEST_PATH.read_bytes())
-    return TypeAdapter(list[StackProcess]).validate_python(manifest["processes"], strict=False)
+    return StackManifest.load().processes if STACK_MANIFEST_PATH.exists() else []
 
 
-def _pid_alive(pid: int) -> bool:
+_SCHEDULER_TARGET = "apps.scheduler.scheduler:scheduler"
+
+
+def _scheduler_alive(pid: int) -> bool:
     try:
-        os.kill(pid, 0)
-    except OSError:
+        return _SCHEDULER_TARGET in psutil.Process(pid).cmdline()
+    except psutil.Error:
         return False
-    return True
+
+
+def ensure_taskiq_scheduler() -> int:
+    """Activate once, on first demand across xdist workers. Stack down owns teardown."""
+    # The lock inode must survive replacement of the manifest.
+    with STACK_MANIFEST_PATH.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        registered = _read_manifest_processes()
+        if not registered:
+            raise RuntimeError("TaskIQ scheduler requires make test-up")
+        manifest = parse_json_object(STACK_MANIFEST_PATH.read_bytes())
+        if manifest.get("scheduler_starting"):
+            raise RuntimeError("TaskIQ scheduler failed to start, see taskiq_scheduler.err and rebuild the stack")
+        schedulers = [entry for entry in registered if entry.kind == "scheduler"]
+        if schedulers:
+            if len(schedulers) != 1 or not schedulers[0].alive():
+                raise RuntimeError("Invalid TaskIQ scheduler registration, rebuild the test stack")
+            return schedulers[0].pid
+
+        rows = manifest["processes"]
+        if not isinstance(rows, list):
+            raise ValueError("Invalid stack manifest")
+        process, entry = _spawn(
+            "taskiq_scheduler", "scheduler",
+            [sys.executable, "-m", "taskiq", "scheduler", _SCHEDULER_TARGET],
+            {"LOGGING__LEVEL": "INFO"},
+        )
+        try:
+            # Persist ownership before readiness. A lost worker cannot leave an
+            # unregistered scheduler or cause the next worker to launch another.
+            rows.append(require_json_object(vars(entry)))
+            manifest["scheduler_starting"] = True
+            _publish_manifest(manifest)
+            deadline = time.monotonic() + STACK_READINESS_TIMEOUT_SEC
+            with Path(entry.log_file).open(encoding="utf-8", errors="replace") as log:
+                while process.poll() is None and time.monotonic() < deadline:
+                    if "task.scheduler_ready" in log.read():
+                        del manifest["scheduler_starting"]
+                        _publish_manifest(manifest)
+                        return entry.pid
+                    time.sleep(0.1)
+            raise RuntimeError(
+                f"TaskIQ scheduler startup failed: {_tail_file(Path(entry.err_file))}\n"
+                + f"{_tail_file(Path(entry.log_file))}"
+            )
+        except BaseException:
+            _terminate_process_group(entry.pid)
+            _ = rows.pop()
+            _publish_manifest(manifest)
+            raise
 
 
 MIN_LISTEN_BACKLOG = 1024
@@ -1087,70 +1054,118 @@ def _require_listen_backlog() -> None:
         )
 
 
-def _seed_shared_stack_services(*args: str, timeout: float = 600) -> bool:
-    """Шаг ``service_seed``: до спауна — сид общих данных, после — reconcile."""
-    try:
-        result = subprocess.run(
-            [sys.executable, "-m", "scripts.testing.service_seed", *args],
+def _seed(phase: str, cancel: threading.Event | None = None) -> str | None:
+    with stack_stage(f"seed-{phase}"):
+        with subprocess.Popen(
+            [sys.executable, "-m", "scripts.testing.service_seed", phase],
             env=_build_process_env({}),
-            timeout=timeout,
-        )
-    except subprocess.TimeoutExpired:
-        print("test_stack: service_seed TIMEOUT", file=sys.stderr)
-        return False
-    if result.returncode != 0:
-        print(f"test_stack: service_seed FAILED rc={result.returncode}", file=sys.stderr)
-        return False
-    return True
+        ) as child:
+            deadline = time.monotonic() + 600
+            try:
+                while child.poll() is None:
+                    if cancel is not None and cancel.is_set():
+                        raise RuntimeError(f"seed-{phase} cancelled")
+                    if time.monotonic() >= deadline:
+                        raise subprocess.TimeoutExpired(child.args, 600)
+                    try:
+                        _ = child.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        continue
+                if child.returncode:
+                    raise subprocess.CalledProcessError(child.returncode, child.args)
+            finally:
+                if child.poll() is None:
+                    child.kill()
+    return None
 
 
-def _selected_services() -> set[str]:
-    return {name.strip() for name in os.environ.get("TEST_STACK_ONLY", "").split(",") if name.strip()}
+def parallel_setup[T](primary: Callable[[], T], *peers: Callable[[], None]) -> T:
+    """Run independent setup in parallel and join it before using the artifact."""
+    with ThreadPoolExecutor(max_workers=len(peers)) as pool:
+        tasks = [pool.submit(step) for step in peers]
+        result = primary()
+        for task in as_completed(tasks):
+            task.result()
+        return result
+
+
+def _selected_services(selection: str) -> set[str]:
+    return {name.strip() for name in selection.split(",") if name.strip()}
+
+
+def required_stack_stages(selection: str) -> frozenset[str]:
+    stages = {"infra", "ui-build", "platform", "seed-networkle", "readiness", "seed-flows", "seed-reconcile"}
+    stages.update(get_args(FlowSeedStage))
+    only = _selected_services(selection)
+    if not only or "sandbox" in only:
+        stages.update(("sandbox-kit", "sandbox-build"))
+    return frozenset(stages)
 
 
 def _preflight() -> None:
     from scripts.testing.sandbox_kata import ensure_local_node
 
     _require_listen_backlog()
-    only = _selected_services()
-    if not only or "sandbox" in only:
-        ensure_local_node()
+    if "sandbox-kit" in required_stack_stages(os.environ.get("TEST_STACK_ONLY", "")):
+        with stack_stage("sandbox-kit"):
+            ensure_local_node()
 
 
 def _cleanup(*, dry_run: bool = False) -> int:
     services = build_granian_services()
     catalog = ProcessCatalog(
         ports={service.port for service in services},
+        sandbox_port=TEST_SANDBOX_PORT,
         granian=tuple(service.app_path for service in services if service.app_path is not None),
-        taskiq=(*(item.worker_module for item in build_taskiq_worker_services()), "apps.scheduler.scheduler:scheduler"),
+        taskiq=(*(item.worker_module for item in build_taskiq_worker_services()), _SCHEDULER_TARGET),
     )
     return cleanup(catalog, dry_run=dry_run)
 
 
-def cmd_up(*, infra: bool) -> int:
-    _preflight()
-    if infra:
-        _ = subprocess.run(["make", "--no-print-directory", "ui-build"], check=True)
+def _prepare_database(*, infra: bool = True) -> None:
     _ = cmd_down(quiet=True)
     if infra:
-        if _cleanup():
-            return 1
-        _ = subprocess.run(["make", "--no-print-directory", "_test-infra-up"], check=True)
+        with stack_stage("infra"):
+            if _cleanup():
+                raise RuntimeError("test_stack: cleanup failed")
+            _ = subprocess.run(["make", "--no-print-directory", "_test-infra-up"], check=True)
     bootstrap_test_environment()
+    _ = _seed("networkle")
 
-    # Reseed системной компании один раз до спауна: иначе каждый granian-воркер
-    # crm делает полный reseed под pg_advisory_lock (~50s сериализовано на процесс).
-    print("test_stack: reseed системной компании crm до спауна процессов...")
-    if not _seed_shared_stack_services():
-        return 1
+
+def _build_ui() -> None:
+    with stack_stage("ui-build"):
+        _ = subprocess.run(["make", "--no-print-directory", "ui-build"], check=True)
+
+
+def cmd_up(*, infra: bool) -> int:
+    from scripts.dev.sandbox_cargo import sandbox_binary
+    from scripts.testing.sandbox_kata import local_sandbox_env
+
+    _preflight()
+    only = _selected_services(os.environ.get("TEST_STACK_ONLY", ""))
+
+    def build_sandbox() -> Path | None:
+        if only and "sandbox" not in only:
+            return None
+        with stack_stage("sandbox-build"):
+            return sandbox_binary()
+
+    if infra:
+        sandbox = parallel_setup(build_sandbox, _prepare_database, _build_ui)
+    else:
+        sandbox = parallel_setup(build_sandbox, lambda: _prepare_database(infra=False))
 
     pytest_workers = resolve_pytest_workers()
     granian_services = build_granian_services(pytest_workers)
     taskiq_services = build_taskiq_worker_services(pytest_workers)
-    # TEST_STACK_ONLY="crm,secrets,frontend": частичный стек на слабых машинах
+    external_services = tuple(
+        probe for probe in EXTERNAL_READINESS
+        if not only or probe.name in only or (probe.name == "centrifugo" and "realtime" in only)
+    )
+    # TEST_STACK_ONLY="networkle,secrets,frontend": частичный стек на слабых машинах
     # (спавн всех ~100 процессов разом уходит в OOM). Манифест покрывает только
     # поднятое — `down` корректно гасит частичный стек.
-    only = _selected_services()
     if only:
         granian_services = tuple(s for s in granian_services if s.name in only)
         taskiq_services = tuple(s for s in taskiq_services if s.name in only)
@@ -1165,16 +1180,24 @@ def cmd_up(*, infra: bool) -> int:
 
     def _terminate_started() -> None:
         cancel.set()
-        for _, process in started:
-            _terminate_process_group(process.pid)
+        _stop_groups([process.pid for _, process in started])
 
     try:
         for granian_service in granian_services:
-            process, stack_process = _spawn_granian(granian_service)
+            service_env = granian_service.env
+            if granian_service.name == "sandbox":
+                service_env = {**local_sandbox_env(testing=True), **service_env}
+            process, stack_process = _spawn(
+                granian_service.name, "granian", _http_command(granian_service, sandbox),
+                service_env, port=granian_service.port,
+            )
             started.append((granian_service.name, process))
             processes.append(stack_process)
         for taskiq_service in taskiq_services:
-            process, stack_process = _spawn_taskiq(taskiq_service)
+            process, stack_process = _spawn(
+                taskiq_service.name, "taskiq", _taskiq_command(taskiq_service),
+                taskiq_service.env, stream_name=taskiq_service.stream_name,
+            )
             started.append((taskiq_service.name, process))
             processes.append(stack_process)
 
@@ -1185,89 +1208,46 @@ def cmd_up(*, infra: bool) -> int:
             + f"{len(taskiq_services)} taskiq процессов, ожидание readiness..."
         )
 
-        errors: list[str] = []
-        with ThreadPoolExecutor(
-            max_workers=len(processes) + len(EXTERNAL_READINESS) + 1
+        with stack_stage("readiness"), ThreadPoolExecutor(
+            max_workers=len(processes) + len(external_services) + 1
         ) as pool:
-            futures: list[Future[str | None]] = []
-            cache_future = pool.submit(_prepare_editor_packages)
-            for granian_service in granian_services:
-                futures.append(
-                    pool.submit(
-                        _wait_granian_ready,
-                        granian_service,
-                        process_by_name[granian_service.name],
-                        cancel,
-                    )
-                )
-            for taskiq_service in taskiq_services:
-                futures.append(
-                    pool.submit(
-                        _wait_taskiq_ready,
-                        taskiq_service,
-                        process_by_name[taskiq_service.name],
-                        cancel,
-                    )
-                )
-            for external in EXTERNAL_READINESS:
-                if only and external.name not in only:
-                    continue
-                futures.append(pool.submit(_wait_external_ready, external, cancel))
+            futures = {pool.submit(_prepare_editor_packages): "editor"}
+            for service in granian_services:
+                probe = pool.submit(_wait_granian_ready, service, process_by_name[service.name], cancel)
+                futures[probe] = f"http/{service.name}"
+            for worker in taskiq_services:
+                probe = pool.submit(_wait_taskiq_ready, worker, process_by_name[worker.name], cancel)
+                futures[probe] = f"taskiq/{worker.name}"
+            for external in external_services:
+                probe = pool.submit(_wait_external_ready, external, cancel)
+                futures[probe] = f"external/{external.name}"
+
+            def start_seeds() -> Probes:
+                return {
+                    pool.submit(_seed, phase, cancel): f"seed-{phase}"
+                    for phase in ("flows", "reconcile")
+                }
+
             try:
-                for future in futures:
-                    failure = future.result()
-                    if failure is not None:
-                        errors.append(failure)
-                errors.extend(cache_future.result())
-            except BaseException:
-                # Убить процессы до выхода из `with`: pool.shutdown(wait=True)
-                # ждёт потоки — с cancel и мёртвыми детьми они выходят мгновенно.
-                _terminate_started()
-                raise
+                failure = first_readiness_failure(futures, start_seeds=start_seeds)
+                if failure is not None:
+                    raise RuntimeError(f"test_stack: readiness FAILED: {failure}")
+            finally:
+                cancel.set()
 
-        if errors:
-            print("test_stack: readiness FAILED, останавливаю стек:", file=sys.stderr)
-            for error_text in errors:
-                print(f"\n--- {error_text}", file=sys.stderr)
-            _terminate_started()
-            return 1
-
-        # Сид каталога flows и reconcile stale-задач CRM — после readiness:
-        # обе части ходят по HTTP в secrets/realtime/MCP-peers стека.
-        # Retry: сразу после mass-spawn loopback на macOS теряет SYN под нагрузкой
-        # (accept-очереди granian переполнены boot-трафиком) — первый HTTP-вызов сида
-        # падает ConnectError даже при LOCAL_CONNECT_ATTEMPTS. Сид идемпотентен (upsert).
-        print("test_stack: сид каталога flows + reconcile stale-задач после readiness...")
-        seed_ok = False
-        for seed_attempt in range(3):
-            if _seed_shared_stack_services("after", timeout=600):
-                seed_ok = True
-                break
-            if seed_attempt < 2:
-                print(f"test_stack: service_seed retry {seed_attempt + 2}/3 через 5s...", file=sys.stderr)
-                time.sleep(5)
-        if not seed_ok:
-            _terminate_started()
-            return 1
-
-        probe_errors = _run_sandbox_execute_probes() if not only or "sandbox" in only else []
-        if probe_errors:
-            print("test_stack: sandbox execute probes FAILED, останавливаю стек:", file=sys.stderr)
-            for error_text in probe_errors:
-                print(f"\n--- {error_text}", file=sys.stderr)
-            _terminate_started()
-            return 1
+            # The dispatch receipt must not become ready before workers can read the manifest.
+            _write_manifest(
+                processes,
+                granian_services=granian_services,
+                taskiq_services=taskiq_services,
+                external_services=external_services,
+            )
     except BaseException:
         # Обрыв до записи манифеста (Ctrl+C, сбой спавна): без terminate заспавненные
         # процессы остаются сиротами — cmd_down по манифесту их уже не найдёт.
         _terminate_started()
         raise
 
-    _write_manifest(
-        processes,
-        granian_services=granian_services,
-        taskiq_services=taskiq_services,
-    )
     print(f"test_stack: стек готов, манифест {STACK_MANIFEST_PATH}")
     return 0
 
@@ -1279,11 +1259,7 @@ def cmd_down(*, quiet: bool = False) -> int:
             print("test_stack: манифест отсутствует, останавливать нечего")
         STACK_MANIFEST_PATH.unlink(missing_ok=True)
         return 0
-    for stack_process in processes:
-        if _pid_alive(stack_process.pid):
-            _terminate_process_group(stack_process.pid)
-            if not quiet:
-                print(f"test_stack: {stack_process.name} (pid={stack_process.pid}) остановлен")
+    _stop_groups([process.pid for process in processes if process.alive()])
     STACK_MANIFEST_PATH.unlink(missing_ok=True)
     if not quiet:
         print("test_stack: стек остановлен")
@@ -1296,17 +1272,17 @@ def cmd_status() -> int:
         print("test_stack: стек не запущен (нет манифеста)")
         return 1
     all_ok = True
-    client = _redis_client(_TASKIQ_REDIS_URL)
+    client = taskiq_redis()
     try:
         for stack_process in processes:
-            alive = _pid_alive(stack_process.pid)
+            alive = stack_process.alive()
             if stack_process.kind == "granian" and stack_process.port is not None:
-                ready = alive and _http_ready(
-                    f"http://127.0.0.1:{stack_process.port}/health"
+                ready = alive and http_ready(
+                    f"{stack_process.origin()}/health"
                 )
                 detail = f"port={stack_process.port}"
             elif stack_process.kind == "taskiq" and stack_process.stream_name is not None:
-                ready = alive and _taskiq_stream_ready(client, stack_process.stream_name)
+                ready = alive and taskiq_stream_ready(client, stack_process.stream_name)
                 detail = f"stream={stack_process.stream_name}"
             else:
                 ready = alive
@@ -1327,7 +1303,6 @@ class _Args(argparse.Namespace):
     infra: bool = False
     dry_run: bool = False
     wait_for_stack: bool = False
-    pytest_after: list[str] | None = None
 
 
 def main() -> int:
@@ -1336,34 +1311,27 @@ def main() -> int:
     _ = parser.add_argument("--infra", action="store_true", help="Управлять также контейнерами стенда")
     _ = parser.add_argument("--dry-run", action="store_true")
     _ = parser.add_argument("--wait-for-stack", action="store_true", help="Дождаться освобождения стенда")
-    _ = parser.add_argument("--pytest-after", nargs=argparse.REMAINDER, help="Запустить pytest без смены владельца стенда")
     args = parser.parse_args(namespace=_Args())
-    if args.pytest_after is not None and (args.command != "up" or not args.pytest_after):
-        parser.error("--pytest-after requires up and pytest arguments")
     if args.dry_run:
         if args.command != "cleanup":
             parser.error("--dry-run requires cleanup")
         return _cleanup(dry_run=True)
     if args.command == "status":
         return cmd_status()
-    with acquire_stack(wait=args.wait_for_stack) as lease:
+    with acquire_stack(wait=args.wait_for_stack):
         if args.command == "cleanup":
             return _cleanup()
         if args.command == "preflight":
             _preflight()
             return 0
         if args.command == "up":
-            result = cmd_up(infra=args.infra)
-            if result != 0 or args.pytest_after is None:
-                return result
-            # Keep the configured providers and migrations intact until the suite finishes.
-            fd = lease.fileno()
-            return subprocess.run(
-                [sys.executable, "-m", "pytest", *args.pytest_after],
-                env={**os.environ, STACK_LOCK_FD: str(fd)},
-                pass_fds=(fd,),
-                check=False,
-            ).returncode
+            # Interrupt readiness through cmd_up's cleanup, including services in separate sessions.
+            previous = signal.signal(signal.SIGTERM, signal.default_int_handler)
+            try:
+                result = cmd_up(infra=args.infra)
+            finally:
+                _ = signal.signal(signal.SIGTERM, previous)
+            return result
         result = cmd_down()
         if result == 0 and args.infra:
             _ = subprocess.run(["make", "--no-print-directory", "_test-infra-down"], check=True)

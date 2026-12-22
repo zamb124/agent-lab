@@ -1,6 +1,6 @@
 # Work Item Preview
 
-`platform-work-item-preview` импортируется из `@platform/lib/components/platform-work-item-preview.js`. Источник контракта: `core/frontend/static/lib/components/platform-work-item-preview.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-work-item-preview` импортируется из `@platform/lib/components/platform-work-item-preview.js`. Источник контракта: `core/frontend/static/lib/components/platform-work-item-preview.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-task-surfaces.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-preview/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-task-surfaces.spec.ts
 uv run pytest tests/ui/design-system/components/platform-work-item-preview/playwright.spec.py -v
 ```

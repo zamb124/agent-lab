@@ -236,28 +236,35 @@ export class ResourceController<S extends ResourceCollectionSlice<unknown> = Res
         const request = this.create(payload);
         if (!request) return null;
         const { events, idField } = this.resource;
-        return new Promise((resolve, reject) => {
-            const stop = () => {
-                offCreated();
-                offFailed();
+        const response = await this.waitForMutation(request, events.CREATED, events.CREATE_FAILED);
+        if (!response) return null;
+        const data = response.payload;
+        const id = isPlainRecord(data) && isPlainRecord(data.item) ? data.item[idField] : undefined;
+        if (typeof id !== 'string' && typeof id !== 'number') {
+            throw new Error(`ResourceController(${this.resource.name}): CREATED missing ${idField}`);
+        }
+        return id;
+    }
+    private waitForMutation(request: PlatformEvent, success: string, failure: string): Promise<PlatformEvent | null> {
+        return new Promise(resolve => {
+            const finish = (event: PlatformEvent) => {
+                if (event.meta.causation_id !== request.id) return;
+                offSuccess();
+                offFailure();
+                resolve(event.type === success ? event : null);
             };
-            const offCreated = this.bus.subscribeType(events.CREATED, event => {
-                if (event.meta.causation_id !== request.id) return;
-                stop();
-                const data = event.payload;
-                const id = isPlainRecord(data) && isPlainRecord(data.item) ? data.item[idField] : undefined;
-                if (typeof id !== 'string' && typeof id !== 'number') {
-                    reject(new Error(`ResourceController(${this.resource.name}): CREATED missing ${idField}`));
-                    return;
-                }
-                resolve(id);
-            });
-            const offFailed = this.bus.subscribeType(events.CREATE_FAILED, event => {
-                if (event.meta.causation_id !== request.id) return;
-                stop();
-                resolve(null);
-            });
+            const offSuccess = this.bus.subscribeType(success, finish);
+            const offFailure = this.bus.subscribeType(failure, finish);
         });
+    }
+    async removeAndWait(id: string | number): Promise<boolean> {
+        if (!this.resource.operations.includes('remove')) {
+            throw new Error(`ResourceController(${this.resource.name}): remove is not supported`);
+        }
+        const request = this.remove(id);
+        if (!request) return false;
+        const { events } = this.resource;
+        return (await this.waitForMutation(request, events.REMOVED, events.REMOVE_FAILED)) !== null;
     }
     update(id: string | number, payload: Record<string, unknown>): PlatformEvent | null {
         if (!id) throw new Error(`ResourceController(${this.resource.name}).update: id required`);

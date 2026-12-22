@@ -20,7 +20,9 @@ from apps.flows.tools.misc.math_tools import calculator
 from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from core.clients.llm import LLMToolCall, MockLLM
 from tests.core.files.corpus.e2e_helpers import bind_persisted_user
-from tests.flows.durable_runtime_harness import ensure_workflow_started, workflow_state
+from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 class _StateWritingTool(BaseTool):
@@ -55,22 +57,15 @@ class _InterruptingTool(BaseTool):
 
 
 @pytest.fixture
-def runner(di, sandbox_client) -> LlmNodeRunner:
-    services = di.node_constructor
-    return LlmNodeRunner(
-        node_config=NodeConfig(node_id="agent", node_type="llm_node", name="Agent", prompt="Calculate"),
-        tools=[calculator.with_dependencies([sandbox_client])],
+def runner(di) -> LlmNodeRunner:
+    return make_llm_runner(
+        node_config=NodeConfig(
+            node_id="agent", node_type="llm_node", name="Agent", prompt="Calculate"
+        ),
+        tools=[calculator],
         llm=None,
         prompt="Calculate",
-        workflow_runtime=di.workflow_runtime,
-        crm_client=services.crm_client,
-        text_transform_service=services.text_transform_service,
-        emitter_factory=services.emitter_factory,
-        redis_client=services.redis_client,
-        tool_registry=di.tool_registry,
-        llm_runtime=services.llm_runtime,
-        llm_models_service=services.llm_models_service,
-        image_gen=services.image_gen,
+        di=di,
     )
 
 

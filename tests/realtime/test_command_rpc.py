@@ -57,7 +57,7 @@ async def test_inbound_rejects_non_requested(
         json=_inbound_body(
             unique_id=unique_id,
             user_id=system_user_id,
-            event_type="crm/entity/updated",
+            event_type="networkle/entity/updated",
         ),
     )
     assert response.status_code == 400
@@ -149,7 +149,7 @@ async def test_centrifugo_rpc_rejects_fact_event(
         with pytest.raises(RuntimeError, match="Centrifugo command error"):
             _ = await rpc_platform_event(
                 client,
-                event_type="crm/entity/updated",
+                event_type="networkle/entity/updated",
                 payload={"entity_id": unique_id},
                 company_id="system",
                 event_id=f"e_fact_{unique_id}",

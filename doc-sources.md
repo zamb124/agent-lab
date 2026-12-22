@@ -80,4 +80,4 @@
 
 1. Добавить `tag` в taxonomy (если новая тема).
 2. E2E с `@pytest.mark.scenario(service=..., tag=..., doc_slug=...)`.
-3. `make test-ui-doc`.
+3. `make doc-screenshots`.

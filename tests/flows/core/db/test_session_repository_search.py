@@ -6,93 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from apps.flows.src.durable_execution import (
-    UserInputAppliedPayload,
-    WorkflowEventType,
-)
-from apps.flows.src.durable_execution.models import WorkflowInstance
-from apps.flows.src.state import ExecutionState
-from core.context import require_active_company
-
-
-def create_test_state(
-    session_id: str,
-    user_id: str,
-    *,
-    first_message: str | None = None,
-    message_count: int = 0,
-    branch_id: str = "default",
-) -> ExecutionState:
-    import uuid
-
-    task_id = str(uuid.uuid4())
-    context_id = session_id.split(":", 1)[1]
-    state = ExecutionState(
-        task_id=task_id,
-        context_id=context_id,
-        user_id=user_id,
-        session_id=session_id,
-        branch_id=branch_id,
-    )
-
-    from a2a.types import Message, Part
-    from a2a.types.a2a_pb2 import (
-        ROLE_AGENT,
-        ROLE_USER,
-    )
-
-    messages = []
-    if first_message:
-        messages.append(
-            Message(
-                message_id="msg1",
-                role=ROLE_USER,
-                parts=[Part(text=first_message)],
-                task_id=task_id,
-            )
-        )
-
-    for i in range(max(0, message_count - (1 if first_message else 0))):
-        role = ROLE_AGENT if i % 2 == 0 else ROLE_USER
-        messages.append(
-            Message(
-                message_id=f"msg{i + 2}",
-                role=role,
-                parts=[Part(text=f"Message {i + 2}")],
-                task_id=task_id,
-            )
-        )
-
-    state.messages = messages
-    return state
-
-
-async def save_test_state(state: ExecutionState, di) -> None:
-    _ = await di.workflow_runtime.record_state_event(
-        state.session_id,
-        state,
-        event_type=WorkflowEventType.user_input_applied,
-        payload=UserInputAppliedPayload(
-            task_id=state.task_id,
-            context_id=state.context_id,
-            is_resume=False,
-        ),
-        snapshot=True,
-    )
-
-
-async def set_instance_time(session_id: str, updated_at: datetime, di) -> None:
-    _ = di
-    company_id = require_active_company().company_id
-    _ = await WorkflowInstance.objects.filter(
-        company_id=company_id,
-        session_id=session_id,
-    ).update(
-        returning=False,
-        using="flows",
-        created_at=updated_at,
-        updated_at=updated_at,
-    )
+from tests.flows.fixtures.durable import save_test_state, session_state, set_instance_time
 
 
 class TestDurableWorkflowSessionSearch:
@@ -104,7 +18,7 @@ class TestDurableWorkflowSessionSearch:
         session2_id = f"flow2_{unique_id}:session2_{unique_id}"
 
         await save_test_state(
-            create_test_state(
+            session_state(
                 session1_id,
                 f"user1_{unique_id}",
                 first_message="Hello",
@@ -112,7 +26,7 @@ class TestDurableWorkflowSessionSearch:
             ),
         di=di)
         await save_test_state(
-            create_test_state(
+            session_state(
                 session2_id,
                 f"user2_{unique_id}",
                 first_message="Hi",
@@ -136,8 +50,8 @@ class TestDurableWorkflowSessionSearch:
         session1_id = f"flow1_{unique_id}:session1_{unique_id}"
         session2_id = f"flow2_{unique_id}:session2_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, target_user), di=di)
-        await save_test_state(create_test_state(session2_id, f"other_user_{unique_id}"), di=di)
+        await save_test_state(session_state(session1_id, target_user), di=di)
+        await save_test_state(session_state(session2_id, f"other_user_{unique_id}"), di=di)
 
         page = await runtime.search_sessions(user_id=target_user, limit=100)
 
@@ -155,8 +69,8 @@ class TestDurableWorkflowSessionSearch:
         session1_id = f"{target_flow}:session1_{unique_id}"
         session2_id = f"{other_flow}:session2_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, f"user1_{unique_id}"), di=di)
-        await save_test_state(create_test_state(session2_id, f"user2_{unique_id}"), di=di)
+        await save_test_state(session_state(session1_id, f"user1_{unique_id}"), di=di)
+        await save_test_state(session_state(session2_id, f"user2_{unique_id}"), di=di)
 
         page = await runtime.search_sessions(flow_id=target_flow, limit=100)
 
@@ -175,10 +89,10 @@ class TestDurableWorkflowSessionSearch:
         session2_id = f"{flow_id}:session2_{unique_id}"
 
         await save_test_state(
-            create_test_state(session1_id, f"user1_{unique_id}", branch_id=target_branch_id),
+            session_state(session1_id, f"user1_{unique_id}", branch_id=target_branch_id),
         di=di)
         await save_test_state(
-            create_test_state(session2_id, f"user2_{unique_id}", branch_id=other_branch_id),
+            session_state(session2_id, f"user2_{unique_id}", branch_id=other_branch_id),
         di=di)
 
         page = await runtime.search_sessions(branch_id=target_branch_id, limit=100)
@@ -202,13 +116,13 @@ class TestDurableWorkflowSessionSearch:
         session_in_range_id = f"flow2_{unique_id}:session_in_range_{unique_id}"
         session_new_id = f"flow3_{unique_id}:session_new_{unique_id}"
 
-        await save_test_state(create_test_state(session_old_id, base_user), di=di)
-        await save_test_state(create_test_state(session_in_range_id, base_user), di=di)
-        await save_test_state(create_test_state(session_new_id, base_user), di=di)
+        await save_test_state(session_state(session_old_id, base_user), di=di)
+        await save_test_state(session_state(session_in_range_id, base_user), di=di)
+        await save_test_state(session_state(session_new_id, base_user), di=di)
 
-        await set_instance_time(session_old_id, date_old, di=di)
-        await set_instance_time(session_in_range_id, date_in_range, di=di)
-        await set_instance_time(session_new_id, date_new, di=di)
+        await set_instance_time(session_old_id, date_old)
+        await set_instance_time(session_in_range_id, date_in_range)
+        await set_instance_time(session_new_id, date_new)
 
         page = await runtime.search_sessions(
             user_id=base_user,
@@ -231,9 +145,9 @@ class TestDurableWorkflowSessionSearch:
         session2_id = f"other_flow_{unique_id}:session2_{unique_id}"
         session3_id = f"{target_flow}:session3_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, target_user), di=di)
-        await save_test_state(create_test_state(session2_id, target_user), di=di)
-        await save_test_state(create_test_state(session3_id, f"other_user_{unique_id}"), di=di)
+        await save_test_state(session_state(session1_id, target_user), di=di)
+        await save_test_state(session_state(session2_id, target_user), di=di)
+        await save_test_state(session_state(session3_id, f"other_user_{unique_id}"), di=di)
 
         page = await runtime.search_sessions(
             user_id=target_user,
@@ -253,7 +167,7 @@ class TestDurableWorkflowSessionSearch:
 
         for i in range(5):
             await save_test_state(
-                create_test_state(f"{flow_id}:session_{i}_{unique_id}", base_user),
+                session_state(f"{flow_id}:session_{i}_{unique_id}", base_user),
             di=di)
 
         page1 = await runtime.search_sessions(user_id=base_user, limit=2, offset=0)
@@ -289,13 +203,13 @@ class TestDurableWorkflowSessionSearch:
         session2_id = f"{flow_id}:session2_{unique_id}"
         session3_id = f"{flow_id}:session3_{unique_id}"
 
-        await save_test_state(create_test_state(session1_id, base_user), di=di)
-        await save_test_state(create_test_state(session2_id, base_user), di=di)
-        await save_test_state(create_test_state(session3_id, base_user), di=di)
+        await save_test_state(session_state(session1_id, base_user), di=di)
+        await save_test_state(session_state(session2_id, base_user), di=di)
+        await save_test_state(session_state(session3_id, base_user), di=di)
 
-        await set_instance_time(session1_id, now - timedelta(hours=2), di=di)
-        await set_instance_time(session2_id, now - timedelta(hours=1), di=di)
-        await set_instance_time(session3_id, now, di=di)
+        await set_instance_time(session1_id, now - timedelta(hours=2))
+        await set_instance_time(session2_id, now - timedelta(hours=1))
+        await set_instance_time(session3_id, now)
 
         page = await runtime.search_sessions(user_id=base_user, limit=100)
 

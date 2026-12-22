@@ -2,7 +2,7 @@
 
 **What for:** Create a webhook and send a test request to start the agent.
 
-**Problems it solves:** warehouse or CRM events arrive neither from Telegram nor on a schedule — you need a protected URL with a secret.
+**Problems it solves:** warehouse or NetWorkle events arrive neither from Telegram nor on a schedule — you need a protected URL with a secret.
 
 **Result:** a webhook with secret, header, IP filter, and mapping is saved.
 

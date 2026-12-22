@@ -47,13 +47,13 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         entryPath: '/products/linnex-agent',
     }),
     Object.freeze({
-        id: 'crm',
-        nameKey: 'apps.crm.name',
-        logoSrc: `${SERVICE_LOGO_BASE}/crm_logo.svg`,
+        id: 'networkle',
+        nameKey: 'apps.networkle.name',
+        logoSrc: `${SERVICE_LOGO_BASE}/networkle_logo.svg`,
         brandFrom: '#ec4899',
         brandTo: '#f97316',
-        healthName: 'crm',
-        productKey: 'crm',
+        healthName: 'networkle',
+        productKey: 'networkle',
     }),
     Object.freeze({
         id: 'sync',

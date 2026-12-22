@@ -21,12 +21,12 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-_CRM_BRAND_RE = re.compile(r"(?<![A-Za-z0-9])CRM(?![A-Za-z0-9])")
+_NETWORKLE_BRAND_RE = re.compile(r"(?<![A-Za-z0-9])NETWORKLE(?![A-Za-z0-9])")
 
 
 def _brand_display_text(value: str) -> str:
     """Пользовательское название продукта в документации без переименования API-контрактов."""
-    return _CRM_BRAND_RE.sub("NetWorkle", value)
+    return _NETWORKLE_BRAND_RE.sub("NetWorkle", value)
 
 # Локализации заголовков
 LOCALIZATIONS = {

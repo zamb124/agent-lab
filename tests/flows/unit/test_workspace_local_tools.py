@@ -6,19 +6,15 @@ import pytest
 
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import ClientToolsInterrupt, InterruptKind
 from apps.flows.tools.workspace import local_tools as lt
 from core.clients.service_client import ServiceClientError
 from core.context import require_context
-
-
-def _state() -> ExecutionState:
-    return ExecutionState(task_id="t", context_id="c", user_id=require_context().user.user_id, session_id="s:c")
+from tests.flows.fixtures.state import workflow_state
 
 
 async def _invoke(client, func, expected_name: str, **kwargs):
-    state = _state()
+    state = workflow_state(user_id=require_context().user.user_id)
     with active_tool_call_context(tool_name=expected_name, tool_call_id="call-42", node_id="node-1", state=state):
         with pytest.raises(FlowInterrupt) as exc_info:
             await func.with_dependencies((client,)).run(kwargs, state)
@@ -73,14 +69,14 @@ class TestParkingContract:
         assert spec.arguments["read_only"] is True
 
     async def test_question_present(self, sandbox_client):
-        state = _state()
+        state = workflow_state(user_id=require_context().user.user_id)
         with active_tool_call_context(tool_name="local_read", tool_call_id="c", node_id="n", state=state):
             with pytest.raises(FlowInterrupt) as exc_info:
                 await lt.local_read.with_dependencies((sandbox_client,)).run({"path": "x"}, state)
         assert exc_info.value.body.question
 
     async def test_missing_context_is_rejected(self, sandbox_client):
-        state = _state()
+        state = workflow_state(user_id=require_context().user.user_id)
         with pytest.raises(ServiceClientError) as exc_info:
             await lt.local_read.with_dependencies((sandbox_client,)).run({"path": "x"}, state)
         assert exc_info.value.status_code == 400

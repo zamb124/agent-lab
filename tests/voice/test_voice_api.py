@@ -7,7 +7,6 @@
 import os
 
 import pytest
-from fastapi.testclient import TestClient
 from httpx2 import AsyncClient
 
 from apps.voice.providers.streaming_adapters import (
@@ -18,113 +17,82 @@ from apps.voice.providers.streaming_adapters import (
 from core.clients.stt_client import MockSTTClient
 from core.clients.tts_client import MockTTSClient
 from core.clients.vad_client import MockVADClient
-
-
-def _voice_ws_url(session_id: str) -> str:
-    return (
-        f"/voice/api/ws/session/{session_id}?company_id=system"
-        "&stt_provider_name=mock&tts_provider_name=mock&vad_provider_name=mock"
-    )
+from tests.voice.builders import VoiceSockets
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(10)
 async def test_health_providers_ok(voice_client: AsyncClient) -> None:
-    """GET /voice/health/providers возвращает статус VAD."""
+    """Провайдер VAD готов, ответ содержит отметку проверки."""
     response = await voice_client.get("/voice/health/providers")
 
     assert response.status_code == 200
     data = response.json()
     assert data["vad"] == "ready"
-    assert "checked_at" in data
-
-
-@pytest.mark.asyncio
-@pytest.mark.timeout(10)
-async def test_health_providers_returns_json(voice_client: AsyncClient) -> None:
-    """Ответ health содержит только ожидаемые поля."""
-    response = await voice_client.get("/voice/health/providers")
-
-    assert response.status_code == 200
-    data = response.json()
     assert set(data.keys()) >= {"vad", "checked_at"}
 
 
 def test_voice_ws_session_accepts_binary_frames(
-    voice_app, unique_id: str, auth_token_system: str
+    voice_sockets: VoiceSockets, unique_id: str
 ) -> None:
     """WebSocket принимает бинарные PCM-фреймы и не падает."""
-    with TestClient(voice_app) as client:
-        session_id = f"ws-binary-{unique_id}"
-        with client.websocket_connect(
-            _voice_ws_url(session_id), cookies={"auth_token": auth_token_system}
-        ) as ws:
-            # Отправляем несколько PCM-фреймов (16-bit mono 16kHz, 20ms каждый)
-            pcm_frame = b"\x01\x00" * 320
-            ws.send_bytes(pcm_frame)
-            ws.send_bytes(pcm_frame)
-            # Даём время пайплайну обработать
-            # Соединение должно оставаться живым
+    session_id = f"ws-binary-{unique_id}"
+    with voice_sockets.open(session_id) as ws:
+        # Отправляем несколько PCM-фреймов (16-bit mono 16kHz, 20ms каждый)
+        pcm_frame = b"\x01\x00" * 320
+        ws.send_bytes(pcm_frame)
+        ws.send_bytes(pcm_frame)
+        # Даём время пайплайну обработать
+        # Соединение должно оставаться живым
 
 
 def test_voice_ws_session_accepts_silence_frames(
-    voice_app, unique_id: str, auth_token_system: str
+    voice_sockets: VoiceSockets, unique_id: str
 ) -> None:
     """WebSocket принимает тишину и не зависает."""
-    with TestClient(voice_app) as client:
-        session_id = f"ws-silence-{unique_id}"
-        with client.websocket_connect(
-            _voice_ws_url(session_id), cookies={"auth_token": auth_token_system}
-        ) as ws:
-            silence = b"\x00\x00" * 320
-            for _ in range(15):
-                ws.send_bytes(silence)
+    session_id = f"ws-silence-{unique_id}"
+    with voice_sockets.open(session_id) as ws:
+        silence = b"\x00\x00" * 320
+        for _ in range(15):
+            ws.send_bytes(silence)
 
 
 def test_voice_ws_session_distinct_session_ids(
-    voice_app, unique_id: str, auth_token_system: str
+    voice_sockets: VoiceSockets, unique_id: str
 ) -> None:
     """Каждый session_id независим — два соединения не конфликтуют."""
-    with TestClient(voice_app) as client:
-        sid1 = f"sess-a-{unique_id}"
-        sid2 = f"sess-b-{unique_id}"
+    sid1 = f"sess-a-{unique_id}"
+    sid2 = f"sess-b-{unique_id}"
 
-        with client.websocket_connect(
-            _voice_ws_url(sid1), cookies={"auth_token": auth_token_system}
-        ) as ws1:
-            ws1.send_bytes(b"\x00" * 64)
+    with voice_sockets.open(sid1) as ws1:
+        ws1.send_bytes(b"\x00" * 64)
 
-        with client.websocket_connect(
-            _voice_ws_url(sid2), cookies={"auth_token": auth_token_system}
-        ) as ws2:
-            ws2.send_bytes(b"\x00" * 64)
+    with voice_sockets.open(sid2) as ws2:
+        ws2.send_bytes(b"\x00" * 64)
 
 
 def test_voice_ws_stt_pipeline_produces_no_error(
-    voice_app, unique_id: str, auth_token_system: str
+    voice_sockets: VoiceSockets, unique_id: str
 ) -> None:
     """STT pipeline с mock-провайдером не бросает исключений при реальных фреймах."""
-    with TestClient(voice_app) as client:
-        session_id = f"stt-pipeline-{unique_id}"
+    session_id = f"stt-pipeline-{unique_id}"
 
-        with client.websocket_connect(
-            _voice_ws_url(session_id), cookies={"auth_token": auth_token_system}
-        ) as ws:
-            speech = b"\x01\x00" * 320
-            silence = b"\x00\x00" * 320
+    with voice_sockets.open(session_id) as ws:
+        speech = b"\x01\x00" * 320
+        silence = b"\x00\x00" * 320
 
-            # Речь — должна уйти в STT провайдер
-            for _ in range(3):
-                ws.send_bytes(speech)
+        # Речь — должна уйти в STT провайдер
+        for _ in range(3):
+            ws.send_bytes(speech)
 
-            # Тишина — должна триггернуть flush_buffer()
-            for _ in range(10):
-                ws.send_bytes(silence)
+        # Тишина — должна триггернуть flush_buffer()
+        for _ in range(10):
+            ws.send_bytes(silence)
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(10)
-async def test_mock_tts_provider_synthesizes_bytes(voice_app) -> None:
+async def test_mock_tts_provider_synthesizes_bytes() -> None:
     """Mock TTS через StreamingTTSProvider и MockTTSClient синтезирует непустые байты."""
     tts = StreamingTTSProvider(tts_client=MockTTSClient())
     await tts.init()
@@ -136,7 +104,7 @@ async def test_mock_tts_provider_synthesizes_bytes(voice_app) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(10)
-async def test_mock_stt_provider_transcribes(voice_app) -> None:
+async def test_mock_stt_provider_transcribes() -> None:
     """Mock STT возвращает текст из VOICE__STT__MOCK_TRANSCRIPT_TEXT (тестовый env)."""
     expected = os.environ.get(
         "VOICE__STT__MOCK_TRANSCRIPT_TEXT", "Тестовая транскрипция"
@@ -152,7 +120,7 @@ async def test_mock_stt_provider_transcribes(voice_app) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(10)
-async def test_mock_vad_detects_speech(voice_app) -> None:
+async def test_mock_vad_detects_speech() -> None:
     """StreamingVADProvider с MockVADClient детектирует ненулевой PCM как речь."""
     vad = StreamingVADProvider(
         vad_client=MockVADClient(),

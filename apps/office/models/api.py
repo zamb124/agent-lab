@@ -230,7 +230,7 @@ class OnlyOfficeCallbackContextClaims(BaseModel):
 
 
 class OfficeNamespaceTemplateItem(BaseModel):
-    """Шаблон пространства (ответ CRM), для модалки создания namespace."""
+    """Шаблон пространства (ответ NETWORKLE), для модалки создания namespace."""
 
     template_id: str
     name: str

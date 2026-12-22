@@ -52,10 +52,10 @@ async def test_office_catalog_access_and_members(
     office_client_http,
     auth_headers_system,
     ui_user_system_member: UiTestUser,
-    crm_service,
+    networkle_service,
     frontend_di,
 ) -> None:
-    _ = crm_service
+    _ = networkle_service
     member_id = ui_user_system_member.user_id
     if not isinstance(member_id, str) or member_id == "":
         raise AssertionError("ui_user_system_member.user_id required")

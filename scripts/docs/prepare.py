@@ -40,7 +40,7 @@ SERVICE_LOGO_FILES: dict[str, str] = {
     "sync": "sync_logo.svg",
     "flows": "agents_logo.svg",
     "worktracker": "worktracker_logo.svg",
-    "crm": "crm_logo.svg",
+    "networkle": "networkle_logo.svg",
     "rag": "rag_logo.svg",
     "frontend": "frontend_logo.svg",
     "office": "documents_logo.svg",
@@ -53,7 +53,7 @@ SERVICE_LOGO_FILES: dict[str, str] = {
 RU_BUILD = Path("build/documentation-ru")
 EN_BUILD = Path("build/documentation-en")
 
-_CRM_BRAND_TOKEN_RE = re.compile(r"(?<!Amo)CRM")
+_NETWORKLE_BRAND_TOKEN_RE = re.compile(r"(?<!Amo)NETWORKLE")
 
 
 @dataclass(frozen=True)
@@ -66,11 +66,11 @@ class ScenarioEntry:
 
 def _brand_openapi_json(value: JsonValue) -> JsonValue:
     if isinstance(value, Mapping):
-        return {_CRM_BRAND_TOKEN_RE.sub("NetWorkle", key): _brand_openapi_json(item) for key, item in value.items()}
+        return {_NETWORKLE_BRAND_TOKEN_RE.sub("NetWorkle", key): _brand_openapi_json(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_brand_openapi_json(item) for item in value]
     if isinstance(value, str):
-        return _CRM_BRAND_TOKEN_RE.sub("NetWorkle", value)
+        return _NETWORKLE_BRAND_TOKEN_RE.sub("NetWorkle", value)
     return value
 
 
@@ -571,6 +571,7 @@ def _copy_openapi_subdir(src_root: Path, dst_root: Path) -> None:
 
 
 def _copy_root_markdown_pages(src_root: Path, dst_root: Path) -> None:
+    _copy_optional_subdir(src_root, "memory", dst_root)
     for page in ROOT_MARKDOWN_PAGES:
         src = src_root / page
         if src.is_file():
@@ -826,6 +827,7 @@ def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
             '"index.md"',
             '"start-here.md"',
             guides,
+            _nav_section("Linnex Memory", ['"memory/index.md"', '"memory/api.md"', '"memory/mcp.md"']),
             '"quickstart.md"',
             _nav_section("API", api),
             *components,

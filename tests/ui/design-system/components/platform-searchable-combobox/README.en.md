@@ -1,6 +1,6 @@
 # Searchable Combobox
 
-`platform-searchable-combobox` is imported from `@platform/lib/components/platform-searchable-combobox.js`. Contract sources: `core/frontend/static/lib/components/platform-searchable-combobox.ts`, `manifest.yaml`, and `contract.spec.ts`.
+`platform-searchable-combobox` is imported from `@platform/lib/components/platform-searchable-combobox.js`. Contract sources: `core/frontend/static/lib/components/platform-searchable-combobox.ts`, `manifest.yaml`, and `tests/frontend_core/browser/components/platform-searchable-combobox.spec.ts`.
 
 ## Purpose
 
@@ -56,6 +56,6 @@ The example uses only properties of the `default` variant from `manifest.yaml`.
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-searchable-combobox/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-searchable-combobox.spec.ts
 uv run pytest tests/ui/design-system/components/platform-searchable-combobox/playwright.spec.py -v
 ```

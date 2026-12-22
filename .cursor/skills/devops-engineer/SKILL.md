@@ -7,6 +7,8 @@ description: DevOps инженер Платформы. Знает SSH-досту
 
 При работе с платформой → `main.mdc` § Единый контракт действия.
 
+Для Router проверь удаление служебного заголовка на публичном ingress и подтверждение квитанций при остановке допуска. На стенде прерви прокси и перезапусти локальный инференс по отдельности. Проверь изоляцию маршрутов, завершение открытых потоков и восстановление журнала после потери реплики → `integrations.mdc` § Канон.
+
 Выпуск плагинов и проверка каталогов после `make prod` → [agent-distribution](../agent-distribution/SKILL.md).
 
 При работе со временем → `database.mdc` § Время и часовые пояса. До смены типа проверь происхождение данных, блокировки и восстановление копии. После сверь моменты и повтор миграции. Для таблиц со смешанным происхождением проверь полный PK командой `scripts.db.migrate reconcile-instants` на копии. Формат и блокировки см. `docs/research/timezone-contract-2026-12/implementation.md`.
@@ -91,8 +93,8 @@ gh secret set KUBECONFIG_B64 --repo "$(git remote get-url origin | sed -E 's/.*[
 | tempo | StatefulSet | master | `observability.tempo.nodeName` | 50Gi | Trace OTel 7 дней |
 | grafana | Deployment | master | `observability.grafana.nodeName` | 10Gi | UI + provisioned dashboards/alerts |
 | alloy | DaemonSet | все ноды | — (DaemonSet) | — | Сбор pod-логов (kubelet API) + OTLP relay в Tempo |
-| flows / frontend / crm / rag / sync / scheduler-api / office / voice / browser | Deployment | master | `applications.<name>.nodeName` | — | App services; browser Pod включает sidecar Chromium CDP (9222) |
-| flows-worker (×2) / scheduler / rag-worker / sync-worker / crm-worker / idle-worker | Deployment | master | `workers.<name>.nodeName` | — | TaskIQ workers |
+| flows / frontend / networkle / rag / sync / scheduler-api / office / voice / browser | Deployment | master | `applications.<name>.nodeName` | — | App services; browser Pod включает sidecar Chromium CDP (9222) |
+| flows-worker (×2) / scheduler / rag-worker / sync-worker / networkle-worker / idle-worker | Deployment | master | `workers.<name>.nodeName` | — | TaskIQ workers |
 | livekit + livekit-egress | Deployment | master (hostNetwork) | `livekit.nodeName` / `livekitEgress.nodeName` | — | WebRTC сигналинг + egress; при смене ноды → `rebind-public-node.sh` |
 | coturn | DaemonSet | master (hostNetwork) | `coturn.nodeName` | — | TURN-сервер для WebRTC; при смене → `rebind-public-node.sh` |
 | onlyoffice | Deployment | master | `onlyoffice.nodeName` | — | OnlyOffice DocumentServer (CE) |
@@ -188,7 +190,7 @@ helm rollback agent-lab <REV> -n platform
 
 Проверяй публикации проектов через `bash deploy/scripts/check-project-branches.sh` до выкладки и с `--verify` после неё. Для штатных веток Lara проверь `bash deploy/scripts/sync-editor-catalog.sh <ревизии исходных поставок>`. После проверки резервной копии передай `--apply` перед ревизиями. Убедись в `pending 0` и проверь текущие ветки через `bash deploy/scripts/check-editor-catalog.sh`. При расхождении с настройками компании останови запись.
 
-Перед выпуском выполни `make lint-sandbox test-sandbox-rust sandbox-build`. Укажи в `TARGET` абсолютный путь к выходному каталогу Cargo. Собери каталог окружений командой `"$TARGET/release/sandbox" release "$BASE" "$TARGET" "$SDK"`. Проверь архитектуру и SHA-256 гостя во всех окружениях, включая builder. Сверь полный манифест поставки. При изменении digest проверь публикации на сохранённых снимках и воспроизведение истории до переключения.
+Перед выпуском выполни `make lint-sandbox`, `make test ONLY=rust` и `make sandbox-build`. Укажи в `TARGET` абсолютный путь к выходному каталогу Cargo. Собери каталог окружений командой `"$TARGET/release/sandbox" release "$BASE" "$TARGET" "$SDK"`. Проверь архитектуру и SHA-256 гостя во всех окружениях, включая builder. Сверь полный манифест поставки. При изменении digest проверь публикации на сохранённых снимках и воспроизведение истории до переключения.
 
 На Apple Silicon с вложенной виртуализацией собери [локальный комплект](../../../docs/research/sandbox/local-kata.md). На чистом стенде запусти `uv run python -m scripts.testing.sandbox_kata --cache "$KIT" up`, затем `LINNEX_KATA_KIT="$KIT" make test-up WAIT_FOR_STACK=1` и `LINNEX_KATA_KIT="$KIT" uv run pytest -n0 tests/sandbox/test_kata_publication.py::test_publication_and_isolation`. При отказе KVM или Cloud Hypervisor останови проверку. Прогон ARM64 подтверждает только эту архитектуру.
 

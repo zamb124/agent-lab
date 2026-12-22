@@ -1,5 +1,5 @@
 /**
- * Evaluation layout rhythm — side panel width aligned with CRM Networkle (324px).
+ * Evaluation layout rhythm — side panel width aligned with NetWorkle (324px).
  */
 
 import '../../../../apps/flows/ui/components/evaluation/flows-evaluation-run-toolbar.js';

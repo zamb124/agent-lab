@@ -340,6 +340,9 @@ async def op_platform_billing_company_prices(
             else None
         ),
         tariff_plan=tariff_plan.value if tariff_plan is not None else None,
+        managed_usd_multiplier=(
+            di.billing_service.managed_usd_multiplier(tariff_plan) if tariff_plan is not None else None
+        ),
         tariff_multipliers=(
             di.billing_service.get_tariff_multipliers_for_plan(tariff_plan) if tariff_plan is not None else {}
         ),

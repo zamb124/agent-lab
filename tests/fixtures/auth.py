@@ -1,5 +1,5 @@
 """
-Фикстуры для авторизации в тестах CRM и E2E UI.
+Фикстуры для авторизации в тестах NETWORKLE и E2E UI.
 
 Две компании (`system`, `company2`), четыре пользователя с ролями owner/admin и member.
 Для браузера (pytest Playwright): см. tests/ui/conftest.py — `ui_page_system`, `ui_page_system_member`,
@@ -15,9 +15,12 @@ Membership roster пишется в shared storage и dual-write в OpenFGA
 (`sync_company_member_roles`) — PDP/broadcast читают только FGA.
 """
 
+import asyncio
 import uuid
-from collections.abc import AsyncIterator, Generator, Sequence
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Callable, Coroutine, Generator, Sequence
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
+from typing import Literal
 
 import pytest
 import pytest_asyncio
@@ -28,10 +31,12 @@ from core.authz.company_sync import sync_company_member_roles
 from core.authz.group_sync import sync_user_groups
 from core.authz.service import AuthzService
 from core.config.models import OpenFGAConfig
-from core.context import clear_context, require_context, reset_context, set_context
+from core.context import require_context, reset_context, set_context
+from core.identity.company_membership import set_company_member_roles
 from core.models.context_models import Context
+from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
-from core.utils.tokens import get_token_service
+from core.utils.tokens import TokenType, get_token_service
 from tests.fixtures.ai_provider_defaults import (
     company_with_test_ai_provider_defaults,
     make_test_company,
@@ -66,16 +71,19 @@ async def ensure_test_company_member(
             **company_kwargs,
         )
         try:
-            _ = await Company.set(company)
+            _ = await Company.create(company)
+            return
         except UniqueViolationError:
             existing = await Company.get(company_id)
             if existing is None:
                 raise
-    else:
-        patched = company_with_test_ai_provider_defaults(existing)
-        if patched.metadata != existing.metadata:
-            existing.metadata = patched.metadata
-            _ = await existing.save(update_fields=["metadata"])
+    if subdomain is not None and existing.subdomain != subdomain:
+        existing.subdomain = subdomain
+        _ = await existing.save(update_fields=["subdomain"])
+    patched = company_with_test_ai_provider_defaults(existing)
+    if patched.metadata != existing.metadata:
+        existing.metadata = patched.metadata
+        _ = await existing.save(update_fields=["metadata"])
     _ = await Company.put_member_roles(company_id, user_id, roles)
 
 
@@ -124,20 +132,135 @@ async def set_test_company_member_roles(
     )
 
 
-@pytest_asyncio.fixture(scope="session", autouse=True)
-async def ensure_default_test_user_authz(
-    openfga_settings: OpenFGAConfig,
-    setup_database_before_tests: None,
-) -> None:
-    """Dual-write roster и FGA для in-process test_user/system и startup user:system."""
-    _ = setup_database_before_tests
-    from tests.fixtures.openfga import managed_authz
+@contextmanager
+def temporary_company_context(
+    company_id: str,
+    *,
+    subdomain: str | None = None,
+) -> Generator[None, None, None]:
+    """Поднимает минимальный Context с `active_company` для записи в KV.
 
-    async with managed_authz(openfga_settings) as authz:
-        await _seed_default_memberships(authz)
+    Префикс storage: ``company:{subdomain or company_id}:`` (см. `BaseRepository`).
+    Если у компании в БД задан subdomain (UI E2E ``ui-gwN``), его нужно передать —
+    иначе seed уйдёт в ключ ``company:{company_id}:``, а runtime читает
+    ``company:{subdomain}:``.
+    """
+    company = Company(
+        company_id=company_id,
+        name=f"Test {company_id}",
+        owner_user_id="seed_owner",
+        members={},
+        subdomain=subdomain,
+    )
+    user = User(
+        user_id="seed_owner",
+        name="seed",
+        active_company_id=company_id,
+        companies={company_id: ["owner"]},
+    )
+    token = set_context(
+        Context(
+            user=user,
+            active_company=company,
+            user_companies=[company],
+            channel="test",
+            language=Language.RU,
+        )
+    )
+    try:
+        yield
+    finally:
+        reset_context(token)
 
 
-async def _seed_default_memberships(authz: AuthzService) -> None:
+@dataclass(frozen=True, slots=True)
+class Principal:
+    """A validated session is the only source of actor, tenant and HTTP identity."""
+
+    token: str = field(repr=False)
+    user_id: str = field(init=False)
+    company_id: str = field(init=False)
+
+    def __post_init__(self) -> None:
+        data = get_token_service().validate_token(self.token)
+        if data is None or data.token_type != TokenType.SESSION or not data.user_id or not data.company_id:
+            raise ValueError("Expected an authenticated company session")
+        object.__setattr__(self, "user_id", data.user_id)
+        object.__setattr__(self, "company_id", data.company_id)
+
+    @asynccontextmanager
+    async def context(self) -> AsyncIterator[Context]:
+        """Bind the actual persisted account and restore the caller even on failure."""
+        company = await Company.get(self.company_id)
+        user = await User.get(self.user_id)
+        if not company or not user or self.user_id not in company.members:
+            raise ValueError("Principal requires an active membership")
+        context = Context(
+            user=user, active_company=company, user_companies=[company],
+            session_id=uuid.uuid4().hex, channel="test",
+        )
+        token = set_context(context)
+        try:
+            yield context
+        finally:
+            reset_context(token)
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}"}
+
+    @property
+    def cookie_headers(self) -> dict[str, str]:
+        return {"Cookie": f"auth_token={self.token}; session_id={self.user_id}"}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AccountCompany:
+    company_id: str
+    name: str
+    email_domain: str
+    subdomain: str | None = None
+
+    async def provision(
+        self, di: FrontendDi, *, user_id: str, name: str, roles: list[str],
+        platform_admin: bool = False, include_roles: bool = True,
+    ) -> Principal:
+        if not user_id or not self.company_id or not roles or (platform_admin and "admin" not in roles):
+            raise ValueError("Expected a user, a company and matching membership roles")
+        await ensure_test_company_member(
+            company_id=self.company_id, company_name=self.name, user_id=user_id,
+            roles=roles, subdomain=self.subdomain,
+        )
+        _ = await User.set(User(
+            user_id=user_id, name=name, emails=[f"{user_id}@{self.email_domain}"],
+            companies={self.company_id: roles}, active_company_id=self.company_id,
+        ))
+        await sync_test_company_membership(
+            di.authz_service, company_id=self.company_id, user_id=user_id, roles=roles
+        )
+        if platform_admin:
+            await sync_test_admin_groups(di.authz_service, user_id=user_id, company_ids=[self.company_id])
+        return Principal(get_token_service().create_token(
+            user_id, company_id=self.company_id, roles=roles if include_roles else [],
+        ))
+
+
+async def seed_principal(
+    frontend_di: FrontendDi, *, unique_id: str, company_id: str | None = None, roles: list[str] | None = None
+) -> Principal:
+    """A private company by default, or an additional member of an existing company."""
+    tenant = company_id if company_id is not None else f"live-frontend-co-{unique_id}"
+    company = AccountCompany(
+        company_id=tenant, name=f"Live frontend company {unique_id}", email_domain="test.local",
+        subdomain=tenant if company_id is None else None,
+    )
+    return await company.provision(
+        frontend_di, user_id=f"live-frontend-user-{unique_id}", name=f"Live frontend {unique_id}",
+        roles=roles if roles is not None else ["owner", "admin"],
+    )
+
+
+async def seed_default_memberships(authz: AuthzService) -> None:
     roles = ["owner", "admin"]
     for user_id in ("test_user", "test-user", "system", "seed_owner"):
         existing = await User.get(user_id)
@@ -172,48 +295,86 @@ async def _seed_default_memberships(authz: AuthzService) -> None:
         await sync_test_admin_groups(authz, user_id=user_id, company_ids=["system"])
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CompanyAccounts:
+    company: AccountCompany
+    label: str
+    owner_id: str
+    member_id: str
+    platform_admin: bool = False
+    token_roles: Literal["both", "owner", "none"] = "both"
+
+    def __post_init__(self) -> None:
+        if not self.owner_id or not self.member_id or self.owner_id == self.member_id:
+            raise ValueError("Owner and member require distinct IDs")
+
+    async def owner(self, di: FrontendDi) -> Principal:
+        return await self.company.provision(
+            di, user_id=self.owner_id, name=f"{self.label} User 1", roles=["owner", "admin"],
+            platform_admin=self.platform_admin, include_roles=self.token_roles != "none",
+        )
+
+    async def member(self, di: FrontendDi) -> Principal:
+        return await self.company.provision(
+            di, user_id=self.member_id, name=f"{self.label} User 2", roles=["member"],
+            include_roles=self.token_roles == "both",
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Accounts:
+    primary: CompanyAccounts
+    secondary: CompanyAccounts
+
+    def __post_init__(self) -> None:
+        if self.primary.company.company_id == self.secondary.company.company_id:
+            raise ValueError("Cross-company scenarios require distinct companies")
+        if {self.primary.owner_id, self.primary.member_id} & {self.secondary.owner_id, self.secondary.member_id}:
+            raise ValueError("Cross-company scenarios require distinct users")
+
+    async def prepare_companies(self, prepare: Callable[[AccountCompany], Coroutine[object, object, object]]) -> None:
+        """Each tenant gets its own task and company context. Join both before serving a client."""
+        async with asyncio.TaskGroup() as jobs:
+            for account in (self.primary, self.secondary):
+                _ = jobs.create_task(prepare(account.company))
+
+
+@pytest.fixture(scope="session")
+def backend_accounts() -> Accounts:
+    suffix = uuid.uuid4().hex[:8]
+    return Accounts(
+        CompanyAccounts(
+            company=AccountCompany(company_id="system", name="System Company", email_domain="system.com"),
+            label="System", owner_id=f"test_user_system_{suffix}", member_id=f"test_user_system2_{suffix}",
+            platform_admin=True, token_roles="owner",
+        ),
+        CompanyAccounts(
+            company=AccountCompany(
+                company_id="company2", name="Company 2", email_domain="company2.com", subdomain="company2",
+            ),
+            label="Company2", owner_id=f"test_user_company2_{suffix}", member_id=f"test_user_company2_u2_{suffix}",
+            platform_admin=True, token_roles="none",
+        ),
+    )
+
+
+@pytest.fixture(scope="session")
+def accounts(backend_accounts: Accounts) -> Accounts:
+    return backend_accounts
+
+
 @pytest_asyncio.fixture(scope="session")
-async def auth_token_system(frontend_di: FrontendDi, openfga_settings: OpenFGAConfig) -> AsyncIterator[str]:
-    """
-    Создает основного пользователя с компанией "system" для всей сессии тестов.
-
-    scope="session" - токен создается один раз на все тесты.
-    """
+async def system_admin_page_token(
+    frontend_di: FrontendDi, openfga_settings: OpenFGAConfig, backend_accounts: Accounts,
+) -> str:
+    """Real system admin, including UI routes outside the worker's tenant."""
     _ = openfga_settings
-    user_id = f"test_user_system_{uuid.uuid4().hex[:8]}"
-    company_id = "system"
-    company_roles = ["owner", "admin"]
+    return (await backend_accounts.primary.owner(frontend_di)).token
 
-    await ensure_test_company_member(
-        company_id=company_id,
-        company_name="System Company",
-        user_id=user_id,
-        roles=company_roles,
-    )
 
-    # Создаем пользователя
-    user = User(
-        user_id=user_id,
-        name="System User 1",
-        emails=[f"{user_id}@system.com"],
-        companies={company_id: company_roles},
-        active_company_id=company_id
-    )
-    _ = await User.set(user)
-    await sync_test_company_membership(
-        frontend_di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=company_roles,
-    )
-    await sync_test_admin_groups(
-        frontend_di.authz_service, user_id=user_id, company_ids=[company_id]
-    )
-
-    token_service = get_token_service()
-    token = token_service.create_token(user_id, company_id=company_id, roles=company_roles)
-
-    yield token
+@pytest.fixture(scope="session")
+def auth_token_system(system_admin_page_token: str) -> str:
+    return system_admin_page_token
 
 
 @pytest.fixture
@@ -230,235 +391,62 @@ def signed_tool_actor(system_user_id: str) -> Generator[str, None, None]:
         reset_context(token)
 
 
-@pytest_asyncio.fixture
-async def system_user_id(auth_token_system: str) -> str:
-    """
-    Возвращает user_id основного пользователя системной компании.
-    """
-    token_service = get_token_service()
-    token_data = token_service.validate_token(auth_token_system)
-    if not token_data:
-        raise ValueError("Invalid token")
-    return token_data.user_id
+@pytest_asyncio.fixture(scope="session", name="auth_token_system_user2")
+async def issue_auth_token_system_user2(frontend_di: FrontendDi, auth_token_system: str, accounts: Accounts) -> str:
+    _ = auth_token_system
+    return (await accounts.primary.member(frontend_di)).token
 
 
-@pytest_asyncio.fixture
-async def auth_headers_system(auth_token_system: str) -> dict[str, str]:
-    """
-    Заголовки для основного пользователя системной компании.
-
-    Пример:
-        async def test_something(crm_client, auth_headers_system):
-            response = await crm_client.get("/crm/api/v1/entities", headers=auth_headers_system)
-    """
-    return {"Authorization": f"Bearer {auth_token_system}"}
-
-
-@pytest_asyncio.fixture
-async def ws_cookie_system(auth_token_system: str, system_user_id: str) -> dict[str, str]:
-    """
-    Cookie для WebSocket подключения системного пользователя.
-
-    Пример:
-        async with websockets.connect(ws_url, additional_headers=ws_cookie_system) as ws:
-            ...
-    """
-    # Для WebSocket используем auth_token как session_id
-    # В тестах auth middleware извлекает user из токена
-    return {"Cookie": f"auth_token={auth_token_system}; session_id={system_user_id}"}
-
-
-@pytest_asyncio.fixture(scope="session")
-async def auth_token_system_user2(frontend_di: FrontendDi, openfga_settings: OpenFGAConfig) -> AsyncIterator[str]:
-    """
-    Создает второго пользователя в компании "system" для всей сессии тестов.
-    Используется для проверки доступа между пользователями одной компании.
-    """
+@pytest_asyncio.fixture(scope="session", name="auth_token_company2")
+async def issue_auth_token_company2(frontend_di: FrontendDi, openfga_settings: OpenFGAConfig, accounts: Accounts) -> str:
     _ = openfga_settings
-    user_id = f"test_user_system2_{uuid.uuid4().hex[:8]}"
-    company_id = "system"
-    company_roles = ["member"]
-
-    await ensure_test_company_member(
-        company_id=company_id,
-        company_name="System Company",
-        user_id=user_id,
-        roles=company_roles,
-    )
-
-    # Создаем второго пользователя
-    user = User(
-        user_id=user_id,
-        name="System User 2",
-        emails=[f"{user_id}@system.com"],
-        companies={company_id: company_roles},
-        active_company_id=company_id
-    )
-    _ = await User.set(user)
-    await sync_test_company_membership(
-        frontend_di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=company_roles,
-    )
-
-    token_service = get_token_service()
-    token = token_service.create_token(user_id, company_id=company_id)
-
-    yield token
+    return (await accounts.secondary.owner(frontend_di)).token
 
 
-@pytest_asyncio.fixture
-async def auth_headers_system_user2(auth_token_system_user2: str) -> dict[str, str]:
-    """
-    Заголовки для второго пользователя системной компании.
-
-    Пример:
-        async def test_same_company_access(crm_client, auth_headers_system, auth_headers_system_user2):
-            # Создаем entity как user1
-            resp1 = await crm_client.post("/crm/api/v1/entities", json={...}, headers=auth_headers_system)
-            entity_id = resp1.json()["entity_id"]
-
-            # Проверяем доступ как user2 из той же компании
-            resp2 = await crm_client.get(f"/crm/api/v1/entities/{entity_id}", headers=auth_headers_system_user2)
-    """
-    return {"Authorization": f"Bearer {auth_token_system_user2}"}
+@pytest_asyncio.fixture(scope="session", name="auth_token_company2_user2")
+async def issue_auth_token_company2_user2(frontend_di: FrontendDi, auth_token_company2: str, accounts: Accounts) -> str:
+    _ = auth_token_company2
+    return (await accounts.secondary.member(frontend_di)).token
 
 
-@pytest_asyncio.fixture
-async def system_user2_id(auth_token_system_user2: str) -> str:
-    token_service = get_token_service()
-    token_data = token_service.validate_token(auth_token_system_user2)
-    if not token_data:
-        raise ValueError("Invalid token")
-    return token_data.user_id
+@pytest.fixture
+def system_user_id(auth_token_system: str) -> str:
+    return Principal(auth_token_system).user_id
 
 
-@pytest_asyncio.fixture
-async def ws_cookie_system_user2(auth_token_system_user2: str, system_user2_id: str) -> dict[str, str]:
-    return {"Cookie": f"auth_token={auth_token_system_user2}; session_id={system_user2_id}"}
+@pytest.fixture
+def system_user2_id(auth_token_system_user2: str) -> str:
+    return Principal(auth_token_system_user2).user_id
 
 
-@pytest_asyncio.fixture(scope="session")
-async def auth_token_company2(frontend_di: FrontendDi, openfga_settings: OpenFGAConfig) -> AsyncIterator[str]:
-    """
-    Создает пользователя из другой компании (company2) для всей сессии тестов.
-    Используется для проверки cross-company доступа.
-    """
-    _ = openfga_settings
-    user_id = f"test_user_company2_{uuid.uuid4().hex[:8]}"
-    company_id = "company2"
-    company_roles = ["owner", "admin"]
-
-    await ensure_test_company_member(
-        company_id=company_id,
-        company_name="Company 2",
-        user_id=user_id,
-        roles=company_roles,
-        subdomain="company2",
-    )
-
-    # Создаем пользователя
-    user = User(
-        user_id=user_id,
-        name="Company2 User 1",
-        emails=[f"{user_id}@company2.com"],
-        companies={company_id: company_roles},
-        active_company_id=company_id
-    )
-    _ = await User.set(user)
-    await sync_test_company_membership(
-        frontend_di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=company_roles,
-    )
-    await sync_test_admin_groups(
-        frontend_di.authz_service, user_id=user_id, company_ids=[company_id]
-    )
-
-    token_service = get_token_service()
-    token = token_service.create_token(user_id, company_id=company_id)
-
-    yield token
+@pytest.fixture
+def auth_headers_system(auth_token_system: str) -> dict[str, str]:
+    return Principal(auth_token_system).headers
 
 
-@pytest_asyncio.fixture
-async def auth_headers_company2(auth_token_company2: str) -> dict[str, str]:
-    """
-    Заголовки для пользователя из другой компании (company2).
-
-    Пример:
-        async def test_cross_company_access(crm_client, auth_headers_system, auth_headers_company2):
-            # Создаем public entity как system user
-            resp1 = await crm_client.post("/crm/api/v1/entities", json={...}, headers=auth_headers_system)
-            entity_id = resp1.json()["entity_id"]
-
-            # Делаем public
-            await crm_client.post(f"/crm/api/v1/entity-grants/{entity_id}/public", headers=auth_headers_system)
-
-            # Проверяем доступ как user из company2
-            resp2 = await crm_client.get(f"/crm/api/v1/entities/{entity_id}", headers=auth_headers_company2)
-    """
-    return {"Authorization": f"Bearer {auth_token_company2}"}
+@pytest.fixture
+def auth_headers_system_user2(auth_token_system_user2: str) -> dict[str, str]:
+    return Principal(auth_token_system_user2).headers
 
 
-@pytest_asyncio.fixture(scope="session")
-async def auth_token_company2_user2(frontend_di: FrontendDi, openfga_settings: OpenFGAConfig) -> AsyncIterator[str]:
-    """
-    Создает второго пользователя в компании company2 для всей сессии тестов.
-    Используется для проверки доступа между пользователями другой компании.
-    """
-    _ = openfga_settings
-    user_id = f"test_user_company2_u2_{uuid.uuid4().hex[:8]}"
-    company_id = "company2"
-    company_roles = ["member"]
-
-    await ensure_test_company_member(
-        company_id=company_id,
-        company_name="Company 2",
-        user_id=user_id,
-        roles=company_roles,
-        subdomain="company2",
-    )
-
-    # Создаем второго пользователя
-    user = User(
-        user_id=user_id,
-        name="Company2 User 2",
-        emails=[f"{user_id}@company2.com"],
-        companies={company_id: company_roles},
-        active_company_id=company_id
-    )
-    _ = await User.set(user)
-    await sync_test_company_membership(
-        frontend_di.authz_service,
-        company_id=company_id,
-        user_id=user_id,
-        roles=company_roles,
-    )
-
-    token_service = get_token_service()
-    token = token_service.create_token(user_id, company_id=company_id)
-
-    yield token
+@pytest.fixture
+def auth_headers_company2(auth_token_company2: str) -> dict[str, str]:
+    return Principal(auth_token_company2).headers
 
 
-@pytest_asyncio.fixture
-async def auth_headers_company2_user2(auth_token_company2_user2: str) -> dict[str, str]:
-    """
-    Заголовки для второго пользователя из компании company2.
+@pytest.fixture
+def auth_headers_company2_user2(auth_token_company2_user2: str) -> dict[str, str]:
+    return Principal(auth_token_company2_user2).headers
 
-    Пример:
-        async def test_company2_internal_access(crm_client, auth_headers_company2, auth_headers_company2_user2):
-            # Создаем entity как company2 user1
-            resp1 = await crm_client.post("/crm/api/v1/entities", json={...}, headers=auth_headers_company2)
-            entity_id = resp1.json()["entity_id"]
 
-            # Проверяем доступ как company2 user2
-            resp2 = await crm_client.get(f"/crm/api/v1/entities/{entity_id}", headers=auth_headers_company2_user2)
-    """
-    return {"Authorization": f"Bearer {auth_token_company2_user2}"}
+@pytest.fixture
+def ws_cookie_system(auth_token_system: str) -> dict[str, str]:
+    return Principal(auth_token_system).cookie_headers
+
+
+@pytest.fixture
+def ws_cookie_system_user2(auth_token_system_user2: str) -> dict[str, str]:
+    return Principal(auth_token_system_user2).cookie_headers
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -511,7 +499,7 @@ def service_client_asgi_auth_context(auth_headers: dict[str, str]) -> Generator[
     company_id = token_data.company_id
     if not company_id:
         raise ValueError("В токене нет company_id")
-    _ = set_context(
+    previous = set_context(
         Context(
             user=User(user_id=token_data.user_id, name="test"),
             active_company=make_test_company(company_id=company_id, name="test"),
@@ -523,4 +511,45 @@ def service_client_asgi_auth_context(auth_headers: dict[str, str]) -> Generator[
     try:
         yield
     finally:
-        clear_context()
+        reset_context(previous)
+
+
+@contextmanager
+def system_scope(system_user_id: str) -> Generator[User]:
+    user = User(user_id=system_user_id, name="System")
+    token = set_context(
+        Context(
+            user=user,
+            active_company=make_test_company(company_id="system", name="System"),
+            channel="api",
+        )
+    )
+    try:
+        yield user
+    finally:
+        reset_context(token)
+
+
+async def seed_membership(
+    authz_service: AuthzService, unique_id: str
+) -> tuple[Company, User, str]:
+    company_id = f"co-rev-{unique_id}"
+    user_id = f"u-rev-{unique_id}"
+    company = Company(
+        company_id=company_id,
+        name="Rev",
+        subdomain=f"rev-{unique_id}",
+        members={},
+    )
+    user = User(
+        user_id=user_id,
+        name="Rev User",
+        companies={company_id: ["member"]},
+        active_company_id=company_id,
+    )
+    _ = await Company.set(company)
+    _ = await User.set(user)
+    await set_company_member_roles(
+        authz=authz_service, company=company, user=user, roles=["member"]
+    )
+    return company, user, company_id

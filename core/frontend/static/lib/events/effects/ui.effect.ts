@@ -5,7 +5,7 @@
  *   - UI_NAMESPACE_SELECT_REQUESTED: персистим выбор в localStorage и эмитим
  *     UI_NAMESPACE_CHANGED + UI_DOCUMENTS_RELOAD_REQUESTED.
  *   - UI_NAMESPACE_CHANGED: при смене активного namespace в текущей компании
- *     просим перезагрузку документов (для слушателей в office/rag/crm).
+ *     просим перезагрузку документов (для слушателей в office/rag/networkle).
  *
  * Сайдбар (collapsed) — pure state, без побочных эффектов:
  *   событие меняет state, компоненты подписаны через select.

@@ -740,10 +740,10 @@ class CalendarService:
         )
         merged_events = list(local_events)
         include_all_sources = include_sources is None
-        if include_all_sources or CalendarEventSource.CRM in include_sources:
+        if include_all_sources or CalendarEventSource.NETWORKLE in include_sources:
             try:
                 merged_events.extend(
-                    await self._fetch_crm_events(
+                    await self._fetch_networkle_events(
                         company_id=company_id,
                         user_id=user_id,
                         start_at=start_at,
@@ -753,7 +753,7 @@ class CalendarService:
             except ServiceClientError as exc:
                 logger.warning(
                     "calendar.optional_source_failed",
-                    source=CalendarEventSource.CRM.value,
+                    source=CalendarEventSource.NETWORKLE.value,
                     company_id=company_id,
                     error=str(exc),
                 )
@@ -782,7 +782,7 @@ class CalendarService:
         filtered_events = merged_events
         if include_sources:
             filtered_events = [item for item in merged_events if item.source in include_sources]
-        # В одном списке встречаются записи из БД и события CRM/Sync.
+        # В одном списке встречаются записи из БД и события NETWORKLE/Sync.
         filtered_events.sort(key=lambda item: item.start_at)
         return filtered_events[:limit]
 
@@ -1593,7 +1593,7 @@ class CalendarService:
         for event in events:
             if event.source not in {
                 CalendarEventSource.PLATFORM,
-                CalendarEventSource.CRM,
+                CalendarEventSource.NETWORKLE,
                 CalendarEventSource.SYNC,
                 CalendarEventSource.FLOWS,
             }:
@@ -1661,7 +1661,7 @@ class CalendarService:
         for event in events:
             if event.source not in {
                 CalendarEventSource.PLATFORM,
-                CalendarEventSource.CRM,
+                CalendarEventSource.NETWORKLE,
                 CalendarEventSource.SYNC,
                 CalendarEventSource.FLOWS,
             }:
@@ -1752,7 +1752,7 @@ class CalendarService:
                     external_event_id=ref.external_event_id,
                 )
 
-    async def _fetch_crm_events(
+    async def _fetch_networkle_events(
         self,
         company_id: str,
         user_id: str,
@@ -1760,13 +1760,13 @@ class CalendarService:
         end_at: datetime,
     ) -> list[CalendarEvent]:
         notes_response = await self._service_client.post(
-            "crm",
-            "/crm/api/v1/entities/query",
+            "networkle",
+            "/networkle/api/v1/entities/query",
             json={"entity_type": "note", "limit": 200, "search_mode": "hybrid"},
         )
         notes_items_raw = notes_response.get("items") if isinstance(notes_response, dict) else None
         notes_items = (
-            require_json_array(notes_items_raw, "crm.notes.items")
+            require_json_array(notes_items_raw, "networkle.notes.items")
             if isinstance(notes_items_raw, list)
             else []
         )
@@ -1783,7 +1783,7 @@ class CalendarService:
                 continue
             raw_name = item.get("name")
             raw_description = item.get("description")
-            event = self._build_crm_calendar_event(
+            event = self._build_networkle_calendar_event(
                 source_id=source_id,
                 date_str=raw_date[:10],
                 kind="note",
@@ -1798,10 +1798,10 @@ class CalendarService:
             if event is not None:
                 events.append(event)
 
-        # Срок задач живёт в парном WorkItem(crm_activity), не в CRM-узле.
+        # Срок задач живёт в парном WorkItem(networkle_activity), не в NETWORKLE-узле.
         tasks_response = await self._service_client.get(
             "worktracker",
-            "/worktracker/api/v1/work-items?kind=crm_activity&limit=200",
+            "/worktracker/api/v1/work-items?kind=networkle_activity&limit=200",
         )
         tasks_items_raw = tasks_response.get("items") if isinstance(tasks_response, dict) else None
         tasks_items = (
@@ -1815,12 +1815,12 @@ class CalendarService:
             due_raw = item.get("due_date")
             if not isinstance(due_raw, str) or due_raw == "":
                 continue
-            entity_id = self._crm_entity_id_from_work_item_links(item.get("links"))
+            entity_id = self._networkle_entity_id_from_work_item_links(item.get("links"))
             if entity_id is None:
                 continue
             raw_title = item.get("title")
             raw_task_description = item.get("description")
-            event = self._build_crm_calendar_event(
+            event = self._build_networkle_calendar_event(
                 source_id=entity_id,
                 date_str=due_raw[:10],
                 kind="task",
@@ -1837,19 +1837,19 @@ class CalendarService:
         return events
 
     @staticmethod
-    def _crm_entity_id_from_work_item_links(links: JsonValue) -> str | None:
+    def _networkle_entity_id_from_work_item_links(links: JsonValue) -> str | None:
         if not isinstance(links, list):
             return None
         for link in links:
             if not isinstance(link, dict):
                 continue
-            if link.get("link_kind") == "crm_entity":
+            if link.get("link_kind") == "networkle_entity":
                 entity_id = link.get("entity_id")
                 if isinstance(entity_id, str) and entity_id:
                     return entity_id
         return None
 
-    def _build_crm_calendar_event(
+    def _build_networkle_calendar_event(
         self,
         *,
         source_id: str,
@@ -1868,13 +1868,13 @@ class CalendarService:
         if start_value >= end_at or end_value <= start_at:
             return None
         return CalendarEvent(
-            event_id=f"crm-{source_id}",
-            source=CalendarEventSource.CRM,
+            event_id=f"networkle-{source_id}",
+            source=CalendarEventSource.NETWORKLE,
             source_id=source_id,
             company_id=company_id,
             namespace=None,
             kind=kind,
-            title=title if title else "CRM event",
+            title=title if title else "NETWORKLE event",
             description=description,
             location=None,
             status=CalendarEventStatus.CONFIRMED,
@@ -1886,7 +1886,7 @@ class CalendarService:
             recurrence_rule=None,
             recurrence_id=None,
             series_id=None,
-            deep_link=f"/crm?view=entities&entity_id={source_id}",
+            deep_link=f"/networkle?view=entities&entity_id={source_id}",
             external_refs=[],
             metadata={},
             created_by_user_id=user_id,

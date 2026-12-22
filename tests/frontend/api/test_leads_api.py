@@ -6,8 +6,7 @@ from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 
 import pytest
-import pytest_asyncio
-from httpx2 import ASGITransport, AsyncClient
+from httpx2 import AsyncClient
 
 from apps.frontend.api import leads as leads_api
 from apps.frontend.seo.pages import PUBLIC_PRODUCT_KEYS, ProductKey
@@ -28,17 +27,6 @@ def _leads_info_logging() -> Generator[None, None, None]:
         yield
 
 
-@pytest_asyncio.fixture
-async def frontend_client_system(frontend_app, auth_token_system):
-    async with AsyncClient(
-        transport=ASGITransport(app=frontend_app),
-        base_url="http://testserver",
-        cookies={"auth_token": auth_token_system},
-        follow_redirects=True,
-    ) as client:
-        yield client
-
-
 def _record(lead_request_id: str, created_at: datetime) -> LeadRequest:
     return LeadRequest(
         lead_request_id=lead_request_id,
@@ -49,7 +37,7 @@ def _record(lead_request_id: str, created_at: datetime) -> LeadRequest:
         comment="Need a demo",
         job_title="CTO",
         headcount_range="50_199",
-        interested_products=[ProductKey.AGENTS.value, ProductKey.CRM.value],
+        interested_products=[ProductKey.AGENTS.value, ProductKey.NETWORKLE.value],
         created_at=created_at,
     )
 

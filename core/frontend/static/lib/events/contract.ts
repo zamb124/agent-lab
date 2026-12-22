@@ -7,7 +7,7 @@
  * в effects, которые тоже общаются с миром через события.
  *
  * Имя события: `<scope>/<entity>/<verb>` — нижний регистр, snake_case
- *   scope:  ui | auth | theme | i18n | router | network | crm | flows | sync | rag | office | frontend | <service>
+ *   scope:  ui | auth | theme | i18n | router | network | networkle | flows | sync | rag | office | frontend | <service>
  *   entity: домен (toast, modal, session, document, channel, ...)
  *   verb:   глагол прошедшего (created, opened, closed, requested, succeeded, failed) или императив для команд (open, close)
  *
@@ -151,7 +151,7 @@ export const CORE_SCOPES = Object.freeze({
 
 /**
  * Реестр core-событий — единственный источник правды для платформенных типов.
- * Сервисные scope'ы (crm/, flows/, sync/, ...) объявляются в apps/<svc>/ui/events/<svc>-events.js.
+ * Сервисные scope'ы (networkle/, flows/, sync/, ...) объявляются в apps/<svc>/ui/events/<svc>-events.js.
  */
 export const CoreEvents = Object.freeze({
     UI_TOAST_SHOW:        'ui/toast/show',

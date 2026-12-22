@@ -12,7 +12,7 @@ AUTH_TOKEN_COOKIE = "auth_token"
 def _cookie_hosts() -> tuple[str, ...]:
     # localhost: Domain=localhost покрывает *.localhost (см. core.utils.domain.get_cookie_domain).
     # lvh.me: .lvh.me покрывает ui-gwN / system и сервисы на разных портах.
-    # Worker-subdomain.*.localhost — явный Host для CRM/RAG/Office без wildcard.
+    # Worker-subdomain.*.localhost — явный Host для NETWORKLE/RAG/Office без wildcard.
     primary = ui_e2e_subdomain()
     company2 = ui_e2e_subdomain_company2()
     return (

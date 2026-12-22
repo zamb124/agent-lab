@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 
 import pytest
@@ -18,7 +17,6 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_background_task_payload,
     flows_chat_send_message,
     flows_doc_flow_id,
-    flows_e2e_ensure_canvas_layout,
     flows_open_chat_page,
     flows_open_durable_history_modal,
     flows_open_editor,
@@ -45,8 +43,6 @@ from tests.ui.e2e.worktracker_e2e_helpers import (
 )
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
-
-_ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 
 
 @pytest.mark.scenario(
@@ -75,6 +71,7 @@ _ = os.environ.setdefault("UI_E2E_USE_LVH_ME", "1")
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
+@pytest.mark.sandbox_vm
 async def test_flows_escalate_to_operator(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -199,6 +196,7 @@ async def test_flows_escalate_to_operator(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(240)
+@pytest.mark.sandbox_vm
 async def test_flows_agent_decides_to_escalate(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -225,7 +223,6 @@ async def test_flows_agent_decides_to_escalate(
 
     page = ui_page_system
     await flows_open_editor(page, flows_ui, EXAMPLE_REACT_ID, branch_id=HITL_BRANCH_REACT)
-    await flows_e2e_ensure_canvas_layout(page)
     react_node = page.locator(f"flows-flow-canvas g.node[data-node-id='{HITL_REACT_NODE}']").first
     await expect(react_node).to_be_visible(timeout=30_000)
     await scenario.step(
@@ -329,6 +326,7 @@ async def test_flows_agent_decides_to_escalate(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
+@pytest.mark.sandbox_vm
 async def test_flows_customer_waits_for_operator(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,
@@ -629,6 +627,7 @@ async def test_flows_agent_logs_background_task(
 @pytest.mark.asyncio
 @pytest.mark.e2e
 @pytest.mark.timeout(300)
+@pytest.mark.sandbox_vm
 async def test_flows_trace_operator_handoff(
     scenario: ScenarioRecorder,
     flows_ui: AppUI,

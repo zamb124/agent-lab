@@ -9,7 +9,6 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
-from apps.flows.di import FlowsDi
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL
 from core.clients.onlyoffice import sign_onlyoffice_jwt_hs256
 from core.office.ai_settings import IMAGE_AUTO_MODEL_ID, LARA_DOCUMENTS_MODEL_ID
@@ -21,16 +20,10 @@ from tests.flows.llm_proxy._helpers import (
     LLM_MODELS_PATH,
     LLM_ONLYOFFICE_PROXY_PATH,
     company_id_from_auth_token,
-    ensure_company_public_flows,
     user_id_from_auth_token,
 )
 
-pytestmark = pytest.mark.asyncio
-
-
-@pytest.fixture(autouse=True)
-async def _seed_lara_for_office_proxy(auth_token: str, di: FlowsDi) -> None:
-    await ensure_company_public_flows(company_id_from_auth_token(auth_token), di)
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("seed_public_flows")]
 
 
 def _office_editor_bearer(*, user_id: str, company_id: str) -> str:

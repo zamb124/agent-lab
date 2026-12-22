@@ -1,7 +1,7 @@
 """Post-process built documentation files.
 
 Zensical falls back to folder slugs for some intermediate navigation groups.
-Keep URLs stable (`/scenarios/crm/`) while exposing the product brand as
+Keep URLs stable (`/scenarios/networkle/`) while exposing the product brand as
 NetWorkle and product terms in generated navigation/search metadata.
 
 Service hubs (`/scenarios/<service>/`) additionally get the platform's real
@@ -20,17 +20,17 @@ from scripts.docs.prepare import SERVICE_LOGO_FILES
 REPLACEMENTS_RU = {
     "Api": "API",
     "Guides": "Руководства",
-    "Crm settings hub": "NetWorkle: хаб настроек",
-    "Crm shell": "NetWorkle: оболочка записной книжки",
-    "Crm": "NetWorkle",
+    "Networkle settings hub": "NetWorkle: хаб настроек",
+    "Networkle shell": "NetWorkle: оболочка записной книжки",
+    "Networkle": "NetWorkle",
     "Scenarios": "Инструкции",
 }
 
 REPLACEMENTS_EN = {
     "Api": "API",
-    "Crm settings hub": "NetWorkle: settings hub",
-    "Crm shell": "NetWorkle: notebook shell",
-    "Crm": "NetWorkle",
+    "Networkle settings hub": "NetWorkle: settings hub",
+    "Networkle shell": "NetWorkle: notebook shell",
+    "Networkle": "NetWorkle",
     "Scenarios": "Instructions",
 }
 

@@ -1,6 +1,6 @@
 # Rag Retrieval Panel
 
-`platform-rag-retrieval-panel` импортируется из `@platform/lib/components/rag/platform-rag-retrieval-panel.js`. Источник контракта: `core/frontend/static/lib/components/rag/platform-rag-retrieval-panel.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-rag-retrieval-panel` импортируется из `@platform/lib/components/rag/platform-rag-retrieval-panel.js`. Источник контракта: `core/frontend/static/lib/components/rag/platform-rag-retrieval-panel.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-parameter-editing.spec.ts`.
 
 ## Назначение
 
@@ -55,6 +55,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-rag-retrieval-panel/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-parameter-editing.spec.ts
 uv run pytest tests/ui/design-system/components/platform-rag-retrieval-panel/playwright.spec.py -v
 ```

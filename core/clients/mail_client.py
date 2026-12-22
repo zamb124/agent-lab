@@ -329,10 +329,7 @@ class MailClient:
                 None,
             )
             if match is None:
-                raise MailPermissionError(
-                    f"mailbox_binding_id={requested!r} not found among accessible"
-                    + " mailboxes (or no permission to send from it)"
-                )
+                raise MailPermissionError("Sender mailbox is unavailable")
             return match
         if from_local_part is not None and from_local_part.strip() != "":
             wanted = from_local_part.strip().lower()
@@ -345,19 +342,11 @@ class MailClient:
                 return role_match
             if matches:
                 return matches[0]
-            accessible = sorted(b.local_part for b in bindings)
-            raise MailPermissionError(
-                f"no accessible mailbox with local_part={wanted!r};"
-                + f" accessible local_parts: {accessible!r}"
-            )
+            raise MailPermissionError("Sender mailbox is unavailable")
         default = next((b for b in bindings if b.is_default), None)
         if default is not None:
             return default
-        accessible = sorted(b.local_part for b in bindings)
-        raise MailConfigError(
-            "sender is not specified (mailbox_binding_id/from_local_part) and no"
-            + f" default mailbox found; accessible local_parts: {accessible!r}"
-        )
+        raise MailConfigError("Specify a sender or configure a default mailbox")
 
     async def send(
         self,

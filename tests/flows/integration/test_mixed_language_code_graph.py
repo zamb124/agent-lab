@@ -12,8 +12,8 @@ from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.flow_config import Edge
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, CodeNode
-from apps.flows.src.state import ExecutionState
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.timeout(300)
 
@@ -87,16 +87,6 @@ func Run(args map[string]any, state map[string]any) (any, error) {
         execution=di.node_constructor.execution_context,
         emitter_factory=di.node_constructor.emitter_factory,
     )
-    state = ExecutionState.model_validate(
-        {
-            "task_id": f"task_{unique_id}",
-            "context_id": f"ctx_{unique_id}",
-            "user_id": f"user_{unique_id}",
-            "session_id": f"flow_{unique_id}:ctx_{unique_id}",
-            "branch_id": "main",
-            "messages": [],
-            "variables": {},
-        }
-    )
+    state = workflow_state(flow_id=flow.flow_id, unique_id=unique_id, branch_id="main")
     completed = await run_flow(di=di, flow=flow, state=state)
     assert completed["pipeline"] == ["python", "javascript", "go"]

@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -22,12 +19,9 @@ from apps.flows.src.models.flow_api import (
     FlowPreviewShareResponse,
     FlowVoiceSessionQueryRequest,
 )
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.types import JsonObject
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 
@@ -46,22 +40,6 @@ def _two_node_body(flow_id: str, name: str) -> dict[str, object]:
             {"from_node": "extra", "to_node": None},
         ],
     }
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_voice_query_rest_and_op_share_payload(
@@ -84,7 +62,7 @@ async def test_voice_query_rest_and_op_share_payload(
         params={"branch_id": "default"},
     )
     assert http_res.status_code == 200, http_res.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_res = await op_flows_voice_session_query(
             FlowVoiceSessionQueryRequest(flow_id=flow_id, branch_id="default"),
             user=user,
@@ -115,7 +93,7 @@ async def test_preview_share_rest_and_op_mint_share_url(
     assert http_res.status_code == 200, http_res.text
     http_body = FlowPreviewShareResponse.model_validate(http_res.json())
     assert "/l/" in http_body.share_url
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_res = await op_flows_preview_share(
             FlowPreviewShareRequest(
                 flow_id=flow_id,
@@ -138,7 +116,7 @@ async def test_preview_share_rest_and_op_mint_share_url(
         json={"branch_id": branch_id, "name": "Skill", "entry": "main"},
     )
     assert branched.status_code == 201, branched.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as unknown_branch:
             _ = await op_flows_preview_share(
                 FlowPreviewShareRequest(flow_id=flow_id, branch_id="no_such_branch"),
@@ -173,7 +151,7 @@ async def test_bulk_delete_and_metadata_rest_and_op(
         json={"node_ids": ["extra"]},
     )
     assert http_delete.status_code == 200, http_delete.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_delete = await op_flows_nodes_bulk_delete(
             BulkDeleteNodesRequest(flow_id=op_id, node_ids=["extra"]),
             user=user,
@@ -193,7 +171,7 @@ async def test_bulk_delete_and_metadata_rest_and_op(
         json={"sticky_notes": notes},
     )
     assert http_meta.status_code == 200, http_meta.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_meta = await op_flows_metadata_update(
             FlowMetadataRequest(flow_id=op_id, sticky_notes=notes),
             user=user,

@@ -20,13 +20,13 @@ from tests.core.files.corpus.e2e_helpers import (
     assert_files_read_envelope_body,
     bind_persisted_user,
     capability_files_read_request,
-    execution_state_for_files,
     read_file_kwargs_for_entry,
 )
 from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import require_corpus_bytes, store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.flows.fixtures.state import workflow_state
 
 _PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
@@ -101,7 +101,7 @@ async def test_read_file_tool_corpus_file(
         entry,
         unique_id=unique_id,
     )
-    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
     read_kwargs = read_file_kwargs_for_entry(entry)
     tool_payload: JsonObject = {
         "names": [file_ref.original_name],

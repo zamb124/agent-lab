@@ -124,8 +124,8 @@ RESOURCE_PRODUCERS: dict[str, str] = {
     "message_id": "sync.send_message",
     "thread_id": "sync.create_thread",
     "catalog_id": "documents.create_catalog",
-    "note_id": "crm.create_note",
-    "entity_id": "crm.create_entity",
+    "note_id": "networkle.create_note",
+    "entity_id": "networkle.create_entity",
     "work_queue_id": "worktracker.create_queue",
     "board_id": "worktracker.create_board",
     "namespace_id": "rag.create_namespace",
@@ -133,7 +133,7 @@ RESOURCE_PRODUCERS: dict[str, str] = {
     "work_item_id": "worktracker.create_manual_task",
     "spreadsheet_id": "tools.sheets_create_spreadsheet",
     "document_id": "documents.create_empty",
-    "relationship_id": "crm.create_relationship",
+    "relationship_id": "networkle.create_relationship",
     "row_id": "tables.insert",
     "mailbox_binding_id": "tools.mail_create_mailbox",
 }
@@ -146,8 +146,8 @@ PRODUCER_EXTRA_RESOURCES: dict[str, list[str]] = {
 
 # producer-specific аргументы (required fields producers, не ресурсные ссылки)
 PRODUCER_ARGS: dict[str, dict[str, object]] = {
-    "crm.create_entity": {"entity_type": "contact", "name": "megaflow entity"},
-    "crm.create_note": {"name": "megaflow note", "description": "megaflow note body"},
+    "networkle.create_entity": {"entity_type": "contact", "name": "megaflow entity"},
+    "networkle.create_note": {"name": "megaflow note", "description": "megaflow note body"},
     "worktracker.create_queue": {"name": "megaflow queue"},
     "worktracker.create_board": {"name": "megaflow board"},
     "sync.create_channel": {"type": "channel"},

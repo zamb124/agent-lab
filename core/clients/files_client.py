@@ -42,7 +42,7 @@ class FilesClient:
     ) -> None:
         """
         Args:
-            service: имя процесса (`crm`, `office`) или public segment (`documents`).
+            service: имя процесса (`networkle`, `office`) или public segment (`documents`).
                 None → segment текущего процесса.
         """
         self._http: ServiceClient = service_client

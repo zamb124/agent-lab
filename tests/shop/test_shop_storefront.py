@@ -2,27 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from httpx2 import AsyncClient
 
 from apps.shop.api.storefront.shell import accent_vars, contrast_ratio, hex_rgb
 from tests.fixtures.shop import API_PREFIX, PUBLIC_PREFIX
+from tests.shop.builders import published_shop
 
 _SHOPS = f"{API_PREFIX}/shops"
-
-
-async def _published_shop(
-    client: AsyncClient, slug: str
-) -> dict[str, Any]:
-    resp = await client.post(
-        _SHOPS, json={"slug": slug, "name": f"Store {slug}", "kind": "cafe", "lat": 55.7512, "lng": 37.6184}
-    )
-    assert resp.status_code == 200, resp.text
-    shop = resp.json()
-    resp = await client.post(f"{_SHOPS}/{shop['shop_id']}/publish")
-    assert resp.status_code == 200, resp.text
-    return shop
 
 
 class TestStorefrontSnapshot:
@@ -30,7 +16,7 @@ class TestStorefrontSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"sf-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Латте", "price_minor": 25000},
@@ -46,7 +32,7 @@ class TestStorefrontSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"etag-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         resp = await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}")
         assert resp.status_code == 200
         etag = resp.headers.get("etag")
@@ -76,7 +62,7 @@ class TestStorefrontSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"susp-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         assert (
             await shop_public_client.get(f"{PUBLIC_PREFIX}/storefront/{slug}")
         ).status_code == 200
@@ -90,7 +76,7 @@ class TestStorefrontSnapshot:
         """Недоступная позиция остаётся в снапшоте с ``is_available: false`` —
         витрина рисует её приглушённой с кнопкой «Сообщить о появлении»."""
         slug = f"hide-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Скрытый", "price_minor": 100},
@@ -112,7 +98,7 @@ class TestStorefrontSnapshot:
     ) -> None:
         """Снапшот несёт parent_id категорий — витрина строит дерево разделов."""
         slug = f"hier-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/categories", json={"name": "Пицца"}
         )
@@ -132,7 +118,7 @@ class TestStorefrontSnapshot:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"bdg-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Хитовая", "price_minor": 100, "badges": ["hit", "spicy"]},
@@ -153,7 +139,7 @@ class TestHostMiddleware:
     ) -> None:
         """GET / на <slug>.linnex.io отдаёт HTML-витрину, а не SPA."""
         slug = f"host-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         from httpx2 import ASGITransport
 
         from apps.shop.main import app
@@ -172,7 +158,7 @@ class TestHostMiddleware:
         self, shop_client: AsyncClient, unique_id: str
     ) -> None:
         """Платформенный хост не превращается в витрину."""
-        await _published_shop(shop_client, f"nois-{unique_id[:8]}")
+        await published_shop(shop_client, f"nois-{unique_id[:8]}")
         from httpx2 import ASGITransport
 
         from apps.shop.main import app
@@ -197,7 +183,7 @@ class TestHostMiddleware:
         переживает прогоны — чистим, иначе резолв вернёт slug прошлого запуска.
         """
         slug = f"co2-{unique_id[:8]}"
-        await _published_shop(shop_client_company2, slug)
+        await published_shop(shop_client_company2, slug)
         _ = await shop_di.redis_client.delete("shop:tenant:company2.linnex.io")
         from httpx2 import ASGITransport
 
@@ -236,7 +222,7 @@ class TestHostMiddleware:
     ) -> None:
         """GET /market — страница агрегатора на apex и поддоменах компаний."""
         slug = f"mkt-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         from httpx2 import ASGITransport
 
         from apps.shop.main import app
@@ -258,7 +244,7 @@ class TestStorefrontPage:
         self, shop_client: AsyncClient, shop_public_client: AsyncClient, unique_id: str
     ) -> None:
         slug = f"page-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Борщ", "price_minor": 35000, "description": "Со сметаной"},
@@ -274,7 +260,7 @@ class TestStorefrontPage:
     ) -> None:
         """SEO-слой витрины: OG-теги, canonical и JSON-LD LocalBusiness с меню."""
         slug = f"seo-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Борщ", "price_minor": 35000},
@@ -292,7 +278,7 @@ class TestStorefrontPage:
     ) -> None:
         """Диплинк ?p=<product_id>: карточки несут data-pid, JS скроллит и подсвечивает."""
         slug = f"deep-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         await shop_client.post(
             f"{_SHOPS}/{shop['shop_id']}/products",
             json={"name": "Борщ", "price_minor": 35000},
@@ -309,7 +295,7 @@ class TestStorefrontPage:
     ) -> None:
         """?tmode=/?tpreset=/?taccent= — мгновенный предпросмотр темы конструктора."""
         slug = f"prev-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/s/{slug}?tmode=light&taccent=%233f8cff"
         )
@@ -324,7 +310,7 @@ class TestStorefrontPage:
     ) -> None:
         """Часы работы и timezone попадают в публичный снапшот витрины."""
         slug = f"wh-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}",
             json={"working_hours": {"0": "09:00-22:00", "6": "11:00-18:00"}},
@@ -346,7 +332,7 @@ class TestStorefrontPage:
     ) -> None:
         """theme.mode=light → body.light и светлая палитра в HTML витрины."""
         slug = f"light-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}",
             json={"theme": {"preset": "menu", "accent_color": "#3f8cff", "mode": "light"}},
@@ -365,7 +351,7 @@ class TestStorefrontPage:
     ) -> None:
         """Невалидный theme.mode отклоняется схемой — fail-closed."""
         slug = f"badmode-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         resp = await shop_client.patch(
             f"{_SHOPS}/{shop['shop_id']}",
             json={"theme": {"mode": "neon"}},
@@ -377,7 +363,7 @@ class TestStorefrontPage:
     ) -> None:
         """Продукт с модификаторами: дерево в снапшоте, sheet и selections в HTML."""
         slug = f"modpage-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         shop_id = shop["shop_id"]
         resp = await shop_client.post(
             f"{_SHOPS}/{shop_id}/products",
@@ -425,7 +411,7 @@ class TestStorefrontDesktopLayout:
     ) -> None:
         """Desktop-слой: брейкпоинт 1024px, wrap 1240px, сайдбар 230px, full-bleed hero."""
         slug = f"desk-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}")
         assert html.status_code == 200
         text = html.text
@@ -440,7 +426,7 @@ class TestStorefrontDesktopLayout:
     ) -> None:
         """body[data-preset] гейтит раскладку: menu/compact в 2 колонки, grid — auto-fill."""
         slug = f"dpre-{unique_id[:8]}"
-        shop = await _published_shop(shop_client, slug)
+        shop = await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}")
         assert html.status_code == 200
         assert 'data-preset="menu"' in html.text
@@ -458,7 +444,7 @@ class TestStorefrontDesktopLayout:
     ) -> None:
         """Корзина — правый drawer с прижатой кнопкой, товар — центр-модалка, flat без сайдбара."""
         slug = f"dux-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}")
         assert html.status_code == 200
         text = html.text
@@ -473,7 +459,7 @@ class TestStorefrontDesktopLayout:
     ) -> None:
         """Мобильная база осталась: wrap 720px до брейкпоинта и мелкий брейкпоинт 520px."""
         slug = f"mob-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}")
         assert html.status_code == 200
         assert ".wrap{max-width:720px" in html.text
@@ -488,7 +474,7 @@ class TestStorefrontThemeTokens:
     ) -> None:
         """HTML содержит полный набор токенов: семантика, тени, оверлей, color-scheme."""
         slug = f"tok-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}")
         assert html.status_code == 200
         text = html.text
@@ -513,7 +499,7 @@ class TestStorefrontThemeTokens:
     ) -> None:
         """Светлый accent (#f2a33c) → тёмный текст на кнопках, а не белый."""
         slug = f"amb-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/s/{slug}?taccent=%23f2a33c"
         )
@@ -526,7 +512,7 @@ class TestStorefrontThemeTokens:
     ) -> None:
         """Почти чёрный accent (#111827) в dark-теме: --afg осветляется до читаемого."""
         slug = f"drk-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(
             f"{PUBLIC_PREFIX}/s/{slug}?taccent=%23111827"
         )
@@ -540,7 +526,7 @@ class TestStorefrontThemeTokens:
     ) -> None:
         """Убрана ослабленная вуаль hero для light — текст читаем в обеих темах."""
         slug = f"veil-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         html = await shop_public_client.get(f"{PUBLIC_PREFIX}/s/{slug}?tmode=light")
         assert html.status_code == 200
         assert "body.light .hero .veil" not in html.text
@@ -572,7 +558,7 @@ class TestMarketPage:
     ) -> None:
         """Анонимная страница агрегатора: published в снапшоте, draft — нет."""
         slug = f"mkt-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         resp = await shop_client.post(
             _SHOPS, json={"slug": f"mktd-{unique_id[:8]}", "name": "Черновик", "lat": 55.7512, "lng": 37.6184}
         )
@@ -613,7 +599,7 @@ class TestMarketPage:
     ) -> None:
         """GET / на shop.linnex.io отдаёт страницу агрегатора, а не витрину."""
         slug = f"agg-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         from httpx2 import ASGITransport
 
         from apps.shop.main import app
@@ -634,7 +620,7 @@ class TestMarketPage:
     ) -> None:
         """/robots.txt и /sitemap.xml резолвятся на slug- и агрегаторном хостах."""
         slug = f"seo-{unique_id[:8]}"
-        await _published_shop(shop_client, slug)
+        await published_shop(shop_client, slug)
         from httpx2 import ASGITransport
 
         from apps.shop.main import app

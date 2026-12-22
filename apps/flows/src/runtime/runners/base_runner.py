@@ -21,13 +21,13 @@ from apps.flows.src.runtime.a2a_messages import build_user_message
 from apps.flows.src.runtime.message_author import build_flow_message_author
 from apps.flows.src.streaming.base import BaseEmitter, StreamEvent
 from apps.flows.src.tools.base import BaseTool
-from apps.flows.tools.misc.finish_tool import finish
 from core.a2a import struct_from_mapping
 from core.clients.llm import LLMClient, LLMToolCall, MockLLM
 from core.logging import get_logger
 from core.types import JsonObject, require_json_object
 
 if TYPE_CHECKING:
+    from apps.flows.src.contracts import ToolRegistryProtocol
     from apps.flows.src.state import ExecutionState
 
 logger = get_logger(__name__)
@@ -67,6 +67,8 @@ class BaseLlmNodeRunner(ABC):
         llm: LLMClient | MockLLM | None,
         prompt: str,
         llm_node: LlmNodeRunnerHost | None = None,
+        *,
+        tool_registry: ToolRegistryProtocol,
     ):
         self.node_config: NodeConfig = node_config
         self.tools: list[BaseTool] = list(tools) if tools else []
@@ -75,6 +77,7 @@ class BaseLlmNodeRunner(ABC):
         self.llm_node: LlmNodeRunnerHost | None = llm_node
         self.auto_exit_tool_added: bool = False
 
+        self.tool_registry: ToolRegistryProtocol = tool_registry
         self._inject_exit_tool()
 
     def _inject_exit_tool(self) -> None:
@@ -97,7 +100,7 @@ class BaseLlmNodeRunner(ABC):
             return
 
         if exit_tool_name == "finish":
-            self.tools.append(finish)
+            self.tools.append(self.tool_registry.require_builtin(exit_tool_name))
             self.auto_exit_tool_added = True
             logger.info("flows.runner.finish_tool_injected", node_name=self.node_config.name)
         else:

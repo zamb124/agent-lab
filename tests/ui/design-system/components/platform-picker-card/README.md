@@ -1,6 +1,6 @@
 # Picker Card
 
-`platform-picker-card` импортируется из `@platform/lib/components/platform-picker-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-picker-card.ts`, `manifest.yaml` и `contract.spec.ts`.
+`platform-picker-card` импортируется из `@platform/lib/components/platform-picker-card.js`. Источник контракта: `core/frontend/static/lib/components/platform-picker-card.ts`, `manifest.yaml` и `tests/frontend_core/browser/components/platform-picker-card.spec.ts`.
 
 ## Назначение
 
@@ -53,6 +53,6 @@ container.append(element);
 ## Запуск тестов
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-picker-card/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-picker-card.spec.ts
 uv run pytest tests/ui/design-system/components/platform-picker-card/playwright.spec.py -v
 ```

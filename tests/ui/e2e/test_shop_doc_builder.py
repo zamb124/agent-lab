@@ -12,9 +12,7 @@ import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.test_shop_builder_e2e import _wait_snapshot_loyalty
-from tests.ui.e2e.test_shop_customer_auth_e2e import _page_url
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import _wait_snapshot_loyalty, create_storefront, storefront_url
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -59,7 +57,7 @@ async def test_builder_sections(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"bld{unique_id[:8]}",
@@ -147,7 +145,7 @@ async def test_builder_sections(
     )
 
     _ = await page.goto(
-        f"{_page_url(storefront.slug)}?tmode=light", wait_until="load"
+        f"{storefront_url(storefront.slug)}?tmode=light", wait_until="load"
     )
     await expect(page.locator(".item").first).to_be_visible(timeout=30_000)
     await page.locator(

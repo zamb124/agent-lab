@@ -19,7 +19,7 @@ set_settings(_sync_worker_settings)
 set_files_route_segment(resolve_files_route_segment("sync_worker"))
 
 from apps.sync.di import SyncDi
-from apps.worker_manifest import wire_worker
+from apps.worker_manifest.runtime import wire_worker
 from core.tasks.worker_bootstrap import build_worker
 
 broker = wire_worker("sync")

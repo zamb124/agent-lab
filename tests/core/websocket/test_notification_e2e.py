@@ -29,13 +29,13 @@ def _payload_data(payload: dict[str, object]) -> dict[str, object]:
 
 @pytest.mark.asyncio
 async def test_single_websocket_notification(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
     unique_id: str,
 ) -> None:
-    _ = crm_client
+    _ = networkle_client
     expected_type = _expected_event_type("test", NotificationType.SYSTEM)
     expected_title = f"Тестовое уведомление {unique_id}"
 
@@ -63,14 +63,14 @@ async def test_single_websocket_notification(
 
 @pytest.mark.asyncio
 async def test_multiple_tabs_same_user(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
     unique_id: str,
 ) -> None:
-    _ = crm_client
-    expected_type = _expected_event_type("crm", NotificationType.MENTION)
+    _ = networkle_client
+    expected_type = _expected_event_type("networkle", NotificationType.MENTION)
     expected_title = f"Multi-tab mention {unique_id}"
 
     async with (
@@ -84,7 +84,7 @@ async def test_multiple_tabs_same_user(
                 type=NotificationType.MENTION,
                 title=expected_title,
                 message="Пользователь упомянул вас в заметке",
-                service="crm",
+                service="networkle",
                 priority="high",
             ),
         )
@@ -96,15 +96,15 @@ async def test_multiple_tabs_same_user(
 
 @pytest.mark.asyncio
 async def test_access_request_notification_flow(
-    crm_client,
+    networkle_client,
     unique_id,
     auth_headers_system,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
 ) -> None:
-    entity_resp = await crm_client.post(
-        "/crm/api/v1/entities",
+    entity_resp = await networkle_client.post(
+        "/networkle/api/v1/entities",
         json={
             "entity_type": "note",
             "name": f"Private note {unique_id}",
@@ -116,11 +116,11 @@ async def test_access_request_notification_flow(
 
     entity = entity_resp.json()
     entity_id = entity["entity_id"]
-    expected_type = _expected_event_type("crm", NotificationType.ACCESS_REQUEST)
+    expected_type = _expected_event_type("networkle", NotificationType.ACCESS_REQUEST)
 
     async with connect_centrifugo(auth_token_system) as ws_owner:
-        request_resp = await crm_client.post(
-            "/crm/api/v1/access-requests",
+        request_resp = await networkle_client.post(
+            "/networkle/api/v1/access-requests",
             json={
                 "resource_type": "entity",
                 "resource_id": entity_id,
@@ -140,13 +140,13 @@ async def test_access_request_notification_flow(
 
 @pytest.mark.asyncio
 async def test_websocket_reconnection(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
     unique_id: str,
 ) -> None:
-    _ = crm_client
+    _ = networkle_client
     expected_type = _expected_event_type("test", NotificationType.SYSTEM)
     expected_title = f"После переподключения {unique_id}"
 
@@ -171,12 +171,12 @@ async def test_websocket_reconnection(
 
 @pytest.mark.asyncio
 async def test_notification_priority_levels(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
 ) -> None:
-    _ = crm_client
+    _ = networkle_client
     expected_type = _expected_event_type("test", NotificationType.SYSTEM)
 
     async with connect_centrifugo(auth_token_system) as ws:
@@ -201,13 +201,13 @@ async def test_notification_priority_levels(
 
 @pytest.mark.asyncio
 async def test_notification_with_action_url(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
 ) -> None:
-    _ = crm_client
-    expected_type = _expected_event_type("crm", NotificationType.TASK_COMPLETED)
+    _ = networkle_client
+    expected_type = _expected_event_type("networkle", NotificationType.TASK_COMPLETED)
 
     async with connect_centrifugo(auth_token_system) as ws:
         await notify_user(
@@ -216,8 +216,8 @@ async def test_notification_with_action_url(
                 type=NotificationType.TASK_COMPLETED,
                 title="Задача завершена",
                 message="Ваша задача успешно выполнена",
-                service="crm",
-                action_url="/crm/tasks/task_123",
+                service="networkle",
+                action_url="/networkle/tasks/task_123",
                 data={"task_id": "task_123", "status": "completed"},
             ),
         )
@@ -225,19 +225,19 @@ async def test_notification_with_action_url(
             ws, type_=expected_type, where={"title": "Задача завершена"}, timeout=20
         )
         payload = _event_payload(dict(event))
-        assert payload["action_url"] == "/crm/tasks/task_123"
+        assert payload["action_url"] == "/networkle/tasks/task_123"
         assert _payload_data(payload)["task_id"] == "task_123"
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
 async def test_notification_types_coverage(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
 ) -> None:
-    _ = crm_client
+    _ = networkle_client
     notification_types = [
         NotificationType.ACCESS_REQUEST,
         NotificationType.ENTITY_UPDATED,
@@ -270,12 +270,12 @@ async def test_notification_types_coverage(
 
 @pytest.mark.asyncio
 async def test_centrifugo_presence_stats(
-    crm_client,
+    networkle_client,
     auth_token_system,
     system_user_id,
-    crm_service,
+    networkle_service,
 ) -> None:
-    _ = crm_client, crm_service
+    _ = networkle_client, networkle_service
     async with (
         connect_centrifugo(auth_token_system) as ws1,
         connect_centrifugo(auth_token_system) as ws2,

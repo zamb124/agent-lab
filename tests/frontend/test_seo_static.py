@@ -6,6 +6,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 from apps.frontend.seo.ld_json import build_ld_graph, render_ld_script
 from apps.frontend.seo.llms import build_llms_txt
 from apps.frontend.seo.meta import render_index_html
@@ -24,11 +26,11 @@ from apps.frontend.seo.sitemap import (
     build_marketing_sitemap_xml,
     build_sitemap_index_xml,
 )
+from apps.frontend.seo.validate_page import page_errors
 from core.config.models import PlatformBrandConfig
 from core.platform_brand.resolver import resolve_brand_or_primary, resolve_seo_base_url
 from core.types import JsonObject, parse_json_object
 from scripts.seo.index_now import changed_urls
-from apps.frontend.seo.validate_page import page_errors
 
 
 def _seo_base() -> str:
@@ -376,3 +378,48 @@ def test_indexnow_delta_includes_removed_pages_and_is_stable() -> None:
     current = {"a": "1", "b": "2", "new": "1"}
     assert changed_urls(previous, current) == ["b", "gone", "new"]
     assert changed_urls(current, current) == []
+
+
+def test_router_seo_leads_with_free_byok_in_both_languages() -> None:
+    for language in SEO_LOCALES:
+        headline = "бесплатный BYOK-прокси" if language == "ru" else "Free BYOK proxy"
+        html = render_index_html(
+            _INDEX_TEMPLATE,
+            brand=_brand(),
+            seo_base_url=_seo_base(),
+            locale=language,
+            indexable=True,
+            path="products/ai-router",
+        )
+        assert f"<title>AI Router — {headline}" in html
+        assert "BYOK" in html.split('name="description" content="', 1)[1].split('"', 1)[0]
+        assert f'hreflang="en" href="{_seo_base()}/en/products/ai-router"' in html
+
+
+@pytest.mark.no_test_doubles
+def test_memory_search_preview_and_structured_data_use_product_copy() -> None:
+    page = public_page_for_path("products/memory")
+    assert page is not None
+    brand = _brand()
+    base = _seo_base()
+    for locale in SEO_LOCALES:
+        bundle = Path(__file__).resolve().parents[2] / "core/i18n/translations" / locale / "frontend_products.json"
+        product = json.loads(bundle.read_text(encoding="utf-8").replace("{platformName}", brand.platform_name))["memory"]
+        shell = render_index_html(
+            _SNAPSHOT_HTML, brand=brand, seo_base_url=base, locale=locale, indexable=True, path=page.path,
+        )
+        assert f"<title>{product['meta_title']}</title>" in shell
+        assert f'property="og:image" content="{base}{preview_path(page.path, locale)}"' in shell
+        graph = build_ld_graph(page, brand=brand, seo_base_url=base, locale=locale)
+        assert graph is not None
+        nodes = graph["@graph"]
+        assert isinstance(nodes, list)
+        by_type = {str(node["@type"]): node for node in nodes if isinstance(node, dict)}
+        assert by_type["SoftwareApplication"]["name"] == f"{brand.platform_name} Memory"
+        assert by_type["FAQPage"]["mainEntity"] == [
+            {
+                "@type": "Question", "name": product[f"faq{i}_q"],
+                "acceptedAnswer": {"@type": "Answer", "text": product[f"faq{i}_a"]},
+            }
+            for i in range(1, 7)
+        ]

@@ -10,8 +10,7 @@
 Исключить из прогона (например в изолированном CI без интернета):
   uv run pytest tests/ -m "not network"
 
-Артефакты: каталог tests/core/files/file_writer_output/ очищается в начале сессии
-  (conftest), затем файлы записываются заново.
+Артефакты: отдельный каталог file_writer_output/<worker>/ внутри отчёта запуска.
 """
 
 from __future__ import annotations

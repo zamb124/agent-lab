@@ -17,7 +17,7 @@ from core.mail.models import (
 )
 from core.mail.service import MailService
 from core.models.context_models import Context
-from tests.core.mail.conftest import seed_mail_company_member
+from tests.core.mail.accounts import seed_mail_company_member
 
 
 def _connection_payload(unique_id: str) -> CompanyMailConnectionUpsertPayload:

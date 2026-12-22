@@ -29,13 +29,13 @@ describe('platform-files-url', () => {
         expect(buildPlatformFileDownloadUrl('f1')).toBe('/frontend/api/v1/files/download/f1');
     });
 
-    it('pathname under /crm uses crm segment when unbound', () => {
-        dom.window.location.pathname = '/crm/dashboard';
+    it('pathname under /networkle uses networkle segment when unbound', () => {
+        dom.window.location.pathname = '/networkle/dashboard';
         Object.defineProperty(globalThis.location, 'pathname', {
-            value: '/crm/dashboard',
+            value: '/networkle/dashboard',
             configurable: true,
         });
-        expect(resolvePlatformFilesRouteSegment()).toBe('crm');
+        expect(resolvePlatformFilesRouteSegment()).toBe('networkle');
     });
 
     it('frontend SPA pathname /dashboard without bind raises', () => {
@@ -63,11 +63,11 @@ describe('platform-files-url', () => {
 
     it('variant query: сохраняет hash и заменяет существующий v', () => {
         expect(
-            platformFileImageVariantUrl('/crm/api/v1/files/download/f1?x=1#frag', 'lg'),
-        ).toBe('/crm/api/v1/files/download/f1?x=1&v=lg#frag');
+            platformFileImageVariantUrl('/networkle/api/v1/files/download/f1?x=1#frag', 'lg'),
+        ).toBe('/networkle/api/v1/files/download/f1?x=1&v=lg#frag');
         expect(
-            platformFileImageVariantUrl('/crm/api/v1/files/download/f1?v=sm', 'lg'),
-        ).toBe('/crm/api/v1/files/download/f1?v=lg');
+            platformFileImageVariantUrl('/networkle/api/v1/files/download/f1?v=sm', 'lg'),
+        ).toBe('/networkle/api/v1/files/download/f1?v=lg');
     });
 
     it('variant query: не-download URL возвращается как есть', () => {

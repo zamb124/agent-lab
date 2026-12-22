@@ -2,7 +2,7 @@
 /**
  * Middleware для @web/test-runner: то же соглашение URL, что у FastAPI-статики
  * (`/static/core/...` → `core/frontend/static/...`), плюс минимальные ответы для
- * bootstrap-эффектов (file-types, i18n, health, sw) и GET CRM offset-page.
+ * bootstrap-эффектов (file-types, i18n, health, sw) и GET NETWORKLE offset-page.
  */
 
 import fs from 'node:fs';
@@ -31,8 +31,15 @@ function _search(context: MiddlewareContext): string {
     return new URL(href, 'http://localhost').search;
 }
 
-function _loadPlatformI18nBundle(locale: string): Record<string, unknown> {
+// A test run sees one immutable catalog per language. Watch mode must see edits.
+const localeResponses = process.argv.some(arg => arg === '--watch' || arg === '-w')
+    ? undefined
+    : new Map<string, string>();
+
+function localeResponse(locale: string): string {
     const lang = locale === 'en' ? 'en' : 'ru';
+    const cached = localeResponses?.get(lang);
+    if (cached !== undefined) return cached;
     const dir = path.join(rootDir, 'core/i18n/translations', lang);
     // Все неймспейсы локали, не только platform: иначе HTTP-ответ i18n.effect
     // затирал seeded в спеках service-переводы и кадры ловили сырые ключи
@@ -43,7 +50,9 @@ function _loadPlatformI18nBundle(locale: string): Record<string, unknown> {
         bundle[ns] = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Record<string, unknown>;
     }
     const platform = bundle.platform as Record<string, unknown>;
-    return { ...platform, ...bundle };
+    const response = JSON.stringify({ ...platform, ...bundle });
+    localeResponses?.set(lang, response);
+    return response;
 }
 
 // --- Stateful customer-auth API emulator ----------------------------------
@@ -330,13 +339,13 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
     if (method === 'GET' && pathname.startsWith('/api/i18n/')) {
         const locale = decodeURIComponent(pathname.slice('/api/i18n/'.length).split('/')[0] || 'ru');
         context.status = 200;
-        context.body = JSON.stringify(_loadPlatformI18nBundle(locale));
+        context.body = localeResponse(locale);
         context.set('content-type', 'application/json; charset=utf-8');
         return;
     }
-    // CRM namespaces/ensure — идемпотентное создание пространства из шаблона;
+    // NETWORKLE namespaces/ensure — идемпотентное создание пространства из шаблона;
     // нужен переходу flows → память (банк создаётся при первом клике)
-    if (method === 'POST' && pathname === '/crm/api/v1/namespaces/ensure') {
+    if (method === 'POST' && pathname === '/networkle/api/v1/namespaces/ensure') {
         const chunks: Buffer[] = [];
         for await (const chunk of context.req) chunks.push(chunk as Buffer);
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Record<string, unknown>;
@@ -353,7 +362,7 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
     }
     if (
         method === 'GET'
-        && pathname.startsWith('/crm/api/')
+        && pathname.startsWith('/networkle/api/')
         && pathname.includes('entity-types')
         && !pathname.endsWith('.js')
     ) {
@@ -389,6 +398,9 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
         return;
     }
 
+    if (pathname.startsWith('/static/frontend/assets/')) {
+        context.url = `/apps/frontend/ui/${pathname.slice('/static/frontend/'.length)}${_search(context)}`;
+    }
     if (pathname.startsWith('/static/core/')) {
         const rest = pathname.slice('/static/core/'.length);
         context.url = `/core/frontend/static/${rest}${_search(context)}`;

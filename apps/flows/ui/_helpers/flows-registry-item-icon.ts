@@ -13,7 +13,7 @@ import type {TemplateResult} from 'lit';
 const MCP_CODE_MODE = 'mcp_tool';
 
 const TAG_GROUP_ICONS: Record<string, string> = Object.freeze({
-    crm: 'users',
+    networkle: 'users',
     documents: 'file-text',
     files: 'folder',
     sync: 'chat',

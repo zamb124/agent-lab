@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strict isolation и sharing банка памяти Lara — ядро гарантий per-company.
 
-Доказываем на реальной инфраструктуре (CRM, OpenFGA, pgvector):
+Доказываем на реальной инфраструктуре (NETWORKLE, OpenFGA, pgvector):
 1. cross-company: recall компании A никогда не видит факты банка компании B
 2. sharing: факт, записанный user1, читаем user2 той же компании — память общая
 3. denial: пользователь вне компании не имеет доступа к её банку
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from apps.crm.models.api import MemoryRecallRequest
+from apps.networkle.models.api import MemoryRecallRequest
 from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.types import AuthzRelation
 from core.context import clear_context, set_context
@@ -35,21 +35,21 @@ def _user_context(company_id: str, user_id: str, tag: str) -> Context:
     )
 
 
-async def _recall_names(crm_di, query: str, namespace: str = _BANK) -> list[str]:
-    response = await crm_di.entity_service.recall_memory(
+async def _recall_names(networkle_di, query: str, namespace: str = _BANK) -> list[str]:
+    response = await networkle_di.entity_service.recall_memory(
         MemoryRecallRequest(namespace=namespace, query=query, budget="wide", max_tokens=4096)
     )
     return [item.name for item in response.items]
 
 
-async def _seed_bank(crm_di, namespace: str = _BANK) -> None:
-    _ = await crm_di.namespace_template_service.ensure_namespace_from_template(
+async def _seed_bank(networkle_di, namespace: str = _BANK) -> None:
+    _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
         namespace, None, "agent_memory"
     )
 
 
-async def _seed_fact(crm_di, name: str, description: str, namespace: str = _BANK) -> None:
-    await crm_di.entity_service.create_entity(
+async def _seed_fact(networkle_di, name: str, description: str, namespace: str = _BANK) -> None:
+    await networkle_di.entity_service.create_entity(
         entity_type="fact",
         name=name,
         description=description,
@@ -60,7 +60,7 @@ async def _seed_fact(crm_di, name: str, description: str, namespace: str = _BANK
 
 async def _setup_company(
     di,
-    crm_di,
+    networkle_di,
     company_id: str,
     owner_id: str,
     member_ids: list[str],
@@ -86,17 +86,17 @@ async def _setup_company(
 
     set_context(_user_context(company_id, owner_id, f"init_{unique_id}"))
     try:
-        _ = await crm_di.company_init_service.initialize_company(company_id)
-        await _seed_bank(crm_di)
+        _ = await networkle_di.company_init_service.initialize_company(company_id)
+        await _seed_bank(networkle_di)
         if fact_name is not None and fact_description is not None:
-            await _seed_fact(crm_di, fact_name, fact_description)
+            await _seed_fact(networkle_di, fact_name, fact_description)
     finally:
         clear_context()
 
 
 async def test_cross_company_isolation_and_intra_company_sharing(
     di,
-    crm_di,
+    networkle_di,
     unique_id: str,
 ) -> None:
     company_a = f"isoa-{unique_id}"
@@ -108,18 +108,18 @@ async def test_cross_company_isolation_and_intra_company_sharing(
     # полный init каждой компании — тот самый контур, что проходит реальная новая.
     # банк A пишет user_a1, банк B пишет user_b1 — разные факты
     await _setup_company(
-        di, crm_di, company_a, user_a1, [user_a2],
+        di, networkle_di, company_a, user_a1, [user_a2],
         "alpha-regulation", "Альфа: отчётность сдаётся до 5 числа", unique_id,
     )
     await _setup_company(
-        di, crm_di, company_b, user_b1, [],
+        di, networkle_di, company_b, user_b1, [],
         "beta-regulation", "Бета: поставщик зелени Луч", unique_id,
     )
 
     # (1) strict cross-company: recall user_a1 — alpha виден, beta НЕВИДИМ никогда
     set_context(_user_context(company_a, user_a1, f"a1r_{unique_id}"))
     try:
-        names_a = await _recall_names(crm_di, "отчётность поставщик регламент")
+        names_a = await _recall_names(networkle_di, "отчётность поставщик регламент")
         assert any("alpha-regulation" in n for n in names_a), f"alpha потерян в своей компании: {names_a}"
         assert not any("beta-regulation" in n for n in names_a), f"УТЕЧКА cross-company: beta виден в A: {names_a}"
     finally:
@@ -128,7 +128,7 @@ async def test_cross_company_isolation_and_intra_company_sharing(
     # зеркало: recall user_b1 — beta виден, alpha НЕВИДИМ
     set_context(_user_context(company_b, user_b1, f"b1r_{unique_id}"))
     try:
-        names_b = await _recall_names(crm_di, "отчётность поставщик регламент")
+        names_b = await _recall_names(networkle_di, "отчётность поставщик регламент")
         assert any("beta-regulation" in n for n in names_b), f"beta потерян в своей компании: {names_b}"
         assert not any("alpha-regulation" in n for n in names_b), f"УТЕЧКА cross-company: alpha виден в B: {names_b}"
     finally:
@@ -138,7 +138,7 @@ async def test_cross_company_isolation_and_intra_company_sharing(
     # Память компании общая: кто бы ни записал, читают все члены
     set_context(_user_context(company_a, user_a2, f"a2r_{unique_id}"))
     try:
-        names_a2 = await _recall_names(crm_di, "отчётность регламент")
+        names_a2 = await _recall_names(networkle_di, "отчётность регламент")
         assert any("alpha-regulation" in n for n in names_a2), (
             f"sharing сломан: user2 не видит факт user1 своей компании: {names_a2}"
         )
@@ -149,7 +149,7 @@ async def test_cross_company_isolation_and_intra_company_sharing(
 
 async def test_outsider_denied_access_to_bank(
     di,
-    crm_di,
+    networkle_di,
     unique_id: str,
 ) -> None:
     company_a = f"denya-{unique_id}"
@@ -157,7 +157,7 @@ async def test_outsider_denied_access_to_bank(
     user_outsider = f"outsider-{unique_id}"
 
     await _setup_company(
-        di, crm_di, company_a, user_member, [],
+        di, networkle_di, company_a, user_member, [],
         "secret-fact", "Секрет компании A", unique_id,
     )
     # outsider членства в company_a НЕ имеет — никакой грант
@@ -168,14 +168,14 @@ async def test_outsider_denied_access_to_bank(
     allowed_view = await di.authz_service.check(
         AuthzSubject.user(user_outsider),
         AuthzRelation.VIEWER,
-        AuthzObject.crm_namespace(company_a, _BANK),
+        AuthzObject.networkle_namespace(company_a, _BANK),
     )
     assert allowed_view is False, "УТЕЧКА: outsider читает namespace банка"
 
     allowed_edit = await di.authz_service.check(
         AuthzSubject.user(user_outsider),
         AuthzRelation.EDITOR,
-        AuthzObject.crm_namespace(company_a, _BANK),
+        AuthzObject.networkle_namespace(company_a, _BANK),
     )
     assert allowed_edit is False, "УТЕЧКА: outsider пишет в namespace банка"
 
@@ -183,7 +183,7 @@ async def test_outsider_denied_access_to_bank(
     # отсекает всё недоступное, даже если запрос пришёл
     set_context(_user_context(company_a, user_outsider, f"o_{unique_id}"))
     try:
-        names = await _recall_names(crm_di, "секрет компании")
+        names = await _recall_names(networkle_di, "секрет компании")
         assert not any("secret-fact" in n for n in names), f"УТЕЧКА: outsider recall вернул факты: {names}"
     finally:
         clear_context()
@@ -191,7 +191,7 @@ async def test_outsider_denied_access_to_bank(
 
 async def test_personal_namespace_does_not_leak_into_other_users_recall(
     di,
-    crm_di,
+    networkle_di,
     unique_id: str,
 ) -> None:
     company_a = f"persa-{unique_id}"
@@ -199,7 +199,7 @@ async def test_personal_namespace_does_not_leak_into_other_users_recall(
     user_2 = f"puser2-{unique_id}"
 
     await _setup_company(
-        di, crm_di, company_a, user_1, [user_2],
+        di, networkle_di, company_a, user_1, [user_2],
         "shared-fact", "Общий факт компании", unique_id,
     )
 
@@ -209,11 +209,11 @@ async def test_personal_namespace_does_not_leak_into_other_users_recall(
         from core.namespace.membership import ensure_personal_namespace_for_user
 
         await ensure_personal_namespace_for_user(
-            crm_di.namespace_service,
+            networkle_di.namespace_service,
             User(user_id=user_1, name=f"User {user_1}"),
         )
         personal_ns = f"user-{user_1}"
-        await crm_di.entity_service.create_entity(
+        await networkle_di.entity_service.create_entity(
             entity_type="note",
             name="private-secret",
             description="Личный секрет user1 — не для компании",
@@ -226,7 +226,7 @@ async def test_personal_namespace_does_not_leak_into_other_users_recall(
     # personal namespace — не company_workspace, веер recall туда не ходит
     set_context(_user_context(company_a, user_2, f"p2_{unique_id}"))
     try:
-        names = await _recall_names(crm_di, "факт секрет личный общий")
+        names = await _recall_names(networkle_di, "факт секрет личный общий")
         assert any("shared-fact" in n for n in names), f"общий факт потерян: {names}"
         assert not any("private-secret" in n for n in names), (
             f"УТЕЧКА personal: секрет user1 виден user2: {names}"

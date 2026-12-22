@@ -1,8 +1,6 @@
 """Agent Skill index blocks through the generic context layer."""
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from apps.flows.di import FlowsDi
@@ -16,25 +14,9 @@ from tests.flows.e2e.llm_context.harness import (
     run_context_flow,
     single_node_flow,
 )
+from tests.flows.fixtures.tools import captured_tool_names
 
 pytestmark = pytest.mark.asyncio
-
-
-def _captured_tool_names(call: dict[str, Any]) -> set[str]:
-    names: set[str] = set()
-    for tool in call.get("tools") or []:
-        if not isinstance(tool, dict):
-            continue
-        direct = tool.get("name")
-        if isinstance(direct, str) and direct.strip():
-            names.add(direct)
-            continue
-        function = tool.get("function")
-        if isinstance(function, dict):
-            function_name = function.get("name")
-            if isinstance(function_name, str) and function_name.strip():
-                names.add(function_name)
-    return names
 
 
 @pytest.mark.parametrize(("profile", "expect_index"), [("off", False), ("standard", True)])
@@ -81,7 +63,7 @@ async def test_skills_index_respects_context_profile(
             context_id=f"context-skills-{profile}-{unique_id}",
         )
         prompt = call_text(call)
-        tool_names = _captured_tool_names(call)
+        tool_names = captured_tool_names(call)
         assert "load_agent_skill" in tool_names
         assert ("Available Agent Skills" in prompt) is expect_index
         assert (f"skill-description-{profile}-{unique_id}" in prompt) is expect_index

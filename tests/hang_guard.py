@@ -8,24 +8,27 @@ pytest-timeout ``thread`` убивает процесс на фазе call. Setu
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import signal
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Awaitable, Callable, Generator
+from functools import wraps
 from pathlib import Path
 from typing import TypedDict
 
 import pytest
 
 from core.types import JsonObject, parse_json_object, parse_json_value
+from scripts.testing.paths import RUN_DIR, worker_label
+from scripts.testing.processes import is_live
 
-_HEARTBEAT_DIR = Path("/tmp")
-_HUNG_WORKER_DUMP = Path("/tmp/pytest-hung-worker.txt")
-_KILLS_LOG = Path("/tmp/platform_test_hang_guard_kills.jsonl")
-_EVENTS_LOG = Path("/tmp/platform_test_hang_guard_events.jsonl")
-_COLLECTED_NODEIDS_GLOB = "platform_test_collected_nodeids_*.json"
+_HEARTBEAT_DIR = RUN_DIR
+_HUNG_WORKER_DUMP = RUN_DIR / "pytest-hung-worker.txt"
+_KILLS_LOG = RUN_DIR / "platform_test_hang_guard_kills.jsonl"
+_EVENTS_LOG = RUN_DIR / "platform_test_hang_guard_events.jsonl"
 _SETUP_TEARDOWN_FLOOR_SECONDS = 60.0
 _SLACK_SECONDS = 15.0
 _MONITOR_PERIOD_SECONDS = 2.0
@@ -38,6 +41,25 @@ _stop_event = threading.Event()
 _monitor_thread: threading.Thread | None = None
 _killed_pids: set[int] = set()
 _monitor_started_wall = 0.0
+
+
+def bounded_call[**P, T](call: Callable[P, Awaitable[T]], seconds: float) -> Callable[P, Awaitable[T]]:
+    """Cancel a stalled coroutine before pytest-timeout terminates its worker."""
+    @wraps(call)
+    async def run(*args: P.args, **kwargs: P.kwargs) -> T:
+        deadline = asyncio.timeout(seconds)
+        try:
+            async with deadline:
+                result = await call(*args, **kwargs)
+        except TimeoutError as exc:
+            if not deadline.expired():
+                raise
+            raise TimeoutError(f"{call.__name__} exceeded {seconds:g}s") from exc
+        if deadline.expired():
+            raise TimeoutError(f"{call.__name__} suppressed timeout cancellation")
+        return result
+
+    return run
 
 
 class WorkerHeartbeat(TypedDict):
@@ -69,9 +91,18 @@ def hung_worker_deadline_seconds(
 
 
 def heartbeat_is_hung(
-    heartbeat: WorkerHeartbeat, *, now_monotonic: float, global_active: bool
+    heartbeat: WorkerHeartbeat,
+    *,
+    now_monotonic: float,
+    global_active: bool,
+    last_active: float = 0.0,
 ) -> bool:
-    age = now_monotonic - heartbeat["monotonic"]
+    since = heartbeat["monotonic"]
+    if heartbeat["phase"] in {"idle", "session_finish"}:
+        # xdist keeps completed gateways alive until the final worker reports.
+        # Waiting for a peer must not consume the shutdown grace period.
+        since = max(since, last_active)
+    age = now_monotonic - since
     deadline = hung_worker_deadline_seconds(
         phase=heartbeat["phase"],
         timeout_sec=heartbeat["timeout_sec"],
@@ -80,17 +111,8 @@ def heartbeat_is_hung(
     return age > deadline
 
 
-def _worker_label() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if worker is None or not worker.strip():
-        return "master"
-    if worker.startswith("gw"):
-        return worker
-    return f"gw{worker}"
-
-
 def _heartbeat_path(worker: str | None = None) -> Path:
-    label = worker if worker is not None else _worker_label()
+    label = worker if worker is not None else worker_label()
     return _HEARTBEAT_DIR / f"platform_test_hang_guard_{label}.json"
 
 
@@ -107,7 +129,7 @@ def _append_session_event(kind: str) -> None:
         _EVENTS_LOG,
         {
             "kind": kind,
-            "worker": _worker_label(),
+            "worker": worker_label(),
             "pid": os.getpid(),
             "time": time.time(),
             "monotonic": time.monotonic(),
@@ -117,11 +139,6 @@ def _append_session_event(kind: str) -> None:
 
 def _cleanup_stale_run_files() -> None:
     for path in _HEARTBEAT_DIR.glob("platform_test_hang_guard_*.json"):
-        try:
-            path.unlink()
-        except OSError:
-            continue
-    for path in _HEARTBEAT_DIR.glob(_COLLECTED_NODEIDS_GLOB):
         try:
             path.unlink()
         except OSError:
@@ -159,7 +176,7 @@ def write_worker_heartbeat(
     timeout_sec: float,
 ) -> None:
     payload: WorkerHeartbeat = {
-        "worker": _worker_label(),
+        "worker": worker_label(),
         "pid": os.getpid(),
         "nodeid": nodeid,
         "phase": phase,
@@ -211,16 +228,6 @@ def _read_heartbeat(path: Path) -> WorkerHeartbeat | None:
         return None
 
 
-def _pid_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
-
 def _kill_hung_worker(heartbeat: WorkerHeartbeat, *, age: float) -> None:
     pid = heartbeat["pid"]
     if pid in _killed_pids:
@@ -233,7 +240,7 @@ def _kill_hung_worker(heartbeat: WorkerHeartbeat, *, age: float) -> None:
     # записи файла — убивать нельзя (pid уже мог быть переиспользован ОС).
     if heartbeat["time"] < _monitor_started_wall - 1.0:
         return
-    if not _pid_alive(pid):
+    if not is_live(pid):
         return
     line = (
         f"hang_guard SIGKILL worker={heartbeat['worker']} pid={pid} "
@@ -269,6 +276,7 @@ def _is_collect_only(session: pytest.Session) -> bool:
 
 
 def _monitor_loop() -> None:
+    last_active = time.monotonic()
     while not _stop_event.wait(timeout=_MONITOR_PERIOD_SECONDS):
         now = time.monotonic()
         heartbeats: list[WorkerHeartbeat] = []
@@ -280,16 +288,18 @@ def _monitor_loop() -> None:
             # в kill-решении, ни в картине «кто-то ещё работает».
             if heartbeat["time"] < _monitor_started_wall - 1.0:
                 continue
-            if not _pid_alive(heartbeat["pid"]):
+            if not is_live(heartbeat["pid"]):
                 continue
             heartbeats.append(heartbeat)
         global_active = any(
             heartbeat["phase"] in {"setup", "call", "teardown"}
             for heartbeat in heartbeats
         )
+        if global_active:
+            last_active = now
         for heartbeat in heartbeats:
             if not heartbeat_is_hung(
-                heartbeat, now_monotonic=now, global_active=global_active
+                heartbeat, now_monotonic=now, global_active=global_active, last_active=last_active
             ):
                 continue
             age = now - heartbeat["monotonic"]

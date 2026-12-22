@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -18,33 +15,13 @@ from apps.flows.src.models.hitl_conversation import (
     OperatorMessageRequest,
 )
 from apps.flows.src.state.interrupt import HandoffMode
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
 from core.websocket import WsCommandError
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 from tests.flows.hitl_test_harness import park_hitl_session
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60, func_only=True)]
 
 HITL_API = "/flows/api/v1/hitl"
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-            active_namespace="default",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_hitl_conversation_get_rest_match_op(
@@ -60,7 +37,7 @@ async def test_hitl_conversation_get_rest_match_op(
     )
     http = await client.get(f"{HITL_API}/{parked.work_item_id}/conversation")
     assert http.status_code == 200, http.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_result = await op_flows_hitl_conversation_get(
             HitlConversationWorkItemPayload(work_item_id=parked.work_item_id),
             user=user,
@@ -87,7 +64,7 @@ async def test_hitl_conversation_send_rest_match_op(
         json={"text": text, "idempotency_key": key},
     )
     assert http.status_code == 200, http.text
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         op_result = await op_flows_hitl_conversation_send(
             OperatorMessageRequest(
                 work_item_id=parked.work_item_id,
@@ -110,7 +87,7 @@ async def test_hitl_conversation_get_missing_rest_match_op(
     http = await client.get(f"{HITL_API}/{missing_id}/conversation")
     assert http.status_code == 404, http.text
     assert http.json()["error_code"] == "not_found"
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         with pytest.raises(WsCommandError) as raised:
             await op_flows_hitl_conversation_get(
                 HitlConversationWorkItemPayload(work_item_id=missing_id),
@@ -140,7 +117,7 @@ async def test_hitl_conversation_send_forbidden_rest_match_op(
     )
     assert http.status_code == 403, http.text
     assert http.json()["error_code"] == "forbidden"
-    with _system_scope(system_user2_id) as user:
+    with system_scope(system_user2_id) as user:
         with pytest.raises(WsCommandError) as raised:
             await op_flows_hitl_conversation_send(
                 OperatorMessageRequest(

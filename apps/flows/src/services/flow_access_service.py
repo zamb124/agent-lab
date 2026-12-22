@@ -22,6 +22,23 @@ from core.authz.ids import parse_namespace_key
 from core.authz.models import AuthzCheckItem, AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzObjectType, AuthzRelation
+from core.context import require_active_company
+
+
+async def require_visible_flow(
+    authz: AuthzService, *, flow_id: str, branch_id: str, user_id: str,
+) -> FlowConfig | None:
+    """Одна проверка графа и его ветки для входящего сообщения и передачи управления."""
+    company_id = require_active_company().company_id
+    await authz.require_can_view(
+        AuthzObject.flow(flow_id, company_id=company_id), user_id=user_id,
+    )
+    config = await FlowConfig.current_for_flow(flow_id)
+    if config is not None and config.execution_branch(branch_id) is not None:
+        await authz.require_can_view(
+            AuthzObject.flow_branch(flow_id, branch_id, company_id=company_id), user_id=user_id,
+        )
+    return config
 
 
 class _ViewableIdsFilter(Protocol):

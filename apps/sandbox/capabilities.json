@@ -246,2253 +246,6 @@
     "sdk_method": "send_with_buttons"
   },
   {
-    "name": "crm.analyze_note_text",
-    "title": "Analyze CRM note",
-    "description": "Запускает AI-анализ заметки (mode=analyze): пишет ai_analysis_draft, не применяет изменения в граф. Обязательно: note_id. После согласия пользователя — crm_apply_analysis_draft или crm_discard_analysis_draft. Не вызывать без явного согласия на анализ.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "note_id": {
-          "description": "entity_id of the note to analyze.",
-          "minLength": 1,
-          "title": "Note Id",
-          "type": "string"
-        },
-        "extract_entity_types": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Limit extraction to these entity types; omit otherwise.",
-          "title": "Extract Entity Types"
-        },
-        "mentioned_entity_ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Known entity ids for analysis context; optional.",
-          "title": "Mentioned Entity Ids"
-        }
-      },
-      "required": [
-        "note_id"
-      ],
-      "title": "CrmAnalyzeNoteTextArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "analyze_note_text",
-    "tool_id": "crm_analyze_note_text"
-  },
-  {
-    "name": "crm.apply_analysis_draft",
-    "title": "Apply CRM note analysis draft",
-    "description": "Applies note AI analysis draft to the CRM graph (POST /crm/api/v1/tasks/note-analyze mode=apply). Use after crm_analyze_note_text when the user accepts the draft. Analyze ≠ apply.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "note_id": {
-          "description": "note_id / entity_id of the note with ai_analysis_draft. Never invent.",
-          "minLength": 1,
-          "title": "Note Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "note_id"
-      ],
-      "title": "CrmApplyAnalysisDraftArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "apply_analysis_draft",
-    "tool_id": "crm_apply_analysis_draft"
-  },
-  {
-    "name": "crm.create_activity_task",
-    "title": "Create CRM activity task",
-    "description": "Creates CRM activity task pair: CRMEntity(task) + WorkItem(crm_activity) (POST /crm/api/v1/activity-tasks). Returns entity_id and work_item_id. Further work mutations — load work-items tools.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "title": {
-          "description": "Task title (CRM entity name).",
-          "minLength": 1,
-          "title": "Title",
-          "type": "string"
-        },
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional task description.",
-          "title": "Description"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        },
-        "entity_subtype": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional task subtype.",
-          "title": "Entity Subtype"
-        },
-        "priority": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "WorkItem priority (low/normal/high/urgent) when creating the pair.",
-          "title": "Priority"
-        },
-        "due_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional due_date YYYY-MM-DD.",
-          "title": "Due Date"
-        },
-        "assignees": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "user_id assignees from team_resolve_user / team_list_members. Never invent.",
-          "title": "Assignees"
-        },
-        "tags": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional tags.",
-          "title": "Tags"
-        }
-      },
-      "required": [
-        "title"
-      ],
-      "title": "CrmCreateActivityTaskArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "create_activity_task",
-    "tool_id": "crm_create_activity_task"
-  },
-  {
-    "name": "crm.create_entity",
-    "title": "Create CRM entity",
-    "description": "Создаёт сущность CRM (POST /crm/api/v1/entities): entity_type и name обязательны. namespace берётся из active_namespace если не указан. Для confirm-first заметок используй crm_create_note.",
-    "execution_mode": "async",
-    "input_schema": {
-      "$defs": {
-        "JsonValue": {}
-      },
-      "additionalProperties": false,
-      "properties": {
-        "entity_type": {
-          "description": "Entity type_id from catalog.",
-          "minLength": 1,
-          "title": "Entity Type",
-          "type": "string"
-        },
-        "name": {
-          "description": "Display name.",
-          "minLength": 1,
-          "title": "Name",
-          "type": "string"
-        },
-        "entity_subtype": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional subtype.",
-          "title": "Entity Subtype"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        },
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional description.",
-          "title": "Description"
-        },
-        "attributes": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/JsonValue"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Custom attributes object.",
-          "title": "Attributes"
-        },
-        "tags": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional tags.",
-          "title": "Tags"
-        }
-      },
-      "required": [
-        "entity_type",
-        "name"
-      ],
-      "title": "CrmCreateEntityArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "create_entity",
-    "tool_id": "crm_create_entity"
-  },
-  {
-    "name": "crm.create_note",
-    "title": "Create CRM note",
-    "description": "Creates a note entity in the active namespace (no Lara confirmation).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "description": "Create note without Lara propose/apply (eval / code_node / CrmClient.create_note).",
-      "properties": {
-        "name": {
-          "description": "Note title.",
-          "minLength": 1,
-          "title": "Name",
-          "type": "string"
-        },
-        "description": {
-          "description": "Note body.",
-          "minLength": 1,
-          "title": "Description",
-          "type": "string"
-        },
-        "note_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "YYYY-MM-DD; optional.",
-          "title": "Note Date"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — from context.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "name",
-        "description"
-      ],
-      "title": "CrmCapabilityCreateNoteArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "create_note"
-  },
-  {
-    "name": "crm.create_note_and_analyze",
-    "title": "Create CRM note and analyze",
-    "description": "Создаёт заметку в CRM и сразу запускает AI-анализ того же текста (извлечение сущностей). Передай name, description. Опционально note_date (YYYY-MM-DD), extract_entity_types, mentioned_entity_ids, namespace.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "description": "Title of the new note.",
-          "minLength": 1,
-          "title": "Name",
-          "type": "string"
-        },
-        "description": {
-          "description": "Note body; the same text is analyzed.",
-          "minLength": 1,
-          "title": "Description",
-          "type": "string"
-        },
-        "note_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Date YYYY-MM-DD; optional.",
-          "title": "Note Date"
-        },
-        "extract_entity_types": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Entity types to extract during analysis; optional.",
-          "title": "Extract Entity Types"
-        },
-        "mentioned_entity_ids": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Mentioned entity ids for analysis context; optional.",
-          "title": "Mentioned Entity Ids"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — from context.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "name",
-        "description"
-      ],
-      "title": "CrmCreateNoteAndAnalyzeArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "create_note_and_analyze",
-    "tool_id": "crm_create_note_and_analyze"
-  },
-  {
-    "name": "crm.create_relationship",
-    "title": "Create CRM relationship",
-    "description": "Создаёт связь (POST /crm/api/v1/relationships между source и target).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "source_entity_id": {
-          "description": "Source entity_id.",
-          "minLength": 1,
-          "title": "Source Entity Id",
-          "type": "string"
-        },
-        "target_entity_id": {
-          "description": "Target entity_id.",
-          "minLength": 1,
-          "title": "Target Entity Id",
-          "type": "string"
-        },
-        "relationship_type": {
-          "description": "relationship_type type_id.",
-          "minLength": 1,
-          "title": "Relationship Type",
-          "type": "string"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        },
-        "weight": {
-          "default": 1.0,
-          "description": "Edge weight.",
-          "minimum": 0.0,
-          "title": "Weight",
-          "type": "number"
-        },
-        "confidence": {
-          "default": 1.0,
-          "description": "Edge confidence 0..1.",
-          "maximum": 1.0,
-          "minimum": 0.0,
-          "title": "Confidence",
-          "type": "number"
-        }
-      },
-      "required": [
-        "source_entity_id",
-        "target_entity_id",
-        "relationship_type"
-      ],
-      "title": "CrmCreateRelationshipArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "create_relationship",
-    "tool_id": "crm_create_relationship"
-  },
-  {
-    "name": "crm.daily_summary",
-    "title": "CRM daily summary",
-    "description": "Сводка заметок за один день (POST /crm/api/v1/entities/daily-summary, date YYYY-MM-DD). Для диапазона дат — crm_period_summary.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "date": {
-          "description": "YYYY-MM-DD.",
-          "maxLength": 10,
-          "minLength": 10,
-          "title": "Date",
-          "type": "string"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — session.",
-          "title": "Namespace"
-        },
-        "force_rebuild": {
-          "default": false,
-          "description": "Force rebuild of cached summary.",
-          "title": "Force Rebuild",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "date"
-      ],
-      "title": "CrmDailySummaryArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "daily_summary",
-    "tool_id": "crm_daily_summary"
-  },
-  {
-    "name": "crm.delete_entity",
-    "title": "Delete CRM entity",
-    "description": "Cascade-deletes a CRM entity (DELETE /crm/api/v1/entities/{entity_id}). Confirm with the user first.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "entity_id": {
-          "description": "entity_id to cascade-delete. Confirm with the user first. Never invent.",
-          "minLength": 1,
-          "title": "Entity Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "entity_id"
-      ],
-      "title": "CrmDeleteEntityArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "delete_entity",
-    "tool_id": "crm_delete_entity"
-  },
-  {
-    "name": "crm.delete_relationship",
-    "title": "Delete CRM relationship",
-    "description": "Deletes a CRM relationship by relationship_id (DELETE /crm/api/v1/relationships/{relationship_id}). Confirm with the user first.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "relationship_id": {
-          "description": "relationship_id from crm_list_relationships / create. Never invent.",
-          "minLength": 1,
-          "title": "Relationship Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "relationship_id"
-      ],
-      "title": "CrmDeleteRelationshipArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "delete_relationship",
-    "tool_id": "crm_delete_relationship"
-  },
-  {
-    "name": "crm.discard_analysis_draft",
-    "title": "Discard CRM note analysis draft",
-    "description": "Discards note AI analysis draft without applying (DELETE /crm/api/v1/entities/notes/{note_id}/analysis-draft).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "note_id": {
-          "description": "note_id whose analysis draft to discard. Never invent.",
-          "minLength": 1,
-          "title": "Note Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "note_id"
-      ],
-      "title": "CrmDiscardAnalysisDraftArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "discard_analysis_draft",
-    "tool_id": "crm_discard_analysis_draft"
-  },
-  {
-    "name": "crm.dismiss_suggest",
-    "title": "Dismiss CRM suggest",
-    "description": "Dismisses a CRM suggest (POST /crm/api/v1/namespaces/{namespace}/suggests/{suggest_id}/dismiss).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "suggest_id": {
-          "description": "suggest_id from crm_list_suggests. Never invent.",
-          "minLength": 1,
-          "title": "Suggest Id",
-          "type": "string"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "suggest_id"
-      ],
-      "title": "CrmSuggestIdArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "dismiss_suggest",
-    "tool_id": "crm_dismiss_suggest"
-  },
-  {
-    "name": "crm.entity_related",
-    "title": "List related CRM entities",
-    "description": "One-hop related entities (GET /crm/api/v1/entities/{entity_id}/related). Returns incoming/outgoing/undirected.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "entity_id": {
-          "description": "Center entity_id. Never invent.",
-          "minLength": 1,
-          "title": "Entity Id",
-          "type": "string"
-        },
-        "direction": {
-          "default": "both",
-          "description": "Edge direction filter.",
-          "enum": [
-            "incoming",
-            "outgoing",
-            "both"
-          ],
-          "title": "Direction",
-          "type": "string"
-        },
-        "relationship_type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional relationship_type type_id filter.",
-          "title": "Relationship Type"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace for traversal filter; null — active_namespace.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "entity_id"
-      ],
-      "title": "CrmEntityRelatedArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "entity_related",
-    "tool_id": "crm_entity_related"
-  },
-  {
-    "name": "crm.get_entity",
-    "title": "Get CRM entity",
-    "description": "Загружает сущность CRM по entity_id (GET /crm/api/v1/entities/{id}). Возвращает JSON и card-блок для чата.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "entity_id": {
-          "description": "entity_id CRM.",
-          "minLength": 1,
-          "title": "Entity Id",
-          "type": "string"
-        }
-      },
-      "required": [
-        "entity_id"
-      ],
-      "title": "CrmGetEntityArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "get_entity",
-    "tool_id": "crm_get_entity"
-  },
-  {
-    "name": "crm.import_memory",
-    "title": "Link file excerpts to memory",
-    "description": "Link verified file passages to a writable private memory bank. Use the ref from read_file or documents_find with the file checksum and a single page. Select exact Markdown character offsets [start, end) and a short topic safe for bank members. Omit preview_digest for a read-only preview. Show the destination, subjects and excerpts to the user. Only after explicit approval repeat the same request with preview_digest. A correction replaces one evidence note, never all sources.",
-    "execution_mode": "async",
-    "input_schema": {
-      "$defs": {
-        "FileSelection": {
-          "additionalProperties": false,
-          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
-          "properties": {
-            "file_id": {
-              "minLength": 1,
-              "title": "File Id",
-              "type": "string"
-            },
-            "checksum": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "title": "Checksum"
-            },
-            "ocr_id": {
-              "anyOf": [
-                {
-                  "pattern": "^[0-9a-f]{64}$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
-              "title": "Ocr Id"
-            },
-            "path": {
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 8,
-              "title": "Path",
-              "type": "array"
-            },
-            "page_start": {
-              "default": 0,
-              "minimum": 0,
-              "title": "Page Start",
-              "type": "integer"
-            },
-            "page_end": {
-              "default": -1,
-              "minimum": -1,
-              "title": "Page End",
-              "type": "integer"
-            }
-          },
-          "required": [
-            "file_id"
-          ],
-          "title": "FileSelection",
-          "type": "object"
-        },
-        "MemoryFactSelection": {
-          "additionalProperties": false,
-          "properties": {
-            "ref": {
-              "$ref": "#/$defs/FileSelection"
-            },
-            "start": {
-              "description": "Начало фрагмента на странице Markdown, с нуля.",
-              "minimum": 0,
-              "title": "Start",
-              "type": "integer"
-            },
-            "end": {
-              "description": "Граница после последнего символа.",
-              "exclusiveMinimum": 0,
-              "title": "End",
-              "type": "integer"
-            },
-            "subject": {
-              "description": "Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.",
-              "maxLength": 160,
-              "minLength": 1,
-              "title": "Subject",
-              "type": "string"
-            },
-            "replaces": {
-              "anyOf": [
-                {
-                  "minLength": 1,
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "default": null,
-              "description": "ID заменяемого подтверждения из того же файла.",
-              "title": "Replaces"
-            }
-          },
-          "required": [
-            "ref",
-            "start",
-            "end",
-            "subject"
-          ],
-          "title": "MemoryFactSelection",
-          "type": "object"
-        }
-      },
-      "additionalProperties": false,
-      "description": "Preview or confirm exactly the same source selection in a private bank.",
-      "properties": {
-        "namespace": {
-          "description": "Пространство памяти с правом записи.",
-          "maxLength": 100,
-          "minLength": 1,
-          "title": "Namespace",
-          "type": "string"
-        },
-        "selections": {
-          "description": "Подтверждённые фрагменты страниц с точными границами текста и темами.",
-          "items": {
-            "$ref": "#/$defs/MemoryFactSelection"
-          },
-          "maxItems": 100,
-          "minItems": 1,
-          "title": "Selections",
-          "type": "array"
-        },
-        "preview_digest": {
-          "anyOf": [
-            {
-              "pattern": "^[a-f0-9]{64}$",
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",
-          "title": "Preview Digest"
-        }
-      },
-      "required": [
-        "namespace",
-        "selections"
-      ],
-      "title": "CrmMemoryImportArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "import_memory",
-    "tool_id": "crm_memory_import"
-  },
-  {
-    "name": "crm.knowledge_import_status",
-    "title": "CRM knowledge import status",
-    "description": "Lists knowledge_import CRM tasks for the namespace (GET /crm/api/v1/tasks?task_type=knowledge_import). Use when session counters show imports awaiting review or in progress.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace filter; null — active_namespace.",
-          "title": "Namespace"
-        },
-        "limit": {
-          "default": 50,
-          "description": "Page size.",
-          "maximum": 200,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "description": "Offset.",
-          "minimum": 0,
-          "title": "Offset",
-          "type": "integer"
-        }
-      },
-      "title": "CrmKnowledgeImportStatusArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "knowledge_import_status",
-    "tool_id": "crm_knowledge_import_status"
-  },
-  {
-    "name": "crm.list_activity_tasks",
-    "title": "List CRM activity tasks",
-    "description": "Lists CRM activity WorkItems (GET /crm/api/v1/activity-tasks). For state/board mutations use work_item_* tools.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace filter; null — all company.",
-          "title": "Namespace"
-        },
-        "work_item_state": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "WorkItemState filter: open/in_progress/blocked/done/cancelled/failed.",
-          "title": "Work Item State"
-        },
-        "limit": {
-          "default": 50,
-          "description": "Page size.",
-          "maximum": 200,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "description": "Offset for offset pagination.",
-          "minimum": 0,
-          "title": "Offset",
-          "type": "integer"
-        }
-      },
-      "title": "CrmListActivityTasksArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_activity_tasks",
-    "tool_id": "crm_list_activity_tasks"
-  },
-  {
-    "name": "crm.list_entity_types",
-    "title": "List CRM entity types",
-    "description": "Каталог типов для namespace (GET /crm/api/v1/entity-types?namespace=).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        }
-      },
-      "title": "CrmListEntityTypesArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_entity_types",
-    "tool_id": "crm_list_entity_types"
-  },
-  {
-    "name": "crm.list_notes",
-    "title": "List CRM notes",
-    "description": "Lists CRM notes by note_date range (POST /crm/api/v1/entities/query, entity_type=note). date_from required; date_to optional (defaults to date_from).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "date_from": {
-          "description": "Inclusive note_date start YYYY-MM-DD.",
-          "maxLength": 10,
-          "minLength": 10,
-          "title": "Date From",
-          "type": "string"
-        },
-        "date_to": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Inclusive note_date end YYYY-MM-DD; omit — same as date_from.",
-          "title": "Date To"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace from session.",
-          "title": "Namespace"
-        },
-        "query": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Optional text/semantic query over notes; omit for pure date listing.",
-          "title": "Query"
-        },
-        "limit": {
-          "default": 50,
-          "description": "Page size.",
-          "maximum": 1000,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Opaque next_cursor.",
-          "title": "Cursor"
-        }
-      },
-      "required": [
-        "date_from"
-      ],
-      "title": "CrmListNotesArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_notes",
-    "tool_id": "crm_list_notes"
-  },
-  {
-    "name": "crm.list_relationship_types",
-    "title": "List CRM relationship types",
-    "description": "Lists relationship type catalog (GET /crm/api/v1/relationships/types/). Use type_id as relationship_type when creating edges.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "limit": {
-          "default": 200,
-          "description": "Page size.",
-          "maximum": 1000,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "description": "Offset.",
-          "minimum": 0,
-          "title": "Offset",
-          "type": "integer"
-        }
-      },
-      "title": "CrmListRelationshipTypesArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_relationship_types",
-    "tool_id": "crm_list_relationship_types"
-  },
-  {
-    "name": "crm.list_relationships",
-    "title": "List CRM relationships",
-    "description": "Lists CRM relationships (GET /crm/api/v1/relationships). Prefer entity_id to list edges for one node. Returns items with relationship_id.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "entity_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Filter edges where entity is source or target. Prefer when browsing one node.",
-          "title": "Entity Id"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace filter; null — active_namespace from session.",
-          "title": "Namespace"
-        },
-        "limit": {
-          "default": 200,
-          "description": "Page size when listing company-wide.",
-          "maximum": 1000,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "cursor": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Opaque next_cursor from previous page.",
-          "title": "Cursor"
-        }
-      },
-      "title": "CrmListRelationshipsArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_relationships",
-    "tool_id": "crm_list_relationships"
-  },
-  {
-    "name": "crm.list_suggests",
-    "title": "List CRM suggests",
-    "description": "Lists CRM suggests for a namespace (GET /crm/api/v1/namespaces/{namespace}/suggests). Default status=pending.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace from session.",
-          "title": "Namespace"
-        },
-        "status": {
-          "default": "pending",
-          "description": "Suggest status filter (default pending).",
-          "title": "Status",
-          "type": "string"
-        },
-        "limit": {
-          "default": 50,
-          "description": "Page size.",
-          "maximum": 100,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        },
-        "offset": {
-          "default": 0,
-          "description": "Offset.",
-          "minimum": 0,
-          "title": "Offset",
-          "type": "integer"
-        }
-      },
-      "title": "CrmListSuggestsArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "list_suggests",
-    "tool_id": "crm_list_suggests"
-  },
-  {
-    "name": "crm.merge_entities",
-    "title": "Merge CRM entities",
-    "description": "Merges source entity into survivor (POST /crm/api/v1/entities/merge). Survivor keeps entity_id; source is deleted.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "description": "Merge two CRM entities with explicit choices for every conflicting value.",
-      "properties": {
-        "survivor_entity_id": {
-          "description": "entity_id that remains after merge.",
-          "minLength": 1,
-          "title": "Survivor Entity Id",
-          "type": "string"
-        },
-        "source_entity_id": {
-          "description": "entity_id that is merged into survivor and deleted.",
-          "minLength": 1,
-          "title": "Source Entity Id",
-          "type": "string"
-        },
-        "scalar_choices": {
-          "additionalProperties": {
-            "enum": [
-              "survivor",
-              "source"
-            ],
-            "type": "string"
-          },
-          "description": "For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source.",
-          "title": "Scalar Choices",
-          "type": "object"
-        },
-        "attribute_choices": {
-          "additionalProperties": {
-            "enum": [
-              "survivor",
-              "source"
-            ],
-            "type": "string"
-          },
-          "description": "For each conflicting attribute key, select survivor or source. Omit keys without a conflict.",
-          "title": "Attribute Choices",
-          "type": "object"
-        }
-      },
-      "required": [
-        "survivor_entity_id",
-        "source_entity_id"
-      ],
-      "title": "CrmMergeEntitiesArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "merge_entities",
-    "tool_id": "crm_merge_entities"
-  },
-  {
-    "name": "crm.period_summary",
-    "title": "CRM period summary",
-    "description": "Period notes summary (POST /crm/api/v1/entities/period-summary, date_from/date_to YYYY-MM-DD).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "date_from": {
-          "description": "Period start YYYY-MM-DD.",
-          "maxLength": 10,
-          "minLength": 10,
-          "title": "Date From",
-          "type": "string"
-        },
-        "date_to": {
-          "description": "Period end YYYY-MM-DD.",
-          "maxLength": 10,
-          "minLength": 10,
-          "title": "Date To",
-          "type": "string"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — session.",
-          "title": "Namespace"
-        },
-        "force_rebuild": {
-          "default": false,
-          "description": "Force rebuild of cached summary.",
-          "title": "Force Rebuild",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "date_from",
-        "date_to"
-      ],
-      "title": "CrmPeriodSummaryArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "period_summary",
-    "tool_id": "crm_period_summary"
-  },
-  {
-    "name": "crm.recall_memory",
-    "title": "Recall agent memory",
-    "description": "Recalls agent memory from the named NetWorkle memory space and readable company spaces: full-text, semantic, graph expansion (1-2 hops) and occurred-time window arms, reranked and token-trimmed (POST /crm/api/v1/memory/recall). namespace is required.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "namespace": {
-          "description": "Имя пространства памяти.",
-          "minLength": 1,
-          "title": "Namespace",
-          "type": "string"
-        },
-        "query": {
-          "description": "Вопрос или поисковый текст.",
-          "minLength": 1,
-          "title": "Query",
-          "type": "string"
-        },
-        "read_scope": {
-          "default": "company",
-          "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
-          "enum": [
-            "bank",
-            "company",
-            "bank_and_personal"
-          ],
-          "title": "Read Scope",
-          "type": "string"
-        },
-        "budget": {
-          "default": "standard",
-          "description": "Глубина поиска по графу и число кандидатов.",
-          "enum": [
-            "narrow",
-            "standard",
-            "wide"
-          ],
-          "title": "Budget",
-          "type": "string"
-        },
-        "max_tokens": {
-          "default": 2048,
-          "description": "Бюджет токенов ответа.",
-          "minimum": 128,
-          "title": "Max Tokens",
-          "type": "integer"
-        },
-        "include_source": {
-          "default": false,
-          "description": "Показать цитаты из заметок и ссылки на страницы файлов.",
-          "title": "Include Source",
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "namespace",
-        "query"
-      ],
-      "title": "CrmMemoryRecallArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "recall_memory",
-    "tool_id": "crm_memory_recall"
-  },
-  {
-    "name": "crm.resolve_suggest",
-    "title": "Resolve CRM suggest",
-    "description": "Resolves (accepts) a CRM suggest (POST /crm/api/v1/namespaces/{namespace}/suggests/{suggest_id}/resolve).",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "suggest_id": {
-          "description": "suggest_id from crm_list_suggests. Never invent.",
-          "minLength": 1,
-          "title": "Suggest Id",
-          "type": "string"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "suggest_id"
-      ],
-      "title": "CrmSuggestIdArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "resolve_suggest",
-    "tool_id": "crm_resolve_suggest"
-  },
-  {
-    "name": "crm.retain_memory",
-    "title": "Retain agent memory",
-    "description": "Writes text into the named NetWorkle memory space and queues its analysis (POST /crm/api/v1/memory/retain). namespace (Namespace.name of an agent_memory space) is required; repeats with the same idempotency_key never duplicate the note.",
-    "execution_mode": "async",
-    "input_schema": {
-      "$defs": {
-        "JsonValue": {}
-      },
-      "additionalProperties": false,
-      "description": "Args for POST /crm/api/v1/memory/retain — запись в пространство памяти NetWorkle.",
-      "properties": {
-        "namespace": {
-          "description": "Namespace.name пространства памяти (шаблон agent_memory). Обязателен; без имени вызов не выполняется.",
-          "minLength": 1,
-          "title": "Namespace",
-          "type": "string"
-        },
-        "content": {
-          "description": "Текст для записи в память.",
-          "minLength": 1,
-          "title": "Content",
-          "type": "string"
-        },
-        "idempotency_key": {
-          "description": "Ключ идемпотентности; повтор с тем же ключом не создаёт вторую заметку.",
-          "minLength": 1,
-          "title": "Idempotency Key",
-          "type": "string"
-        },
-        "title": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Заголовок заметки; иначе первая строка content.",
-          "title": "Title"
-        },
-        "metadata": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "$ref": "#/$defs/JsonValue"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Дополнительные атрибуты заметки.",
-          "title": "Metadata"
-        }
-      },
-      "required": [
-        "namespace",
-        "content",
-        "idempotency_key"
-      ],
-      "title": "CrmMemoryRetainArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "retain_memory",
-    "tool_id": "crm_memory_retain"
-  },
-  {
-    "name": "crm.search_entities",
-    "title": "Search CRM entities",
-    "description": "Гибридный поиск по сущностям CRM (полнотекст + семантика, как строка «Поиск» в списке сущностей). Не добавляй фильтры по типу или пространству, если пользователь об этом не просил. Ответ — JSON: hits и blocks для чата.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "description": "Args for POST /crm/api/v1/entities/query — same semantics as CRM UI search.",
-      "properties": {
-        "query": {
-          "description": "Semantic search text (vector over name/description), like the entity list search box.",
-          "minLength": 1,
-          "title": "Query",
-          "type": "string"
-        },
-        "entity_type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only when the user explicitly limited entity type; otherwise null.",
-          "title": "Entity Type"
-        },
-        "entity_subtype": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Only when the user asked for a subtype; otherwise null.",
-          "title": "Entity Subtype"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace; null — active_namespace from session. Do not invent default.",
-          "title": "Namespace"
-        },
-        "limit": {
-          "default": 100,
-          "description": "Max results (UI often uses 100).",
-          "maximum": 1000,
-          "minimum": 1,
-          "title": "Limit",
-          "type": "integer"
-        }
-      },
-      "required": [
-        "query"
-      ],
-      "title": "CrmSearchEntitiesArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "search_entities",
-    "tool_id": "crm_search_entities"
-  },
-  {
-    "name": "crm.shortest_path",
-    "title": "CRM shortest path",
-    "description": "Shortest weighted path between two entities (GET /crm/api/v1/relationships/path/?source_entity_id=&target_entity_id=). Returns directed and undirected paths.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "from_entity_id": {
-          "description": "Start entity_id.",
-          "minLength": 1,
-          "title": "From Entity Id",
-          "type": "string"
-        },
-        "to_entity_id": {
-          "description": "End entity_id.",
-          "minLength": 1,
-          "title": "To Entity Id",
-          "type": "string"
-        },
-        "max_depth": {
-          "default": 10,
-          "description": "Max path depth.",
-          "maximum": 20,
-          "minimum": 1,
-          "title": "Max Depth",
-          "type": "integer"
-        },
-        "namespace": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Namespace for traversal; null — active_namespace.",
-          "title": "Namespace"
-        }
-      },
-      "required": [
-        "from_entity_id",
-        "to_entity_id"
-      ],
-      "title": "CrmShortestPathArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "shortest_path",
-    "tool_id": "crm_shortest_path"
-  },
-  {
-    "name": "crm.update_entity",
-    "title": "Update CRM entity",
-    "description": "Updates a CRM entity (PUT /crm/api/v1/entities/{entity_id}). Pass only fields to change. Never invent entity_id.",
-    "execution_mode": "async",
-    "input_schema": {
-      "additionalProperties": false,
-      "properties": {
-        "entity_id": {
-          "description": "entity_id from search/get. Never invent.",
-          "minLength": 1,
-          "title": "Entity Id",
-          "type": "string"
-        },
-        "name": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "New display name; omit to keep.",
-          "title": "Name"
-        },
-        "description": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "New description; omit to keep.",
-          "title": "Description"
-        },
-        "status": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Entity status; omit to keep.",
-          "title": "Status"
-        },
-        "entity_type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Change type only if user asked.",
-          "title": "Entity Type"
-        },
-        "entity_subtype": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Change subtype only if user asked.",
-          "title": "Entity Subtype"
-        },
-        "tags": {
-          "anyOf": [
-            {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Replace tags list when provided.",
-          "title": "Tags"
-        },
-        "note_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "For notes: YYYY-MM-DD note_date; omit to keep.",
-          "title": "Note Date"
-        }
-      },
-      "required": [
-        "entity_id"
-      ],
-      "title": "CrmUpdateEntityArgs",
-      "type": "object"
-    },
-    "output_schema": {
-      "type": "object",
-      "description": "Brief JSON from CrmClient (product-level fields, no HTTP envelope)."
-    },
-    "languages": [
-      "python",
-      "javascript",
-      "typescript",
-      "go",
-      "csharp"
-    ],
-    "tags": [
-      "crm"
-    ],
-    "sdk_namespace": "crm",
-    "sdk_method": "update_entity",
-    "tool_id": "crm_update_entity"
-  },
-  {
     "name": "db.execute",
     "title": "Datasource SQL execute",
     "description": "Runs one INSERT/UPDATE/DELETE on a company datasource_id with named :params. SELECT is rejected; use db_query. Requires approval.",
@@ -9249,6 +7002,3147 @@
     "sdk_method": "warning"
   },
   {
+    "name": "networkle.analyze_note_text",
+    "title": "Analyze NetWorkle note",
+    "description": "Запускает AI-анализ заметки (mode=analyze): пишет ai_analysis_draft, не применяет изменения в граф. Обязательно: note_id. После согласия пользователя — networkle_apply_analysis_draft или networkle_discard_analysis_draft. Не вызывать без явного согласия на анализ.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "description": "entity_id of the note to analyze.",
+          "minLength": 1,
+          "title": "Note Id",
+          "type": "string"
+        },
+        "extract_entity_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Limit extraction to these entity types; omit otherwise.",
+          "title": "Extract Entity Types"
+        },
+        "mentioned_entity_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Known entity ids for analysis context; optional.",
+          "title": "Mentioned Entity Ids"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "title": "NetworkleAnalyzeNoteTextArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "analyze_note_text",
+    "tool_id": "networkle_analyze_note_text"
+  },
+  {
+    "name": "networkle.apply_analysis_draft",
+    "title": "Apply NetWorkle note analysis draft",
+    "description": "Applies note AI analysis draft to the NetWorkle graph (POST /networkle/api/v1/tasks/note-analyze mode=apply). Use after networkle_analyze_note_text when the user accepts the draft. Analyze ≠ apply.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "description": "note_id / entity_id of the note with ai_analysis_draft. Never invent.",
+          "minLength": 1,
+          "title": "Note Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "title": "NetworkleApplyAnalysisDraftArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "apply_analysis_draft",
+    "tool_id": "networkle_apply_analysis_draft"
+  },
+  {
+    "name": "networkle.create_activity_task",
+    "title": "Create NetWorkle activity task",
+    "description": "Creates NetWorkle activity task pair: NetworkleEntity(task) + WorkItem(networkle_activity) (POST /networkle/api/v1/activity-tasks). Returns entity_id and work_item_id. Further work mutations — load work-items tools.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "description": "Task title (NETWORKLE entity name).",
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional task description.",
+          "title": "Description"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        },
+        "entity_subtype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional task subtype.",
+          "title": "Entity Subtype"
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "WorkItem priority (low/normal/high/urgent) when creating the pair.",
+          "title": "Priority"
+        },
+        "due_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional due_date YYYY-MM-DD.",
+          "title": "Due Date"
+        },
+        "assignees": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "user_id assignees from team_resolve_user / team_list_members. Never invent.",
+          "title": "Assignees"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional tags.",
+          "title": "Tags"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "NetworkleCreateActivityTaskArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "create_activity_task",
+    "tool_id": "networkle_create_activity_task"
+  },
+  {
+    "name": "networkle.create_entity",
+    "title": "Create NetWorkle entity",
+    "description": "Создаёт сущность NetWorkle (POST /networkle/api/v1/entities): entity_type и name обязательны. namespace берётся из active_namespace если не указан. Для confirm-first заметок используй networkle_create_note.",
+    "execution_mode": "async",
+    "input_schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "additionalProperties": false,
+      "properties": {
+        "entity_type": {
+          "description": "Entity type_id from catalog.",
+          "minLength": 1,
+          "title": "Entity Type",
+          "type": "string"
+        },
+        "name": {
+          "description": "Display name.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "entity_subtype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional subtype.",
+          "title": "Entity Subtype"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional description.",
+          "title": "Description"
+        },
+        "attributes": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Custom attributes object.",
+          "title": "Attributes"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional tags.",
+          "title": "Tags"
+        }
+      },
+      "required": [
+        "entity_type",
+        "name"
+      ],
+      "title": "NetworkleCreateEntityArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "create_entity",
+    "tool_id": "networkle_create_entity"
+  },
+  {
+    "name": "networkle.create_note",
+    "title": "Create NetWorkle note",
+    "description": "Creates a note entity in the active namespace (no Lara confirmation).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Create note without Lara propose/apply (eval / code_node / NetworkleClient.create_note).",
+      "properties": {
+        "name": {
+          "description": "Note title.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "description": "Note body.",
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "note_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "YYYY-MM-DD; optional.",
+          "title": "Note Date"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — from context.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "title": "NetworkleCapabilityCreateNoteArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "create_note"
+  },
+  {
+    "name": "networkle.create_note_and_analyze",
+    "title": "Create NetWorkle note and analyze",
+    "description": "Создаёт заметку в NetWorkle и сразу запускает AI-анализ того же текста (извлечение сущностей). Передай name, description. Опционально note_date (YYYY-MM-DD), extract_entity_types, mentioned_entity_ids, namespace.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "Title of the new note.",
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "description": {
+          "description": "Note body; the same text is analyzed.",
+          "minLength": 1,
+          "title": "Description",
+          "type": "string"
+        },
+        "note_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Date YYYY-MM-DD; optional.",
+          "title": "Note Date"
+        },
+        "extract_entity_types": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Entity types to extract during analysis; optional.",
+          "title": "Extract Entity Types"
+        },
+        "mentioned_entity_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Mentioned entity ids for analysis context; optional.",
+          "title": "Mentioned Entity Ids"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — from context.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "name",
+        "description"
+      ],
+      "title": "NetworkleCreateNoteAndAnalyzeArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "create_note_and_analyze",
+    "tool_id": "networkle_create_note_and_analyze"
+  },
+  {
+    "name": "networkle.create_relationship",
+    "title": "Create NetWorkle relationship",
+    "description": "Создаёт связь (POST /networkle/api/v1/relationships между source и target).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "source_entity_id": {
+          "description": "Source entity_id.",
+          "minLength": 1,
+          "title": "Source Entity Id",
+          "type": "string"
+        },
+        "target_entity_id": {
+          "description": "Target entity_id.",
+          "minLength": 1,
+          "title": "Target Entity Id",
+          "type": "string"
+        },
+        "relationship_type": {
+          "description": "relationship_type type_id.",
+          "minLength": 1,
+          "title": "Relationship Type",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        },
+        "weight": {
+          "default": 1.0,
+          "description": "Edge weight.",
+          "minimum": 0.0,
+          "title": "Weight",
+          "type": "number"
+        },
+        "confidence": {
+          "default": 1.0,
+          "description": "Edge confidence 0..1.",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Confidence",
+          "type": "number"
+        }
+      },
+      "required": [
+        "source_entity_id",
+        "target_entity_id",
+        "relationship_type"
+      ],
+      "title": "NetworkleCreateRelationshipArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "create_relationship",
+    "tool_id": "networkle_create_relationship"
+  },
+  {
+    "name": "networkle.daily_summary",
+    "title": "NetWorkle daily summary",
+    "description": "Сводка заметок за один день (POST /networkle/api/v1/entities/daily-summary, date YYYY-MM-DD). Для диапазона дат — networkle_period_summary.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "date": {
+          "description": "YYYY-MM-DD.",
+          "maxLength": 10,
+          "minLength": 10,
+          "title": "Date",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — session.",
+          "title": "Namespace"
+        },
+        "force_rebuild": {
+          "default": false,
+          "description": "Force rebuild of cached summary.",
+          "title": "Force Rebuild",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "date"
+      ],
+      "title": "NetworkleDailySummaryArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "daily_summary",
+    "tool_id": "networkle_daily_summary"
+  },
+  {
+    "name": "networkle.delete_entity",
+    "title": "Delete NetWorkle entity",
+    "description": "Cascade-deletes a NetWorkle entity (DELETE /networkle/api/v1/entities/{entity_id}). Confirm with the user first.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "description": "entity_id to cascade-delete. Confirm with the user first. Never invent.",
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id"
+      ],
+      "title": "NetworkleDeleteEntityArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "delete_entity",
+    "tool_id": "networkle_delete_entity"
+  },
+  {
+    "name": "networkle.delete_relationship",
+    "title": "Delete NetWorkle relationship",
+    "description": "Deletes a NetWorkle relationship by relationship_id (DELETE /networkle/api/v1/relationships/{relationship_id}). Confirm with the user first.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "relationship_id": {
+          "description": "relationship_id from networkle_list_relationships / create. Never invent.",
+          "minLength": 1,
+          "title": "Relationship Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "relationship_id"
+      ],
+      "title": "NetworkleDeleteRelationshipArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "delete_relationship",
+    "tool_id": "networkle_delete_relationship"
+  },
+  {
+    "name": "networkle.discard_analysis_draft",
+    "title": "Discard NetWorkle note analysis draft",
+    "description": "Discards note AI analysis draft without applying (DELETE /networkle/api/v1/entities/notes/{note_id}/analysis-draft).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "note_id": {
+          "description": "note_id whose analysis draft to discard. Never invent.",
+          "minLength": 1,
+          "title": "Note Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "note_id"
+      ],
+      "title": "NetworkleDiscardAnalysisDraftArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "discard_analysis_draft",
+    "tool_id": "networkle_discard_analysis_draft"
+  },
+  {
+    "name": "networkle.dismiss_suggest",
+    "title": "Dismiss NetWorkle suggest",
+    "description": "Dismisses a NetWorkle suggest (POST /networkle/api/v1/namespaces/{namespace}/suggests/{suggest_id}/dismiss).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "suggest_id": {
+          "description": "suggest_id from networkle_list_suggests. Never invent.",
+          "minLength": 1,
+          "title": "Suggest Id",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "suggest_id"
+      ],
+      "title": "NetworkleSuggestIdArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "dismiss_suggest",
+    "tool_id": "networkle_dismiss_suggest"
+  },
+  {
+    "name": "networkle.entity_related",
+    "title": "List related NetWorkle entities",
+    "description": "One-hop related entities (GET /networkle/api/v1/entities/{entity_id}/related). Returns incoming/outgoing/undirected.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "description": "Center entity_id. Never invent.",
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "direction": {
+          "default": "both",
+          "description": "Edge direction filter.",
+          "enum": [
+            "incoming",
+            "outgoing",
+            "both"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "relationship_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional relationship_type type_id filter.",
+          "title": "Relationship Type"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace for traversal filter; null — active_namespace.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "entity_id"
+      ],
+      "title": "NetworkleEntityRelatedArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "entity_related",
+    "tool_id": "networkle_entity_related"
+  },
+  {
+    "name": "networkle.get_entity",
+    "title": "Get NetWorkle entity",
+    "description": "Загружает сущность NetWorkle по entity_id (GET /networkle/api/v1/entities/{id}). Возвращает JSON и card-блок для чата.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "description": "entity_id NETWORKLE.",
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "entity_id"
+      ],
+      "title": "NetworkleGetEntityArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "get_entity",
+    "tool_id": "networkle_get_entity"
+  },
+  {
+    "name": "networkle.import_memory",
+    "title": "Link file excerpts to memory",
+    "description": "Link verified file passages to a writable private memory bank. Use the ref from read_file or documents_find with the file checksum and a single page. Select exact Markdown character offsets [start, end) and a short topic safe for bank members. Omit preview_digest for a read-only preview. Show the destination, subjects and excerpts to the user. Only after explicit approval repeat the same request with preview_digest. A correction replaces one evidence note, never all sources.",
+    "execution_mode": "async",
+    "input_schema": {
+      "$defs": {
+        "FileSelection": {
+          "additionalProperties": false,
+          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
+          "properties": {
+            "file_id": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            },
+            "checksum": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checksum"
+            },
+            "ocr_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
+              "title": "Ocr Id"
+            },
+            "path": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Path",
+              "type": "array"
+            },
+            "page_start": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Page Start",
+              "type": "integer"
+            },
+            "page_end": {
+              "default": -1,
+              "minimum": -1,
+              "title": "Page End",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "file_id"
+          ],
+          "title": "FileSelection",
+          "type": "object"
+        },
+        "MemoryFactSelection": {
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/FileSelection"
+            },
+            "start": {
+              "description": "Начало фрагмента на странице Markdown, с нуля.",
+              "minimum": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "end": {
+              "description": "Граница после последнего символа.",
+              "exclusiveMinimum": 0,
+              "title": "End",
+              "type": "integer"
+            },
+            "subject": {
+              "description": "Короткая тема для поиска, видимая участникам банка. Не включайте в неё текст документа.",
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Subject",
+              "type": "string"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "ID заменяемого подтверждения из того же файла.",
+              "title": "Replaces"
+            }
+          },
+          "required": [
+            "ref",
+            "start",
+            "end",
+            "subject"
+          ],
+          "title": "MemoryFactSelection",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Preview or confirm exactly the same source selection in a private bank.",
+      "properties": {
+        "namespace": {
+          "description": "Пространство памяти с правом записи.",
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Namespace",
+          "type": "string"
+        },
+        "selections": {
+          "description": "Подтверждённые фрагменты страниц с точными границами текста и темами.",
+          "items": {
+            "$ref": "#/$defs/MemoryFactSelection"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "title": "Selections",
+          "type": "array"
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "pattern": "^[a-f0-9]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Оставьте пустым для просмотра. После подтверждения передайте отпечаток из просмотра.",
+          "title": "Preview Digest"
+        }
+      },
+      "required": [
+        "namespace",
+        "selections"
+      ],
+      "title": "NetworkleMemoryImportArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "import_memory",
+    "tool_id": "networkle_memory_import"
+  },
+  {
+    "name": "networkle.knowledge_import_status",
+    "title": "NetWorkle knowledge import status",
+    "description": "Lists knowledge_import NetWorkle tasks for the namespace (GET /networkle/api/v1/tasks?task_type=knowledge_import). Use when session counters show imports awaiting review or in progress.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace filter; null — active_namespace.",
+          "title": "Namespace"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Page size.",
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Offset.",
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        }
+      },
+      "title": "NetworkleKnowledgeImportStatusArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "knowledge_import_status",
+    "tool_id": "networkle_knowledge_import_status"
+  },
+  {
+    "name": "networkle.list_activity_tasks",
+    "title": "List NetWorkle activity tasks",
+    "description": "Lists NetWorkle activity WorkItems (GET /networkle/api/v1/activity-tasks). For state/board mutations use work_item_* tools.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace filter; null — all company.",
+          "title": "Namespace"
+        },
+        "work_item_state": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "WorkItemState filter: open/in_progress/blocked/done/cancelled/failed.",
+          "title": "Work Item State"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Page size.",
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Offset for offset pagination.",
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        }
+      },
+      "title": "NetworkleListActivityTasksArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_activity_tasks",
+    "tool_id": "networkle_list_activity_tasks"
+  },
+  {
+    "name": "networkle.list_entity_types",
+    "title": "List NetWorkle entity types",
+    "description": "Каталог типов для namespace (GET /networkle/api/v1/entity-types?namespace=).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        }
+      },
+      "title": "NetworkleListEntityTypesArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_entity_types",
+    "tool_id": "networkle_list_entity_types"
+  },
+  {
+    "name": "networkle.list_notes",
+    "title": "List NetWorkle notes",
+    "description": "Lists NetWorkle notes by note_date range (POST /networkle/api/v1/entities/query, entity_type=note). date_from required; date_to optional (defaults to date_from).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "date_from": {
+          "description": "Inclusive note_date start YYYY-MM-DD.",
+          "maxLength": 10,
+          "minLength": 10,
+          "title": "Date From",
+          "type": "string"
+        },
+        "date_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Inclusive note_date end YYYY-MM-DD; omit — same as date_from.",
+          "title": "Date To"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace from session.",
+          "title": "Namespace"
+        },
+        "query": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Optional text/semantic query over notes; omit for pure date listing.",
+          "title": "Query"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Page size.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Opaque next_cursor.",
+          "title": "Cursor"
+        }
+      },
+      "required": [
+        "date_from"
+      ],
+      "title": "NetworkleListNotesArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_notes",
+    "tool_id": "networkle_list_notes"
+  },
+  {
+    "name": "networkle.list_relationship_types",
+    "title": "List NetWorkle relationship types",
+    "description": "Lists relationship type catalog (GET /networkle/api/v1/relationships/types/). Use type_id as relationship_type when creating edges.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "default": 200,
+          "description": "Page size.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Offset.",
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        }
+      },
+      "title": "NetworkleListRelationshipTypesArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_relationship_types",
+    "tool_id": "networkle_list_relationship_types"
+  },
+  {
+    "name": "networkle.list_relationships",
+    "title": "List NetWorkle relationships",
+    "description": "Lists NetWorkle relationships (GET /networkle/api/v1/relationships). Prefer entity_id to list edges for one node. Returns items with relationship_id.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Filter edges where entity is source or target. Prefer when browsing one node.",
+          "title": "Entity Id"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace filter; null — active_namespace from session.",
+          "title": "Namespace"
+        },
+        "limit": {
+          "default": 200,
+          "description": "Page size when listing company-wide.",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Opaque next_cursor from previous page.",
+          "title": "Cursor"
+        }
+      },
+      "title": "NetworkleListRelationshipsArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_relationships",
+    "tool_id": "networkle_list_relationships"
+  },
+  {
+    "name": "networkle.list_suggests",
+    "title": "List NetWorkle suggests",
+    "description": "Lists NetWorkle suggests for a namespace (GET /networkle/api/v1/namespaces/{namespace}/suggests). Default status=pending.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace from session.",
+          "title": "Namespace"
+        },
+        "status": {
+          "default": "pending",
+          "description": "Suggest status filter (default pending).",
+          "title": "Status",
+          "type": "string"
+        },
+        "limit": {
+          "default": 50,
+          "description": "Page size.",
+          "maximum": 100,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        },
+        "offset": {
+          "default": 0,
+          "description": "Offset.",
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        }
+      },
+      "title": "NetworkleListSuggestsArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "list_suggests",
+    "tool_id": "networkle_list_suggests"
+  },
+  {
+    "name": "networkle.memory_catalog",
+    "title": "Linnex Memory · доступные банки",
+    "description": "List visible memory banks and published reference releases for the active company.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Команда без аргументов: WS `payload: null|{}` и REST без тела/query.",
+      "properties": {},
+      "title": "EmptyPayload",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "MemoryAllowance": {
+          "additionalProperties": false,
+          "properties": {
+            "search_limit": {
+              "title": "Search Limit",
+              "type": "integer"
+            },
+            "searches_used": {
+              "title": "Searches Used",
+              "type": "integer"
+            },
+            "write_limit": {
+              "title": "Write Limit",
+              "type": "integer"
+            },
+            "writes_used": {
+              "title": "Writes Used",
+              "type": "integer"
+            },
+            "write_unit_bytes": {
+              "title": "Write Unit Bytes",
+              "type": "integer"
+            },
+            "storage_limit_bytes": {
+              "title": "Storage Limit Bytes",
+              "type": "integer"
+            },
+            "storage_used_bytes": {
+              "title": "Storage Used Bytes",
+              "type": "integer"
+            },
+            "renews_at": {
+              "format": "date-time",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+              "title": "Renews At",
+              "type": "string"
+            }
+          },
+          "required": [
+            "search_limit",
+            "searches_used",
+            "write_limit",
+            "writes_used",
+            "write_unit_bytes",
+            "storage_limit_bytes",
+            "storage_used_bytes",
+            "renews_at"
+          ],
+          "title": "MemoryAllowance",
+          "type": "object"
+        },
+        "MemoryBankPolicy": {
+          "additionalProperties": false,
+          "properties": {
+            "namespace": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Namespace",
+              "type": "string"
+            },
+            "read_only": {
+              "title": "Read Only",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "namespace",
+            "read_only"
+          ],
+          "title": "MemoryBankPolicy",
+          "type": "object"
+        },
+        "MemoryPublication": {
+          "additionalProperties": false,
+          "properties": {
+            "publication_id": {
+              "maxLength": 100,
+              "minLength": 1,
+              "pattern": "^[a-z0-9][a-z0-9_-]*$",
+              "title": "Publication Id",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "publisher_id": {
+              "title": "Publisher Id",
+              "type": "string"
+            },
+            "title": {
+              "title": "Title",
+              "type": "string"
+            },
+            "description": {
+              "title": "Description",
+              "type": "string"
+            }
+          },
+          "required": [
+            "publication_id",
+            "revision",
+            "publisher_id",
+            "title",
+            "description"
+          ],
+          "title": "MemoryPublication",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "allowance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryAllowance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "banks": {
+          "items": {
+            "$ref": "#/$defs/MemoryBankPolicy"
+          },
+          "title": "Banks",
+          "type": "array"
+        },
+        "publications": {
+          "items": {
+            "$ref": "#/$defs/MemoryPublication"
+          },
+          "title": "Publications",
+          "type": "array"
+        },
+        "can_manage": {
+          "title": "Can Manage",
+          "type": "boolean"
+        },
+        "can_publish": {
+          "title": "Can Publish",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "banks",
+        "publications",
+        "can_manage",
+        "can_publish"
+      ],
+      "title": "MemoryCatalog",
+      "type": "object"
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "memory_catalog",
+    "tool_id": "networkle_memory_catalog"
+  },
+  {
+    "name": "networkle.memory_read",
+    "title": "Linnex Memory · поиск по справочнику",
+    "description": "Search a read-only publication by publication_id and query. Reuse the returned revision for consistent results.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "publication_id": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Publication Id",
+          "type": "string"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
+        "query": {
+          "maxLength": 16000,
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 2048,
+          "maximum": 16384,
+          "minimum": 128,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "budget": {
+          "default": "standard",
+          "pattern": "^(narrow|standard|wide)$",
+          "title": "Budget",
+          "type": "string"
+        }
+      },
+      "required": [
+        "publication_id",
+        "query"
+      ],
+      "title": "PublicationRecallRequest",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "FileSelection": {
+          "additionalProperties": false,
+          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
+          "properties": {
+            "file_id": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            },
+            "checksum": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checksum"
+            },
+            "ocr_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
+              "title": "Ocr Id"
+            },
+            "path": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Path",
+              "type": "array"
+            },
+            "page_start": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Page Start",
+              "type": "integer"
+            },
+            "page_end": {
+              "default": -1,
+              "minimum": -1,
+              "title": "Page End",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "file_id"
+          ],
+          "title": "FileSelection",
+          "type": "object"
+        },
+        "MemoryFileEvidence": {
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/FileSelection"
+            },
+            "start": {
+              "description": "Начало фрагмента на странице Markdown, с нуля.",
+              "minimum": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "end": {
+              "description": "Граница после последнего символа.",
+              "exclusiveMinimum": 0,
+              "title": "End",
+              "type": "integer"
+            },
+            "note_id": {
+              "title": "Note Id",
+              "type": "string"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replaces"
+            }
+          },
+          "required": [
+            "ref",
+            "start",
+            "end",
+            "note_id"
+          ],
+          "title": "MemoryFileEvidence",
+          "type": "object"
+        },
+        "MemoryRecallItem": {
+          "description": "Один результат recall: факт/наблюдение/модель с доказательствами и источником.",
+          "properties": {
+            "entity_id": {
+              "title": "Entity Id",
+              "type": "string"
+            },
+            "namespace": {
+              "title": "Namespace",
+              "type": "string"
+            },
+            "entity_type": {
+              "title": "Entity Type",
+              "type": "string"
+            },
+            "entity_subtype": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity Subtype"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "occurred_start": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occurred Start"
+            },
+            "occurred_end": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occurred End"
+            },
+            "score": {
+              "title": "Score",
+              "type": "number"
+            },
+            "match_types": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Match Types",
+              "type": "array"
+            },
+            "evidence_entity_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Evidence Entity Ids",
+              "type": "array"
+            },
+            "file_evidence": {
+              "items": {
+                "$ref": "#/$defs/MemoryFileEvidence"
+              },
+              "title": "File Evidence",
+              "type": "array"
+            },
+            "alternative_fact_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Alternative Fact Ids",
+              "type": "array"
+            },
+            "source_note_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Note Id"
+            },
+            "source_excerpt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Excerpt"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Url"
+            }
+          },
+          "required": [
+            "entity_id",
+            "namespace",
+            "entity_type",
+            "name",
+            "content",
+            "score"
+          ],
+          "title": "MemoryRecallItem",
+          "type": "object"
+        }
+      },
+      "description": "Ответ recall: миссия пространства и элементы, уложенные в max_tokens.",
+      "properties": {
+        "namespace": {
+          "title": "Namespace",
+          "type": "string"
+        },
+        "namespaces": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Namespaces",
+          "type": "array"
+        },
+        "recall_mission": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recall Mission"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MemoryRecallItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "namespace",
+        "namespaces"
+      ],
+      "title": "MemoryRecallResponse",
+      "type": "object"
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "memory_read",
+    "tool_id": "networkle_memory_read"
+  },
+  {
+    "name": "networkle.memory_recall",
+    "title": "Recall agent memory",
+    "description": "Recalls agent memory from the named NetWorkle memory space and readable company spaces: full-text, semantic, graph expansion (1-2 hops) and occurred-time window arms, reranked and token-trimmed (POST /networkle/api/v1/memory/recall). namespace is required.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "namespace": {
+          "description": "Имя пространства памяти.",
+          "minLength": 1,
+          "title": "Namespace",
+          "type": "string"
+        },
+        "query": {
+          "description": "Вопрос или поисковый текст.",
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "read_scope": {
+          "default": "company",
+          "description": "bank — только этот банк, bank_and_personal — также личная память, company — доступные пространства компании.",
+          "enum": [
+            "bank",
+            "company",
+            "bank_and_personal"
+          ],
+          "title": "Read Scope",
+          "type": "string"
+        },
+        "budget": {
+          "default": "standard",
+          "description": "Глубина поиска по графу и число кандидатов.",
+          "enum": [
+            "narrow",
+            "standard",
+            "wide"
+          ],
+          "title": "Budget",
+          "type": "string"
+        },
+        "max_tokens": {
+          "default": 2048,
+          "description": "Бюджет токенов ответа.",
+          "minimum": 128,
+          "title": "Max Tokens",
+          "type": "integer"
+        },
+        "include_source": {
+          "default": false,
+          "description": "Показать цитаты из заметок и ссылки на страницы файлов.",
+          "title": "Include Source",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "namespace",
+        "query"
+      ],
+      "title": "NetworkleMemoryRecallArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "$defs": {
+        "FileSelection": {
+          "additionalProperties": false,
+          "description": "Ссылка на снимок и окно внутри файла. Индексы начинаются с нуля.",
+          "properties": {
+            "file_id": {
+              "minLength": 1,
+              "title": "File Id",
+              "type": "string"
+            },
+            "checksum": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Checksum"
+            },
+            "ocr_id": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "description": "Снимок распознанной страницы из results[].ocr_ref. Требует доступа к исходнику.",
+              "title": "Ocr Id"
+            },
+            "path": {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Path",
+              "type": "array"
+            },
+            "page_start": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Page Start",
+              "type": "integer"
+            },
+            "page_end": {
+              "default": -1,
+              "minimum": -1,
+              "title": "Page End",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "file_id"
+          ],
+          "title": "FileSelection",
+          "type": "object"
+        },
+        "MemoryFileEvidence": {
+          "additionalProperties": false,
+          "properties": {
+            "ref": {
+              "$ref": "#/$defs/FileSelection"
+            },
+            "start": {
+              "description": "Начало фрагмента на странице Markdown, с нуля.",
+              "minimum": 0,
+              "title": "Start",
+              "type": "integer"
+            },
+            "end": {
+              "description": "Граница после последнего символа.",
+              "exclusiveMinimum": 0,
+              "title": "End",
+              "type": "integer"
+            },
+            "note_id": {
+              "title": "Note Id",
+              "type": "string"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replaces"
+            }
+          },
+          "required": [
+            "ref",
+            "start",
+            "end",
+            "note_id"
+          ],
+          "title": "MemoryFileEvidence",
+          "type": "object"
+        },
+        "MemoryRecallItem": {
+          "description": "Один результат recall: факт/наблюдение/модель с доказательствами и источником.",
+          "properties": {
+            "entity_id": {
+              "title": "Entity Id",
+              "type": "string"
+            },
+            "namespace": {
+              "title": "Namespace",
+              "type": "string"
+            },
+            "entity_type": {
+              "title": "Entity Type",
+              "type": "string"
+            },
+            "entity_subtype": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Entity Subtype"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "content": {
+              "title": "Content",
+              "type": "string"
+            },
+            "occurred_start": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occurred Start"
+            },
+            "occurred_end": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Occurred End"
+            },
+            "score": {
+              "title": "Score",
+              "type": "number"
+            },
+            "match_types": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Match Types",
+              "type": "array"
+            },
+            "evidence_entity_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Evidence Entity Ids",
+              "type": "array"
+            },
+            "file_evidence": {
+              "items": {
+                "$ref": "#/$defs/MemoryFileEvidence"
+              },
+              "title": "File Evidence",
+              "type": "array"
+            },
+            "alternative_fact_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Alternative Fact Ids",
+              "type": "array"
+            },
+            "source_note_id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Note Id"
+            },
+            "source_excerpt": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Excerpt"
+            },
+            "source_url": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Source Url"
+            }
+          },
+          "required": [
+            "entity_id",
+            "namespace",
+            "entity_type",
+            "name",
+            "content",
+            "score"
+          ],
+          "title": "MemoryRecallItem",
+          "type": "object"
+        }
+      },
+      "description": "Ответ recall: миссия пространства и элементы, уложенные в max_tokens.",
+      "properties": {
+        "namespace": {
+          "title": "Namespace",
+          "type": "string"
+        },
+        "namespaces": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Namespaces",
+          "type": "array"
+        },
+        "recall_mission": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recall Mission"
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Revision"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/MemoryRecallItem"
+          },
+          "title": "Items",
+          "type": "array"
+        }
+      },
+      "required": [
+        "namespace",
+        "namespaces"
+      ],
+      "title": "MemoryRecallResponse",
+      "type": "object"
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "memory_recall",
+    "tool_id": "networkle_memory_recall"
+  },
+  {
+    "name": "networkle.memory_retain",
+    "title": "Retain agent memory",
+    "description": "Writes text into the named NetWorkle memory space and queues its analysis (POST /networkle/api/v1/memory/retain). namespace (Namespace.name of an agent_memory space) is required; repeats with the same idempotency_key never duplicate the note.",
+    "execution_mode": "async",
+    "input_schema": {
+      "$defs": {
+        "JsonValue": {}
+      },
+      "additionalProperties": false,
+      "description": "Args for POST /networkle/api/v1/memory/retain — запись в пространство памяти NetWorkle.",
+      "properties": {
+        "namespace": {
+          "description": "Namespace.name пространства памяти (шаблон agent_memory). Обязателен; без имени вызов не выполняется.",
+          "minLength": 1,
+          "title": "Namespace",
+          "type": "string"
+        },
+        "content": {
+          "description": "Текст для записи в память.",
+          "minLength": 1,
+          "title": "Content",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Ключ идемпотентности; повтор с тем же ключом не создаёт вторую заметку.",
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Заголовок заметки; иначе первая строка content.",
+          "title": "Title"
+        },
+        "metadata": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/JsonValue"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Дополнительные атрибуты заметки.",
+          "title": "Metadata"
+        }
+      },
+      "required": [
+        "namespace",
+        "content",
+        "idempotency_key"
+      ],
+      "title": "NetworkleMemoryRetainArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "description": "Результат retain: заметка в пространстве памяти и задача разбора.",
+      "properties": {
+        "namespace": {
+          "title": "Namespace",
+          "type": "string"
+        },
+        "note_id": {
+          "title": "Note Id",
+          "type": "string"
+        },
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        },
+        "created": {
+          "title": "Created",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "namespace",
+        "note_id",
+        "task_id",
+        "created"
+      ],
+      "title": "MemoryRetainResponse",
+      "type": "object"
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "memory_retain",
+    "tool_id": "networkle_memory_retain"
+  },
+  {
+    "name": "networkle.merge_entities",
+    "title": "Merge NetWorkle entities",
+    "description": "Merges source entity into survivor (POST /networkle/api/v1/entities/merge). Survivor keeps entity_id; source is deleted.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Merge two NETWORKLE entities with explicit choices for every conflicting value.",
+      "properties": {
+        "survivor_entity_id": {
+          "description": "entity_id that remains after merge.",
+          "minLength": 1,
+          "title": "Survivor Entity Id",
+          "type": "string"
+        },
+        "source_entity_id": {
+          "description": "entity_id that is merged into survivor and deleted.",
+          "minLength": 1,
+          "title": "Source Entity Id",
+          "type": "string"
+        },
+        "scalar_choices": {
+          "additionalProperties": {
+            "enum": [
+              "survivor",
+              "source"
+            ],
+            "type": "string"
+          },
+          "description": "For each conflicting field (name, description, status, entity_subtype, note_date), select survivor or source.",
+          "title": "Scalar Choices",
+          "type": "object"
+        },
+        "attribute_choices": {
+          "additionalProperties": {
+            "enum": [
+              "survivor",
+              "source"
+            ],
+            "type": "string"
+          },
+          "description": "For each conflicting attribute key, select survivor or source. Omit keys without a conflict.",
+          "title": "Attribute Choices",
+          "type": "object"
+        }
+      },
+      "required": [
+        "survivor_entity_id",
+        "source_entity_id"
+      ],
+      "title": "NetworkleMergeEntitiesArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "merge_entities",
+    "tool_id": "networkle_merge_entities"
+  },
+  {
+    "name": "networkle.period_summary",
+    "title": "NetWorkle period summary",
+    "description": "Period notes summary (POST /networkle/api/v1/entities/period-summary, date_from/date_to YYYY-MM-DD).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "date_from": {
+          "description": "Period start YYYY-MM-DD.",
+          "maxLength": 10,
+          "minLength": 10,
+          "title": "Date From",
+          "type": "string"
+        },
+        "date_to": {
+          "description": "Period end YYYY-MM-DD.",
+          "maxLength": 10,
+          "minLength": 10,
+          "title": "Date To",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — session.",
+          "title": "Namespace"
+        },
+        "force_rebuild": {
+          "default": false,
+          "description": "Force rebuild of cached summary.",
+          "title": "Force Rebuild",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "date_from",
+        "date_to"
+      ],
+      "title": "NetworklePeriodSummaryArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "period_summary",
+    "tool_id": "networkle_period_summary"
+  },
+  {
+    "name": "networkle.resolve_suggest",
+    "title": "Resolve NetWorkle suggest",
+    "description": "Resolves (accepts) a NetWorkle suggest (POST /networkle/api/v1/namespaces/{namespace}/suggests/{suggest_id}/resolve).",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "suggest_id": {
+          "description": "suggest_id from networkle_list_suggests. Never invent.",
+          "minLength": 1,
+          "title": "Suggest Id",
+          "type": "string"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "suggest_id"
+      ],
+      "title": "NetworkleSuggestIdArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "resolve_suggest",
+    "tool_id": "networkle_resolve_suggest"
+  },
+  {
+    "name": "networkle.search_entities",
+    "title": "Search NetWorkle entities",
+    "description": "Гибридный поиск по сущностям NetWorkle (полнотекст + семантика, как строка «Поиск» в списке сущностей). Не добавляй фильтры по типу или пространству, если пользователь об этом не просил. Ответ — JSON: hits и blocks для чата.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "description": "Args for POST /networkle/api/v1/entities/query — same semantics as NETWORKLE UI search.",
+      "properties": {
+        "query": {
+          "description": "Semantic search text (vector over name/description), like the entity list search box.",
+          "minLength": 1,
+          "title": "Query",
+          "type": "string"
+        },
+        "entity_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only when the user explicitly limited entity type; otherwise null.",
+          "title": "Entity Type"
+        },
+        "entity_subtype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only when the user asked for a subtype; otherwise null.",
+          "title": "Entity Subtype"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace; null — active_namespace from session. Do not invent default.",
+          "title": "Namespace"
+        },
+        "limit": {
+          "default": 100,
+          "description": "Max results (UI often uses 100).",
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "title": "NetworkleSearchEntitiesArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "search_entities",
+    "tool_id": "networkle_search_entities"
+  },
+  {
+    "name": "networkle.shortest_path",
+    "title": "NetWorkle shortest path",
+    "description": "Shortest weighted path between two entities (GET /networkle/api/v1/relationships/path/?source_entity_id=&target_entity_id=). Returns directed and undirected paths.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "from_entity_id": {
+          "description": "Start entity_id.",
+          "minLength": 1,
+          "title": "From Entity Id",
+          "type": "string"
+        },
+        "to_entity_id": {
+          "description": "End entity_id.",
+          "minLength": 1,
+          "title": "To Entity Id",
+          "type": "string"
+        },
+        "max_depth": {
+          "default": 10,
+          "description": "Max path depth.",
+          "maximum": 20,
+          "minimum": 1,
+          "title": "Max Depth",
+          "type": "integer"
+        },
+        "namespace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Namespace for traversal; null — active_namespace.",
+          "title": "Namespace"
+        }
+      },
+      "required": [
+        "from_entity_id",
+        "to_entity_id"
+      ],
+      "title": "NetworkleShortestPathArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "shortest_path",
+    "tool_id": "networkle_shortest_path"
+  },
+  {
+    "name": "networkle.update_entity",
+    "title": "Update NetWorkle entity",
+    "description": "Updates a NetWorkle entity (PUT /networkle/api/v1/entities/{entity_id}). Pass only fields to change. Never invent entity_id.",
+    "execution_mode": "async",
+    "input_schema": {
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "description": "entity_id from search/get. Never invent.",
+          "minLength": 1,
+          "title": "Entity Id",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "New display name; omit to keep.",
+          "title": "Name"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "New description; omit to keep.",
+          "title": "Description"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Entity status; omit to keep.",
+          "title": "Status"
+        },
+        "entity_type": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Change type only if user asked.",
+          "title": "Entity Type"
+        },
+        "entity_subtype": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Change subtype only if user asked.",
+          "title": "Entity Subtype"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Replace tags list when provided.",
+          "title": "Tags"
+        },
+        "note_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "For notes: YYYY-MM-DD note_date; omit to keep.",
+          "title": "Note Date"
+        }
+      },
+      "required": [
+        "entity_id"
+      ],
+      "title": "NetworkleUpdateEntityArgs",
+      "type": "object"
+    },
+    "output_schema": {
+      "type": "object",
+      "description": "Brief JSON from NetworkleClient (product-level fields, no HTTP envelope)."
+    },
+    "languages": [
+      "python",
+      "javascript",
+      "typescript",
+      "go",
+      "csharp"
+    ],
+    "tags": [
+      "networkle"
+    ],
+    "sdk_namespace": "networkle",
+    "sdk_method": "update_entity",
+    "tool_id": "networkle_update_entity"
+  },
+  {
     "name": "platform.request",
     "title": "ServiceClient platform request",
     "description": "Выполняет HTTP-запрос к внутреннему platform service через ServiceClient с context headers (trace/request/company/user/auth).",
@@ -14222,7 +15116,7 @@
   {
     "name": "wiki.list_backlinks",
     "title": "List wiki backlinks",
-    "description": "Lists wiki pages that link to a platform entity (wiki_page/crm_entity/file/work_item/sync_message/url). Cross-namespace, ACL-filtered.",
+    "description": "Lists wiki pages that link to a platform entity (wiki_page/networkle_entity/file/work_item/sync_message/url). Cross-namespace, ACL-filtered.",
     "execution_mode": "async",
     "input_schema": {
       "additionalProperties": false,
@@ -14231,7 +15125,7 @@
           "description": "Linked entity kind.",
           "enum": [
             "wiki_page",
-            "crm_entity",
+            "networkle_entity",
             "file",
             "work_item",
             "sync_message",
@@ -16263,27 +17157,6 @@
           "title": "CalendarEventLink",
           "type": "object"
         },
-        "CrmEntityLink": {
-          "additionalProperties": false,
-          "properties": {
-            "link_kind": {
-              "const": "crm_entity",
-              "default": "crm_entity",
-              "title": "Link Kind",
-              "type": "string"
-            },
-            "entity_id": {
-              "minLength": 1,
-              "title": "Entity Id",
-              "type": "string"
-            }
-          },
-          "required": [
-            "entity_id"
-          ],
-          "title": "CrmEntityLink",
-          "type": "object"
-        },
         "FileCapabilities": {
           "additionalProperties": false,
           "description": "Typed capabilities attached to a FileRef.",
@@ -16554,6 +17427,27 @@
           "type": "object"
         },
         "JsonValue": {},
+        "NetworkleEntityLink": {
+          "additionalProperties": false,
+          "properties": {
+            "link_kind": {
+              "const": "networkle_entity",
+              "default": "networkle_entity",
+              "title": "Link Kind",
+              "type": "string"
+            },
+            "entity_id": {
+              "minLength": 1,
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "entity_id"
+          ],
+          "title": "NetworkleEntityLink",
+          "type": "object"
+        },
         "QueueAssignment": {
           "additionalProperties": false,
           "properties": {
@@ -16725,7 +17619,8 @@
           "properties": {
             "value": {
               "$ref": "#/$defs/JsonValue",
-              "description": "Значение переменной"
+              "description": "Значение переменной",
+              "title": "Value"
             },
             "secret": {
               "default": false,
@@ -16785,7 +17680,7 @@
             "generic",
             "operator_handoff",
             "agent_job",
-            "crm_activity"
+            "networkle_activity"
           ],
           "title": "WorkItemKind",
           "type": "string"
@@ -16952,9 +17847,9 @@
             "discriminator": {
               "mapping": {
                 "calendar_event": "#/$defs/CalendarEventLink",
-                "crm_entity": "#/$defs/CrmEntityLink",
                 "file": "#/$defs/FileLink",
                 "flow_session": "#/$defs/FlowSessionLink",
+                "networkle_entity": "#/$defs/NetworkleEntityLink",
                 "rag_document": "#/$defs/RagDocumentLink",
                 "stock_location": "#/$defs/StockLocationLink",
                 "stock_transfer": "#/$defs/StockTransferLink",
@@ -16965,7 +17860,7 @@
             },
             "oneOf": [
               {
-                "$ref": "#/$defs/CrmEntityLink"
+                "$ref": "#/$defs/NetworkleEntityLink"
               },
               {
                 "$ref": "#/$defs/FlowSessionLink"
@@ -17176,7 +18071,7 @@
             "generic",
             "operator_handoff",
             "agent_job",
-            "crm_activity"
+            "networkle_activity"
           ],
           "title": "WorkItemKind",
           "type": "string"
@@ -17896,27 +18791,6 @@
           "title": "CalendarEventLink",
           "type": "object"
         },
-        "CrmEntityLink": {
-          "additionalProperties": false,
-          "properties": {
-            "link_kind": {
-              "const": "crm_entity",
-              "default": "crm_entity",
-              "title": "Link Kind",
-              "type": "string"
-            },
-            "entity_id": {
-              "minLength": 1,
-              "title": "Entity Id",
-              "type": "string"
-            }
-          },
-          "required": [
-            "entity_id"
-          ],
-          "title": "CrmEntityLink",
-          "type": "object"
-        },
         "FileCapabilities": {
           "additionalProperties": false,
           "description": "Typed capabilities attached to a FileRef.",
@@ -18187,6 +19061,27 @@
           "type": "object"
         },
         "JsonValue": {},
+        "NetworkleEntityLink": {
+          "additionalProperties": false,
+          "properties": {
+            "link_kind": {
+              "const": "networkle_entity",
+              "default": "networkle_entity",
+              "title": "Link Kind",
+              "type": "string"
+            },
+            "entity_id": {
+              "minLength": 1,
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "entity_id"
+          ],
+          "title": "NetworkleEntityLink",
+          "type": "object"
+        },
         "RagDocumentLink": {
           "additionalProperties": false,
           "properties": {
@@ -18288,7 +19183,8 @@
           "properties": {
             "value": {
               "$ref": "#/$defs/JsonValue",
-              "description": "Значение переменной"
+              "description": "Значение переменной",
+              "title": "Value"
             },
             "secret": {
               "default": false,
@@ -18460,9 +19356,9 @@
                 "discriminator": {
                   "mapping": {
                     "calendar_event": "#/$defs/CalendarEventLink",
-                    "crm_entity": "#/$defs/CrmEntityLink",
                     "file": "#/$defs/FileLink",
                     "flow_session": "#/$defs/FlowSessionLink",
+                    "networkle_entity": "#/$defs/NetworkleEntityLink",
                     "rag_document": "#/$defs/RagDocumentLink",
                     "stock_location": "#/$defs/StockLocationLink",
                     "stock_transfer": "#/$defs/StockTransferLink",
@@ -18473,7 +19369,7 @@
                 },
                 "oneOf": [
                   {
-                    "$ref": "#/$defs/CrmEntityLink"
+                    "$ref": "#/$defs/NetworkleEntityLink"
                   },
                   {
                     "$ref": "#/$defs/FlowSessionLink"

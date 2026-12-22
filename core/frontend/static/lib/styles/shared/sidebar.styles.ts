@@ -460,37 +460,37 @@ export const sidebarNavItemStyles = css`
     .nav-item-icon.gradient-emerald {
         background: var(--accent-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-entities-shadow);
+        box-shadow: var(--networkle-nav-entities-shadow);
     }
 
     .nav-item-icon.gradient-blue {
-        background: var(--crm-nav-entities-gradient);
+        background: var(--networkle-nav-entities-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-entities-shadow);
+        box-shadow: var(--networkle-nav-entities-shadow);
     }
 
     .nav-item-icon.gradient-purple {
-        background: var(--crm-nav-graph-gradient);
+        background: var(--networkle-nav-graph-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-graph-shadow);
+        box-shadow: var(--networkle-nav-graph-shadow);
     }
 
     .nav-item-icon.gradient-orange {
-        background: var(--crm-nav-notes-gradient);
+        background: var(--networkle-nav-notes-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-notes-shadow);
+        box-shadow: var(--networkle-nav-notes-shadow);
     }
 
     .nav-item-icon.gradient-green {
-        background: var(--crm-nav-tasks-gradient);
+        background: var(--networkle-nav-tasks-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-tasks-shadow);
+        box-shadow: var(--networkle-nav-tasks-shadow);
     }
 
     .nav-item-icon.gradient-red {
-        background: var(--crm-nav-calendar-gradient);
+        background: var(--networkle-nav-calendar-gradient);
         color: var(--platform-btn-primary-text);
-        box-shadow: var(--crm-nav-calendar-shadow);
+        box-shadow: var(--networkle-nav-calendar-shadow);
     }
 
 `;

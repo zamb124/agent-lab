@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 
+from scripts.testing.paths import RUN_DIR, worker_label
 from tests.profiling.collector import (
     default_report_path,
     get_collector,
@@ -30,9 +31,9 @@ from tests.profiling.resources import (
     merge_worker_reports as merge_resource_reports,
 )
 
-_HEARTBEAT_GLOB = "/tmp/platform_test_runtime_heartbeat_*.json"
-_RESOURCES_GLOB = "/tmp/platform_test_resources_*.json"
-_PROGRESS_PATH = Path("/tmp/platform_test_runtime_progress.json")
+_HEARTBEAT_GLOB = str(RUN_DIR / "platform_test_runtime_heartbeat_*.json")
+_RESOURCES_GLOB = str(RUN_DIR / "platform_test_resources_*.json")
+_PROGRESS_PATH = RUN_DIR / "platform_test_runtime_progress.json"
 _STALL_SECONDS = float(os.environ.get("PLATFORM_TEST_PROFILE_STALL_SECONDS", "8"))
 # Ресурсный бюджет: превышение по одному тесту роняет прогон — новый жрущий
 # код не проскочит мимо. Значения — потолки регрессии, не целевые показатели.
@@ -43,12 +44,20 @@ _stall_stop_event = threading.Event()
 _stall_thread: threading.Thread | None = None
 
 
+# The controller must have acquired the stack before clearing any shared reports.
+@pytest.hookimpl(trylast=True)
 def pytest_configure(config: pytest.Config) -> None:
-    for stale_report in glob.glob("/tmp/platform_test_resources_*.json"):
+    if config.option.collectonly:
+        return
+    if hasattr(config, "workerinput"):
+        if profiling_enabled():
+            install_filelock_patch()
+        return
+    for stale_report in glob.glob(_RESOURCES_GLOB):
         Path(stale_report).unlink(missing_ok=True)
     if not profiling_enabled():
         return
-    for stale_report in glob.glob("/tmp/platform_test_runtime_profile_*.json"):
+    for stale_report in glob.glob(str(RUN_DIR / "platform_test_runtime_profile_*.json")):
         Path(stale_report).unlink(missing_ok=True)
     for stale_heartbeat in glob.glob(_HEARTBEAT_GLOB):
         Path(stale_heartbeat).unlink(missing_ok=True)
@@ -57,7 +66,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 def pytest_sessionstart(session: pytest.Session) -> None:
-    if not profiling_enabled():
+    if session.config.option.collectonly or not profiling_enabled():
         return
     _write_progress("session_start")
     _write_heartbeat("session", "session_start")
@@ -114,6 +123,8 @@ async def _platform_runtime_loop_profile() -> AsyncGenerator[None, None]:
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    if session.config.option.collectonly:
+        return
     get_resources_collector().write_report(default_resources_report_path())
     if not profiling_enabled():
         if not hasattr(session.config, "workerinput"):
@@ -133,25 +144,25 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     if hasattr(session.config, "workerinput"):
         return
 
-    worker_reports = [
-        Path(path)
-        for path in glob.glob("/tmp/platform_test_runtime_profile_*.json")
-    ]
-    merged = merge_worker_reports(worker_reports)
-    merged_path = Path("/tmp/platform_test_runtime_profile_merged.json")
+    merged_path = RUN_DIR / "platform_test_runtime_profile_merged.json"
+    merged = merge_worker_reports(_worker_reports(merged_path))
     merged_path.write_text(
-        __import__("json").dumps(merged, ensure_ascii=False, indent=2),
+        json.dumps(merged, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     _print_summary(merged, merged_path)
     _finish_resources(session)
 
 
+def _worker_reports(merged_path: Path) -> list[Path]:
+    mask = merged_path.name.removesuffix("merged.json") + "*.json"
+    return sorted(path for path in merged_path.parent.glob(mask) if path != merged_path)
+
+
 def _finish_resources(session: pytest.Session) -> None:
     """Сводит ресурсные отчёты воркеров: топ-потребители + бюджет-нарушения."""
-    worker_reports = [Path(path) for path in glob.glob(_RESOURCES_GLOB)]
-    merged = merge_resource_reports(worker_reports)
-    merged_path = Path("/tmp/platform_test_resources_merged.json")
+    merged_path = RUN_DIR / "platform_test_resources_merged.json"
+    merged = merge_resource_reports(_worker_reports(merged_path))
     _ = merged_path.write_text(
         json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -207,22 +218,13 @@ def _print_resources_summary(
     print("=== END TEST RESOURCE PROFILE ===\n")
 
 
-def _worker_label() -> str:
-    worker = os.environ.get("PYTEST_XDIST_WORKER")
-    if not worker:
-        return "master"
-    if worker.startswith("gw"):
-        return worker
-    return f"gw{worker}"
-
-
 def _heartbeat_path() -> Path:
-    return Path(f"/tmp/platform_test_runtime_heartbeat_{_worker_label()}.json")
+    return RUN_DIR / f"platform_test_runtime_heartbeat_{worker_label()}.json"
 
 
 def _write_heartbeat(nodeid: str, phase: str) -> None:
     payload = {
-        "worker": _worker_label(),
+        "worker": worker_label(),
         "pid": os.getpid(),
         "nodeid": nodeid,
         "phase": phase,
@@ -279,7 +281,7 @@ def _stall_monitor_loop() -> None:
 
 def _print_stall_snapshot(stalled_for: float) -> None:
     print(f"\n=== PLATFORM TEST STALL {stalled_for:.1f}s (no completed call reports) ===")
-    for heartbeat in sorted(Path("/tmp").glob("platform_test_runtime_heartbeat_*.json")):
+    for heartbeat in sorted(RUN_DIR.glob("platform_test_runtime_heartbeat_*.json")):
         try:
             payload = json.loads(heartbeat.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):

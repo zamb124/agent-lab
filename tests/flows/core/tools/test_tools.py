@@ -15,7 +15,7 @@ from apps.flows.tools.misc.math_tools import calculator
 from core.clients.service_client import ServiceClientError
 from core.types import JsonObject, require_json_object
 from tests.core.files.corpus.e2e_helpers import bind_persisted_user
-from tests.flows.durable_runtime_harness import workflow_state
+from tests.flows.fixtures.state import workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
 
@@ -35,12 +35,7 @@ class TestBaseTool:
             async def _run_impl(self, args: ToolArguments, state: ExecutionState) -> JsonObject:
                 return {"task_id": state.task_id, "args": args}
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test-user",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test-user")
 
         result = await EchoTask().run({"value": 0}, state)
         assert result == {"task_id": state.task_id, "args": {"value": 0}}

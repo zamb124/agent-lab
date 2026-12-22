@@ -2,7 +2,7 @@
   "server": {
     "deployment_version": "1.0.0",
     "flows_service_url": "http://localhost:8001",
-    "crm_service_url": "http://localhost:8003",
+    "networkle_service_url": "http://localhost:8003",
     "frontend_service_url": "http://localhost:8002",
     "rag_service_url": "http://localhost:8004",
     "sync_service_url": "http://localhost:8005",
@@ -24,7 +24,7 @@
   "database": {
     "shared_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_shared",
     "flows_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_agents",
-    "crm_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_crm",
+    "networkle_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_networkle",
     "sync_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_sync",
     "rag_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_rag",
     "office_url": "postgresql+asyncpg://platform_user:admin@localhost:54321/platform_office",
@@ -96,9 +96,6 @@
       "rerank": {
         "*": 5.5e-06,
         "byok": 0
-      },
-      "billing": {
-        "rub": 1.0
       },
       "livekit": {
         "room_minute": 0.01,
@@ -198,7 +195,7 @@
       "mcp_registry_auth": "v=MCPv1; k=ed25519; p=u73Ox/Oun0imV9yRvpbQnHyczEoIM5VHCvs2VGa4k8o=",
       "platform_name": "Linnex",
       "support_email": "info@linnex.io",
-      "models_product_name": "Linnex Models",
+      "models_product_name": "Linnex Local Models",
       "voice_product_name": "Linnex Voice",
       "llms_display_label": "Linnex LLMs",
       "flows_product_label": "Linnex Flows",
@@ -248,7 +245,7 @@
     "agents-lab.ru": {
       "platform_name": "Linnex",
       "support_email": "helpme@linnex.io",
-      "models_product_name": "Linnex Models",
+      "models_product_name": "Linnex Local Models",
       "voice_product_name": "Linnex Voice",
       "llms_display_label": "Linnex LLMs",
       "flows_product_label": "Linnex Flows",
@@ -294,7 +291,7 @@
     "localhost": {
       "platform_name": "Linnex",
       "support_email": "info@linnex.io",
-      "models_product_name": "Linnex Models",
+      "models_product_name": "Linnex Local Models",
       "voice_product_name": "Linnex Voice",
       "llms_display_label": "Linnex LLMs",
       "flows_product_label": "Linnex Flows",
@@ -306,7 +303,7 @@
     "lvh.me": {
       "platform_name": "Linnex",
       "support_email": "info@linnex.io",
-      "models_product_name": "Linnex Models",
+      "models_product_name": "Linnex Local Models",
       "voice_product_name": "Linnex Voice",
       "llms_display_label": "Linnex LLMs",
       "flows_product_label": "Linnex Flows",
@@ -752,9 +749,9 @@
         "retention_days": 30
       }
     },
-    "crm": {
+    "networkle": {
       "server": {
-        "name": "crm",
+        "name": "networkle",
         "port": 8003
       },
       "note_attachment_markdown_format_enabled": true,

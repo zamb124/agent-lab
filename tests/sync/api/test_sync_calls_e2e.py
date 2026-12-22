@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.utils.tokens import get_token_service
+from tests.fixtures.auth import Principal
 from tests.sync.api._helpers import (
     create_topic_channel_via_http,
     seed_namespace_via_repo,
@@ -37,13 +37,6 @@ from tests.sync.api._realtime_helpers import (
 from tests.sync.conftest import require_sync_di
 
 
-def _user_id_from_token(token: str) -> str:
-    data = get_token_service().validate_token(token)
-    if data is None:
-        raise AssertionError("invalid token")
-    return data.user_id
-
-
 async def _create_channel_with_members(
     sync_auth_token: str,
     company_id: str,
@@ -56,18 +49,17 @@ async def _create_channel_with_members(
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix=suffix,
             channel_name=channel_name,
         )
         for uid in extra_user_ids:
-            await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=uid)
+            await add_member_via_http(http, channel_id=channel_id, user_id=uid)
     return channel_id
 
 
-async def _invite_call(token: str, channel_id: str) -> dict:
+async def _invite_call(token: str, channel_id: str) -> dict[str, object]:
     async with http_owner(token) as http:
         r = await http.post(
             "/sync/api/v1/calls/any/invite",
@@ -86,11 +78,11 @@ async def test_call_invite_publishes_incoming_to_other_member(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -116,7 +108,7 @@ async def test_call_invite_publishes_incoming_to_other_member(
         )
 
     payload = frame["payload"]
-    assert payload["initiator_user_id"] == _user_id_from_token(sync_auth_token)
+    assert payload["initiator_user_id"] == Principal(sync_auth_token).user_id
     assert payload["incoming_channel_kind"] == "topic"
 
 
@@ -128,11 +120,11 @@ async def test_call_invite_writes_call_boundary_started_to_feed(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -184,11 +176,11 @@ async def test_call_accept_changes_status_active_and_publishes_accepted(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -199,7 +191,7 @@ async def test_call_accept_changes_status_active_and_publishes_accepted(
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
-    owner_id = _user_id_from_token(sync_auth_token)
+    owner_id = Principal(sync_auth_token).user_id
     async with connect_ws(sync_auth_token) as ws_owner:
         await wait_sync_ws_online(owner_id, company_id=company_id)
         async with http_owner(sync_auth_token_user2) as http2:
@@ -230,11 +222,11 @@ async def test_call_decline_publishes_declined_to_initiator(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -245,7 +237,7 @@ async def test_call_decline_publishes_declined_to_initiator(
     )
     call = await _invite_call(sync_auth_token, channel_id)
 
-    owner_id = _user_id_from_token(sync_auth_token)
+    owner_id = Principal(sync_auth_token).user_id
     async with connect_ws(sync_auth_token) as ws_owner:
         await wait_sync_ws_online(owner_id, company_id=company_id)
         async with http_owner(sync_auth_token_user2) as http2:
@@ -271,11 +263,11 @@ async def test_call_hangup_by_last_participant_writes_call_boundary_ended(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -337,12 +329,12 @@ async def test_call_signal_forwards_to_target_user_only(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
     platform_events_listener,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     user3_id = f"sync_user3_sig_{unique_id}"
     sync_auth_token_user3 = await add_third_user(company_id=company_id, user_id=user3_id)
 
@@ -385,7 +377,7 @@ async def test_call_signal_forwards_to_target_user_only(
         await assert_no_frame(ws_user3, type_="sync/call/signaled", duration=2.0)
 
     assert signaled["payload"]["target_user_id"] == user2_id
-    assert signaled["payload"]["sender_user_id"] == _user_id_from_token(sync_auth_token)
+    assert signaled["payload"]["sender_user_id"] == Principal(sync_auth_token).user_id
     assert signaled["payload"]["signal_type"] == "offer"
 
 
@@ -397,11 +389,11 @@ async def test_call_admin_transfer_only_admin_can_change(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     channel_id = await _create_channel_with_members(
         sync_auth_token,
         company_id,
@@ -420,7 +412,7 @@ async def test_call_admin_transfer_only_admin_can_change(
             f"/sync/api/v1/calls/{call['call_id']}/admin/transfer",
             json={
                 "call_id": call["call_id"],
-                "target_user_id": _user_id_from_token(sync_auth_token),
+                "target_user_id": Principal(sync_auth_token).user_id,
             },
         )
         assert r.status_code == 403
@@ -454,7 +446,7 @@ async def test_call_invite_with_solo_member_immediately_active(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

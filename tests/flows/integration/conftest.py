@@ -1,17 +1,14 @@
-"""Общие фикстуры flows integration.
-
-Любой flows-integration тест исполняет флоу, а ноды и тулы с кодом идут через
-RemoteSandboxRunner -> sandbox. Без явной зависимости от
-sandbox-контура тест проходил только когда сосед по xdist-воркеру уже стартовал
-сайдкары: отсюда воркер/порядок-зависимая флакость, таймауты под -n auto и
-ConnectError при изолированном запуске. Autouse-зависимость на session-scoped
-sandbox_services делает контур детерминированно поднятым для всего пакета.
-"""
+"""Flows integration fixtures use the Sandbox and TaskIQ processes owned by the stack."""
 
 from __future__ import annotations
 
 import pytest
+import pytest_asyncio
 
+from apps.flows.di import FlowsDi
+from apps.flows.src.contracts import RuntimeFlowProtocol
+from tests.flows.fixtures.sandbox import require_sandbox as require_sandbox
+from tests.flows.fixtures.taskiq import queued_flows as queued_flows
 from tests.flows.integration.notification_server import (  # noqa: F401
     NotificationServer,
     notification_server,
@@ -26,6 +23,11 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
                 item.add_marker(pytest.mark.integration)
 
 
-@pytest.fixture(autouse=True)
-def _ensure_sandbox_contour(sandbox_services: dict[str, str]) -> None:
-    _ = sandbox_services
+@pytest_asyncio.fixture
+async def example_graph(app, di: FlowsDi) -> RuntimeFlowProtocol | None:
+    return await di.flow_factory.get_flow("example_graph", tool_registry=di.tool_registry)
+
+
+@pytest_asyncio.fixture
+async def example_react(app, di: FlowsDi) -> RuntimeFlowProtocol | None:
+    return await di.flow_factory.get_flow("example_react", tool_registry=di.tool_registry)

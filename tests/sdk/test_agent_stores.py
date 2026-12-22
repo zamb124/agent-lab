@@ -42,7 +42,7 @@ def test_store_release(tmp_path: Path) -> None:
             timeout=30,
         )
         assert (result.returncode == 0) is ok, result.stderr
-        return result.stdout + result.stderr
+        return result.stdout if ok else result.stderr
 
     script = (sys.executable, "deploy/scripts/agent_stores.py")
     _ = run(*script, "check")

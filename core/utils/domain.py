@@ -54,6 +54,17 @@ def _ip_dev_base(hostname: str) -> str | None:
     return None
 
 
+def local_base_domain(hostname: str) -> str | None:
+    """Identify a parsed local hostname without loading the platform brand registry."""
+    if hostname == "localhost" or hostname.endswith(".localhost"):
+        return "localhost"
+    if hostname == "lvh.me" or hostname.endswith(".lvh.me"):
+        return "lvh.me"
+    if ":" in hostname or (hostname and hostname[0].isdigit()):
+        return _ip_dev_base(hostname)
+    return None
+
+
 def extract_base_domain(host: str) -> str:
     """
     Извлекает базовый домен из Host header.
@@ -75,15 +86,8 @@ def extract_base_domain(host: str) -> str:
     if not hostname:
         raise ValueError("unsupported host domain: empty host")
 
-    ip_base = _ip_dev_base(hostname)
-    if ip_base is not None:
-        return ip_base
-
-    if hostname == "localhost" or hostname.endswith(".localhost"):
-        return "localhost"
-
-    if hostname == "lvh.me" or hostname.endswith(".lvh.me"):
-        return "lvh.me"
+    if (local := local_base_domain(hostname)) is not None:
+        return local
 
     for domain in _supported_platform_domains():
         if hostname == domain or hostname.endswith(f".{domain}"):
@@ -137,15 +141,8 @@ def extract_company_subdomain(host: str) -> str | None:
 
 def is_local(host: str) -> bool:
     """Локальная разработка: localhost, lvh.me, loopback/private/link-local IP."""
-    try:
-        base = extract_base_domain(host)
-    except ValueError:
-        return False
-    if base == "localhost" or base == "lvh.me":
-        return True
-    if _ip_dev_base(base) is not None:
-        return True
-    return False
+    hostname, _ = split_host_port(host)
+    return local_base_domain(hostname) is not None
 
 
 def is_supported_domain(host: str) -> bool:

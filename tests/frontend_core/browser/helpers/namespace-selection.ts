@@ -1,7 +1,7 @@
 /**
  * Состояние «пользователь в компании выбрал пространство NetWorkle».
  *
- * Все namespace-страницы CRM (entities, graph, suggests, tasks) рендерят
+ * Все namespace-страницы NETWORKLE (entities, graph, suggests, tasks) рендерят
  * содержимое только при выбранном пространстве; без этого хелпера browser-спеки
  * видят лишь пустое состояние «Select a specific namespace». Хелпер проходит
  * канонический путь: auth user в bus + публичный setPlatformNamespaceSelection,

@@ -13,7 +13,6 @@ import pytest
 from apps.flows.di import FlowsDi
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.services.google_workspace_client import GoogleWorkspaceClient
-from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.interrupt import InterruptKind, OAuthInterrupt
 from core.authz.errors import AuthzDenied
 from core.authz.service import AuthzService
@@ -33,7 +32,9 @@ from core.integrations.constants import (
 from core.integrations.models import IntegrationCredential, IntegrationProvider
 from core.models import Company, Context, User
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from tests.core.integrations.google_credentials import cleanup_google_credentials
 from tests.fixtures.google_api_emulator import GoogleApiEmulatorHandle
+from tests.flows.fixtures.state import workflow_state
 
 
 def _google_workspace_client(di: FlowsDi) -> GoogleWorkspaceClient:
@@ -75,9 +76,7 @@ def _as_authz(stub: _StubAuthz) -> AuthzService:
     return stub  # type: ignore[return-value]
 
 
-@pytest.fixture(autouse=True)
-def credential_repository(app: object) -> None:
-    _ = app
+pytestmark = pytest.mark.usefixtures("app")
 
 
 @pytest.fixture()
@@ -102,28 +101,6 @@ def _admin_context(company_id: str, user_id: str) -> Context:
         channel="test",
         trace_id="trace-gw-emu",
     )
-
-
-def _make_state(user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id="task-gw-emu",
-        context_id="ctx-gw-emu",
-        user_id=user_id,
-        session_id="flow-gw-emu:ctx-gw-emu",
-    )
-
-
-async def _cleanup_google(
-    company_id: str,
-    user_id: str,
-) -> None:
-    for service in ("workspace", "docs", "sheets"):
-        await IntegrationCredential.delete_by_user_provider_service(
-            company_id=company_id,
-            user_id=user_id,
-            provider=IntegrationProvider.GOOGLE,
-            service=service,
-        )
 
 
 def _enable_google_oauth(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -182,7 +159,7 @@ async def test_resolve_user_workspace_then_create(
     ) -> None:
     company_id = f"co-ws-{unique_id}"
     user_id = f"user-ws-{unique_id}"
-    await _cleanup_google(company_id, user_id)
+    await cleanup_google_credentials(company_id, user_id)
     _enable_google_oauth(monkeypatch)
     runtime = di
     now = datetime.now(timezone.utc)
@@ -205,14 +182,16 @@ async def test_resolve_user_workspace_then_create(
     )
     set_context(_admin_context(company_id, user_id))
     try:
-        material = await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
+        material = await _google_workspace_client(runtime).resolve_auth(
+            workflow_state(user_id=user_id)
+        )
         assert material.access_token == google_api_emulator.oauth_token
         client = GoogleSheetsClient(access_token=material.access_token)
         created = await client.create_spreadsheet(f"ws-cred-{unique_id}")
         assert created.spreadsheet_id.startswith("ss_")
     finally:
         clear_context()
-        await _cleanup_google(company_id, user_id)
+        await cleanup_google_credentials(company_id, user_id)
 
 
 @pytest.mark.asyncio
@@ -226,7 +205,7 @@ async def test_single_service_does_not_authorize_workspace(
     ) -> None:
     company_id = f"co-docs-{unique_id}"
     user_id = f"user-docs-{unique_id}"
-    await _cleanup_google(company_id, user_id)
+    await cleanup_google_credentials(company_id, user_id)
     _enable_google_oauth(monkeypatch)
     runtime = di
     now = datetime.now(timezone.utc)
@@ -250,12 +229,12 @@ async def test_single_service_does_not_authorize_workspace(
     set_context(_admin_context(company_id, user_id))
     try:
         with pytest.raises(FlowInterrupt) as interrupted:
-            await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
+            await _google_workspace_client(runtime).resolve_auth(workflow_state(user_id=user_id))
         assert isinstance(interrupted.value.body, OAuthInterrupt)
         assert interrupted.value.body.service == "workspace"
     finally:
         clear_context()
-        await _cleanup_google(company_id, user_id)
+        await cleanup_google_credentials(company_id, user_id)
 
 
 @pytest.mark.asyncio
@@ -268,8 +247,8 @@ async def test_resolve_company_sa_then_create(
     ) -> None:
     company_id = f"co-sa-{unique_id}"
     user_id = f"user-sa-{unique_id}"
-    await _cleanup_google(company_id, user_id)
-    await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+    await cleanup_google_credentials(company_id, user_id)
+    await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
     _enable_google_oauth(monkeypatch)
     runtime = di
     set_context(_admin_context(company_id, user_id))
@@ -281,7 +260,9 @@ async def test_resolve_company_sa_then_create(
                 impersonate_email="user@example.com",
             ),
         )
-        material = await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
+        material = await _google_workspace_client(runtime).resolve_auth(
+            workflow_state(user_id=user_id)
+        )
         assert material.credentials_json is not None
         assert material.subject == "user@example.com"
         assert material.access_token is None
@@ -293,8 +274,8 @@ async def test_resolve_company_sa_then_create(
         assert created.spreadsheet_id.startswith("ss_")
     finally:
         clear_context()
-        await _cleanup_google(company_id, user_id)
-        await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(company_id, user_id)
+        await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
 
 @pytest.mark.asyncio
@@ -307,14 +288,16 @@ async def test_resolve_empty_raises_oauth_interrupt(
     _ = google_api_emulator
     company_id = f"co-empty-{unique_id}"
     user_id = f"user-empty-{unique_id}"
-    await _cleanup_google(company_id, user_id)
-    await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+    await cleanup_google_credentials(company_id, user_id)
+    await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
     _enable_google_oauth(monkeypatch)
     runtime = di
     set_context(_admin_context(company_id, user_id))
     try:
         with pytest.raises(FlowInterrupt) as exc_info:
-            _ = await _google_workspace_client(runtime).resolve_auth(_make_state(user_id))
+            _ = await _google_workspace_client(runtime).resolve_auth(
+                workflow_state(user_id=user_id)
+            )
         body = exc_info.value.body
         assert body.kind == InterruptKind.OAUTH_REQUIRED
         assert isinstance(body, OAuthInterrupt)
@@ -381,7 +364,7 @@ async def test_company_api_put_get_delete_and_system_put_forbidden(
     assert "configured" in get_system.json()
 
     company_id = f"co-api-{unique_id}"
-    await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+    await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
     service = CompanyIntegrationCredentialService(
         google_workspace_config=get_settings().google_workspace,
         authz=_as_authz(_StubAuthz()),
@@ -401,7 +384,7 @@ async def test_company_api_put_get_delete_and_system_put_forbidden(
         assert deleted is True
     finally:
         clear_context()
-        await _cleanup_google(company_id, COMPANY_INTEGRATION_USER_ID)
+        await cleanup_google_credentials(company_id, COMPANY_INTEGRATION_USER_ID)
 
     reconcile = await flows_client.post(
         "/flows/api/v1/integrations/google/workspace/system/reconcile",

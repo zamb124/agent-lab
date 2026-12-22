@@ -12,7 +12,7 @@ from apps.sync.models.channel_member import SyncChannelMember
 
 @pytest.mark.asyncio
 async def test_list_by_namespace_and_list_for_user_with_namespace_filter(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -63,7 +63,7 @@ async def test_list_by_namespace_and_list_for_user_with_namespace_filter(
 
 @pytest.mark.asyncio
 async def test_ensure_member_row_and_list_user_ids_explicit_company(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -87,7 +87,7 @@ async def test_ensure_member_row_and_list_user_ids_explicit_company(
 
 @pytest.mark.asyncio
 async def test_update_last_read_at_missing_member(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -110,7 +110,7 @@ async def test_update_last_read_at_missing_member(
 
 @pytest.mark.asyncio
 async def test_update_pinned_message_ids(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -141,7 +141,7 @@ async def test_update_pinned_message_ids(
 
 @pytest.mark.asyncio
 async def test_list_settings_user_ids(
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:

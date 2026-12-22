@@ -10,14 +10,21 @@ from core.ai.company_settings import (
     CompanyCustomOpenAICompatibleProvider,
     CompanyLLMOverride,
 )
+from core.ai.llm_config import LLMCallConfig
+from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
+from core.clients.llm.client import LLMClient
+from core.config import get_settings, set_settings
+from core.config.models import LLMConfig, OpenAIProviderConfig
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.text_transforms.service import TextTransformService
-from tests.fixtures.llm_runtime import make_test_llm_runtime
+from tests.fixtures.llm_runtime import make_test_llm_runtime, production_llm_env
+from tests.fixtures.messages import text_message
+from tests.fixtures.openai_emulator import OpenAIEmulator, sse_text
 
 
 @pytest.fixture(autouse=True)
@@ -106,7 +113,7 @@ def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
                     provider=LINNEX_LLM_PROVIDER,
                     model="openrouter:qwen/qwen3-coder:free",
                     fallback_models=[
-                        {"provider": LINNEX_LLM_PROVIDER, "model": LINNEX_LLM_AUTO_MODEL},
+                        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
                     ],
                 )
             ).to_metadata_dict()
@@ -211,3 +218,93 @@ def test_explicit_transform_model_with_company_default() -> None:
     assert (explicit.provider, explicit.model) == ("openai", "comparison-model")
     default = service._resolve_company_llm_args(AICapability.LLM_CHAT, provider=None, model=None)
     assert default.provider == LINNEX_LLM_PROVIDER
+
+
+def test_company_llm_requires_key_before_resolving_platform_credentials() -> None:
+    runtime = make_test_llm_runtime()
+    model = ResolvedAIModel(
+        capability=AICapability.LLM_CHAT,
+        provider="openrouter",
+        model="primary",
+        cost_origin="company",
+        base_url="https://customer.example.test/v1",
+    )
+    with pytest.raises(ValueError, match="own API key"):
+        runtime.client_from_ai_model(model)
+    with pytest.raises(ValueError, match="own API key"):
+        runtime.client_from_call_config(None, cost_origin="company")
+
+
+def test_company_llm_rejects_fallback_without_its_own_key() -> None:
+    runtime = make_test_llm_runtime()
+    with pytest.raises(ValueError, match="fallback requires its own API key"):
+        runtime.client_from_call_config(
+            LLMCallConfig(provider="openrouter", model="primary", api_key="company-key"),
+            cost_origin="company",
+            fallback_models=[LLMCallConfig(provider="openrouter", model="secondary")],
+        )
+
+
+async def test_same_model_routes_company_and_platform_keys_separately(openai_api: OpenAIEmulator) -> None:
+    model = "same-model"
+    openai_api.models[model] = sse_text("ok")
+    original = get_settings()
+    llm = LLMConfig(
+        provider="openai",
+        default_strategy="configured",
+        default_model=model,
+        openai=OpenAIProviderConfig(api_key="platform-key", base_url=openai_api.base_url),
+    )
+    managed = ResolvedAIModel(
+        capability=AICapability.LLM_CHAT,
+        model=model,
+        provider="openai",
+        cost_origin="platform",
+    )
+    byok = managed.model_copy(update={"api_key": "company-key", "cost_origin": "company"})
+    try:
+        set_settings(original.model_copy(update={"testing": False, "llm": llm}))
+        with production_llm_env():
+            runtime = make_test_llm_runtime()
+            clients = [runtime.client_from_ai_model(route) for route in (byok, managed, byok)]
+    finally:
+        set_settings(original)
+    for client, origin in zip(clients, ("company", "platform", "company"), strict=True):
+        assert isinstance(client, LLMClient)
+        assert client.base_url == openai_api.base_url
+        assert client.billing.cost_origin == origin
+        _ = await client.chat([text_message("same input")])
+    assert [request.model for request in openai_api.requests] == [model] * 3
+    assert [request.headers["authorization"] for request in openai_api.requests] == [
+        "Bearer company-key", "Bearer platform-key", "Bearer company-key",
+    ]
+
+
+def test_variable_endpoint_never_inherits_platform_key() -> None:
+    original = get_settings()
+    llm = LLMConfig(
+        provider="openai", default_strategy="configured", default_model="chat",
+        openai=OpenAIProviderConfig(api_key="platform-only", base_url="https://platform.example.test/v1"),
+    )
+    endpoint = "https://company.example.test/v1"
+    config = LLMCallConfig(provider="openai", model="chat", base_url="@var:endpoint")
+    try:
+        set_settings(original.model_copy(update={"testing": False, "llm": llm}))
+        with production_llm_env():
+            runtime = make_test_llm_runtime()
+            with pytest.raises(ValueError, match="own API key"):
+                _ = runtime.client_from_call_config(config, variables={"endpoint": endpoint})
+            keyed = config.model_copy(update={"api_key": "@var:key"})
+            with pytest.raises(ValueError, match="blank"):
+                _ = runtime.client_from_call_config(
+                    keyed, cost_origin="company", variables={"endpoint": endpoint, "key": "  "},
+                )
+            client = runtime.client_from_call_config(
+                keyed, cost_origin="company", variables={"endpoint": endpoint, "key": "company-only"},
+            )
+            assert isinstance(client, LLMClient)
+            assert client.api_key == "company-only"
+            assert client.base_url == endpoint
+            assert client.billing.cost_origin == "company"
+    finally:
+        set_settings(original)

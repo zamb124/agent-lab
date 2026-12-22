@@ -82,3 +82,68 @@ def test_guest_release_requires_one_binary_across_catalogs(tmp_path: Path) -> No
     assert check_guest_release(tmp_path)
     _ = sdk.write_text(f"{digest}  sdk/python/runtime.tar\n")
     assert check_guest_release(tmp_path)
+
+
+def test_sdk_does_not_accept_a_python_only_receipt(tmp_path: Path) -> None:
+    from scripts.testing.kata_sdk import verify
+
+    receipt = tmp_path / "partial.sha256"
+    _ = receipt.write_text(f"{'a' * 64}  sdk/python/task-arm64\n")
+    with pytest.raises(ValueError, match="inventory mismatch"):
+        verify(tmp_path, receipt)
+
+
+@pytest.mark.parametrize("name", ["sdk/../outside", "sdk/java/task-arm64", "/tmp/sdk/runtime.tar"])
+def test_sdk_rejects_ambiguous_receipt_paths(tmp_path: Path, name: str) -> None:
+    from scripts.testing.kata_sdk import verify
+
+    receipt = tmp_path / "invalid.sha256"
+    _ = receipt.write_text(f"{'a' * 64}  sdk/java/task-arm64\n{'b' * 64}  {name}\n")
+    with pytest.raises(ValueError, match="Invalid SDK entry"):
+        verify(tmp_path, receipt)
+
+
+def test_sdk_requires_language_aliases(tmp_path: Path) -> None:
+    from scripts.testing.kata_sdk import DOCS, verify
+
+    with pytest.raises(ValueError, match="javascript"):
+        verify(tmp_path, DOCS / "sdk-arm64.sha256")
+
+
+def test_base_layer_corruption_invalidates_the_cached_digest(tmp_path: Path) -> None:
+    import hashlib
+
+    from scripts.testing.kata_sdk import _check
+
+    name = "environments/rust/runtime.tar"
+    layer = tmp_path / name
+    layer.parent.mkdir(parents=True)
+    _ = layer.write_bytes(b"first")
+    manifest = {name: hashlib.sha256(layer.read_bytes()).hexdigest()}
+    _check(tmp_path, manifest, manifest)
+    _ = layer.write_bytes(b"other")
+    with pytest.raises(ValueError, match="Unexpected Sandbox digest"):
+        _check(tmp_path, manifest, manifest)
+
+
+def test_forward_reuses_a_listener_and_removes_only_a_stale_socket(tmp_path: Path) -> None:
+    import socket
+    from tempfile import TemporaryDirectory
+
+    from scripts.testing.sandbox_kata import _forward_alive
+
+    # Darwin limits Unix socket paths to 103 bytes. Pytest paths may be longer.
+    with TemporaryDirectory(dir="/tmp") as directory:
+        path = Path(directory) / "worker.sock"
+        assert not _forward_alive(path)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+            server.bind(str(path))
+            server.listen()
+            assert _forward_alive(path)
+        assert not _forward_alive(path)
+        assert not path.exists()
+    regular = tmp_path / "worker.sock"
+    regular.touch()
+    with pytest.raises(ValueError, match="Unexpected worker socket"):
+        _ = _forward_alive(regular)
+    assert regular.is_file()

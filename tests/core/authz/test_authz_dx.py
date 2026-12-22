@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from apps.crm.authz.tuples import (
-    crm_entity_namespace_link,
-    crm_entity_owner_tuple,
-    crm_grant_tuple,
-    crm_namespace_company_editor_tuple,
-    crm_namespace_company_link,
-    crm_namespace_company_viewer_tuple,
+from apps.networkle.authz.tuples import (
+    networkle_entity_namespace_link,
+    networkle_entity_owner_tuple,
+    networkle_grant_tuple,
+    networkle_namespace_company_editor_tuple,
+    networkle_namespace_company_link,
+    networkle_namespace_company_viewer_tuple,
 )
 from core.authz import AuthzDenied, AuthzObject, AuthzService, AuthzUnavailable
 from core.authz.company_sync import sync_company_member_roles
@@ -34,11 +34,11 @@ async def test_can_view_uses_context_user(
     )
     await authz_service.write(
         [
-            crm_namespace_company_link(company_id, namespace),
-            crm_namespace_company_viewer_tuple(company_id, namespace),
-            crm_namespace_company_editor_tuple(company_id, namespace),
-            crm_entity_owner_tuple(entity_id, f"owner-{unique_id}"),
-            crm_entity_namespace_link(entity_id, company_id, namespace),
+            networkle_namespace_company_link(company_id, namespace),
+            networkle_namespace_company_viewer_tuple(company_id, namespace),
+            networkle_namespace_company_editor_tuple(company_id, namespace),
+            networkle_entity_owner_tuple(entity_id, f"owner-{unique_id}"),
+            networkle_entity_namespace_link(entity_id, company_id, namespace),
         ]
     )
 
@@ -55,8 +55,8 @@ async def test_can_view_uses_context_user(
         )
     )
     try:
-        assert await authz_service.can_view(AuthzObject.crm_entity(entity_id)) is True
-        await authz_service.require_can_view(AuthzObject.crm_entity(entity_id))
+        assert await authz_service.can_view(AuthzObject.networkle_entity(entity_id)) is True
+        await authz_service.require_can_view(AuthzObject.networkle_entity(entity_id))
         with pytest.raises(AuthzDenied):
             await authz_service.require_company_admin(company_id=company_id)
         await sync_company_member_roles(
@@ -75,7 +75,7 @@ async def test_can_view_public_without_context(
     entity_id = f"pub-dx-{unique_id}"
     await authz_service.write(
         [
-            crm_grant_tuple(
+            networkle_grant_tuple(
                 resource_type="entity",
                 resource_id=entity_id,
                 resource_company_id=f"co-{unique_id}",
@@ -87,6 +87,6 @@ async def test_can_view_public_without_context(
         ]
     )
     clear_context()
-    assert await authz_service.can_view(AuthzObject.crm_entity(entity_id)) is True
+    assert await authz_service.can_view(AuthzObject.networkle_entity(entity_id)) is True
     with pytest.raises(AuthzUnavailable):
-        await authz_service.can_edit(AuthzObject.crm_entity(entity_id))
+        await authz_service.can_edit(AuthzObject.networkle_entity(entity_id))

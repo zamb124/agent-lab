@@ -13,12 +13,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 from core.di.platform import PlatformDi
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
 from tests.ui.e2e_worker import ui_e2e_company_id
-from tests.ui.harness import AppUI
-
-
-def _namespace_name(unique_id: str, suffix: str) -> str:
-    safe_suffix = suffix.strip("_")
-    return f"ns_{unique_id}_{safe_suffix}" if safe_suffix else f"ns_{unique_id}"
+from tests.ui.harness import AppUI, ui_namespace_name, ui_wait_ws_open
 
 
 async def sync_e2e_seed_namespace(
@@ -32,7 +27,7 @@ async def sync_e2e_seed_namespace(
     from tests.sync.api._helpers import seed_namespace_via_repo
 
     resolved_company_id = company_id if company_id is not None else ui_e2e_company_id()
-    namespace = _namespace_name(unique_id, suffix)
+    namespace = ui_namespace_name(unique_id, suffix)
     return await seed_namespace_via_repo(di, resolved_company_id, namespace)
 
 
@@ -42,14 +37,14 @@ async def sync_e2e_activate_namespace_for_next_load(
     *,
     company_id: str | None = None,
 ) -> None:
-    """Запоминает namespace в localStorage до открытия SPA, как делает CRM/Sync sidebar."""
+    """Запоминает namespace в localStorage до открытия SPA, как делает NetWorkle/Sync sidebar."""
     resolved_company_id = company_id if company_id is not None else ui_e2e_company_id()
     company_json = json.dumps(resolved_company_id)
     namespace_json = json.dumps(namespace)
     await page.add_init_script(
         f"""
         (() => {{
-            const key = 'platform:crm:last_namespace_by_company';
+            const key = 'platform:networkle:last_namespace_by_company';
             let map = {{}};
             try {{
                 const raw = window.localStorage.getItem(key);
@@ -70,18 +65,6 @@ async def sync_e2e_expect_namespace(page: Page, namespace: str, *, timeout: floa
     await expect(field.locator("button[data-namespace]")).to_have_attribute(
         "data-namespace", namespace,
         timeout=timeout,
-    )
-
-
-async def sync_e2e_expect_ws_open(page: Page) -> None:
-    await page.wait_for_function(
-        """() => {
-            const bus = window.__PLATFORM_BUS__;
-            if (!bus || typeof bus.getState !== 'function') return false;
-            const state = bus.getState();
-            return state?.network?.ws?.status === 'open';
-        }""",
-        timeout=30_000,
     )
 
 
@@ -162,27 +145,14 @@ async def sync_e2e_open_sync_defaults(page: Page) -> Locator:
     return modal
 
 
-async def sync_e2e_open_with_namespace(
-    sync_ui: AppUI,
-    page: Page,
-    unique_id: str,
-    *,
-    suffix: str = "ui",
-    company_id: str | None = None,
-) -> str:
-    """Открывает Sync shell. Возвращает ``default`` — workspace для seed каналов.
-
-    ``unique_id``/``suffix``/``company_id`` сохранены для совместимости вызовов;
-    Sync UI больше не переключает namespace.
-    """
-    _ = unique_id, suffix, company_id
+async def sync_e2e_open(sync_ui: AppUI, page: Page) -> None:
+    """Открывает Sync и ждёт подключение к чату."""
     await sync_ui.open(page)
     await sync_ui.expect_shell(page)
     await sync_e2e_dismiss_pwa_install_banner(page)
-    await sync_e2e_expect_ws_open(page)
+    await ui_wait_ws_open(page)
     await expect(page.locator("sync-chat-list")).to_be_visible(timeout=30_000)
     await expect(page.locator("sync-chat-list platform-sidebar-namespace-select")).to_have_count(0)
-    return "default"
 
 
 async def sync_e2e_click_platform_button(
@@ -247,23 +217,16 @@ async def _sync_page_origin(page: Page) -> str:
     return origin
 
 
-async def _sync_active_namespace(page: Page) -> str:
-    """Workspace для API seed каналов в Sync E2E — всегда company ``default``."""
-    _ = page
-    return "default"
-
-
 async def sync_api_create_group_channel(
     origin: str,
     auth_token: str,
-    namespace: str,
     channel_name: str,
 ) -> str:
     async with _sync_client(origin, auth_token) as client:
         response = await client.post(
             "/sync/api/v1/channels/",
             json={
-                "namespace": namespace,
+                "namespace": "default",
                 "type": "group",
                 "name": channel_name,
                 "is_private": False,
@@ -289,23 +252,26 @@ async def _sync_e2e_reload_channels(page: Page) -> None:
     )
 
 
-async def sync_e2e_create_topic_channel_and_open(
-    page: Page,
-    unique_id: str,
-    *,
-    channel_prefix: str = "Канал",
-) -> str:
-    """Создаёт групповой канал (API seed в активный namespace) и открывает чат."""
+async def sync_e2e_create_topic_channel(
+    page: Page, unique_id: str, *, channel_prefix: str
+) -> tuple[str, str]:
+    """Создаёт канал через API и ждёт его появления в списке текущей компании."""
     await sync_e2e_dismiss_pwa_install_banner(page)
     channel_name = f"{channel_prefix} {unique_id}"
-    namespace = await _sync_active_namespace(page)
-    origin = await _sync_page_origin(page)
-    auth_token = await _sync_page_auth_token(page)
     channel_id = await sync_api_create_group_channel(
-        origin, auth_token, namespace, channel_name
+        await _sync_page_origin(page), await _sync_page_auth_token(page), channel_name
     )
     await _sync_e2e_reload_channels(page)
     await expect(sync_sidebar_channel_nav(page, channel_name)).to_be_visible(timeout=30_000)
+    return channel_name, channel_id
+
+
+async def sync_e2e_create_topic_channel_and_open(
+    page: Page, unique_id: str, *, channel_prefix: str = "Канал"
+) -> str:
+    channel_name, channel_id = await sync_e2e_create_topic_channel(
+        page, unique_id, channel_prefix=channel_prefix
+    )
     # Список каналов обновляется push'ами и повторными LIST_REQUESTED: строка
     # может перебиндиться между resolve локатора и кликом, и _onClick строки
     # откроет другой канал. Проверяем channelId открывшейся страницы и при
@@ -336,19 +302,6 @@ async def sync_e2e_create_topic_channel_and_open(
         raise AssertionError(
             f"Клик по каналу {channel_name!r} не открыл sync-channel-page с channel_id={channel_id}."
         )
-    return channel_name
-
-
-async def sync_e2e_create_topic_channel_in_current_space(page: Page, unique_id: str, *, channel_prefix: str) -> str:
-    """Второй и следующие каналы в том же UI (API seed в активный namespace)."""
-    await sync_e2e_dismiss_pwa_install_banner(page)
-    channel_name = f"{channel_prefix} {unique_id}"
-    namespace = await _sync_active_namespace(page)
-    origin = await _sync_page_origin(page)
-    auth_token = await _sync_page_auth_token(page)
-    await sync_api_create_group_channel(origin, auth_token, namespace, channel_name)
-    await _sync_e2e_reload_channels(page)
-    await expect(sync_sidebar_channel_nav(page, channel_name)).to_be_visible(timeout=30_000)
     return channel_name
 
 

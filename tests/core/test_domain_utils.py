@@ -64,8 +64,8 @@ def test_get_cookie_domain_localhost_shared_across_subdomains() -> None:
 @pytest.mark.parametrize("host,expected_domain", [
     ("linnex.io", ".linnex.io"),
     ("acme.linnex.io", ".linnex.io"),
-    ("linnex.io", ".linnex.io"),
-    ("acme.linnex.io", ".linnex.io"),
+    ("linnex.io:443", ".linnex.io"),
+    ("ACME.LINNEX.IO", ".linnex.io"),
 ])
 def test_get_cookie_domain_brand_apex(host: str, expected_domain: str) -> None:
     assert get_cookie_domain(host) == expected_domain
@@ -114,5 +114,19 @@ def test_is_allowed_integration_return_origin_linnex() -> None:
 
 def test_is_allowed_integration_return_origin_linnex_rejects_foreign() -> None:
     pub = "https://linnex.io"
-    assert is_allowed_integration_return_origin("https://acme.linnex.io", pub) is True
+    assert is_allowed_integration_return_origin("https://acme.linnex.io.other.ru", pub) is False
     assert is_allowed_integration_return_origin("https://other.ru", pub) is False
+
+
+@pytest.mark.parametrize("host,expected", [
+    ("[::1]:8030", "::1"), ("[fd12:3456::1]", "fd12:3456::1"), ("172.31.0.1", "172.31.0.1"),
+    ("127.0.0.2:8080", "127.0.0.2"), ("api.lvh.me", "lvh.me"),
+])
+def test_local_destinations_share_the_same_domain_rule(host: str, expected: str) -> None:
+    assert is_local(host)
+    assert extract_base_domain(host) == expected
+
+
+@pytest.mark.parametrize("host", ["10.provider.example", "172.16.example", "[2606:4700:4700::1111]", "example.com"])
+def test_external_destination_is_not_a_local_address(host: str) -> None:
+    assert not is_local(host)

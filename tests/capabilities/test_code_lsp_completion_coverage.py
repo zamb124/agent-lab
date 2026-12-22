@@ -24,10 +24,36 @@ pytestmark = pytest.mark.timeout(300)
 _VARIABLE_KEY = "var_coverage_key"
 
 
-def _request(language: CapabilityLanguage, source: str, unique_id: str) -> CodeLspSessionCreateRequest:
+def _request(
+    language: CapabilityLanguage, source: str, unique_id: str
+) -> CodeLspSessionCreateRequest:
     base = session_request(language, unique_id)
     return base.model_copy(update={"source": source, "variable_keys": [_VARIABLE_KEY]})
 
+
+_FILES_SNAKE = (
+    ("files.", "create"),
+    ("files.", "read"),
+    ("files.", "edit"),
+    ("files.", "replace"),
+    ("files.", "delete"),
+    ("files.", "list"),
+    ("files.", "glob"),
+    ("files.", "grep"),
+    ("files.", "get_bytes"),
+)
+
+_FILES_PASCAL = (
+    ("files.", "Create"),
+    ("files.", "Read"),
+    ("files.", "Edit"),
+    ("files.", "Replace"),
+    ("files.", "Delete"),
+    ("files.", "List"),
+    ("files.", "Glob"),
+    ("files.", "Grep"),
+    ("files.", "GetBytes"),
+)
 
 _PYTHON_SOURCE = (
     "import pandas\n"
@@ -81,15 +107,7 @@ _PYTHON_COMPLETIONS: tuple[tuple[str, str], ...] = (
     ("segno.", "make"),
     ("jwt.", "encode"),
     ("phonenumbers.", "parse"),
-    ("files.", "create"),
-    ("files.", "read"),
-    ("files.", "edit"),
-    ("files.", "replace"),
-    ("files.", "delete"),
-    ("files.", "list"),
-    ("files.", "glob"),
-    ("files.", "grep"),
-    ("files.", "get_bytes"),
+    *_FILES_SNAKE,
     ("http.", "get"),
     ("http.", "request"),
     ("state.", "session_id"),
@@ -98,32 +116,6 @@ _PYTHON_COMPLETIONS: tuple[tuple[str, str], ...] = (
     ('args["', "file_id"),
     ('variables["', _VARIABLE_KEY),
 )
-
-
-@pytest.mark.asyncio
-async def test_python_lsp_completion_coverage(
-    sandbox_services: dict[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: Mapping[str, str],
-    auth_token_system: str,
-    unique_id: str,
-    code_lsp_toolchains_ready: None,
-) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
-    request = _request("python", _PYTHON_SOURCE, unique_id)
-    session = await create_code_lsp_session(flows_client_http, auth_headers_system, request)
-    async with connect_code_lsp_ws(auth_token_system, session.ws_path) as rpc:
-        _ = await rpc.initialize(session)
-        await rpc.did_open(session, _PYTHON_SOURCE)
-        missing: list[str] = []
-        for needle, expected in _PYTHON_COMPLETIONS:
-            try:
-                _ = await rpc.wait_completion_containing(
-                    session.document_uri, _PYTHON_SOURCE, needle, expected, timeout=20.0
-                )
-            except AssertionError as exc:
-                missing.append(f"{needle!r} -> {expected!r}: {exc}")
-        assert not missing, "python completions missing:\n" + "\n".join(missing)
 
 
 _TYPESCRIPT_SOURCE = (
@@ -153,46 +145,12 @@ _TYPESCRIPT_COMPLETIONS: tuple[tuple[str, str], ...] = (
     ("YAML.", "stringify"),
     ("Buffer.", "from"),
     ("Buffer.", "alloc"),
-    ("files.", "create"),
-    ("files.", "read"),
-    ("files.", "edit"),
-    ("files.", "replace"),
-    ("files.", "delete"),
-    ("files.", "list"),
-    ("files.", "glob"),
-    ("files.", "grep"),
-    ("files.", "get_bytes"),
+    *_FILES_SNAKE,
     ("http.", "get"),
     ("state.", "session_id"),
     ("state.", "variables"),
     ("variables.", _VARIABLE_KEY),
 )
-
-
-@pytest.mark.asyncio
-async def test_typescript_lsp_completion_coverage(
-    sandbox_services: dict[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: Mapping[str, str],
-    auth_token_system: str,
-    unique_id: str,
-    code_lsp_toolchains_ready: None,
-) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
-    request = _request("typescript", _TYPESCRIPT_SOURCE, unique_id)
-    session = await create_code_lsp_session(flows_client_http, auth_headers_system, request)
-    async with connect_code_lsp_ws(auth_token_system, session.ws_path) as rpc:
-        _ = await rpc.initialize(session)
-        await rpc.did_open(session, _TYPESCRIPT_SOURCE)
-        missing: list[str] = []
-        for needle, expected in _TYPESCRIPT_COMPLETIONS:
-            try:
-                _ = await rpc.wait_completion_containing(
-                    session.document_uri, _TYPESCRIPT_SOURCE, needle, expected, timeout=20.0
-                )
-            except AssertionError as exc:
-                missing.append(f"{needle!r} -> {expected!r}: {exc}")
-        assert not missing, "typescript completions missing:\n" + "\n".join(missing)
 
 
 _GO_SOURCE = (
@@ -216,42 +174,8 @@ _GO_SOURCE = (
 _GO_COMPLETIONS: tuple[tuple[str, str], ...] = (
     ("json.", "Marshal"),
     ("strings.", "Contains"),
-    ("files.", "Create"),
-    ("files.", "Read"),
-    ("files.", "Edit"),
-    ("files.", "Replace"),
-    ("files.", "Delete"),
-    ("files.", "List"),
-    ("files.", "Glob"),
-    ("files.", "Grep"),
-    ("files.", "GetBytes"),
+    *_FILES_PASCAL,
 )
-
-
-@pytest.mark.asyncio
-async def test_go_lsp_completion_coverage(
-    sandbox_services: dict[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: Mapping[str, str],
-    auth_token_system: str,
-    unique_id: str,
-    code_lsp_toolchains_ready: None,
-) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
-    request = _request("go", _GO_SOURCE, unique_id)
-    session = await create_code_lsp_session(flows_client_http, auth_headers_system, request)
-    async with connect_code_lsp_ws(auth_token_system, session.ws_path) as rpc:
-        _ = await rpc.initialize(session)
-        await rpc.did_open(session, _GO_SOURCE)
-        missing: list[str] = []
-        for needle, expected in _GO_COMPLETIONS:
-            try:
-                _ = await rpc.wait_completion_containing(
-                    session.document_uri, _GO_SOURCE, needle, expected, timeout=20.0
-                )
-            except AssertionError as exc:
-                missing.append(f"{needle!r} -> {expected!r}: {exc}")
-        assert not missing, "go completions missing:\n" + "\n".join(missing)
 
 
 _CSHARP_SOURCE = (
@@ -270,39 +194,34 @@ _CSHARP_SOURCE = (
 
 _CSHARP_COMPLETIONS: tuple[tuple[str, str], ...] = (
     ("JsonSerializer.", "Serialize"),
-    ("files.", "Create"),
-    ("files.", "Read"),
-    ("files.", "Edit"),
-    ("files.", "Replace"),
-    ("files.", "Delete"),
-    ("files.", "List"),
-    ("files.", "Glob"),
-    ("files.", "Grep"),
-    ("files.", "GetBytes"),
+    *_FILES_PASCAL,
 )
 
 
 @pytest.mark.asyncio
-async def test_csharp_lsp_completion_coverage(
+@pytest.mark.parametrize(
+    ("language", "source", "expectations"),
+    [
+        pytest.param("python", _PYTHON_SOURCE, _PYTHON_COMPLETIONS, id="python"),
+        pytest.param("typescript", _TYPESCRIPT_SOURCE, _TYPESCRIPT_COMPLETIONS, id="typescript"),
+        pytest.param("go", _GO_SOURCE, _GO_COMPLETIONS, id="go"),
+        pytest.param("csharp", _CSHARP_SOURCE, _CSHARP_COMPLETIONS, id="csharp"),
+    ],
+)
+async def test_lsp_completion_coverage(
+    language: CapabilityLanguage,
+    source: str,
+    expectations: tuple[tuple[str, str], ...],
     sandbox_services: dict[str, str],
     flows_client_http: AsyncClient,
     auth_headers_system: Mapping[str, str],
     auth_token_system: str,
     unique_id: str,
-    code_lsp_toolchains_ready: None,
 ) -> None:
-    _ = sandbox_services, code_lsp_toolchains_ready
-    request = _request("csharp", _CSHARP_SOURCE, unique_id)
+    _ = sandbox_services
+    request = _request(language, source, unique_id)
     session = await create_code_lsp_session(flows_client_http, auth_headers_system, request)
     async with connect_code_lsp_ws(auth_token_system, session.ws_path) as rpc:
         _ = await rpc.initialize(session)
-        await rpc.did_open(session, _CSHARP_SOURCE)
-        missing: list[str] = []
-        for needle, expected in _CSHARP_COMPLETIONS:
-            try:
-                _ = await rpc.wait_completion_containing(
-                    session.document_uri, _CSHARP_SOURCE, needle, expected, timeout=20.0
-                )
-            except AssertionError as exc:
-                missing.append(f"{needle!r} -> {expected!r}: {exc}")
-        assert not missing, "csharp completions missing:\n" + "\n".join(missing)
+        await rpc.did_open(session, source)
+        await rpc.wait_completions(session.document_uri, source, expectations, timeout=20.0)

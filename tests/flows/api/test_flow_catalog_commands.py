@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
-from contextlib import contextmanager
-
 import pytest
 from httpx2 import AsyncClient
 
@@ -18,10 +15,7 @@ from apps.flows.realtime.operations import (
     op_flows_update,
 )
 from apps.flows.src.models.flow_api import FlowCreateRequest
-from core.context import reset_context, set_context
-from core.models.context_models import Context
-from core.models.identity_models import User
-from tests.fixtures.ai_provider_defaults import make_test_company
+from tests.fixtures.auth import system_scope
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60)]
 
@@ -37,22 +31,6 @@ def _create_body(flow_id: str, name: str, prompt: str) -> dict[str, object]:
         },
         "edges": [{"from_node": "main", "to_node": None}],
     }
-
-
-@contextmanager
-def _system_scope(system_user_id: str) -> Generator[User]:
-    user = User(user_id=system_user_id, name="System")
-    token = set_context(
-        Context(
-            user=user,
-            active_company=make_test_company(company_id="system", name="System"),
-            channel="api",
-        )
-    )
-    try:
-        yield user
-    finally:
-        reset_context(token)
 
 
 async def test_catalog_rest_and_op_share_payload(
@@ -73,7 +51,7 @@ async def test_catalog_rest_and_op_share_payload(
     assert created["flow_id"] == flow_id
     assert created["name"] == "Catalog Command"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         listed = await op_flows_list(
             FlowsListPayload(limit=500, offset=0),
             user=user,
@@ -97,7 +75,7 @@ async def test_catalog_rest_and_op_share_payload(
     assert got_http.json()["flow_id"] == flow_id
     assert got_http.json()["name"] == "Catalog Command"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         updated = await op_flows_update(
             FlowCreateRequest.model_validate(
                 {
@@ -121,7 +99,7 @@ async def test_catalog_rest_and_op_share_payload(
     assert put_http.status_code == 200, put_http.text
     assert put_http.json()["name"] == "Catalog Command REST"
 
-    with _system_scope(system_user_id) as user:
+    with system_scope(system_user_id) as user:
         removed = await op_flows_remove(
             FlowsFlowIdPayload(flow_id=flow_id),
             user=user,

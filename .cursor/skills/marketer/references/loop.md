@@ -84,7 +84,7 @@
 
 1. Публикация — [browser.md](browser.md) § Процедура публикации; блог linnex.io — `blog/<slug>.md` с `draft: true` до `approved`, затем `draft: false` коммитом и выкатка.
 2. Запись `content`: `status` = `published`, `url`, `publish_date`.
-3. Парная карточка Worktracker: переменные `utm_campaign` и `erid` (для рекламы), карточка закрывается — статусы `content` не входят в `_STATUS_STATE_MAP` (`apps/crm/services/crm_work_item_service.py`), сама она не закроется.
+3. Парная карточка Worktracker: переменные `utm_campaign` и `erid` (для рекламы), карточка закрывается — статусы `content` не входят в `_STATUS_STATE_MAP` (`apps/networkle/services/networkle_work_item_service.py`), сама она не закроется.
 4. Касание аутрича — заметка в NetWorkle и задача на следующий шаг ([outreach.md](outreach.md) § Правила аутрича).
 5. Своя публикация — строка журнала `mentions.md` с пометкой «наш аккаунт».
 

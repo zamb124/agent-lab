@@ -10,7 +10,7 @@ import httpx2
 import pytest
 from playwright.async_api import Page, ViewportSize, expect
 
-from tests.ui.e2e.test_shop_storefront_desktop import _create_storefront
+from tests.ui.e2e.storefront import create_storefront
 from tests.ui.e2e_worker import ui_e2e_scope_headers
 from tests.ui.harness import AppUI
 from tests.ui.scenario_doc import ScenarioRecorder
@@ -54,7 +54,7 @@ async def test_menu_items_and_modifiers(
 ) -> None:
     _ = shop_worker
     page = ui_page_system
-    storefront = await _create_storefront(
+    storefront = await create_storefront(
         shop_client_http,
         {**auth_headers_system, **ui_e2e_scope_headers()},
         f"menu{unique_id[:8]}",

@@ -15,31 +15,11 @@ from tests.core.mail.greenmail import (
     GREENMAIL_MAIL_DOMAIN,
     GREENMAIL_SMTP_HOST,
     GREENMAIL_SMTP_PORT,
-    greenmail_ensure_user,
-    imap_client,
-    imap_logout_quietly,
+    greenmail_create_user,
+    imap_fetch_raw,
+    imap_uids,
 )
 from tests.ui.harness import AppUI
-
-
-async def _only_message(address: str, password: str, folder: str) -> bytes | None:
-    """Новый ящик на каждый тест. Любое второе письмо считается повтором."""
-    client = await imap_client(address, password)
-    try:
-        assert (await client.select(folder)).result == "OK"
-        found = await client.search("ALL")
-        assert found.result == "OK"
-        numbers = found.lines[0].split()
-        if not numbers:
-            return None
-        assert len(numbers) == 1
-        fetched = await client.uid("fetch", "1:*", "(BODY.PEEK[])")
-        assert fetched.result == "OK"
-        payload = fetched.lines[1]
-        assert isinstance(payload, (bytes, bytearray))
-        return bytes(payload)
-    finally:
-        await imap_logout_quietly(client)
 
 
 async def verify_director_mail(
@@ -48,8 +28,10 @@ async def verify_director_mail(
     sender = f"sender{uuid4().hex[:12]}@{GREENMAIL_MAIL_DOMAIN}"
     recipient = f"ceo{uuid4().hex[:12]}@{GREENMAIL_MAIL_DOMAIN}"
     mailbox_password = uuid4().hex
-    await greenmail_ensure_user(sender, mailbox_password)
-    await greenmail_ensure_user(recipient, mailbox_password)
+    _ = await asyncio.gather(
+        greenmail_create_user(sender, mailbox_password),
+        greenmail_create_user(recipient, mailbox_password),
+    )
     connected = await page.request.post(
         f"{flows.origin}/flows/api/mail/bindings/personal",
         data={
@@ -81,16 +63,11 @@ async def verify_director_mail(
         await expect(send).to_be_visible(timeout=25_000)
         await expect(page.get_by_text(recipient, exact=False).first).to_be_visible()
         await expect(page.locator("a.fu-file")).to_have_count(2)
-        assert await _only_message(recipient, mailbox_password, "INBOX") is None
+        assert await imap_uids(recipient, mailbox_password, folder="INBOX") == []
         _ = await page.screenshot(path=directory / "mail-preview.png")
         await send.click()
         await expect(page.get_by_text("Отчёт отправлен", exact=False).first).to_be_visible(timeout=35_000)
-        async with asyncio.timeout(20):
-            while True:
-                raw = await _only_message(recipient, mailbox_password, "INBOX")
-                if raw:
-                    break
-                await asyncio.sleep(0.5)
+        raw = await imap_fetch_raw(recipient, mailbox_password, folder="INBOX", timeout=20)
         message = BytesParser(policy=policy.default).parsebytes(raw)
         headers = dict(message.items())
         assert headers["Subject"] == subject
@@ -108,6 +85,6 @@ async def verify_director_mail(
         await compose.click()
         await expect(page.get_by_text("Это письмо уже отправлено", exact=False).first).to_be_visible(timeout=20_000)
         for address, folder in ((recipient, "INBOX"), (sender, "Sent")):
-            assert await _only_message(address, mailbox_password, folder) is not None
+            _ = await imap_fetch_raw(address, mailbox_password, folder=folder)
     finally:
         _ = await page.screenshot(path=directory / "mail-result.png")

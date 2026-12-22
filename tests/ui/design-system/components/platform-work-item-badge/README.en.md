@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`platform-work-item-badge` identifies a linked Worktracker task by title and status. A CRM row can use it to open a contract review task directly.
+`platform-work-item-badge` identifies a linked Worktracker task by title and status. A NetWorkle row can use it to open a contract review task directly.
 
 ## When to use
 
@@ -48,7 +48,7 @@ The [gallery scenario](playwright.spec.py) shows the [manifest](manifest.yaml) v
 ## Running tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-work-item-badge/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-work-item-badge.spec.ts
 make test-up
 uv run pytest tests/ui/design-system/components/platform-work-item-badge/playwright.spec.py -v
 ```

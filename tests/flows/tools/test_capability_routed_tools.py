@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 from io import BytesIO
-from uuid import uuid4
 
 import pytest
 from docx import Document
@@ -21,7 +20,6 @@ from apps.flows.src.runners.capability_context import (
 from apps.flows.src.runners.remote import RemoteSandboxRunner
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
-from apps.flows.src.state import ExecutionState
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.files.docx_template import fill_docx_template
 from apps.flows.tools.files.files import (
@@ -46,11 +44,12 @@ from core.files.file_ref import stored_file_ref
 from core.files.registry import default_retention_for_source
 from core.types import require_json_array, require_json_object
 from tests.capabilities.capability_language_helpers import interrupt_capability_code
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user, execution_state_for_files
+from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
-from tests.sandbox.tool_cases import FunctionRequest, observe
+from tests.flows.fixtures.state import workflow_state
+from tests.sandbox.evidence import FunctionRequest, observe
 
 _HTTP = ServiceClient()
 _SANDBOX = SandboxClient(_HTTP)
@@ -61,20 +60,11 @@ _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
-def _empty_state(user_id: str) -> ExecutionState:
-    return ExecutionState(
-        task_id=f"capability_routed_task-{uuid4()}",
-        context_id="ctx",
-        user_id=user_id,
-        session_id="capability_routed_flow:ctx",
-    )
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("scope", ["flow_asset", "flow_session"])
 async def test_tables_create_and_alter_schema(scope: str, unique_id: str, signed_tool_actor: str) -> None:
     require_s3_configured()
-    state = _empty_state(signed_tool_actor)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=signed_tool_actor)
     name = f"sales_{unique_id}"
     created = require_json_object(
         await tables_create.with_dependencies(_PEER_CLIENTS).run(
@@ -108,7 +98,7 @@ async def test_create_file_persists_via_gateway(
 ) -> None:
     require_s3_configured()
     bind_persisted_user(system_user_id)
-    state = execution_state_for_files(files=[], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[], user_id=system_user_id)
     result = require_json_object(
         await create_file.with_dependencies(_PEER_CLIENTS).run(
             {
@@ -155,7 +145,9 @@ async def test_fill_docx_template_via_gateway(
         original_name=f"tpl_{unique_id}.docx",
         content_type=_DOCX_MIME,
     )
-    state = execution_state_for_files(files=[stored_file_ref(record)], user_id=system_user_id)
+    state = workflow_state(
+        flow_id="files_read_e2e_flow", files=[stored_file_ref(record)], user_id=system_user_id
+    )
     result = require_json_object(
         await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
             {
@@ -189,7 +181,7 @@ async def test_files_materialize_image_regions_via_gateway(
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
     file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
     assert file_ref.file_id is not None
-    state = execution_state_for_files(files=[file_ref], user_id=system_user_id)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
     result = require_json_object(
         await files_materialize_image_regions.with_dependencies(_PEER_CLIENTS).run(
             {
@@ -239,7 +231,7 @@ async def test_summarize_text_via_gateway(
     _ = sandbox_service
     bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "Коротко о главном."}])
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     result = require_json_object(
         await summarize_text.with_dependencies(_PEER_CLIENTS).run({"text": "Длинный текст " * 50}, state),
         "summarize_text.result",
@@ -257,7 +249,7 @@ async def test_format_text_markdown_via_gateway(
     _ = sandbox_service
     bind_persisted_user(system_user_id)
     await mock_llm_redis([{"type": "text", "content": "# Заголовок\n\nТекст."}])
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     result = require_json_object(
         await format_text_markdown.with_dependencies(_PEER_CLIENTS).run({"text": "заголовок текст"}, state),
         "format_text_markdown.result",
@@ -267,6 +259,7 @@ async def test_format_text_markdown_via_gateway(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
+@pytest.mark.sandbox_vm(build="codegen")
 @pytest.mark.parametrize("ready", [False, True], ids=["generate", "ready"])
 @pytest.mark.parametrize(
     "language,entrypoint,code",
@@ -318,7 +311,7 @@ async def test_sandbox_codegen_tool_via_gateway(
                 "run_args": {"x": 7},
                 "max_iterations": 1,
             },
-            _empty_state(system_user_id),
+            workflow_state(flow_id="capability_routed_flow", user_id=system_user_id),
         ),
         "sandbox_codegen.result",
     )
@@ -348,7 +341,7 @@ async def test_sandbox_codegen_tool_merges_returned_state(
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     state.variables["private_marker"] = "do_not_echo"
     result = require_json_object(
         await sandbox_codegen.with_dependencies(_PEER_CLIENTS).run(
@@ -383,7 +376,7 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
     await mock_llm_redis(
         [{"type": "text", "content": json.dumps({"code": code})}]
     )
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     with active_tool_call_context(
         tool_name=sandbox_codegen.name, tool_call_id="ask", node_id="agent", state=state,
         available_tools=(sandbox_codegen, ask_user),
@@ -404,7 +397,7 @@ async def test_sandbox_codegen_tool_raises_flow_interrupt(
 @pytest.mark.asyncio
 async def test_codegen_only_delegates_reviewed_wave_tools(system_user_id: str) -> None:
     bind_persisted_user(system_user_id)
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     state.variables["allowed_capabilities"] = ["files.create", "tools.local_shell"]
     assert await _codegen_grants(state) == []
     with active_tool_call_context(
@@ -426,7 +419,7 @@ async def test_codegen_only_delegates_reviewed_wave_tools(system_user_id: str) -
 @pytest.mark.asyncio
 async def test_codegen_excludes_configured_tools_and_broad_parents(system_user_id: str) -> None:
     bind_persisted_user(system_user_id)
-    state = _empty_state(system_user_id)
+    state = workflow_state(flow_id="capability_routed_flow", user_id=system_user_id)
     configured = read_file.with_defaults({"vision_prompt": "Extract totals"}).with_dependencies(_PEER_CLIENTS)
     with active_tool_call_context(
         tool_name=sandbox_codegen.name, tool_call_id="selection", node_id="agent", state=state,

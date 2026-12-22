@@ -2,23 +2,24 @@
  * flows-agent-memory-resource-editor — явное имя NetWorkle namespace памяти.
  */
 
-import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
+import { memoryReadScope } from '../../../../networkle/ui/_helpers/memory-query.js';
+import { memoryTypeLabel } from '../../../../networkle/ui/components/networkle-memory-probe.js';
 import { formatPlatformDate } from '@platform/lib/utils/format-platform-date.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
-import type { MemoryRecallRequest, MemoryRecallResponse, EntitySearchQueryRequest } from '@platform/lib/events/wire/crm.gen.js';
+import type { EntitySearchQueryRequest } from '@platform/lib/events/wire/networkle.gen.js';
 import { memoryCounts, memoryAddress } from '../../_helpers/flows-memory-attach.js';
-import '@platform/lib/components/platform-empty-state.js';
+import type { MemoryPulse } from './flows-memory-status.js';
+import './flows-memory-status.js';
 import type { ControllerFor, OpController, ResourceController } from '@platform/lib/base/use-resource.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
 import '@platform/lib/components/platform-button.js';
 import '@platform/lib/components/platform-icon.js';
-import { LAST_NAMESPACE_STORAGE_KEY } from '@platform/lib/utils/platform-namespace.js';
-import { storageGetJson, storageSetJson } from '@platform/lib/utils/platform-storage.js';
+import { setPlatformNamespaceSelection } from '@platform/lib/utils/platform-namespace.js';
 import './flows-base-resource-editor.js';
-import { CRMMiniGraph } from '../../../../crm/ui/components/crm-mini-graph.js';
+import { NetworkleMiniGraph } from '../../../../networkle/ui/components/networkle-mini-graph.js';
 import { asObject, isPlainObject } from '../../_helpers/flows-resolvers.js';
 
 export class FlowsAgentMemoryResourceEditor extends PlatformElement {
@@ -29,11 +30,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         bankLocked: { type: Boolean },
         inheritedCapture: { type: Boolean },
         compactHeader: { type: Boolean, reflect: true, attribute: 'compact-header' },
-        _probeQuery: { type: String, state: true },
-        _probeResult: { type: Object, state: true },
-        _probeError: { type: Boolean, state: true },
         _pulse: { type: Object, state: true },
-        _loadFailed: { state: true },
+        _mutating: { state: true },
         _feedItems: { type: Array, state: true },
         _editingId: { type: String, state: true },
         _confirmDeleteId: { type: String, state: true },
@@ -43,6 +41,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
     declare bankLocked: boolean;
     declare inheritedCapture: boolean;
     declare compactHeader: boolean;
+    private declare _mutating: boolean;
 
     static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host{display:block}
@@ -53,31 +52,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             text-decoration: none; cursor: pointer;
         }
         .open-memory:hover { text-decoration: underline; }
-        .probe { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
-        .probe-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-2); }
-        .probe-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: var(--space-2); }
-        .probe-field { flex: 1 1 12rem; min-width: 0; }
-        .probe-run { flex: 0 0 auto; margin-top: var(--space-1); }
         .probe-mission { font-size: var(--text-xs); color: var(--text-secondary); font-style: italic; margin: var(--space-2) 0; }
-        .probe-empty { font-size: var(--text-sm); color: var(--text-secondary); margin-top: var(--space-2); }
-        .probe-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
-        .probe-item-head { display: flex; gap: var(--space-2); align-items: baseline; }
-        .probe-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; }
-        .probe-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
-        .probe-item-score { font-size: var(--text-xs); color: var(--text-secondary); }
-        .probe-item-content { font-size: var(--text-sm); color: var(--text-primary); margin-top: var(--space-1); white-space: pre-wrap; }
-        .probe-item-channels { display: flex; gap: var(--space-1); margin-top: var(--space-1); flex-wrap: wrap; }
-        .probe-channel {
-            font-size: var(--text-xs); padding: 1px var(--space-2); border-radius: var(--radius-full);
-            background: var(--accent-subtle); color: var(--accent);
-        }
         .memory-pulse { margin-top: var(--space-3); border-top: 1px solid var(--border-default); padding-top: var(--space-2); }
         .memory-pulse-title { font-size: var(--text-sm); font-weight: 600; color: var(--text-primary); margin-bottom: var(--space-1); }
-        .memory-pulse-line { font-size: var(--text-sm); color: var(--text-secondary); margin-bottom: var(--space-2); }
-        .memory-pulse-loading { opacity: 0.6; }
         .memory-item { margin-top: var(--space-2); padding: var(--space-2); border: 1px solid var(--border-default); border-radius: var(--radius-md); }
-        .memory-item-head { display: flex; gap: var(--space-2); align-items: baseline; cursor: pointer; }
-        .memory-item-head:hover .memory-item-name { color: var(--accent); }
+        .memory-item-head { display: flex; gap: var(--space-2); align-items: baseline; }
+        .memory-item-head[role="button"] { cursor: pointer; }
+        .memory-item-head:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .memory-item-head[role="button"]:is(:hover, :focus-visible) .memory-item-name { color: var(--accent); }
         .memory-item-type { font-size: var(--text-xs); color: var(--accent); font-weight: 600; white-space: nowrap; }
         .memory-item-name { font-size: var(--text-sm); font-weight: 600; flex: 1; min-width: 0; }
         .memory-item-time { font-size: var(--text-xs); color: var(--text-secondary); white-space: nowrap; }
@@ -97,20 +79,14 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
 
     private _companyId: SelectController<string | null>;
     private _namespaceEnsure: OpController;
-    private _readOp: ControllerFor<'crm/memory_read'> | null = null;
-    private _recallOp: ControllerFor<'crm/recall_memory'>;
     private _namespaces: ResourceController;
     private _namespacesLoaded: boolean;
-    private declare _probeQuery: string;
-    private declare _probeResult: MemoryRecallResponse | null;
-    private declare _probeError: boolean;
-    private declare _loadFailed: boolean;
-    private declare _pulse: Record<string, number> | null;
+    private declare _pulse: MemoryPulse;
     private declare _feedItems: Array<Record<string, unknown>>;
     private declare _editingId: string | null;
     private declare _confirmDeleteId: string | null;
-    private _aggregateOp: ControllerFor<'crm/entity_aggregate'>;
-    private _searchOp: ControllerFor<'crm/entity_search'>;
+    private _aggregateOp: ControllerFor<'networkle/entity_aggregate'>;
+    private _searchOp: ControllerFor<'networkle/entity_search'>;
     private _updateOp: OpController;
     private _entitiesRemove: ResourceController;
     private _loadedFor: string;
@@ -123,23 +99,19 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this.resource = null;
         this.compactHeader = false;
         this._companyId = this.select((state) => state.auth.activeCompanyId);
-        this._namespaceEnsure = this.useOp('crm/namespace_ensure');
-        this._recallOp = this.useOp('crm/recall_memory');
-        this._probeQuery = '';
-        this._probeResult = null;
-        this._probeError = false;
-        this._namespaces = this.useResource('crm/namespaces');
+        this._namespaceEnsure = this.useOp('networkle/namespace_ensure');
+        this._namespaces = this.useResource('networkle/namespaces');
         this._namespacesLoaded = false;
-        this._aggregateOp = this.useOp('crm/entity_aggregate');
-        this._searchOp = this.useOp('crm/entity_search');
-        this._updateOp = this.useOp('crm/entity_update');
-        this._entitiesRemove = this.useResource('crm/entities');
+        this._mutating = false;
+        this._aggregateOp = this.useOp('networkle/entity_aggregate');
+        this._searchOp = this.useOp('networkle/entity_search');
+        this._updateOp = this.useOp('networkle/entity_update');
+        this._entitiesRemove = this.useResource('networkle/entities');
         this._pulse = null;
         this._feedItems = [];
         this._editingId = null;
         this._confirmDeleteId = null;
         this._loadedFor = '';
-        this._loadFailed = false;
         this._editName = '';
         this._editDescription = '';
     }
@@ -162,7 +134,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         const names: string[] = [];
         for (const item of items) {
             if (!isPlainObject(item)) continue;
-            const settings = item.crm_settings;
+            const settings = item.networkle_settings;
             const isBank = isPlainObject(settings) && settings.agent_memory_bank === true;
             const name = typeof item.name === 'string' ? item.name : '';
             if (isBank && name.length > 0 && !names.includes(name)) {
@@ -172,7 +144,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         return names;
     }
 
-    /** Активирует пространство памяти в NetWorkle до перехода по href — выбор читается при старте CRM.
+    /** Активирует пространство памяти в NetWorkle до перехода по href — выбор читается при старте NETWORKLE.
      *  Банк создаётся из шаблона agent_memory при первом переходе: пользователь не обязан
      *  знать, что пространство надо заводить руками, — клик по ссылке и есть настройка. */
     private _onOpenMemory(namespace: string): void {
@@ -185,62 +157,16 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (typeof companyId !== 'string' || companyId.trim().length === 0) {
             return;
         }
-        const existing = storageGetJson(LAST_NAMESPACE_STORAGE_KEY);
-        const map: Record<string, string> = {};
-        if (isPlainObject(existing)) {
-            for (const [id, value] of Object.entries(existing)) {
-                if (typeof value === 'string') map[id] = value;
-            }
-        }
-        map[companyId.trim()] = namespace;
-        storageSetJson(LAST_NAMESPACE_STORAGE_KEY, map);
-    }
-
-    /** Recall-отладчик: тот же op crm/recall_memory с конфигом ноды — разработчик
-     *  видит ровно то, что агент вспомнит, ДО запуска. Ни у кого из memory-решений
-     *  такого нет: проверка памяти — часть редактора агента, а не отдельная система. */
-    private _readScope(config: Record<string, unknown>): 'bank' | 'company' | 'bank_and_personal' {
-        const scope = config.read_scope;
-        if (scope === 'bank' || scope === 'company' || scope === 'bank_and_personal') return scope;
-        return config.capture_scope === 'user' ? 'bank_and_personal' : 'bank';
-    }
-
-    private async _runProbe(config: Record<string, unknown>): Promise<void> {
-        const namespace = memoryAddress({ config }).trim();
-        const query = this._probeQuery.trim();
-        if (namespace.length === 0 || query.length === 0) {
-            return;
-        }
-        const request: MemoryRecallRequest = { namespace, query, include_source: config.include_sources !== false };
-        const budget = config.recall_budget;
-        if (budget === 'narrow' || budget === 'standard' || budget === 'wide') request.budget = budget;
-        if (typeof config.max_tokens === 'number') request.max_tokens = config.max_tokens;
-        if (typeof config.freshness_days === 'number' && config.freshness_days >= 1) {
-            const now = Date.now();
-            request.occurred_start = utcFromMilliseconds(now - Math.round(config.freshness_days * 86_400_000));
-            request.occurred_end = utcFromMilliseconds(now);
-        }
-        this._probeError = false;
-        this._probeResult = null;
-        request.read_scope = this._readScope(config);
-        const response = typeof config.publication_id === 'string'
-            ? await (this._readOp ??= this.useOp('crm/memory_read')).run({
-                publication_id: config.publication_id, query, max_tokens: request.max_tokens,
-                budget: request.budget, revision: typeof config.revision === 'number' ? config.revision : null,
-            })
-            : await this._recallOp.run(request);
-        if (namespace !== this._loadedFor || query !== this._probeQuery.trim() || !this.isConnected) return;
-        this._probeError = response === null;
-        this._probeResult = response;
+        setPlatformNamespaceSelection(companyId, namespace);
     }
 
     /** Пульс и лента памяти — обычные сущности NetWorkle через обычные ops:
-     *  никакого memory-only backend, банк читается тем же контрактом, что лента CRM. */
+     *  никакого memory-only backend, банк читается тем же контрактом, что лента NETWORKLE. */
     private async _loadMemoryState(namespace: string): Promise<void> {
         if (namespace.length === 0) {
             return;
         }
-        this._loadFailed = false;
+        if (this._pulse === 'failed') this._pulse = null;
         const memoryTypesFilter: EntitySearchQueryRequest['filters'] = {
             $or: [
                 { field: 'entity_type', op: '$eq', value: 'fact' },
@@ -255,11 +181,13 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (!this.isConnected || this._loadedFor !== namespace) return;
         const counts = memoryCounts(aggregate);
         if (counts === null || page === null) {
-            this._loadFailed = true;
+            this._pulse = 'failed';
+            this._feedItems = [];
             return;
         }
         this._pulse = counts;
         this._feedItems = page.items.slice(0, 8);
+        this.emit('memory-counts', { namespace, counts });
     }
 
     override willUpdate(changed: Map<string, unknown>): void {
@@ -267,34 +195,15 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         const config = asObject(this.resource?.config);
         const namespace = memoryAddress({ config }).trim();
         if (namespace !== this._loadedFor) {
-            this._probeResult = null;
-            this._probeError = false;
             this._loadedFor = namespace;
+            this._editingId = null;
+            this._confirmDeleteId = null;
             this._pulse = null;
             this._feedItems = [];
             if (typeof config.publication_id !== 'string') {
                 void this._loadMemoryState(namespace);
             }
         }
-    }
-
-    /** Русская плюрализация: 1 факт, 3 факта, 5 фактов. */
-    private _plural(n: number, one: string, few: string, many: string): string {
-        const mod10 = n % 10;
-        const mod100 = n % 100;
-        if (mod10 === 1 && mod100 !== 11) return one;
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-        return many;
-    }
-
-    /** Человеческие метки типов памяти — не сырые fact/observation из графа. */
-    private _memoryTypeLabel(raw: unknown): string {
-        const key = typeof raw === 'string' ? raw : '';
-        if (key === 'reference') return this.t('agent_memory_resource_editor.type_reference');
-        if (key === 'fact') return this.t('agent_memory_resource_editor.type_fact');
-        if (key === 'observation') return this.t('agent_memory_resource_editor.type_observation');
-        if (key === 'mental_model') return this.t('agent_memory_resource_editor.type_mental_model');
-        return key;
     }
 
     private _formatStamp(raw: unknown): string {
@@ -311,49 +220,36 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         this._confirmDeleteId = null;
     }
 
-    /** Сохранение правки — обычный entity update CRM, тот же что в ленте NetWorkle. */
+    /** Сохранение правки — обычный entity update NETWORKLE, тот же что в ленте NetWorkle. */
     private async _saveEdit(): Promise<void> {
         const entityId = this._editingId;
-        if (entityId === null) {
-            return;
-        }
+        if (entityId === null || this.bankLocked || this._mutating) return;
+        this._mutating = true;
         try {
-            await this._updateOp.run({
+            const updated = await this._updateOp.run({
                 entity_id: entityId,
                 name: this._editName.trim(),
                 description: this._editDescription.trim(),
             });
-        } catch (err) {
-            return;
-        }
-        this._editingId = null;
-        await this._loadMemoryState(this._loadedFor);
-    }
-
-    /** Удаление — обычный entity remove CRM через resource collection. */
-    private async _deleteItem(entityId: string): Promise<void> {
-        try {
-            await this._entitiesRemove.remove(entityId);
-        } catch (err) {
-            return;
-        }
-        this._confirmDeleteId = null;
-        if (this._editingId === entityId) {
+            if (updated === null || this._editingId !== entityId || !this.isConnected) return;
             this._editingId = null;
+            await this._loadMemoryState(this._loadedFor);
+        } finally {
+            this._mutating = false;
         }
-        await this._loadMemoryState(this._loadedFor);
     }
 
-    private _matchTypeLabel(raw: unknown): string {
-        const key = typeof raw === 'string' ? raw : '';
-        const map: Record<string, string> = {
-            text: this.t('agent_memory_resource_editor.channel_text'),
-            semantic: this.t('agent_memory_resource_editor.channel_semantic'),
-            graph: this.t('agent_memory_resource_editor.channel_graph'),
-            time: this.t('agent_memory_resource_editor.channel_time'),
-        };
-        const label = key in map ? map[key] : undefined;
-        return typeof label === 'string' ? label : key;
+    private async _deleteItem(entityId: string): Promise<void> {
+        if (this.bankLocked || this._confirmDeleteId !== entityId || this._mutating) return;
+        this._mutating = true;
+        try {
+            const removed = await this._entitiesRemove.removeAndWait(entityId);
+            if (!removed || this._confirmDeleteId !== entityId || !this.isConnected) return;
+            this._confirmDeleteId = null;
+            await this._loadMemoryState(this._loadedFor);
+        } finally {
+            this._mutating = false;
+        }
     }
 
     /** Пульс банка + мини-лента памяти: разработчик видит, ЧТО агент запомнил,
@@ -362,38 +258,12 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         if (namespace.length === 0) {
             return '';
         }
-        if (this._loadFailed) {
-            return html`<platform-empty-state compact icon="alert-triangle" title=${this.t('agent_memory_resource_editor.pulse_failed')}>
-                <platform-button density="compact" variant="secondary" @click=${() => this._loadMemoryState(namespace)}>
-                    ${this.t('flows_sidebar.retry')}
-                </platform-button>
-            </platform-empty-state>`;
-        }
-        const pulse = this._pulse;
-        const counts: Array<[string, number]> = [];
-        if (pulse !== null) {
-            const facts = typeof pulse.fact === 'number' ? pulse.fact : 0;
-            const observations = typeof pulse.observation === 'number' ? pulse.observation : 0;
-            const models = typeof pulse.mental_model === 'number' ? pulse.mental_model : 0;
-            if (facts > 0) {
-                counts.push([`${facts} ${this._plural(facts, this.t('agent_memory_resource_editor.plural_fact_one'), this.t('agent_memory_resource_editor.plural_fact_few'), this.t('agent_memory_resource_editor.plural_fact_many'))}`, facts]);
-            }
-            if (observations > 0) {
-                counts.push([`${observations} ${this._plural(observations, this.t('agent_memory_resource_editor.plural_observation_one'), this.t('agent_memory_resource_editor.plural_observation_few'), this.t('agent_memory_resource_editor.plural_observation_many'))}`, observations]);
-            }
-            if (models > 0) {
-                counts.push([`${models} ${this._plural(models, this.t('agent_memory_resource_editor.plural_model_one'), this.t('agent_memory_resource_editor.plural_model_few'), this.t('agent_memory_resource_editor.plural_model_many'))}`, models]);
-            }
-        }
         const items = this._feedItems;
         return html`
             <div class="memory-pulse">
                 <div class="memory-pulse-title">${this.t('agent_memory_resource_editor.feed_title')}</div>
-                ${pulse === null
-                    ? html`<div class="memory-pulse-line memory-pulse-loading">${this.t('agent_memory_resource_editor.pulse_loading')}</div>`
-                    : counts.length === 0
-                        ? html`<div class="memory-pulse-line">${this.t('agent_memory_resource_editor.pulse_empty')}</div>`
-                        : html`<div class="memory-pulse-line">${counts.map((entry) => entry[0]).join(' · ')}</div>`}
+                <flows-memory-status .pulse=${this._pulse}
+                    @retry=${() => this._loadMemoryState(namespace)}></flows-memory-status>
                 ${items.map((item) => {
                     const entityId = typeof item.entity_id === 'string' ? item.entity_id : '';
                     const editing = !this.bankLocked && this._editingId !== null && this._editingId === entityId;
@@ -425,13 +295,22 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                         ></platform-field>
                                     </div>
                                     <div class="memory-item-actions">
-                                        <platform-button class="memory-save" density="compact" @click=${() => void this._saveEdit()}>${this.t('agent_memory_resource_editor.edit_save')}</platform-button>
+                                        <platform-button class="memory-save" .loading=${this._mutating} density="compact" @click=${() => void this._saveEdit()}>${this.t('agent_memory_resource_editor.edit_save')}</platform-button>
                                         <platform-button density="compact" variant="ghost" @click=${() => { this._editingId = null; }}>${this.t('agent_memory_resource_editor.edit_cancel')}</platform-button>
                                     </div>
                                 `
                                 : html`
-                                    <div class="memory-item-head" @click=${() => !this.bankLocked && this._startEdit(item)}>
-                                        <span class="memory-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
+                                    <div class="memory-item-head"
+                                        role=${this.bankLocked ? nothing : 'button'}
+                                        tabindex=${this.bankLocked ? nothing : '0'}
+                                        @click=${() => !this.bankLocked && this._startEdit(item)}
+                                        @keydown=${(event: KeyboardEvent) => {
+                                            if (this.bankLocked || (event.key !== 'Enter' && event.key !== ' ')) return;
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            this._startEdit(item);
+                                        }}>
+                                        <span class="memory-item-type">${memoryTypeLabel(this, item.entity_type)}</span>
                                         <span class="memory-item-name">${typeof item.name === 'string' ? item.name : ''}</span>
                                         <span class="memory-item-time">${this._formatStamp(item.created_at)}</span>
                                     </div>
@@ -440,7 +319,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                                         ${this.bankLocked ? '' : confirming
                                             ? html`
                                                 <platform-button
-                                                    class="memory-icon-button memory-delete-confirm"
+                                                    class="memory-icon-button memory-delete-confirm" .loading=${this._mutating}
                                                     icon-only
                                                     danger
                                                     density="dense"
@@ -483,7 +362,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         `;
     }
 
-    /** Мини-граф памяти — тот самый crm-mini-graph NetWorkle в режиме объёмных шаров:
+    /** Мини-граф памяти — тот самый networkle-mini-graph NetWorkle в режиме объёмных шаров:
      *  разработчик видит структуру памяти живой, переключает вид и уходит в полный граф. */
     private _renderMemoryGraphSection(namespace: string): TemplateResult | string {
         if (namespace.length === 0 || this._feedItems.length === 0) {
@@ -499,7 +378,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
         return html`
             <div class="memory-graph">
                 <div class="memory-graph-title">${this.t('agent_memory_resource_editor.graph_title')}</div>
-                <crm-mini-graph
+                <networkle-mini-graph
                     embed-chrome
                     show-view-mode-toggle
                     viewMode="3d"
@@ -509,82 +388,11 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     @view-mode-request=${(e: CustomEvent) => {
                         const mode = e.detail?.viewMode;
                         const graph = e.currentTarget;
-                        if (graph instanceof CRMMiniGraph && typeof mode === 'string') {
+                        if (graph instanceof NetworkleMiniGraph && typeof mode === 'string') {
                             graph.viewMode = mode;
                         }
                     }}
-                ></crm-mini-graph>
-            </div>
-        `;
-    }
-
-    private _renderProbeSection(config: Record<string, unknown>, namespace: string): TemplateResult | string {
-        if (namespace.length === 0) {
-            return '';
-        }
-        const items = this._probeResult?.items;
-        const mission = this._probeResult !== null && typeof this._probeResult.recall_mission === 'string'
-            ? this._probeResult.recall_mission
-            : '';
-        const running = this._recallOp.busy === true || this._readOp?.busy === true;
-        return html`
-            <div class="probe">
-                <div class="probe-title">${this.t('agent_memory_resource_editor.probe_title')}</div>
-                <div class="probe-row">
-                    <platform-field
-                        class="probe-field probe-input"
-                        type="string"
-                        mode="edit"
-                        .label=${this.t('agent_memory_resource_editor.probe_query_label')}
-                        .placeholder=${this.t('agent_memory_resource_editor.probe_placeholder')}
-                        .value=${this._probeQuery}
-                        @change=${(e: CustomEvent) => {
-                            e.stopPropagation();
-                            this._probeError = false;
-                            this._probeResult = null;
-                            this._probeQuery = typeof e.detail?.value === 'string' ? e.detail.value : '';
-                        }}
-                        @keydown=${(e: KeyboardEvent) => {
-                            if (e.key === 'Enter') {
-                                void this._runProbe(config);
-                            }
-                        }}
-                    ></platform-field>
-                    <platform-button
-                        class="probe-run probe-button"
-                        density="compact"
-                        .disabled=${running || this._probeQuery.trim().length === 0}
-                        @click=${() => void this._runProbe(config)}
-                    >${this.t('agent_memory_resource_editor.probe_run')}</platform-button>
-                </div>
-                ${this._probeError
-                    ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_error')}</div>`
-                    : ''}
-                ${this._probeResult !== null
-                    ? html`
-                        ${mission.length > 0
-                            ? html`<div class="probe-mission">${mission}</div>`
-                            : ''}
-                        ${!items || items.length === 0
-                            ? html`<div class="probe-empty">${this.t('agent_memory_resource_editor.probe_empty')}</div>`
-                            : items.map((item) => html`
-                                <div class="probe-item">
-                                    <div class="probe-item-head">
-                                        <span class="probe-item-type">${this._memoryTypeLabel(item.entity_type)}</span>
-                                        <span class="probe-item-name">${item.name}</span>
-                                        <span class="probe-item-score">${typeof item.score === 'number' ? item.score.toFixed(2) : ''}</span>
-                                    </div>
-                                    <div class="probe-item-content">${item.content}</div>
-                                    ${item.source_url ? html`<a class="open-memory" href=${item.source_url} target="_blank" rel="noopener noreferrer">${this.t('memory_catalog.source')}</a>` : ''}
-                                    <div class="probe-item-channels">
-                                        ${Array.isArray(item.match_types)
-                                            ? item.match_types.map((mt) => html`<span class="probe-channel">${this._matchTypeLabel(mt)}</span>`)
-                                            : ''}
-                                    </div>
-                                </div>
-                            `)}
-                    `
-                    : ''}
+                ></networkle-mini-graph>
             </div>
         `;
     }
@@ -602,7 +410,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 @change=${(e: CustomEvent) => this.emit('change', e.detail)}
             >
                 ${published ? html`
-                    <div slot="settings" class="probe-mission">${config.publication_id} · ${this.t('memory_catalog.locked')}</div>
+                    <div slot="settings" class="probe-mission">${config.publication_id} · ${this.t('memory_catalog.locked', {}, 'platform')}</div>
                     <platform-field slot="settings" type="number" mode="edit"
                         .label=${this.t('memory_catalog.revision')} .hint=${this.t('memory_catalog.revision_hint')}
                         .value=${config.revision ?? ''}
@@ -634,7 +442,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                     .config=${{ values: ['bank', 'bank_and_personal', 'company'].map(value => ({
                         value, label: this.t(`memory_catalog.scope_${value}`),
                     })) }}
-                    .value=${this._readScope(config)}
+                    .value=${memoryReadScope(config)}
                     @change=${(event: CustomEvent) => this.emit('change', {
                         resourceId: this.resourceId, patch: { config: { ...config, read_scope: event.detail.value } },
                     })}>
@@ -703,7 +511,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                 ></platform-field>
 
                 ${this.bankLocked || this.inheritedCapture
-                    ? html`<div slot="settings" class="probe-mission">${this.t(this.bankLocked ? 'memory_catalog.lock_hint' : 'memory_catalog.inherited_capture')}</div>`
+                    ? html`<div slot="settings" class="probe-mission">${this.bankLocked ? this.t('memory_catalog.lock_hint', {}, 'platform') : this.t('memory_catalog.inherited_capture')}</div>`
                     : html`
                 <platform-field
                     slot="settings"
@@ -761,7 +569,7 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
                         <a
                             slot="settings"
                             class="open-memory"
-                            href="/crm/notes"
+                            href="/networkle/notes"
                             @click=${() => this._onOpenMemory(namespace)}
                         >
                             <platform-icon name="ai" size="14"></platform-icon>
@@ -787,7 +595,8 @@ export class FlowsAgentMemoryResourceEditor extends PlatformElement {
             </flows-base-resource-editor>
             ${this._renderMemorySection(namespace)}
             ${this._renderMemoryGraphSection(namespace)}
-            ${this._renderProbeSection(config, memoryAddress({ config }))}
+            ${memoryAddress({ config }).trim()
+                ? html`<networkle-memory-probe .config=${config}></networkle-memory-probe>` : ''}
         `;
     }
 }

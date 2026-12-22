@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 export type Product = {
     name: string; entry: string; ios: string; android: string;
-    icon: string; domains: string[]; appStoreId: string; ruStoreId?: string; landing: string[]; services: string[]; stores: string[];
+    icon: string; domains: string[]; appStoreId: string; ruStoreId?: string; auroraStoreId?: string; landing: string[]; services: string[]; stores: string[];
     links: string[]; appleTeam: string; playSha256: string;
     push: { routes: string[]; provider: string };
 };
@@ -20,6 +21,8 @@ export function validateLinks(products: Record<string, Product>): void {
         }
         if (!/^[1-9]\d{5,15}$/.test(profile.appStoreId)
             || (profile.ruStoreId !== undefined && !/^[1-9]\d*$/.test(profile.ruStoreId))
+            || (profile.auroraStoreId !== undefined && (!profile.stores.includes('rustore')
+                || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(profile.auroraStoreId)))
             || !/^[a-z0-9_]+$/.test(profile.icon)
             || !profile.domains.length || profile.domains.some(host => !/^(?:[a-z0-9-]+\.)+[a-z]{2,}$/.test(host))
             || profile.stores.some(store => !['apple', 'play', 'rustore'].includes(store))
@@ -45,10 +48,15 @@ export function validateLinks(products: Record<string, Product>): void {
         }
         if (!profile.links.includes('/' + profile.entry.split('/')[1])) throw new Error('Unowned entry: ' + key);
     }
-    const ids = Object.values(products).map(profile => profile.appStoreId);
-    if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for appStoreId');
-    const ruIds = Object.values(products).map(profile => profile.ruStoreId).filter(Boolean);
-    if (new Set(ruIds).size !== ruIds.length) throw new Error('Duplicate app ID for ruStoreId');
+    for (const field of ['appStoreId', 'ruStoreId', 'auroraStoreId'] as const) {
+        const ids = Object.values(products).map(profile => profile[field]).filter(Boolean);
+        if (new Set(ids).size !== ids.length) throw new Error('Duplicate app ID for ' + field);
+    }
+}
+
+export function productIcon(key: string): string {
+    const folder = key === 'linnex' ? 'screens' : 'config/' + key;
+    return fileURLToPath(new URL('../../mobile/' + folder + '/play_icon_512.png', import.meta.url));
 }
 
 export function mobileProducts(): Record<string, Product> {

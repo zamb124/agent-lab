@@ -54,6 +54,6 @@ this.openModal('platform.file_picker', {
 ## Run tests
 
 ```bash
-npm run test:ui-components -- --files tests/ui/design-system/components/platform-file-picker-modal/contract.spec.ts
+npm run test:core-browser -- --files tests/frontend_core/browser/components/platform-file-picker-modal.spec.ts
 uv run pytest tests/ui/design-system/components/platform-file-picker-modal/playwright.spec.py -v
 ```

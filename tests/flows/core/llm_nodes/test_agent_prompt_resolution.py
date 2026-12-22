@@ -15,12 +15,11 @@ import pytest
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
-from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
-from apps.flows.src.state import ExecutionState
-from core.config import get_settings
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import User
+from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.state import workflow_state
 
 
 @pytest.fixture
@@ -39,13 +38,7 @@ def flow_config():
 @pytest.fixture
 def runner(flow_config, di):
     """LlmNodeRunner для тестирования."""
-    return LlmNodeRunner(
-        node_config=flow_config,
-        tools=[],
-        llm=None,
-        prompt="",
-        workflow_runtime=di.workflow_runtime, crm_client=di.node_constructor.crm_client, text_transform_service=di.node_constructor.text_transform_service, emitter_factory=di.node_constructor.emitter_factory, redis_client=di.node_constructor.redis_client, tool_registry=di.tool_registry, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,  # pyright: ignore[reportArgumentType]
-    image_gen=get_settings().image_gen)
+    return make_llm_runner(di=di, node_config=flow_config)
 
 
 @pytest.fixture(autouse=True)
@@ -70,12 +63,7 @@ class TestSystemVariablesInPrompts:
         flow_config.prompt = "Сегодня {current_date}. Ты помощник."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         today = datetime.now().strftime("%Y-%m-%d")
@@ -88,12 +76,7 @@ class TestSystemVariablesInPrompts:
         flow_config.prompt = "Текущее время: {current_time}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         # Проверяем формат времени HH:MM
@@ -106,12 +89,7 @@ class TestSystemVariablesInPrompts:
         flow_config.prompt = "Пользователь: {user_id}. Ты помощник."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "test_user_123" in rendered
@@ -123,12 +101,7 @@ class TestSystemVariablesInPrompts:
         flow_config.prompt = "Привет, {user_name}! Ты помощник."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "Test User" in rendered
@@ -140,12 +113,7 @@ class TestSystemVariablesInPrompts:
         flow_config.prompt = "Email пользователя: {user_email}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "test@example.com" in rendered
@@ -161,12 +129,7 @@ Email: {user_email}
 Время: {current_time}"""
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "Test User" in rendered
@@ -185,11 +148,9 @@ class TestFlowVariablesInPrompts:
         flow_config.prompt = "Компания: {company_name}. Ты помощник."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"company_name": "TestCorp"},
         )
         rendered = await runner._render_prompt(state)
@@ -203,11 +164,9 @@ class TestFlowVariablesInPrompts:
         flow_config.prompt = "Компания: {company_name}, Телефон: {phone}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "company_name": "TestCorp",
                 "phone": "+7-999-123-45-67",
@@ -225,22 +184,13 @@ class TestFlowVariablesInPrompts:
         runner.prompt = flow_config.prompt
 
         # Переменная отсутствует - должен использоваться default
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
         assert "не указан" in rendered
 
         # Переменная есть - должно использоваться значение
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-            variables={"city": "Москва"},
+        state = workflow_state(
+            unique_id=unique_id, user_id="test_user_123", variables={"city": "Москва"}
         )
         rendered = await runner._render_prompt(state)
         assert "Москва" in rendered
@@ -255,11 +205,9 @@ class TestInterfaceFieldsInPrompts:
         flow_config.prompt = "Email: {email}. Team of {lead.headcount}."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             email="lead@example.com",
             lead={"headcount": 12},
         )
@@ -272,13 +220,7 @@ class TestInterfaceFieldsInPrompts:
         flow_config.prompt = "Hint: {?lead.channel}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-            lead={},
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123", lead={})
         rendered = await runner._render_prompt(state)
 
         assert rendered == "Hint: "
@@ -288,13 +230,7 @@ class TestInterfaceFieldsInPrompts:
         flow_config.prompt = "Hint: {?lead.channel|web}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-            lead={},
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123", lead={})
         rendered = await runner._render_prompt(state)
 
         assert rendered == "Hint: web"
@@ -310,12 +246,7 @@ class TestLocalAgentVariablesInPrompts:
         flow_config.local_variables = {"role": "консультант"}
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "консультант" in rendered
@@ -328,11 +259,9 @@ class TestLocalAgentVariablesInPrompts:
         flow_config.local_variables = {"role": "локальная_роль"}
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"role": "flow_роль"},
         )
         rendered = await runner._render_prompt(state)
@@ -354,11 +283,9 @@ class TestCombinedVariablesInPrompts:
 Сегодня: {current_date}"""
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"company_name": "TestCorp"},
         )
         rendered = await runner._render_prompt(state)
@@ -379,11 +306,9 @@ class TestCombinedVariablesInPrompts:
         flow_config.local_variables = {"role": "консультант"}
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"company_name": "TestCorp"},
         )
         rendered = await runner._render_prompt(state)
@@ -404,12 +329,7 @@ class TestPromptSyntaxInAgents:
         flow_config.prompt = "Email: {?support_email|support@example.com}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert "support@example.com" in rendered
@@ -427,11 +347,9 @@ class TestPromptSyntaxInAgents:
         runner.prompt = flow_config.prompt
 
         # Переменная есть и не пустая - блок должен показаться
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={"has_instructions": True},
         )
         rendered = await runner._render_prompt(state)
@@ -439,12 +357,7 @@ class TestPromptSyntaxInAgents:
         assert "Инструкция 1" in rendered
 
         # Переменная отсутствует - блок не должен показаться
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
         assert "Специальные инструкции" not in rendered
 
@@ -454,11 +367,9 @@ class TestPromptSyntaxInAgents:
         flow_config.prompt = "Город: {city.name|не указан}, Улица: {city.street|не указана}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "city": {
                     "name": "Москва",
@@ -490,11 +401,9 @@ VIP клиент: {client_name}
         flow_config.local_variables = {"is_vip": True}
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "company_name": "TestCorp",
                 "client_name": "Иван Иванов",
@@ -522,12 +431,7 @@ class TestPromptResolutionWithoutContext:
         flow_config.prompt = "Сегодня {current_date}, время {current_time}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         today = datetime.now().strftime("%Y-%m-%d")
@@ -545,12 +449,7 @@ class TestPromptResolutionWithoutContext:
         flow_config.prompt = "Пользователь: {user_name|неизвестен}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         # Должен использоваться default, так как user_name нет в контексте
@@ -566,12 +465,7 @@ class TestPromptResolutionEdgeCases:
         flow_config.prompt = ""
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert rendered == ""
@@ -582,12 +476,7 @@ class TestPromptResolutionEdgeCases:
         flow_config.prompt = "Ты помощник. Отвечай на вопросы."
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         assert rendered == "Ты помощник. Отвечай на вопросы."
@@ -598,12 +487,7 @@ class TestPromptResolutionEdgeCases:
         flow_config.prompt = "Привет, {unknown_var}!"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         # В safe режиме неизвестная переменная должна остаться как есть
@@ -616,12 +500,7 @@ class TestPromptResolutionEdgeCases:
         flow_config.prompt = "Путь: \\{config_path\\} или {config_path|C:\\\\Windows}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
 
         # Экранированные скобки должны остаться как {config_path} (без экранирования)
@@ -641,11 +520,9 @@ class TestVariablesFromMetadata:
         runner.prompt = flow_config.prompt
 
         # Agent variables
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "company_name": "FlowCorp",
                 "phone": "+7-999-000-00-00",
@@ -671,11 +548,9 @@ class TestVariablesFromMetadata:
         flow_config.prompt = "Компания: {company_name}, Телефон: {phone}, Email: {email}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "company_name": "FlowCorp",
                 "phone": "+7-999-000-00-00",
@@ -702,11 +577,9 @@ class TestJsonDictVariablesInPrompts:
         flow_config.prompt = "Пользователь: {user.name}, Email: {user.email}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "user": {
                     "name": "Иван Иванов",
@@ -727,11 +600,9 @@ class TestJsonDictVariablesInPrompts:
         )
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "address": {
                     "city": {"name": "Москва", "code": "MSK"},
@@ -753,11 +624,9 @@ class TestJsonDictVariablesInPrompts:
         runner.prompt = flow_config.prompt
 
         # Полный объект
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "city": {
                     "name": "Москва",
@@ -770,11 +639,9 @@ class TestJsonDictVariablesInPrompts:
         assert "Центральный" in rendered
 
         # Частичный объект (district отсутствует)
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "city": {
                     "name": "Москва",
@@ -792,11 +659,9 @@ class TestJsonDictVariablesInPrompts:
         runner.prompt = flow_config.prompt
 
         # Переменная есть
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "user": {
                     "name": "Иван",
@@ -809,12 +674,7 @@ class TestJsonDictVariablesInPrompts:
         assert "ivan@example.com" in rendered
 
         # Переменной нет
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
-            user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
-        )
+        state = workflow_state(unique_id=unique_id, user_id="test_user_123")
         rendered = await runner._render_prompt(state)
         assert "Гость" in rendered
         assert "ivan@example.com" not in rendered
@@ -829,11 +689,9 @@ API Key: {config.api.key}
 Пользователь БД: {config.database.user.name}"""
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "config": {
                     "api": {
@@ -865,11 +723,9 @@ API Key: {config.api.key}
         flow_config.prompt = "Первый контакт: {contacts.0.name}, Телефон: {contacts.0.phone}"
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "contacts": [
                     {"name": "Иван", "phone": "+7-999-111-11-11"},
@@ -894,11 +750,9 @@ API Key: {config.api.key}
         )
         runner.prompt = flow_config.prompt
 
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "company_name": "TestCorp",
                 "address": {"city": "Москва", "street": "Тверская"},
@@ -920,11 +774,9 @@ API Key: {config.api.key}
         runner.prompt = flow_config.prompt
 
         # Agent variables
-        state = ExecutionState(
-            task_id=f"test-task-{unique_id}",
-            context_id=f"test-context-{unique_id}",
+        state = workflow_state(
+            unique_id=unique_id,
             user_id="test_user_123",
-            session_id=f"test-agent:test-context-{unique_id}",
             variables={
                 "user": {
                     "name": "FlowUser",

@@ -16,12 +16,13 @@ from typing import Any
 
 import pytest
 
-from core.utils.tokens import get_token_service
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
+    platform_auxiliary_upload_spec_json,
 )
 from tests.fixtures.audio_bytes import minimal_wav_silence
-from tests.sync.api._helpers import create_topic_channel_via_http, platform_auxiliary_file_spec_json
+from tests.fixtures.auth import Principal
+from tests.sync.api._helpers import audio_content_block, create_topic_channel_via_http
 from tests.sync.api._realtime_helpers import (
     add_member_via_http,
     connect_ws,
@@ -30,27 +31,6 @@ from tests.sync.api._realtime_helpers import (
     send_ws_command,
     wait_frame,
 )
-
-
-def _user_id_from_token(token: str) -> str:
-    data = get_token_service().validate_token(token)
-    if data is None:
-        raise AssertionError("invalid token")
-    return data.user_id
-
-
-def _audio_content_block(file_payload: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "type": "file/audio",
-        "order": 0,
-        "data": {
-            "file_id": file_payload["file_id"],
-            "original_name": "note.wav",
-            "content_type": "audio/wav",
-            "file_size": file_payload["file_size"],
-            "duration_ms": 800,
-        },
-    }
 
 
 async def _upload_voice_and_send(token: str, channel_id: str) -> tuple[str, dict[str, Any]]:
@@ -62,7 +42,7 @@ async def _upload_voice_and_send(token: str, channel_id: str) -> tuple[str, dict
             content=wav,
             original_name="note.wav",
             content_type="audio/wav",
-            spec_json=platform_auxiliary_file_spec_json(),
+            spec_json=platform_auxiliary_upload_spec_json(),
         )
         assert up.status_code == 200, up.text
         f = up.json()
@@ -72,7 +52,7 @@ async def _upload_voice_and_send(token: str, channel_id: str) -> tuple[str, dict
             json={
                 "thread_id": None,
                 "parent_message_id": None,
-                "contents": [_audio_content_block(f)],
+                "contents": [audio_content_block(f)],
             },
         )
         assert sr.status_code == 201, sr.text
@@ -92,22 +72,21 @@ async def test_transcribe_audio_rest_marks_done_via_worker(
     sync_worker,
     sync_auth_token,
     sync_auth_token_user2,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
     """REST `POST .../messages/{id}/transcribe` → processing → done через worker."""
-    user2_id = _user_id_from_token(sync_auth_token_user2)
+    user2_id = Principal(sync_auth_token_user2).user_id
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="trrest",
             channel_name="trrest_ch",
         )
-        await add_member_via_http(http, http.headers, channel_id=channel_id, user_id=user2_id)
+        await add_member_via_http(http, channel_id=channel_id, user_id=user2_id)
 
     message_id, _ = await _upload_voice_and_send(sync_auth_token, channel_id)
 
@@ -170,7 +149,7 @@ async def test_transcribe_audio_via_ws_command_succeeds(
     sync_service,
     sync_worker,
     sync_auth_token,
-    sync_db_clean: None,
+    sync_database: None,
     company_id: str,
     unique_id: str,
 ) -> None:
@@ -178,7 +157,6 @@ async def test_transcribe_audio_via_ws_command_succeeds(
     async with http_owner(sync_auth_token) as http:
         channel_id = await create_topic_channel_via_http(
             http,
-            http.headers,
             company_id=company_id,
             unique_id=unique_id,
             suffix="trws",
