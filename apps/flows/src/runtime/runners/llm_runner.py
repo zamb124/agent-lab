@@ -121,6 +121,7 @@ from core.clients.llm import (
     MockLLM,
     StreamEvent,
 )
+from core.clients.llm.context_layer import LLMContextInput
 from core.clients.llm.messages import messages_to_openai
 from core.clients.llm.mock_control import (
     resolve_llm_node_mock,
@@ -129,7 +130,6 @@ from core.clients.llm.mock_control import (
 from core.clients.networkle_client import NetworkleClient
 from core.clients.redis_client import RedisClient
 from core.config.models import ImageGenConfig
-from core.clients.llm.context_layer import LLMContextInput
 from core.context import get_context
 from core.errors import FlowExecutionError, ToolExecutionError
 from core.files.file_ref import stored_file_ref
