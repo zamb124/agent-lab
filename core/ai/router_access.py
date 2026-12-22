@@ -1,13 +1,17 @@
 """Application key boundary. A key can only narrow an already authorized project route."""
 
 from collections.abc import Iterator, Sequence
+from decimal import Decimal
 from time import monotonic_ns
 from typing import Literal
 
 from oxyde import atomic
 
 from core.ai.company_settings.schema import CompanyAIProviders
+from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
 from core.ai.router_control import RouterCall, RouterControl
+from core.ai.router_flow import FLOW_PREFIX, FlowClaims
 from core.ai.router_routes import (
     RouterConnection,
     RouterDeployment,
@@ -15,9 +19,11 @@ from core.ai.router_routes import (
     RouteScope,
     resolve_connection,
 )
+from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
 from core.billing.router import RouterAdmission, RouterBinding
 from core.config import LLMConfig, ProxyConfig
+from core.config.llm_openai_compat import llm_provider_block
 from core.http.router_egress import NetworkPath, router_proxy_urls
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User, UserStatus
@@ -72,11 +78,12 @@ class RouterApplicationAccess:
 
     def __init__(
         self, authz: AuthzService, control: RouterControl, deployment: RouterDeployment, llm: LLMConfig,
-        proxy: ProxyConfig,
+        proxy: ProxyConfig, free_models: PlatformFreeModelsCache | None = None,
     ) -> None:
         self.deployment: RouterDeployment = deployment
         self.llm: LLMConfig = llm
         self.proxy: ProxyConfig = proxy
+        self.free_models: PlatformFreeModelsCache | None = free_models
         self.authz: AuthzService = authz
         self.control: RouterControl = control
 
@@ -170,23 +177,76 @@ class RouterApplicationAccess:
             raise RouterAccessDenied
         return self._models(self._allowed_routes(company, record, policy))
 
+    async def _flow_target(self, claims: FlowClaims, call: RouterCall) -> RouterTarget:
+        if (call.endpoint != "chat/completions" or not call.stream or call.model != claims.model
+                or call.idempotency_digest is not None or not claims.user_id):
+            raise RouterAccessDenied
+        for user_id in {claims.user_id, claims.executor}:
+            user = await User.get(user_id)
+            if user is None or user.status != UserStatus.ACTIVE or not await self.authz.can_view(
+                AuthzObject.company(claims.company_id), user_id=user_id,
+            ):
+                raise RouterAccessDenied
+        owner = (claims.company_id, claims.executor, claims.flow_id)
+        if not claims.free_pool:
+            target = self.deployment.flow_route(*owner, claims.provider, claims.model)
+            if (target is None or target.cost_origin != claims.cost_origin
+                    or target.provider_model != claims.model):
+                raise RouterAccessDenied
+            return target
+        pool = self.deployment.free_pool(*owner)
+        if pool is None or self.free_models is None or not self.llm.platform_free_pool.enabled:
+            raise RouterAccessDenied
+        records = await self.free_models.read_records()
+        if not any(r.provider == claims.provider and r.id == claims.model for r in records):
+            raise RouterAccessDenied
+        block = llm_provider_block(self.llm, claims.provider)
+        if block is None or claims.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS:
+            raise RouterAccessDenied
+        return RouterTarget(
+            company_id=pool.company_id, user_id=pool.user_id, flow_id=pool.flow_id, project_id=pool.project_id,
+            provider=claims.provider, model_id=claims.model, provider_model=claims.model, methods=["chat/completions"],
+            endpoint=(block.base_url or LLM_PROVIDER_DEFAULT_BASE_URLS[claims.provider]).rstrip("/"),
+            egress=pool.egress, revision="platform_free",
+            maximum_usd=Decimal(0) if claims.provider == "openrouter" else None,
+            maximum_token_rub=None if claims.provider == "openrouter" else Decimal(0),
+        )
+
     async def admit(
         self, token: str, call: RouterCall, timing: AdmissionTiming, *, reconnect: bool = False,
     ) -> tuple[RouterOperation, JsonObject]:
         timing.begin("identity")
-        principal, initial = await self._authenticate(token, timing)
+        flow: FlowClaims | None = None
+        if token.startswith(FLOW_PREFIX):
+            try:
+                flow = FlowClaims.authenticate(token, call.wire_digest)
+            except ValueError as exc:
+                raise InvalidRouterKey from exc
+            timing.begin("roles")
+            planned = await self._flow_target(flow, call)
+            principal_id = f"flows:{flow.flow_id}"
+            if not flow.user_id:
+                raise RouterAccessDenied
+            user_id = flow.user_id
+            call = call.model_copy(update={"idempotency_digest": flow.idempotency(flow.attempt)})
+        else:
+            principal, initial = await self._authenticate(token, timing)
+            if call.model not in initial.models or call.endpoint not in initial.methods:
+                raise RouterAccessDenied
+            scope = (principal.company_id, principal.created_by, initial.project_id, initial.cost_origin)
+            planned = next(self._targets(scope, models=[call.model], methods=[call.endpoint]), None)
+            if planned is None:
+                raise RouterAccessDenied
+            principal_id = principal.key_id
+            user_id = principal.created_by
         timing.begin("egress")
-        if call.model not in initial.models or call.endpoint not in initial.methods:
-            raise RouterAccessDenied
-        scope = (principal.company_id, principal.created_by, initial.project_id, initial.cost_origin)
-        planned = next(self._targets(scope, models=[call.model], methods=[call.endpoint]), None)
-        if planned is None:
+        if planned.egress == "proxy" and not self.proxy.enabled:
             raise RouterAccessDenied
         previous = None
         if reconnect:
             original = await RouterOperation.get(str(call.operation_id))
             if (original is None or not original.allows_reconnect() or original.network_path is None
-                    or original.company_id != principal.company_id or original.principal_id != principal.key_id
+                    or original.company_id != planned.company_id or original.principal_id != principal_id
                     or original.request_digest != call.request_digest or planned.egress != "proxy"):
                 raise RouterAccessDenied
             previous = NetworkPath.model_validate(original.network_path)
@@ -196,38 +256,59 @@ class RouterApplicationAccess:
         )
         timing.begin("key_lock")
         async with atomic(using="shared"):
-            # Re-read under the same transaction as the hold. Revocation can race the FGA check.
-            current = await ApiKeyRecord.active_router_key(token, mark_used=True)
-            if current is None or current.key_id != principal.key_id:
-                raise InvalidRouterKey
-            policy = _policy(current)
-            if current.created_by != principal.created_by or current.company_id != principal.company_id:
-                raise RouterAccessDenied
+            current = None
+            policy = None
+            if flow is None:
+                current = await ApiKeyRecord.active_router_key(token, mark_used=True)
+                if current is None or current.key_id != principal_id:
+                    raise InvalidRouterKey
+                policy = _policy(current)
+                if current.created_by != user_id or current.company_id != planned.company_id:
+                    raise RouterAccessDenied
             timing.begin("company_lock")
 
             def authorize(company: Company) -> tuple[RouterAdmission, RouterConnection]:
                 timing.begin("resolve")
-                selected = next(self._allowed_routes(company, current, policy, call), None)
-                if selected is None:
-                    raise RouterAccessDenied
-                connection, _ = selected
-                target = connection.target
-                if target != planned or (
+                if company.status != "active" or (
                     path.proxy is not None and egress["url"] not in router_proxy_urls(self.proxy.proxies)
                 ):
                     raise RouterAccessDenied
+                if flow is not None:
+                    if any(uid != company.owner_user_id and not company.members.get(uid)
+                           for uid in {user_id, flow.executor}):
+                        raise RouterAccessDenied
+                    providers = (CompanyAIProviders.from_metadata(company.metadata)
+                                 if planned.cost_origin == "company" else CompanyAIProviders())
+                    selected = resolve_connection(planned, providers, self.llm, key_index=flow.key_index)
+                    if selected is None or call.endpoint not in selected.methods:
+                        raise RouterAccessDenied
+                    connection = selected
+                elif current is not None and policy is not None:
+                    match = next(self._allowed_routes(company, current, policy, call), None)
+                    if match is None or match[0].target != planned:
+                        raise RouterAccessDenied
+                    connection = match[0]
+                else:
+                    raise InvalidRouterKey
+                free = flow is not None and flow.free_pool
                 binding = RouterBinding(
-                    company_id=current.company_id, user_id=current.created_by, principal_id=current.key_id,
-                    project_id=policy.project_id, connection_revision=connection.revision, cost_origin=policy.cost_origin,
-                    maximum_usd=target.maximum_usd, maximum_token_rub=target.maximum_token_rub,
-                    daily_limit_rub=policy.daily_limit_rub,
+                    company_id=company.company_id, user_id=user_id, principal_id=principal_id,
+                    project_id=planned.project_id, connection_revision=connection.revision, cost_origin=planned.cost_origin,
+                    maximum_usd=None if free else planned.maximum_usd,
+                    maximum_token_rub=None if free else planned.maximum_token_rub, free_pool=free,
+                    daily_limit_rub=policy.daily_limit_rub if policy else None,
                 )
                 timing.begin("reserve")
-                return call.bind(binding), connection
+                admission = call.bind(binding)
+                if flow is not None and flow.attempt:
+                    prior = admission.model_copy(update={"idempotency_digest": flow.idempotency(flow.attempt - 1)})
+                    admission.previous_scope = prior.scope_digest()
+                return admission, connection
 
-            operation, connection = await self.control.admit(current.company_id, path, authorize, previous=previous)
+            operation, connection = await self.control.admit(planned.company_id, path, authorize, previous=previous)
             timing.begin("commit")
-            _ = _policy(current)
+            if current is not None:
+                _ = _policy(current)
             target = connection.target
             grant: JsonObject = {"operation_id": operation.operation_id, "egress": egress}
             if previous is None:

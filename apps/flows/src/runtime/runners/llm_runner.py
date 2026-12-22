@@ -12,6 +12,7 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Sequence
+from functools import partial
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -107,7 +108,9 @@ from core.a2a import (
     part_has_text,
 )
 from core.ai.llm_models_service import LLMModelsService
+from core.ai.platform_config import require_ai_platform
 from core.ai.providers import AICapability
+from core.ai.router_flow import FlowTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
@@ -126,6 +129,7 @@ from core.clients.llm.mock_control import (
 from core.clients.networkle_client import NetworkleClient
 from core.clients.redis_client import RedisClient
 from core.config.models import ImageGenConfig
+from core.clients.llm.context_layer import LLMContextInput
 from core.context import get_context
 from core.errors import FlowExecutionError, ToolExecutionError
 from core.files.file_ref import stored_file_ref
@@ -1702,17 +1706,34 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             tool_calls: list[LLMToolCall] | None = None
             resolved: dict[str, str] = {}
             try:
-                async for event in llm.stream(
+                if isinstance(llm, LLMClient):
+                    ctx = get_context()
+                    schedule = state.durable_node_schedule_sequence
+                    if ctx is None or ctx.active_company is None or schedule is None:
+                        raise RuntimeError("A scheduled workflow and active company are required for Router")
+                    turn_context = FlowTurn(
+                        url=require_ai_platform().server.get_service_url("router").rstrip("/") + "/v1",
+                        company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
+                        executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
+                        session_id=state.session_id, task_id=task_id, context_id=context_id,
+                        execution_branch=branch_id, schedule=schedule, node_id=node_id, activity_id=activity_id,
+                        iteration=iteration, summary=internal_summary,
+                    )
+                    stream = partial(llm.stream, flow_turn=turn_context)
+                else:
+                    stream = llm.stream
+                context_policy: LLMContextInput = (
+                    {"profile": "off"} if internal_summary
+                    else self.llm_context_policy or self.node_config.llm_context or {}
+                )
+                async for event in stream(
                     messages=messages,
                     tools=tools,
                     response_format=response_format,
                     task_id=task_id,
                     context_id=context_id,
                     max_tokens=max_tok,
-                    llm_context=(
-                        {"profile": "off"} if internal_summary
-                        else self.llm_context_policy or self.node_config.llm_context or {}
-                    ),
+                    llm_context=context_policy,
                     llm_context_blocks=None if internal_summary else self._agent_skill_context_blocks(),
                     llm_context_source_registry=None if internal_summary else self.llm_context_source_registry,
                     stream_cancel_poll=_stream_cancel_poll,
@@ -1747,7 +1768,8 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         )
                     token = get_cancellation_token()
                     raise FlowCancelled(token.task_id if token is not None else task_id) from exc
-                if isinstance(exc, LLMStreamIdleTimeoutError) and not received_event and attempt <= self.MAX_STREAM_IDLE_RETRIES:
+                if (not isinstance(llm, LLMClient) and isinstance(exc, LLMStreamIdleTimeoutError)
+                        and not received_event and attempt <= self.MAX_STREAM_IDLE_RETRIES):
                     logger.warning(
                         "llm.stream.idle_timeout_retry",
                         attempt=attempt,

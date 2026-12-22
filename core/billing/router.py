@@ -87,13 +87,19 @@ class RouterBinding(StrictBaseModel):
     principal_id: Identifier
     connection_revision: Identifier
     cost_origin: BillingCostOrigin
+    free_pool: bool = False
     maximum_usd: Money | None = None
     maximum_token_rub: Money | None = None
     daily_limit_rub: Money | None = None
 
     @model_validator(mode="after")
     def check_pricing(self) -> Self:
-        if self.cost_origin == "company":
+        if self.free_pool:
+            if self.cost_origin != "platform" or any(
+                v is not None for v in (self.maximum_usd, self.maximum_token_rub, self.daily_limit_rub)
+            ):
+                raise ValueError("Free pool is a zero-price platform route")
+        elif self.cost_origin == "company":
             if any(v is not None for v in (self.maximum_usd, self.maximum_token_rub, self.daily_limit_rub)):
                 raise ValueError("BYOK cannot reserve Linnex funds")
         elif (self.maximum_usd is None) == (self.maximum_token_rub is None):
@@ -107,6 +113,8 @@ class RouterAdmission(RouterBinding):
     idempotency_digest: Digest | None = None
     endpoint: Identifier
     model_id: Identifier
+
+    previous_scope: Digest | None = None
 
     def scope_digest(self) -> str:
         key = self.idempotency_digest or str(self.operation_id)

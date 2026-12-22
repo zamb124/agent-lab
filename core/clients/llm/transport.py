@@ -25,6 +25,7 @@ from a2a.types import (
 
 from core.a2a.codec import struct_from_mapping
 from core.ai.models.model_record import AIModelRecord, compatible_reasoning_effort
+from core.ai.router_flow import FlowAttempt
 from core.clients.llm.errors import (
     INTER_CHUNK_WARN_SECONDS as _INTER_CHUNK_WARN_SECONDS,
 )
@@ -45,7 +46,7 @@ from core.clients.llm.messages import messages_to_openai as _messages_to_openai
 from core.clients.llm.openai_compat import (
     merge_openai_compatible_usage_into_usage_data as _merge_openai_compatible_usage_into_usage_data,
 )
-from core.http.client import ProxyStrategy, get_httpx_client
+from core.http.client import HttpRequestKwargs, ProxyStrategy, get_httpx_client
 from core.http.egress_route_preference import (
     egress_prefer_proxy_set,
     normalized_http_origin,
@@ -144,6 +145,7 @@ async def stream_once(
     extra_body: JsonObject | None = None,
     extra_headers: dict[str, str] | None = None,
     stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
+    flow_attempt: FlowAttempt | None = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """
     Stream-first метод вызова LLM.
@@ -171,14 +173,6 @@ async def stream_once(
     context_id = context_id or task_id
 
     openai_messages = _messages_to_openai(messages)
-
-    headers: dict[str, str] = {
-        "Authorization": f"Bearer {client.api_key}",
-        "Content-Type": "application/json",
-    }
-    headers.update(client.default_headers)
-    if extra_headers:
-        headers.update(extra_headers)
 
     request_temperature = temperature if temperature is not None else client.temperature
     request_max_tokens = max_tokens if max_tokens is not None else client.max_tokens
@@ -243,10 +237,27 @@ async def stream_once(
         if ttft_ms is None:
             ttft_ms = round((time.monotonic() - stream_start_time) * 1000.0, 2)
 
-    async with get_httpx_client(timeout=client.timeout, strategy=ProxyStrategy.SMART) as http_client:
-        async with http_client.stream(
-            "POST", f"{client.base_url}/chat/completions", headers=headers, json=body
-        ) as http_response:
+    options: HttpRequestKwargs = {}
+    if flow_attempt is not None:
+        encoded, headers = flow_attempt.turn.authorize(
+            body, model=client.model, provider=client.llm_provider, source=client.llm_source,
+            cost_origin=flow_attempt.cost_origin, key_index=flow_attempt.key_index, attempt=flow_attempt.number,
+        )
+        options["content"] = encoded
+        options["follow_redirects"] = False
+        base_url = flow_attempt.turn.url
+        strategy = ProxyStrategy.DIRECT_ONLY
+    else:
+        headers = {"Authorization": f"Bearer {client.api_key}", "Content-Type": "application/json"}
+        headers.update(client.default_headers)
+        if extra_headers:
+            headers.update(extra_headers)
+        options["json"] = body
+        base_url = client.base_url
+        strategy = ProxyStrategy.SMART
+    options["headers"] = headers
+    async with get_httpx_client(timeout=client.timeout, strategy=strategy) as http_client:
+        async with http_client.stream("POST", f"{base_url}/chat/completions", **options) as http_response:
             if http_response.status_code != 200:
                 _ = await http_response.aread()
                 _ = http_response.raise_for_status()
@@ -501,23 +512,24 @@ async def stream_once(
                     if cancelled_evt.is_set():
                         raise LLMStreamUserCancelledError() from exc
                     if idle_timeout_evt.is_set():
-                        # Учим SMART что этот origin надо через прокси:
-                        # прямое соединение зависает mid-stream.
-                        try:
-                            origin = normalized_http_origin(
-                                f"{client.base_url}/chat/completions"
-                            )
-                            await egress_prefer_proxy_set(origin)
-                            logger.info(
-                                "llm.stream_origin_marked_proxy_preferred",
-                                origin=origin,
-                                chunks_received=chunks_received,
-                            )
-                        except Exception as proxy_exc:
-                            logger.warning(
-                                "llm.stream_origin_proxy_preference_failed",
-                                error_type=type(proxy_exc).__name__,
-                            )
+                        if flow_attempt is None:
+                            # Учим SMART что этот origin надо через прокси:
+                            # прямое соединение зависает mid-stream.
+                            try:
+                                origin = normalized_http_origin(
+                                    f"{client.base_url}/chat/completions"
+                                )
+                                await egress_prefer_proxy_set(origin)
+                                logger.info(
+                                    "llm.stream_origin_marked_proxy_preferred",
+                                    origin=origin,
+                                    chunks_received=chunks_received,
+                                )
+                            except Exception as proxy_exc:
+                                logger.warning(
+                                    "llm.stream_origin_proxy_preference_failed",
+                                    error_type=type(proxy_exc).__name__,
+                                )
                         raise LLMStreamIdleTimeoutError(
                             idle_seconds=(
                                 client.first_token_timeout

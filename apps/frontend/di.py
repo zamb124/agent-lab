@@ -40,7 +40,7 @@ def desktop_release_config(settings: FrontendSettings) -> DesktopReleaseConfig:
 @recipe
 def router_control_http(
     settings: FrontendSettings, authz_service: AuthzService, billing_service: BillingService,
-    egress_route_preference: EgressRoutePreference,
+    egress_route_preference: EgressRoutePreference, platform_free_models_cache: PlatformFreeModelsCache,
 ) -> RouterControlHttp:
     deployment = settings.router_control
     if deployment is None:
@@ -49,7 +49,9 @@ def router_control_http(
         billing_service, RouterEgress(deployment.network, proxy_pool, egress_route_preference),
         max_rate_age=timedelta(hours=settings.billing.cbr_rate_max_age_hours),
     )
-    return RouterControlHttp(RouterApplicationAccess(authz_service, control, deployment, settings.llm, settings.proxy))
+    return RouterControlHttp(RouterApplicationAccess(
+        authz_service, control, deployment, settings.llm, settings.proxy, platform_free_models_cache,
+    ))
 
 
 class FrontendDi(PlatformDi, recipes=(desktop_release_config, router_control_http)):

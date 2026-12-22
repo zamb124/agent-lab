@@ -26,11 +26,13 @@ from pydantic import BaseModel
 from core.a2a.codec import mapping_from_struct, part_has_text, struct_from_mapping
 from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
+from core.ai.platform_config import require_ai_platform
 from core.ai.provider_error import (
     AI_PROVIDER_IO_ERRORS,
     RATE_LIMIT_HTTP_STATUS,
     model_request_refused,
 )
+from core.ai.router_flow import FlowAttempt, FlowTurn
 from core.billing.service import BillingService
 from core.clients.llm.billing import (
     LLMCallMeter,
@@ -87,6 +89,7 @@ from core.clients.llm.transport import (
 from core.clients.llm.transport import (
     stream_once as _transport_stream_once,
 )
+from core.config.llm_openai_compat import resolve_provider_api_keys
 from core.llm_context import CompiledLLMContext, LLMContextBlock, LLMContextSourceRegistry
 from core.logging import get_logger
 from core.tracing.tracer import get_tracer
@@ -94,6 +97,7 @@ from core.types import (
     JsonArray,
     JsonObject,
     JsonValue,
+    parse_json_object,
     parse_json_value,
     require_json_array,
     require_json_object,
@@ -102,6 +106,19 @@ from core.types import (
 logger = get_logger(__name__)
 T = TypeVar("T", bound=BaseModel)
 V = TypeVar("V")
+
+
+def _confirmed_router_refusal(exc: BaseException) -> bool:
+    if not isinstance(exc, httpx2.HTTPStatusError) or not model_request_refused(exc):
+        return False
+    try:
+        error = parse_json_object(exc.response.content).get("error")
+    except ValueError:
+        return False
+    return isinstance(error, dict) and error.get("code") in (
+        "provider_access_denied", "provider_balance", "provider_model_not_found",
+        "provider_rate_limited", "provider_spend_limit",
+    )
 
 
 class LLMClient:
@@ -462,6 +479,7 @@ class LLMClient:
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
+        flow_turn: FlowTurn | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """Stream-first LLM-вызов с универсальным fallback по кандидатам.
 
@@ -472,7 +490,15 @@ class LLMClient:
         ``model`` — per-call override: использует provider, credentials
         и base URL этого клиента без изменения ``self.model``.
         """
-        paid_fallback = await self.prepare_billing()
+        if flow_turn is None:
+            paid_fallback = await self.prepare_billing()
+        else:
+            paid_fallback = (
+                self.platform_paid_fallback_enabled and self.billing.cost_origin == "platform"
+                and (not self.platform_default_free_pool or await self.billing_service.company_may_incur_billable_operation_charge(
+                    flow_turn.company_id,
+                ))
+            )
         normalized_messages = _normalize_messages(messages)
         base_openai_messages = _messages_to_openai(normalized_messages)
         candidates = await self._resolve_candidates(
@@ -527,13 +553,16 @@ class LLMClient:
                 extra_body=extra_body,
                 extra_headers=extra_headers,
                 stream_cancel_poll=stream_cancel_poll,
-                meter=meter,
+                meter=meter, flow_turn=flow_turn,
             )
             links = prepared_context.source_links
             async for event in (
                 stream_source_links(events, links) if links is not None and not response_format else events
             ):
                 yield event
+            if flow_turn is not None:
+                # Router already owns settlement. Do not emit another billable span.
+                return
             await record_llm_client_response(
                 tracer=tracer,
                 span=llm_span,
@@ -565,10 +594,21 @@ class LLMClient:
         extra_headers: dict[str, str] | None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None,
         meter: LLMCallMeter,
+        flow_turn: FlowTurn | None,
     ) -> AsyncGenerator[StreamEvent, None]:
         last_error: BaseException | None = None
         for candidate_index, candidate in enumerate(candidates):
-            await meter.prepare_candidate(candidate, self.billing, self.billing_service)
+            flow_attempt = None
+            if flow_turn is None:
+                await meter.prepare_candidate(candidate, self.billing, self.billing_service)
+            else:
+                key_index = 0
+                if candidate.source == PLATFORM_FREE_MODEL_SOURCE:
+                    keys = resolve_provider_api_keys(require_ai_platform().llm, candidate.provider or "")
+                    if candidate.api_key not in keys:
+                        raise ValueError("Free pool credential is no longer available")
+                    key_index = keys.index(candidate.api_key)
+                flow_attempt = FlowAttempt(flow_turn, self.billing.cost_origin, key_index, candidate_index)
             attempt = self._client_for_candidate(candidate)
             merged_extra_body = self._merge_optional_dicts(
                 candidate.extra_request_body,
@@ -618,7 +658,7 @@ class LLMClient:
                 ),
                 extra_body=merged_extra_body,
                 extra_headers=merged_extra_headers,
-                stream_cancel_poll=stream_cancel_poll,
+                flow_attempt=flow_attempt, stream_cancel_poll=stream_cancel_poll,
             )
             agen = open_stream()
             try:
@@ -628,7 +668,7 @@ class LLMClient:
                             event = await asyncio.wait_for(anext(agen), timeout=self.first_token_timeout)
                         except httpx2.HTTPStatusError as exc:
                             if (
-                                len(candidates) != 1 or candidate.source != "explicit"
+                                flow_turn is not None or len(candidates) != 1 or candidate.source != "explicit"
                                 or exc.response.status_code != RATE_LIMIT_HTTP_STATUS or not model_request_refused(exc)
                             ):
                                 raise
@@ -672,7 +712,7 @@ class LLMClient:
                 return
             except AI_PROVIDER_IO_ERRORS as exc:
                 last_error = exc
-                if yielded_any:
+                if yielded_any or (flow_turn is not None and not _confirmed_router_refusal(exc)):
                     raise
                 await self._cooldown_candidate(candidate, exc)
                 with suppress(Exception):
@@ -712,6 +752,7 @@ class LLMClient:
         extra_body: JsonObject | None = None,
         extra_headers: dict[str, str] | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
+        flow_attempt: FlowAttempt | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         async for event in _transport_stream_once(
             self,
@@ -730,7 +771,7 @@ class LLMClient:
             reasoning_effort=reasoning_effort,
             extra_body=extra_body,
             extra_headers=extra_headers,
-            stream_cancel_poll=stream_cancel_poll,
+            stream_cancel_poll=stream_cancel_poll, flow_attempt=flow_attempt,
         ):
             yield event
 

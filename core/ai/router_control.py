@@ -42,7 +42,7 @@ class RouterCall(StrictBaseModel):
             idempotency_digest=self.idempotency_digest, endpoint=self.endpoint, model_id=self.model,
             user_id=binding.user_id, company_id=binding.company_id, project_id=binding.project_id,
             principal_id=binding.principal_id, connection_revision=binding.connection_revision,
-            cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
+            free_pool=binding.free_pool, cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
             maximum_token_rub=binding.maximum_token_rub, daily_limit_rub=binding.daily_limit_rub,
         )
 

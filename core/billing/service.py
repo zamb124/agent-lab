@@ -401,6 +401,11 @@ class BillingService:
                     await prior.replace_network_path(network_path)
                     return prior, route
                 raise RouterConflictError(prior.operation_id, changed=changed)
+            if request.previous_scope is not None:
+                previous = await RouterOperation.by_scope_digest(company.company_id, request.previous_scope)
+                if (previous is None or previous.state != "rejected" or previous.user_id != request.user_id
+                        or previous.cost_origin != request.cost_origin):
+                    raise ValueError("Missing confirmed rejection before Router fallback")
             operation = RouterOperation(
                 operation_id=str(request.operation_id), company_id=company.company_id,
                 user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,
@@ -408,7 +413,11 @@ class BillingService:
                 request_digest=request.request_digest, scope_digest=scope, cost_origin=request.cost_origin,
                 network_path=network_path,
             )
-            if request.cost_origin == COST_ORIGIN_PLATFORM:
+            if request.free_pool:
+                # Platform credentials with an explicit zero price. No FX or credit prerequisite.
+                operation.tariff = {"source": "platform_free"}
+                operation.reservation_id = str(uuid.uuid4())
+            elif request.cost_origin == COST_ORIGIN_PLATFORM:
                 if request.maximum_usd is not None:
                     tariff = await self.capture_model_tariff(company.tariff_plan, max_age=max_age)
                     maximum = tariff.charge(request.maximum_usd)
@@ -512,6 +521,9 @@ class BillingService:
         if operation.cost_origin == COST_ORIGIN_COMPANY:
             await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
         elif operation.cost_origin == COST_ORIGIN_PLATFORM and operation.tariff is not None:
+            if operation.tariff == {"source": "platform_free"}:
+                await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_PLATFORM, decision)
+                return
             charge = captured_charge(operation.tariff, receipt.usage)
             if charge is None or charge > operation.held_rub:
                 return

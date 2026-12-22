@@ -180,7 +180,6 @@ class RouterConnection:
     target: RouterTarget
     methods: tuple[RouterMethod, ...]
     credential: SecretStr
-    free_pool: bool = False
 
     @property
     def revision(self) -> str:
