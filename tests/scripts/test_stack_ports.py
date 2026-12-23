@@ -1,5 +1,6 @@
 """A port override must reach the launcher, HTTP clients and browser tests together."""
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -124,7 +125,7 @@ def test_readiness_does_not_mask_process_exit(tmp_path: Path, phase: str) -> Non
             stack.worker("worker")
 
 
-def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) -> None:
+async def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) -> None:
     from scripts.testing.stack import (
         StackProcess,
         TaskiqTrace,
@@ -146,10 +147,14 @@ def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) 
             assert taskiq_stream_ready(client, stream, workers=2)
             entry = client.xadd(stream, {"data": "test"})
             with pytest.raises(TimeoutError, match="lag=1"):
-                wait_for_taskiq_idle(stream, timeout=0)
+                await wait_for_taskiq_idle(stream, timeout=0)
             _ = client.xreadgroup("taskiq", "first", {stream: ">"})
             with pytest.raises(TimeoutError, match="pending=1"):
-                wait_for_taskiq_idle(stream, timeout=0)
+                await wait_for_taskiq_idle(stream, timeout=0)
+            # Cancelling a wait must neither acknowledge nor redeliver the pending task.
+            with pytest.raises(TimeoutError, match="^$"):
+                async with asyncio.timeout(0.1):
+                    await wait_for_taskiq_idle(stream)
             trace = tmp_path / "taskiq.jsonl"
             metrics = TaskiqTrace()
 
@@ -178,7 +183,7 @@ def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) 
             _ = client.xreadgroup("taskiq", "second", {stream: ">"})
             assert client.xack(stream, "taskiq", waiting) == 1
             _ = client.xack(stream, "taskiq", entry)
-            wait_for_taskiq_idle(stream, timeout=0)
+            await wait_for_taskiq_idle(stream, timeout=0)
         finally:
             _ = client.delete(stream)
 

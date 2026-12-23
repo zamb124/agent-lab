@@ -332,7 +332,7 @@ AI Router       Поддержка ▾        Сегодня ▾                
 
 ### Ход приёмки 2.console.20
 
-Замена секрета, история версий и граница суточного периода проверяются в [сценариях ключей](../../../tests/router/test_application_keys.py), [Billing](../../../tests/core/billing/test_router_operations.py) и [консоли](../../../tests/ui/e2e/test_router_connections.py). Статус и оставшиеся требования §4 приведены в [журнале](progress.md).
+Замена секрета, история версий, архив с доступом к расходам после отзыва и граница суточного периода проверяются в [сценариях ключей](../../../tests/router/test_application_keys.py), [Billing](../../../tests/core/billing/test_router_operations.py) и [консоли](../../../tests/ui/e2e/test_router_connections.py). Статус и оставшиеся требования §4 приведены в [журнале](progress.md).
 
 ### Первый сквозной результат
 

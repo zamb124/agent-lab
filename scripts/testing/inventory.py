@@ -12,6 +12,8 @@ from xml.etree import ElementTree
 
 from pydantic import BaseModel, Field, TypeAdapter
 
+from scripts.testing.paths import read_collection
+
 _TEST = re.compile(rb"(?m)^\s*(?:async\s+)?def\s+test_")
 
 
@@ -37,16 +39,23 @@ def functional_steps() -> set[str]:
     return required
 
 
+def stress_steps() -> set[str]:
+    from scripts.testing.profiles import STRESS_PROFILES
+
+    return {
+        "k6-build",
+        *(f"k6-{profile}{suffix}" for profile in STRESS_PROFILES for suffix in ("-wait", "", "-evidence")),
+    }
+
+
 def required_full_steps() -> set[str]:
     """Load, audits and reporting remain mandatory for a full pass."""
     from scripts.gates.registry import GATES
-    from scripts.testing.profiles import STRESS_PROFILES
 
-    required = functional_steps() | {
+    required = functional_steps() | stress_steps() | {
         "stack-wait", "resources", "cleanup", "coverage-reset", "coverage", "files-matrix",
         "ui-typecheck", "ruff", "basedpyright", "lint-router", "lint-sandbox", "capabilities", "wire",
-        "lighthouse", "worktracker-load", "worktracker-load-evidence", "k6-build",
-        *(f"k6-{profile}{suffix}" for profile in STRESS_PROFILES for suffix in ("", "-evidence")),
+        "lighthouse", "worktracker-load", "worktracker-load-evidence",
         "kata_load", "sandbox_load", "latency-hot", "latency-transport",
     }
     # MobileDiscoveryTest is part of the pytest collection.
@@ -156,15 +165,17 @@ def pytest_counts(directory: Path, verified: Receipt | None) -> PytestCounts | N
     from scripts.testing.progress import PhaseLog
 
     if verified is not None:
-        ids = set(verified.phases)
-        receipt = verified
-    else:
-        collection = directory / "collected.json"
-        if not collection.is_file() or not collection.stat().st_size:
-            return None
-        ids = set(TypeAdapter(list[str]).validate_json(collection.read_bytes(), strict=True))
-        path = directory / "results.json"
-        receipt = Receipt.model_validate_json(path.read_bytes(), strict=True) if path.is_file() else None
+        ui_count = sum(node.startswith("tests/ui/") for node in verified.phases)
+        return PytestCounts(
+            collected=verified.collected, passed=verified.executed, failed=0, skipped=0, unfinished=0,
+            ui_collected=ui_count, ui_passed=ui_count, subtests=sum(map(len, verified.subtests.values())), verified=True,
+        )
+    collection = read_collection(directory)
+    if collection is None:
+        return None
+    ids = set(collection)
+    path = directory / "results.json"
+    receipt = Receipt.model_validate_json(path.read_bytes(), strict=True) if path.is_file() else None
     ui = {node for node in ids if node.startswith("tests/ui/")}
     if receipt is None:
         log = PhaseLog()
@@ -189,7 +200,7 @@ def pytest_counts(directory: Path, verified: Receipt | None) -> PytestCounts | N
         failed=len(failed), skipped=len(skipped), unfinished=len(ids - done),
         ui_collected=len(ui), ui_passed=None if passed is None else len(passed & ui),
         subtests=sum(map(len, receipt.subtests.values())) if receipt else None,
-        verified=verified is not None,
+        verified=False,
     )
 
 
@@ -217,10 +228,9 @@ def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Re
     """Check the controller, collected IDs and independent JUnit output together."""
     from scripts.testing.evidence import NODE_PROPERTY, SUBTEST_PROPERTY, failed_nodes
 
-    collection = directory / "collected.json"
-    if not collection.exists() or not collection.stat().st_size:
+    ids = read_collection(directory)
+    if ids is None:
         raise ValueError("pytest не завершил сбор тестов · нет списка в collected.json")
-    ids = TypeAdapter(list[str]).validate_json(collection.read_bytes(), strict=True)
     receipt = directory / "results.json"
     if not receipt.is_file():
         raise ValueError(_interrupted_progress(directory, ids))

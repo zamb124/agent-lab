@@ -30,6 +30,7 @@ from scripts.testing.inventory import (
     node_sources,
     pytest_counts,
     required_full_steps,
+    stress_steps,
     verify_node,
     verify_pytest,
     verify_rust,
@@ -48,7 +49,14 @@ from scripts.testing.profiles import (
     selection,
     stress_environment,
 )
-from scripts.testing.progress import BrowserProgress, PytestProgress, StackProgress, fraction
+from scripts.testing.progress import (
+    BrowserProgress,
+    Progress,
+    PytestProgress,
+    StackProgress,
+    StressProgress,
+    fraction,
+)
 from scripts.testing.resources import (
     RESOURCE_DIR,
     BrowserProfile,
@@ -110,13 +118,15 @@ class Run:
         self.native_slots = asyncio.Semaphore(self.native_jobs)
         self.native_owners: set[str] = set()
         self.native_waiting: dict[str, float] = {}
-        self.progress: dict[str, BrowserProgress | PytestProgress | StackProgress] = {}
+        self.progress: dict[str, Progress] = {}
         self.pytest_suites: dict[str, PytestCounts] = {}
         self.gate_names: set[str] = set()
         self.starts: dict[str, float] = {}
         self.durations: dict[str, float] = {}
         self.status: dict[str, str] = {}
         self.required: set[str] = required_full_steps() if not only else set()
+        if only == "k6":
+            self.required = stress_steps() | {"stack", "sandbox-kit", "resources", "cleanup"}
         self.env = {
             **child_environment(),
             "WORKERS": str(self.workers),
@@ -206,7 +216,7 @@ class Run:
             except (OSError, ValueError):
                 detail = "ожидание данных"
             if name in self.starts:
-                title = f"{name} завершено" if isinstance(progress, PytestProgress) and detail[:1].isdigit() else name
+                title = f"{name} завершено" if isinstance(progress, PytestProgress) and progress.ids else name
                 parts.append(f"{title} {detail}")
         if other:
             parts.append(other[0] + (f" и ещё {len(other) - 1}" if len(other) > 1 else ""))
@@ -735,7 +745,7 @@ class Run:
             self.taskiq.phase = wait
             self.result(wait, "RUNNING")
             try:
-                await asyncio.to_thread(wait_for_taskiq_idle, "flows_worker")
+                await wait_for_taskiq_idle("flows_worker")
             except TimeoutError as exc:
                 self.result(wait, "FAILED queue")
                 self.result(name, f"BLOCKED {exc}")
@@ -747,6 +757,7 @@ class Run:
             self.result(wait, "OK")
             self.taskiq.phase = name
             env = stress_environment(profile, str(self.root / name))
+            self.progress[name] = StressProgress(self.root / f"{name}.log")
             _ = await self.step(name, *command, extra={**bundle, **env})
             try:
                 count = verify_stress(self.root / name / "summary.json")
@@ -811,7 +822,7 @@ class Run:
                         await resources.wait_closed()
                         failed = report_startups(
                             resources.directory, self.root / "resources.json",
-                            required=stages | warm | ({"pytest-dispatch"} if self.paths else set()),
+                            required=stages | warm | ({"pytest-dispatch"} if self.paths else set[str]()),
                         )
                         self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
         except RuntimeError as error:

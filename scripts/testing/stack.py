@@ -17,6 +17,7 @@ scheduler под межпроцессной блокировкой. Остано
 from __future__ import annotations
 
 import argparse
+import asyncio
 import fcntl
 import json
 import math
@@ -890,18 +891,18 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
             record_exits(trace.phase)
 
 
-def wait_for_taskiq_idle(stream: str, *, timeout: float = STACK_READINESS_TIMEOUT_SEC) -> None:
-    """An interrupted HTTP client leaves its submitted work in the stream."""
+async def wait_for_taskiq_idle(stream: str, *, timeout: float = STACK_READINESS_TIMEOUT_SEC) -> None:
+    """Poll until all submitted work finishes. Cancellation must stop the poll loop."""
     deadline = time.monotonic() + timeout
     with taskiq_redis() as client:
         while True:
-            group = taskiq_group(client, stream)
+            group = await asyncio.to_thread(taskiq_group, client, stream)
             if group and group.idle:
                 return
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError(f"TaskIQ {stream} still busy after {timeout:g}s ({group})")
-            time.sleep(min(0.5, remaining))
+            await asyncio.sleep(min(0.5, remaining))
 
 
 @dataclass

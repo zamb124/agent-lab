@@ -12,7 +12,6 @@ from uuid import uuid4
 from filelock import AsyncFileLock
 from pydantic import TypeAdapter
 
-from core.types import parse_json_object
 from scripts.testing.paths import worker_label, write_json
 from scripts.testing.resources import RESOURCE_DIR
 from tests.timing.measure import append_jsonl, timing_directory
@@ -28,10 +27,12 @@ class ResourceWait(TypedDict):
     acquired: bool
 
 
+_WAIT = TypeAdapter(ResourceWait)
+
+
 def completed_waits(directory: Path) -> list[ResourceWait]:
-    validate = TypeAdapter(ResourceWait)
     return [
-        validate.validate_json(line, strict=True)
+        _WAIT.validate_json(line, strict=True)
         for path in sorted(directory.glob("*.waits.jsonl"))
         for line in path.read_text().splitlines()
     ]
@@ -49,13 +50,18 @@ def _holder(path: Path) -> str:
         return "handoff"
 
 
-def active_waits(directory: Path) -> Iterator[tuple[str, str]]:
+def active_waits(directory: Path, *, compact: bool = False) -> Iterator[tuple[str, str]]:
     for path in directory.glob("*.waiting"):
         try:
             text = path.read_text()
         except FileNotFoundError:
             continue
-        data = parse_json_object(text)
+        data = _WAIT.validate_json(text, strict=True)
+        if compact:
+            waiting = data["waiting"].partition(" ")[0]
+            owner = data["held_by"].partition(" ")[0]
+            yield path.stem, f"{waiting} ждёт {data['resource']} · владелец {owner}"
+            continue
         yield path.stem, f"{data['resource']} waiting={data['waiting']} held_by={data['held_by']}"
 
 

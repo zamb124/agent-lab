@@ -114,7 +114,7 @@ async def _external_path(access: RouterApplicationAccess, provider: str, target:
     if network == "direct_then_proxy" and router_proxy_urls(approved):
         alternate, target["alternate"] = await access.control.egress.select(endpoint, approved)
         path.alternate_proxy = alternate.proxy
-    # One pre-authorized fallback, never a second admission or a replay after delivery.
+    # The executor already has the only permitted alternate. Do not issue a second admission.
     path.can_replace = False
     return path
 

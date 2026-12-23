@@ -9,7 +9,7 @@ import pytest
 
 from core.types import parse_json_object
 from scripts.testing.evidence import Evidence
-from scripts.testing.inventory import pytest_inventory
+from scripts.testing.inventory import pytest_counts, pytest_inventory
 from tests.fixtures.clients import ServiceClients
 from tests.scripts.pytest_probe import run_pytest_probe
 
@@ -52,6 +52,10 @@ def test_skipped(): pytest.skip('missing fixture')
 """
     )
     _ = run_pytest_probe(probe, "tests.scheduling", workers=2, expected_exit=1)
+    counts = pytest_counts(tmp_path / "report", None)
+    assert counts is not None and not counts.verified
+    assert (counts.collected, counts.passed, counts.failed, counts.skipped, counts.unfinished) == (3, 0, 2, 1, 0)
+    assert "НЕ ПОДТВЕРЖДЕНО" in counts.describe()
     journal = tmp_path / "report/failures.jsonl"
     entries = [parse_json_object(line, "failure") for line in journal.read_text().splitlines()]
     assert len(entries) == 3
@@ -407,7 +411,7 @@ def test_profiles_resolve_unique_existing_sources() -> None:
             path = ROOT / node.partition("::")[0]
             assert path.exists(), node
             assert not any(ROOT / other in path.parents for other in paths), node
-    for name in ("web", "rust", "desktop-rust", "static"):
+    for name in ("web", "rust", "desktop-rust", "static", "k6"):
         assert not selection(name)
     for invalid in ("missing", "tests/../Makefile", "tests/../tests", "--collect-only"):
         with pytest.raises(ValueError):
@@ -450,6 +454,9 @@ def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: 
     inventory = pytest_inventory(tmp_path, ())
     with pytest.raises(ValueError, match="collected=3 teardown=1 unfinished=1 unseen=1 unexpected=1 malformed=1"):
         _ = verify_pytest(tmp_path, tmp_path, inventory)
+    counts = pytest_counts(tmp_path, None)
+    assert counts is not None and not counts.verified
+    assert counts.passed is None and counts.unfinished == 2
     assert not (tmp_path / "results.json").exists()
 
 
@@ -576,7 +583,12 @@ def test_junit_and_native_phases_must_agree(tmp_path: Path) -> None:
         _ = verify_pytest(tmp_path, directory, inventory)
     count = f'<property name="{SUBTEST_PROPERTY}" value="2"/>'
     _ = junit.write_text(f"<testsuite>{case.replace(prop, prop + count)}</testsuite>")
-    assert verify_pytest(tmp_path, directory, inventory).subtests == {node: outcomes}
+    checked = verify_pytest(tmp_path, directory, inventory)
+    assert checked.subtests == {node: outcomes}
+    counts = pytest_counts(directory, checked)
+    assert counts is not None and counts.verified
+    assert counts.collected == counts.passed == 1 and counts.subtests == 2
+    assert "прошли 1/1 (100%)" in counts.describe() and "сверено с JUnit" in counts.describe()
     for invalid in (
         {"phases": {node: SUCCESS[:-1]}},
         {"phases": {node: [*SUCCESS, *SUCCESS]}},
@@ -977,10 +989,15 @@ async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pyt
         assert ("LINNEX_SIM_FCM_CHECKED" in actual) == case.push
     calls.clear()
     queues: list[str] = []
-    monkeypatch.setattr("scripts.testing.stack.wait_for_taskiq_idle", queues.append)
+
+    async def wait_for_queue(stream: str) -> None:
+        queues.append(stream)
+
+    monkeypatch.setattr("scripts.testing.stack.wait_for_taskiq_idle", wait_for_queue)
     await run.stress()
     assert queues == ["flows_worker"] * len(STRESS_PROFILES)
     for profile in STRESS_PROFILES:
+        assert run.status[f"k6-{profile}-wait"] == "OK"
         assert run.status[f"k6-{profile}-evidence"].startswith("FAILED")
     assert list(calls) == ["k6-build", *(f"k6-{profile}" for profile in STRESS_PROFILES)]
     assert {env["STRESS_BUNDLE"] for env in calls.values()} == {str(run.root / "flows.js")}

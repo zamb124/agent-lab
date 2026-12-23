@@ -182,6 +182,8 @@ Router advances only after a confirmed provider rate limit or model-not-found er
 
 Under **Projects**, BYOK counts admitted requests even if a provider fails. Managed shows charges and holds separately. A hold reduces the available amount until settlement.
 
+**If a key has been revoked**, a company administrator can open [Keys](/ai-router/keys) → **Revoked keys**. Identify the key by name, project and ID. **Change history** shows who revoked it and when. **Requests** lists past operations. You cannot reactivate the key or view its secret.
+
 ### Find a charge
 
 1. Under [application keys](/ai-router/keys), select **Requests** next to the key to see its latest 20 operations. For all keys, select **Requests** on the [project](/ai-router/projects) row. Use **Older** and **Newer** to browse the history.

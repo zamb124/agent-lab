@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterator
 from pathlib import Path
 from time import time
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Protocol, final
 
 from pydantic import TypeAdapter
 
+from scripts.testing.paths import read_collection
 from scripts.testing.processes import is_live
 from scripts.testing.resources import startup_status
 
 if TYPE_CHECKING:
     from tests.timing.recorder import HeartbeatFile
 
-_IDS = TypeAdapter(list[str])
 _EVENT = TypeAdapter(dict[str, object])
+
+
+class Progress(Protocol):
+    def read(self) -> str: ...
 
 
 def fraction(done: int, total: int) -> str:
@@ -65,6 +70,25 @@ class Journal:
                 offset += len(line)
                 self.offsets[path] = offset
                 yield line
+
+
+@final
+class StressProgress:
+    """k6 reports elapsed scenario time. Only the receipt counts successful tasks."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.journal = Journal()
+        self.users = ""
+        self.duration = "подготовка нагрузки"
+
+    def read(self) -> str:
+        for line in self.journal.lines(self.path):
+            if active := re.match(rb"running \([^)]+\), (\d+/\d+) VUs", line):
+                self.users = f" · активных VU {active[1].decode()}"
+            if scenario := re.match(rb"a2a_async .*?\[\s*(\d+)%\s*\]", line):
+                self.duration = f"время профиля {scenario[1].decode()}%"
+        return self.duration + self.users
 
 
 class PhaseLog:
@@ -127,11 +151,13 @@ class PytestProgress(PhaseLog):
         self.ui: set[str] = set()
 
     def read(self) -> str:
+        from tests.timing.contention import active_waits
+
         if not self.ids:
-            collection = self.directory / "collected.json"
-            if not collection.exists() or not collection.stat().st_size:
+            collection = read_collection(self.directory)
+            if collection is None:
                 return "сбор тестов"
-            self.ids = set(_IDS.validate_json(collection.read_bytes(), strict=True))
+            self.ids = set(collection)
             self.ui = {node for node in self.ids if node.startswith("tests/ui/")}
         self.update(self.directory)
         detail = fraction(len(self.finished & self.ids), len(self.ids))
@@ -148,6 +174,9 @@ class PytestProgress(PhaseLog):
         )
         if oldest and (age := time() - oldest["phase_started_wall"]) >= 10:
             detail += f" · {describe_phase(oldest)} {age:.0f}с {oldest['nodeid'].partition('[')[0].split('::')[-1]}"
+        for directory in self.directory.glob("platform_test_timing_*"):
+            for _, wait in active_waits(directory, compact=True):
+                detail += f" · {wait}"
         return detail
 
 

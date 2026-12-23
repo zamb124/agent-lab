@@ -9,6 +9,16 @@ from pydantic import TypeAdapter
 
 CALL_TIMES = "LINNEX_TEST_CALL_TIMES"
 RUN_DIR = Path(os.environ.get("TEST_RUN_DIR", "/tmp"))
+_IDS = TypeAdapter(list[str])
+
+
+def read_collection(directory: Path) -> list[str] | None:
+    """The controller reserves an empty file before publishing the complete list."""
+    try:
+        data = (directory / "collected.json").read_bytes()
+    except FileNotFoundError:
+        return None
+    return _IDS.validate_json(data, strict=True) if data else None
 
 
 class _Gateway(Protocol):
