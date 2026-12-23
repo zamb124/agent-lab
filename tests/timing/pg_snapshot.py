@@ -15,8 +15,9 @@ from pydantic import TypeAdapter, ValidationError
 
 from core.db.migration_manifest import load_migration_manifest
 from core.db.postgres_service_databases import open_postgres_connection
+from scripts.testing.paths import write_json
 from scripts.testing.resources import RESOURCE_DIR
-from tests.timing.measure import write_json
+from tests.fixtures.test_database_env import TEST_POSTGRES_PORT
 
 # Оба представления видят весь кластер. Один снимок на все сервисы с пределом строк на базу.
 _LOCK_SQL = """
@@ -44,7 +45,6 @@ WHERE position_in_db <= $2
 """
 _BLOCKING_PIDS = TypeAdapter(list[int])
 _ROW_LIMIT = 200
-_TEST_POSTGRES_PORT = 54322
 _TEST_POSTGRES_HOSTS = frozenset({"localhost", "127.0.0.1"})
 
 
@@ -178,9 +178,9 @@ def _assert_test_postgres(dsn: str) -> None:
         raise RuntimeError(
             f"timing lock snapshot refuses host {parsed.hostname!r}; only test localhost"
         )
-    if parsed.port != _TEST_POSTGRES_PORT:
+    if parsed.port != TEST_POSTGRES_PORT:
         raise RuntimeError(
-            f"timing lock snapshot refuses port {parsed.port}; only {_TEST_POSTGRES_PORT}"
+            f"timing lock snapshot refuses port {parsed.port}; only {TEST_POSTGRES_PORT}"
         )
 
 

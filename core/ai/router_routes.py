@@ -5,9 +5,9 @@ import json
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, PrivateAttr, SecretStr, StrictBool, model_validator
+from pydantic import Field, PrivateAttr, SecretStr, StrictBool, StringConstraints, model_validator
 
 from core.ai.company_settings.crypto import decrypt_secret
 from core.ai.company_settings.schema import (
@@ -15,6 +15,7 @@ from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_SLUG,
     CompanyAIProviders,
     CompanyLLMOverride,
+    validate_provider_ref,
 )
 from core.ai.llm_config import router_connection_id
 from core.ai.providers import (
@@ -57,6 +58,8 @@ _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
 }
 
 
+type ProviderId = Annotated[Identifier, StringConstraints(strip_whitespace=False)]
+type ProviderEgress = Literal["direct", "proxy", "direct_then_proxy", "blocked"]
 type InternalScope = str | ProxyScope
 
 
@@ -190,15 +193,24 @@ class RouterDeployment(StrictBaseModel):
     network: Identifier
     draining: StrictBool = False
     inference_project: RouterProjectId | None = None
-    inference_proxy_origins: list[str] = Field(default_factory=list)
+    provider_egress: dict[ProviderId, ProviderEgress] = Field(default_factory=dict)
+    proxy_origins: list[str] = Field(default_factory=list)
     _proxy_origins: set[str] = PrivateAttr(default_factory=set)
     routes: list[RouterTarget] = Field(default_factory=list)
     flow_pools: list[FlowPoolGrant] = Field(default_factory=list)
     _pools: dict[tuple[str, str, InternalScope], FlowPoolGrant] = PrivateAttr(default_factory=dict)
     _flows: dict[tuple[str, str, InternalScope, BillingCostOrigin, str, str, str], tuple[RouterTarget, ...]] = PrivateAttr(default_factory=dict)
 
-    def requires_inference_proxy(self, endpoint: str) -> bool:
-        return normalized_http_origin(endpoint) in self._proxy_origins
+    def egress_for(
+        self, provider: str, endpoint: str, grant: Literal["direct", "proxy"] = "direct",
+    ) -> ProviderEgress:
+        """A deployment restriction applies to every caller, including discovery and Free."""
+        policy = self.provider_egress.get(provider)
+        if policy == "blocked":
+            return "blocked"
+        if grant == "proxy" or normalized_http_origin(endpoint) in self._proxy_origins:
+            return "blocked" if policy == "direct" else "proxy"
+        return policy or grant
 
     def free_pool(self, company: str, user: str, flow: InternalScope) -> FlowPoolGrant | None:
         return self._pools.get((company, user, flow))
@@ -227,14 +239,15 @@ class RouterDeployment(StrictBaseModel):
         index: dict[RouteScope, dict[str, list[RouterTarget]]] = {}
         if not self.routes and not self.flow_pools and not self.inference_project:
             raise ValueError("Missing Router grants")
-        if self.inference_proxy_origins and not self.inference_project:
-            raise ValueError("Inference proxy policy requires a project")
+        for provider in self.provider_egress:
+            if validate_provider_ref(provider, allowed_platform=tuple(LLM_PROVIDER_DEFAULT_BASE_URLS)) != provider:
+                raise ValueError("Expected a canonical Router provider")
         self._proxy_origins = set()
-        for origin in self.inference_proxy_origins:
+        for origin in self.proxy_origins:
             if not trusted_router_url(origin) or origin != normalized_http_origin(origin):
-                raise ValueError("Expected canonical Inference origin including port")
+                raise ValueError("Expected canonical Router origin including port")
             if origin in self._proxy_origins:
-                raise ValueError("Duplicate Inference proxy origin")
+                raise ValueError("Duplicate Router proxy origin")
             self._proxy_origins.add(origin)
         self._flows = {}
         self._pools = {}

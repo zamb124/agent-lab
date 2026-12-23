@@ -16,13 +16,15 @@ import json
 import sys
 from collections import defaultdict
 
-from scripts.gates.frontend.ui_canon_rules import REPO_ROOT, RULES, iter_findings
+from scripts.gates.frontend.ui_canon_rules import RULES, UiSources, iter_findings
+from scripts.gates.kit import REPO_ROOT
 
 
 def collect() -> dict[str, list[tuple[str, str, int, str]]]:
+    sources = UiSources()
     report: dict[str, list[tuple[str, str, int, str]]] = {}
     for rule in RULES:
-        report[rule.rule_id] = [(rel, scope_of(rel), line, text) for _, rel, line, text in iter_findings(rule)]
+        report[rule.rule_id] = [(rel, scope_of(rel), line, text) for _, rel, line, text in iter_findings(rule, sources)]
     return report
 
 
@@ -35,11 +37,16 @@ def scope_of(rel: str) -> str:
     return parts[0]
 
 
+class _Options(argparse.Namespace):
+    json: bool = False
+    md: bool = False
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--json", action="store_true", help="записать reports/ui-kostyli.json")
-    parser.add_argument("--md", action="store_true", help="markdown-таблица")
-    args = parser.parse_args()
+    _ = parser.add_argument("--json", action="store_true", help="записать reports/ui-kostyli.json")
+    _ = parser.add_argument("--md", action="store_true", help="markdown-таблица")
+    args = parser.parse_args(namespace=_Options())
 
     rules_by_id = {r.rule_id: r for r in RULES}
     report = collect()
@@ -64,7 +71,7 @@ def main() -> int:
         }
         out_path = REPO_ROOT / "reports" / "ui-kostyli.json"
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        _ = out_path.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"report_ui_kostyli: {out_path.relative_to(REPO_ROOT)} ({total} findings)")
         return 0
 

@@ -72,7 +72,7 @@ def _custom_ref_id(value: str) -> str:
     return value[len(CUSTOM_PROVIDER_REF_PREFIX) :].strip()
 
 
-def _validate_provider_ref(
+def validate_provider_ref(
     value: str,
     *,
     allow_custom: bool = True,
@@ -131,7 +131,7 @@ class CompanyLLMOverride(BaseModel):
     @field_validator("provider")
     @classmethod
     def _v_provider(cls, v: str) -> str:
-        return _validate_provider_ref(v, allow_custom=True)
+        return validate_provider_ref(v, allow_custom=True)
 
     @field_validator("base_url")
     @classmethod
@@ -190,7 +190,7 @@ class CompanyLLMOverride(BaseModel):
                     f"fallback_models[{idx}]: provider=linnex_llm supports "
                     + "model='free' or a provider-prefixed free-pool model '<provider>:<model_id>'"
                 )
-            _ = _validate_provider_ref(fallback.provider, allow_custom=True)
+            _ = validate_provider_ref(fallback.provider, allow_custom=True)
             secret_fields = {
                 "connection_id": fallback.connection_id,
                 "base_url": fallback.base_url,
@@ -234,7 +234,7 @@ class CompanyEmbeddingOverride(BaseModel):
     def _v_provider(cls, v: str) -> str:
         s = v.strip()
         if _is_custom_ref(s):
-            return _validate_provider_ref(s, allow_custom=True)
+            return validate_provider_ref(s, allow_custom=True)
         return validate_platform_provider_for_capability(s, AICapability.EMBEDDING)
 
     @field_validator("model")
@@ -283,7 +283,7 @@ class CompanyRerankOverride(BaseModel):
             return None
         s = v.strip()
         if _is_custom_ref(s):
-            return _validate_provider_ref(s, allow_custom=True)
+            return validate_provider_ref(s, allow_custom=True)
         return validate_platform_provider_for_capability(s, AICapability.RERANK)
 
     @field_validator("model")
@@ -345,7 +345,7 @@ class CompanyVoiceOverride(BaseModel):
         if not s:
             raise ValueError('voice provider cannot be empty')
         if _is_custom_ref(s):
-            return _validate_provider_ref(s, allow_custom=True)
+            return validate_provider_ref(s, allow_custom=True)
         if not all(c.isalnum() or c in ("-", "_") for c in s) or len(s) > 32:
             raise ValueError(f"voice provider {v!r} is invalid")
         return s

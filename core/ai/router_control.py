@@ -211,7 +211,11 @@ class RouterControl:
         if operation is None or operation.network_path is None:
             raise ValueError("Missing Router network binding")
         path = NetworkPath.model_validate(operation.network_path)
-        if bool(receipt.proxy_attempt) != bool(path.failed_proxy):
+        if receipt.proxy_attempt and path.alternate_proxy and path.proxy is None:
+            # Only an alternate bound to this admission may report proxy measurements.
+            path.proxy = path.alternate_proxy
+            path.failed_direct = True
+        if bool(receipt.proxy_attempt) != bool(path.failed_proxy or path.failed_direct):
             raise ValueError("Stale Router proxy attempt")
         failed = receipt.proxy_connect_failed is True
         self.egress.validate(path, receipt.proxy_connect_us, failed=failed)

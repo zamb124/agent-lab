@@ -301,7 +301,10 @@ async def test_project_limit_is_atomic_across_keys_and_does_not_reset_on_edit(
     change = RouterProjectLimits(
         project_id=project, revision=0, managed_daily_limit_rub=Decimal("10"), byok_daily_requests=1,
     )
+    initial = (await service().router_project_budgets(company, [project], at=utcnow()))[project]
+    assert initial.revision == 0 and initial.updated_by is None and initial.updated_at is None
     budget = await service().update_router_project_limits(company, system_user_id, change)
+    assert budget.updated_by == system_user_id and budget.updated_at is not None
     assert budget.revision == 1 and budget.managed.remaining_rub == 10 and budget.byok_remaining == 1
     with pytest.raises(PlatformConflictError):
         _ = await service().update_router_project_limits(company, system_user_id, change)
@@ -319,6 +322,8 @@ async def test_project_limit_is_atomic_across_keys_and_does_not_reset_on_edit(
     reduced = change.model_copy(update={"revision": 1, "managed_daily_limit_rub": Decimal("0.1")})
     snapshot = await service().update_router_project_limits(company, system_user_id, reduced)
     assert snapshot.revision == 2 and snapshot.byok_admissions == int(byok)
+    assert snapshot.updated_by == system_user_id and snapshot.updated_at is not None
+    assert snapshot.updated_at >= budget.updated_at
     assert snapshot.byok_remaining == int(not byok)
     assert snapshot.managed.held_rub == (0 if byok else 10)
     assert snapshot.managed.remaining_rub == (Decimal("0.1") if byok else 0)
@@ -331,7 +336,11 @@ async def test_project_limit_is_atomic_across_keys_and_does_not_reset_on_edit(
     settled, fresh = await service().settle_router_operation(company, completed(first, 0.00125))
     assert fresh and settled.held_rub == 0
     assert settled.charged_rub == (0 if byok else Decimal("0.125"))
-    again = await service().router_project_budgets(company, [project], at=winner.created_at + timedelta(days=1))
+    reset = snapshot.managed.resets_at
+    previous = await service().router_project_budgets(company, [project], at=reset - timedelta(microseconds=1))
+    assert previous[project].managed.charged_rub == settled.charged_rub
+    assert previous[project].byok_remaining == int(not byok)
+    again = await service().router_project_budgets(company, [project], at=reset)
     assert again[project].byok_remaining == 1 and again[project].managed.remaining_rub == Decimal("0.1")
     assert again[project].managed.charged_rub == 0
 

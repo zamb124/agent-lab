@@ -117,6 +117,8 @@ export interface ApiKeyCreated {
     "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
+    "previous_valid_until"?: string | null | undefined;
+    "previous_last_used"?: string | null | undefined;
     "secret": string | null;
     "message"?: string | undefined;
     [key: string]: unknown;
@@ -144,6 +146,8 @@ export interface ApiKeyListItem {
     "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
+    "previous_valid_until"?: string | null | undefined;
+    "previous_last_used"?: string | null | undefined;
     [key: string]: unknown;
 }
 
@@ -173,6 +177,8 @@ export interface ApiKeyRenamed {
     "router_budget"?: RouterDailyBudget | null | undefined;
     "created_at": string;
     "last_used": string | null;
+    "previous_valid_until"?: string | null | undefined;
+    "previous_last_used"?: string | null | undefined;
     "success"?: boolean | undefined;
     [key: string]: unknown;
 }
@@ -183,6 +189,37 @@ export interface ApiKeyRenamed {
 export interface ApiKeyRevoked {
     "success"?: boolean | undefined;
     "message"?: string | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * ApiKeyRotated
+ */
+export interface ApiKeyRotated {
+    "key_id": string;
+    "name": string;
+    "key_prefix": string;
+    "paused": boolean;
+    "revision": number;
+    "scopes": string[];
+    "router_policy"?: RouterKeyPolicy | null | undefined;
+    "router_budget"?: RouterDailyBudget | null | undefined;
+    "created_at": string;
+    "last_used": string | null;
+    "previous_valid_until"?: string | null | undefined;
+    "previous_last_used"?: string | null | undefined;
+    "secret": string | null;
+    [key: string]: unknown;
+}
+
+/**
+ * ArchivedRouterKey
+ */
+export interface ArchivedRouterKey {
+    "key_id": RouterKeyId;
+    "name": string;
+    "project_id": RouterProjectId;
+    "created_at": string;
     [key: string]: unknown;
 }
 
@@ -1693,6 +1730,17 @@ export interface OffsetPage_ApiKeyListItem_ {
 }
 
 /**
+ * OffsetPage[ArchivedRouterKey]
+ */
+export interface OffsetPage_ArchivedRouterKey_ {
+    "items": ArchivedRouterKey[];
+    "total": number;
+    "limit": number;
+    "offset": number;
+    [key: string]: unknown;
+}
+
+/**
  * OffsetPage[BadgeResponse]
  */
 export interface OffsetPage_BadgeResponse_ {
@@ -2110,6 +2158,37 @@ export interface RouterImageParameter {
     [key: string]: unknown;
 }
 
+/**
+ * RouterKeyEvent
+ */
+export interface RouterKeyEvent {
+    "revision": number;
+    "actor_id": string;
+    "action": "issued" | "paused" | "resumed" | "revoked" | "rotated" | "overlap_ended" | "renamed";
+    "created_at": string;
+    "overlap_until": string | null;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterKeyHistory
+ */
+export interface RouterKeyHistory {
+    "key_id": RouterKeyId;
+    "items": RouterKeyEvent[];
+    "next_before": number | null;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterKeyHistoryPayload
+ */
+export interface RouterKeyHistoryPayload {
+    "key_id": RouterKeyId;
+    "before"?: number | null | undefined;
+    [key: string]: unknown;
+}
+
 export type RouterKeyId = string;
 
 /**
@@ -2131,6 +2210,16 @@ export interface RouterKeyPolicy {
     "grants": Record<string, RouterMethod[]>;
     "expires_at": string;
     "daily_limit_rub"?: RouterDailyLimit | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterKeyRotationPayload
+ */
+export interface RouterKeyRotationPayload {
+    "mode": "immediate" | "hour" | "day" | "finish";
+    "revision": number;
+    "key_id": RouterKeyId;
     [key: string]: unknown;
 }
 
@@ -2162,6 +2251,8 @@ export interface RouterProjectBudget {
     "revision": number;
     "managed_daily_limit_rub": RouterDailyLimit | null;
     "byok_daily_requests": number | null;
+    "updated_by": string | null;
+    "updated_at": string | null;
     "managed": RouterDailyBudget;
     "byok_admissions": Counter;
     "byok_remaining": Counter | null;
@@ -2642,10 +2733,13 @@ export interface FrontendCommandMap {
     "frontend/ai_providers/llm_context_update_requested": { payload: LLMContextPatch; result: AIProvidersMutationResult },
     "frontend/ai_providers/resolved_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "frontend/ai_providers/snapshot_requested": { payload: AIProvidersSnapshotPayload; result: Record<string, JsonValue> },
+    "frontend/api_keys/archive_requested": { payload: OffsetPayload; result: OffsetPage_ArchivedRouterKey_ },
     "frontend/api_keys/create_requested": { payload: ApiKeyCreate; result: ApiKeyCreated },
+    "frontend/api_keys/history_requested": { payload: RouterKeyHistoryPayload; result: RouterKeyHistory },
     "frontend/api_keys/list_requested": { payload: OffsetPayload; result: OffsetPage_ApiKeyListItem_ },
     "frontend/api_keys/pause_requested": { payload: RouterKeyPausePayload; result: ApiKeyListItem },
     "frontend/api_keys/remove_requested": { payload: ApiKeyIdPayload; result: ApiKeyRevoked },
+    "frontend/api_keys/rotate_requested": { payload: RouterKeyRotationPayload; result: ApiKeyRotated },
     "frontend/api_keys/update_requested": { payload: ApiKeyRenamePayload; result: ApiKeyRenamed },
     "frontend/authz_explorer/by_object_requested": { payload: AuthzExplorerByObjectPayload; result: AuthzExplorerByObjectResponse },
     "frontend/authz_explorer/by_user_requested": { payload: AuthzExplorerByUserPayload; result: AuthzExplorerByUserResponse },
@@ -2762,9 +2856,15 @@ export interface FrontendEventMap {
     "frontend/ai_providers/snapshot_failed": PlatformCommandEventPayload,
     "frontend/ai_providers/snapshot_requested": PlatformCommandEventPayload,
     "frontend/ai_providers/snapshot_succeeded": PlatformCommandEventPayload,
+    "frontend/api_keys/archive_failed": PlatformCommandEventPayload,
+    "frontend/api_keys/archive_requested": PlatformCommandEventPayload,
+    "frontend/api_keys/archive_succeeded": PlatformCommandEventPayload,
     "frontend/api_keys/create_failed": PlatformCommandEventPayload,
     "frontend/api_keys/create_requested": PlatformCommandEventPayload,
     "frontend/api_keys/create_succeeded": PlatformCommandEventPayload,
+    "frontend/api_keys/history_failed": PlatformCommandEventPayload,
+    "frontend/api_keys/history_requested": PlatformCommandEventPayload,
+    "frontend/api_keys/history_succeeded": PlatformCommandEventPayload,
     "frontend/api_keys/list_failed": PlatformCommandEventPayload,
     "frontend/api_keys/list_requested": PlatformCommandEventPayload,
     "frontend/api_keys/list_succeeded": PlatformCommandEventPayload,
@@ -2774,6 +2874,9 @@ export interface FrontendEventMap {
     "frontend/api_keys/remove_failed": PlatformCommandEventPayload,
     "frontend/api_keys/remove_requested": PlatformCommandEventPayload,
     "frontend/api_keys/remove_succeeded": PlatformCommandEventPayload,
+    "frontend/api_keys/rotate_failed": PlatformCommandEventPayload,
+    "frontend/api_keys/rotate_requested": PlatformCommandEventPayload,
+    "frontend/api_keys/rotate_succeeded": PlatformCommandEventPayload,
     "frontend/api_keys/update_failed": PlatformCommandEventPayload,
     "frontend/api_keys/update_requested": PlatformCommandEventPayload,
     "frontend/api_keys/update_succeeded": PlatformCommandEventPayload,

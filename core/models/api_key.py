@@ -4,12 +4,12 @@ import hashlib
 import json
 import secrets
 from base64 import urlsafe_b64encode
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import ClassVar, Literal, Self
 from uuid import UUID
 
 from oxyde import Field as DbField
-from oxyde import atomic
+from oxyde import Q, atomic
 from pydantic import SerializerFunctionWrapHandler, model_serializer
 
 from core.context import require_active_company
@@ -40,6 +40,9 @@ class ApiKeyRecord(PlatformModel):
     name: str = DbField()
     key_hash: str = DbField(db_unique=True)
     key_prefix: str = DbField()
+    previous_hash: str | None = DbField(default=None, db_index=True)
+    previous_valid_until: datetime | None = instant_field(default=None)
+    previous_last_used: datetime | None = instant_field(default=None)
     scopes: list[str] = DbField(default_factory=list, db_type="JSONB")
     router_policy: JsonObject | None = DbField(default=None, db_type="JSONB")
     created_by: str = DbField(db_index=True)
@@ -52,8 +55,8 @@ class ApiKeyRecord(PlatformModel):
     @model_serializer(mode="wrap", when_used="json")
     def _json_without_key_hash(self, handler: SerializerFunctionWrapHandler) -> JsonObject:
         payload = require_serializer_json_object(handler, self, "ApiKeyRecord")
-        if "key_hash" in payload:
-            del payload["key_hash"]
+        _ = payload.pop("key_hash", None)
+        _ = payload.pop("previous_hash", None)
         return payload
 
     @staticmethod
@@ -62,6 +65,11 @@ class ApiKeyRecord(PlatformModel):
         identity = json.dumps(["router-key-v1", company_id, created_by, issuance_id.hex], separators=(",", ":"))
         value = hashlib.sha256(identity.encode()).digest()[:16]
         return "key_" + urlsafe_b64encode(value).decode("ascii").rstrip("=")
+
+    @staticmethod
+    def _credential(prefix: str) -> tuple[str, str]:
+        secret = prefix + secrets.token_urlsafe(32)
+        return secret, hashlib.sha256(secret.encode()).hexdigest()
 
     @classmethod
     async def issue(
@@ -79,14 +87,14 @@ class ApiKeyRecord(PlatformModel):
                 raise ValueError("Invalid Router scope or expiry")
             prefix = ROUTER_KEY_PREFIX
             key_id = cls.router_key_id(company_id, created_by, router_issuance_id)
-        secret = prefix + secrets.token_urlsafe(32)
+        secret, digest = cls._credential(prefix)
         async with atomic(using="shared"):
             record = await cls.objects.create(
                 instance=cls(
                     key_id=key_id,
                     company_id=company_id,
                     name=name,
-                    key_hash=hashlib.sha256(secret.encode()).hexdigest(),
+                    key_hash=digest,
                     key_prefix=secret[:12],
                     scopes=scopes,
                     router_policy=model_json_object(router_policy) if router_policy else None,
@@ -105,19 +113,14 @@ class ApiKeyRecord(PlatformModel):
         return company_id
 
     @classmethod
-    async def page_active_by_created_at_desc(
-        cls,
-        company_id: str,
-        *,
-        limit: int = 200,
-        offset: int = 0,
-        include_router: bool = False,
+    async def page_by_created_at_desc(
+        cls, company_id: str, *, limit: int, offset: int,
+        view: Literal["platform", "active", "router_archive"],
     ) -> tuple[list[Self], int]:
-        """Окно не отозванных ключей компании, ORDER BY created_at DESC. limit по умолчанию 200, offset по умолчанию 0. company_id не активной компании — ValueError."""
-        scoped_company_id = cls._require_company(company_id)
-        query = cls.objects.filter(company_id=scoped_company_id, revoked=False)
-        if not include_router:
-            query = query.filter(router_policy__isnull=True)
+        archive = view == "router_archive"
+        query = cls.objects.filter(company_id=cls._require_company(company_id), revoked=archive)
+        if view != "active":
+            query = query.filter(router_policy__isnull=not archive)
         total = await query.count()
         rows = await (
             query.order_by("-created_at", "key_id")
@@ -136,12 +139,25 @@ class ApiKeyRecord(PlatformModel):
         if not token.startswith(ROUTER_KEY_PREFIX):
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
-        query = cls.objects.filter(key_hash=digest, revoked=False, paused=False, router_policy__isnull=False)
-        if mark_used:
-            # UPDATE takes the row lock. The admission transaction rolls this timestamp back on denial.
-            rows = await query.update(last_used=utcnow(), returning=True)
-            return rows[0] if rows else None
-        return await query.get_or_none()
+        query = cls.objects.filter(revoked=False, paused=False, router_policy__isnull=False).filter(
+            Q(key_hash=digest) | Q(previous_hash=digest)
+        )
+        # Admission holds this lock until the reservation commits. Check the clock
+        # after waiting for a concurrent rotation, including at the exact cutoff.
+        record = await (query.for_update() if mark_used else query).get_or_none()
+        if record is None:
+            return None
+        now = utcnow()
+        if record.key_hash == digest:
+            if mark_used:
+                record.last_used = now
+                _ = await record.save(update_fields=["last_used"])
+        elif record.previous_valid_until is None or now >= record.previous_valid_until:
+            return None
+        elif mark_used:
+            record.previous_last_used = now
+            _ = await record.save(update_fields=["previous_last_used"])
+        return record
 
     @classmethod
     async def touch_last_used(cls, key_id: str, company_id: str) -> None:
@@ -152,14 +168,56 @@ class ApiKeyRecord(PlatformModel):
             raise ValueError(f"API key {key_id} not found")
 
     @classmethod
-    async def update_name_by_key_id(cls, key_id: str, company_id: str, name: str) -> Self | None:
-        """Возвращает ту же версию строки, которую обновила команда."""
-        rows = await cls.objects.filter(
-            key_id=key_id,
-            company_id=cls._require_company(company_id),
-            revoked=False,
-        ).update(name=name, returning=True)
-        return rows[0] if rows else None
+    async def _lock_active(cls, key_id: str, company_id: str) -> Self | None:
+        return await cls.objects.filter(
+            key_id=key_id, company_id=cls._require_company(company_id), revoked=False,
+        ).for_update().get_or_none()
+
+    @classmethod
+    async def update_name_by_key_id(cls, key_id: str, company_id: str, name: str, actor_id: str) -> Self | None:
+        async with atomic(using="shared"):
+            key = await cls._lock_active(key_id, company_id)
+            if key is None or key.name == name:
+                return key
+            key.name = name
+            await key._commit_change(actor_id, "renamed", ["name"])
+            return key
+
+    @classmethod
+    async def rotate(
+        cls, key_id: str, company_id: str, actor_id: str, *, revision: int,
+        mode: Literal["immediate", "hour", "day", "finish"],
+    ) -> tuple[Self, str | None] | None:
+        """Replace only credential material. The grant and its ledger retain one identity."""
+        async with atomic(using="shared"):
+            key = await cls._lock_active(key_id, company_id)
+            if key is None or key.router_policy is None:
+                return None
+            now = utcnow()
+            expires = RouterKeyPolicy.model_validate(key.router_policy).expires_at
+            overlapping = key.previous_valid_until is not None and key.previous_valid_until > now
+            if revision != key.revision:
+                raise KeyStateConflict
+            if mode == "finish":
+                if not overlapping:
+                    raise KeyStateConflict
+                key.previous_hash = None
+                key.previous_valid_until = now
+                await key._commit_change(actor_id, "overlap_ended", ["previous_hash", "previous_valid_until"])
+                return key, None
+            if key.paused or expires <= now or (overlapping and mode != "immediate"):
+                raise KeyStateConflict
+            hours = {"immediate": 0, "hour": 1, "day": 24}[mode]
+            key.previous_hash = key.key_hash if hours else None
+            key.previous_valid_until = min(now + timedelta(hours=hours), expires) if hours else None
+            key.previous_last_used = key.last_used
+            secret, key.key_hash = cls._credential(ROUTER_KEY_PREFIX)
+            key.key_prefix = secret[:12]
+            key.last_used = None
+            await key._commit_change(actor_id, "rotated", [
+                "previous_hash", "previous_valid_until", "previous_last_used", "key_hash", "key_prefix", "last_used",
+            ])
+            return key, secret
 
     @classmethod
     async def change_access(
@@ -168,9 +226,7 @@ class ApiKeyRecord(PlatformModel):
     ) -> Self | None:
         """Lock the same row as admission. Revocation is terminal even for a paused key."""
         async with atomic(using="shared"):
-            key = await cls.objects.filter(
-                key_id=key_id, company_id=cls._require_company(company_id), revoked=False,
-            ).for_update().get_or_none()
+            key = await cls._lock_active(key_id, company_id)
             if key is None:
                 return None
             if action == "revoked":
@@ -183,13 +239,19 @@ class ApiKeyRecord(PlatformModel):
                 if action == "resumed" and RouterKeyPolicy.model_validate(key.router_policy).expires_at <= utcnow():
                     raise KeyStateConflict
             key.paused = action == "paused"
-            key.revision += 1
-            _ = await key.save(update_fields=["paused", "revoked", "revision"])
-            if key.router_policy is not None:
-                await key._log_change(actor_id, action)
+            await key._commit_change(actor_id, action, ["paused", "revoked"])
             return key
+
+    async def _commit_change(self, actor_id: str, action: RouterKeyAction, fields: list[str]) -> None:
+        if self.router_policy is not None:
+            self.revision += 1
+            fields.append("revision")
+        _ = await self.save(update_fields=fields)
+        if self.router_policy is not None:
+            await self._log_change(actor_id, action)
 
     async def _log_change(self, actor_id: str, action: RouterKeyAction) -> None:
         await RouterKeyChange.append(
             company_id=self.company_id, key_id=self.key_id, revision=self.revision, actor_id=actor_id, action=action,
+            overlap_until=self.previous_valid_until if action == "rotated" else None,
         )

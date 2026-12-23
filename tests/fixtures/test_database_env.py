@@ -37,7 +37,8 @@ if len({TEST_RAG_PORT, TEST_NETWORKLE_PORT, TEST_SANDBOX_PORT, TEST_ROUTER_PROVI
 
 
 # Match the IPv4-only port published by docker-compose-test.yaml for every service.
-_POSTGRES_TEST = "postgresql+asyncpg://platform_user:admin@127.0.0.1:54322"
+TEST_POSTGRES_PORT = 54322
+_POSTGRES_TEST = f"postgresql+asyncpg://platform_user:admin@127.0.0.1:{TEST_POSTGRES_PORT}"
 _ROOT = Path(__file__).resolve().parents[2]
 _OPENFGA_TEST_ENV_PATH = _ROOT / "reports" / "openfga-test.env"
 

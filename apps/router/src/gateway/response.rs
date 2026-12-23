@@ -30,7 +30,7 @@ pub(super) struct Receipt {
     inference_units: Option<u64>,
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
-    pub(super) proxy_connection: Option<crate::transport::ProxyConnection>,
+    pub(super) proxy_connection: Option<crate::transport::ConnectionSample>,
     pub(super) replacement: bool,
     submitted: bool,
 }

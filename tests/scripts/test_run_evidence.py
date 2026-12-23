@@ -453,6 +453,18 @@ def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: 
     assert not (tmp_path / "results.json").exists()
 
 
+@pytest.mark.parametrize("controller_started", [False, True])
+def test_interruption_before_collection_has_no_receipt(tmp_path: Path, controller_started: bool) -> None:
+    from scripts.testing.inventory import verify_pytest
+    from scripts.testing.progress import PytestProgress
+
+    if controller_started:
+        _ = Evidence(tmp_path)
+    assert PytestProgress(tmp_path).read() == "сбор тестов"
+    with pytest.raises(ValueError, match="не завершил сбор тестов"):
+        _ = verify_pytest(tmp_path, tmp_path, pytest_inventory(tmp_path, ()))
+
+
 async def test_cancelled_suite_reports_missing_results(tmp_path: Path) -> None:
     from scripts.testing.run import Run
 
@@ -482,8 +494,8 @@ def test_interrupted_heartbeat_identifies_workers_before_phase_reports(tmp_path:
     import time
 
     from scripts.testing.inventory import verify_pytest
+    from scripts.testing.paths import write_json
     from scripts.testing.progress import PytestProgress
-    from tests.timing.measure import write_json
 
     Evidence(tmp_path).collect(["loading", "running", "done", "unseen"])
     timing = tmp_path / "platform_test_timing_1"

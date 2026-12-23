@@ -247,7 +247,7 @@ async def _exercise_project(
     # The real Frontend applies the FREE company plan to the token catalog.
     await check_project_receipt(http, issuer.headers, target, request_id, llm_multiplier=Decimal("1.5"))
     _ = await page.reload(wait_until="domcontentloaded")
-    row = keys.locator("tbody tr").filter(has_text=name)
+    row = keys.locator("tbody tr:has([data-action=manage-key])").filter(has_text=name)
     await expect(row).to_be_visible(timeout=30_000)
     await expect(banner).to_have_count(0)
     _ = await page.goto(f"{origin}/ai-router/projects", wait_until="domcontentloaded")
@@ -288,10 +288,35 @@ async def _exercise_project(
         await row.locator("[data-action=resume]").click()
         await expect(row.locator("[data-action=pause]")).to_be_visible()
         assert [model.id for model in (await second.models.list()).data] == [target.model_id]
+    await row.locator("[data-action=manage-key]").click()
+    panel = keys.locator(".key-panel")
+    await expect(panel.locator(".event").first).to_be_visible()
+    await panel.locator("[data-rotation=hour]").click()
+    await panel.locator("[data-action=confirm-rotation]").click()
+    replacement = await banner.locator(".secret code").inner_text(timeout=15_000)
+    assert replacement != secret
+    async with sdk(peer, secret) as initial_client, sdk(router, replacement) as current:
+        assert [model.id for model in (await initial_client.models.list()).data] == [target.model_id]
+        assert [model.id for model in (await current.models.list()).data] == [target.model_id]
+        await panel.locator("[data-rotation=finish]").click()
+        await panel.locator("[data-action=confirm-rotation]").click()
+        await expect(panel.locator("[data-rotation=hour]")).to_be_visible()
+        with pytest.raises(AuthenticationError):
+            _ = await initial_client.models.list()
+        assert [model.id for model in (await current.models.list()).data] == [target.model_id]
     await row.locator("button.btn-danger").click()
     await page.locator("platform-confirm-modal .confirm-actions button").last.click()
     await expect(row).to_have_count(0, timeout=15_000)
-    async with sdk(peer, secret) as client:
+    await keys.locator("[data-action=archive]").click()
+    archived = keys.locator(".archive .key-panel").filter(has_text=name)
+    await expect(archived).to_be_visible(timeout=15_000)
+    await expect(archived.locator("[data-rotation], [data-action=resume], [data-action=copy-rules]")).to_have_count(0)
+    await archived.locator("[data-action=archive-history]").click()
+    await expect(archived.locator(".event")).to_have_count(6, timeout=15_000)
+    await archived.locator("[data-action=key-activity]").click()
+    await expect(receipt.locator('.receipt-state[data-state="settled"]')).to_be_visible(timeout=15_000)
+    await expect(banner).to_have_count(0)
+    async with sdk(peer, replacement) as client:
         with pytest.raises(AuthenticationError):
             _ = await client.models.list()
     assert len(sends) == before + 1

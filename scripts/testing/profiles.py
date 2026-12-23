@@ -180,6 +180,7 @@ _SLICES = {
         "tests/flows/e2e/test_code_agent_cheetah_e2e.py::test_code_agent_cheetah_flow_ui_chat",
     ),
     "web": (),
+    "k6": (),
     "static": (),
     "rust": (),
     "desktop-rust": (),

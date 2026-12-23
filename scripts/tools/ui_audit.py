@@ -32,6 +32,7 @@ from pathlib import Path
 
 from scripts.gates.frontend.ui_canon_rules import (
     RULES,
+    UiSources,
     blank_comments,
     blank_string_literals,
     iter_findings,
@@ -281,9 +282,10 @@ def section_pipeline() -> dict[str, bool]:
 
 
 def section_signatures(top: int) -> dict[str, RuleSummary]:
+    sources = UiSources()
     out: dict[str, RuleSummary] = {}
     for rule in sorted(RULES, key=lambda r: (r.severity != "hard", r.rule_id)):
-        findings = iter_findings(rule)
+        findings = iter_findings(rule, sources)
         if not findings:
             continue
         zones = Counter(scope_of(path) for _, path, _, _ in findings)
@@ -293,13 +295,14 @@ def section_signatures(top: int) -> dict[str, RuleSummary]:
 
 
 def section_hidden() -> Findings:
+    sources = UiSources()
     hidden: Findings = {}
     for rule in RULES:
         if not rule.exempt_in_embed_closure:
             continue
-        shown = {(path, line) for _, path, line, _ in iter_findings(rule)}
+        shown = {(path, line) for _, path, line, _ in iter_findings(rule, sources)}
         unexempted = replace(rule, exempt_in_embed_closure=False)
-        extra = [f"{path}:{line}" for _, path, line, _ in iter_findings(unexempted) if (path, line) not in shown]
+        extra = [f"{path}:{line}" for _, path, line, _ in iter_findings(unexempted, sources) if (path, line) not in shown]
         if extra:
             hidden[f"{rule.rule_id} (embed closure)"] = extra
     pragma = re.compile(r"ui-canon:\s*allow\s+(\w+)")

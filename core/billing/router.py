@@ -79,6 +79,8 @@ class RouterProjectLimits(StrictBaseModel):
 
 
 class RouterProjectBudget(RouterProjectLimits):
+    updated_by: str | None
+    updated_at: Instant | None
     managed: RouterDailyBudget
     byok_admissions: Counter
     byok_remaining: Counter | None
@@ -305,7 +307,7 @@ class RouterReceipt(StrictBaseModel):
             raise ValueError("Conflicting proxy observations")
         if self.inference_units is not None and (
             self.outcome != "completed" or self.usage is not None
-            or self.proxy_attempt or self.proxy_connect_failed
+            or self.proxy_connect_failed
         ):
             raise ValueError("Invalid inference receipt")
         if self.outcome == "completed" and self.inference_units is None and (self.usage is None or self.proxy_connect_failed):

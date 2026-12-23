@@ -144,7 +144,10 @@ class RouterApplicationAccess:
         for target in self.deployment.for_scope(scope, models):
             if methods is not None and not any(method in methods for method in target.methods):
                 continue
-            if target.egress == "proxy":
+            policy = self.deployment.egress_for(target.provider, target.endpoint, target.egress)
+            if policy == "blocked":
+                continue
+            if policy == "proxy":
                 if allowed_proxies is None:
                     allowed_proxies = router_proxy_urls(self.proxy.proxies) if self.proxy.enabled else []
                 if not allowed_proxies:
@@ -489,20 +492,25 @@ class RouterApplicationAccess:
                     raise RouterAccessDenied
                 call.check_image_parameters(parameters)
         timing.begin("egress")
-        if planned.egress == "proxy" and not self.proxy.enabled:
+        network = self.deployment.egress_for(planned.provider, planned.endpoint, planned.egress)
+        if network == "blocked" or (network == "proxy" and not self.proxy.enabled):
             raise RouterAccessDenied
         previous = None
         if reconnect:
             original = await RouterOperation.get(str(call.operation_id))
             if (original is None or not original.allows_reconnect() or original.network_path is None
                     or original.company_id != planned.company_id or original.principal_id != principal_id
-                    or original.request_digest != call.request_digest or planned.egress != "proxy"):
+                    or original.request_digest != call.request_digest or network == "direct" or not self.proxy.enabled):
                 raise RouterAccessDenied
             previous = NetworkPath.model_validate(original.network_path)
+            if (previous.proxy is None) != (network == "direct_then_proxy"):
+                raise RouterAccessDenied
         # Read optional network statistics before taking the key and company locks.
         path, egress = await self.control.egress.select(
-            planned.endpoint, self.proxy.proxies if planned.egress == "proxy" else None, previous=previous,
+            planned.endpoint, self.proxy.proxies if network == "proxy" or reconnect else None, previous=previous,
         )
+        if network == "direct_then_proxy" and not reconnect:
+            path.can_replace = self.proxy.enabled and bool(router_proxy_urls(self.proxy.proxies))
         timing.begin("key_lock")
         async with atomic(using="shared"):
             current = None
@@ -518,9 +526,11 @@ class RouterApplicationAccess:
 
             def authorize(company: Company) -> tuple[RouterAdmission, RouterConnection]:
                 timing.begin("resolve")
-                if company.status != "active" or (
-                    path.proxy is not None and egress["url"] not in router_proxy_urls(self.proxy.proxies)
-                ):
+                if (company.status != "active"
+                        or self.deployment.egress_for(planned.provider, planned.endpoint, planned.egress) != network
+                        or (path.proxy is not None and (
+                            not self.proxy.enabled or egress["url"] not in router_proxy_urls(self.proxy.proxies)
+                        ))):
                     raise RouterAccessDenied
                 selection_digest = None
                 if flow is not None:
@@ -576,6 +586,6 @@ class RouterApplicationAccess:
                     "can_replace_proxy": path.can_replace,
                 })
         timing.begin(None)
-        if previous is not None:
+        if previous is not None and previous.proxy is not None:
             await self.control.egress.observe(previous, None, failed=True)
         return operation, grant

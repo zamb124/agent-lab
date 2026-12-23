@@ -3,12 +3,7 @@ import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js'
 import '@platform/lib/components/fields/platform-field.js';
 import type { RouterProjectBudget, RouterProjectLimits } from '@platform/lib/events/wire/frontend.gen.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
-import { routerLimitWindow, validDailyAmount } from '../_helpers/router-key.js';
-
-function limitInput(amount: RouterProjectBudget['managed_daily_limit_rub']) {
-    const value = String(amount ?? '');
-    return /e-/i.test(value) ? Number(value).toFixed(8) : value;
-}
+import { limitInput, routerLimitWindow, validDailyAmount } from '../_helpers/router-key.js';
 
 export class RouterProjectLimitsModal extends PlatformFormModal {
     static modalKind = 'frontend.router_project_limits';

@@ -19,7 +19,7 @@ from starlette.types import Message, Receive, Scope, Send
 from apps.frontend.di import FrontendDi
 from core.ai.router_access import AdmissionTiming, RouterApplicationAccess
 from core.ai.router_control import RouterCall, RouterControl
-from core.ai.router_routes import RouterTarget
+from core.ai.router_routes import ProviderEgress, RouterTarget
 from core.billing.router import RouterReceipt
 from core.config.models import ProxyConfig
 from core.http.proxy_pool import ProxyPool
@@ -45,7 +45,7 @@ from tests.router.media import WAV
 
 async def setup_proxy(
     client: AsyncClient, auth: dict[str, str], di: FrontendDi, control: RouterControl, mode: str, proxies: list[str],
-    *, daily_limit: str = "1",
+    *, daily_limit: str = "1", provider_policy: ProviderEgress | None = None,
 ) -> tuple[RouterApplicationAccess, str]:
     managed = mode == "managed"
     grant = policy("byok" if mode == "audio" else mode)
@@ -58,7 +58,8 @@ async def setup_proxy(
         company_id=record.company_id, project_id="support", user_id=record.created_by, model_id="test/chat",
         methods=["audio/transcriptions"] if mode == "audio" else ["chat/completions"],
         revision="rev-1", provider="openai" if managed else "custom:lab", provider_model="upstream",
-        endpoint="http://127.0.0.1:1/v1", egress="proxy", maximum_token_rub=Decimal(1) if managed else None,
+        endpoint="http://127.0.0.1:1/v1", egress="direct" if provider_policy else "proxy",
+        maximum_token_rub=Decimal(1) if managed else None,
     )
     if managed:
         _ = await Company.add_balance(record.company_id, 10)
@@ -66,6 +67,8 @@ async def setup_proxy(
     else:
         await attach_chat_provider(client, auth, target, capability="voice_stt" if mode == "audio" else "llm_chat")
     access = application_access(target, di, control)
+    if provider_policy:
+        access.deployment.provider_egress = {target.provider: provider_policy}
     access.proxy = ProxyConfig(enabled=True, proxies=proxies)
     return access, secret
 
@@ -97,20 +100,54 @@ class ProxyPeer:
             await writer.wait_closed()
 
 
-@pytest.mark.parametrize(("mode", "status"), [
-    ("managed", 200), ("byok", 200), ("audio", 200), ("managed", 429), ("managed", 502),
+async def test_provider_restrictions_apply_to_catalog_and_send(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
+    application_url: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    peer = ProxyPeer()
+    async with await asyncio.start_server(peer.serve, "127.0.0.1", 0) as server:
+        working = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        access, secret = await setup_proxy(
+            frontend_client, auth_headers, frontend_di, control, "byok", [working], provider_policy="blocked",
+        )
+        monkeypatch.setattr(frontend_di.router_http, "access", access)
+        headers = {"authorization": f"Bearer {secret}"}
+        body = {"model": "test/chat", "messages": [{"role": "user", "content": "ok"}]}
+        async with AsyncClient(base_url=application_url, trust_env=False, headers=headers, timeout=20) as client:
+            assert (await client.get("models")).json()["data"] == []
+            assert (await client.post("chat/completions", json=body)).status_code == 403
+            access.deployment.provider_egress = {"custom:lab": "proxy"}
+            access.proxy.enabled = False
+            assert (await client.get("models")).json()["data"] == []
+            assert (await client.post("chat/completions", json=body)).status_code == 403
+            access.proxy.enabled = True
+            access.deployment.provider_egress = {"custom:lab": "direct"}
+            assert (await client.get("models")).json()["data"]
+            assert (await client.post("chat/completions", json=body)).status_code == 503
+        assert not peer.requests
+
+
+@pytest.mark.parametrize(("mode", "status", "provider_policy"), [
+    ("managed", 200, None), ("byok", 200, None), ("audio", 200, None),
+    ("managed", 429, None), ("managed", 502, None),
+    ("managed", 200, "direct_then_proxy"), ("byok", 200, "direct_then_proxy"),
+    ("audio", 200, "direct_then_proxy"), ("managed", 200, "proxy"),
 ])
 async def test_pre_delivery_only(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     application_url: str, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
-    refused_proxy: str, mode: str, status: int,
+    refused_proxy: str, mode: str, status: int, provider_policy: ProviderEgress | None,
 ) -> None:
     peer = ProxyPeer(status, audio=mode == "audio")
     requests = peer.requests
     async with await asyncio.start_server(peer.serve, "127.0.0.1", 0) as server:
         working = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         proxies = [refused_proxy, working] if status == 200 else [working, refused_proxy]
-        access, secret = await setup_proxy(frontend_client, auth_headers, frontend_di, control, mode, proxies)
+        direct_first = provider_policy == "direct_then_proxy"
+        access, secret = await setup_proxy(
+            frontend_client, auth_headers, frontend_di, control, mode, [working] if direct_first else proxies,
+            provider_policy=provider_policy,
+        )
         monkeypatch.setattr(frontend_di.router_http, "access", access)
         async with AsyncClient(base_url=application_url, trust_env=False, timeout=20) as client:
             headers = {"authorization": f"Bearer {secret}", "idempotency-key": "unique"}
@@ -130,7 +167,8 @@ async def test_pre_delivery_only(
             body = requests[0][1]
             assert body.count(WAV) == 1 and b"voice.wav" not in body
             assert b'filename="audio.wav"' in body and b"audio/wav" in body
-        assert bool(operation.network_path.get("failed_proxy")) == (status == 200)
+        assert bool(operation.network_path.get("failed_proxy")) == (status == 200 and not direct_first)
+        assert bool(operation.network_path.get("failed_direct")) == direct_first
         assert operation.receipt.get("proxy_attempt") == ("replacement" if status == 200 else None)
         assert operation.receipt.get("proxy_connect_us") is not None
         assert operation.state == {200: "settled", 429: "rejected", 502: "reconciliation"}[status]

@@ -306,6 +306,24 @@ async def _setup_api_key_pause(ctx: LiveCtx) -> JsonObject:
     return {"key_id": key.key_id, "paused": True, "revision": key.revision}
 
 
+async def _setup_api_key_rotate(ctx: LiveCtx) -> JsonObject:
+    key, _ = await seed_application_key(ctx.headers, policy("byok"))
+    return {"key_id": key.key_id, "mode": "immediate", "revision": key.revision}
+
+
+async def _setup_key_archive(ctx: LiveCtx) -> JsonObject:
+    key, _ = await seed_application_key(ctx.headers, policy("byok"))
+    response = await ctx.frontend.delete(f"{_API}/api-keys/{key.key_id}", headers=ctx.headers)
+    assert response.is_success
+    ctx.marker = key.key_id
+    return {"limit": 20, "offset": 0}
+
+
+async def _setup_api_key_history(ctx: LiveCtx) -> JsonObject:
+    key, _ = await seed_application_key(ctx.headers, policy("byok"))
+    return {"key_id": key.key_id}
+
+
 async def _setup_api_key_remove(ctx: LiveCtx) -> JsonObject:
     return {"key_id": await _create_api_key(ctx)}
 
@@ -798,6 +816,20 @@ _CASES: dict[str, OpCase] = {
         _setup_api_key_update,
         True,
         principal="throwaway",
+    ),
+    "frontend/api_keys/rotate_requested": OpCase(
+        RestMirror("POST", f"{_API}/api-keys/{{key_id}}/rotation", "body_minus_path"),
+        _setup_api_key_rotate,
+        False,
+        principal="throwaway",
+        volatile=frozenset({"key_id", "key_prefix", "secret"}),
+    ),
+    "frontend/api_keys/archive_requested": OpCase(
+        RestMirror("GET", f"{_API}/api-keys/archive", "query"), _setup_key_archive,
+        True, "marker_row", principal="throwaway", marker_key="key_id",
+    ),
+    "frontend/api_keys/history_requested": OpCase(
+        RestMirror("GET", f"{_API}/api-keys/history", "query"), _setup_api_key_history, True, principal="throwaway",
     ),
     "frontend/api_keys/pause_requested": OpCase(
         RestMirror("PUT", f"{_API}/api-keys/{{key_id}}/pause", "body_minus_path"),
@@ -1339,6 +1371,7 @@ async def test_frontend_op_ws_rest_identical(
         "frontend/api_keys/create_requested",
         "frontend/api_keys/update_requested",
         "frontend/api_keys/pause_requested",
+        "frontend/api_keys/rotate_requested",
         "frontend/api_keys/list_requested",
     }:
         # Каждая команда проверяется по своей строке до исключения volatile-полей.
@@ -1352,8 +1385,10 @@ async def test_frontend_op_ws_rest_identical(
             assert result["paused"] == row.paused and result["revision"] == row.revision
             if canonical_type == "frontend/api_keys/pause_requested":
                 assert row.paused and row.revision == 1
-            assert "key_hash" not in result
-            assert ("secret" in result) == (canonical_type == "frontend/api_keys/create_requested")
+            assert not {"key_hash", "previous_hash"}.intersection(result)
+            assert ("secret" in result) == (canonical_type in {
+                "frontend/api_keys/create_requested", "frontend/api_keys/rotate_requested",
+            })
     assert _normalize(ws_result, case.volatile) == _normalize(rest_result, case.volatile), (
         f"WS != REST для {canonical_type}\nWS: {ws_result}\nREST: {rest_result}"
     )

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 
 from scripts.gates.frontend import ui_canon_rules
-from scripts.gates.frontend.ui_canon_rules import FIELD_RULE_IDS, REPO_ROOT, RULES
+from scripts.gates.frontend.ui_canon_rules import FIELD_RULE_IDS, RULES
+from scripts.gates.kit import REPO_ROOT
 
 
 def violations(template: str) -> list[str]:
@@ -46,7 +47,7 @@ def test_reject_field_override(template: str, rule: str) -> None:
 def test_accept_core_types_and_lit_bindings() -> None:
     path = REPO_ROOT / "core/frontend/static/lib/components/fields/platform-field.ts"
     definitions = path.read_text().split("const FIELD_TYPE_MAP:", 1)[1].split("};", 1)[0]
-    keys = re.findall(r"^\s+(\w+):", definitions, re.MULTILINE)
+    keys = [m[1] for m in re.finditer(r"^\s+(\w+):", definitions, re.MULTILINE)]
     assert "string" in keys
     for key in keys:
         assert not violations(f'<platform-field mode="view" type="{key}">')
@@ -64,7 +65,7 @@ def test_tag_editor_has_one_owner(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     fields.mkdir(parents=True)
     service.mkdir(parents=True)
     for target in (fields / "platform-field-array.ts", fields / "other.ts", service / "page.ts"):
-        target.write_text('html`<tag-input\n .tags=${labels}></tag-input>`')
+        _ = target.write_text('html`<tag-input\n .tags=${labels}></tag-input>`')
     rule = next(r for r in RULES if r.rule_id == "tag_field_owner")
     assert {path.name for path, *_ in ui_canon_rules.iter_findings(rule)} == {"other.ts", "page.ts"}
 
@@ -76,16 +77,38 @@ def test_shared_style_ownership(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
     first.mkdir(parents=True)
     second.mkdir(parents=True)
     body = "color: var(--text); display: flex; gap: 0; margin: 0; padding: 0;"
-    (first / "field.ts").write_text(f"css`.field {{ {body} }} .pill {{ {body} }}`")
-    (second / "data.ts").write_text(f"const sample = '.sample {{ {body} }}'")
-    (second / "small.css").write_text(".small { color: var(--text); }")
+    _ = (first / "field.ts").write_text(f"css`.field {{ {body} }} .pill {{ {body} }}`")
+    _ = (second / "data.ts").write_text(f"const sample = '.sample {{ {body} }}'")
+    _ = (second / "small.css").write_text(".small { color: var(--text); }")
     rule = next(r for r in RULES if r.rule_id == "css_duplicates")
     assert ui_canon_rules.iter_findings(rule) == []
-    (second / "button.css").write_text(".button { " + body.replace("; ", ";\n") + " }")
-    (second / "page.html").write_text(f"<style>\n.row {{ {body} }}</style>")
+    _ = (second / "button.css").write_text(".button { " + body.replace("; ", ";\n") + " }")
+    _ = (second / "page.html").write_text(f"<style>\n.row {{ {body} }}</style>")
     findings = ui_canon_rules.iter_findings(rule)
     assert {(path.name, line) for path, _, line, _ in findings} == {("button.css", 1), ("page.html", 2)}
     assert all("apps/one/ui/field.ts:1" in detail for _, _, _, detail in findings)
+
+
+def test_ui_sources_are_local_to_one_scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ui_canon_rules, "REPO_ROOT", tmp_path)
+    ui = tmp_path / "apps/example/ui"
+    (ui / "vendor").mkdir(parents=True)
+    page = ui / "page.ts"
+    _ = page.write_text("before")
+    (ui / "vendor/ignored.js").touch()
+    (ui / "page.css").touch()
+    sources = ui_canon_rules.UiSources()
+    assert sources.files("apps") == (page,)
+    assert sources.styles == (ui / "page.css",)
+    assert sources.read(page) == "before"
+    _ = page.write_text("after")
+    extra = ui / "extra.mjs"
+    extra.touch()
+    assert sources.read(page) == "before"
+    assert sources.files("apps") == (page,)
+    fresh = ui_canon_rules.UiSources()
+    assert fresh.files("apps") == (extra, page)
+    assert fresh.read(page) == "after"
 
 
 def test_accent_contrast_respects_rule_boundaries() -> None:

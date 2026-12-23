@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import final
 
 import pytest
-from xdist.workermanage import WorkerController
+
+from scripts.testing.paths import ReportNode, worker_label, write_json
 
 NODE_PROPERTY = "linnex.nodeid"
 SUBTEST_PROPERTY = "linnex.subtests"
@@ -41,9 +42,7 @@ class Evidence:
     def collect(self, ids: Sequence[str]) -> None:
         if self.ids is None:
             self.ids = tuple(ids)
-            _ = self.collection.write_text(
-                json.dumps(self.ids, ensure_ascii=False), encoding="utf-8"
-            )
+            write_json(self.collection, self.ids, indent=None)
         elif self.ids != tuple(ids):
             missing = Counter(self.ids) - Counter(ids)
             added = Counter(ids) - Counter(self.ids)
@@ -77,10 +76,10 @@ class Evidence:
         )
 
     @pytest.hookimpl(optionalhook=True)
-    def pytest_testnodedown(self, node: WorkerController, error: object | None) -> None:
+    def pytest_testnodedown(self, node: ReportNode, error: object | None) -> None:
         # Allow xdist to finish the inventory, but never certify a recovered crash.
         if error is not None:
-            self.lost_workers.append(node.gateway.id)
+            self.lost_workers.append(worker_label(node))
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, ids: Sequence[str]) -> None:
@@ -147,15 +146,13 @@ class Evidence:
             "subtests": self.subtests,
             "complete": self.complete and success,
         }
-        _ = (self.directory / "results.json").write_text(
-            json.dumps(result, ensure_ascii=False), encoding="utf-8"
-        )
+        write_json(self.directory / "results.json", result, indent=None)
         if not result["complete"]:
             if session.exitstatus == 0:
                 session.exitstatus = pytest.ExitCode.TESTS_FAILED
             print(
                 f"Неполный прогон: {len(self.missing)} не начато, {len(self.failed)} без успеха. "
-                f"Потеряно воркеров {len(self.lost_workers)}. {self.directory}"
+                + f"Потеряно воркеров {len(self.lost_workers)}. {self.directory}"
             )
 
 

@@ -40,33 +40,36 @@ pub struct Transport {
 }
 
 #[derive(Clone, Copy)]
-pub enum ProxyConnection {
+pub enum ConnectionSample {
     Established(Duration),
     Failed,
+    DirectFailed,
 }
 
 // A detached or pooled connector failure alone cannot prove that this POST was never sent.
-pub fn proxy_not_sent(
+pub fn connect_failed_before_send(
     result: &reqwest::Result<reqwest::Response>,
-    sample: Option<ProxyConnection>,
+    sample: Option<ConnectionSample>,
 ) -> bool {
-    matches!(sample, Some(ProxyConnection::Failed))
-        && result.as_ref().is_err_and(reqwest::Error::is_connect)
+    matches!(
+        sample,
+        Some(ConnectionSample::Failed | ConnectionSample::DirectFailed)
+    ) && result.as_ref().is_err_and(reqwest::Error::is_connect)
 }
 
 // A connector can be shared by many requests. Attach evidence only to its initiating
 // operation. If the connector runs detached there is no attributable sample.
 tokio::task_local! {
-    static PROXY_CONNECTION: Cell<Option<ProxyConnection>>;
+    static CONNECTION_SAMPLE: Cell<Option<ConnectionSample>>;
 }
 
 pub async fn send_upstream(
     request: reqwest::RequestBuilder,
-) -> (reqwest::Result<reqwest::Response>, Option<ProxyConnection>) {
-    PROXY_CONNECTION
+) -> (reqwest::Result<reqwest::Response>, Option<ConnectionSample>) {
+    CONNECTION_SAMPLE
         .scope(Cell::new(None), async {
             let result = request.send().await;
-            (result, PROXY_CONNECTION.with(Cell::get))
+            (result, CONNECTION_SAMPLE.with(Cell::get))
         })
         .await
 }
@@ -75,18 +78,21 @@ pub async fn send_upstream(
 // and waiting for model output never contribute to this histogram.
 async fn time_connection<T, E>(
     future: impl Future<Output = Result<T, E>>,
-    metric: Histogram,
+    metric: Option<Histogram>,
 ) -> Result<T, E> {
     let started = std::time::Instant::now();
     let result = future.await;
-    let observation = if result.is_ok() {
-        let elapsed = started.elapsed();
-        metric.observe(elapsed.as_secs_f64());
-        ProxyConnection::Established(elapsed)
-    } else {
-        ProxyConnection::Failed
+    let observation = match (metric, result.is_ok()) {
+        (Some(histogram), true) => {
+            let elapsed = started.elapsed();
+            histogram.observe(elapsed.as_secs_f64());
+            Some(ConnectionSample::Established(elapsed))
+        }
+        (Some(_), false) => Some(ConnectionSample::Failed),
+        (None, false) => Some(ConnectionSample::DirectFailed),
+        (None, true) => None,
     };
-    let _ = PROXY_CONNECTION.try_with(|slot| slot.set(Some(observation)));
+    let _ = CONNECTION_SAMPLE.try_with(|slot| slot.set(observation));
     result
 }
 
@@ -97,18 +103,18 @@ fn build(proxy: Option<(Proxy, Histogram)>) -> reqwest::Result<Client> {
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .timeout(REQUEST_TIMEOUT);
-    if let Some((proxy, metric)) = proxy {
-        let timing =
-            tower::util::MapFutureLayer::new(move |future| time_connection(future, metric.clone()));
-        // reqwest's outer connect_timeout drops the measurement future on expiry.
-        // Place the same deadline inside timing so a stalled handshake reports failure.
-        builder = builder
-            .proxy(proxy)
-            .connector_layer(tower::timeout::TimeoutLayer::new(CONNECT_TIMEOUT))
-            .connector_layer(timing);
+    let metric = if let Some((proxy, metric)) = proxy {
+        builder = builder.proxy(proxy);
+        Some(metric)
     } else {
-        builder = builder.connect_timeout(CONNECT_TIMEOUT);
-    }
+        None
+    };
+    let timing =
+        tower::util::MapFutureLayer::new(move |future| time_connection(future, metric.clone()));
+    // Keep the timeout inside the tracked connector so a deadline is attributable.
+    builder = builder
+        .connector_layer(tower::timeout::TimeoutLayer::new(CONNECT_TIMEOUT))
+        .connector_layer(timing);
     builder.build()
 }
 

@@ -23,10 +23,12 @@ from scripts.gates.registry import GATES, Gate
 from scripts.testing.corpus import CORPUS_SNAPSHOT
 from scripts.testing.file_acceptance import ROOT, tree_digest, verify_report
 from scripts.testing.inventory import (
+    PytestCounts,
     capture_pytest_inventory,
     expected_web,
     functional_steps,
     node_sources,
+    pytest_counts,
     required_full_steps,
     verify_node,
     verify_pytest,
@@ -34,7 +36,7 @@ from scripts.testing.inventory import (
     verify_stress,
     verify_web,
 )
-from scripts.testing.paths import CALL_TIMES
+from scripts.testing.paths import CALL_TIMES, write_json
 from scripts.testing.ports import local_ports
 from scripts.testing.profiles import (
     STRESS_PROFILES,
@@ -109,6 +111,7 @@ class Run:
         self.native_owners: set[str] = set()
         self.native_waiting: dict[str, float] = {}
         self.progress: dict[str, BrowserProgress | PytestProgress | StackProgress] = {}
+        self.pytest_suites: dict[str, PytestCounts] = {}
         self.gate_names: set[str] = set()
         self.starts: dict[str, float] = {}
         self.durations: dict[str, float] = {}
@@ -148,6 +151,7 @@ class Run:
             _ = self.env.pop("PUSH_TEST_FCM_FILE", None)
             if not self.env.get("TEST_LIVE_MODEL"):
                 self.env["TEST_LIVE_MODEL"] = "free"
+        if only in ("", "k6"):
             _ = self.env.pop("TEST_STACK_ONLY", None)
             _ = self.env.pop("UI_E2E_WORKER", None)
             for key in list(self.env):
@@ -202,11 +206,18 @@ class Run:
             except (OSError, ValueError):
                 detail = "ожидание данных"
             if name in self.starts:
-                parts.append(f"{name} {detail}")
+                title = f"{name} завершено" if isinstance(progress, PytestProgress) and detail[:1].isdigit() else name
+                parts.append(f"{title} {detail}")
         if other:
             parts.append(other[0] + (f" и ещё {len(other) - 1}" if len(other) > 1 else ""))
         if self.native_waiting:
-            parts.append(f"ждут слот {', '.join(self.native_waiting)}")
+            owners = ", ".join(sorted(self.native_owners))
+            waiting = ", ".join(f"{job} {now - start:.0f}с" for job, start in self.native_waiting.items())
+            parts.append(f"слот занят {owners} · ждут {waiting}")
+        flows = self.taskiq.flows
+        if flows is not None and (not flows.idle or self.taskiq.phase.startswith("k6-")):
+            lag = flows.lag if flows.lag is not None else "?"
+            parts.append(f"Flows · выдано без подтверждения {flows.pending} · в очереди {lag} · потребителей {flows.consumers}")
         return " | ".join(parts)
 
     async def show_progress(self) -> None:
@@ -288,14 +299,13 @@ class Run:
             "within_300s_functional": functional_passed and self.functional_seconds is not None and self.functional_seconds <= FUNCTIONAL_BUDGET_SECONDS,
             "functional_overrun": self.functional_overrun,
             "taskiq": self.taskiq.peaks if "cleanup" in self.status else {},
+            "pytest_suites": {name: counts.model_dump() for name, counts in self.pytest_suites.items()},
             "steps": self.status,
             "seconds": self.durations,
             "missing_steps": sorted(self.required - self.status.keys()),
             "full_passed": not self.only and self.status.get("overall") == "OK",
         }
-        pending = self.root / "summary.tmp"
-        _ = pending.write_text(json.dumps(summary, ensure_ascii=False, indent=2))
-        _ = pending.replace(self.root / "summary.json")
+        write_json(self.root / "summary.json", summary)
 
     async def step(
         self,
@@ -546,15 +556,22 @@ class Run:
             _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
         finally:
             # SIGINT stops the child too. Preserve partial evidence without swallowing cancellation.
+            summary = None
+            status = "OK"
             try:
                 summary = await asyncio.to_thread(verify_pytest, ROOT, directory, inventory)
             except (OSError, SyntaxError, ValueError, ParseError) as exc:
-                self.result(evidence, f"FAILED {str(exc)[:500]}")
-            else:
-                self.result(evidence, "OK")
-                subtests = sum(map(len, summary.subtests.values()))
-                suffix = f"  + {subtests} subtests" if subtests else ""
-                print(f"{name}  {fraction(summary.executed, summary.collected)}{suffix}", flush=True)
+                status = f"FAILED {str(exc)[:500]}"
+            try:
+                counts = await asyncio.to_thread(pytest_counts, directory, summary)
+            except (OSError, ValueError) as exc:
+                counts = None
+                if summary is not None:
+                    status = f"FAILED {str(exc)[:500]}"
+            if counts is not None:
+                self.pytest_suites[name] = counts
+                print(f"{name} · {counts.describe()}", flush=True)
+            self.result(evidence, status)
 
     async def python(self, fd: int) -> None:
         profile = (*_PYTHON, "scripts.testing.db_profile")
@@ -714,16 +731,20 @@ class Run:
         # the requested arrival rate and block the smoke probe behind hard.
         for profile in STRESS_PROFILES:
             name = f"k6-{profile}"
-            self.taskiq.phase = f"{name}-wait"
-            started = monotonic()
+            wait = f"{name}-wait"
+            self.taskiq.phase = wait
+            self.result(wait, "RUNNING")
             try:
                 await asyncio.to_thread(wait_for_taskiq_idle, "flows_worker")
             except TimeoutError as exc:
+                self.result(wait, "FAILED queue")
                 self.result(name, f"BLOCKED {exc}")
                 self.result(f"{name}-evidence", "BLOCKED queue")
                 continue
-            finally:
-                self.durations[f"{name}-wait"] = round(monotonic() - started, 3)
+            except asyncio.CancelledError:
+                self.result(wait, "INTERRUPTED")
+                raise
+            self.result(wait, "OK")
             self.taskiq.phase = name
             env = stress_environment(profile, str(self.root / name))
             _ = await self.step(name, *command, extra={**bundle, **env})
@@ -790,7 +811,7 @@ class Run:
                         await resources.wait_closed()
                         failed = report_startups(
                             resources.directory, self.root / "resources.json",
-                            required=stages | warm | {"pytest-dispatch"},
+                            required=stages | warm | ({"pytest-dispatch"} if self.paths else set()),
                         )
                         self.result("resources", f"FAILED {', '.join(failed)}" if failed else "OK")
         except RuntimeError as error:
@@ -810,7 +831,7 @@ class Run:
                 _ = jobs.create_task(self.sdk())
             if not self.only:
                 _ = jobs.create_task(self.mobile(fd))
-            python = jobs.create_task(self.python(fd))
+            python = jobs.create_task(self.python(fd)) if self.paths else None
             try:
                 ready = await self.step(
                     "stack", *_STACK, "up", "--infra", fd=fd,
@@ -822,12 +843,13 @@ class Run:
             finally:
                 self.stack_ready.set()
             kit = startup_status(Path(self.env[RESOURCE_DIR]), "sandbox-kit")
-            if kit is not None or self.only in ("", "sandbox"):
+            if kit is not None or self.only in ("", "sandbox", "k6"):
                 self.result("sandbox-kit", "OK" if kit and kit.status == "ready" else "BLOCKED stack.log")
             if not ready:
-                if python.cancel():
-                    _ = await asyncio.gather(python, return_exceptions=True)
-                self.result("pytest", "BLOCKED stack")
+                if python is not None:
+                    if python.cancel():
+                        _ = await asyncio.gather(python, return_exceptions=True)
+                    self.result("pytest", "BLOCKED stack")
                 return
             _ = monitors.enter_context(record_taskiq(self.root / "taskiq.jsonl", StackManifest.load().processes, self.taskiq))
             if not self.only:
@@ -845,8 +867,9 @@ class Run:
                 extra={"PWA_LIGHTHOUSE_URL": "http://localhost:9004/"},
             )
             await self.sandbox_load(fd)
-            # k6 drives real code nodes through the same Sandbox. Run it last:
-            # a saturated queue also affects consumers after k6 has exited.
+        # k6 drives real code nodes through the same Sandbox. A saturated
+        # queue also affects consumers after k6 has exited.
+        if self.only in ("", "k6"):
             await self.stress()
 
     async def execute(self) -> int:
@@ -917,7 +940,7 @@ class Run:
 
     async def jobs(self) -> None:
         async with asyncio.TaskGroup() as jobs:
-            if self.paths or self.only == "desktop-rust":
+            if self.paths or self.only in ("desktop-rust", "k6"):
                 _ = jobs.create_task(self.platform())
             if self.only == "web":
                 _ = jobs.create_task(self.step("ui-build", *_MAKE, "ui-build"))
@@ -964,6 +987,10 @@ class Run:
             and all(value == "OK" for value in self.status.values())
         )
         self.result("overall", "OK" if passed else "FAILED")
+        if "pytest" in self.pytest_suites:
+            print(f"Итог pytest · {self.pytest_suites['pytest'].describe()}")
+        if not self.only:
+            print("Полный прогон · " + ("ВСЕ ПРОВЕРКИ ПРОШЛИ" if passed else "НЕ ПРОЙДЕН"))
         if not self.only and self.completed_at is not None and self.ready_at is not None:
             print(f"С нагрузкой после готовности стека {self.completed_at - self.ready_at:.2f} с")
         if self.status.get("stack-wait", "").startswith("BLOCKED"):

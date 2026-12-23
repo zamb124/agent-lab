@@ -6,6 +6,7 @@
 import { contrast } from '../helpers/contrast.js';
 import { emulateMedia, sendKeys, sendMouse } from '@web/test-runner-commands';
 
+import { describePointerThemes, whilePressed } from '../helpers/pointer.js';
 import { fixture, html, expect, oneEvent } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-button.js';
@@ -50,54 +51,38 @@ describe('platform-button', () => {
     });
 
     const filledActions = ['primary', 'secondary', 'danger', 'accent'];
-    for (const theme of ['dark', 'light']) {
+    describePointerThemes(() => {
         for (const variant of [...filledActions, 'ghost', 'ghost-danger', 'accent-secondary']) {
-            it(`${theme} / ${variant} distinguishes rest, hover and press without moving`, async function () {
+            it(`${variant} distinguishes rest, hover and press without moving`, async function () {
                 // The driver round trips must finish before another case takes over the pointer.
                 this.timeout(10_000);
-                await ensureTokensLoaded();
                 const host = await fixture<TestEl>(html`<platform-button variant=${variant}>OK</platform-button>`);
                 const filled = filledActions.includes(variant);
-                const page = document.documentElement;
-                const previous = page.getAttribute('data-theme');
-                try {
-                    await emulateMedia({ reducedMotion: 'reduce' });
-                    page.dataset.theme = theme;
-                    await sendMouse({ type: 'move', position: [0, 0] });
-                    const button = qs(shadow(host), 'button');
-                    const style = getComputedStyle(button);
-                    const bounds = button.getBoundingClientRect();
-                    const rest = style.backgroundColor;
-                    if (filled) {
-                        expect(style.boxShadow).to.include('inset');
-                        expect(contrast(style.color, rest)).to.be.at.least(4.5);
-                    } else {
-                        expect(style.boxShadow).to.equal('none');
-                    }
-                    await sendMouse({ type: 'move', position: [Math.round(bounds.x + 8), Math.round(bounds.y + 8)] });
-                    const hover = style.backgroundColor;
-                    expect(hover).not.to.equal(rest);
-                    if (filled) expect(contrast(style.color, hover)).to.be.at.least(4.5);
-                    await sendMouse({ type: 'down' });
-                    try {
-                        expect(button.matches(':active')).to.be.true;
-                        expect(style.backgroundColor).not.to.equal(hover);
-                        expect(style.backgroundColor).not.to.equal(rest);
-                        if (filled) expect(contrast(style.color, style.backgroundColor)).to.be.at.least(4.5);
-                        expect(button.getBoundingClientRect().toJSON()).to.deep.equal(bounds.toJSON());
-                    } finally {
-                        await sendMouse({ type: 'up' });
-                    }
-                    expect(style.backgroundColor).to.equal(hover);
-                } finally {
-                    if (previous === null) page.removeAttribute('data-theme');
-                    else page.dataset.theme = previous;
-                    await sendMouse({ type: 'move', position: [0, 0] });
-                    await emulateMedia({ reducedMotion: 'no-preference' });
+                const button = qs(shadow(host), 'button');
+                const style = getComputedStyle(button);
+                const bounds = button.getBoundingClientRect();
+                const rest = style.backgroundColor;
+                if (filled) {
+                    expect(style.boxShadow).to.include('inset');
+                    expect(contrast(style.color, rest)).to.be.at.least(4.5);
+                } else {
+                    expect(style.boxShadow).to.equal('none');
                 }
+                await sendMouse({ type: 'move', position: [Math.round(bounds.x + 8), Math.round(bounds.y + 8)] });
+                const hover = style.backgroundColor;
+                expect(hover).not.to.equal(rest);
+                if (filled) expect(contrast(style.color, hover)).to.be.at.least(4.5);
+                await whilePressed(() => {
+                    expect(button.matches(':active')).to.be.true;
+                    expect(style.backgroundColor).not.to.equal(hover);
+                    expect(style.backgroundColor).not.to.equal(rest);
+                    if (filled) expect(contrast(style.color, style.backgroundColor)).to.be.at.least(4.5);
+                    expect(button.getBoundingClientRect().toJSON()).to.deep.equal(bounds.toJSON());
+                });
+                expect(style.backgroundColor).to.equal(hover);
             });
         }
-    }
+    });
 
     it('retains a non-shadow press indicator and keyboard focus in forced colors', async () => {
         await ensureTokensLoaded();

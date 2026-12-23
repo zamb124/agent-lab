@@ -13,12 +13,14 @@ from apps.frontend.models import (
     ApiKeyCreate,
     ApiKeyCreated,
     ApiKeyListItem,
+    ApiKeyRotated,
     ApiKeyUpdate,
     CompanySettingsResponse,
     CompanySettingsUpdate,
     CompanySettingsUpdatedCompany,
     CompanySettingsUpdateResponse,
     RouterKeyPause,
+    RouterKeyRotation,
     TeamMemberRemoveResponse,
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
@@ -41,11 +43,12 @@ from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord, KeyStateConflict
 from core.models.identity_models import Company, User
 from core.models.router_key import ROUTER_SCOPE, RouterKeyId, RouterKeyPolicy, RouterProjectId
+from core.models.router_key_change import RouterKeyAction, RouterKeyChange
 from core.models.router_project_limit import RouterProjectLimit
 from core.pagination import OffsetPage, decode_cursor
 from core.request_scope import require_company, require_company_admin
 from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
-from core.utils.time import format_instant, utcnow
+from core.utils.time import Instant, format_instant, utcnow
 from core.websocket import EmptyPayload, raise_invalid
 
 logger = get_logger(__name__)
@@ -96,6 +99,36 @@ class ApiKeyRenamePayload(ApiKeyUpdate):
 
 class RouterKeyPausePayload(RouterKeyPause):
     key_id: RouterKeyId
+
+
+class RouterKeyRotationPayload(RouterKeyRotation):
+    key_id: RouterKeyId
+
+
+class RouterKeyHistoryPayload(StrictBaseModel):
+    key_id: RouterKeyId
+    before: int | None = Field(default=None, ge=1)
+
+
+class RouterKeyEvent(StrictBaseModel):
+    revision: int
+    actor_id: str
+    action: RouterKeyAction
+    created_at: Instant
+    overlap_until: Instant | None
+
+
+class ArchivedRouterKey(StrictBaseModel):
+    key_id: RouterKeyId
+    name: str
+    project_id: RouterProjectId
+    created_at: Instant
+
+
+class RouterKeyHistory(StrictBaseModel):
+    key_id: RouterKeyId
+    items: list[RouterKeyEvent]
+    next_before: int | None
 
 
 class ApiKeyRenamed(ApiKeyListItem):
@@ -299,8 +332,8 @@ async def op_api_keys_list(
     _ = user
     scope = require_company()
     admin = await di.authz_service.check_company_admin(company_id=scope.company_id, user_id=scope.user_id)
-    records, total = await ApiKeyRecord.page_active_by_created_at_desc(
-        scope.company_id, limit=payload.limit, offset=payload.offset, include_router=admin,
+    records, total = await ApiKeyRecord.page_by_created_at_desc(
+        scope.company_id, limit=payload.limit, offset=payload.offset, view="active" if admin else "platform",
     )
     items = [ApiKeyListItem.model_validate(row, from_attributes=True) for row in records]
     await _attach_router_budgets(scope.company_id, items, di)
@@ -360,9 +393,8 @@ async def op_api_keys_create(
 async def op_api_keys_rename(
     payload: ApiKeyRenamePayload, *, user: User, di: Di
 ) -> ApiKeyRenamed:
-    _ = user
     scope = await require_company_admin(di.authz_service)
-    updated = await ApiKeyRecord.update_name_by_key_id(payload.key_id, scope.company_id, payload.name)
+    updated = await ApiKeyRecord.update_name_by_key_id(payload.key_id, scope.company_id, payload.name, user.user_id)
     if not updated:
         raise PlatformNotFoundError("Key not found", error_code='not_found')
     result = ApiKeyRenamed.model_validate(updated, from_attributes=True)
@@ -386,6 +418,59 @@ async def op_router_key_pause(
     result = ApiKeyListItem.model_validate(key, from_attributes=True)
     await _attach_router_budgets(scope.company_id, [result], di)
     return result
+
+
+async def op_router_key_rotate(
+    payload: RouterKeyRotationPayload, *, user: User, di: Di,
+) -> ApiKeyRotated:
+    scope = await require_company_admin(di.authz_service)
+    try:
+        async with atomic(using="shared"):
+            rotated = await ApiKeyRecord.rotate(
+                payload.key_id, scope.company_id, user.user_id, revision=payload.revision, mode=payload.mode,
+            )
+            if rotated is None:
+                raise PlatformNotFoundError("Router key not found", error_code="not_found")
+            key, secret = rotated
+            result = ApiKeyRotated.model_validate({
+                **key.model_dump(include=set(ApiKeyListItem.model_fields)), "secret": secret,
+            })
+            await _attach_router_budgets(scope.company_id, [result], di)
+            return result
+    except KeyStateConflict as exc:
+        raise PlatformConflictError("Review key status and expiration", error_code="router_key_changed") from exc
+
+
+async def op_router_key_archive(
+    payload: OffsetPayload, *, user: User, di: Di,
+) -> OffsetPage[ArchivedRouterKey]:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    rows, total = await ApiKeyRecord.page_by_created_at_desc(
+        scope.company_id, limit=payload.limit, offset=payload.offset, view="router_archive",
+    )
+    return OffsetPage[ArchivedRouterKey](
+        items=[ArchivedRouterKey(
+            key_id=row.key_id, name=row.name, created_at=row.created_at,
+            project_id=RouterKeyPolicy.model_validate(row.router_policy).project_id,
+        ) for row in rows],
+        total=total, limit=payload.limit, offset=payload.offset,
+    )
+
+
+async def op_router_key_history(
+    payload: RouterKeyHistoryPayload, *, user: User, di: Di,
+) -> RouterKeyHistory:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    page_size = 20
+    rows = await RouterKeyChange.page_by_revision_desc(scope.company_id, payload.key_id, payload.before, limit=page_size + 1)
+    page = rows[:page_size]
+    return RouterKeyHistory(
+        key_id=payload.key_id,
+        items=[RouterKeyEvent.model_validate(row, from_attributes=True) for row in page],
+        next_before=page[-1].revision if len(rows) > page_size else None,
+    )
 
 
 async def op_api_keys_revoke(

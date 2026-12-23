@@ -94,10 +94,7 @@ impl Route {
         data: &mut Value,
     ) -> Option<Self> {
         let grant: Grant = serde_json::from_value(admission).ok()?;
-        if grant.provider_model.trim().is_empty()
-            || !trusted_url(&grant.endpoint)
-            || (grant.can_replace_proxy && matches!(grant.egress, Egress::Direct))
-        {
+        if grant.provider_model.trim().is_empty() || !trusted_url(&grant.endpoint) {
             return None;
         }
         let needs_usd = match (grant.cost_origin, grant.reservation_id.as_deref()) {

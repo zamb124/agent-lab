@@ -46,6 +46,11 @@ class RouterKeyPause(StrictBaseModel):
     revision: int = Field(strict=True, ge=0)
 
 
+class RouterKeyRotation(StrictBaseModel):
+    mode: Literal["immediate", "hour", "day", "finish"]
+    revision: int = Field(strict=True, ge=0)
+
+
 class ApiKeyListItem(BaseModel):
     """Публичные поля одной записи для списка и подтверждений команд."""
     key_id: str
@@ -58,6 +63,12 @@ class ApiKeyListItem(BaseModel):
     router_budget: RouterDailyBudget | None = None
     created_at: Instant
     last_used: Instant | None
+    previous_valid_until: Instant | None = None
+    previous_last_used: Instant | None = None
+
+
+class ApiKeyRotated(ApiKeyListItem):
+    secret: str | None
 
 
 class ApiKeyCreated(ApiKeyListItem):

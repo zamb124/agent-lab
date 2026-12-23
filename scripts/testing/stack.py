@@ -794,6 +794,7 @@ class TaskiqTrace:
     """The sampler owns the counters until record_taskiq has joined its thread."""
 
     phase: str = "functional"
+    flows: TaskiqGroup | None = None
     exited: dict[int, str] = field(default_factory=dict)
     functional_loss: bool = False
     peaks: dict[str, dict[str, dict[str, int]]] = field(default_factory=dict)
@@ -801,6 +802,8 @@ class TaskiqTrace:
     def observe(
         self, phase: str, stream: str, group: TaskiqGroup | None, pending: list[PendingDelivery] | None = None,
     ) -> None:
+        if stream == "flows_worker":
+            self.flows = group
         counters = self.peaks.setdefault(phase, {}).setdefault(
             stream, {"samples": 0, "unknown": 0, "max_lag": 0, "max_pending": 0, "backlogged_samples": 0},
         )

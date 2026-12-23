@@ -122,7 +122,7 @@ impl Gateway {
         id: &str,
         outcome: Outcome,
         usage: Option<ProviderUsage<'_>>,
-        proxy_connection: Option<crate::transport::ProxyConnection>,
+        proxy_connection: Option<crate::transport::ConnectionSample>,
         replacement: bool,
         inference_units: Option<u64>,
     ) -> Result<(), Failure> {
@@ -134,13 +134,13 @@ impl Gateway {
             payload["proxy_attempt"] = json!("replacement");
         }
         match proxy_connection {
-            Some(crate::transport::ProxyConnection::Established(duration)) => {
+            Some(crate::transport::ConnectionSample::Established(duration)) => {
                 payload["proxy_connect_us"] = json!(duration.as_micros());
             }
-            Some(crate::transport::ProxyConnection::Failed) => {
+            Some(crate::transport::ConnectionSample::Failed) => {
                 payload["proxy_connect_failed"] = json!(true);
             }
-            None => {}
+            Some(crate::transport::ConnectionSample::DirectFailed) | None => {}
         }
         let _timer = self.metrics.confirmations.start_timer();
         let ack = self.control("finish", None, &payload).await?;

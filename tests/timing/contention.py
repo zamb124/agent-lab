@@ -13,9 +13,9 @@ from filelock import AsyncFileLock
 from pydantic import TypeAdapter
 
 from core.types import parse_json_object
-from scripts.testing.paths import worker_label
+from scripts.testing.paths import worker_label, write_json
 from scripts.testing.resources import RESOURCE_DIR
-from tests.timing.measure import append_jsonl, timing_directory, write_json
+from tests.timing.measure import append_jsonl, timing_directory
 
 _WAIT_SECONDS = 0.25
 

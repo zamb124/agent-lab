@@ -18,7 +18,7 @@ from typing import Protocol, final, runtime_checkable
 import pytest
 
 from core.types import JsonObject, JsonValue, parse_json_object
-from scripts.testing.paths import call_times, worker_label
+from scripts.testing.paths import ReportNode, call_times, worker_label, write_json
 from scripts.testing.processes import is_live
 from tests.timing.contention import active_waits, completed_waits
 from tests.timing.episodes import (
@@ -40,7 +40,6 @@ from tests.timing.measure import (
     timing_directory,
     timing_enabled,
     unattributed_seconds,
-    write_json,
 )
 from tests.timing.pg_snapshot import lock_summary, monitor_snapshot
 from tests.timing.recorder import HeartbeatFile, WorkerRecorder, parse_heartbeat
@@ -87,18 +86,8 @@ class _XdistNode(Protocol):
 
 
 @runtime_checkable
-class _Gateway(Protocol):
-    id: str
-
-
-@runtime_checkable
-class _ReportNode(Protocol):
-    gateway: _Gateway
-
-
-@runtime_checkable
 class _ReportWithNode(Protocol):
-    node: _ReportNode
+    node: ReportNode
 
 
 @final
@@ -681,14 +670,7 @@ def _coverage_label() -> str:
 
 
 def _worker_from_report(report: pytest.TestReport) -> str:
-    if not isinstance(report, _ReportWithNode):
-        return worker_label()
-    gateway_id = report.node.gateway.id
-    if not gateway_id:
-        raise RuntimeError("xdist gateway id is missing")
-    if gateway_id.startswith("gw"):
-        return gateway_id
-    return f"gw{gateway_id}"
+    return worker_label(report.node if isinstance(report, _ReportWithNode) else None)
 
 
 def _attach_spans(

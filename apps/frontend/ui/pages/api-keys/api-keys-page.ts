@@ -31,6 +31,7 @@ import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { RouterMethodGroups, type ApiKeyListItem, type RouterActivityItem, type Money, type RouterMethod, type RouterProjectMethod } from '@platform/lib/events/wire/frontend.gen.js';
 
+import type { RouterKeyRotationPayload } from '@platform/lib/events/wire/frontend.gen.js';
 import { routerOfferSearch, routerOfferTerms } from '../../_helpers/router-key.js';
 import { ROUTER_WORKSPACE } from '../../app/frontend-routes.js';
 
@@ -41,6 +42,9 @@ export class FrontendApiKeysPage extends PlatformPage {
     static override properties = {
         section: { type: String },
         _keyQuery: { state: true },
+        _archiveOpen: { state: true },
+        _managementKey: { state: true },
+        _pendingRotation: { state: true },
         _example: { state: true },
         _activityProject: { state: true },
         _activityKey: { state: true },
@@ -61,6 +65,12 @@ export class FrontendApiKeysPage extends PlatformPage {
     declare _requestId: string;
     declare _lookupId: string;
     declare _activityCursors: string[];
+    declare _archiveOpen: boolean;
+    private readonly _archive = this.useOp('frontend/router_key_archive');
+    declare _managementKey: string | null;
+    declare _pendingRotation: RouterKeyRotationPayload | null;
+    private readonly _rotate = this.useOp('frontend/router_key_rotation');
+    private readonly _history = this.useOp('frontend/router_key_history');
     private readonly _pause = this.useOp('frontend/router_key_pause');
     private readonly _activity = this.useOp('frontend/router_project_activity');
     declare _catalogQuery: string;
@@ -290,6 +300,44 @@ export class FrontendApiKeysPage extends PlatformPage {
             @container (max-width: 18rem) {
                 .record-actions:has([data-action=key-activity]) { grid-template-columns: 1fr; }
             }
+            .key-manage { display: block; margin-block-start: var(--space-1); }
+            .key-panel {
+                display: grid; gap: var(--space-4); padding: var(--space-4);
+                background: var(--glass-solid-subtle); border-radius: var(--radius-md);
+                color: var(--text-primary); text-align: start; white-space: normal;
+                font-size: var(--text-sm); overflow-wrap: anywhere;
+            }
+            .archive { display: grid; gap: var(--space-3); min-width: 0; }
+            .archive .key-panel { align-items: start; }
+            .archive .choices { justify-content: end; }
+            @container (max-width: 48rem) {
+                .archive .choices { justify-content: start; }
+            }
+            .key-panel p { color: var(--text-secondary); line-height: var(--leading-relaxed); margin: 0; }
+            .key-panel .choices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+            .key-panel .history-head { display: flex; align-items: center; justify-content: space-between; }
+            .key-panel .key-column { display: grid; align-content: start; gap: var(--space-3); min-width: 0; }
+            .key-panel .key-column + .key-column { border-block-start: 1px solid var(--glass-border-medium); padding-block-start: var(--space-2); }
+            @container (min-width: 48rem) {
+                .key-panel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--space-5); gap: var(--space-6); }
+                .key-panel .key-column + .key-column {
+                    border-block-start: 0; border-inline-start: 1px solid var(--glass-border-medium);
+                    padding-block-start: 0; padding-inline-start: var(--space-6);
+                }
+            }
+            .key-panel .handover { display: grid; gap: var(--space-2); }
+            .key-panel .audit {
+                display: grid; gap: var(--space-4); padding-inline-start: var(--space-4);
+                margin-inline-start: var(--space-1); border-inline-start: 1px solid var(--glass-border-medium);
+            }
+            .key-panel .event::before {
+                content: ''; position: absolute; inset-inline-start: calc(-1 * var(--space-4) - 5px);
+                inset-block-start: var(--space-1); width: 9px; height: 9px; border-radius: var(--radius-full);
+                background: var(--text-secondary);
+            }
+            .key-panel .event:first-child::before { background: var(--accent); }
+            .key-panel .event { position: relative; display: grid; align-content: start; gap: var(--space-1); }
+            .key-panel small { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
             .router-access { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
             .router-access summary { cursor: pointer; color: var(--text-primary); padding-block: var(--space-2); }
             .router-access small, .records-table td > small { display: block; color: var(--text-secondary); }
@@ -314,6 +362,9 @@ export class FrontendApiKeysPage extends PlatformPage {
         const company = this.section === 'api-keys' || this._canAdmin.value ? this._company.value ?? null : null;
         if (company === this._loadedCompany && !changed.has('section')) return;
         this._loadedCompany = company;
+        this._archiveOpen = false;
+        this._managementKey = null;
+        this._pendingRotation = null;
         this._activityProject = null;
         this._activityKey = null;
         this._example = examples[0]!.language;
@@ -434,7 +485,8 @@ export class FrontendApiKeysPage extends PlatformPage {
                     ${secret === null ? nothing : html`<span class="success-mark" aria-hidden="true">
                         <platform-icon name="check" size="16"></platform-icon>
                     </span>`}
-                    <span>${this.t(secret === null ? 'api_key_modal.already_issued' : 'api_key_modal.success_title')}</span>
+                    <span>${this.t(secret === null ? 'api_key_modal.already_issued'
+                        : this._keys.state.lastSecret?.rotated ? 'api_keys_page.rotated' : 'api_key_modal.success_title')}</span>
                     <button class="btn btn-ghost" aria-label=${this.t('api_keys_page.hide')}
                         @click=${this._dismissSecret}><platform-icon name="close" size="16"></platform-icon></button>
                 </div>
@@ -593,12 +645,160 @@ export class FrontendApiKeysPage extends PlatformPage {
         `;
     }
 
+    private _readHistory(key: string, before?: number) {
+        void this._history.run({ key_id: key, ...(before ? { before } : {}) });
+    }
+
+    private _toggleManagement(keyId: string) {
+        this._pendingRotation = null;
+        this._managementKey = this._managementKey === keyId ? null : keyId;
+        if (this._managementKey) this._readHistory(keyId);
+    }
+
+    private _keyHistory(key_id: string) {
+        const { lastResult, error, busy } = this._history;
+        const history = lastResult?.key_id === key_id ? lastResult : null;
+        return html`
+            <div class="history-head">
+                <strong>${this.t('api_keys_page.history')}</strong>
+                <platform-button variant="ghost" .disabled=${busy} @click=${() => {
+                    if (!this._archiveOpen) this._keys.load();
+                    this._readHistory(key_id);
+                }}>
+                    ${this.t('router_limits.refresh')}</platform-button>
+            </div>
+            ${error ? html`<p role="alert">${this.t('api_keys_page.history_failed')}</p>`
+                : busy || !history ? html`<platform-empty-state loading></platform-empty-state>`
+                : html`<div class="audit">
+                    ${history.items.length ? history.items.map(item => html`<div class="event">
+                        <strong>${this.t('api_keys_page.event_' + item.action)} · v${item.revision}</strong>
+                        <small>${formatPlatformDateTime(item.created_at, this.platformLocale)}</small>
+                        <small>${this.t('api_keys_page.actor')} · ${item.actor_id}</small>
+                        ${item.overlap_until ? html`<small>${this.t('api_keys_page.active_until')} · ${formatPlatformDateTime(item.overlap_until, this.platformLocale)}</small>` : nothing}
+                    </div>`) : html`<p>${this.t('api_keys_page.history_empty')}</p>`}
+                </div>
+                ${history.next_before ? html`<platform-button variant="secondary"
+                    @click=${() => this._readHistory(key_id, history.next_before ?? undefined)}
+                >${this.t('router_console.older')}</platform-button>` : nothing}`}
+        `;
+    }
+
+    private _openArchive(offset: number | null) {
+        this._activityKey = null;
+        this._managementKey = null;
+        this._pendingRotation = null;
+        this._archiveOpen = offset !== null;
+        if (offset !== null) void this._archive.run({ limit: 20, offset });
+    }
+
+    private _archiveList() {
+        const { lastResult: page, busy, error } = this._archive;
+        if (error) return html`<div role="alert">${this.t('api_keys_page.load_failed')}
+            <platform-button variant="ghost" @click=${() => this._openArchive(0)}>${this.t('api_key_modal.retry')}</platform-button>
+        </div>`;
+        if (busy || !page) return html`<platform-empty-state loading></platform-empty-state>`;
+        return html`
+            ${!page.items.length ? html`<p role="status">${this.t('api_keys_page.archive_empty')}</p>` : nothing}
+            ${page.items.map(key => html`
+                <section class="key-panel" aria-label=${key.name}>
+                    <div class="key-column">
+                        <strong>${key.name} · ${key.project_id}</strong>
+                        <small>${key.key_id}</small>
+                        <small>${this.t('api_keys_page.col_created')} · ${formatPlatformDateTime(key.created_at, this.platformLocale)}</small>
+                    </div>
+                    <div class="key-column">
+                        <div class="choices">
+                            <platform-button variant="secondary" data-action="archive-history"
+                                aria-expanded=${String(this._managementKey === key.key_id)}
+                                @click=${() => this._toggleManagement(key.key_id)}>${this.t('api_keys_page.history')}</platform-button>
+                            ${this._activityButton(key.key_id, key.project_id)}
+                        </div>
+                        ${this._managementKey === key.key_id ? this._keyHistory(key.key_id) : nothing}
+                    </div>
+                </section>
+                ${this._activityKey === key.key_id ? this._projectActivity(key.project_id) : nothing}
+            `)}
+            ${page.offset > 0 || page.total > page.limit ? html`<div class="record-actions">
+                <platform-button variant="secondary" .disabled=${!page.offset}
+                    @click=${() => this._openArchive(Math.max(0, page.offset - page.limit))}>${this.t('router_console.newer')}</platform-button>
+                <platform-button variant="secondary" .disabled=${page.offset + page.limit >= page.total}
+                    @click=${() => this._openArchive(page.offset + page.limit)}>${this.t('router_console.older')}</platform-button>
+            </div>` : nothing}`;
+    }
+
+    private _keyPanel(key: ApiKeyListItem) {
+        if (!key.router_policy) return nothing;
+        const { key_id, revision, previous_valid_until: cutoff } = key;
+        const now = Date.now();
+        const overlap = cutoff && instantMilliseconds(cutoff) > now;
+        const canRotate = !key.paused && instantMilliseconds(key.router_policy.expires_at) > now;
+        const pending = this._pendingRotation;
+        const date = (value?: string | null) => value
+            ? formatPlatformDateTime(value, this.platformLocale) : this.t('api_keys_page.unused');
+        const choose = (mode: RouterKeyRotationPayload['mode']) => html`
+            <platform-button variant="secondary" data-rotation=${mode}
+                .disabled=${this._rotate.busy}
+                @click=${() => { this._pendingRotation = { key_id, revision, mode }; }}
+            >${this.t('api_keys_page.rotation_' + mode)}</platform-button>`;
+        return html`<section class="key-panel" aria-label=${key.name}>
+            <div class="key-column">
+                <div class="handover">
+                    <strong>${this.t('api_keys_page.rotate')} · ${key.name}</strong>
+                    ${canRotate ? html`<p>${this.t('api_keys_page.rotation_hint')}</p>` : nothing}
+                    <small>${this.t('api_keys_page.current_use')} · ${date(key.last_used)}</small>
+                    ${cutoff ? html`<small>${this.t('api_keys_page.previous_use')} · ${date(key.previous_last_used)}</small>
+                        <strong>${this.t(overlap ? 'api_keys_page.active_until' : 'api_keys_page.ended')} · ${date(cutoff)}</strong>` : nothing}
+                </div>
+                ${pending?.key_id === key_id && pending.revision === revision ? html`
+                    <div class="handover">
+                        <strong>${this.t('api_keys_page.rotation_' + pending.mode)}</strong>
+                        <p role="status">${this.t('api_keys_page.confirm_' + pending.mode)}</p>
+                        <div class="choices">
+                            <platform-button variant="ghost" .disabled=${this._rotate.busy}
+                                @click=${() => { this._pendingRotation = null; }}>${this.t('api_key_modal.cancel')}</platform-button>
+                            <platform-button data-action="confirm-rotation" .disabled=${this._rotate.busy}
+                                @click=${async () => {
+                                    if (this._rotate.busy) return;
+                                    await this._rotate.run(pending);
+                                    if (this._pendingRotation !== pending) return;
+                                    this._pendingRotation = null;
+                                    this._readHistory(key_id);
+                                }}>${this.t(pending.mode === 'finish' ? 'api_keys_page.rotation_finish' : 'api_keys_page.rotate')}</platform-button>
+                        </div>
+                    </div>` : html`<div class="choices">
+                        ${overlap ? choose('finish') : canRotate ? html`${choose('hour')}${choose('day')}` : nothing}
+                        ${canRotate ? choose('immediate') : nothing}
+                        ${canRotate ? html`<platform-button variant="ghost" data-action="copy-rules"
+                            @click=${() => this.openModal(FrontendCreateApiKeyModal, { copyFrom: key.router_policy })}
+                        >${this.t('api_key_modal.copy_rules')}</platform-button>` : nothing}
+                    </div>`}
+            </div>
+            <div class="key-column">
+                ${this._keyHistory(key_id)}
+            </div>
+        </section>`;
+    }
+
+    private _activityButton(keyId: string, projectId: string) {
+        return html`<button class="btn btn-ghost" data-action="key-activity"
+            aria-expanded=${String(this._activityKey === keyId)}
+            ?disabled=${this._activity.busy}
+            @click=${() => {
+                this._activityKey = this._activityKey === keyId ? null : keyId;
+                if (this._activityKey) this._loadActivity(projectId);
+            }}>${this.t(this._activityKey === keyId ? 'router_console.hide' : 'router_console.activity')}</button>`;
+    }
+
     _renderRow(k: ApiKeyListItem) {
         const policy = k.router_policy;
         const expired = policy && instantMilliseconds(policy.expires_at) <= Date.now();
         return html`
             <tr>
-                <td data-label=${this.t('api_keys_page.col_name')}>${k.name}</td>
+                <td data-label=${this.t('api_keys_page.col_name')}>${k.name}
+                    ${policy && this._canAdmin.value ? html`<platform-button class="key-manage" variant="ghost"
+                        data-action="manage-key" aria-expanded=${String(this._managementKey === k.key_id)}
+                        @click=${() => this._toggleManagement(k.key_id)}>${this.t(this._managementKey === k.key_id ? 'router_console.hide' : 'api_keys_page.manage')}</platform-button>` : nothing}
+                </td>
                 <td data-label=${this.t('api_keys_page.col_key')}><code>${k.key_prefix || k.key_id}</code></td>
                 <td data-label=${this.t('api_keys_page.col_scopes')}>
                     ${policy ? html`<div class="router-access">
@@ -625,13 +825,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 </td>
                 <td class="record-controls">
                     ${this._canAdmin.value ? html`<div class="record-actions">
-                        ${policy ? html`<button class="btn btn-ghost" data-action="key-activity"
-                            aria-expanded=${String(this._activityKey === k.key_id)}
-                            ?disabled=${this._activity.busy}
-                            @click=${() => {
-                                this._activityKey = this._activityKey === k.key_id ? null : k.key_id;
-                                if (this._activityKey) this._loadActivity(policy.project_id);
-                            }}>${this.t(this._activityKey === k.key_id ? 'router_console.hide' : 'router_console.activity')}</button>` : nothing}
+                        ${policy ? this._activityButton(k.key_id, policy.project_id) : nothing}
                         ${policy && !expired ? html`<button class="btn btn-ghost" data-action=${k.paused ? 'resume' : 'pause'}
                             ?disabled=${this._pause.busy}
                             @click=${() => this._pause.run({ key_id: k.key_id, revision: k.revision, paused: !k.paused })}
@@ -645,6 +839,8 @@ export class FrontendApiKeysPage extends PlatformPage {
                     </div>` : nothing}
                 </td>
             </tr>
+            ${policy && this._managementKey === k.key_id && this._canAdmin.value ? html`
+                <tr><td colspan="5">${this._keyPanel(k)}</td></tr>` : nothing}
             ${policy && this._activityKey === k.key_id ? html`
                 <tr><td colspan="5">${this._projectActivity(policy.project_id)}</td></tr>` : nothing}
         `;
@@ -920,7 +1116,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 : busy || !rows ? html`<platform-empty-state loading></platform-empty-state>`
                 : !rows.length ? html`<p role="status">${this.t(this._lookupId ? 'router_console.no_request'
                     : this._activityKey ? 'router_console.key_activity_empty' : 'router_console.activity_empty')}</p>
-                    ${this._activityKey && !this._lookupId && this._activityKey !== this._keys.state.lastSecret?.key_id ? this._quickstart() : nothing}`
+                    ${!this._archiveOpen && this._activityKey && !this._lookupId && this._activityKey !== this._keys.state.lastSecret?.key_id ? this._quickstart() : nothing}`
                 : html`<p>${this.t('router_console.activity_hint')}</p>
                     <ul>${rows.map(row => html`<li>
                         <div class="receipt-head">
@@ -988,6 +1184,10 @@ export class FrontendApiKeysPage extends PlatformPage {
                     <div>
                         <strong>${item.project_id}</strong>
                         <small>${this.t('api_keys_page.reset')} · ${formatPlatformDateTime(item.managed.resets_at, this.platformLocale)}</small>
+                        ${item.updated_at ? html`<small data-limit-change>
+                            ${this.t('router_limits.updated')} · ${formatPlatformDateTime(item.updated_at, this.platformLocale)}
+                            <span>${this.t('api_keys_page.actor')} · ${item.updated_by}</span>
+                        </small>` : nothing}
                     </div>
                     <div>
                         <strong>${this.t('router_console.byok')}</strong>
@@ -1044,6 +1244,16 @@ export class FrontendApiKeysPage extends PlatformPage {
         if (this.section === 'ai-router') return html`${this._routerHeader()}${secret}${this._overview()}`;
         if (this.section === 'ai-router-catalog') return html`${this._routerHeader()}${secret}${this._modelCatalog()}`;
         if (this.section === 'ai-router-projects') return html`${this._routerHeader()}${secret}${this._projectList()}`;
+        const archive = router ? html`<div>
+            <platform-button variant="ghost" data-action="archive" aria-expanded=${String(this._archiveOpen)}
+                @click=${() => this._openArchive(this._archiveOpen ? null : 0)}>
+                ${this.t(this._archiveOpen ? 'api_keys_page.back_to_keys' : 'api_keys_page.archive')}
+            </platform-button>
+        </div>` : nothing;
+        if (router && this._archiveOpen) return html`
+            ${this._routerHeader()}${secret}${archive}
+            <h2>${this.t('api_keys_page.archive')}</h2>
+            <div class="archive">${this._archiveList()}</div>`;
         const keys = this._keys.items.filter(item => item.router_policy ? this._canAdmin.value : !router);
         const loading = this._keys.loading;
         const query = this._keyQuery.trim().toLowerCase();
@@ -1059,6 +1269,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                     variant="primary" @click=${this._create}></platform-button>` : nothing}
             </page-header>`}
             ${secret === nothing && this._canAdmin.value ? this._renderInfoBanner() : secret}
+            ${archive}
             ${this._keys.error ? html`<div role="alert">
                 ${this.t('api_keys_page.load_failed')}
                 <platform-button variant="ghost" @click=${() => this._keys.load()}>${this.t('api_key_modal.retry')}</platform-button>

@@ -14,10 +14,11 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import Literal
 
-from scripts.gates.kit import REPO_ROOT
+from scripts.gates.kit import REPO_ROOT, source_files
 
 Severity = Literal["hard", "soft"]
 
@@ -369,19 +370,29 @@ RULES: tuple[UiCanonRule, ...] = (
 )
 
 
-def iter_scope_files(scope: str) -> list[Path]:
-    files: list[Path] = []
-    for root in UI_SCOPES[scope]:
-        base = REPO_ROOT / root
-        if not base.is_dir():
-            continue
-        for path in sorted(base.rglob("*")):
-            if not path.is_file() or path.suffix not in (".js", ".ts", ".mjs"):
-                continue
-            if _SKIP_PARTS & set(path.parts):
-                continue
-            files.append(path)
-    return files
+class UiSources:
+    """One scan per command. Individual checks can read a fresh tree after edits."""
+
+    def __init__(self) -> None:
+        self._scopes: dict[str, tuple[Path, ...]] = {}
+        self._text: dict[Path, str] = {}
+
+    def files(self, scope: str) -> tuple[Path, ...]:
+        if scope not in self._scopes:
+            self._scopes[scope] = tuple(
+                path for root in UI_SCOPES[scope]
+                for path in sorted(source_files((root,), {".js", ".ts", ".mjs"}, exclude=_SKIP_PARTS, root=REPO_ROOT))
+            )
+        return self._scopes[scope]
+
+    @cached_property
+    def styles(self) -> tuple[Path, ...]:
+        return tuple(path for ext in ("html", "css") for path in sorted(REPO_ROOT.glob(f"apps/*/ui/**/*.{ext}")))
+
+    def read(self, path: Path) -> str:
+        if path not in self._text:
+            self._text[path] = path.read_text(encoding="utf-8")
+        return self._text[path]
 
 
 _EMBED_ENTRYPOINTS = (
@@ -504,7 +515,7 @@ def blank_string_literals(text: str) -> str:
     return "".join(out)
 
 
-def _undefined_tokens(pattern: str) -> list[tuple[Path, str, int, str]]:
+def _undefined_tokens(pattern: str, sources: UiSources) -> list[tuple[Path, str, int, str]]:
     """References with no declaration anywhere in the UI, including Lit styleMap and setProperty."""
     roots = [*REPO_ROOT.glob("apps/*/ui"), REPO_ROOT / "core/frontend/static/lib",
              REPO_ROOT / "core/frontend/static/assets/css"]
@@ -517,7 +528,7 @@ def _undefined_tokens(pattern: str) -> list[tuple[Path, str, int, str]]:
             if path.suffix not in {".ts", ".js", ".css", ".html"} or _SKIP_PARTS.intersection(path.parts):
                 continue
             rel = path.relative_to(REPO_ROOT).as_posix()
-            text = path.read_text(encoding="utf-8")
+            text = sources.read(path)
             text = re.sub(r"/\*.*?\*/", lambda match: "\n" * match[0].count("\n"), text, flags=re.S)
             declarations.update(match[1] or match[2] for match in declaration.finditer(text))
             for match in reference.finditer(text):
@@ -525,10 +536,11 @@ def _undefined_tokens(pattern: str) -> list[tuple[Path, str, int, str]]:
     return [use for use in uses if use[3] not in declarations]
 
 
-def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
+def iter_findings(rule: UiCanonRule, sources: UiSources | None = None) -> list[tuple[Path, str, int, str]]:
     """(path, rel, line_no, line) по правилу."""
+    sources = sources or UiSources()
     if rule.rule_id == "css_undefined_tokens":
-        return _undefined_tokens(rule.pattern)
+        return _undefined_tokens(rule.pattern, sources)
     path_ex = re.compile(rule.path_exclude) if rule.path_exclude else None
     path_in = re.compile(rule.path_include) if rule.path_include else None
     embed_ex = embed_closure() if rule.exempt_in_embed_closure else frozenset[str]()
@@ -536,10 +548,9 @@ def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
     findings: list[tuple[Path, str, int, str]] = []
     owners: dict[str, tuple[str, int]] = {}
     for scope in rule.scopes:
-        paths = iter_scope_files(scope)
+        paths = sources.files(scope)
         if scope == "apps" and rule.rule_id in STRICT_UI_RULE_IDS:
-            for ext in ("html", "css"):
-                paths.extend(sorted(REPO_ROOT.glob(f"apps/*/ui/**/*.{ext}")))
+            paths += sources.styles
         for path in paths:
             rel = path.relative_to(REPO_ROOT).as_posix()
             if path_ex and path_ex.search(rel):
@@ -553,7 +564,7 @@ def iter_findings(rule: UiCanonRule) -> list[tuple[Path, str, int, str]]:
                 continue
             assert content_re is not None
             try:
-                raw_text = path.read_text(encoding="utf-8")
+                raw_text = sources.read(path)
             except UnicodeDecodeError:
                 continue
             # Файл-pragma: `// ui-canon: allow <rule_id>` — осознанное исключение

@@ -5,7 +5,7 @@ use super::{
 use crate::{
     admission::Route,
     providers::{Adapter, media::Upload, openrouter},
-    transport::{Egress, proxy_not_sent, send_upstream, trusted_url},
+    transport::{Egress, connect_failed_before_send, send_upstream, trusted_url},
 };
 use axum::http::{HeaderMap, StatusCode};
 use reqwest::{RequestBuilder, Response, Url};
@@ -23,12 +23,17 @@ struct Replacement {
 impl Replacement {
     fn bind(value: Value, original: &Egress, call: &Value) -> Option<Egress> {
         let next: Self = serde_json::from_value(value).ok()?;
-        let (Egress::Proxy { url: old }, Egress::Proxy { url }) = (original, &next.egress) else {
+        let Egress::Proxy { url } = &next.egress else {
             return None;
         };
         if next.operation_id != call["operation_id"].as_str()?
             || !trusted_url(url)
-            || Url::parse(old).ok()?.origin() == Url::parse(url).ok()?.origin()
+            || match original {
+                Egress::Direct => false,
+                Egress::Proxy { url: prior } => {
+                    Url::parse(prior).ok()?.origin() == Url::parse(url).ok()?.origin()
+                }
+            }
         {
             return None;
         }
@@ -97,7 +102,7 @@ impl Delivery<'_> {
             let (sent, sample) = send_upstream(request).await;
             timer.observe_duration();
             receipt.proxy_connection = sample;
-            if !proxy_not_sent(&sent, sample) {
+            if !connect_failed_before_send(&sent, sample) {
                 break sent;
             }
             if *proxy_replaced || !self.route.can_replace_proxy {
@@ -179,7 +184,7 @@ mod tests {
         let grant =
             json!({"operation_id":"id","egress":{"kind":"proxy","url":"https://next.test"}});
         assert!(Replacement::bind(grant.clone(), &original, &call).is_some());
-        assert!(Replacement::bind(grant.clone(), &Egress::Direct, &call).is_none());
+        assert!(Replacement::bind(grant.clone(), &Egress::Direct, &call).is_some());
         assert!(
             Replacement::bind(grant.clone(), &original, &json!({"operation_id":"other"})).is_none()
         );

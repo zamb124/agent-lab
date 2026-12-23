@@ -15,10 +15,11 @@ import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
 import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { randomUuid } from '@platform/lib/utils/uuid.js';
-import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
+import { instantMilliseconds, utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
-import { MAX_ROUTER_MODELS, routerLimitWindow, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
+import { MAX_ROUTER_MODELS, limitInput, routerLimitWindow, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
 
 type SelectedOffer = { model: string; method: RouterMethod; offer_id: string };
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
@@ -83,6 +84,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         preset: { attribute: false },
+        copyFrom: { attribute: false },
         route: { attribute: false },
         _name: { state: true },
         _mode: { state: true },
@@ -96,6 +98,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         _scopes: { state: true },
     };
     declare route?: SelectedOffer & { project: string };
+    declare copyFrom?: RouterKeyPolicy;
     declare preset?: 'memory' | RouterKeyPolicy['billing_mode'];
     declare _name: string;
     declare _mode: KeyMode;
@@ -127,6 +130,12 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
 
     private _applyPreset() {
+        if (this.copyFrom) {
+            this.preset = this.copyFrom.billing_mode;
+            this._project = this.copyFrom.project_id;
+            this._limit = limitInput(this.copyFrom.daily_limit_rub);
+            this._expiresAt = this.copyFrom.expires_at;
+        }
         if (this.preset === 'memory') {
             this._name = 'Memory';
             this._scopes = new Set(['networkle:read']);
@@ -197,6 +206,9 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             if (!this._scopes.size) errors.scopes = this.t('api_key_modal.err_scopes');
             return errors;
         }
+        if (this.copyFrom && instantMilliseconds(this.copyFrom.expires_at) <= Date.now()) {
+            errors.grants = this.t('api_key_modal.expired');
+        }
         if (!this._projectChoices().includes(this._project)) {
             errors.project = this.t('api_key_modal.err_project');
         }
@@ -245,7 +257,15 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     private _available(): RouterProjectCatalog['byok'] {
         const mode = this._mode;
         if (mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return {};
-        return this._catalog.items.find(row => row.project_id === this._project)?.[mode] ?? {};
+        const catalog = this._catalog.items.find(row => row.project_id === this._project)?.[mode] ?? {};
+        if (!this.copyFrom) return catalog;
+        const available: RouterProjectCatalog['byok'] = Object.create(null);
+        for (const [model, grants] of Object.entries(this.copyFrom.grants)) {
+            if (!Object.hasOwn(catalog, model)) continue;
+            const offers = catalog[model]?.filter(item => grants.includes(item.method));
+            if (offers?.length) available[model] = offers;
+        }
+        return available;
     }
 
     private _projectChoices() {
@@ -263,8 +283,16 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_loading')}</div>`;
         }
         if (!this._project && this._projectChoices().length) return nothing;
-        const offers = Object.entries(this._available());
+        const available = this._available();
+        const offers = Object.entries(available);
+        const missing = this.copyFrom ? Object.entries(this.copyFrom.grants).flatMap(([model, methods]) =>
+            methods.filter(method => !available[model]?.some(item => item.method === method))
+                .map(method => html`<div>${model} · ${method}</div>`)) : [];
+        const unavailable = missing.length ? html`<div role="status" class="form-hint" data-unavailable>
+            ${this.t('api_key_modal.copy_missing')}${missing}
+        </div>` : nothing;
         if (!offers.length) return html`<div class="form-hint" data-state="no-models" role="status">
+            ${unavailable}
             ${this.t('api_key_modal.catalog_missing')}
             <a href=${PROVIDER_SETTINGS_PATH} target="_blank" rel="noopener">${this.t('router_console.connections')}</a>
             <platform-button variant="ghost" @click=${() => this._catalog.load()}>${this.t('router_limits.refresh')}</platform-button>
@@ -278,6 +306,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             .map(item => ({ model, ...item })));
         const count = this._selection.length;
         return html`<section class="access">
+            ${unavailable}
             <header>
                 <strong>${this.t('api_key_modal.grants')}</strong>
                 <button class="btn btn-ghost sm" type="button" data-selected-only
@@ -375,14 +404,23 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         return html`
             <div class="policy">
                 <div class="picker form-grid">
-                    ${this._projectChoices().length ? this._field('project', this._project) : nothing}
+                    ${this.copyFrom ? html`<strong>${this.t('api_key_modal.project')} · ${this._project}</strong>
+                        <div class="form-hint">${this.t('api_key_modal.copy_hint')}</div>`
+                        : this._projectChoices().length ? this._field('project', this._project) : nothing}
                     ${this._access()}
                 </div>
                 <aside class="review form-grid">
                     <strong>${this.t('api_key_modal.review')}</strong>
                     <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
                     ${this._projectHint()}
-                    <platform-field type="enum" mode="edit" data-field="days"
+                    ${this.copyFrom ? html`
+                        <div data-copy-expiry>${this.t('api_key_modal.expires')} ·
+                            ${formatPlatformDateTime(this.copyFrom.expires_at, this.platformLocale)}</div>
+                        ${this._mode === 'managed' ? html`<div>${this.t('api_key_modal.limit')} ·
+                            ${this._limit || this.t('api_key_modal.limit_placeholder')}</div>` : nothing}
+                        <div class="form-hint">${this.t('api_key_modal.chosen')} · ${this._selection.length}
+                            ${this._selection.map(item => html`<div>${item.model} · ${item.method}</div>`)}</div>
+                    ` : html`<platform-field type="enum" mode="edit" data-field="days"
                         .label=${this.t('api_key_modal.duration')} .value=${this._days}
                         .config=${{ values: ['7', '30', '60', '90'] }}
                         @change=${(e: CustomEvent<{ value: string }>) => {
@@ -390,7 +428,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                             this._days = e.detail.value;
                             this.isDirty = true;
                         }}></platform-field>
-                    ${this._mode === 'managed' ? this._field('limit', this._limit) : nothing}
+                    ${this._mode === 'managed' ? this._field('limit', this._limit) : nothing}`}
                 </aside>
             </div>
         `;

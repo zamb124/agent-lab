@@ -408,6 +408,7 @@ class BillingService:
             charged, held, count = totals.get(project, (Decimal(0), Decimal(0), 0))
             budgets[project] = RouterProjectBudget(
                 project_id=project, revision=row.revision if row else 0,
+                updated_by=row.updated_by if row else None, updated_at=row.updated_at if row else None,
                 managed_daily_limit_rub=limit, byok_daily_requests=quota,
                 managed=RouterDailyBudget.from_totals(limit, reset, charged, held),
                 byok_admissions=count, byok_remaining=None if quota is None else max(0, quota - count),

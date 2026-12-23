@@ -3,7 +3,7 @@ import type { PlatformElement } from '@platform/lib/platform-element/index.js';
 import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import {
-    RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterKeyPolicy,
+    RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterDailyLimit, type RouterKeyPolicy,
     type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
 } from '@platform/lib/events/wire/frontend.gen.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -166,13 +166,20 @@ export function readRouterBudget(budget: RouterDailyBudget): RouterDailyBudget {
     };
 }
 
+export function limitInput(amount: RouterDailyLimit | null | undefined) {
+    const value = String(amount ?? '');
+    return /e-/i.test(value) ? Number(value).toFixed(8) : value;
+}
+
 export function validDailyAmount(input: string) {
     return /^\d{1,10}(?:[.,]\d{1,8})?$/.test(input) && Number(input.replace(',', '.')) > 0;
 }
 
 export function readRouterProject(project: RouterProjectBudget): RouterProjectBudget {
-    const { project_id, revision, managed_daily_limit_rub, byok_daily_requests, byok_admissions, byok_remaining } = project;
+    const { project_id, revision, updated_by, updated_at, managed_daily_limit_rub, byok_daily_requests, byok_admissions, byok_remaining } = project;
     if (typeof project_id !== 'string' || !project_id || !Number.isSafeInteger(revision) || revision < 0
+        || (revision === 0 ? updated_by !== null || updated_at !== null
+            : typeof updated_by !== 'string' || !updated_by.trim() || typeof updated_at !== 'string')
         || !Number.isSafeInteger(byok_admissions) || byok_admissions < 0
         || (byok_remaining !== null && (!Number.isSafeInteger(byok_remaining) || byok_remaining < 0))
         || (byok_daily_requests !== null && (!Number.isSafeInteger(byok_daily_requests) || byok_daily_requests <= 0))
@@ -182,5 +189,6 @@ export function readRouterProject(project: RouterProjectBudget): RouterProjectBu
         throw new TypeError('Invalid Router project budget');
     }
     return { project_id, revision, managed_daily_limit_rub, byok_daily_requests, byok_admissions, byok_remaining,
+        updated_by, updated_at: updated_at === null ? null : requireUtcInstant(updated_at),
         managed: readRouterBudget(project.managed) };
 }

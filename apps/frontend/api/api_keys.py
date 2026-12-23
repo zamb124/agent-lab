@@ -10,22 +10,31 @@ from apps.frontend.models import (
     ApiKeyCreate,
     ApiKeyCreated,
     ApiKeyListItem,
+    ApiKeyRotated,
     ApiKeyUpdate,
     RouterKeyPause,
+    RouterKeyRotation,
 )
 from apps.frontend.realtime.company_operations import (
     ApiKeyIdPayload,
     ApiKeyRenamed,
     ApiKeyRenamePayload,
     ApiKeyRevoked,
+    ArchivedRouterKey,
     OffsetPayload,
     RouterActivityPayload,
+    RouterKeyHistory,
+    RouterKeyHistoryPayload,
     RouterKeyPausePayload,
+    RouterKeyRotationPayload,
     op_api_keys_create,
     op_api_keys_list,
     op_api_keys_rename,
     op_api_keys_revoke,
+    op_router_key_archive,
+    op_router_key_history,
     op_router_key_pause,
+    op_router_key_rotate,
     op_router_project_activity,
     op_router_project_limits_list,
     op_router_project_limits_update,
@@ -93,6 +102,34 @@ async def list_project_limits(
 @router.put("/project-limits", response_model=RouterProjectBudget)
 async def update_project_limits(body: RouterProjectLimits, di: Di) -> RouterProjectBudget:
     return await op_router_project_limits_update(body, user=require_context().user, di=di)
+
+
+@router.post("/{key_id}/rotation", response_model=ApiKeyRotated)
+async def rotate_router_key(key_id: RouterKeyId, body: RouterKeyRotation, di: Di) -> ApiKeyRotated:
+    return await op_router_key_rotate(
+        RouterKeyRotationPayload(key_id=key_id, mode=body.mode, revision=body.revision),
+        user=require_context().user, di=di,
+    )
+
+
+@router.get("/archive", response_model=OffsetPage[ArchivedRouterKey])
+async def archived_router_keys(
+    di: Di,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> OffsetPage[ArchivedRouterKey]:
+    return await op_router_key_archive(
+        OffsetPayload(limit=limit, offset=offset), user=require_context().user, di=di,
+    )
+
+
+@router.get("/history", response_model=RouterKeyHistory)
+async def router_key_history(
+    key_id: RouterKeyId, di: Di, before: Annotated[int | None, Query(ge=1)] = None,
+) -> RouterKeyHistory:
+    return await op_router_key_history(
+        RouterKeyHistoryPayload(key_id=key_id, before=before), user=require_context().user, di=di,
+    )
 
 
 @router.put("/{key_id}/pause", response_model=ApiKeyListItem)

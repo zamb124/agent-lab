@@ -235,16 +235,6 @@ def format_live_line(
     return f"timing LIVE {worker} {phase} {age_s:.0f}s{fixture}{episode_part}{pressure} {nodeid}"
 
 
-def write_json(path: Path, payload: object) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f"{path.name}.writing")
-    _ = temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-    os.replace(temporary, path)
-
-
 def append_jsonl(path: Path, payload: object) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:

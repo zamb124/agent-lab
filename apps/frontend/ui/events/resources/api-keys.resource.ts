@@ -14,6 +14,7 @@
  */
 
 import { CoreEvents, createAsyncOp, createResourceCollection } from '@platform/lib/events/index.js';
+import type { EffectCtx, PlatformEvent } from '@platform/lib/events/contract.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { ResourceCollectionSlice } from '@platform/lib/events/factories/resource-collection.js';
 import type { ApiKeyListItem, RouterProjectBudget, RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
@@ -23,7 +24,11 @@ import { readRouterBudget, readRouterPolicy, readRouterProject, readRouterCatalo
 
 interface ApiKeysSlice extends ResourceCollectionSlice<ApiKeyListItem> {
     revealFor: string | null;
-    lastSecret: { key_id: string; secret: string | null } | null;
+    lastSecret: { key_id: string; secret: string | null; rotated: boolean } | null;
+}
+
+function optionalUtcInstant(value: string | null | undefined): string | null {
+    return value == null ? null : requireUtcInstant(value);
 }
 
 function mapApiKeyItem(raw: ApiKeyListItem): ApiKeyListItem {
@@ -39,10 +44,59 @@ function mapApiKeyItem(raw: ApiKeyListItem): ApiKeyListItem {
         ...(raw.router_policy ? { router_policy: readRouterPolicy(raw.router_policy) } : {}),
         ...(raw.router_budget && raw.router_policy?.billing_mode === 'managed'
             ? { router_budget: readRouterBudget(raw.router_budget) } : {}),
+        previous_valid_until: optionalUtcInstant(raw.previous_valid_until),
+        previous_last_used: optionalUtcInstant(raw.previous_last_used),
         created_at: requireUtcInstant(created_at),
         last_used: last_used === null ? null : requireUtcInstant(last_used),
     };
 }
+
+function applyKeyChange(ctx: EffectCtx, result: ApiKeyListItem, event: PlatformEvent): void {
+    // A delayed reply cannot reinsert a revoked key or overwrite a newer revision.
+    const state = ctx.getState();
+    if (!isPlainRecord(state)) return;
+    const current = apiKeysResource.selectors.slice(state).byId[result.key_id];
+    if (!current || current.revision >= result.revision) return;
+    ctx.dispatch(apiKeysResource.events.UPDATED, { item: mapApiKeyItem(result) }, { causation_id: event.id, source: 'ws' });
+}
+
+function reloadKeys(ctx: EffectCtx): void {
+    ctx.dispatch(apiKeysResource.events.LIST_REQUESTED, null, { source: 'local' });
+}
+
+export const routerKeyArchiveOp = createAsyncOp({
+    name: 'frontend/router_key_archive',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'frontend/api_keys/archive_requested',
+    restMirror: { method: 'GET', path: '/frontend/api/api-keys/archive' },
+    silent: true,
+    latestResultOnly: true,
+});
+
+export const routerKeyHistoryOp = createAsyncOp({
+    name: 'frontend/router_key_history',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'frontend/api_keys/history_requested',
+    restMirror: { method: 'GET', path: '/frontend/api/api-keys/history' },
+    silent: true,
+    latestResultOnly: true,
+});
+
+export const routerKeyRotationOp = createAsyncOp({
+    name: 'frontend/router_key_rotation',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'frontend/api_keys/rotate_requested',
+    restMirror: { method: 'POST', path: '/frontend/api/api-keys/:key_id/rotation' },
+    successToastKey: 'frontend:api_keys_page.status_saved',
+    errorToastKey: 'frontend:api_keys_page.rotation_failed',
+    // Only the issuing view may keep a one-time secret.
+    extraReducer: (state) => state.lastResult ? { ...state, lastResult: null } : state,
+    onSuccess: applyKeyChange,
+    onFailure: reloadKeys,
+});
 
 export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysSlice, { dismissSecret: 'secret_dismissed' }>({
     name: 'frontend/api_keys',
@@ -63,19 +117,28 @@ export const apiKeysResource = createResourceCollection<ApiKeyListItem, ApiKeysS
     actions: { dismissSecret: 'secret_dismissed' },
     extraReducer: (state, event, events) => {
         // Only the initiating view may reveal a result, including a delayed WS reply.
-        if (event.type === events.CREATE_REQUESTED && state.createLockEventId === event.id) {
+        const rotation = routerKeyRotationOp.events;
+        if ((event.type === events.CREATE_REQUESTED && state.createLockEventId === event.id)
+            || event.type === rotation.REQUESTED) {
             return { ...state, revealFor: event.id, lastSecret: null };
         }
-        if (event.type === events.CREATE_FAILED && state.revealFor === event.meta.causation_id) {
+        if ((event.type === events.CREATE_FAILED || event.type === rotation.FAILED) && state.revealFor === event.meta.causation_id) {
             return { ...state, revealFor: null };
         }
-        if (event.type === events.CREATED) {
+        const rotated = event.type === rotation.SUCCEEDED;
+        if (event.type === events.CREATED || rotated) {
             if (!state.revealFor || state.revealFor !== event.meta.causation_id) return state;
             const payload = event.payload;
-            const item = isPlainRecord(payload) ? payload.item : null;
+            const item = isPlainRecord(payload) ? (rotated ? payload.result : payload.item) : null;
+            if (rotated && isPlainRecord(item)) {
+                const key = typeof item.key_id === 'string' ? state.byId[item.key_id] : undefined;
+                if (!key || typeof item.revision !== 'number' || key.revision > item.revision || item.secret === null) {
+                    return { ...state, revealFor: null };
+                }
+            }
             if (isPlainRecord(item) && typeof item.key_id === 'string'
                 && (typeof item.secret === 'string' || (item.secret === null && isPlainRecord(item.router_policy)))) {
-                return { ...state, revealFor: null, lastSecret: { key_id: item.key_id, secret: item.secret } };
+                return { ...state, revealFor: null, lastSecret: { key_id: item.key_id, secret: item.secret, rotated } };
             }
             return { ...state, revealFor: null };
         }
@@ -124,12 +187,8 @@ export const routerKeyPauseOp = createAsyncOp({
     restMirror: { method: 'PUT', path: '/frontend/api/api-keys/:key_id/pause' },
     successToastKey: 'frontend:api_keys_page.status_saved',
     errorToastKey: 'frontend:api_keys_page.status_failed',
-    onSuccess: (ctx, item, event) => {
-        ctx.dispatch(apiKeysResource.events.UPDATED, { item }, { causation_id: event.id, source: 'ws' });
-    },
-    onFailure: (ctx) => {
-        ctx.dispatch(apiKeysResource.events.LIST_REQUESTED, null, { source: 'local' });
-    },
+    onSuccess: applyKeyChange,
+    onFailure: reloadKeys,
 });
 
 export const routerActivityOp = createAsyncOp({
@@ -156,6 +215,9 @@ export const updateRouterLimitsOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/router_key_rotation': typeof routerKeyRotationOp;
+        'frontend/router_key_archive': typeof routerKeyArchiveOp;
+        'frontend/router_key_history': typeof routerKeyHistoryOp;
         'frontend/router_key_pause': typeof routerKeyPauseOp;
         'frontend/router_project_activity': typeof routerActivityOp;
         'frontend/router_project_models': typeof routerCatalogResource;

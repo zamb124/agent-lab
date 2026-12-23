@@ -127,6 +127,9 @@ class DiBoundaryVisitor(ast.NodeVisitor):
         self.owner_stack = []
         self.violations = []
         self.di_class_names = di_class_names
+        self.reads: set[str] = set()
+        self.wrapped: set[str] = set()
+        self.candidates: list[tuple[str, str, bool]] = []
 
     @property
     def owner(self) -> str:
@@ -153,6 +156,9 @@ class DiBoundaryVisitor(ast.NodeVisitor):
         for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
             annotation_name = _name(argument.annotation)
             is_di_annotation = annotation_name == "Di" or annotation_name in self.di_class_names
+            if is_di_annotation and not self.path.startswith("tests/"):
+                decorated = any(_name(item) == "recipe" for item in node.decorator_list)
+                self.candidates.append((node.name, argument.arg, decorated))
             # Фикстура теста называется `<svc>_di` (testing.mdc); параметр pytest совпадает с именем фикстуры.
             fixture_di = self.path.startswith("tests/") and argument.arg.endswith("_di")
             if is_di_annotation and argument.arg != "di" and not fixture_di and not self.path.startswith("core/di/"):
@@ -186,38 +192,27 @@ class DiBoundaryVisitor(ast.NodeVisitor):
                 )
         self.generic_visit(node)
 
-def _recipe_functions(tree: ast.Module) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
-    wrapped: set[str] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and _name(node.func) == "recipe" and node.args:
-            first = node.args[0]
-            if isinstance(first, ast.Name):
-                wrapped.add(first.id)
-    functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-            continue
-        if node.name in wrapped or any(_name(decorator) == "recipe" for decorator in node.decorator_list):
-            functions.append(node)
-    return functions
+    @override
+    def visit_Attribute(self, node: ast.Attribute) -> None:
+        if isinstance(node.value, ast.Name) and node.value.id == "di":
+            self.reads.add(node.attr)
+        self.generic_visit(node)
 
+    @override
+    def visit_Call(self, node: ast.Call) -> None:
+        if _name(node.func) == "recipe" and node.args and isinstance(node.args[0], ast.Name):
+            self.wrapped.add(node.args[0].id)
+        self.generic_visit(node)
 
-def _recipe_violations(path: str, tree: ast.Module, di_class_names: frozenset[str]) -> list[Violation]:
-    """Recipe и lifecycle — шаги графа: DI процесса появляется только после них."""
-    violations: list[Violation] = []
-    for function in _recipe_functions(tree):
-        arguments = (*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs)
-        for argument in arguments:
-            annotation_name = _name(argument.annotation)
-            if annotation_name == "Di" or annotation_name in di_class_names:
-                violations.append(
-                    Violation(
-                        path,
-                        f"@recipe {function.name}({argument.arg}): "
-                        + "recipe depends on the exact components, not on the process DI",
-                    )
-                )
-    return violations
+    def recipe_violations(self) -> list[Violation]:
+        """recipe(fn) can appear before or after fn in this module."""
+        return [
+            Violation(
+                self.path,
+                f"@recipe {name}({argument}): recipe depends on the exact components, not on the process DI",
+            )
+            for name, argument, decorated in self.candidates if decorated or name in self.wrapped
+        ]
 
 
 def _di_class(tree: ast.Module, class_name: str) -> ast.ClassDef | None:
@@ -332,16 +327,6 @@ def _graph_violations(modules: list[DiModule]) -> list[Violation]:
     return violations
 
 
-def _di_field_reads(trees: dict[str, ast.Module]) -> dict[str, set[str]]:
-    reads: dict[str, set[str]] = {}
-    for path, tree in trees.items():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                if node.value.id == "di":
-                    reads.setdefault(node.attr, set()).add(path)
-    return reads
-
-
 def _unused_field_violations(
     modules: list[DiModule],
     reads: dict[str, set[str]],
@@ -350,10 +335,7 @@ def _unused_field_violations(
     for di_module in modules:
         for field in di_module.own_fields:
             readers = reads.get(field, set())
-            if not any(
-                reader.startswith(di_module.scope) and reader != di_module.path and not reader.startswith("tests/")
-                for reader in readers
-            ):
+            if not any(reader.startswith(di_module.scope) and reader != di_module.path for reader in readers):
                 violations.append(
                     Violation(
                         di_module.path,
@@ -366,20 +348,21 @@ def _unused_field_violations(
 def collect() -> list[Violation]:
     modules, violations = _di_modules()
     di_class_names = frozenset({"ServiceDi", *(module.class_name for module in modules)})
-    trees: dict[str, ast.Module] = {}
+    reads: dict[str, set[str]] = {}
     for path in _python_files():
         relative_path = _relative(path)
         if relative_path == SELF_PATH:
             continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=relative_path)
-        trees[relative_path] = tree
         visitor = DiBoundaryVisitor(relative_path, di_class_names)
         visitor.visit(tree)
         violations.extend(visitor.violations)
         if not relative_path.startswith("tests/"):
-            violations.extend(_recipe_violations(relative_path, tree, di_class_names))
+            violations.extend(visitor.recipe_violations())
+            for field in visitor.reads:
+                reads.setdefault(field, set()).add(relative_path)
     violations.extend(_graph_violations(modules))
-    violations.extend(_unused_field_violations(modules, _di_field_reads(trees)))
+    violations.extend(_unused_field_violations(modules, reads))
     return sorted(violations, key=lambda violation: (violation.path, violation.detail))
 
 

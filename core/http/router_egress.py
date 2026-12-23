@@ -27,6 +27,8 @@ class NetworkPath(StrictBaseModel):
     origin: str = Field(pattern="^[a-f0-9]{64}$")
     proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
     failed_proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    alternate_proxy: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    failed_direct: bool = False
     can_replace: bool = False
 
     @property
@@ -77,10 +79,11 @@ class RouterEgress:
             raise ValueError("Invalid Router origin")
         path = NetworkPath(network=self.network, origin=_digest(normalized_http_origin(endpoint)))
         if previous is not None:
-            if (approved is None or previous.pool_key != path.pool_key or not previous.can_replace or not previous.proxy
-                    or previous.failed_proxy is not None):
+            if (approved is None or previous.pool_key != path.pool_key or not previous.can_replace
+                    or previous.failed_proxy is not None or previous.failed_direct):
                 raise ValueError("Invalid Router proxy replacement")
             path.failed_proxy = previous.proxy
+            path.failed_direct = previous.proxy is None
         if approved is None:
             return path, {"kind": "direct"}
         candidates = {_digest(normalized_http_origin(url)): url for url in router_proxy_urls(approved)}

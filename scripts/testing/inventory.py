@@ -123,6 +123,76 @@ class Receipt(BaseModel):
     subtests: dict[str, list[str]]
 
 
+class PytestCounts(BaseModel):
+    """Each collected node counts once. UI and subtests are not extra pytest cases."""
+
+    collected: int
+    passed: int | None
+    failed: int
+    skipped: int
+    unfinished: int
+    ui_collected: int
+    ui_passed: int | None
+    subtests: int | None
+    verified: bool
+
+    def describe(self) -> str:
+        from scripts.testing.progress import fraction
+
+        result = fraction(self.passed, self.collected) if self.passed is not None else f"?/{self.collected}"
+        parts = [f"прошли {result}"]
+        if self.ui_collected:
+            parts.append(f"из них UI {self.ui_passed if self.ui_passed is not None else '?'}/{self.ui_collected}")
+        parts.extend((f"ошибки {self.failed}", f"пропущено {self.skipped}", f"не завершено {self.unfinished}"))
+        if self.subtests:
+            parts.append(f"подпроверок {self.subtests}")
+        parts.append("сверено с JUnit" if self.verified else "НЕ ПОДТВЕРЖДЕНО")
+        return " · ".join(parts)
+
+
+def pytest_counts(directory: Path, verified: Receipt | None) -> PytestCounts | None:
+    """Only verify_pytest can issue a verified receipt. Partial counts are diagnostic."""
+    from scripts.testing.evidence import failed_nodes
+    from scripts.testing.progress import PhaseLog
+
+    if verified is not None:
+        ids = set(verified.phases)
+        receipt = verified
+    else:
+        collection = directory / "collected.json"
+        if not collection.is_file() or not collection.stat().st_size:
+            return None
+        ids = set(TypeAdapter(list[str]).validate_json(collection.read_bytes(), strict=True))
+        path = directory / "results.json"
+        receipt = Receipt.model_validate_json(path.read_bytes(), strict=True) if path.is_file() else None
+    ui = {node for node in ids if node.startswith("tests/ui/")}
+    if receipt is None:
+        log = PhaseLog()
+        log.update(directory, final=True)
+        done = ids & log.finished
+        failed = done & log.failed
+        skipped = (done & log.skipped) - failed
+        passed = None
+    else:
+        done = {node for node in ids if any(phase == "teardown" for phase, _ in receipt.phases.get(node, ()))}
+        bad = done.intersection(failed_nodes(receipt.phases, receipt.subtests))
+        skipped = set[str]()
+        for node in bad:
+            outcomes = {outcome for _, outcome in receipt.phases[node]}
+            outcomes.update(receipt.subtests.get(node, ()))
+            if "skipped" in outcomes and outcomes <= {"passed", "skipped"}:
+                skipped.add(node)
+        failed = bad - skipped
+        passed = done - bad
+    return PytestCounts(
+        collected=len(ids), passed=None if passed is None else len(passed),
+        failed=len(failed), skipped=len(skipped), unfinished=len(ids - done),
+        ui_collected=len(ui), ui_passed=None if passed is None else len(passed & ui),
+        subtests=sum(map(len, receipt.subtests.values())) if receipt else None,
+        verified=verified is not None,
+    )
+
+
 def _interrupted_progress(directory: Path, ids: list[str]) -> str:
     """Worker timings diagnose an interrupted run. They can never certify it."""
     from scripts.testing.progress import PhaseLog, describe_phase
@@ -147,9 +217,10 @@ def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Re
     """Check the controller, collected IDs and independent JUnit output together."""
     from scripts.testing.evidence import NODE_PROPERTY, SUBTEST_PROPERTY, failed_nodes
 
-    ids = TypeAdapter(list[str]).validate_json(
-        (directory / "collected.json").read_bytes(), strict=True
-    )
+    collection = directory / "collected.json"
+    if not collection.exists() or not collection.stat().st_size:
+        raise ValueError("pytest не завершил сбор тестов · нет списка в collected.json")
+    ids = TypeAdapter(list[str]).validate_json(collection.read_bytes(), strict=True)
     receipt = directory / "results.json"
     if not receipt.is_file():
         raise ValueError(_interrupted_progress(directory, ids))

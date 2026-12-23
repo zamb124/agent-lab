@@ -41,6 +41,19 @@ Set two environment variables on your application server.
 - `ROUTER_BASE_URL` — your deployment’s Router address ending in `/v1` without a trailing slash. Ask your platform administrator for this address.
 - `ROUTER_API_KEY` — the application secret starting with `lnxr_`. Keep the upstream key in provider settings.
 
+### Replace a secret without interrupting your application
+
+1. Open [application keys](/ai-router/keys) and select **Manage** for the key. Choose **1 hour** or **24 hours** and confirm. The overlap ends earlier if the key expires.
+2. Save the new secret now and deploy it to your applications. The key ID, permissions, limit and recorded usage stay the same.
+3. Check access with `GET /v1/models`. This does not run a model. After the first production requests, refresh the page to compare the last use times for both secrets.
+4. When all applications have switched, select **Disable old secret**. Otherwise the old secret stops working automatically at the deadline.
+
+**If a secret leaks**, select **Disable immediately**. Confirming invalidates all previous secrets for this key. If you lose the response, refresh the list and check the history under **Manage**. You cannot view a secret twice. If the replacement succeeded but you have no secret, replace it immediately and update your applications.
+
+### Grant a subset of permissions to another application
+
+Under **Manage**, select **Copy rules**. Enter a new name and choose the model and method pairs you need from the current catalog. The project, billing mode, key limit and exact expiration date stay the same. The new key has its own secret and usage. Both keys share the project’s daily limit. For the same application, use secret replacement instead.
+
 ### How to stop requests temporarily
 
 Open [Application keys](/ai-router/keys) and choose **Pause** in the key’s row. Once the status reads **Paused**, the key cannot start requests or list models. Requests already accepted can still complete and incur charges.

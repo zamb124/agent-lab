@@ -73,6 +73,7 @@ class PhaseLog:
         self.seen: set[str] = set()
         self.finished: set[str] = set()
         self.failed: set[str] = set()
+        self.skipped: set[str] = set()
         self.damaged: int = 0
 
     def update(self, directory: Path, *, final: bool = False) -> None:
@@ -93,6 +94,8 @@ class PhaseLog:
                     self.finished.add(node)
                 if row.get("outcome") == "failed":
                     self.failed.add(node)
+                elif row.get("outcome") == "skipped":
+                    self.skipped.add(node)
 
     def active(self, directory: Path) -> Iterator[HeartbeatFile]:
         from core.types import parse_json_object
@@ -136,13 +139,15 @@ class PytestProgress(PhaseLog):
             detail += f" · из них UI {fraction(len(self.finished & self.ui), len(self.ui))}"
         if failed := self.failed & self.ids:
             detail += f" · упало {len(failed)}"
+        if skipped := (self.skipped - self.failed) & self.ids:
+            detail += f" · пропущено {len(skipped)}"
         oldest = min(
             (p for p in self.active(self.directory) if p["nodeid"] in self.ids and is_live(p["pid"])),
             key=lambda p: p["phase_started_wall"],
             default=None,
         )
         if oldest and (age := time() - oldest["phase_started_wall"]) >= 10:
-            detail += f" · {describe_phase(oldest)} {age:.0f}с"
+            detail += f" · {describe_phase(oldest)} {age:.0f}с {oldest['nodeid'].partition('[')[0].split('::')[-1]}"
         return detail
 
 

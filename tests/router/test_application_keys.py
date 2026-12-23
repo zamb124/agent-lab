@@ -1,6 +1,7 @@
 """Console → shared key store → SDK → Rust → access policy → Billing."""
 
 from asyncio import gather
+from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from openai import APIStatusError, AuthenticationError, BadRequestError, Permiss
 from pydantic import SecretStr, ValidationError
 
 from apps.frontend.di import FrontendDi
-from apps.frontend.models import ApiKeyCreated
+from apps.frontend.models import ApiKeyCreated, ApiKeyRotated
 from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.router_access import AdmissionTiming, RouterProjectCatalog
@@ -37,7 +38,7 @@ from core.models.router_operation import RouterOperation
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from scripts.testing.router_console import project_pair
-from tests.fixtures.auth import Principal, set_test_company_member_roles
+from tests.fixtures.auth import AccountCompany, Principal, set_test_company_member_roles
 from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
@@ -145,6 +146,43 @@ async def _application_counts(url: str) -> dict[str, int]:
         return _router_counts(response.text)
 
 
+async def test_rotation_cutoff_and_administrator_race(
+    frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tenant = auth_principal.company_id
+    company = AccountCompany(company_id=tenant, name=tenant, email_domain="test.local")
+    peer = await company.provision(frontend_di, user_id=f"operator-{uuid4().hex}", name="Admin", roles=["admin"])
+    original, initial_secret = await seed_application_key(auth_principal.headers, policy("byok"))
+    path = f"{KEYS}/{original.key_id}/rotation"
+    request = {"mode": "hour", "revision": 0}
+    actors = [auth_principal, peer]
+    responses = await gather(*(frontend_client.post(path, headers=a.headers, json=request) for a in actors))
+    assert sorted(r.status_code for r in responses) == [200, 409]
+    index, = [i for i, response in enumerate(responses) if response.status_code == 200]
+    current = ApiKeyRotated.model_validate_json(responses[index].content)
+    assert current.secret and current.previous_valid_until
+    assert all("previous_hash" not in r.text and "key_hash" not in r.text for r in responses)
+    repeated = await frontend_client.post(path, headers=actors[index].headers, json=request)
+    assert repeated.status_code == 409 and current.secret not in repeated.text
+    event = await RouterKeyChange.objects.filter(key_id=original.key_id, revision=1).get()
+    assert event.actor_id == actors[index].user_id
+    with monkeypatch.context() as clock:
+        cutoff = current.previous_valid_until
+        clock.setattr("core.models.api_key.utcnow", lambda: cutoff - timedelta(microseconds=1))
+        assert await ApiKeyRecord.active_router_key(initial_secret) is not None
+        clock.setattr("core.models.api_key.utcnow", lambda: cutoff)
+        assert await ApiKeyRecord.active_router_key(initial_secret) is None
+    fast = await frontend_client.post(path, headers=peer.headers, json={"mode": "immediate", "revision": 1})
+    newest = ApiKeyRotated.model_validate_json(fast.content)
+    assert newest.secret and newest.previous_valid_until is None
+    assert await ApiKeyRecord.active_router_key(initial_secret) is None
+    assert await ApiKeyRecord.active_router_key(current.secret) is None
+    assert await ApiKeyRecord.active_router_key(newest.secret) is not None
+    audit = await frontend_client.get(f"{KEYS}/history", headers=peer.headers, params={"key_id": original.key_id, "before": 2})
+    entries = require_json_array(parse_json_object(audit.content)["items"], "items")
+    assert [require_json_object(row, "event")["revision"] for row in entries] == [1, 0]
+
+
 async def test_offer_confirmation_is_scoped_and_read_only(
     frontend_client: AsyncClient, auth_principal: Principal, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl,
@@ -242,17 +280,50 @@ async def test_offer_confirmation_is_scoped_and_read_only(
             await check_project_receipt(
                 frontend_client, headers, target, response.headers["x-request-id"], llm_multiplier=Decimal(1),
             )
-            again = await frontend_client.put(pause, headers=headers, json={"paused": True, "revision": 2})
+            rotation = f"{key_path}/rotation"
+            trials = await gather(*(
+                frontend_client.post(rotation, headers=headers, json={"mode": "day", "revision": 2}) for _ in range(2)
+            ))
+            assert sorted(trial.status_code for trial in trials) == [200, 409]
+            successor = ApiKeyRotated.model_validate_json(next(t.content for t in trials if t.status_code == 200))
+            assert successor.key_id == results[0].key_id and successor.router_policy == results[0].router_policy
+            assert successor.router_policy and successor.previous_valid_until == successor.router_policy.expires_at
+            assert successor.previous_last_used and successor.last_used is None
+            assert successor.secret and successor.secret != secret
+            if successor.router_policy.billing_mode == "managed":
+                assert successor.router_budget and successor.router_budget.charged_rub == Decimal("0.105")
+            assert [entry.id for entry in (await client.models.list()).data] == [model.id]
+            async with sdk(application_url, successor.secret) as replacement:
+                assert [entry.id for entry in (await replacement.models.list()).data] == [model.id]
+                invalid = await frontend_client.post(rotation, headers=headers, json={"mode": "hour", "revision": 3})
+                assert invalid.status_code == 409
+                finished = await frontend_client.post(rotation, headers=headers, json={"mode": "finish", "revision": 3})
+                assert finished.status_code == 200 and parse_json_object(finished.content)["secret"] is None
+                with pytest.raises(AuthenticationError):
+                    _ = await client.models.list()
+                assert [entry.id for entry in (await replacement.models.list()).data] == [model.id]
+            again = await frontend_client.put(pause, headers=headers, json={"paused": True, "revision": 4})
             assert again.status_code == 200
         revoked = await frontend_client.delete(key_path, headers=headers)
         assert revoked.status_code == 200
-        denied = await frontend_client.put(pause, headers=headers, json={"paused": False, "revision": 3})
+        denied = await frontend_client.put(pause, headers=headers, json={"paused": False, "revision": 5})
         assert denied.status_code == 404
         changes = await RouterKeyChange.objects.filter(company_id=tenant, key_id=results[0].key_id).order_by("revision").all()
         assert [(item.revision, item.action) for item in changes] == list(enumerate([
-            "issued", "paused", "resumed", "paused", "revoked",
+            "issued", "paused", "resumed", "rotated", "overlap_ended", "paused", "revoked",
         ]))
         assert all(item.actor_id == auth_principal.user_id for item in changes)
+        archive = await frontend_client.get(f"{KEYS}/archive", headers=headers)
+        assert archive.status_code == 200 and secret not in archive.text and successor.secret not in archive.text
+        entries = require_json_array(parse_json_object(archive.content)["items"], "items")
+        archived = [require_json_object(entry, "key") for entry in entries]
+        row, = [item for item in archived if item["key_id"] == successor.key_id]
+        assert set(row) == {"name", "key_id", "project_id", "created_at"}
+        assert row["project_id"] == successor.router_policy.project_id
+        audit = await frontend_client.get(f"{KEYS}/history", headers=headers, params={"key_id": successor.key_id})
+        assert audit.status_code == 200 and secret not in audit.text and successor.secret not in audit.text
+        events = require_json_array(parse_json_object(audit.content)["items"], "items")
+        assert [require_json_object(item, "change")["action"] for item in events] == [c.action for c in reversed(changes)]
         replay = await frontend_client.post(KEYS, headers=headers, json=draft)
         assert replay.status_code == 409 and secret not in replay.text
     assert sends == ["Bearer client-key", "Bearer provider-key"]

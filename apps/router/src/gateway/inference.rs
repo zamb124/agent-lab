@@ -3,7 +3,7 @@ use super::{Failure, INVALID, NO_ROUTE, Outcome, Receipt, RequestContext, Shared
 use crate::providers::{Adapter, Credential, Operation};
 use crate::{
     fingerprint::Fingerprint,
-    transport::{Egress, proxy_not_sent, read_body, send_upstream},
+    transport::{Egress, connect_failed_before_send, read_body, send_upstream},
 };
 use axum::{
     body::Bytes,
@@ -58,12 +58,26 @@ fn destination(target: &serde_json::Value) -> Result<(&str, Egress), Failure> {
     Ok((endpoint, route))
 }
 
+fn alternate(target: &serde_json::Value, primary: &Egress) -> Result<Option<Egress>, Failure> {
+    let Some(value) = target.get("alternate") else {
+        return Ok(None);
+    };
+    let route: Egress = serde_json::from_value(value.clone()).map_err(|_| NO_ROUTE)?;
+    if !matches!(primary, Egress::Direct)
+        || !matches!(&route, Egress::Proxy { url } if super::trusted_url(url))
+    {
+        return Err(NO_ROUTE);
+    }
+    Ok(Some(route))
+}
+
 fn prepare<'a>(
     g: &Shared,
     method: &str,
     mime: &str,
     body: Bytes,
     grant: &'a serde_json::Value,
+    replacement: Option<Egress>,
 ) -> Result<Prepared<'a>, Failure> {
     let attempt = grant["attempt"].as_str().ok_or(NO_ROUTE)?;
     let external = grant.get("external");
@@ -85,7 +99,10 @@ fn prepare<'a>(
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or(NO_ROUTE)?;
-        let client = g.transport.for_route(route).ok_or(NO_ROUTE)?;
+        let client = g
+            .transport
+            .for_route(replacement.unwrap_or(route))
+            .ok_or(NO_ROUTE)?;
         let mut request = client.post(endpoint);
         if let Some(extra) = target.get("headers") {
             for (key, value) in extra.as_object().ok_or(NO_ROUTE)? {
@@ -163,7 +180,10 @@ async fn catalog_get(
 ) -> Result<CatalogReply, Failure> {
     let timeout = Failure::provider(StatusCode::GATEWAY_TIMEOUT);
     tokio::time::timeout(deadline, async {
-        let (response, _) = send_upstream(request).await;
+        let (response, sample) = send_upstream(request).await;
+        if connect_failed_before_send(&response, sample) {
+            return Err(NO_ROUTE);
+        }
         let response = response.map_err(|err| if err.is_timeout() { timeout } else { UNKNOWN })?;
         if response.status() != StatusCode::OK {
             return Ok(CatalogReply::Rejected(response));
@@ -208,11 +228,8 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         headers.insert(field, value);
     }
     let profile = crate::providers::catalog::Catalog::from_grant(target).ok_or(NO_ROUTE)?;
-    let mut alternate = target.get("alternate");
-    if alternate.is_some() && !matches!(route, Egress::Direct) {
-        return Err(NO_ROUTE);
-    }
-    for retry in 0..3 {
+    let mut alternate = alternate(target, &route)?;
+    for retry in 0..2 {
         let client = g.transport.for_route(route.clone()).ok_or(NO_ROUTE)?;
         let request = client
             .get(&url)
@@ -238,18 +255,12 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             Ok(CatalogReply::Rejected(response)) => Ok(response),
             Err(error) => Err(error),
         };
-        let switch = response.as_ref().map_or(true, |response| {
-            matches!(response.status().as_u16(), 403 | 429 | 451)
-                || response.status() == StatusCode::UNAUTHORIZED && target["proxy_on_401"] == true
-        });
-        if retry < 2
-            && switch
+        // A provider's HTTP decision never authorizes a different network path.
+        if retry == 0
+            && matches!(response, Err(Failure(_, "egress_unavailable")))
             && let Some(next) = alternate.take()
         {
-            route = serde_json::from_value(next.clone()).map_err(|_| NO_ROUTE)?;
-            if !matches!(route, Egress::Proxy { .. }) {
-                return Err(NO_ROUTE);
-            }
+            route = next;
             continue;
         }
         // A catalog GET is idempotent. Reuse its grant once for a transient
@@ -259,10 +270,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
             Ok(reply) => matches!(reply.status().as_u16(), 408 | 502 | 503 | 504),
             _ => false,
         };
-        let limited = response
-            .as_ref()
-            .is_ok_and(|reply| reply.status() == StatusCode::TOO_MANY_REQUESTS);
-        if (transient && retry == 0) || (limited && retry < 2) {
+        if transient && retry == 0 {
             let wait = response
                 .as_ref()
                 .ok()
@@ -337,26 +345,45 @@ pub(super) async fn execute(
     let mut receipt = grant["operation_id"]
         .as_str()
         .map(|id| Receipt::start(g.clone(), context, id.to_owned(), false));
-    let Prepared {
-        request,
-        attempt,
-        text_operation,
-    } = match prepare(&g, &method, mime, body, &grant) {
-        Ok(prepared) => prepared,
-        Err(error) => {
-            if let Some(receipt) = receipt {
-                receipt.finish(Outcome::Rejected).await?;
-            }
-            return Err(error);
-        }
-    };
     let external = grant.get("external");
-    g.metrics.attempts.inc();
-    let (sent, sample) = send_upstream(request).await;
+    let mut replacement = None;
+    let (sent, sample, attempt, text_operation) = loop {
+        let replacing = replacement.is_some();
+        let Prepared {
+            request,
+            attempt,
+            text_operation,
+        } = match prepare(&g, &method, mime, body.clone(), &grant, replacement.take()) {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                if let Some(receipt) = receipt {
+                    receipt.finish(Outcome::Rejected).await?;
+                }
+                return Err(error);
+            }
+        };
+        g.metrics.attempts.inc();
+        let (sent, sample) = send_upstream(request).await;
+        if !replacing
+            && connect_failed_before_send(&sent, sample)
+            && let Some(target) = external
+            && let Some(next) = alternate(target, &destination(target)?.1)?
+        {
+            replacement = Some(next);
+            if let Some(active) = &mut receipt {
+                active.replacement = true;
+            }
+            g.metrics.replacements.inc();
+            continue;
+        }
+        break (sent, sample, attempt, text_operation);
+    };
     if let Some(active) = &mut receipt {
         active.proxy_connection = sample;
     }
-    if proxy_not_sent(&sent, sample) || sent.as_ref().is_err_and(reqwest::Error::is_builder) {
+    if connect_failed_before_send(&sent, sample)
+        || sent.as_ref().is_err_and(reqwest::Error::is_builder)
+    {
         if let Some(receipt) = receipt {
             receipt.finish(Outcome::Rejected).await?;
         }

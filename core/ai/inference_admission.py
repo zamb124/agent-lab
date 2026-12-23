@@ -100,16 +100,21 @@ def _attribution(llm: LLMConfig, provider: str, headers: JsonObject) -> None:
             _ = headers.setdefault("x-title", cfg_router.site_name.strip())
 
 
-async def _external_path(access: RouterApplicationAccess, target: JsonObject) -> NetworkPath:
+async def _external_path(access: RouterApplicationAccess, provider: str, target: JsonObject) -> NetworkPath:
     endpoint = target.pop("endpoint")
     if not isinstance(endpoint, str):
         raise RouterAccessDenied
-    required = access.deployment.requires_inference_proxy(endpoint)
+    network = access.deployment.egress_for(provider, endpoint)
+    if network == "blocked":
+        raise RouterAccessDenied
     approved = access.proxy.proxies if access.proxy.enabled else []
-    path, egress = await access.control.egress.select(endpoint, approved if required else None)
+    path, egress = await access.control.egress.select(endpoint, approved if network == "proxy" else None)
     # Never serialize a bare URL that an older, direct-only executor could use.
     target["destination"] = {"endpoint": endpoint, "egress": egress}
-    # Inference permits a single send. Reconnection requires a fresh, bound authorization.
+    if network == "direct_then_proxy" and router_proxy_urls(approved):
+        alternate, target["alternate"] = await access.control.egress.select(endpoint, approved)
+        path.alternate_proxy = alternate.proxy
+    # One pre-authorized fallback, never a second admission or a replay after delivery.
     path.can_replace = False
     return path
 
@@ -163,10 +168,7 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
     }
     if provider in PUBLIC_MODEL_CATALOGS:
         target["public_catalog"] = provider
-    path = await _external_path(access, target)
-    if not path.proxy and endpoint.startswith("https://") and access.proxy.enabled and (approved := router_proxy_urls(access.proxy.proxies)):
-        _, target["alternate"] = await access.control.egress.select(endpoint, approved)
-        target["proxy_on_401"] = access.proxy.retry_http_401_via_proxy
+    _ = await _external_path(access, provider, target)
     return target
 
 
@@ -274,7 +276,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
     if intent.provider != PROVIDER_INFERENCE:
         if intent.purpose == "probe":
             probe = _probe_connection(intent)
-            _ = await _external_path(access, probe)
+            _ = await _external_path(access, intent.provider, probe)
             return {"attempt": intent.attempt, "external": probe}
         company = await Company.get(intent.company)
         if company is None:
@@ -317,7 +319,7 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
         raise RouterAccessDenied
     grant: JsonObject = {"attempt": intent.attempt}
     if external is not None:
-        path = await _external_path(access, external)
+        path = await _external_path(access, intent.provider, external)
         grant["external"] = external
     else:
         grant["permit"] = issue_execution_token(Permit(

@@ -81,6 +81,18 @@ def test_collect_ui_factory_ignores_pages(tmp_path: Path) -> None:
     assert "networkle/note/updated" not in page_only
 
 
+def test_flows_consumers_match_whole_event_constants(tmp_path: Path) -> None:
+    worker, handler = (tmp_path / rel for rel in gate.FLOWS_DURABLE_CONSUMERS)
+    for path in (worker, handler):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    _ = worker.write_text("receive(ENTITY_CHANGED, NEXT_ITEM_REMOVED)")
+    _ = handler.write_text("receive('sample/item/created', ITEM_REMOVED_LOCAL)")
+    consts = {"ENTITY_CHANGED": "sample/item/updated", "ITEM_REMOVED": "sample/item/removed"}
+    assert gate.collect_flows_durable_consumed_types(consts, root=tmp_path) == {
+        "sample/item/updated", "sample/item/created",
+    }
+
+
 def test_event_gates_skip_generated_copies(tmp_path: Path) -> None:
     for directory in ("ui", "ui-dist", "embed-dist", "vendor", "node_modules"):
         path = tmp_path / "apps/flows" / directory / "index.js"

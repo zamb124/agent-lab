@@ -15,7 +15,7 @@ import formRu from '../../../../core/i18n/translations/ru/form_modal.json' with 
 import formEn from '../../../../core/i18n/translations/en/form_modal.json' with { type: 'json' };
 import ru from '../../../../core/i18n/translations/ru/frontend.json' with { type: 'json' };
 import en from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
+import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
 import '../../../../apps/frontend/ui/pages/api-keys/api-keys-page.js';
 
 import {
@@ -36,7 +36,7 @@ describe('Router application grants', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerKeyPauseOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
+        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerKeyPauseOp, routerKeyRotationOp, routerKeyHistoryOp, routerKeyArchiveOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
             aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
@@ -118,6 +118,21 @@ describe('Router application grants', function () {
         await waitUntil(() => !state().createInFlight);
         expect(state().lastSecret).to.equal(null);
         expect(state().items[0]).not.to.have.property('secret');
+
+        platformWs.request = () => Promise.resolve({ ...item, revision: 1, secret: 'replacement' });
+        const rotate = () => bus.dispatch(routerKeyRotationOp.events.REQUESTED,
+            { key_id: item.key_id, revision: 0, mode: 'hour' }, { source: 'local' });
+        const settled = () => !routerKeyRotationOp.selectors.slice(bus.getState()).busy;
+        rotate();
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, navigate, { source: 'system' });
+        await waitUntil(settled);
+        expect(state().lastSecret).to.equal(null);
+        expect(state().byId.sample?.revision).to.equal(1);
+        rotate();
+        bus.dispatch(apiKeysResource.events.LIST_LOADED, { items: [], total: 0 }, { source: 'ws' });
+        await waitUntil(settled);
+        expect(state().lastSecret).to.equal(null);
+        expect(state().items).to.have.length(0);
     });
 
     it('keeps exact permissions through catalog errors, search and keyboard navigation', async () => {
@@ -127,7 +142,7 @@ describe('Router application grants', function () {
         const offer = { ...byokTerms, offer_id: 'e'.repeat(64), method: 'responses', provider: 'custom:team', provider_label: 'Team West' };
         const offers = Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['team/' + i, [{ ...offer, offer_id: i.toString(16).padStart(64, '0') }]]));
         const budget = {
-            project_id: 'support', revision: 0, byok_daily_requests: null, byok_admissions: 0, byok_remaining: null,
+            project_id: 'support', revision: 0, updated_by: null, updated_at: null, byok_daily_requests: null, byok_admissions: 0, byok_remaining: null,
             managed_daily_limit_rub: null, managed: {
                 charged_rub: '0', held_rub: '0', remaining_rub: null, resets_at: '2026-12-22T00:00:00Z',
             },
@@ -404,6 +419,7 @@ describe('Router application grants', function () {
             await setViewport({ width, height: 844 });
             const project = {
                 project_id: 'support', revision: 1, byok_daily_requests: 100, byok_admissions: 31, byok_remaining: 69,
+                updated_by: 'team-admin', updated_at: '2026-12-21T05:00:00Z',
                 managed_daily_limit_rub: '50.00',
                 managed: { charged_rub: '1.05', held_rub: '2', remaining_rub: '46.95', resets_at: '2026-12-22T00:00:00Z' },
             };
@@ -556,6 +572,28 @@ describe('Router application grants', function () {
             const updates: unknown[] = [];
             let revision = 0;
             platformWs.request = opts => {
+                if (opts.type === 'frontend/api_keys/archive_requested') {
+                    expect(opts.payload).to.deep.equal({ limit: 20, offset: 0 });
+                    return Promise.resolve({ items: [{
+                        key_id: record.key_id, name: record.name, project_id: 'support', created_at: record.created_at,
+                    }], total: 1, limit: 20, offset: 0 });
+                }
+                if (opts.type === 'frontend/api_keys/history_requested') {
+                    expect(opts.payload).to.deep.equal({ key_id: record.key_id });
+                    return Promise.resolve({ key_id: record.key_id, next_before: null, items: [{
+                        revision, actor_id: 'operator', created_at: record.created_at, overlap_until: null,
+                        action: revision === 2 ? 'resumed' : 'rotated',
+                    }] });
+                }
+                if (opts.type === 'frontend/api_keys/rotate_requested') {
+                    expect(opts.payload).to.deep.equal({ key_id: record.key_id, mode: 'hour', revision: 2 });
+                    revision++;
+                    return Promise.resolve({
+                        ...record, revision, router_budget, secret: 'new-secret', key_prefix: 'new-prefix',
+                        previous_valid_until: new Date(Date.now() + 3600000).toISOString(),
+                        previous_last_used: record.created_at,
+                    });
+                }
                 if (opts.type === 'frontend/api_keys/pause_requested') {
                     const paused = revision === 0;
                     expect(opts.payload).to.deep.equal({ key_id: record.key_id, revision, paused });
@@ -749,6 +787,44 @@ describe('Router application grants', function () {
             await waitUntil(() => Boolean(shadow(page).querySelector('[data-action=pause]')));
             expect(shadow(page).querySelector('.paused')).to.equal(null);
             expect(offsets).to.deep.equal([0, 200]);
+            const manage = qs(shadow(page), '[data-action=manage-key]');
+            manage.click();
+            await waitUntil(() => shadow(page).querySelector('.key-panel .event')?.textContent?.includes('operator'));
+            const keyPanel = qs(shadow(page), '.key-panel');
+            keyPanel.scrollIntoView({ block: 'center' });
+            await shot(keyPanel, `/tmp/router-manage-${width}.png`);
+            expect(keyPanel.scrollWidth).to.be.at.most(keyPanel.clientWidth + 1);
+            qs(keyPanel, '[data-action=copy-rules]').click();
+            await waitUntil(() => document.querySelector('frontend-create-api-key-modal')
+                ?.shadowRoot?.querySelectorAll('[data-method]').length === 2);
+            const draft = qs(document, 'frontend-create-api-key-modal');
+            const draftRoot = shadow(draft);
+            expect(draft._grants).to.deep.equal({});
+            expect(draft._mode).to.equal(mode);
+            expect(draft._name).to.equal('');
+            expect(draft._limit).to.equal(record.router_policy?.daily_limit_rub ?? '');
+            expect(draft._expiresAt).to.equal(record.router_policy?.expires_at);
+            expect(draftRoot.textContent).not.to.include(issuedSecret);
+            expect(draftRoot.querySelector('[data-method=embeddings]')).to.equal(null);
+            expect(draftRoot.querySelector('[data-field=days]')).to.equal(null);
+            qs(draftRoot, '[data-method=responses]').click();
+            await elementUpdated(draft);
+            expect(draft._grants).to.deep.equal({ 'test/Chat': ['responses'] });
+            expect(requests).to.have.length(2);
+            draft.closeAfterSave();
+            await waitUntil(() => !document.querySelector('frontend-create-api-key-modal'));
+            qs(keyPanel, '[data-rotation=hour]').click();
+            await elementUpdated(page);
+            expect(revision).to.equal(2);
+            qs(keyPanel, '[data-action=confirm-rotation]').click();
+            await waitUntil(() => apiKeysResource.selectors.slice(bus.getState()).lastSecret?.secret === 'new-secret');
+            await elementUpdated(page);
+            expect(qs(shadow(page), '.secret code').textContent).to.equal('new-secret');
+            expect(qs(keyPanel, '[data-rotation=finish]')).to.exist;
+            expect(keyPanel.textContent).not.to.include('new-secret');
+            expect(JSON.stringify(apiKeysResource.selectors.slice(bus.getState()).items)).not.to.include('new-secret');
+            expect(routerKeyRotationOp.selectors.slice(bus.getState()).lastResult).to.equal(null);
+            manage.click();
             const showRequests = qs(shadow(page), '[data-action=key-activity]');
             showRequests.click();
             await waitUntil(() => Boolean(shadow(page).querySelector('.activity [role=status]')));
@@ -779,6 +855,22 @@ describe('Router application grants', function () {
             await elementUpdated(page);
             expect(shadow(page).querySelector('.secret-banner')).to.equal(null);
             expect(qs(shadow(page), '.mode-actions a').getAttribute('href')).to.equal('/ai-router/providers');
+            qs(shadow(page), '[data-action=archive]').click();
+            await waitUntil(() => Boolean(shadow(page).querySelector('[data-action=archive-history]')));
+            const archive = qs(shadow(page), '.archive');
+            expect(archive.textContent).to.include(record.key_id);
+            expect(archive.textContent).not.to.include(issuedSecret);
+            expect(archive.querySelector('[data-rotation], [data-action=copy-rules], [data-action=resume]')).to.equal(null);
+            qs(archive, '[data-action=archive-history]').click();
+            await waitUntil(() => Boolean(archive.querySelector('.event')));
+            qs(archive, '[data-action=key-activity]').click();
+            await waitUntil(() => Boolean(archive.querySelector('.activity [role=status]')));
+            expect(keyRequests.at(-1)).to.deep.equal({ project_id: 'support', key_id: record.key_id });
+            expect(archive.querySelector('.quickstart')).to.equal(null);
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            qs(shadow(page), '[data-action=archive]').click();
+            await elementUpdated(page);
+            expect(shadow(page).querySelector('.archive')).to.equal(null);
             async function openSection(section: string) {
                 page.section = section;
                 await elementUpdated(page);
@@ -950,6 +1042,7 @@ describe('Router application grants', function () {
             for (const selector of ['.projects header platform-button', '.project-actions [data-action=limits]',
                 '.project-actions [data-action=activity]']) checkControl(selector);
             const panel = qs(shadow(page), '[data-project=support]');
+            expect(qs(panel, '[data-limit-change]').textContent).to.contain('team-admin');
             expect(activityRequests).to.equal(0);
             qs(panel, '[data-action=activity]').click();
             await waitUntil(() => Boolean(shadow(page).querySelector('.activity [role=alert]')));

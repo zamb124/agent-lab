@@ -123,7 +123,7 @@ LOCAL_COMMAND_REPLY_RE = re.compile(
 UI_EVENT_IDENT_RE = re.compile(r"\bUIEvent\b")
 PENDING_UI_EVENT_RE = re.compile(r"\bPendingUIEvent\b|ui_events_pending")
 
-FLOWS_DURABLE_CONSUMER_SUFFIXES = (
+FLOWS_DURABLE_CONSUMERS = (
     "apps/flows/src/services/platform_event_consumer.py",
     "apps/flows/src/triggers/handlers/platform_event.py",
 )
@@ -204,15 +204,15 @@ def _collect_registered_types(
     return registered
 
 
+def _referenced_constants(text: str, const_map: dict[str, str]) -> set[str]:
+    return {match[1] for match in IDENT_RE.finditer(text) if match[1] in const_map}
+
+
 def _collect_published_types(
     py_files: list[Path],
     const_map: dict[str, str],
 ) -> dict[str, list[str]]:
     published: dict[str, list[str]] = {}
-    type_to_consts: dict[str, list[str]] = {}
-    for const_name, event_type in const_map.items():
-        type_to_consts.setdefault(event_type, []).append(const_name)
-
     for path in py_files:
         text = path.read_text(encoding="utf-8", errors="ignore")
         rel = str(path.relative_to(ROOT)).replace("\\", "/")
@@ -243,29 +243,28 @@ def _collect_published_types(
             ):
                 found_types.add(value)
 
-        for event_type, const_names in type_to_consts.items():
-            for const_name in const_names:
-                if not re.search(rf"\b{const_name}\b", text):
-                    continue
-                if re.search(
-                    r"(?:publish_|broadcast_|publish_networkle_entity_event|"
-                    + r"publish_realtime_events|publish_work_item_events)"
-                    + rf".{{0,200}}\b{const_name}\b"
-                    + rf"|\b{const_name}\b.{{0,80}}"
-                    + r"(?:publish_|broadcast_)",
-                    text,
-                    re.S,
-                ):
-                    found_types.add(event_type)
-                if re.search(rf"publish_networkle_entity_event\s*\(\s*{const_name}\b", text):
-                    found_types.add(event_type)
-                if re.search(
-                    r"(?:_publish|publish_event_to_users|publish_event_to_company|"
-                    + rf"publish_event_to_user|publish_domain_event)\s*\([^;]{{0,200}}\b{const_name}\b",
-                    text,
-                    re.S,
-                ):
-                    found_types.add(event_type)
+        # Constant declarations and references have the same identifier grammar.
+        for const_name in _referenced_constants(text, const_map):
+            event_type = const_map[const_name]
+            if re.search(
+                r"(?:publish_|broadcast_|publish_networkle_entity_event|"
+                + r"publish_realtime_events|publish_work_item_events)"
+                + rf".{{0,200}}\b{const_name}\b"
+                + rf"|\b{const_name}\b.{{0,80}}"
+                + r"(?:publish_|broadcast_)",
+                text,
+                re.S,
+            ):
+                found_types.add(event_type)
+            if re.search(rf"publish_networkle_entity_event\s*\(\s*{const_name}\b", text):
+                found_types.add(event_type)
+            if re.search(
+                r"(?:_publish|publish_event_to_users|publish_event_to_company|"
+                + rf"publish_event_to_user|publish_domain_event)\s*\([^;]{{0,200}}\b{const_name}\b",
+                text,
+                re.S,
+            ):
+                found_types.add(event_type)
 
         for event_type in found_types:
             if event_type.startswith(NOTIFY_PREFIX):
@@ -301,31 +300,17 @@ def collect_ui_factory_consumed_types(js_files: list[Path], *, root: Path = ROOT
     return consumed
 
 
-def _collect_flows_durable_consumed_types(
-    py_files: list[Path],
-    const_map: dict[str, str],
-) -> set[str]:
+def collect_flows_durable_consumed_types(const_map: dict[str, str], *, root: Path = ROOT) -> set[str]:
+    """Only the two Flows consumers can satisfy durable delivery."""
     consumed: set[str] = set()
-    for path in py_files:
-        rel = str(path.relative_to(ROOT)).replace("\\", "/")
-        if not any(rel.endswith(suffix) or rel == suffix for suffix in FLOWS_DURABLE_CONSUMER_SUFFIXES):
-            # also allow exact relative match
-            if rel not in FLOWS_DURABLE_CONSUMER_SUFFIXES and not any(
-                rel.endswith(s.split("/")[-1]) and "platform_event" in rel for s in FLOWS_DURABLE_CONSUMER_SUFFIXES
-            ):
-                if rel not in (
-                    "apps/flows/src/services/platform_event_consumer.py",
-                    "apps/flows/src/triggers/handlers/platform_event.py",
-                ):
-                    continue
+    for rel in FLOWS_DURABLE_CONSUMERS:
+        path = root / rel
         text = path.read_text(encoding="utf-8", errors="ignore")
         for match in EVENT_TYPE_OCCURRENCE_RE.finditer(text):
             value = match.group(1)
             if EVENT_TYPE_LIT_RE.match(value):
                 consumed.add(value)
-        for const_name, event_type in const_map.items():
-            if re.search(rf"\b{const_name}\b", text):
-                consumed.add(event_type)
+        consumed.update(const_map[name] for name in _referenced_constants(text, const_map))
     return consumed
 
 
@@ -487,48 +472,45 @@ def _is_a2a_allowlisted(rel: str) -> bool:
     return False
 
 
-def _check_naming_and_docs(errors: list[str]) -> None:
-    for path in source_files(SCAN_DIRS, TEXT_SUFFIXES, exclude=SKIP_PARTS):
-        text = path.read_text(encoding="utf-8", errors="ignore")
-        rel = str(path.relative_to(ROOT)).replace("\\", "/")
-        if rel.startswith("apps/") or rel.startswith("core/"):
-            for needle in NAMING_BAN_SUBSTRINGS:
-                if needle in text:
-                    if needle == "_ws_broadcast" and "test_networkle_" in rel and "_broadcast" in rel:
-                        continue
-                    errors.append(f"{rel}: forbidden identifier substring {needle!r}")
-            if UI_EVENT_IDENT_RE.search(text) and not PENDING_UI_EVENT_RE.search(text):
-                if not _is_a2a_allowlisted(rel):
-                    if "PendingUIEvent" in text or "ui_events_pending" in text:
-                        pass
-                    elif "≠" in text or "не platform" in text.lower():
-                        pass
-                    else:
-                        errors.append(
-                            f"{rel}: forbidden UIEvent as platform envelope "
-                            + "(use PlatformEvent; A2A pending allowlist only)"
-                        )
-        if rel.startswith(".cursor/rules/"):
-            for needle in DOCS_FORBIDDEN:
-                if needle in text:
-                    errors.append(f"{rel}: forbidden docs phrase {needle!r}")
-            for m in re.finditer(r"\bUIEvent\b", text):
-                window = text[max(0, m.start() - 40) : m.end() + 40]
-                if "Не `UIEvent`" in window or "не `UIEvent`" in window:
+def _check_naming_and_docs(rel: str, text: str, errors: list[str]) -> None:
+    if rel.startswith("apps/") or rel.startswith("core/"):
+        for needle in NAMING_BAN_SUBSTRINGS:
+            if needle in text:
+                if needle == "_ws_broadcast" and "test_networkle_" in rel and "_broadcast" in rel:
                     continue
-                if "Запрещены `UIEvent`" in window or "запрещены `UIEvent`" in window.lower():
-                    continue
-                if "PendingUIEvent" in window:
-                    continue
-                if "PlatformEvent" in window:
-                    continue
-                if "UIEventTarget" in window:
-                    continue
-                # Glossary ban column: `| Use X | UIEvent, ... |`
-                if "|" in window and ("chat event" in window or "chat event" in text[m.start() : m.end() + 80]):
-                    continue
-                errors.append(f"{rel}: UIEvent used as platform envelope near {window!r}")
-                break
+                errors.append(f"{rel}: forbidden identifier substring {needle!r}")
+        if UI_EVENT_IDENT_RE.search(text) and not PENDING_UI_EVENT_RE.search(text):
+            if not _is_a2a_allowlisted(rel):
+                if "PendingUIEvent" in text or "ui_events_pending" in text:
+                    pass
+                elif "≠" in text or "не platform" in text.lower():
+                    pass
+                else:
+                    errors.append(
+                        f"{rel}: forbidden UIEvent as platform envelope "
+                        + "(use PlatformEvent; A2A pending allowlist only)"
+                    )
+    if rel.startswith(".cursor/rules/"):
+        for needle in DOCS_FORBIDDEN:
+            if needle in text:
+                errors.append(f"{rel}: forbidden docs phrase {needle!r}")
+        for m in re.finditer(r"\bUIEvent\b", text):
+            window = text[max(0, m.start() - 40) : m.end() + 40]
+            if "Не `UIEvent`" in window or "не `UIEvent`" in window:
+                continue
+            if "Запрещены `UIEvent`" in window or "запрещены `UIEvent`" in window.lower():
+                continue
+            if "PendingUIEvent" in window:
+                continue
+            if "PlatformEvent" in window:
+                continue
+            if "UIEventTarget" in window:
+                continue
+            # Glossary ban column: `| Use X | UIEvent, ... |`
+            if "|" in window and ("chat event" in window or "chat event" in text[m.start() : m.end() + 80]):
+                continue
+            errors.append(f"{rel}: UIEvent used as platform envelope near {window!r}")
+            break
 
 
 def _check_bare_push_literals_outside_types(errors: list[str]) -> None:
@@ -572,6 +554,7 @@ def main() -> int:
             if needle in text:
                 errors.append(f"{rel}: forbidden substring {needle!r}")
         rel_s = str(rel).replace("\\", "/")
+        _check_naming_and_docs(rel_s, text, errors)
         if rel_s.split("/", 1)[0] in CODE_SCAN_DIRS:
             for needle in FORBIDDEN_PATH_SUBSTRINGS:
                 if needle in text:
@@ -596,7 +579,7 @@ def main() -> int:
 
     js_files = source_files(("apps", "core/frontend"), JS_SUFFIXES, exclude=SKIP_PARTS)
     ui_consumed = collect_ui_factory_consumed_types(js_files)
-    flows_consumed = _collect_flows_durable_consumed_types(py_files, const_map)
+    flows_consumed = collect_flows_durable_consumed_types(const_map)
     for event_type in sorted(registered):
         if event_type.startswith(NOTIFY_PREFIX):
             continue
@@ -625,7 +608,6 @@ def main() -> int:
 
     _check_push_reload(errors)
     _check_bare_push_literals_outside_types(errors)
-    _check_naming_and_docs(errors)
 
     if errors:
         print("check_platform_events_canon: FAIL", file=sys.stderr)

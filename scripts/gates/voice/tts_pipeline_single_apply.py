@@ -10,48 +10,26 @@
 from __future__ import annotations
 
 import sys
-from pathlib import Path
 
 from scripts.gates.kit import REPO_ROOT as ROOT
 
-_ALLOWED_FILES = frozenset([
-    "core/clients/tts_client.py",
-    "core/clients/tts_pronunciation/pipeline.py",
-    "core/clients/tts_pronunciation/__init__.py",
-    # dry-run REST эндпоинт: единственное легальное использование pipeline вне PronunciationAwareTTSClient
-    "apps/voice/api/company_pronunciation_rules.py",
-])
+# Dry-run REST endpoint is the only consumer under apps/.
+_DRY_RUN = "apps/voice/api/company_pronunciation_rules.py"
 
 _FORBIDDEN_PATTERNS = [
     "TtsTextPipeline",
     "get_tts_text_pipeline",
 ]
 
-_ALLOWED_PREFIXES_FOR_TESTS = ("tests/",)
-
-
-def _is_allowed(path: Path, rel: str) -> bool:
-    if rel in _ALLOWED_FILES:
-        return True
-    # В тестовых файлах прямое использование pipeline разрешено
-    for prefix in _ALLOWED_PREFIXES_FOR_TESTS:
-        if rel.startswith(prefix):
-            return True
-    return False
-
 
 def main() -> int:
     violations: list[str] = []
 
-    for py_file in ROOT.rglob("*.py"):
+    for py_file in (ROOT / "apps").rglob("*.py"):
         if not py_file.is_file():
             continue
         rel = py_file.relative_to(ROOT).as_posix()
-        # Пропускаем сам pipeline и допустимые файлы
-        if _is_allowed(py_file, rel):
-            continue
-        # Только apps/ проверяем на запрет (tests исключены выше)
-        if not rel.startswith("apps/"):
+        if rel == _DRY_RUN:
             continue
         try:
             content = py_file.read_text(encoding="utf-8", errors="replace")

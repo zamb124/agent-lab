@@ -51,18 +51,31 @@ from tests.rag.semantic_retrieval import assert_semantic_paraphrases
 from tests.router.client import running_router
 
 
-def test_inference_proxy_origins_are_exact_and_unique() -> None:
+def test_proxy_origins_are_exact_and_unique() -> None:
     origin = "https://provider.example:443"
     token = SecretStr(TEST_ROUTER_CONTROL_TOKEN)
     policy = RouterDeployment(service_token=token, network="test", inference_project="vectors",
-                              inference_proxy_origins=[origin])
-    assert policy.requires_inference_proxy("https://PROVIDER.example/v1/embeddings")
-    assert not policy.requires_inference_proxy("https://provider.example:8443/v1/embeddings")
-    assert not policy.requires_inference_proxy("https://provider.example.org/v1/embeddings")
+                              proxy_origins=[origin])
+    assert policy.egress_for("test", "https://PROVIDER.example/v1/embeddings") == "proxy"
+    assert policy.egress_for("test", "https://provider.example:8443/v1/embeddings") == "direct"
+    assert policy.egress_for("test", "https://provider.example.org/v1/embeddings") == "direct"
+    policy.provider_egress = {
+        "custom:lab": "direct_then_proxy", "cloud_ru": "direct", "openrouter": "blocked", "openai": "proxy",
+    }
+    assert policy.egress_for("custom:lab", origin) == "proxy"
+    assert policy.egress_for("custom:lab", "https://other.test/v1") == "direct_then_proxy"
+    assert policy.egress_for("custom:lab", "https://other.test/v1", "proxy") == "proxy"
+    assert policy.egress_for("cloud_ru", origin) == "blocked"
+    assert policy.egress_for("openrouter", origin) == "blocked"
+    assert policy.egress_for("openai", "https://other.test/v1") == "proxy"
+    for typo in ("openroutr", "OpenRouter", " openrouter", "custom:", "custom:space here"):
+        with pytest.raises(ValidationError):
+            _ = RouterDeployment(service_token=token, network="test", inference_project="vectors",
+                                 provider_egress={typo: "proxy"})
     for origins in ([origin, origin], [origin + "/v1"], ["https://provider.example"], ["https://user@host:443"]):
         with pytest.raises(ValidationError):
             _ = RouterDeployment(service_token=token, network="test", inference_project="vectors",
-                                 inference_proxy_origins=origins)
+                                 proxy_origins=origins)
 
 
 def test_replica_routes_have_no_anonymous_platform_exception() -> None:
@@ -539,9 +552,9 @@ async def test_router_company_text_models(
     app = emulator_server.app
     calls = []
 
-    async def save_profile(key: str, tenant: str = "alpha", field: str = "X-Tenant") -> None:
+    async def save_profile(key: str, tenant: str = "alpha", field: str = "X-Tenant", *, base: str = origin) -> None:
         company.metadata = {METADATA_KEY: {
-            "embedding": {"provider": "openai", "model": "vectors", "dimension": 2, "base_url": origin,
+            "embedding": {"provider": "openai", "model": "vectors", "dimension": 2, "base_url": base,
                           "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
             "rerank": {"provider": "openrouter", "model": "sort", "base_url": origin + "/rerank",
                        "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
@@ -622,6 +635,8 @@ async def test_router_company_text_models(
             rejected = [item for item in page.items if item.state == "rejected"]
             assert len(rejected) == 1 and rejected[0].held_rub == 0
             await _check_inference_proxy(access, origin, cid)
+            await save_profile("fixture-b", base="http://127.0.0.1:1")
+            await _check_inference_proxy(access, "http://127.0.0.1:1", cid, direct_first=True)
         with pytest.raises(ValueError, match="Embedding request failed"):
             await client.generate_embeddings(["first", "second"])
         assert await adapter.probe_embedding_dimension("vectors") is None
@@ -632,17 +647,21 @@ async def test_router_company_text_models(
         reset_context(token)
 
 
-async def _check_inference_proxy(access: RouterApplicationAccess, origin: str, cid: str) -> None:
+async def _check_inference_proxy(
+    access: RouterApplicationAccess, origin: str, cid: str, *, direct_first: bool = False,
+) -> None:
     access.deployment = RouterDeployment(
         service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
-        inference_proxy_origins=[origin],
+        proxy_origins=[] if direct_first else [origin],
+        provider_egress={"openai": "direct_then_proxy"} if direct_first else {},
     )
     body: JsonObject = {"model": "vectors", "input": ["first", "second"]}
-    unavailable = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
-    assert unavailable.status_code == 503 and "egress_unavailable" in unavailable.text
-    probe = await invoke("embeddings", dimension_probe("vectors"), provider="openai", purpose="probe", timeout=10)
-    assert probe.status_code == 503 and "egress_unavailable" in probe.text
-    assert len((await access.control.billing.router_project_activity(cid, "inference")).items) == 4
+    if not direct_first:
+        unavailable = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
+        assert unavailable.status_code == 503 and "egress_unavailable" in unavailable.text
+        probe = await invoke("embeddings", dimension_probe("vectors"), provider="openai", purpose="probe", timeout=10)
+        assert probe.status_code == 503 and "egress_unavailable" in probe.text
+        assert len((await access.control.billing.router_project_activity(cid, "inference")).items) == 4
     received: list[bytes] = []
 
     async def proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -667,12 +686,17 @@ async def _check_inference_proxy(access: RouterApplicationAccess, origin: str, c
     assert received == [f"POST {origin}/embeddings HTTP/1.1\r\n".encode()]
     operation = await RouterOperation.get(str(UUID(hex=result.headers["x-linnex-attempt"])))
     assert operation and operation.state == "settled" and operation.charged_rub == 0
-    assert operation.network_path and operation.network_path["proxy"] and not operation.network_path["can_replace"]
+    assert operation.network_path and not operation.network_path["can_replace"]
+    assert operation.network_path["alternate_proxy" if direct_first else "proxy"]
     receipt = RouterReceipt.model_validate(operation.receipt)
+    assert bool(receipt.proxy_attempt) == direct_first
     assert receipt.proxy_connect_us is not None and receipt.inference_units == 2
     page = await access.control.billing.router_project_activity(cid, "inference")
     item = next(row for row in page.items if row.operation_id == operation.operation_id)
     assert item.inference_units == 2 and item.pricing is None and item.billing_mode == "byok"
+    if direct_first:
+        assert item.proxy_replaced
+        return
     # The listening socket has closed. This must produce a new rejection, never a direct POST.
     refused = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
     assert refused.status_code == 503 and "egress_unavailable" in refused.text
