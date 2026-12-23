@@ -19,7 +19,7 @@ from core.calendar.reminders import (
 from core.config import get_settings
 from core.models.calendar_models import CalendarEvent, CalendarEventSource
 from core.push.channels import PushChannels, build_push_channels
-from core.push.fcm_credentials import resolve_fcm_credentials
+from core.push.fcm_service import FcmPushService
 from core.push.message import PushMessage, PushOutcome
 from core.push.models import PushSubscription
 from core.push.presentation import PushPresentation
@@ -67,7 +67,7 @@ class NativeSender:
 
     def __init__(self) -> None:
         self._channels: PushChannels | None = None
-        self._scheme: str | None = None
+        self._clients: Path | None = None
 
     async def aclose(self) -> None:
         if self._channels is not None:
@@ -81,24 +81,26 @@ class NativeSender:
                 or subscription.user_id != message.recipient_id
                 or subscription.endpoint != scheme + ":" + subscription.keys["device_token"]):
             raise ValueError("Expected the installation of the temporary member")
-        if self._scheme is not None and self._scheme != scheme:
-            raise ValueError("Expected one push transport per native session")
         if isinstance(device, AndroidDevice):
             await device.require_disposable()
             if os.environ["LINNEX_SIM_PUSH"] != "fcm":
                 raise ValueError("Expected the disposable Android emulator")
-            settings, clients = android_settings()
-            credentials = resolve_fcm_credentials(settings.push)
-            if not credentials or firebase_status(device.bundle, credentials.project_id, False, clients) != "OK":
-                raise ValueError("Firebase project mismatch")
-        else:
-            settings = get_settings()
-            if not settings.push.apns_use_sandbox:
-                raise ValueError("Expected APNs Sandbox")
         if self._channels is None:
+            if isinstance(device, AndroidDevice):
+                settings, self._clients = android_settings()
+            else:
+                settings = get_settings()
+                if not settings.push.apns_use_sandbox:
+                    raise ValueError("Expected APNs Sandbox")
             self._channels = build_push_channels(settings)
-            self._scheme = scheme
+        if isinstance(device, AndroidDevice) != (self._clients is not None):
+            raise ValueError("Expected one push transport per native session")
         channel = self._channels.channel_for(subscription)
+        if self._clients is not None and (
+            not isinstance(channel, FcmPushService)
+            or firebase_status(device.bundle, channel.project_id, False, self._clients) != "OK"
+        ):
+            raise ValueError("Firebase project mismatch")
         if channel is None or await channel.send(subscription, message) != PushOutcome.ACCEPTED:
             raise AssertionError("Provider did not accept the notification")
 

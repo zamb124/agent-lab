@@ -9,7 +9,6 @@ import httpx2
 
 from core.config import get_settings
 from core.push.channels import build_push_channels
-from core.push.fcm_credentials import resolve_fcm_credentials
 from core.push.products import product_catalog
 from mobile.scripts.firebase_profile import (
     RELEASE_CLIENTS,
@@ -55,8 +54,7 @@ async def main() -> int:
         apns = "sandbox" if profile.apns_use_sandbox else "production"
         if active.apns_push is None:
             apns = "нет ключа"
-        credentials = resolve_fcm_credentials(profile)
-        project = credentials.project_id if credentials else None
+        project = active.fcm_push.project_id if active.fcm_push else None
         android = firebase_status(app.android, project, bool(requested) and clients == RELEASE_CLIENTS, clients)
         print(name, "·", provider, "·", ", ".join(app.push.routes), "· APNs", apns, "· Android", android)
         ready &= active.apns_push is not None and android == "OK" and active.fcm_push is not None

@@ -8,6 +8,7 @@ access_token у oauth2.googleapis.com, токен кешируется.
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Literal, NotRequired, Required, TypedDict
 
@@ -85,12 +86,17 @@ class FcmPushService:
         self._private_key_pem: str = private_key_pem
         self._token_uri: str = token_uri
         self._send_url: str = f"{FCM_HOST}/v1/projects/{project_id}/messages:send"
+        self._token_lock = asyncio.Lock()
         self._access_token: str | None = None
         self._access_token_expires_at: float = 0.0
         # Переиспользуемый async HTTP-клиент: FCM поддерживает keepalive,
         # и для push-нагрузки это критично — иначе на каждый алерт идёт
         # полный TLS-handshake к fcm.googleapis.com.
         self._http_client: httpx2.AsyncClient | None = None
+
+    @property
+    def project_id(self) -> str:
+        return self._project_id
 
     def _get_http_client(self) -> httpx2.AsyncClient:
         client = self._http_client
@@ -122,10 +128,14 @@ class FcmPushService:
             raise PermissionError(f"FCM validation status={response.status_code}")
 
     async def _ensure_access_token(self) -> str:
-        now = time.time()
-        if self._access_token and now < self._access_token_expires_at - 60:
-            return self._access_token
+        # Only token acquisition is exclusive. Deliveries share the resulting token.
+        async with self._token_lock:
+            now = time.time()
+            if self._access_token and now < self._access_token_expires_at - 60:
+                return self._access_token
+            return await self._refresh_access_token(now)
 
+    async def _refresh_access_token(self, now: float) -> str:
         iat = int(now)
         exp = iat + 3600
         claims: dict[str, str | int] = {
