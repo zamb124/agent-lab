@@ -88,9 +88,7 @@ spec:
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: {{ $app.command | toJson }}
           env:
-            {{- if or (eq $name "frontend") (eq $name "flows") }}
-            {{- include "agentlab.routerModelEnv" $ | nindent 12 }}
-            {{- end }}
+            {{- include "agentlab.routerModelEnv" (list $ $name) | nindent 12 }}
             {{- if eq $name "frontend" }}
             {{- range $variable, $secret := dict
                   "VOICE__STT__CLOUD_RU__API_KEY" "stt-cloud-ru-api-key"

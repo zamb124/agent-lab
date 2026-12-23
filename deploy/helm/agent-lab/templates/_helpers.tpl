@@ -815,20 +815,24 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- end }}
 {{- end -}}
 
-{{/* Frontend resolves Router grants. Flows and its worker bind the selected connection. */}}
+{{/* Idle refreshes the authenticated Free catalog. Public discovery needs no credentials. */}}
 {{- define "agentlab.routerModelEnv" -}}
-{{- range $variable, $secret := dict
-      "LLM__AITUNNEL__API_KEY" "llm-aitunnel-api-key"
-      "LLM__AITUNNEL__API_KEYS" "llm-aitunnel-api-keys"
-      "LLM__REQUESTY__API_KEY" "llm-requesty-api-key"
-      "LLM__REQUESTY__API_KEYS" "llm-requesty-api-keys"
-      "LLM__CLOUD_RU__API_KEY" "llm-cloud-ru-api-key"
-      "LLM__CLOUD_RU__API_KEYS" "llm-cloud-ru-api-keys" }}
-- name: {{ $variable }}
+{{- $root := index . 0 -}}
+{{- $service := index . 1 -}}
+{{- $providers := list -}}
+{{- if eq $service "idle-worker" -}}
+{{- $providers = list "requesty" -}}
+{{- else if has $service (list "frontend" "flows" "flows-worker") -}}
+{{- $providers = list "requesty" "aitunnel" "cloud_ru" -}}
+{{- end -}}
+{{- range $provider := $providers -}}
+{{- range $field := list "api_key" "api_keys" }}
+- name: LLM__{{ upper $provider }}__{{ upper $field }}
   valueFrom:
     secretKeyRef:
-      name: {{ $.Values.platformSecretName }}
-      key: {{ $secret }}
+      name: {{ $root.Values.platformSecretName }}
+      key: llm-{{ $provider | replace "_" "-" }}-{{ $field | replace "_" "-" }}
       optional: true
+{{- end }}
 {{- end }}
 {{- end -}}

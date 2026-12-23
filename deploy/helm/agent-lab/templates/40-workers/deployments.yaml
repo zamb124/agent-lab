@@ -36,8 +36,8 @@ spec:
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: {{ $worker.command | toJson }}
           env:
+            {{- include "agentlab.routerModelEnv" (list $ $name) | nindent 12 }}
             {{- if eq $name "flows-worker" }}
-            {{- include "agentlab.routerModelEnv" $ | nindent 12 }}
             - name: DATABASE__POOL_MAX_CONNECTIONS
               value: "20"
             {{- end }}
