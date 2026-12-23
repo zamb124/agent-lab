@@ -17,11 +17,14 @@ from core.config import get_settings
 from core.context import get_context
 from core.files.audio_probe import probe_audio_duration_ms_from_bytes
 from core.http import ProxyStrategy, get_httpx_client
+from core.imports import lazy_module
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonObject
 
 if TYPE_CHECKING:
     import websockets
+else:
+    websockets = lazy_module("websockets")
 
 PREFIX = "/internal/inference/v1"
 
@@ -173,9 +176,6 @@ class VadStream:
         try:
             async with asyncio.timeout(min(10, self.timeout)):
                 if self.connection is None:
-                    # Streaming VAD runs on voice clients. Replicas use only HTTP for model probes.
-                    import websockets
-
                     intent = _intent("audio/vad/stream", self.model, "execute", "application/octet-stream", b"", units=1)
                     url = router_root().replace("https://", "wss://", 1).replace("http://", "ws://", 1)
                     self.connection = await websockets.connect(

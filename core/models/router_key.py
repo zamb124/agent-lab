@@ -1,7 +1,7 @@
 """Least-privilege grant for an application using the Router data plane."""
 
 from decimal import Decimal
-from typing import TYPE_CHECKING, Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, ClassVar, Literal, Self
 
 from pydantic import ConfigDict, Field, model_validator
 
@@ -65,7 +65,7 @@ class RouterProjectCatalog(StrictBaseModel):
 
 
 class RouterKeyPolicy(StrictBaseModel):
-    model_config = ConfigDict(str_strip_whitespace=False)
+    model_config: ClassVar[ConfigDict] = ConfigDict(str_strip_whitespace=False)
 
     project_id: RouterProjectId
     billing_mode: Literal["byok", "managed"]

@@ -28,11 +28,14 @@ import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { RouterMethodGroups, type ApiKeyListItem, type RouterActivityItem, type Money, type RouterMethod, type RouterProjectMethod } from '@platform/lib/events/wire/frontend.gen.js';
 
+import { ROUTER_WORKSPACE } from '../../app/frontend-routes.js';
+
 const PROJECT_PAGE_SIZE = 6;
 
 export class FrontendApiKeysPage extends PlatformPage {
     static override properties = {
-        routerOnly: { type: Boolean, attribute: 'router-only' },
+        section: { type: String },
+        _keyQuery: { state: true },
         _activityProject: { state: true },
         _requestId: { state: true },
         _lookupId: { state: true },
@@ -58,7 +61,8 @@ export class FrontendApiKeysPage extends PlatformPage {
     private readonly _catalog = this.useResource('frontend/router_project_models');
     declare _projectQuery: string;
     declare _projectCount: number;
-    declare routerOnly: boolean;
+    declare section: typeof ROUTER_WORKSPACE[number]['key'] | 'api-keys';
+    declare _keyQuery: string;
 
     static override styles: CSSResultGroup = [
         PlatformPage.styles,
@@ -66,6 +70,11 @@ export class FrontendApiKeysPage extends PlatformPage {
         css`
             :host { display: block; container-type: inline-size; color: var(--text-primary); }
 
+            .workspace { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-4); }
+            .workspace a { text-decoration: none; color: var(--text-secondary); padding: var(--space-3);
+                font-weight: var(--font-medium); border-radius: var(--radius-md); }
+            .workspace a:hover, .workspace [aria-current] { background: var(--glass-solid-medium); color: var(--text-primary); }
+            .workspace [aria-current] { box-shadow: inset 0 0 0 1px var(--glass-border-medium); }
             .key-modes {
                 display: grid;
                 grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
@@ -246,20 +255,29 @@ export class FrontendApiKeysPage extends PlatformPage {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        const company = this.routerOnly && this._canAdmin.value ? this._company.value : null;
-        if (company !== this._loadedCompany) this._activityProject = null;
-        if (company && company !== this._loadedCompany) {
+        const company = this.section === 'api-keys' || this._canAdmin.value ? this._company.value ?? null : null;
+        if (company === this._loadedCompany && !changed.has('section')) return;
+        this._loadedCompany = company;
+        this._activityProject = null;
+        this._requestId = '';
+        this._lookupId = '';
+        this._activityCursors = [];
+        this._keyQuery = '';
+        if (!company) return;
+        if (this.section === 'ai-router-catalog') {
             this._catalogQuery = '';
             this._catalogTask = '';
             this._catalogMode = '';
             this._catalogContext = '';
             this._catalogCount = PROJECT_PAGE_SIZE;
             this._catalog.load();
+        } else if (this.section === 'ai-router-projects' || this.section === 'ai-router') {
             this._projectQuery = '';
             this._projectCount = PROJECT_PAGE_SIZE;
             this._projects.load();
+        } else {
+            this._keys.load();
         }
-        this._loadedCompany = company ?? null;
     }
 
     private _visibleKey: string | null = null;
@@ -273,14 +291,15 @@ export class FrontendApiKeysPage extends PlatformPage {
             banner.querySelector<HTMLButtonElement>('.btn-primary')?.focus({ preventScroll: true });
         }
         this._visibleKey = key;
-        if (!this.routerOnly && this._company.value && consumeMemoryEntry()) this.openModal(FrontendCreateApiKeyModal, { preset: 'memory' });
+        if (this.section === 'api-keys' && this._company.value && consumeMemoryEntry()) this.openModal(FrontendCreateApiKeyModal, { preset: 'memory' });
     }
 
     constructor() {
         super();
         this._projectQuery = '';
         this._projectCount = PROJECT_PAGE_SIZE;
-        this._keys = this.useResource('frontend/api_keys', { autoload: true });
+        this.section = 'api-keys';
+        this._keys = this.useResource('frontend/api_keys');
     }
     private readonly _projects = this.useResource('frontend/router_project_limits');
     private _keys: ControllerFor<'frontend/api_keys'>;
@@ -307,7 +326,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             },
         );
         if (!ok) return;
-        if (await this._keys.removeAndWait(key.key_id) && this.routerOnly && key.router_policy) this._projects.load();
+        await this._keys.removeAndWait(key.key_id);
     }
 
     _copySecret(secret: string) {
@@ -359,7 +378,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             <platform-empty-state
                 icon="key"
                 title=${this.t('api_keys_page.empty_title')}
-                hint=${this.t(this.routerOnly ? 'router_console.empty' : 'api_keys_page.empty_description')}
+                hint=${this.t(this.section === 'ai-router-keys' ? 'router_console.empty' : 'api_keys_page.empty_description')}
             ></platform-empty-state>
         `;
     }
@@ -525,7 +544,40 @@ export class FrontendApiKeysPage extends PlatformPage {
 
     private _routerHeader() {
         return html`
-            <page-header title=${this.t('routes.product-ai-router')} subtitle=${this.t('router_console.subtitle')}></page-header>
+            <page-header title=${this.t('routes.product-ai-router')}></page-header>
+            <nav class="workspace" aria-label=${this.t('routes.product-ai-router')}>
+                ${ROUTER_WORKSPACE.map(({ key, path, titleKey }) => html`
+                    <a href=${'/' + path} aria-current=${this.section === key ? 'page' : nothing}>
+                        ${this.t(key === 'ai-router' ? 'router_console.overview' : titleKey)}
+                    </a>`)}
+                <a href=${PROVIDER_SETTINGS_PATH}>${this.t('router_console.connections')}</a>
+            </nav>`;
+    }
+
+    private _overview() {
+        const { items, loading, error } = this._projects;
+        return html`
+            <div class="key-modes">
+                <article>
+                    <h2>${this.t('router_console.start')}</h2>
+                    <p>${this.t('router_console.select_method')}</p>
+                    <a class="btn btn-primary" href="/ai-router/catalog">${this.t('router_console.models')}</a>
+                </article>
+                <article>
+                    <h2>${this.t('router_limits.heading')}</h2>
+                    ${error ? html`<p role="alert">${this.t('router_limits.load_failed')}</p>`
+                        : loading ? html`<platform-empty-state loading></platform-empty-state>`
+                        : items.length ? items.slice(0, 3).map(project => html`
+                            <p><strong>${project.project_id}</strong> · BYOK ${project.byok_admissions}
+                                · Managed ${this._amount(project.managed.charged_rub)}</p>`)
+                        : html`<p>${this.t('router_console.no_projects')}</p>`}
+                    <a class="btn btn-secondary" href="/ai-router/projects">${this.t('router_console.projects')}</a>
+                </article>
+            </div>`;
+    }
+
+    private _keyModes() {
+        return html`
             <div class="key-modes">
                 ${(['byok', 'managed'] as const).map(preset => html`
                     <article>
@@ -789,15 +841,16 @@ export class FrontendApiKeysPage extends PlatformPage {
         const busy = loading || refreshing;
         const query = items.length > PROJECT_PAGE_SIZE ? this._projectQuery.trim().toLowerCase() : '';
         const matches = query ? items.filter(item => item.project_id.toLowerCase().includes(query)) : items;
-        if (!items.length && !error && !loading) return '';
+
         return html`<section class="projects" aria-busy=${busy}>
             <header>
                 <h2>${this.t('router_limits.heading')}</h2>
                 <platform-button variant="secondary" .disabled=${busy}
-                    @click=${() => { this._projects.load(); this._keys.load(); }}>
+                    @click=${() => { this._projects.load(); }}>
                     ${this.t('router_limits.refresh')}
                 </platform-button>
             </header>
+            ${!items.length && !busy && !error ? html`<p>${this.t('router_console.no_projects')}</p>` : nothing}
             ${items.length > PROJECT_PAGE_SIZE && !error ? html`
                 <platform-field type="string" mode="edit" data-field="project-search"
                     .label=${this.t('router_limits.search')} .value=${this._projectQuery}
@@ -854,18 +907,27 @@ export class FrontendApiKeysPage extends PlatformPage {
     }
 
     override render(): TemplateResult {
-        if (this.routerOnly && !this._canAdmin.value) {
+        const router = this.section !== 'api-keys';
+        if (router && !this._canAdmin.value) {
             return html`
                 <page-header title=${this.t('routes.product-ai-router')}></page-header>
                 <platform-empty-state icon="lock" title=${this.t('access_page.forbidden_title')}
                     hint=${this.t('router_limits.admin')}></platform-empty-state>
             `;
         }
-        const list = this.routerOnly ? this._keys.items.filter(item => item.router_policy) : this._keys.items;
-        const loading = this._keys.loading;
         const lastSecret = this._keys.state.lastSecret;
+        const secret = lastSecret && this._keys.items.some(item => item.key_id === lastSecret.key_id && (!router || item.router_policy))
+            ? this._renderSecretBanner(lastSecret) : nothing;
+        if (this.section === 'ai-router') return html`${this._routerHeader()}${secret}${this._overview()}`;
+        if (this.section === 'ai-router-catalog') return html`${this._routerHeader()}${secret}${this._modelCatalog()}`;
+        if (this.section === 'ai-router-projects') return html`${this._routerHeader()}${secret}${this._projectList()}`;
+        const keys = router ? this._keys.items.filter(item => item.router_policy) : this._keys.items;
+        const loading = this._keys.loading;
+        const query = this._keyQuery.trim().toLowerCase();
+        const list = query ? keys.filter(key => [key.name, key.key_id, key.router_policy?.project_id]
+            .some(value => value?.toLowerCase().includes(query))) : keys;
         return html`
-            ${this.routerOnly ? this._routerHeader() : html`<page-header
+            ${router ? html`${this._routerHeader()}${this._keyModes()}` : html`<page-header
                 title=${this.t('api_keys_page.title')}
                 subtitle=${this.t('api_keys_page.subtitle')}
             >
@@ -873,13 +935,18 @@ export class FrontendApiKeysPage extends PlatformPage {
                     aria-label=${this.t('api_keys_page.create')}
                     variant="primary" @click=${this._create}></platform-button>
             </page-header>`}
-            ${lastSecret && list.some(item => item.key_id === lastSecret.key_id)
-                ? this._renderSecretBanner(lastSecret) : this._renderInfoBanner()}
-            ${this.routerOnly ? html`${this._modelCatalog()}${this._projectList()}` : ''}
-            ${loading && list.length === 0
+            ${secret === nothing ? this._renderInfoBanner() : secret}
+            ${keys.length ? html`<platform-field type="string" mode="edit" input-type="search" data-field="key-search"
+                .placeholder=${this.t('router_console.find_key')} .value=${this._keyQuery}
+                @change=${(event: CustomEvent<{value: string}>) => { this._keyQuery = event.detail.value; }}></platform-field>`
+                : nothing}
+            ${query ? html`<p role="status">${list.length} / ${keys.length}
+                <platform-button variant="ghost" @click=${() => { this._keyQuery = ''; }}>
+                    ${this.t('router_console.clear_search')}</platform-button></p>` : nothing}
+            ${loading && keys.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : list.length === 0
-                    ? this._renderEmpty()
+                    ? query ? nothing : this._renderEmpty()
                     : html`
                         <table class="records-table">
                             <thead><tr>

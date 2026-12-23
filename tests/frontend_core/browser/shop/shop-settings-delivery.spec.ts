@@ -5,9 +5,8 @@
  */
 
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import {
     shopShopsResource,
     shopUpdateOp,
@@ -84,16 +83,6 @@ function shadow(el: TestEl): ShadowRoot {
     return el.shadowRoot;
 }
 
-async function seedI18n() {
-    const response = await fetch('/core/i18n/generated/ru.json');
-    if (!response.ok) throw new Error(`seedI18n: ${response.status}`);
-    const bundle = (await response.json()) as { shop: Record<string, unknown> };
-    const bus = getPlatformBus();
-    const prev = bus.getState().i18n.translations.ru;
-    bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { ...prev, shop: bundle.shop } });
-    bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru' });
-}
-
 function seedRouter(search = '') {
     const bus = getPlatformBus();
     bus.dispatch(CoreEvents.ROUTER_ROUTES_REGISTERED, { routes: SHOP_ROUTES });
@@ -121,10 +110,7 @@ async function deliveryPage(shop: Record<string, unknown>): Promise<TestEl> {
 
 describe('shop-settings-page: раздел «Выдача заказов»', () => {
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('shop');
-        bootstrapTestBus({ factories: FACTORIES });
-        await seedI18n();
+        await bootstrapLocalizedTestBus('shop', { factories: FACTORIES });
         seedRouter('?section=delivery');
     });
 

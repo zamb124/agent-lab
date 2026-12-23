@@ -744,8 +744,13 @@ export class FrontendApp extends PlatformApp {
             case 'namespaces':        content = html`<frontend-namespaces-page></frontend-namespaces-page>`; break;
             case 'ai-router-models': content = inferencePage(html`<linnex-local-models-page></linnex-local-models-page>`); break;
             case 'ai-router-providers': content = html`<company-ai-providers router-page></company-ai-providers>`; break;
-            case 'ai-router':         content = apiKeysPage(html`<frontend-api-keys-page router-only></frontend-api-keys-page>`); break;
-            case 'api-keys':          content = apiKeysPage(html`<frontend-api-keys-page></frontend-api-keys-page>`); break;
+            case 'ai-router':
+            case 'ai-router-catalog':
+            case 'ai-router-projects':
+            case 'ai-router-keys':
+            case 'api-keys':
+                content = apiKeysPage(html`<frontend-api-keys-page section=${routeKey}></frontend-api-keys-page>`);
+                break;
             case 'company-variables': content = html`<frontend-company-variables-page></frontend-company-variables-page>`; break;
             case 'company-voice-providers': content = html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`; break;
             case 'embed-configs':     content = html`<frontend-embed-configs-page></frontend-embed-configs-page>`; break;

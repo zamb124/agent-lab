@@ -31,4 +31,5 @@ def upgrade(ctx: MigrationContext) -> None:
 
 
 def downgrade(ctx: MigrationContext) -> None:
+    _ = ctx
     raise RuntimeError("Independent model and method lists could expand application access.")

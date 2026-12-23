@@ -1,9 +1,11 @@
+import { ROUTER_WORKSPACE } from '../app/frontend-routes.js';
+
 const FRONTEND_SCREEN_BY_ROUTE: Readonly<Record<string, string>> = Object.freeze({
     dashboard: 'dashboard',
     platform_services: 'services',
     team: 'team',
     'ai-router-providers': 'ai_router',
-    'ai-router': 'ai_router',
+    ...Object.fromEntries(ROUTER_WORKSPACE.map(route => [route.key, 'ai_router'])),
     'api-keys': 'api_keys',
     'company-variables': 'company_variables',
     'company-voice-providers': 'company_voice_providers',

@@ -5,7 +5,11 @@ from __future__ import annotations
 import re
 
 import pytest
+from httpx2 import AsyncClient
 from playwright.async_api import Page, expect
+
+from tests.fixtures.auth import Principal
+from tests.router.application import KEYS, policy
 
 from tests.ui.harness import AppUI, ui_set_platform_field
 
@@ -54,6 +58,7 @@ async def test_custom_provider_task_fields(frontend_ui: AppUI, ui_page_system: P
 @pytest.mark.parametrize(("mode", "width"), [("byok", 390), ("managed", 1280)])
 async def test_router_console_key_lifecycle(
     frontend_ui: AppUI, ui_page_system: Page, unique_id: str, mode: str, width: int,
+    frontend_client: AsyncClient, _primary_workspace: Principal,
 ) -> None:
     page = ui_page_system
     await frontend_ui.open(page)
@@ -71,22 +76,28 @@ async def test_router_console_key_lifecycle(
     await modal.locator("platform-field").first.locator("input:visible").fill(name)
     await modal.locator("[data-field=mode] input:visible").click()
     await page.locator(f'[data-enum-value="{mode}"]:visible').click()
-    await modal.locator("[data-field=project] input:visible").fill(name)
-    await modal.locator("[data-field=models] input:visible").fill("test/Chat")
-    _ = await modal.locator("[data-field=methods] select").select_option("chat/completions")
+    # The isolated UI stack publishes no routes. The picker must not create
+    # grants from arbitrary IDs. Use a pre-existing key to exercise its lifecycle.
+    await expect(modal.locator("[data-state=no-models]")).to_be_visible()
+    await expect(modal.locator(".form-footer platform-button[variant=primary] button")).to_be_disabled()
+    await expect(modal.locator("[data-field=limit]")).to_have_count(int(mode == "managed"))
+    await modal.locator(".form-footer platform-button[variant=ghost]").click()
+    confirm = page.locator("platform-confirm-modal .confirm-actions button")
+    await confirm.last.click()
+    await expect(modal).to_have_count(0)
+    grant = {**policy(mode), "project_id": name, "grants": {"test/Chat": ["chat/completions"]}}
     if mode == "managed":
-        await modal.locator("[data-field=limit] input:visible").fill("12,75")
-    else:
-        await expect(modal.locator("[data-field=limit]")).to_have_count(0)
-    await modal.locator(".form-footer platform-button[variant=primary]").click()
+        grant["daily_limit_rub"] = "12.75"
+    issued = await frontend_client.post(KEYS, headers=_primary_workspace.headers, json={
+        "name": name, "scopes": ["router:invoke"], "router_policy": grant,
+    })
+    assert issued.status_code == 200
     banner = keys.locator(".secret-banner")
-    await expect(banner).to_be_visible(timeout=15_000)
-    assert await banner.locator("code").evaluate("(el) => el.textContent.startsWith('lnxr_')")
     _ = await page.reload(wait_until="domcontentloaded")
     row = keys.locator("tbody tr").filter(has_text=name)
     await expect(row).to_be_visible(timeout=30_000)
     await expect(banner).to_have_count(0)
-    _ = await page.goto(f"{frontend_ui.origin}/ai-router", wait_until="domcontentloaded")
+    _ = await page.goto(f"{frontend_ui.origin}/ai-router/projects", wait_until="domcontentloaded")
     project = keys.locator(f'[data-project="{name}"]')
     await expect(project).to_be_visible(timeout=30_000)
     await project.locator("[data-action=activity]").click()
@@ -106,6 +117,7 @@ async def test_router_console_key_lifecycle(
     await expect(editor).to_have_count(0, timeout=15_000)
     await expect(project).to_contain_text("70 / 70")
     await expect(project).to_contain_text(re.compile(r"15[,.]99"))
+    await keys.locator('nav a[href="/ai-router/keys"]').click()
     await expect(row).to_be_visible()
     await row.locator("summary").click()
     await expect(row).to_contain_text("test/Chat")
@@ -116,6 +128,7 @@ async def test_router_console_key_lifecycle(
     await page.locator("platform-confirm-modal .confirm-actions button").last.click()
     await expect(row).to_have_count(0, timeout=15_000)
     _ = await page.reload(wait_until="domcontentloaded")
+    await keys.locator('nav a[href="/ai-router/projects"]').click()
     await expect(project).to_contain_text("70 / 70", timeout=30_000)
     await project.locator("[data-action=limits]").click()
     await expect(quota).to_have_value("70")
@@ -170,9 +183,13 @@ async def test_router_workspace(frontend_ui: AppUI, ui_page_system: Page) -> Non
     if await cookies.is_visible():
         await cookies.click()
     await entry.click()
-    screen = page.locator("frontend-api-keys-page[router-only]")
+    screen = page.locator("frontend-api-keys-page[section=ai-router]")
     await expect(screen).to_be_visible(timeout=30_000)
-    modes = screen.locator(".key-modes")
+    await screen.locator('nav a[href="/ai-router/catalog"]').click()
+    catalog = page.locator("frontend-api-keys-page[section=ai-router-catalog]")
+    await expect(catalog.locator(".catalog")).to_be_visible()
+    await catalog.locator('nav a[href="/ai-router/keys"]').click()
+    modes = page.locator("frontend-api-keys-page[section=ai-router-keys] .key-modes")
     await expect(modes.locator("article")).to_have_count(2)
     await expect(modes.locator("a[href='/billing']")).to_be_visible()
     for mode in ("byok", "managed"):

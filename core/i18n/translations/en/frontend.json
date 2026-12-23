@@ -1270,6 +1270,13 @@
     "save": "Save limits"
   },
   "router_console": {
+    "overview": "Overview",
+    "catalog": "Catalog",
+    "keys": "Keys",
+    "projects": "Projects",
+    "no_projects": "No projects with limits or requests yet.",
+    "start": "Connect a model",
+    "find_key": "Key name, ID or project",
     "context_min": "Min. context (tokens)",
     "context_any": "Any",
     "context": "Context",

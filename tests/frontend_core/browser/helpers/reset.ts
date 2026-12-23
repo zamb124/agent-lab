@@ -19,6 +19,9 @@ import type { RouterRoute } from '@platform/lib/events/reducers/router.js';
 import type { SliceDef } from '@platform/lib/events/reducers/index.js';
 import type { CollectableFactory } from '@platform/lib/events/factories/register.js';
 import { _resetResourceRegistryForTests } from '@platform/lib/events/factories/_internal.js';
+import { waitUntil } from './render.js';
+import { PLATFORM_LOCALE_STORAGE_KEY } from '@platform/lib/utils/i18n-initial-locale.js';
+import { storageSet } from '@platform/lib/utils/platform-storage.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { setPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import {
@@ -88,4 +91,18 @@ export function bootstrapTestBus(opts: BootstrapTestBusOptions = {}) {
         slices: { ...collected.slices, ...(opts.slices || {}) },
         effects: [...collected.effects, ...(opts.effects || [])],
     });
+}
+
+/** Load the requested namespace through the same HTTP bootstrap as the application. */
+export async function bootstrapLocalizedTestBus(namespace: string, opts: BootstrapTestBusOptions, locale = 'ru') {
+    resetPlatformState();
+    setDefaultI18nNamespace(namespace);
+    storageSet(PLATFORM_LOCALE_STORAGE_KEY, locale);
+    const bus = bootstrapTestBus(opts);
+    await waitUntil(() => {
+        const { i18n } = bus.getState();
+        const bundle = i18n.translations[locale];
+        return !i18n.loading && i18n.locale === locale && !!bundle && namespace in bundle && 'platform' in bundle;
+    }, `i18n bootstrap: ${locale}/${namespace}`, { timeout: 15_000 });
+    return bus;
 }

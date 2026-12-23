@@ -5,9 +5,8 @@
  */
 
 import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
-import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
+import { bootstrapLocalizedTestBus } from '../helpers/reset.js';
 import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import {
     shopShopsResource,
     shopUpdateOp,
@@ -64,17 +63,6 @@ function shadow(el: TestEl): ShadowRoot {
     return el.shadowRoot;
 }
 
-/** Реальный сгенерированный ru-бандл: только namespace shop нужен тесту. */
-async function seedI18n() {
-    const response = await fetch('/core/i18n/generated/ru.json');
-    if (!response.ok) throw new Error(`seedI18n: ${response.status}`);
-    const bundle = (await response.json()) as { shop: Record<string, unknown> };
-    const bus = getPlatformBus();
-    const prev = bus.getState().i18n.translations.ru;
-    bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { ...prev, shop: bundle.shop } });
-    bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru' });
-}
-
 function seedRouter(routeKey: string) {
     const bus = getPlatformBus();
     bus.dispatch(CoreEvents.ROUTER_ROUTES_REGISTERED, { routes: SHOP_ROUTES });
@@ -92,10 +80,7 @@ function crumbLabels(el: TestEl): string[] {
 
 describe('shop-page-head: компонент', () => {
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('shop');
-        bootstrapTestBus({ factories: FACTORIES });
-        await seedI18n();
+        await bootstrapLocalizedTestBus('shop', { factories: FACTORIES });
     });
 
     it('показывает имя, раздел, статус и крошки «Магазины / имя / раздел»', async () => {
@@ -164,10 +149,7 @@ describe('shop-page-head: компонент', () => {
 
 describe('shop-page-head: интеграция на страницах', () => {
     beforeEach(async () => {
-        resetPlatformState();
-        setDefaultI18nNamespace('shop');
-        bootstrapTestBus({ factories: FACTORIES });
-        await seedI18n();
+        await bootstrapLocalizedTestBus('shop', { factories: FACTORIES });
     });
 
     it('orders: шапка показывает имя текущего магазина из коллекции', async () => {

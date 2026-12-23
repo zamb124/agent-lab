@@ -60,10 +60,11 @@ describe('Router application grants', function () {
             calls.push(opts.type);
             return Promise.resolve({ items: [], total: 0 });
         };
-        const page = await fixture<TestEl>(html`<frontend-api-keys-page router-only></frontend-api-keys-page>`);
+        const page = await fixture<TestEl>(html`<frontend-api-keys-page section="ai-router-keys"></frontend-api-keys-page>`);
         await elementUpdated(page);
         expect(shadow(page).querySelector('platform-empty-state[icon=lock]')).not.to.equal(null);
         expect(shadow(page).querySelector('[data-mode]')).to.equal(null);
+        expect(calls).not.to.include('frontend/api_keys/list_requested');
         expect(calls).not.to.include('frontend/router_project_limits/list_requested');
         expect(calls).not.to.include('frontend/router_project_models/list_requested');
         const providers = await fixture<TestEl>(html`<company-ai-providers router-page style="min-height: 100vh"></company-ai-providers>`);
@@ -328,7 +329,15 @@ describe('Router application grants', function () {
             const requests: unknown[] = [];
             platformWs.request = opts => {
                 if (opts.type === 'frontend/router_project_limits/list_requested') return projects();
-                if (opts.type === 'frontend/router_project_models/list_requested') return catalog();
+                if (opts.type === 'frontend/router_project_models/list_requested') {
+                    return catalog().then(({ items }) => ({ items: [...items, { project_id: 'other',
+                        [mode]: { 'test/Chat': [{
+                            method: 'chat/completions', provider: 'openai', provider_label: 'OpenAI',
+                            byok_task: mode === 'byok' ? 'llm_chat' : null,
+                        }] },
+                        [mode === 'byok' ? 'managed' : 'byok']: {},
+                    }], total: 2 }));
+                }
                 if (!isPlainRecord(opts.payload)) throw new TypeError('Expected key payload');
                 requests.push(opts.payload);
                 if (requests.length === 1) return Promise.reject(new WsTransportError('Offline'));
@@ -355,7 +364,7 @@ describe('Router application grants', function () {
             await change('limit', '20,50');
             await change('mode', mode);
             expect(qs(root, '[data-field=project]').type).to.equal('enum');
-            expect(qs(root, '[data-field=project]').config.values).to.deep.equal(['support']);
+            expect(qs(root, '[data-field=project]').config.values).to.deep.equal(['support', 'other']);
             await change('project', 'support');
             await waitUntil(() => root.textContent?.includes(mode === 'byok' ? '69' : '46') === true);
             expect(root.querySelector('[data-field=models]')).to.equal(null);
@@ -365,6 +374,13 @@ describe('Router application grants', function () {
                 qs(root, `[data-method="${method}"]`).click();
                 await elementUpdated(el);
             }
+            await toggle('chat/completions');
+            await change('project', 'other');
+            expect(el._grants).to.deep.equal({});
+            expect(el._limit).to.equal('');
+            expect(root.querySelectorAll('[data-method]')).to.have.length(1);
+            await change('project', 'support');
+            if (mode === 'managed') await change('limit', '20,50');
             await toggle('chat/completions');
             await change('grant-search', 'vector');
             expect(root.querySelectorAll('[data-method]')).to.have.length(1);
@@ -486,7 +502,7 @@ describe('Router application grants', function () {
             bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
                 user: { user_id: 'owner', company_id: 'company', canAdmin: true },
             }, { source: 'local' });
-            const page = await fixture<TestEl>(html`<frontend-api-keys-page router-only></frontend-api-keys-page>`);
+            const page = await fixture<TestEl>(html`<frontend-api-keys-page section="ai-router-keys"></frontend-api-keys-page>`);
             await elementUpdated(page);
             await waitUntil(() => apiKeysResource.selectors.slice(bus.getState()).items.length === 201);
             await elementUpdated(page);
@@ -495,6 +511,12 @@ describe('Router application grants', function () {
             expect(shadow(page).querySelectorAll('tbody tr')).to.have.length(1);
             if (mode === 'managed') await waitUntil(() => shadow(page).textContent?.includes('395') === true);
             expect(shadow(page).querySelector('.info-banner')).to.equal(null);
+            const keySearch = qs(shadow(page), '[data-field=key-search]');
+            for (const [value, count] of [['SUPP', 1], ['lnxr_prefix', 0], ['sample', 1], ['', 1]] as const) {
+                keySearch.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                expect(shadow(page).querySelectorAll('tbody tr')).to.have.length(count);
+            }
             const details = qs(shadow(page), '.router-access details');
             qs(details, 'summary').click();
             expect(details.textContent).to.include('test/Chat');
@@ -505,10 +527,19 @@ describe('Router application grants', function () {
             expect(apiKeysResource.selectors.slice(bus.getState()).lastSecret).to.equal(null);
             await elementUpdated(page);
             expect(shadow(page).querySelector('.secret-banner')).to.equal(null);
-            expect(qs(shadow(page), 'a').getAttribute('href')).to.equal('/ai-router/providers');
+            expect(qs(shadow(page), '.mode-actions a').getAttribute('href')).to.equal('/ai-router/providers');
+            async function openSection(section: string) {
+                page.section = section;
+                await elementUpdated(page);
+                expect(shadow(page).querySelectorAll('.workspace [aria-current=page]')).to.have.length(1);
+                expect(Boolean(shadow(page).querySelector('.catalog'))).to.equal(section === 'ai-router-catalog');
+                expect(Boolean(shadow(page).querySelector('.projects'))).to.equal(section === 'ai-router-projects');
+            }
             expect(page.scrollWidth).to.be.at.most(width + 1);
             page.scrollIntoView({ block: 'start', behavior: 'instant' });
+            await openSection('ai-router');
             const heading = qs(shadow(page), '.key-modes h2');
+            const headingColor = getComputedStyle(heading).color;
             const token = document.createElement('span');
             token.style.color = 'var(--text-primary)';
             shadow(page).append(token);
@@ -518,6 +549,8 @@ describe('Router application grants', function () {
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-key-console-${width}.png`, x: 0, y: 0, width, height: 844,
             });
+            await openSection('ai-router-projects');
+            await waitUntil(() => Boolean(shadow(page).querySelector('.projects[aria-busy=false] [data-project=support]')));
             if (width === 1200) {
                 const items = Array.from({ length: 200 }, (_, i) => ({ ...project, project_id: 'app-' + i }));
                 bus.dispatch(routerProjectsResource.events.LIST_LOADED, { items: [...items, project], total: 201 }, { source: 'system' });
@@ -533,6 +566,8 @@ describe('Router application grants', function () {
                     expect(shadow(page).querySelectorAll('[data-project]')).to.have.length(value === 'missing' ? 0 : 1);
                 }
             }
+            await openSection('ai-router-catalog');
+            await waitUntil(() => Boolean(shadow(page).querySelector('.catalog [data-method]')));
             if (mode === 'byok') {
                 const builtin = qs(shadow(page), '.catalog a[href="/ai-router/providers?capability=llm_chat&builtin=openai"]');
                 expect(builtin.textContent).to.include('OpenAI');
@@ -544,12 +579,14 @@ describe('Router application grants', function () {
             });
             expect(page.scrollWidth).to.be.at.most(width + 1);
             const shell = qs(shadow(qs(shadow(searchModels), 'platform-field-shell')), '.field-pill');
-            for (const selector of ['.catalog [data-method]', '.projects header platform-button',
-                '.project-actions [data-action=limits]', '.project-actions [data-action=activity]']) {
+            const fieldHeight = shell.getBoundingClientRect().height;
+            const fieldRadius = getComputedStyle(shell).borderRadius;
+            function checkControl(selector: string) {
                 const button = qs(shadow(qs(shadow(page), selector)), 'button');
-                expect(button.getBoundingClientRect().height, selector).to.equal(shell.getBoundingClientRect().height);
-                expect(getComputedStyle(button).borderRadius, selector).to.equal(getComputedStyle(shell).borderRadius);
+                expect(button.getBoundingClientRect().height, selector).to.equal(fieldHeight);
+                expect(getComputedStyle(button).borderRadius, selector).to.equal(fieldRadius);
             }
+            checkControl('.catalog [data-method]');
             const context = qs(shadow(page), '[data-field=model-context]');
             context.dispatchEvent(new CustomEvent('change', { detail: { value: '131072' } }));
             await elementUpdated(page);
@@ -655,6 +692,10 @@ describe('Router application grants', function () {
             expect(selected._mode).to.equal(mode);
             qs(shadow(selected), '.form-footer platform-button[variant=ghost]').click();
             await waitUntil(() => !document.querySelector('frontend-create-api-key-modal'));
+            await openSection('ai-router-projects');
+            await waitUntil(() => Boolean(shadow(page).querySelector('.projects[aria-busy=false] [data-project=support]')));
+            for (const selector of ['.projects header platform-button', '.project-actions [data-action=limits]',
+                '.project-actions [data-action=activity]']) checkControl(selector);
             const panel = qs(shadow(page), '[data-project=support]');
             expect(activityRequests).to.equal(0);
             qs(panel, '[data-action=activity]').click();
@@ -662,7 +703,7 @@ describe('Router application grants', function () {
             qs(shadow(page), '.activity platform-button').click();
             await waitUntil(() => shadow(page).querySelectorAll('.activity li').length === 2);
             const activity = qs(shadow(page), '.activity');
-            expect(getComputedStyle(qs(activity, 'h3')).color).to.equal(getComputedStyle(heading).color);
+            expect(getComputedStyle(qs(activity, 'h3')).color).to.equal(headingColor);
             expect(activity.querySelectorAll('[data-unit=cache-share]')).to.have.length(1);
             expect(qs(activity, '[data-unit=cache-share]').textContent).to.match(/50\s?%/);
             const share = qs<HTMLProgressElement>(activity, '.receipt-usage progress');
@@ -801,6 +842,7 @@ describe('Router application grants', function () {
             expect(qs(form, '[role=alert]').textContent).to.include((locale === 'ru' ? ru : en).router_limits.conflict);
             editor.closeAfterSave();
             await elementUpdated(stack);
+            await openSection('ai-router-keys');
             qs(shadow(page), `[data-mode="${mode}"]`).click();
             await elementUpdated(stack);
             const next = qs(document, 'frontend-create-api-key-modal');

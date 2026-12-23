@@ -16,6 +16,7 @@ import type { ResourceController } from '@platform/lib/base/use-resource.js';
 import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
+import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
 import { validDailyAmount } from '../_helpers/router-key.js';
 
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
@@ -188,7 +189,6 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 ...(this._mode === 'managed' && this._limit ? { daily_limit_rub: this._limit.replace(',', '.') } : {}),
             };
             if (await this._keys.createAndWait({ name, scopes: ['router:invoke'], router_policy: policy }) === null) return;
-            this._projects.load();
         }
         this.closeAfterSave();
     }
@@ -227,13 +227,20 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         }
         if (!this._project && this._projectChoices().length) return nothing;
         const offers = Object.entries(this._available());
-        if (!offers.length) return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_missing')}</div>`;
-        const query = this._query.trim().toLowerCase();
+        if (!offers.length) return html`<div class="form-hint" data-state="no-models" role="status">
+            ${this.t('api_key_modal.catalog_missing')}
+            <a href=${PROVIDER_SETTINGS_PATH} target="_blank" rel="noopener">${this.t('router_console.connections')}</a>
+            <platform-button variant="ghost" @click=${() => this._catalog.load()}>${this.t('router_limits.refresh')}</platform-button>
+        </div>`;
+        const terms = this._query.toLowerCase().split(/\s+/).filter(Boolean);
         const selected = (model: string, method: RouterMethod) =>
             Object.hasOwn(this._grants, model) && this._grants[model]?.includes(method);
         const rows = offers.flatMap(([model, methods]) => methods
             .filter(item => !this._selectedOnly || selected(model, item.method))
-            .filter(item => !query || [model, item.method, item.provider_label].some(text => text.toLowerCase().includes(query)))
+            .filter(item => {
+                const text = [model, item.method, item.provider_label, item.provider].join(' ').toLowerCase();
+                return terms.every(term => text.includes(term));
+            })
             .map(item => ({ model, ...item })));
         const count = Object.values(this._grants).reduce((total, permissions) => total + permissions.length, 0);
         return html`<section class="access">

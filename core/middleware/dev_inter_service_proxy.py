@@ -25,21 +25,18 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncIterator
-from typing import override
+from typing import TYPE_CHECKING, override
 from urllib.parse import urlparse
 
 import httpx2
-import websockets
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 from starlette.requests import Request
 from starlette.responses import Response, StreamingResponse
 from starlette.types import ASGIApp as StarletteASGIApp
 from starlette.types import Receive, Scope, Send
-from websockets.exceptions import ProtocolError
-from websockets.frames import Close
-from websockets.typing import Subprotocol
 
 from core.config import get_settings
+from core.imports import lazy_module
 from core.logging import get_log_context, get_logger
 from core.types import (
     ASGIApp,
@@ -52,6 +49,17 @@ from core.types import (
     ASGIWebSocketSendTextMessage,
 )
 from core.utils.domain import is_local
+
+if TYPE_CHECKING:
+    import websockets
+    from websockets import exceptions as ws_errors
+    from websockets import frames as ws_frames
+    from websockets import typing as ws_types
+else:
+    websockets = lazy_module("websockets")
+    ws_errors = lazy_module("websockets.exceptions")
+    ws_frames = lazy_module("websockets.frames")
+    ws_types = lazy_module("websockets.typing")
 
 logger = get_logger(__name__)
 
@@ -434,8 +442,8 @@ def _upstream_close_code(code: int | None) -> int:
     if code is None or code == 1005:
         return 1000
     try:
-        Close(code, "").check()
-    except ProtocolError:
+        ws_frames.Close(code, "").check()
+    except ws_errors.ProtocolError:
         return 1001
     return code
 
@@ -532,9 +540,9 @@ class DevInterServiceWsProxyMiddleware:
             forward_headers.append((raw_k.decode("latin-1"), raw_v.decode("latin-1")))
 
         raw_subprotocols = scope.get("subprotocols")
-        subprotocols: list[Subprotocol] = []
+        subprotocols: list[ws_types.Subprotocol] = []
         if raw_subprotocols is not None:
-            subprotocols = [Subprotocol(value) for value in raw_subprotocols]
+            subprotocols = [ws_types.Subprotocol(value) for value in raw_subprotocols]
 
         try:
             upstream = await websockets.connect(

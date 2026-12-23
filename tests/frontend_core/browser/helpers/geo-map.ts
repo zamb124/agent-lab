@@ -1,8 +1,7 @@
 /** Real MapLibre with the WTR style and deterministic Geo event responses. */
 import { fixture, html, expect, elementUpdated, waitUntil } from './render.js';
-import { resetPlatformState, bootstrapTestBus } from './reset.js';
-import { getPlatformBus, CoreEvents } from '@platform/lib/events/index.js';
-import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
+import { bootstrapLocalizedTestBus } from './reset.js';
+import { getPlatformBus } from '@platform/lib/events/index.js';
 import { geoLayersOp, geoLayerFeaturesOp, geoMapSlice } from '@platform/lib/events/resources/geo-layers.resource.js';
 import { geoAddressSuggestOp, geoAddressNearestOp, geoAddressesInZoneOp } from '@platform/lib/events/resources/geo-addresses.resource.js';
 import { geoRouteOp, geoIsochroneOp } from '@platform/lib/events/resources/geo-route.resource.js';
@@ -87,34 +86,6 @@ const LAYERS_RESULT = {
         { name: 'addresses', count: 50, color: '#f59e0b' },
     ],
 };
-
-let geoBundle: Record<string, unknown> | undefined;
-
-async function seedI18n() {
-    const bus = getPlatformBus();
-    await waitUntil(
-        () => {
-            const i18n = bus.getState().i18n;
-            if (i18n.loading) return false;
-            const bundle = i18n.translations[i18n.locale];
-            return Boolean(bundle && typeof bundle === 'object' && 'platform' in bundle);
-        },
-        'i18n bootstrap settled',
-        { timeout: 15_000 },
-    );
-    if (!geoBundle) {
-        const response = await fetch('/core/i18n/generated/ru.json');
-        if (!response.ok) throw new Error(`seedI18n: ${response.status}`);
-        const bundle = (await response.json()) as { geo: Record<string, unknown> };
-        geoBundle = bundle.geo;
-    }
-    const prev = bus.getState().i18n.translations.ru;
-    bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
-        locale: 'ru',
-        bundle: { ...prev, geo: structuredClone(geoBundle) },
-    });
-    bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru' });
-}
 
 const ADDRESS_RESULT: GeoAddressListResponse = {
     total: 1,
@@ -244,9 +215,6 @@ export async function mapEl(config: PlatformMapConfig): Promise<MapEl> {
 }
 
 export async function setupGeoMap(): Promise<void> {
-    resetPlatformState();
-    setDefaultI18nNamespace('geo');
-    bootstrapTestBus({ factories: FACTORIES });
-    await seedI18n();
+    await bootstrapLocalizedTestBus('geo', { factories: FACTORIES });
     answerGeo();
 }

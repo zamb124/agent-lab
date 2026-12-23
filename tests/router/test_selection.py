@@ -50,7 +50,7 @@ async def test_new_project_methods_do_not_expand_grants(
     monkeypatch: pytest.MonkeyPatch, router_control_url: Router, control: RouterControl,
 ) -> None:
     origin, sends, _ = router_control_url
-    grant = {**policy("managed"), "grants": {"a": ["chat/completions"], "b": ["embeddings"]}}
+    grant = {**policy("managed"), "grants": {"a": ["chat/completions"], "b": ["responses"]}}
     owner, secret = await issue_application_key(frontend_client, auth_headers, grant)
     primary = RouterTarget(
         company_id=owner.company_id, project_id="support", user_id=owner.created_by, model_id="a",
@@ -62,7 +62,9 @@ async def test_new_project_methods_do_not_expand_grants(
     async with sdk(application_url, secret) as client:
         assert [model.id for model in (await client.models.list()).data] == ["a"]
         access.deployment.routes = [
-            primary.model_copy(update={"model_id": model, "methods": ["chat/completions", "embeddings"]})
+            RouterTarget.model_validate({
+                **primary.model_dump(), "model_id": model, "methods": ["chat/completions", "responses"],
+            })
             for model in ("a", "b")
         ]
         allowed = {model.id: model.to_dict()["allowed_methods"] for model in (await client.models.list()).data}

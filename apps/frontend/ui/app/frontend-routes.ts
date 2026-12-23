@@ -16,6 +16,13 @@ export interface FrontendRoute extends RouterRoute {
     ownsDocumentMeta?: boolean;
 }
 
+export const ROUTER_WORKSPACE = [
+    { key: 'ai-router', path: 'ai-router', parent: 'dashboard', titleKey: 'routes.product-ai-router' },
+    { key: 'ai-router-catalog', path: 'ai-router/catalog', parent: 'ai-router', titleKey: 'router_console.catalog' },
+    { key: 'ai-router-keys', path: 'ai-router/keys', parent: 'ai-router', titleKey: 'router_console.keys' },
+    { key: 'ai-router-projects', path: 'ai-router/projects', parent: 'ai-router', titleKey: 'router_console.projects' },
+] as const satisfies readonly FrontendRoute[];
+
 export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'landing',                 path: '',                                                titleKey: 'routes.landing' },
     { key: 'search',                  path: 'search',                   parent: 'landing',     titleKey: 'routes.search' },
@@ -54,9 +61,9 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'team',                    path: 'team',                     parent: 'dashboard',   titleKey: 'routes.team' },
     { key: 'access',                  path: 'access',                   parent: 'dashboard',   titleKey: 'routes.access' },
     { key: 'namespaces',              path: 'namespaces',               parent: 'dashboard',   titleKey: 'routes.namespaces' },
+    ...ROUTER_WORKSPACE,
     { key: 'ai-router-models', path: 'ai-router/models', parent: 'ai-router', titleKey: 'console_sidebar.inference_service' },
     { key: 'ai-router-providers',     path: 'ai-router/providers',      parent: 'ai-router',   titleKey: 'settings_page.tab_ai_providers' },
-    { key: 'ai-router',               path: 'ai-router',                parent: 'dashboard',   titleKey: 'routes.product-ai-router' },
     { key: 'api-keys',                path: 'api-keys',                 parent: 'dashboard',   titleKey: 'routes.api-keys' },
     { key: 'company-variables',       path: 'company-variables',        parent: 'dashboard',   titleKey: 'routes.company-variables' },
     { key: 'company-voice-providers', path: 'company-voice-providers',  parent: 'dashboard',   titleKey: 'routes.company-voice-providers' },
