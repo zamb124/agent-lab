@@ -440,6 +440,18 @@
       "models_url": "https://api.deepinfra.com/v1/openai/models",
       "smoke_model": "deepseek-ai/DeepSeek-V3"
     },
+    "aitunnel": {
+      "api_key": "YOUR_AITUNNEL_API_KEY",
+      "base_url": "https://api.aitunnel.ru/v1",
+      "models_url": "https://api.aitunnel.ru/public/aitunnel/models",
+      "smoke_model": "gpt-4o-mini"
+    },
+    "cloud_ru": {
+      "api_key": "YOUR_CLOUD_RU_API_KEY",
+      "base_url": "https://foundation-models.api.cloud.ru/v1",
+      "models_url": "https://foundation-models.api.cloud.ru/v1/models",
+      "smoke_model": "ai-sage/GigaChat3-10B-A1.8B"
+    },
     "caila": {
       "api_key": "YOUR_CAILA_API_KEY",
       "base_url": "https://caila.io/api/openai/v1",

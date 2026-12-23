@@ -17,6 +17,7 @@ from core.ai.provider_error import router_error_code
 from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
+    PUBLIC_MODEL_CATALOGS,
     ZERO_PRICE_LLM_PROVIDER_SLUGS,
     AICapability,
 )
@@ -28,6 +29,7 @@ from core.config.llm_openai_compat import (
 )
 from core.config.models import YandexLLMProviderConfig
 from core.logging import get_logger
+from core.models.router_key import ROUTER_METHOD_CAPABILITIES
 from core.types import JsonArray, JsonObject, JsonValue, parse_json_value, require_json_object
 
 logger = get_logger(__name__)
@@ -264,6 +266,17 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                 continue
         if forced_capabilities:
             capabilities = forced_capabilities
+        elif provider in PUBLIC_MODEL_CATALOGS:
+            # Never guess from names or missing modalities for a typed Router catalog.
+            endpoints = self._json_string_tuple(item.get("endpoints"))
+            if "chat/completions" in endpoints:
+                roles = self._chat_capabilities(vision="image" in input_modalities)
+                capabilities = tuple(cap for cap in AICapability if cap in roles)
+            else:
+                capabilities = tuple(
+                    AICapability(ROUTER_METHOD_CAPABILITIES[method])
+                    for method in endpoints if method in PUBLIC_MODEL_CATALOGS[provider]
+                )
         elif explicit_capabilities:
             capabilities = tuple(explicit_capabilities)
         else:
@@ -284,7 +297,8 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             "structured_outputs" in supported_parameters
             or "json_schema" in supported_parameters
         )
-        is_free = self._record_is_free(item, provider, model_id)
+        public = provider in PUBLIC_MODEL_CATALOGS
+        is_free = None if public else self._record_is_free(item, provider, model_id)
         raw = require_json_object(item, f"{provider}.model.{model_id}")
         return AIModelRecord(
             model_id=model_id,
@@ -301,6 +315,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             supports_tools=supports_tools,
             supports_structured_output=supports_structured_output,
             is_free=is_free,
+            pricing=(self._json_object(item.get("pricing")) or None) if public else None,
             free_reason="zero_price_catalog" if is_free else None,
             metadata_status="verified" if native_dimension is not None else "discovered",
             payload=raw,

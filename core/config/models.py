@@ -1954,14 +1954,32 @@ class DeepInfraProviderConfig(BaseModel):
     smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["deepinfra"])
 
 
-class CailaProviderConfig(BaseModel):
-    """Caila OpenAI-compatible provider (100+ моделей через единый API)."""
+class CatalogProviderConfig(BaseModel):
+    """OpenAI-compatible credentials with separate inference and discovery URLs."""
 
-    api_key: str | None = Field(default=None)
-    api_keys: list[str] | None = Field(default=None)
+    api_key: str | None = None
+    api_keys: list[str] | None = None
+    base_url: str
+    models_url: str
+    smoke_model: str
+
+
+class CailaProviderConfig(CatalogProviderConfig):
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["caila"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["caila"])
     smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["caila"])
+
+
+class AITunnelProviderConfig(CatalogProviderConfig):
+    base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["aitunnel"])
+    models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["aitunnel"])
+    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["aitunnel"])
+
+
+class CloudRuFoundationConfig(CatalogProviderConfig):
+    base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["cloud_ru"])
+    models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["cloud_ru"])
+    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["cloud_ru"])
 
 
 class YandexLLMProviderConfig(BaseModel):
@@ -2033,7 +2051,7 @@ class LLMConfig(BaseModel):
         description=(
             "Провайдер: linnex_llm, openai, openrouter, bothub, "
             "yandex, groq, cerebras, google, huggingface, nvidia, mistral, "
-            "zai, sambanova, deepinfra, caila"
+            "zai, sambanova, deepinfra, caila, aitunnel, cloud_ru"
         ),
     )
     default_model: str = Field(default=LINNEX_LLM_AUTO_MODEL)
@@ -2054,6 +2072,8 @@ class LLMConfig(BaseModel):
     sambanova: SambaNovaProviderConfig | None = Field(default=None)
     deepinfra: DeepInfraProviderConfig | None = Field(default=None)
     caila: CailaProviderConfig | None = Field(default=None)
+    cloud_ru: CloudRuFoundationConfig | None = Field(default=None)
+    aitunnel: AITunnelProviderConfig | None = Field(default=None)
     models: dict[str, ModelConfig] = Field(default_factory=dict)
     default_strategy: Literal["configured", "platform_free_pool"] = Field(
         default="platform_free_pool",

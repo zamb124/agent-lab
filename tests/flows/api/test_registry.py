@@ -33,22 +33,10 @@ from core.clients.scheduler_client import SchedulerClient
 from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.config.models import (
-    BothubProviderConfig,
-    CailaProviderConfig,
-    CerebrasProviderConfig,
-    DeepInfraProviderConfig,
-    GoogleLLMProviderConfig,
     GroqProviderConfig,
-    HuggingFaceProviderConfig,
     LLMConfig,
-    MistralProviderConfig,
-    NvidiaProviderConfig,
-    OpenAIProviderConfig,
     OpenRouterProviderConfig,
     PlatformFreePoolConfig,
-    SambaNovaProviderConfig,
-    YandexLLMProviderConfig,
-    ZAIProviderConfig,
 )
 from core.context import reset_context, set_context
 from core.models.context_models import Context
@@ -194,24 +182,11 @@ def _models_service(llm: LLMConfig, *, redis: RedisClient | None = None) -> LLMM
 
 
 def test_configured_providers_follow_canonical_provider_order():
-    service = _models_service(LLMConfig(
-            openrouter=OpenRouterProviderConfig(api_key="test-key"),
-            bothub=BothubProviderConfig(api_key="test-key"),
-            groq=GroqProviderConfig(api_key="test-key"),
-            cerebras=CerebrasProviderConfig(api_key="test-key"),
-            google=GoogleLLMProviderConfig(api_key="test-key"),
-            huggingface=HuggingFaceProviderConfig(api_key="test-key"),
-            nvidia=NvidiaProviderConfig(api_key="test-key"),
-            mistral=MistralProviderConfig(api_key="test-key"),
-            zai=ZAIProviderConfig(api_key="test-key"),
-            sambanova=SambaNovaProviderConfig(api_key="test-key"),
-            deepinfra=DeepInfraProviderConfig(api_key="test-key"),
-            caila=CailaProviderConfig(api_key="test-key"),
-            openai=OpenAIProviderConfig(api_key="test-key"),
-            yandex=YandexLLMProviderConfig(api_key="test-key", folder_id="folder"),
-            platform_free_pool=PlatformFreePoolConfig(enabled=True),
-        )
-    )
+    blocks = {
+        slug: {"api_key": "test-key", **({"folder_id": "folder"} if slug == "yandex" else {})}
+        for slug in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
+    }
+    service = _models_service(LLMConfig.model_validate({**blocks, "platform_free_pool": {"enabled": True}}))
     assert service.get_configured_providers() == [
         LINNEX_LLM_PROVIDER,
         *OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,

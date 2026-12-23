@@ -107,11 +107,14 @@ async def stack_lease(*, wait: bool, observe: Callable[[int], None] | None = Non
             await _wait(handle.fileno(), started, observe)
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _publish(handle, owner, started)
-        yield handle
-        # After normal coordinator teardown, a leaked duplicate from a failed
-        # child must not pin the lease. Nested borrowers never unlock the owner.
-        if owner:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        try:
+            yield handle
+        finally:
+            # Coordinator teardown runs inside the lease, including on SIGINT.
+            # A surviving adb daemon can keep an inherited copy open afterwards.
+            # Only the original owner may release the shared open file description.
+            if owner:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 if __name__ == "__main__":

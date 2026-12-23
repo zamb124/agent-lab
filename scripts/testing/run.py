@@ -522,11 +522,9 @@ class Run:
             return
         async with asyncio.TaskGroup() as jobs:
             driver = jobs.create_task(self.step("ios-driver", "bash", "mobile/scripts/webdriver.sh", "build"))
-            _ = await self.stack_ready.wait()
-            if self.status.get("stack") == "OK":
-                _ = jobs.create_task(self.devices("android", fd, push=True))
-                _ = jobs.create_task(self.devices("android", fd, push=False))
-                _ = jobs.create_task(self.devices("ios", fd, driver=driver))
+            _ = jobs.create_task(self.devices("android", fd, push=True))
+            _ = jobs.create_task(self.devices("android", fd, push=False))
+            _ = jobs.create_task(self.devices("ios", fd, driver=driver))
 
     async def devices(
         self, platform: str, fd: int, *, push: bool | None = None, driver: asyncio.Task[bool] | None = None,
@@ -537,6 +535,10 @@ class Run:
                 "android-fcm", *_MAKE, "mobile-push-check",
                 extra={"PUSH_CHECK_OAUTH": "1", "PRODUCT": "", "ANDROID_GOOGLE_SERVICES_JSON_BASE64": ""},
             )
+        # Sender validation only needs the test profile. Boot devices after readiness.
+        _ = await self.stack_ready.wait()
+        if self.status.get("stack") != "OK":
+            return
         for index, case in enumerate(device_cases(platform)):
             if push is not None and case.push != push:
                 continue
@@ -566,7 +568,7 @@ class Run:
                 if case.pytest_paths:
                     await self.pytest_suite(name, directory, case.pytest_paths, *command, fd=fd, extra=extra)
                 else:
-                    _ = await self.step(name, *command, fd=fd, extra=extra)
+                    _ = await self.step(name, *command, extra=extra)
 
     async def worktracker_load(self, fd: int) -> None:
         load_test = (

@@ -14,6 +14,7 @@ from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     PROVIDER_INFERENCE,
+    PUBLIC_MODEL_CATALOGS,
     AICapability,
 )
 from core.ai.resolver import resolve_ai_model
@@ -120,7 +121,8 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
                 headers[name.lower()] = value
             base = yandex_llm_openai_root_from_provider_cfg(cfg)
         else:
-            headers["authorization"] = _bearer(first_provider_api_key(cfg))
+            if provider not in PUBLIC_MODEL_CATALOGS:
+                headers["authorization"] = _bearer(first_provider_api_key(cfg))
             base = (cfg.base_url or "").strip().rstrip("/")
         _attribution(llm, provider, headers)
         models = (cfg.models_url or "").strip() or (
@@ -152,6 +154,8 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         "endpoint": endpoint, "headers": headers,
         "query": "&".join(filter(None, (configured_query, urlencode(params)))),
     }
+    if provider in PUBLIC_MODEL_CATALOGS:
+        target["public_catalog"] = provider
     path = await _external_path(access, target)
     if not path.proxy and endpoint.startswith("https://") and access.proxy.enabled and (approved := router_proxy_urls(access.proxy.proxies)):
         _, target["alternate"] = await access.control.egress.select(endpoint, approved)
@@ -321,7 +325,11 @@ async def admit_inference(access: RouterApplicationAccess, token: str, call: Jso
             model_id=intent.model, user_id=intent.principal, principal_id=f"inference:{intent.principal}",
             company_id=intent.company, project_id=project, connection_revision=generation,
             cost_origin="company" if intent.byok else "platform", inference_units=intent.units,
-            unit_provider=PROVIDER_INFERENCE if external is None else "cloud_ru" if intent.provider == "cloud_ru" else "external",
+            unit_provider=(
+                PROVIDER_INFERENCE if external is None else
+                "cloud_ru" if intent.provider == "cloud_ru" and intent.method in ("audio/transcriptions", "audio/speech")
+                else "external"
+            ),
         )
 
         def bind(company: Company) -> tuple[RouterAdmission, None]:

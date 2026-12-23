@@ -207,9 +207,7 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         value.set_sensitive(true);
         headers.insert(field, value);
     }
-    if !headers.contains_key(header::AUTHORIZATION) {
-        return Err(NO_ROUTE);
-    }
+    let profile = crate::providers::catalog::Catalog::from_grant(target).ok_or(NO_ROUTE)?;
     let mut alternate = target.get("alternate");
     if alternate.is_some() && !matches!(route, Egress::Direct) {
         return Err(NO_ROUTE);
@@ -224,6 +222,9 @@ async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Fail
         let result = catalog_get(request, Duration::from_secs(30)).await;
         let response = match result {
             Ok(CatalogReply::Data(body)) => {
+                let body = profile
+                    .normalize(body)
+                    .ok_or_else(|| Failure::provider(StatusCode::BAD_GATEWAY))?;
                 return Ok((
                     [
                         ("x-linnex-attempt", attempt),

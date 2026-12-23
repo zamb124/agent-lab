@@ -16,6 +16,9 @@ class AIProviderAdapter(ABC):
     def is_configured(self) -> bool:
         raise NotImplementedError
 
+    def can_discover(self) -> bool:
+        return self.is_configured()
+
     async def probe_model(self, record: AIModelRecord) -> AIModelRecord:
         return record
 

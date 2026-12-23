@@ -2,9 +2,11 @@
  * platform-notification-manager — колокольчик, счётчик, панель уведомлений.
  */
 
+import { sendKeys } from '@web/test-runner-commands';
 import { fixture, html, expect, elementUpdated, aTimeout } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
-import { getPlatformBus } from '@platform/lib/events/index.js';
+import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
 import '@platform/lib/components/platform-notification-manager.js';
 import { q, qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
 
@@ -54,6 +56,37 @@ describe('platform-notification-manager', () => {
         await elementUpdated(el);
 
         expect(panelOf(el)).to.exist;
+    });
+
+    it('разрешение на push запрашивается только при открытии пользователем', async () => {
+        const el = await mountManager();
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.PWA_PUSH_PERMISSION_REQUESTED, { permission: 'default' }, { source: 'system' });
+        await elementUpdated(el);
+        expect(bus.getState().pwa.pushPermission).to.equal('default');
+        let requests = 0;
+        const unsubscribe = bus.subscribeType(PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED, () => {
+            requests++;
+        });
+        try {
+            bellOf(el).click();
+            await elementUpdated(el);
+            expect(panelOf(el)).to.exist;
+            expect(requests).to.equal(0);
+
+            bellOf(el).focus();
+            await sendKeys({ press: 'Enter' });
+            await elementUpdated(el);
+            expect(panelOf(el)).to.be.null;
+            expect(requests).to.equal(0);
+
+            await sendKeys({ press: 'Enter' });
+            await elementUpdated(el);
+            expect(panelOf(el)).to.exist;
+            expect(requests).to.equal(1);
+        } finally {
+            unsubscribe();
+        }
     });
 
     it('панель показывается в top layer, а не обрезается сайдбаром', async () => {

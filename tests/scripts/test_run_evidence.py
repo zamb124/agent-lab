@@ -745,6 +745,7 @@ async def test_failed_fcm_records_blocked_evidence_and_elapsed_time(
         ("android-notification", "android-calendar", "android-delivery", "android-fcm")
     )})
     run.result("stack", "OK")
+    run.stack_ready.set()
     await run.devices("android", 0, push=True)
     assert run.status["android-notification-evidence"] == run.status["android-calendar-evidence"] == "BLOCKED android-fcm"
     assert run.status["android-delivery"] == "BLOCKED android-fcm"
@@ -800,6 +801,7 @@ async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pyt
     active = 0
     android_started = asyncio.Event()
     driver_ready = asyncio.Event()
+    checking_sender = asyncio.Event()
 
     async def record(name: str, *_args: object, extra: dict[str, str] | None = None, **_kwargs: object) -> bool:
         nonlocal active
@@ -813,6 +815,10 @@ async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pyt
             driver_ready.set()
             return True
         assert extra is not None
+        if name == "android-fcm":
+            checking_sender.set()
+        else:
+            assert run.stack_ready.is_set()
         if name.startswith("android-") and name != "android-fcm":
             android_started.set()
         if name.startswith("ios-") and extra.get("LINNEX_SIM_FILES"):
@@ -828,9 +834,12 @@ async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pyt
 
     monkeypatch.setattr(run, "step", record)
     monkeypatch.setattr(run, "pytest_suite", record)
-    run.result("stack", "OK")
-    run.stack_ready.set()
-    await run.mobile(0)
+    async with asyncio.timeout(10), asyncio.TaskGroup() as jobs:
+        _ = jobs.create_task(run.mobile(0))
+        _ = await checking_sender.wait()
+        assert list(calls) == ["android-fcm"]
+        run.result("stack", "OK")
+        run.stack_ready.set()
     assert driver_ready.is_set()
     for index, case in enumerate(device_cases("ios")):
         actual = calls.pop(f"ios-{case.name}")

@@ -68,7 +68,7 @@ from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCat
 from scripts.testing.processes import is_live
 from scripts.testing.resources import FlowSeedStage, stack_stage
 from scripts.testing.stack_lock import acquire_stack
-from tests.fixtures.crawl_indexes import crawl_taxonomy_files
+from tests.fixtures.crawl_indexes import crawl_pool_grants, crawl_taxonomy_files
 from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
     TEST_NETWORKLE_PORT,
@@ -536,6 +536,8 @@ def _build_process_env(service_env: dict[str, str], *, service: str = "") -> dic
     # Router Control runs inside Frontend. For live catalog checks use its normal
     # configuration precedence, without copying provider secrets into test settings.
     if process_env.pop("TEST_LIVE_CATALOG", None) == "1" and service == "frontend":
+        if process_env.get("TEST_LIVE_SCOPE"):
+            process_env["ROUTER_CONTROL__FLOW_POOLS"] = crawl_pool_grants()
         key = "LLM__OPENROUTER__API_KEY"
         if key not in service_env:
             if os.environ.get(key, TEST_DATABASE_ENV[key]) == TEST_DATABASE_ENV[key]:

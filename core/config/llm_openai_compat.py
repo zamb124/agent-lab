@@ -15,7 +15,7 @@ from core.ai.providers import (
 )
 from core.config.models import (
     BothubProviderConfig,
-    CailaProviderConfig,
+    CatalogProviderConfig,
     CerebrasProviderConfig,
     DeepInfraProviderConfig,
     GoogleLLMProviderConfig,
@@ -45,7 +45,7 @@ ConfiguredLLMProvider = (
     | ZAIProviderConfig
     | SambaNovaProviderConfig
     | DeepInfraProviderConfig
-    | CailaProviderConfig
+    | CatalogProviderConfig
 )
 
 _LLM_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
@@ -65,6 +65,8 @@ _LLM_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
         "YOUR_SAMBANOVA_API_KEY",
         "YOUR_DEEPINFRA_API_KEY",
         "YOUR_CAILA_API_KEY",
+        "YOUR_CLOUD_RU_API_KEY",
+        "YOUR_AITUNNEL_API_KEY",
     }
 )
 
@@ -133,6 +135,8 @@ def llm_provider_block(
         "sambanova": llm.sambanova,
         "deepinfra": llm.deepinfra,
         "caila": llm.caila,
+        "cloud_ru": llm.cloud_ru,
+        "aitunnel": llm.aitunnel,
     }
     if p not in blocks:
         raise ValueError(f"provider={p!r} has no field in LLMConfig")

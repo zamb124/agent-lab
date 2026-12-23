@@ -28,8 +28,15 @@ LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
     "caila": "no_verified_free_policy",
     "openai": "no_verified_free_policy",
     "yandex": "no_verified_free_policy",
+    "aitunnel": "no_verified_free_policy",
+    "cloud_ru": "no_verified_free_policy",
 }
 
+# Public discovery never implies execution. Only these wire methods are mapped.
+PUBLIC_MODEL_CATALOGS = {
+    "cloud_ru": frozenset({"chat/completions", "embeddings", "rerank"}),
+    "aitunnel": frozenset({"chat/completions", "responses", "embeddings", "rerank", "images/generations"}),
+}
 OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER = tuple(LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER)
 OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
 ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset(
@@ -76,6 +83,8 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "sambanova": "https://api.sambanova.ai/v1",
     "deepinfra": "https://api.deepinfra.com/v1/openai",
     "caila": "https://caila.io/api/openai/v1",
+    "aitunnel": "https://api.aitunnel.ru/v1",
+    "cloud_ru": "https://foundation-models.api.cloud.ru/v1",
 }
 
 HUGGINGFACE_HUB_MODELS_URL = "https://huggingface.co/api/models"
@@ -95,6 +104,8 @@ LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
     "sambanova": "https://api.sambanova.ai/v1/models",
     "deepinfra": "https://api.deepinfra.com/v1/openai/models",
     "caila": "https://caila.io/api/openai/v1/models",
+    "aitunnel": "https://api.aitunnel.ru/public/aitunnel/models",
+    "cloud_ru": "https://foundation-models.api.cloud.ru/v1/models",
 }
 
 LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
@@ -111,6 +122,8 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
     "sambanova": "gpt-oss-120b",
     "deepinfra": "deepseek-ai/DeepSeek-V3",
     "caila": "gpt-4o-mini",
+    "aitunnel": "gpt-4o-mini",
+    "cloud_ru": "ai-sage/GigaChat3-10B-A1.8B",
 }
 
 
@@ -169,6 +182,7 @@ __all__ = [
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS",
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_ORDER",
+    "PUBLIC_MODEL_CATALOGS",
     "PLATFORM_LLM_PROVIDER_SLUGS",
     "ZERO_PRICE_LLM_PROVIDER_SLUGS",
     "linnex_llms_model_ref",

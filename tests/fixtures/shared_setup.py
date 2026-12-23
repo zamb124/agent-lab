@@ -46,6 +46,7 @@ class SharedFixture(StrEnum):
     mail_personal_health = "mail-personal-health"
     networkle_companies_initialized = "networkle-companies"
     search_worker_prerequisites = "runet"
+    live_crawl_llm = "crawl-free-models"
     storefront_loopback = "storefront-loopback"
     zoned_shop = "zoned-shop"
 

@@ -138,7 +138,7 @@ class LLMModelsService:
         providers = [
             adapter.provider
             for adapter in self._registry().all()
-            if adapter.is_configured()
+            if adapter.can_discover()
         ]
         outcomes = await asyncio.gather(
             *(self.sync_models_by_provider(provider) for provider in providers),

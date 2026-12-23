@@ -16,52 +16,22 @@ from core.ai.providers import (
 )
 from core.clients.llm.deployment import LlmDeployment
 from core.config.llm_openai_compat import (
+    ConfiguredLLMProvider,
     collect_provider_api_keys,
     llm_provider_block,
     normalize_openai_v1_base_url,
     provider_is_configured_for_free_pool,
     yandex_llm_openai_root_from_provider_cfg,
 )
-from core.config.models import (
-    BothubProviderConfig,
-    CailaProviderConfig,
-    CerebrasProviderConfig,
-    DeepInfraProviderConfig,
-    GoogleLLMProviderConfig,
-    GroqProviderConfig,
-    HuggingFaceProviderConfig,
-    MistralProviderConfig,
-    NvidiaProviderConfig,
-    OpenAIProviderConfig,
-    OpenRouterProviderConfig,
-    SambaNovaProviderConfig,
-    YandexLLMProviderConfig,
-    ZAIProviderConfig,
-)
+from core.config.models import YandexLLMProviderConfig
 
 _YANDEX_MODEL_URI_PREFIXES = ("gpt://", "emb://")
-_OpenAICompatibleProviderConfig = (
-    OpenAIProviderConfig
-    | OpenRouterProviderConfig
-    | BothubProviderConfig
-    | YandexLLMProviderConfig
-    | GroqProviderConfig
-    | CerebrasProviderConfig
-    | GoogleLLMProviderConfig
-    | HuggingFaceProviderConfig
-    | NvidiaProviderConfig
-    | MistralProviderConfig
-    | ZAIProviderConfig
-    | SambaNovaProviderConfig
-    | DeepInfraProviderConfig
-    | CailaProviderConfig
-)
 
 
 def _configured_provider_config(
     settings: LlmDeployment,
     provider: str,
-) -> _OpenAICompatibleProviderConfig | None:
+) -> ConfiguredLLMProvider | None:
     if provider not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
         return None
     return llm_provider_block(settings.llm, provider)
@@ -117,7 +87,7 @@ def _get_default_base_url(provider: str, settings: LlmDeployment) -> str:
 def _configured_openai_compatible_provider(
     settings: LlmDeployment,
     provider: str,
-) -> _OpenAICompatibleProviderConfig:
+) -> ConfiguredLLMProvider:
     provider_config = _configured_provider_config(settings, provider)
     if provider_config is None:
         raise ValueError(f"{provider_display_name(provider)} config is not set")

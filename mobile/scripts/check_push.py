@@ -67,8 +67,9 @@ async def main() -> int:
             except PermissionError as exc:
                 print(provider, "· FCM ·", exc)
                 ready = False
-            except httpx2.HTTPError:
-                print(provider, "· FCM · ошибка соединения с Google")
+            except httpx2.HTTPError as exc:
+                # Do not log request URLs, headers, token responses or credentials.
+                print(provider, "· FCM · ошибка соединения с Google ·", type(exc).__name__)
                 ready = False
             except ValueError:
                 print(provider, "· FCM · не удалось получить токен Google, проверьте сервисный аккаунт")

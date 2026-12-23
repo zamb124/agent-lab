@@ -157,7 +157,7 @@ export class PlatformNotificationManager extends PlatformElement {
     declare _panelOpen: boolean;
 
     private _notifSelect: SelectController<{ list: NotificationItem[]; unread: number }>;
-    private _pushSelect: SelectController<{ permission: PwaState['pushPermission']; registered: boolean }>;
+    private _pushPermission: SelectController<PwaState['pushPermission']>;
     private _i18nSelect: SelectController<I18nState>;
 
     static override styles: CSSResultGroup = [
@@ -197,17 +197,14 @@ export class PlatformNotificationManager extends PlatformElement {
             list: s.notifications.list,
             unread: s.notifications.unread,
         }));
-        this._pushSelect = this.select((s) => ({
-            permission: s.pwa.pushPermission,
-            registered: s.pwa.pushRegistered,
-        }));
+        this._pushPermission = this.select((s) => s.pwa.pushPermission);
         this._i18nSelect = this.select((s) => s.i18n);
     }
 
     _togglePanel(e: Event) {
-        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        e.stopPropagation();
         this._panelOpen = !this._panelOpen;
-        if (this._panelOpen && this._pushSelect.value.permission === 'default') {
+        if (e.isTrusted && this._panelOpen && this._pushPermission.value === 'default') {
             this.dispatch(PWA_EVENTS.PUSH_PERMISSION_REQUEST_REQUESTED, null);
         }
     }

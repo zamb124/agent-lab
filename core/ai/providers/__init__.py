@@ -29,6 +29,7 @@ from core.ai.providers.specs import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PLATFORM_LLM_PROVIDER_ORDER,
     PLATFORM_LLM_PROVIDER_SLUGS,
+    PUBLIC_MODEL_CATALOGS,
     ZERO_PRICE_LLM_PROVIDER_SLUGS,
     linnex_llms_model_ref,
     split_linnex_llms_model_ref,
@@ -89,11 +90,15 @@ EMBEDDING_PROVIDER_ORDER: tuple[str, ...] = (
     "google",
     "huggingface",
     "deepinfra",
+    "aitunnel",
+    "cloud_ru",
 )
 EMBEDDING_PROVIDER_SLUGS: frozenset[str] = frozenset(EMBEDDING_PROVIDER_ORDER)
 
 RERANK_PROVIDER_ORDER: tuple[str, ...] = (
     "openrouter",
+    "aitunnel",
+    "cloud_ru",
 )
 RERANK_PROVIDER_SLUGS: frozenset[str] = frozenset(RERANK_PROVIDER_ORDER)
 
@@ -123,6 +128,7 @@ _PROVIDER_LABELS = {
     "openrouter": "OpenRouter",
     "yandex": "Yandex LLM",
     "cloud_ru": "Cloud.ru",
+    "aitunnel": "AITUNNEL",
 }
 
 
@@ -132,6 +138,11 @@ def provider_display_name(provider: str) -> str:
 
 def _openai_compatible_provider_capabilities(provider: str) -> frozenset[AICapability]:
     capabilities: set[AICapability] = set(LLM_CAPABILITIES)
+    if provider == "cloud_ru":
+        capabilities.difference_update(IMAGE_CAPABILITIES)
+        capabilities.update((AICapability.VOICE_STT, AICapability.VOICE_TTS))
+    elif provider == "aitunnel":
+        capabilities.discard(AICapability.IMAGE_EDIT)
     if provider in EMBEDDING_PROVIDER_SLUGS:
         capabilities.add(AICapability.EMBEDDING)
     if provider in RERANK_PROVIDER_SLUGS:
@@ -162,12 +173,6 @@ PLATFORM_PROVIDER_SPECS: tuple[PlatformProviderSpec, ...] = (
         kind="platform",
         capabilities=frozenset({AICapability.EMBEDDING, AICapability.RERANK, *VOICE_CAPABILITIES}),
         byok_allowed=False,
-    ),
-    PlatformProviderSpec(
-        provider="cloud_ru",
-        label=provider_display_name("cloud_ru"),
-        kind="platform",
-        capabilities=frozenset({AICapability.VOICE_STT, AICapability.VOICE_TTS}),
     ),
 )
 
@@ -249,6 +254,7 @@ __all__ = [
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_SLUGS",
+    "PUBLIC_MODEL_CATALOGS",
     "PLATFORM_PROVIDER_SPECS",
     "InferenceProvider",
     "InferenceUnitProvider",

@@ -162,26 +162,49 @@ async def test_stack_queue_is_cancellable_and_never_takes_a_cancelled_turn(
         pass
 
 
-async def test_coordinator_releases_only_its_own_completed_lease(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("cancel", [False, True], ids=["complete", "cancel"])
+async def test_coordinator_releases_only_its_own_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cancel: bool,
 ) -> None:
     import os
+    import sys
 
     from scripts.testing import stack_lock
 
     monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "stack.lock"))
-    async with stack_lock.stack_lease(wait=False) as owner:
-        monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(os.dup(owner.fileno())))
-        async with stack_lock.stack_lease(wait=False):
-            pass
-        with pytest.raises(stack_lock.StackBusy):
-            _ = stack_lock.acquire_stack()
-        duplicate = os.dup(owner.fileno())
+    ready = asyncio.Event()
+    child: asyncio.subprocess.Process | None = None
+
+    async def run() -> None:
+        nonlocal child
+        async with stack_lock.stack_lease(wait=False) as owner:
+            monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(os.dup(owner.fileno())))
+            async with stack_lock.stack_lease(wait=False):
+                pass
+            with pytest.raises(stack_lock.StackBusy):
+                _ = stack_lock.acquire_stack()
+            child = await asyncio.create_subprocess_exec(
+                sys.executable, "-I", "-S", "-c", "import sys; sys.stdin.read()",
+                stdin=asyncio.subprocess.PIPE, pass_fds=(owner.fileno(),),
+            )
+            ready.set()
+            if cancel:
+                await asyncio.Event().wait()
+
     try:
+        async with asyncio.timeout(10), asyncio.TaskGroup() as jobs:
+            task = jobs.create_task(run())
+            _ = await ready.wait()
+            if cancel:
+                _ = task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+        assert child is not None and child.returncode is None
         with stack_lock.acquire_stack():
             pass
     finally:
-        os.close(duplicate)
+        if child is not None:
+            _ = await child.communicate()
 
 
 async def test_queue_observes_a_new_owner_without_losing_its_turn(
@@ -556,7 +579,7 @@ async def test_catalog_published_once_per_key(tmp_path: Path, step: CatalogStep,
 
 
 def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    from scripts.testing.stack import build_taskiq_worker_services
+    from scripts.testing.stack import _build_process_env, build_taskiq_worker_services
     from tests.fixtures.crawl_indexes import CrawlIndex
 
     monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/001122334455")
@@ -568,6 +591,16 @@ def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> 
     assert set(files) == {"runet", *indexes}
     assert all(files[index] == files["runet"] for index in indexes)
     assert Path(files["runet"]).is_file()
+    key = "ROUTER_CONTROL__FLOW_POOLS"
+    monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TEST_LIVE_CATALOG", "1")
+    monkeypatch.delenv("TEST_LIVE_SCOPE", raising=False)
+    assert key not in _build_process_env({}, service="frontend")
+    monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
+    assert key not in _build_process_env({}, service="search_worker")
+    grants = json.loads(_build_process_env({}, service="frontend")[key])
+    assert {g["proxy_scope"]["resource_id"] for g in grants} == indexes
+    assert all(g["proxy_scope"]["kind"] == "crawl_enrichment" and g["company_id"] == "system" for g in grants)
     monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/112233445566")
     assert indexes.isdisjoint(case.slug for case in CrawlIndex)
 

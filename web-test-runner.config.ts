@@ -113,6 +113,9 @@ export function launchUiBrowser(product: 'chromium' | 'webkit', touchScale?: num
 export default {
     rootDir,
     files: [
+        // Start the longest WebGL suite early, away from the adjacent map suite.
+        // Glob discovery deduplicates paths. The run inventory checks each session.
+        'tests/frontend_core/browser/components/platform-map-controls.spec.ts',
         'tests/frontend_core/browser/**/*.spec.ts',
         'tests/ui/design-system/components/**/contract.spec.ts',
         'tests/ui/design-system/flows/**/*.spec.ts',

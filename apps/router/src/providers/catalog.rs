@@ -1,0 +1,175 @@
+//! Public discovery only. Wire URLs, credentials and billing never come from catalog data.
+use serde_json::{Value, json};
+use std::collections::HashSet;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Catalog {
+    Authenticated,
+    CloudRu,
+    AiTunnel,
+}
+
+impl Catalog {
+    pub(crate) fn from_grant(target: &Value) -> Option<Self> {
+        let headers = target["headers"].as_object()?;
+        match target.get("public_catalog") {
+            None if headers.contains_key("authorization") => Some(Self::Authenticated),
+            Some(profile) if headers.is_empty() && target["query"] == "" => {
+                match profile.as_str()? {
+                    "cloud_ru" => Some(Self::CloudRu),
+                    "aitunnel" => Some(Self::AiTunnel),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn normalize(self, body: Vec<u8>) -> Option<Vec<u8>> {
+        if matches!(self, Self::Authenticated) {
+            return Some(body);
+        }
+        let raw: Value = serde_json::from_slice(&body).ok()?;
+        let rows = match self {
+            Self::CloudRu => cloud_ru(&raw)?,
+            Self::AiTunnel => aitunnel(&raw)?,
+            Self::Authenticated => return None,
+        };
+        // One ID denotes one route. Never merge capabilities across ambiguous records.
+        let mut seen = HashSet::new();
+        for row in &rows {
+            let id = row["id"].as_str()?;
+            if id.is_empty()
+                || id.chars().count() > 255
+                || id
+                    .chars()
+                    .any(|c| c.is_control() || c.is_whitespace() || c == '*')
+                || !seen.insert(id)
+            {
+                return None;
+            }
+        }
+        if rows.is_empty() {
+            return None;
+        }
+        serde_json::to_vec(&json!({"object":"list","data":rows})).ok()
+    }
+}
+
+fn contains(values: &Value, target: &str) -> bool {
+    values
+        .as_array()
+        .is_some_and(|items| items.iter().any(|v| v == target))
+}
+
+// Reference prices only. Preserve tiers and native fields in provider_metadata.
+// Never convert missing rates to zero or derive eligibility for the free pool.
+fn pricing(meta: &Value, fields: &[(&str, &str)]) -> Value {
+    let mut rates = json!({"currency":"RUB"});
+    for &(source, key) in fields {
+        let value = &meta[source];
+        if value.as_f64().is_some_and(|n| n >= 0.0) {
+            rates[key] = value.clone();
+        }
+    }
+    rates
+}
+
+fn cloud_ru(raw: &Value) -> Option<Vec<Value>> {
+    let mut rows = Vec::new();
+    for item in raw["data"].as_array()? {
+        let id = item["id"].as_str()?;
+        let meta = &item["metadata"];
+        let method = match meta["type"].as_str()? {
+            "llm" | "image+text-to-text" if id != "auto" => "chat/completions",
+            "embedder" => "embeddings",
+            "rerank" => "rerank",
+            _ => continue,
+        };
+        let path = format!("/v1/{method}");
+        let active = meta["endpoints"]
+            .as_array()?
+            .iter()
+            .any(|e| e["method"] == "POST" && e["path"] == path)
+            && (method != "chat/completions" || contains(&meta["output_modalities"], "text"));
+        let mut parameters = Vec::new();
+        if method == "chat/completions" {
+            for (field, name) in [
+                ("function_calling", "tools"),
+                ("structure_output", "structured_outputs"),
+                ("reasoning", "reasoning"),
+            ] {
+                if item[field] == true {
+                    parameters.push(name);
+                }
+            }
+        }
+        rows.push(json!({
+            "id":id, "endpoints":active.then_some(method).into_iter().collect::<Vec<_>>(),
+            "context_length":item["context_length"], "supported_parameters":parameters,
+            "architecture":{"input_modalities":meta["input_modalities"],"output_modalities":meta["output_modalities"]},
+            "pricing": pricing(meta, &[
+                ("prompt_tokens_cost","input_per_million"), ("generated_tokens_cost","output_per_million"),
+                ("cache_read_tokens_cost","cache_read_per_million"), ("cache_write_tokens_cost","cache_write_per_million"),
+                ("cache_write_5m_tokens_cost","cache_write_5m_per_million"), ("cache_write_1h_tokens_cost","cache_write_1h_per_million")
+            ]),
+            "provider_metadata":item,
+        }));
+    }
+    Some(rows)
+}
+
+fn aitunnel(raw: &Value) -> Option<Vec<Value>> {
+    let mut rows = Vec::new();
+    for (group, method, output) in [
+        ("chat", "chat/completions", "text"),
+        ("embeddings", "embeddings", "embedding"),
+        ("rerank", "rerank", "rerank"),
+        ("images", "images/generations", "image"),
+    ] {
+        let Some(group_data) = raw.get(group) else {
+            continue;
+        };
+        for (id, meta) in group_data.as_object()? {
+            meta.as_object()?;
+            let modalities = &meta["modalities"];
+            let active = ["hidden", "unavailable"]
+                .iter()
+                .all(|k| meta.get(k).is_none_or(|v| v == false))
+                && contains(&modalities["output"], output)
+                && contains(&modalities["input"], "text");
+            let mut parameters = Vec::new();
+            for (field, name) in [
+                ("supports_tools", "tools"),
+                ("supports_reasoning", "reasoning"),
+            ] {
+                if meta[field] == true {
+                    parameters.push(name);
+                }
+            }
+            let mut rates = pricing(
+                meta,
+                &[
+                    ("prompt_cost", "input_per_million"),
+                    ("completion_cost", "output_per_million"),
+                    ("search_cost", "per_search"),
+                    ("min_price_per_image", "min_per_image"),
+                    ("max_price_per_image", "max_per_image"),
+                ],
+            );
+            if meta["cache_discount"]
+                .as_f64()
+                .is_some_and(|v| (0.0..=1.0).contains(&v))
+            {
+                rates["cache_read_discount"] = meta["cache_discount"].clone();
+            }
+            rows.push(json!({
+                "id":id, "endpoints":active.then_some(method).into_iter().collect::<Vec<_>>(),
+                "architecture":{"input_modalities":modalities["input"],"output_modalities":modalities["output"]},
+                "context_length":meta["context_size"], "max_output_tokens":meta["max_output"], "created":meta["created"],
+                "supported_parameters":parameters, "pricing":rates, "provider_metadata":meta,
+            }));
+        }
+    }
+    Some(rows)
+}
