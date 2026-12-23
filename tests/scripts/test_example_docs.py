@@ -13,7 +13,7 @@ HELLO = "ce013625030ba8dba906f756967f9e9ca394464a"
 def test_corpus_matches_only_exact_files(tmp_path: Path) -> None:
     _ = (tmp_path / "original file").write_bytes(b"hello\n")
     _ = (tmp_path / "modified").write_bytes(b"world\n")
-    blobs = dict.fromkeys(("original file", "modified", "missing"), HELLO)
+    blobs = {"original file": HELLO, "modified": HELLO, "missing": HELLO}
     assert matching_sizes(tmp_path, blobs) == {"original file": 6}
 
 
