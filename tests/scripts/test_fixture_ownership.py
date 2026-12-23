@@ -64,7 +64,6 @@ def test_fixture_bodies_have_one_owner() -> None:
     tests = Path(__file__).resolve().parents[1]
     constructors = {
         "LlmNode": tests / "flows/fixtures/nodes.py",
-        "router_binary": tests / "router/conftest.py",
         "EditorCode": tests / "flows/fixtures/editor.py",
         "EditorExamples": tests / "flows/fixtures/editor.py",
         "EditorTemplates": tests / "flows/fixtures/editor.py",
@@ -86,6 +85,7 @@ def test_fixture_bodies_have_one_owner() -> None:
         "EmbedSite": tests / "ui/e2e/conftest.py",
     }
     scope_owners = {
+        "router_executable": {tests / "fixtures/router_gateway.py"},
         **dict.fromkeys(("builtin_tool", "library_sdk", "sdk", "sdk_actor", "sdk_manifest"), {tests / "fixtures/sandbox.py"}),
         "signed_tool_actor": {tests / "fixtures/auth.py"},
         "corpus_reader": {tests / "fixtures/file_reader.py"},
@@ -111,7 +111,7 @@ def test_fixture_bodies_have_one_owner() -> None:
             cases.add(module)
         package = module.rpartition(".")[0]
         module_scope = set(tree.body)
-        names = {name: {name} for name in ("ExecutionState", "workflow_state", "SharedFixture", "CodeNode", *constructors)}
+        names = {name: {name} for name in ("ExecutionState", "workflow_state", "SharedFixture", "CodeNode", "router_binary", *constructors)}
         nodes = list(ast.walk(tree))
         for statement in nodes:
             if isinstance(statement, (ast.Import, ast.ImportFrom)):
@@ -144,6 +144,8 @@ def test_fixture_bodies_have_one_owner() -> None:
                 )
             ):
                 bypasses.append(f"{path.relative_to(tests)}:{node.lineno} bypasses AppUI")
+            if isinstance(node, (ast.Name, ast.Attribute)) and _name(node) in names["router_binary"]:
+                bypasses.append(f"{path.relative_to(tests)}:{node.lineno} use router_executable")
             if isinstance(node, ast.Call):
                 call = node.func
                 if (

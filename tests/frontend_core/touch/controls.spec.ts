@@ -22,6 +22,10 @@ import '@platform/lib/components/platform-picker-card.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import '@platform/lib/components/fields/platform-field.js';
 
+async function viewport(width = 320, height = 568): Promise<void> {
+    if (innerWidth !== width || innerHeight !== height) await setViewport({ width, height });
+}
+
 async function tap(control: HTMLElement): Promise<void> {
     const r = control.getBoundingClientRect();
     await executeServerCommand('tap-control', { x: r.left + r.width / 2, y: r.top + r.height / 2 });
@@ -56,7 +60,7 @@ describe('Touch controls', () => {
     });
 
     it('opens and collapses the account request on the first tap without submitting it', async () => {
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const host = await fixture<TestEl>(html`<platform-account-deletion></platform-account-deletion>`);
         const root = shadow(host);
         const details = qs<HTMLDetailsElement>(root, 'details');
@@ -71,14 +75,19 @@ describe('Touch controls', () => {
     });
 
     it('keeps the editable field and its adjacent command aligned at touch size for every density', async () => {
-        await setViewport({ width: 320, height: 568 });
-        for (const density of ['default', 'compact', 'dense']) {
-            const row = await fixture<TestEl>(html`
+        await viewport();
+        const densities = ['default', 'compact', 'dense'];
+        const rows = await fixture<TestEl>(html`<div>
+            ${densities.map(density => html`
                 <div style="display:flex;align-items:center;gap:8px">
                     <platform-field style="flex:1;min-width:0" type="string" mode="edit"
                         aria-label="Вопрос" pill-density=${density}></platform-field>
                     <platform-button density=${density}>Спросить</platform-button>
-                </div>`);
+                </div>`)}
+        </div>`);
+        const items = qsa(rows, ':scope > div');
+        expect(items).to.have.length(densities.length);
+        for (const row of items) {
             const shell = qs(shadow(qs(row, 'platform-field')), 'platform-field-shell');
             const field = qs(shadow(shell), 'fieldset');
             const button = qs(shadow(qs(row, 'platform-button')), 'button');
@@ -88,7 +97,7 @@ describe('Touch controls', () => {
     });
 
     it('opens a compact linked task once on the first tap without a hover preview', async () => {
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const opened: string[] = [];
         const item = { work_item_id: 'review', title: 'Согласовать договор поставки с новым контрагентом', state: 'open' };
         const badge = await fixture<TestEl>(html`
@@ -106,7 +115,7 @@ describe('Touch controls', () => {
 
     it('removes just the tapped tag and leaves the next entry ready at 320px', async function () {
         this.timeout(15000);
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const field = await fixture<TestEl>(html`<platform-field type="array" label="Теги" mode="edit"
             .value=${['q4-plan', 'Mobile', 'ПроектированиеИнтерфейсовДляМобильныхУстройств']}></platform-field>`);
         const array = qs(shadow(field), 'platform-field-array');
@@ -125,7 +134,7 @@ describe('Touch controls', () => {
 
     it('keeps picking, removing and submitting a file separate on a narrow sheet', async function () {
         this.timeout(20000);
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const bus = getPlatformBus();
         bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, { locale: 'ru', bundle: { documents, form_modal } });
         bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale: 'ru', default_namespace: 'documents' });
@@ -169,7 +178,7 @@ describe('Touch controls', () => {
 
     it('uses separate touch targets for a document, checkbox and menu at the bottom edge', async function () {
         this.timeout(20000);
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const stage = await fixture<TestEl>(html`
             <section style="display:grid;position:fixed;bottom:0;inset-inline:0;gap:8px">
                 <platform-file-card action="browse" selectable file-name="Quarterly report.pdf">
@@ -210,7 +219,7 @@ describe('Touch controls', () => {
 
     it('keeps a multiline record title and the same actions through a width change', async function () {
         this.timeout(15_000);
-        await setViewport({ width: 390, height: 844 });
+        await viewport(390, 844);
         const host = await fixture<TestEl>(html`
             <page-header style="margin-inline:16px" title="Quarterly target moved to 420 units">
                 <platform-button slot="actions" icon="check" aria-label="Save"></platform-button>
@@ -224,7 +233,7 @@ describe('Touch controls', () => {
         const cancel = qs(host, '[icon="close"]');
         await document.fonts.ready;
         for (const width of [390, 320, 390]) {
-            await setViewport({ width, height: 844 });
+            await viewport(width, 844);
             await waitUntil(() => trigger.hidden === (width === 390) && cancel.slot === (width === 390 ? 'actions' : 'overflow'));
             expect(title.scrollWidth).to.be.at.most(title.clientWidth + 1);
             expect(title.scrollHeight).to.be.at.most(title.clientHeight + 1);
@@ -235,7 +244,7 @@ describe('Touch controls', () => {
 
     it('keeps both file views tappable and exposes overflow labels at 320px', async function () {
         this.timeout(15000);
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const toolbar = await fixture<TestEl>(html`<office-file-toolbar page-title="Documents"
             style="width:304px" content-search-available></office-file-toolbar>`);
         const root = shadow(toolbar);
@@ -261,7 +270,7 @@ describe('Touch controls', () => {
 
     it('keeps inspector commands independent on a narrow screen', async function () {
         this.timeout(15000);
-        await setViewport({ width: 320, height: 568 });
+        await viewport();
         const date = '2026-01-01T00:00:00Z';
         const file = { file_id: 'test', file_category: 'pdf', title: 'Quarterly report.pdf', file_size: 1250,
             created_at: date, updated_at: date, created_by_user_id: 'u1', file_expires_at: null };
@@ -291,7 +300,7 @@ describe('Touch controls', () => {
 
     it('keeps tablet sidebar targets separate and activates just the touched route', async function () {
         this.timeout(15000);
-        await setViewport({ width: 820, height: 1000 });
+        await viewport(820, 1000);
         const picks: string[] = [];
         const nodes = [
             { id: 'tasks', routeKey: 'tasks', icon: 'checklist', label: 'Tasks' },
@@ -318,7 +327,7 @@ describe('Touch controls', () => {
         for (const width of [320, 390]) {
             it(`${theme} / ${width} – service targets stay separate, disabled tiles stay inert`, async function () {
                 this.timeout(15000);
-                await setViewport({ width, height: 844 });
+                await viewport(width, 844);
                 document.documentElement.dataset.theme = theme;
                 const picked: string[] = [];
                 const stage = await fixture<TestEl>(html`
@@ -357,7 +366,7 @@ describe('Touch controls', () => {
 
             it(`${theme} / ${width} – distinct tap targets and one event per gesture`, async function () {
                 this.timeout(15_000); // Each tap and the final screenshot cross the Playwright bridge.
-                await setViewport({width, height: 844});
+                await viewport(width, 844);
                 expect(innerWidth).to.equal(width);
                 const clicks: string[] = [];
                 const changes: (string | number | boolean)[] = [];

@@ -62,7 +62,6 @@ from tests.fixtures.llm_runtime import (
     provider_probe_model,
 )
 from tests.fixtures.messages import text_message
-from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 EXPECTED_CHAT_MARKER = "PONG42"
 SMOKE_MAX_TOKENS = 32
@@ -192,16 +191,16 @@ class _CatalogSkip:
 _CATALOG = TypeAdapter(list[AIModelRecord] | _CatalogSkip)
 
 
-async def shared_live_catalog(provider: str, setup: SharedSetup, load: LiveCatalog) -> list[AIModelRecord]:
-    """Share the provider's explicit skip with every reader. A failed fetch still fails setup."""
-    async def publish() -> str:
-        try:
-            records = await live_catalog(provider, load)
-        except pytest.skip.Exception as exc:
-            return _CATALOG.dump_json(_CatalogSkip(str(exc))).decode()
-        return _CATALOG.dump_json(records).decode()
+async def catalog_snapshot(provider: str, load: LiveCatalog) -> str:
+    """Publish explicit provider skips. Other failures must fail startup."""
+    try:
+        records = await live_catalog(provider, load)
+    except pytest.skip.Exception as exc:
+        return _CATALOG.dump_json(_CatalogSkip(str(exc))).decode()
+    return _CATALOG.dump_json(records).decode()
 
-    snapshot = await setup.catalog(SharedFixture.discover_live_catalog, publish, provider=provider)
+
+def read_catalog_snapshot(snapshot: str) -> list[AIModelRecord]:
     outcome = _CATALOG.validate_json(snapshot, strict=True)
     if isinstance(outcome, _CatalogSkip):
         pytest.skip(outcome.reason)

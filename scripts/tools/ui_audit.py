@@ -239,7 +239,7 @@ def stack_builds_ui(target: str, stack: str) -> bool:
 
     return (
         branch_calls("main", "args.command == 'up'", "cmd_up(infra=args.infra)")
-        and branch_calls("cmd_up", "infra", "parallel_setup(build_sandbox, _prepare_database, _build_ui)")
+        and branch_calls("cmd_up", "infra", "parallel_setup(build_sandbox, _prepare_database, _build_ui, _build_router)")
         and any(
             ast.unparse(call) == "subprocess.run(['make', '--no-print-directory', 'ui-build'], check=True)"
             for call in ast.walk(functions["_build_ui"]) if isinstance(call, ast.Call)

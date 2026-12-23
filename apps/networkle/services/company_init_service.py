@@ -21,7 +21,7 @@ from apps.networkle.constants_graph import (
     PLATFORM_NAMESPACE_ATTR,
 )
 from apps.networkle.models.company_mapping import CompanyMapping
-from apps.networkle.models.entity_type import EntityType
+from apps.networkle.models.entity_type import EntityType, EntityTypeFieldUpdate
 from apps.networkle.models.namespace_template import NamespaceTemplate
 from apps.networkle.models.namespace_template_type import NamespaceTemplateType
 from apps.networkle.models.networkle_entity import (
@@ -144,82 +144,55 @@ class CompanyInitService:
         }
 
     async def _init_entity_types(self, company_id: str, *, reseed: bool) -> int:
-        """Создаёт или обновляет минимальное системное ядро типов в пространстве default.
+        """Создаёт недостающие типы default с одной ревизией каталога на компанию."""
+        namespace = "default"
+        templates: tuple[EntityTypeTemplate, ...] = (*SYSTEM_ENTITY_TYPE_TEMPLATES, *COMMON_NAMESPACE_ANCHOR_TYPES)
+        type_ids = [template["type_id"] for template in templates]
 
-        Insert-только стратегия: каждая INSERT выполняется атомарно; IntegrityError
-        (UniqueViolation) от параллельного xdist worker воспринимается как успех.
-        """
-        created_count = 0
-        init_namespace = "default"
-        existing_types = await self._check_existing_types(company_id)
-        existing_by_key = {(item.namespace, item.type_id): item for item in existing_types}
+        async def published_ids() -> set[str]:
+            rows = await EntityType.list_by_type_ids_unordered(company_id, namespace=namespace, type_ids=type_ids)
+            return {row.type_id for row in rows}
 
-        entity_type_seed_specs: tuple[EntityTypeTemplate, ...] = (
-            *SYSTEM_ENTITY_TYPE_TEMPLATES,
-            *COMMON_NAMESPACE_ANCHOR_TYPES,
-        )
-        for template in entity_type_seed_specs:
-            key = (init_namespace, template["type_id"])
-            existing = existing_by_key.get(key)
-            if existing is not None:
-                if not reseed:
-                    continue
-                await EntityType.update_field_patch(
-                    template["type_id"],
-                    namespace=init_namespace,
-                    company_id=company_id,
-                    patch={
-                        "parent_type_id": template.get("parent_type_id"),
-                        "name": template["name"],
-                        "description": template.get("description"),
-                        "prompt": template.get("prompt"),
-                        "required_fields": template.get("required_fields", {}),
-                        "optional_fields": template.get("optional_fields", {}),
-                        "icon": template.get("icon"),
-                        "color": template.get("color"),
-                        "is_system": True,
-                        "is_event": template.get("is_event", False),
-                        "check_duplicates": template.get("check_duplicates", True),
-                        "weight_coefficient": template.get("weight_coefficient", 1.0),
-                        "is_context_anchor": template.get("is_context_anchor", False),
-                        "is_voice_target": template.get("is_voice_target", False),
-                        "extractable": template.get("extractable", True),
-                    },
-                )
+        existing = await published_ids()
+        pending: list[EntityType] = []
+        for template in templates:
+            type_id = template["type_id"]
+            if type_id in existing and not reseed:
                 continue
-            entity_type = EntityType(
-                type_id=template["type_id"],
-                company_id=company_id,
-                namespace=init_namespace,
-                parent_type_id=template.get("parent_type_id"),
-                name=template["name"],
-                description=template.get("description"),
-                prompt=template.get("prompt"),
-                required_fields=template.get("required_fields", {}),
-                optional_fields=template.get("optional_fields", {}),
-                icon=template.get("icon"),
-                color=template.get("color"),
-                is_system=True,
-                is_event=template.get("is_event", False),
-                check_duplicates=template.get("check_duplicates", True),
-                weight_coefficient=template.get("weight_coefficient", 1.0),
-                is_context_anchor=template.get("is_context_anchor", False),
-                is_voice_target=template.get("is_voice_target", False),
-                extractable=template.get("extractable", True),
-                created_at=utcnow(),
-            )
-            try:
-                _ = await EntityType.create(entity_type)
-                created_count += 1
-            except UniqueViolationError:
-                logger.info(
-                    "networkle.entitytype.worker.company.namespace",
-                    type_id=template['type_id'],
-                    company=company_id,
-                    namespace=init_namespace,
-                )
+            fields: EntityTypeFieldUpdate = {
+                "parent_type_id": template.get("parent_type_id"),
+                "name": template["name"],
+                "description": template.get("description"),
+                "prompt": template.get("prompt"),
+                "required_fields": template.get("required_fields", {}),
+                "optional_fields": template.get("optional_fields", {}),
+                "icon": template.get("icon"),
+                "color": template.get("color"),
+                "is_system": True,
+                "is_event": template.get("is_event", False),
+                "check_duplicates": template.get("check_duplicates", True),
+                "weight_coefficient": template.get("weight_coefficient", 1.0),
+                "is_context_anchor": template.get("is_context_anchor", False),
+                "is_voice_target": template.get("is_voice_target", False),
+                "extractable": template.get("extractable", True),
+            }
+            if type_id in existing:
+                await EntityType.update_field_patch(type_id, namespace=namespace, company_id=company_id, patch=fields)
+            else:
+                pending.append(EntityType(type_id=type_id, company_id=company_id, namespace=namespace, **fields))
 
-        return created_count
+        # A concurrent insert rolls back the whole batch. Only retry a strictly smaller set.
+        while pending:
+            try:
+                await EntityType.create_many(pending)
+                return len(pending)
+            except UniqueViolationError:
+                published = await published_ids()
+                missing = [row for row in pending if row.type_id not in published]
+                if len(missing) == len(pending):
+                    raise
+                pending = missing
+        return 0
 
     async def _init_relationship_types(self, company_id: str, *, reseed: bool) -> int:
         """Создаёт или обновляет минимальное системное ядро связей.
@@ -343,20 +316,6 @@ class CompanyInitService:
                 _ = await NamespaceTemplate.delete_by_id(template.template_key)
 
         return created_count
-
-    async def _check_existing_types(self, company_id: str) -> list[EntityType]:
-        """
-        Проверяет существующие типы для компании (прямой запрос к БД).
-
-        Аргументы:
-            company_id: ID компании
-
-        Возвращает:
-            Список существующих типов компании
-        """
-        return await EntityType.catalog_by_is_system_desc_and_type_id_asc(
-            company_id=company_id,
-        )
 
     async def _check_existing_relationship_types(self, company_id: str) -> list[RelationshipType]:
         return await RelationshipType.list_by_type_id_asc(

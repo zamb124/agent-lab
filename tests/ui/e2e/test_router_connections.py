@@ -66,15 +66,14 @@ async def test_router_console_key_lifecycle(
     _primary_workspace: Principal,
 ) -> None:
     page = ui_page_system
-    await frontend_ui.open(page)
     await page.set_viewport_size({"width": width, "height": 844})
     _ = await page.goto(f"{frontend_ui.origin}/api-keys", wait_until="domcontentloaded")
     keys = page.locator("frontend-api-keys-page")
-    await expect(keys).to_be_visible(timeout=30_000)
+    await expect(keys.locator("platform-empty-state[icon=key], .records-table")).to_be_visible(timeout=30_000)
     cookies = page.locator("cookie-consent-banner .cosmic-btn--primary")
     if await cookies.is_visible():
         await cookies.click()
-    await keys.locator("page-header platform-button[icon=plus]").click()
+    await keys.locator("page-header platform-button[icon=plus] button").click()
     modal, name_input = await _key_form(page)
     name = f"router-{mode}-{unique_id}"
     await name_input.fill(name)

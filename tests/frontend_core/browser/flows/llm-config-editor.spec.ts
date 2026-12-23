@@ -41,6 +41,8 @@ describe('flows-llm-config-editor', () => {
         expect(bus.getState().i18n.locale).to.equal(locale);
     }
 
+    before(() => ensureTokensLoaded());
+
     beforeEach(() => {
         resetPlatformState();
         setDefaultI18nNamespace('flows');
@@ -72,7 +74,6 @@ describe('flows-llm-config-editor', () => {
     const field = (el: TestEl, pos: number) => qs(shadow(el), `.grid > .field:nth-child(${pos}) platform-field`);
 
     it('opens the matching locked connection from search without committing an exact available name', async () => {
-        await ensureTokensLoaded();
         loadLocale('en');
         let loads = 0;
         platformWs.request = async opts => {
@@ -124,7 +125,6 @@ describe('flows-llm-config-editor', () => {
     for (const [width, locale, theme] of [[390, 'ru', 'light'], [320, 'en', 'dark'], [960, 'ru', 'dark']] as const) {
         it(`protects locked catalog choices on click, Enter and exact blur at ${width}px`, async function () {
             this.timeout(20_000);
-            await ensureTokensLoaded();
             const viewport = { width: innerWidth, height: innerHeight };
             const css = document.body.style.cssText;
             try {

@@ -1,6 +1,5 @@
 """Compiled Router and application control plane shared by transport and consumer tests."""
 
-import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -21,19 +20,16 @@ from core.config.models import LLMConfig
 from core.http.egress_route_preference import EgressRoutePreference
 from core.http.proxy_pool import ProxyPool
 from core.http.router_egress import RouterEgress
-from scripts.dev.run import ROUTER_EXECUTABLE, router_binary
+from scripts.dev.run import ROUTER_EXECUTABLE
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import AGE, service
-from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.fixtures.services import LiveStack
 from tests.router.client import SERVICE_TOKEN, running_router
 
 
 @pytest.fixture(scope="session")
-async def router_executable(shared_setup: SharedSetup) -> Path:
-    async def build() -> None:
-        _ = await asyncio.to_thread(router_binary)
-
-    await shared_setup.once(SharedFixture.router_executable, build)
+def router_executable(live_stack: LiveStack) -> Path:
+    _ = live_stack.http("router")
     return ROUTER_EXECUTABLE
 
 

@@ -32,7 +32,6 @@ class SharedFixture(StrEnum):
     flow_tool_authz_context = "flow-tool-authz"
     cross_language_tools = "cross-language-tools"
     editor_templates = "editor-templates"
-    router_executable = "router-executable"
     usd_rub_rate = "usd-rub"
     sdk_documentation = "sdk-documentation"
     corpus_reader = "corpus-reader"

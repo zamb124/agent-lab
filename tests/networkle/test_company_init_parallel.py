@@ -6,8 +6,15 @@ import asyncio
 
 import pytest
 
+from apps.networkle.di import NetworkleDi
+from apps.networkle.models.catalog_revision import EntityTypeCatalogRevision
 from apps.networkle.models.company_mapping import CompanyMapping
+from apps.networkle.models.entity_type import EntityType
 from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.system_templates import (
+    COMMON_NAMESPACE_ANCHOR_TYPES,
+    SYSTEM_ENTITY_TYPE_TEMPLATES,
+)
 from core.authz.service import AuthzService
 from core.context import clear_context, set_context
 from core.identity.company_membership import set_company_member_roles
@@ -25,7 +32,7 @@ _PARALLEL_WORKERS = 8
 
 async def test_initialize_company_parallel_workers_share_one_mapping(
     authz_service: AuthzService,
-    networkle_di,
+    networkle_di: NetworkleDi,
     unique_id: str,
 ) -> None:
     """N воркеров как NETWORKLE granian: один mapping, без IntegrityError в lifespan."""
@@ -80,3 +87,20 @@ async def test_initialize_company_parallel_workers_share_one_mapping(
     ).items
     assert len(organizations) == 1
     assert mapping.entity_id == organizations[0].entity_id
+
+
+async def test_system_types_publish_once_and_preserve_existing(networkle_di: NetworkleDi, unique_id: str) -> None:
+    company_id = f"catalog-{unique_id}"
+    templates = (*SYSTEM_ENTITY_TYPE_TEMPLATES, *COMMON_NAMESPACE_ANCHOR_TYPES)
+    custom = await EntityType.create(EntityType(
+        company_id=company_id, namespace="default", type_id=templates[0]["type_id"], name="Custom",
+    ))
+    revision = await EntityTypeCatalogRevision.catalog_revision(company_id)
+    service = networkle_di.company_init_service
+    created = await asyncio.gather(*(service._init_entity_types(company_id, reseed=False) for _ in range(2)))
+    assert sorted(created) == [0, len(templates) - 1]
+    assert await EntityTypeCatalogRevision.catalog_revision(company_id) == revision + 1
+    rows = await EntityType.catalog_by_is_system_desc_and_type_id_asc(company_id=company_id, namespace="default")
+    expected = {template["type_id"]: template["name"] for template in templates}
+    expected[custom.type_id] = "Custom"
+    assert {row.type_id: row.name for row in rows} == expected

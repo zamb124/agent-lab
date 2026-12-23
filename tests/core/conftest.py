@@ -26,17 +26,18 @@ from core.types import JsonObject, require_json_object
 from tests.core.clients.live_llm_provider_helpers import (
     LiveCatalog,
     LiveRouterChat,
+    catalog_snapshot,
     configured_free_pool_providers,
     configured_provider,
     live_scope,
-    shared_live_catalog,
+    read_catalog_snapshot,
 )
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.llm_runtime import is_live_api_key, make_test_llm_models_service
 from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.router_gateway import serve_router_control
-from tests.fixtures.shared_setup import SharedSetup
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.router.client import SERVICE_TOKEN
 
 __all__ = ["_live_tests_use_conf_local_llm_keys"]
@@ -100,15 +101,22 @@ def _live_tests_use_conf_local_llm_keys(request: pytest.FixtureRequest) -> Itera
 
 
 @pytest.fixture
-def discover_live_catalog(shared_setup: SharedSetup) -> LiveCatalog:
-    """One real discovery per provider and run. Readers get independent model objects."""
-    async def discover(provider: str) -> list[AIModelRecord]:
+def catalog_source() -> LiveCatalog:
+    async def fetch(provider: str) -> list[AIModelRecord]:
         _ = configured_provider(provider)
+        return await make_test_llm_models_service().discover_model_records_by_provider(provider)
 
-        async def fetch(name: str) -> list[AIModelRecord]:
-            return await make_test_llm_models_service().discover_model_records_by_provider(name)
+    return fetch
 
-        return await shared_live_catalog(provider, shared_setup, fetch)
+
+@pytest.fixture
+def discover_live_catalog(shared_setup: SharedSetup, catalog_source: LiveCatalog) -> LiveCatalog:
+    """One discovery per provider and run. Readers get independent model objects."""
+    async def discover(provider: str) -> list[AIModelRecord]:
+        snapshot = await shared_setup.catalog(
+            SharedFixture.discover_live_catalog, lambda: catalog_snapshot(provider, catalog_source), provider=provider,
+        )
+        return read_catalog_snapshot(snapshot)
 
     return discover
 

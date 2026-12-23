@@ -551,8 +551,8 @@ def _build_process_env(service_env: dict[str, str], *, service: str = "") -> dic
 
 def _http_command(service: GranianService, sandbox: Path | None) -> list[str]:
     if service.name == "router":
-        from scripts.dev.run import router_binary
-        return [str(router_binary())]
+        from scripts.dev.run import ROUTER_EXECUTABLE
+        return [str(ROUTER_EXECUTABLE)]
     if service.app_path is None:
         if service.name != "sandbox" or sandbox is None:
             raise ValueError(f"Missing executable for {service.name}")
@@ -1251,7 +1251,7 @@ def _selected_services(selection: str) -> set[str]:
 
 
 def required_stack_stages(selection: str) -> frozenset[str]:
-    stages = {"infra", "ui-build", "platform", "seed-networkle", "readiness", "seed-flows", "seed-reconcile"}
+    stages = {"infra", "ui-build", "router-build", "platform", "seed-networkle", "readiness", "seed-flows", "seed-reconcile"}
     stages.update(get_args(FlowSeedStage))
     only = _selected_services(selection)
     if not only or "sandbox" in only:
@@ -1291,6 +1291,14 @@ def _prepare_database(*, infra: bool = True) -> None:
     bootstrap_test_environment()
 
 
+def _build_router() -> None:
+    from scripts.dev.run import router_binary
+
+    # Every stack needs Router to seed Networkle, including partial stacks.
+    with stack_stage("router-build"):
+        _ = router_binary()
+
+
 def _build_ui() -> None:
     with stack_stage("ui-build"):
         _ = subprocess.run(["make", "--no-print-directory", "ui-build"], check=True)
@@ -1311,9 +1319,9 @@ def cmd_up(*, infra: bool) -> int:
             return sandbox_binary()
 
     if infra:
-        sandbox = parallel_setup(build_sandbox, _prepare_database, _build_ui)
+        sandbox = parallel_setup(build_sandbox, _prepare_database, _build_ui, _build_router)
     else:
-        sandbox = parallel_setup(build_sandbox, lambda: _prepare_database(infra=False))
+        sandbox = parallel_setup(build_sandbox, lambda: _prepare_database(infra=False), _build_router)
 
     pytest_workers = resolve_pytest_workers()
     granian_services = build_granian_services(pytest_workers)

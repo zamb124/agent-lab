@@ -232,7 +232,7 @@ def test_window(native_window_slot, case):
 
     work = f"""
 @pytest.mark.parametrize("case", range({ordinary}))
-def test_ordinary(case{", router_executable" if shared else ""}):
+def test_ordinary(case{", usd_rub_rate" if shared else ""}):
     (root / f"ordinary-{{case}}").touch()
     if {shared} and case == 0:
         # This worker stays busy until the other workers have drained the guests.
@@ -259,8 +259,8 @@ async def wait_for_files(pattern, count):
             await asyncio.sleep(0.01)
 
 @pytest.fixture
-def router_executable():
-    with startup(root, "router-executable", join=True):
+def usd_rub_rate():
+    with startup(root, "usd-rub", join=True):
         return True
 
 @pytest.mark.{producer}

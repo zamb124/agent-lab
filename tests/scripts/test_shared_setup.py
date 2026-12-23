@@ -425,6 +425,7 @@ def test_missing_stack_stage_cannot_pass_as_ready(tmp_path: Path) -> None:
     required = required_stack_stages("")
     assert required_stack_stages(" frontend, sandbox ") == required
     partial = required_stack_stages("networkle")
+    assert "router-build" in required & partial
     assert required - partial == {"sandbox-kit", "sandbox-build"}
     missing = {"seed-flows", "flows-tools", "flows-mcp-sync"}
     for stage in required - missing:
