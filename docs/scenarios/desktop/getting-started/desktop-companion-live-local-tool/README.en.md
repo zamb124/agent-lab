@@ -20,7 +20,7 @@ Type “Read documents/отчёт.txt and tell me what it says.” Use the path 
 
 ## Step 3. Live local tool chip
 
-Find the device icon in the chat. The `read` action and filename appear next to it. Check the path against the one in your message.
+Expand the activity history and find the device icon. The `read` action and filename appear next to it. Check the path against the one in your message.
 
 ![Live local tool chip](desktop-companion-live-local-tool--03-03-live-local-tool-chip.png)
 
