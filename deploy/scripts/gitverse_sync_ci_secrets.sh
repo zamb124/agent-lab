@@ -74,8 +74,10 @@ from pathlib import Path
 
 config, work = map(Path, sys.argv[1:])
 llm = json.loads(config.read_bytes())["llm"]
-for slug in ("cloud_ru", "aitunnel"):
+for slug in ("cloud_ru", "aitunnel", "requesty"):
     key = llm.get(slug, {}).get("api_key")
+    if slug == "requesty" and not key:
+        continue
     if not isinstance(key, str) or not key or key.startswith("YOUR_") or not all("!" <= ch <= "~" for ch in key):
         sys.exit(f"Проверьте llm.{slug}.api_key")
     (work / f"LLM__{slug.upper()}__API_KEY").write_text(key)

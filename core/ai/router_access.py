@@ -13,7 +13,7 @@ from core.ai.company_settings.schema import CompanyAIProviders
 from core.ai.free_pool import PlatformFreeModelsCache
 from core.ai.models import AIModelRecord
 from core.ai.models.model_record import CatalogEntry
-from core.ai.providers import PUBLIC_MODEL_CATALOGS, provider_display_name
+from core.ai.providers import ROUTER_CATALOG_METHODS, provider_display_name
 from core.ai.router_control import RouterCall, RouterControl, image_parameters
 from core.ai.router_flow import (
     FLOW_PREFIX,
@@ -219,7 +219,7 @@ class RouterApplicationAccess:
             # Company capabilities are checked against the connection in resolve_connection.
             return True
         entry = catalog.get(key)
-        supported = PUBLIC_MODEL_CATALOGS.get(target.provider)
+        supported = ROUTER_CATALOG_METHODS.get(target.provider)
         if supported is not None and method not in supported:
             return False
         if entry is None:

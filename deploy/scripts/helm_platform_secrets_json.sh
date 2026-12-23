@@ -224,6 +224,8 @@ jq -n \
     llmCailaApiKeys: $llmCailaApiKeys,
     llmAitunnelApiKey: ($ENV.LLM__AITUNNEL__API_KEY // ""),
     llmAitunnelApiKeys: ($ENV.LLM__AITUNNEL__API_KEYS // ""),
+    llmRequestyApiKey: ($ENV.LLM__REQUESTY__API_KEY // ""),
+    llmRequestyApiKeys: ($ENV.LLM__REQUESTY__API_KEYS // ""),
     llmCloudRuApiKey: ($ENV.LLM__CLOUD_RU__API_KEY // ""),
     llmCloudRuApiKeys: ($ENV.LLM__CLOUD_RU__API_KEYS // ""),
     llmYandexApiKey: $llmYandexApiKey,

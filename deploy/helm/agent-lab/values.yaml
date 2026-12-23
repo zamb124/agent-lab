@@ -1167,6 +1167,8 @@ platformSecrets:
   llmCailaApiKeys: ""
   llmAitunnelApiKey: ""
   llmAitunnelApiKeys: ""
+  llmRequestyApiKey: ""
+  llmRequestyApiKeys: ""
   llmCloudRuApiKey: ""
   llmCloudRuApiKeys: ""
   llmYandexApiKey: ""

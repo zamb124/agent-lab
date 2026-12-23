@@ -81,7 +81,12 @@ impl Receipt {
         streaming: bool,
     ) -> Result<Response, Failure> {
         if streaming {
-            return Ok(stream_response(self, result, model, shape.sequence()));
+            return Ok(stream_response(
+                self,
+                result,
+                model,
+                shape.sequence(adapter),
+            ));
         }
         let mime = result
             .headers()

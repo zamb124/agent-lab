@@ -120,12 +120,12 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 | `PUSH__VAPID_PUBLIC_KEY` / `PUSH__VAPID_PRIVATE_KEY` |
 | `PUSH__APNS_PRIVATE_KEY` |
 | `PUSH__FCM_CREDENTIALS_JSON` / `PUSH__FCM_PROJECT_ID` |
-| `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` |
+| `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` / `LLM__REQUESTY__API_KEY` |
 | `LLM__GROQ__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__CEREBRAS__API_KEY` |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__CAILA__API_KEY` / `LLM__YANDEX__API_KEY` / `LLM__YANDEX__FOLDER_ID` |
 | `LLM__CLOUD_RU__API_KEY` / `LLM__AITUNNEL__API_KEY` | Ключи моделей Cloud.ru Foundation Models и AITUNNEL |
 | `LLM__CLOUD_RU__API_KEYS` / `LLM__AITUNNEL__API_KEYS` | Дополнительные ключи в формате JSON-массива. Эти провайдеры не участвуют в Free. |
-| `LLM__OPENROUTER__API_KEYS` / `LLM__BOTHUB__API_KEYS` / `LLM__GROQ__API_KEYS` / `LLM__CEREBRAS__API_KEYS` / `LLM__GOOGLE__API_KEYS` / `LLM__HUGGINGFACE__API_KEYS` / `LLM__NVIDIA__API_KEYS` / `LLM__MISTRAL__API_KEYS` / `LLM__ZAI__API_KEYS` / `LLM__SAMBANOVA__API_KEYS` / `LLM__DEEPINFRA__API_KEYS` / `LLM__CAILA__API_KEYS` / `LLM__YANDEX__API_KEYS` | (опционально) дополнительные API ключи для ротации внутри одного провайдера. JSON-массив: `'["sk-1","sk-2","sk-3"]'`. Каждый ключ создаёт отдельного кандидата в free-pool; cooldown одного ключа не блокирует другие ключи того же провайдера. |
+| `LLM__OPENROUTER__API_KEYS` / `LLM__BOTHUB__API_KEYS` / `LLM__REQUESTY__API_KEYS` / `LLM__GROQ__API_KEYS` / `LLM__CEREBRAS__API_KEYS` / `LLM__GOOGLE__API_KEYS` / `LLM__HUGGINGFACE__API_KEYS` / `LLM__NVIDIA__API_KEYS` / `LLM__MISTRAL__API_KEYS` / `LLM__ZAI__API_KEYS` / `LLM__SAMBANOVA__API_KEYS` / `LLM__DEEPINFRA__API_KEYS` / `LLM__CAILA__API_KEYS` / `LLM__YANDEX__API_KEYS` | (опционально) дополнительные API ключи для ротации внутри одного провайдера. JSON-массив: `'["sk-1","sk-2","sk-3"]'`. Каждый ключ создаёт отдельного кандидата в free-pool; cooldown одного ключа не блокирует другие ключи того же провайдера. |
 | `STT_CLOUD_RU_API_KEY` |
 | `MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD` |
 | `TTS_CLOUD_RU_API_KEY` |

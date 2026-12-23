@@ -38,7 +38,7 @@ _FORBIDDEN_METADATA_KEYS: tuple[str, ...] = (
 
 
 _VENDOR_URL_RE = re.compile(
-    r"https?://(api\.openai\.com|api\.anthropic\.com|openrouter\.ai|bothub\.chat|llm\.api\.cloud\.yandex\.net|"
+    r"https?://(api\.openai\.com|api\.anthropic\.com|openrouter\.ai|router\.requesty\.ai|bothub\.chat|llm\.api\.cloud\.yandex\.net|"
     + r"huggingface\.co|router\.huggingface\.co|api\.groq\.com|api\.cerebras\.ai|generativelanguage\.googleapis\.com|"
     + r"api\.deepinfra\.com|caila\.io|integrate\.api\.nvidia\.com|api\.mistral\.ai|"
     + r"api\.z\.ai|api\.sambanova\.ai|foundation-models\.api\.cloud\.ru)"
@@ -49,7 +49,7 @@ _SCRIPT_LLM_SETTINGS_RE = re.compile(r"\b(?:settings|config|cfg|get_settings\(\s
 
 
 _PROVIDER_LITERALS_RE = re.compile(
-    r"['\"](openrouter|openai|bothub|yandex|inference|custom_openai_compatible|caila)['\"]"
+    r"['\"](openrouter|requesty|openai|bothub|yandex|inference|custom_openai_compatible|caila)['\"]"
 )
 
 

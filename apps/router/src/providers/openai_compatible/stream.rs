@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 pub enum Stream {
     Chat {
         finished: bool,
+        progress_usage: bool,
         id: Option<String>,
     },
     Responses {
@@ -33,7 +34,11 @@ impl Stream {
         let mut frame = event.json()?;
         super::cache::strip_echo(&mut frame);
         match self {
-            Self::Chat { finished, id } => {
+            Self::Chat {
+                finished,
+                id,
+                progress_usage,
+            } => {
                 if let Some(current) = frame.get("id") {
                     observe_id(id, current)?;
                 }
@@ -56,10 +61,19 @@ impl Stream {
                     }
                 }
                 if !frame["usage"].is_null() {
-                    if usage.is_some() || !*finished {
+                    let counts = Usage::parse(&frame["usage"])?;
+                    if usage.is_some() {
                         return None;
                     }
-                    *usage = Some(Usage::parse(&frame["usage"])?);
+                    if *finished {
+                        *usage = Some(counts);
+                    } else if *progress_usage && !choices.is_empty() {
+                        // Requesty can include running totals in each delta. They are
+                        // not receipts and must never be forwarded or added to the final bill.
+                        frame.as_object_mut()?.remove("usage");
+                    } else {
+                        return None;
+                    }
                 }
                 frame["model"] = json!(alias);
                 Some(Frame::Delta(Bytes::from(format!("data: {frame}\n\n"))))
@@ -120,10 +134,11 @@ pub fn valid_finish(reason: &Value) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::providers::Adapter;
 
     #[test]
     fn responses_stream_separates_routing_hints_from_generated_data() {
-        let mut stream = super::super::RequestShape::Responses.stream();
+        let mut stream = super::super::RequestShape::Responses.stream(Adapter::OpenaiCompatible);
         let mut usage = None;
         for (index, kind) in ["response.created", "response.completed"]
             .into_iter()
@@ -162,8 +177,54 @@ mod tests {
     }
 
     #[test]
+    fn requesty_progress_is_not_a_receipt() {
+        use super::super::RequestShape;
+        let event = |n: u64, finish: Option<&str>| Event {
+            name: None,
+            data: json!({"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":finish}],
+                "usage":{"prompt_tokens":5,"completion_tokens":n,"total_tokens":5+n}})
+            .to_string(),
+        };
+        let mut usage = None;
+        let mut strict = RequestShape::Chat.stream(Adapter::OpenaiCompatible);
+        assert!(strict.accept(event(1, None), "m", &mut usage).is_none());
+        let mut stream = RequestShape::Chat.stream(Adapter::Requesty);
+        for n in [1, 2] {
+            let Some(Frame::Delta(bytes)) = stream.accept(event(n, None), "m", &mut usage) else {
+                panic!()
+            };
+            assert!(!std::str::from_utf8(&bytes).unwrap().contains("usage"));
+            assert!(usage.is_none());
+        }
+        assert!(
+            stream
+                .accept(
+                    Event {
+                        name: None,
+                        data: "[DONE]".into()
+                    },
+                    "m",
+                    &mut usage
+                )
+                .is_none()
+        );
+        assert!(
+            stream
+                .accept(event(3, Some("stop")), "m", &mut usage)
+                .is_some()
+        );
+        assert_eq!(usage.as_ref().unwrap().total_tokens, Some(8));
+        let duplicate = Event {
+            name: None,
+            data: json!({"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3}})
+                .to_string(),
+        };
+        assert!(stream.accept(duplicate, "m", &mut usage).is_none());
+    }
+
+    #[test]
     fn chat_id_may_be_omitted_but_cannot_change() {
-        let mut stream = super::super::RequestShape::Chat.stream();
+        let mut stream = super::super::RequestShape::Chat.stream(Adapter::OpenaiCompatible);
         let mut usage = None;
         for (id, accepted) in [
             (Some("one"), true),

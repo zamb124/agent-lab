@@ -43,6 +43,9 @@
     "openrouter": {
       "api_key": "YOUR_OPENROUTER_API_KEY"
     },
+    "requesty": {
+      "api_key": "YOUR_REQUESTY_API_KEY"
+    },
     "bothub": {
       "api_key": "YOUR_BOTHUB_API_KEY"
     },

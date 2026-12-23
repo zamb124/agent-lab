@@ -117,7 +117,14 @@ class LLMModelsService:
 
     async def sync_models_by_provider(self, provider: str) -> int:
         """Sync model records from one provider into the single catalog storage."""
+        provider = provider.strip()
         records = await self.fetch_model_records_by_provider(provider)
+        if provider == "requesty":
+            # The authenticated endpoint is a complete, key-scoped snapshot.
+            # Withdraw disappeared routes even when the last free model is gone.
+            await AIModelRecord.withdraw_missing(provider, {row.model_id for row in records})
+            if not records:
+                return 0
         if not records:
             raise RuntimeError(f"provider {provider} did not return models")
 

@@ -45,7 +45,7 @@ from core.models.router_key import (
 )
 from core.types import JsonObject
 
-type RouterAdapter = Literal["openai_compatible", "openrouter", "anthropic", "gemini"]
+type RouterAdapter = Literal["openai_compatible", "openrouter", "requesty", "anthropic", "gemini"]
 
 _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
     "openai_compatible": {
@@ -53,6 +53,7 @@ _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
         "rerank", "audio/transcriptions", "audio/speech",
     },
     "openrouter": {"chat/completions", "responses", "embeddings", "rerank", "images/generations", "images/edits"},
+    "requesty": {"chat/completions"},
     "anthropic": {"messages"},
     "gemini": {"generateContent", "streamGenerateContent"},
 }
@@ -126,7 +127,11 @@ class RouterTarget(RouteOwner):
     def adapter(self) -> RouterAdapter:
         if self.provider == "google" and self.methods == ["generateContent"]:
             return "gemini"
-        return "openrouter" if self.provider == "openrouter" else self.custom_adapter or "openai_compatible"
+        if self.provider == "openrouter":
+            return "openrouter"
+        if self.provider == "requesty":
+            return "requesty"
+        return self.custom_adapter or "openai_compatible"
 
     @model_validator(mode="after")
     def validate_route(self) -> Self:
@@ -316,7 +321,7 @@ class RouterConnection:
                 return {"kind": "anthropic", "value": value}
             case "gemini":
                 return {"kind": "google", "value": value}
-            case "openrouter" | "openai_compatible":
+            case "openrouter" | "requesty" | "openai_compatible":
                 return {"kind": "authorization", "value": f"Bearer {value}"}
 
 

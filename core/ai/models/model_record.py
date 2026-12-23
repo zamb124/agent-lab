@@ -174,6 +174,18 @@ class AIModelRecord(PlatformModel):
         return [row for row in rows if capability in row.capabilities]
 
     @classmethod
+    async def withdraw_missing(cls, provider: str, current_ids: set[str]) -> None:
+        """Invalidate cached pins while preserving independent score and health decisions."""
+        missing = [
+            row.model_id for row in await cls.catalog_entries_asc([provider])
+            if row.model_id not in current_ids and row.capabilities
+        ]
+        if missing:
+            _ = await cls.objects.filter(provider=provider, model_id__in=missing).update(
+                capabilities=[], is_free=False, free_reason=None,
+            )
+
+    @classmethod
     async def sync_catalog(cls, records: list[Self]) -> int:
         """Keep provider order on duplicate IDs and retain independently collected analysis."""
         stored = await cls.get_many(list(dict.fromkeys(row.ai_model_id for row in records)))

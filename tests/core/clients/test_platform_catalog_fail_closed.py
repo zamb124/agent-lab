@@ -53,7 +53,7 @@ def _unconfigured_settings() -> BaseSettings:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "provider",
-    ["openrouter", "bothub", "groq", "cerebras", "nvidia", "mistral", "zai", "sambanova"],
+    ["openrouter", "requesty", "bothub", "groq", "cerebras", "nvidia", "mistral", "zai", "sambanova"],
 )
 async def test_list_models_unconfigured_raises(provider: str) -> None:
     settings = _unconfigured_settings()

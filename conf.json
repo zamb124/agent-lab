@@ -376,6 +376,11 @@
       "site_url": "https://linnex.io",
       "site_name": "Linnex"
     },
+    "requesty": {
+      "api_key": "YOUR_REQUESTY_API_KEY",
+      "base_url": "https://router.requesty.ai/v1",
+      "models_url": "https://router.requesty.ai/v1/models"
+    },
     "bothub": {
       "api_key": "YOUR_BOTHUB_API_KEY",
       "base_url": "https://openai.bothub.chat/v1",
@@ -687,28 +692,6 @@
         "https://onlyoffice.linnex.io",
         "https://onlyoffice.linnex.io"
       ],
-      "llm": {
-        "provider": "linnex_llm",
-        "default_model": "free",
-        "default_strategy": "platform_free_pool",
-        "platform_free_pool": {
-          "enabled": true,
-          "cache_ttl_seconds": 3540,
-          "refresh_interval_seconds": 3300,
-          "first_token_timeout_seconds": 20,
-          "candidate_cooldown_seconds": 60,
-          "max_candidates_per_provider": 35,
-          "max_candidates_total": 50,
-          "include_provider_router_as_last_free_fallback": true
-        },
-        "temperature": 0.2,
-        "timeout": 300,
-        "openrouter": {
-          "base_url": "https://openrouter.ai/api/v1",
-          "site_url": "https://linnex.io",
-          "site_name": "Linnex"
-        }
-      },
       "flow_execution_wall_time_cap_seconds": 3600,
       "node_execution_wall_time_cap_seconds": 3600,
       "default_flow_timeout_seconds": 600,

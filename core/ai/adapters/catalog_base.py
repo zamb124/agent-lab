@@ -19,7 +19,7 @@ from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     PROVIDER_INFERENCE,
     PUBLIC_MODEL_CATALOGS,
-    ZERO_PRICE_LLM_PROVIDER_SLUGS,
+    ROUTER_CATALOG_METHODS,
     AICapability,
 )
 from core.config.llm_openai_compat import (
@@ -142,7 +142,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         pricing = cls._pricing_is_free(item)
         if pricing is not None:
             return pricing
-        if provider in ZERO_PRICE_LLM_PROVIDER_SLUGS and model_id.endswith(":free"):
+        if provider in {"openrouter", "bothub"} and model_id.endswith(":free"):
             return True
         return None
 
@@ -267,7 +267,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                 continue
         if forced_capabilities:
             capabilities = forced_capabilities
-        elif provider in PUBLIC_MODEL_CATALOGS:
+        elif provider in ROUTER_CATALOG_METHODS:
             # Never guess from names or missing modalities for a typed Router catalog.
             endpoints = self._json_string_tuple(item.get("endpoints"))
             if "chat/completions" in endpoints:
@@ -276,7 +276,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             else:
                 capabilities = tuple(
                     AICapability(ROUTER_METHOD_CAPABILITIES[method])
-                    for method in endpoints if method in PUBLIC_MODEL_CATALOGS[provider]
+                    for method in endpoints if method in ROUTER_CATALOG_METHODS[provider]
                 )
         elif explicit_capabilities:
             capabilities = tuple(explicit_capabilities)

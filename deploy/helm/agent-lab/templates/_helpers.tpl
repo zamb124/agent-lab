@@ -820,6 +820,8 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- range $variable, $secret := dict
       "LLM__AITUNNEL__API_KEY" "llm-aitunnel-api-key"
       "LLM__AITUNNEL__API_KEYS" "llm-aitunnel-api-keys"
+      "LLM__REQUESTY__API_KEY" "llm-requesty-api-key"
+      "LLM__REQUESTY__API_KEYS" "llm-requesty-api-keys"
       "LLM__CLOUD_RU__API_KEY" "llm-cloud-ru-api-key"
       "LLM__CLOUD_RU__API_KEYS" "llm-cloud-ru-api-keys" }}
 - name: {{ $variable }}

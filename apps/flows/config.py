@@ -14,7 +14,7 @@ from core.config import BaseSettings
 from core.config import get_settings as core_get_settings
 from core.config import set_settings as core_set_settings
 from core.config.loader import load_merged_config
-from core.config.models import LLMConfig, PushConfig, S3Config
+from core.config.models import PushConfig, S3Config
 
 FLOWS_PUBLIC_API_PREFIX = "/flows/api/v1"
 
@@ -55,14 +55,13 @@ class FlowSettings(BaseSettings):
     """
     Настройки сервиса flows.
 
-    Наследуется от BaseSettings, добавляя поля для LLM, S3, внешних flows и т.д.
+    Наследуется от BaseSettings, добавляя поля для S3, внешних flows и т.д.
     Базовые поля (database, auth, logging и др.) — из родителя.
     """
 
     service_name: str = Field(default="flows", description="Имя сервиса")
 
     # Сервисные конфиги
-    llm: LLMConfig = Field(default_factory=LLMConfig)
     s3: S3Config = Field(default_factory=S3Config)
     external_flows: ExternalFlowsConfig = Field(default_factory=ExternalFlowsConfig)
     push: PushConfig = Field(default_factory=_default_push_config)

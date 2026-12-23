@@ -186,7 +186,7 @@ impl RequestShape {
         }
     }
 
-    pub fn stream(&self) -> Stream {
+    pub fn stream(&self, adapter: Adapter) -> Stream {
         match self {
             Self::Responses => Stream::Responses {
                 last: None,
@@ -194,6 +194,7 @@ impl RequestShape {
             },
             _ => Stream::Chat {
                 finished: false,
+                progress_usage: matches!(adapter, Adapter::Requesty),
                 id: None,
             },
         }

@@ -1,10 +1,11 @@
-//! Public discovery only. Wire URLs, credentials and billing never come from catalog data.
+//! Model discovery. Wire URLs, credentials and billing never come from catalog data.
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Catalog {
     Authenticated,
+    Requesty,
     CloudRu,
     AiTunnel,
 }
@@ -12,8 +13,19 @@ pub(crate) enum Catalog {
 impl Catalog {
     pub(crate) fn from_grant(target: &Value) -> Option<Self> {
         let headers = target["headers"].as_object()?;
-        match target.get("public_catalog") {
+        match target.get("catalog_profile") {
             None if headers.contains_key("authorization") => Some(Self::Authenticated),
+            Some(profile)
+                if profile == "requesty"
+                    && headers.len() == 1
+                    && headers
+                        .get("authorization")?
+                        .as_str()
+                        .is_some_and(|s| s.starts_with("Bearer ") && s.len() > 7)
+                    && target["query"] == "" =>
+            {
+                Some(Self::Requesty)
+            }
             Some(profile) if headers.is_empty() && target["query"] == "" => {
                 match profile.as_str()? {
                     "cloud_ru" => Some(Self::CloudRu),
@@ -28,6 +40,7 @@ impl Catalog {
     pub(crate) fn normalize(self, body: Vec<u8>) -> Option<Vec<u8>> {
         let rows = match self {
             Self::Authenticated => return Some(body),
+            Self::Requesty => requesty(&serde_json::from_slice(&body).ok()?)?,
             Self::CloudRu => cloud_ru(&serde_json::from_slice(&body).ok()?)?,
             Self::AiTunnel => aitunnel(&serde_json::from_slice(&body).ok()?)?,
         };
@@ -45,7 +58,7 @@ impl Catalog {
                 return None;
             }
         }
-        if rows.is_empty() {
+        if rows.is_empty() && !matches!(self, Self::Requesty) {
             return None;
         }
         serde_json::to_vec(&json!({"object":"list","data":rows})).ok()
@@ -69,6 +82,68 @@ fn pricing(meta: &Value, fields: &[(&str, &str)]) -> Value {
         }
     }
     rates
+}
+
+// Requesty publishes per-token prices at the top level and at each context threshold.
+// Only collapse an unconditional, completely zero tariff into the common flat format.
+// Keep the original tariff, data policy and model limits in provider_metadata.
+fn requesty_zero_rates(row: &Value) -> bool {
+    let zero = |v: &Value| v.as_f64() == Some(0.0);
+    zero(&row["input_price"])
+        && zero(&row["output_price"])
+        && row.as_object().is_some_and(|fields| {
+            fields
+                .iter()
+                .all(|(key, value)| !key.ends_with("_price") || zero(value))
+        })
+}
+
+fn requesty(raw: &Value) -> Option<Vec<Value>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs();
+    let mut rows = Vec::new();
+    for meta in raw["data"].as_array()? {
+        let active = meta["api"] == "chat"
+            && meta["supports_output_text"] == true
+            && (meta["retires"].is_null() || meta["retires"].as_u64().is_some_and(|end| end > now));
+        let mut inputs = vec!["text"];
+        if meta["supports_vision"] == true {
+            inputs.push("image");
+        }
+        let mut parameters = Vec::new();
+        for (flag, parameter) in [
+            ("supports_tool_calling", "tools"),
+            ("supports_output_json_schema", "json_schema"),
+            ("supports_output_json_object", "response_format"),
+            ("supports_reasoning", "reasoning"),
+        ] {
+            if meta[flag] == true {
+                parameters.push(parameter);
+            }
+        }
+        let zero = active
+            && requesty_zero_rates(meta)
+            && meta["pricing_adjustments"].is_null()
+            && meta["discount_percentage"].is_null()
+            && meta.get("pricing").is_none_or(|rates| {
+                rates
+                    .as_array()
+                    .is_some_and(|tiers| !tiers.is_empty() && tiers.iter().all(requesty_zero_rates))
+            });
+        rows.push(json!({
+            "id":meta["id"].as_str()?,
+            "endpoints":active.then_some("chat/completions").into_iter().collect::<Vec<_>>(),
+            "architecture":{"input_modalities":inputs,"output_modalities":["text"]},
+            "supported_parameters":parameters,"context_length":meta["context_window"],
+            "reasoning":meta["reasoning"],
+            "max_output_tokens":meta["max_output_tokens"],"created":meta["created"],
+            "pricing":if zero {json!({"input":0,"output":0})} else {json!({})},
+            "provider_metadata":meta,
+        }));
+    }
+    Some(rows)
 }
 
 fn cloud_ru(raw: &Value) -> Option<Vec<Value>> {
@@ -199,9 +274,12 @@ mod tests {
     fn public_grants_reject_unknown_profiles_headers_and_query() {
         for grant in [
             json!({"headers": {}, "query": ""}),
-            json!({"public_catalog":"other", "headers":{}, "query":""}),
-            json!({"public_catalog":"cloud_ru","headers":{"authorization":"test"}, "query":""}),
-            json!({"public_catalog":"aitunnel","headers":{}, "query":"token=test"}),
+            json!({"catalog_profile":"requesty","headers":{}, "query":""}),
+            json!({"catalog_profile":"requesty","headers":{"x-title":"test"}, "query":""}),
+            json!({"catalog_profile":"requesty","headers":{"authorization":"Bearer test"}, "query":"key=bad"}),
+            json!({"catalog_profile":"other", "headers":{}, "query":""}),
+            json!({"catalog_profile":"cloud_ru","headers":{"authorization":"test"}, "query":""}),
+            json!({"catalog_profile":"aitunnel","headers":{}, "query":"token=test"}),
         ] {
             assert!(Catalog::from_grant(&grant).is_none());
         }

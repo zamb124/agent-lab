@@ -22,6 +22,7 @@ from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     PROVIDER_INFERENCE,
     PUBLIC_MODEL_CATALOGS,
+    ROUTER_CATALOG_METHODS,
     AICapability,
 )
 from core.ai.resolver import resolve_ai_model
@@ -166,8 +167,8 @@ async def _catalog_connection(access: RouterApplicationAccess, intent: Intent) -
         "endpoint": endpoint, "headers": headers,
         "query": "&".join(filter(None, (configured_query, urlencode(params)))),
     }
-    if provider in PUBLIC_MODEL_CATALOGS:
-        target["public_catalog"] = provider
+    if provider in ROUTER_CATALOG_METHODS:
+        target["catalog_profile"] = provider
     _ = await _external_path(access, provider, target)
     return target
 

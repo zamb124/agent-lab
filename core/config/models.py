@@ -1961,25 +1961,30 @@ class CatalogProviderConfig(BaseModel):
     api_keys: list[str] | None = None
     base_url: str
     models_url: str
-    smoke_model: str
+    smoke_model: str | None = None
+
+
+class RequestyProviderConfig(CatalogProviderConfig):
+    base_url: str = LLM_PROVIDER_DEFAULT_BASE_URLS["requesty"]
+    models_url: str = LLM_PROVIDER_DEFAULT_MODELS_URLS["requesty"]
 
 
 class CailaProviderConfig(CatalogProviderConfig):
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["caila"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["caila"])
-    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["caila"])
+    smoke_model: str | None = Field(default=LLM_PROVIDER_SMOKE_MODELS["caila"])
 
 
 class AITunnelProviderConfig(CatalogProviderConfig):
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["aitunnel"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["aitunnel"])
-    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["aitunnel"])
+    smoke_model: str | None = Field(default=LLM_PROVIDER_SMOKE_MODELS["aitunnel"])
 
 
 class CloudRuFoundationConfig(CatalogProviderConfig):
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["cloud_ru"])
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["cloud_ru"])
-    smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["cloud_ru"])
+    smoke_model: str | None = Field(default=LLM_PROVIDER_SMOKE_MODELS["cloud_ru"])
 
 
 class YandexLLMProviderConfig(BaseModel):
@@ -2049,7 +2054,7 @@ class LLMConfig(BaseModel):
     provider: str = Field(
         default=LINNEX_LLM_PROVIDER,
         description=(
-            "Провайдер: linnex_llm, openai, openrouter, bothub, "
+            "Провайдер: linnex_llm, openai, openrouter, requesty, bothub, "
             "yandex, groq, cerebras, google, huggingface, nvidia, mistral, "
             "zai, sambanova, deepinfra, caila, aitunnel, cloud_ru"
         ),
@@ -2060,6 +2065,7 @@ class LLMConfig(BaseModel):
     timeout: float = Field(default=300.0)
     openai: OpenAIProviderConfig | None = Field(default=None)
     openrouter: OpenRouterProviderConfig | None = Field(default=None)
+    requesty: RequestyProviderConfig | None = None
     bothub: BothubProviderConfig | None = Field(default=None)
     yandex: YandexLLMProviderConfig | None = Field(default=None)
     groq: GroqProviderConfig | None = Field(default=None)

@@ -53,6 +53,7 @@ _LLM_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
         "YOUR_EMBEDDING_API_KEY",
         "YOUR_OPENROUTER_API_KEY",
         "YOUR_OPENAI_API_KEY",
+        "YOUR_REQUESTY_API_KEY",
         "YOUR_BOTHUB_API_KEY",
         "YOUR_YANDEX_API_KEY",
         "YOUR_GROQ_API_KEY",
@@ -123,6 +124,7 @@ def llm_provider_block(
     blocks: dict[str, ConfiguredLLMProvider | None] = {
         "openai": llm.openai,
         "openrouter": llm.openrouter,
+        "requesty": llm.requesty,
         "bothub": llm.bothub,
         "yandex": llm.yandex,
         "groq": llm.groq,

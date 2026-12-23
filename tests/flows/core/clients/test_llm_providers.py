@@ -347,9 +347,10 @@ class TestLLMModelsServiceRealAPI:
         from apps.flows.config import get_settings
 
         settings = get_settings()
-        assert settings.llm.openrouter and settings.llm.openrouter.api_key, (
-            "OpenRouter API key не настроен в конфиге"
-        )
+        from core.config.llm_openai_compat import provider_is_configured_for_free_pool
+
+        if not provider_is_configured_for_free_pool(settings.llm, "openrouter"):
+            pytest.skip("OpenRouter API key не настроен в конфиге")
 
         service = di.llm_models_service
 

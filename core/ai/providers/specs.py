@@ -14,6 +14,7 @@ LINNEX_LLMS_DISPLAY_LABEL = "Linnex LLMs"
 
 LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
     PROVIDER_OPENROUTER: "zero_price_catalog",
+    "requesty": "zero_price_catalog",
     "bothub": "zero_price_catalog",
     "groq": "account_free_tier",
     "cerebras": "account_free_tier",
@@ -35,6 +36,11 @@ LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
 PUBLIC_MODEL_CATALOGS = {
     "cloud_ru": frozenset({"chat/completions", "embeddings", "rerank"}),
     "aitunnel": frozenset({"chat/completions", "responses", "embeddings", "rerank", "images/generations"}),
+}
+# These catalogs expose explicit methods through Router. Requesty is key-scoped.
+ROUTER_CATALOG_METHODS = {
+    **PUBLIC_MODEL_CATALOGS,
+    "requesty": frozenset({"chat/completions"}),
 }
 OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER = tuple(LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER)
 OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
@@ -69,6 +75,7 @@ LLM_ROUTING_PROVIDER_SLUGS = frozenset(
 
 LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1",
+    "requesty": "https://router.requesty.ai/v1",
     "openai": "https://api.openai.com/v1",
     "bothub": "https://openai.bothub.chat/v1",
     "yandex": "https://llm.api.cloud.yandex.net/v1",
@@ -90,6 +97,7 @@ HUGGINGFACE_HUB_MODELS_URL = "https://huggingface.co/api/models"
 
 LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
     PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1/models",
+    "requesty": "https://router.requesty.ai/v1/models",
     "bothub": "https://bothub.chat/api/v2/model/list?children=1",
     "openai": "https://api.openai.com/v1/models",
     "yandex": "https://llm.api.cloud.yandex.net/v1/models",
@@ -181,6 +189,7 @@ __all__ = [
     "PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_ORDER",
     "PUBLIC_MODEL_CATALOGS",
+    "ROUTER_CATALOG_METHODS",
     "PLATFORM_LLM_PROVIDER_SLUGS",
     "ZERO_PRICE_LLM_PROVIDER_SLUGS",
     "linnex_llms_model_ref",

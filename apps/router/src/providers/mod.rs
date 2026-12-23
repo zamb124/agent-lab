@@ -23,6 +23,7 @@ pub enum Adapter {
     #[default]
     OpenaiCompatible,
     Openrouter,
+    Requesty,
     Anthropic,
     Gemini,
 }
@@ -120,9 +121,12 @@ impl Operation {
         data: &mut Value,
     ) -> Option<(HeaderMap, String)> {
         let (name, secret) = match (self, adapter, credential) {
-            (Self::Compatible(_), Adapter::OpenaiCompatible, Credential::Authorization(value)) => {
-                ("authorization", value)
-            }
+            (Self::Compatible(_), Adapter::OpenaiCompatible, Credential::Authorization(value))
+            | (
+                Self::Compatible(RequestShape::Chat),
+                Adapter::Requesty,
+                Credential::Authorization(value),
+            ) => ("authorization", value),
             (Self::Compatible(method), Adapter::Openrouter, Credential::Authorization(value)) => {
                 openrouter::prepare(method, data)?;
                 ("authorization", value)
@@ -233,9 +237,9 @@ impl Operation {
         }
     }
 
-    pub fn sequence(&self) -> Sequence {
+    pub fn sequence(&self, adapter: Adapter) -> Sequence {
         match self {
-            Self::Compatible(method) => Sequence::Compatible(method.stream()),
+            Self::Compatible(method) => Sequence::Compatible(method.stream(adapter)),
             Self::Claude(_) => Sequence::Messages(anthropic::Messages::default()),
             Self::Gemini => Sequence::Gemini(gemini::Stream::default()),
         }

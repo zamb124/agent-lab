@@ -15,22 +15,11 @@ from core.ai.free_pool import (
     serialize_platform_free_models,
 )
 from core.ai.models import AIModelRecord
-from core.ai.providers import AICapability
+from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER, AICapability
 from core.ai.scoring import PlatformModelScoreOverlay
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings
-from core.config.models import (
-    BothubProviderConfig,
-    CerebrasProviderConfig,
-    GoogleLLMProviderConfig,
-    GroqProviderConfig,
-    HuggingFaceProviderConfig,
-    MistralProviderConfig,
-    NvidiaProviderConfig,
-    OpenRouterProviderConfig,
-    SambaNovaProviderConfig,
-    ZAIProviderConfig,
-)
+from core.config.models import GroqProviderConfig, OpenRouterProviderConfig
 from tests.fixtures.emulators import EmulatorServer
 
 
@@ -48,18 +37,7 @@ def _free_record(*, unique_id: str) -> PlatformFreeModelRecord:
 
 
 def _llm_update_without_free_pool_keys(**provider_overrides: object) -> dict[str, object]:
-    update: dict[str, object] = {
-        "openrouter": OpenRouterProviderConfig(api_key=None),
-        "bothub": BothubProviderConfig(api_key=None),
-        "groq": GroqProviderConfig(api_key=None),
-        "cerebras": CerebrasProviderConfig(api_key=None),
-        "google": GoogleLLMProviderConfig(api_key=None),
-        "huggingface": HuggingFaceProviderConfig(api_key=None),
-        "nvidia": NvidiaProviderConfig(api_key=None),
-        "mistral": MistralProviderConfig(api_key=None),
-        "zai": ZAIProviderConfig(api_key=None),
-        "sambanova": SambaNovaProviderConfig(api_key=None),
-    }
+    update: dict[str, object] = {provider: None for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER}
     update.update(provider_overrides)
     return update
 

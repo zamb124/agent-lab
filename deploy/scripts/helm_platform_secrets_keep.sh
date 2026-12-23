@@ -113,6 +113,8 @@ fields = {
     "llmCailaApiKeys": "llm-caila-api-keys",
     "llmAitunnelApiKey": "llm-aitunnel-api-key",
     "llmAitunnelApiKeys": "llm-aitunnel-api-keys",
+    "llmRequestyApiKey": "llm-requesty-api-key",
+    "llmRequestyApiKeys": "llm-requesty-api-keys",
     "llmCloudRuApiKey": "llm-cloud-ru-api-key",
     "llmCloudRuApiKeys": "llm-cloud-ru-api-keys",
     "llmYandexApiKey": "llm-yandex-api-key",

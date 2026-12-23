@@ -29,6 +29,7 @@ from core.ai.providers.specs import (
     PLATFORM_LLM_PROVIDER_ORDER,
     PLATFORM_LLM_PROVIDER_SLUGS,
     PUBLIC_MODEL_CATALOGS,
+    ROUTER_CATALOG_METHODS,
     ZERO_PRICE_LLM_PROVIDER_SLUGS,
     linnex_llms_model_ref,
     split_linnex_llms_model_ref,
@@ -125,6 +126,7 @@ _PROVIDER_LABELS = {
     "sambanova": "SambaNova",
     "openai": "OpenAI",
     "openrouter": "OpenRouter",
+    "requesty": "Requesty",
     "yandex": "Yandex LLM",
     "cloud_ru": "Cloud.ru",
     "aitunnel": "AITUNNEL",
@@ -137,6 +139,8 @@ def provider_display_name(provider: str) -> str:
 
 def _openai_compatible_provider_capabilities(provider: str) -> frozenset[AICapability]:
     capabilities: set[AICapability] = set(LLM_CAPABILITIES)
+    if provider == "requesty":
+        return frozenset(FREE_POOL_CAPABILITIES)
     if provider == "cloud_ru":
         capabilities.difference_update(IMAGE_CAPABILITIES)
         capabilities.update((AICapability.VOICE_STT, AICapability.VOICE_TTS))
@@ -253,6 +257,7 @@ __all__ = [
     "PLATFORM_LLM_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_SLUGS",
     "PUBLIC_MODEL_CATALOGS",
+    "ROUTER_CATALOG_METHODS",
     "PLATFORM_PROVIDER_SPECS",
     "InferenceProvider",
     "InferenceUnitProvider",

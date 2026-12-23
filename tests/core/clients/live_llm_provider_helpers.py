@@ -34,6 +34,7 @@ from core.ai.providers import (
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
+    ZERO_PRICE_LLM_PROVIDER_SLUGS,
     AICapability,
 )
 from core.ai.router_flow import ProxyScope, ProxyTurn
@@ -66,6 +67,7 @@ from tests.fixtures.shared_setup import SharedSetup
 
 EXPECTED_CHAT_MARKER = "PONG42"
 SMOKE_MAX_TOKENS = 32
+_REASONING_SMOKE_MAX_TOKENS = 512
 
 LIVE_LLM_PROVIDERS = OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
 
@@ -257,34 +259,32 @@ def build_scored_free_pool(
     )
 
 
+def _catalog_smoke_models(provider: str, configured: str | None, records: Sequence[AIModelRecord]) -> tuple[str, ...]:
+    if provider == "yandex" and configured is None:
+        return tuple(row.model_id for row in records if AICapability.LLM_CHAT in row.capabilities)[:1]
+    if provider not in ZERO_PRICE_LLM_PROVIDER_SLUGS:
+        return (configured,) if configured else ()
+    verified = [
+        row.model_id for row in records
+        if row.is_free is True and row.model_id != OPENROUTER_ROUTER_MODEL_ID
+        and AICapability.LLM_CHAT in row.capabilities
+        and "text" in row.input_modalities and "text" in row.output_modalities
+    ]
+    if configured in verified:
+        return (configured,)
+    return tuple(verified[:8])
+
+
 async def live_smoke_model_candidates(
     provider: str, discover: LiveCatalog, *, records: list[AIModelRecord] | None = None,
 ) -> tuple[str, ...]:
     configured = configured_smoke_model(provider)
-    router = provider == "openrouter" and configured == OPENROUTER_ROUTER_MODEL_ID
-    if configured is not None and not router:
-        return (configured,)
-    if not router and provider != "yandex":
-        pytest.fail(f"{provider}: llm.{provider}.smoke_model должен быть непустой строкой")
-    if records is None:
+    if records is None and (provider in ZERO_PRICE_LLM_PROVIDER_SLUGS or configured is None):
         records = await discover(provider)
-    if provider == "yandex":
-        for record in records:
-            if AICapability.LLM_CHAT in record.capabilities:
-                return (record.model_id,)
-        pytest.fail("yandex: live catalog не содержит LLM_CHAT модели")
-    text_records = [
-        record
-        for record in records
-        if record.model_id != OPENROUTER_ROUTER_MODEL_ID
-        and AICapability.LLM_CHAT in record.capabilities
-        and record.is_free is True
-        and "text" in record.input_modalities
-        and "text" in record.output_modalities
-    ]
-    if not text_records:
-        pytest.fail("openrouter: live free-pool catalog не содержит конкретной text модели")
-    return tuple(record.model_id for record in text_records[:8])
+    candidates = _catalog_smoke_models(provider, configured, records or [])
+    if not candidates:
+        pytest.fail(f"{provider}: нет доступной модели для проверки чата")
+    return candidates
 
 
 def catalog_id_candidates_for_runtime_model(provider: str, runtime_model: str) -> tuple[str, ...]:
@@ -458,6 +458,17 @@ class LiveRouterChat:
             settings=settings,
         )
         if verified:
+            # A connectivity check needs no reasoning. Honor the advertised efforts.
+            # Otherwise the model shares the response budget with its reasoning tokens.
+            effort = None
+            if "reasoning" in verified[0].supported_parameters:
+                record = next(row for row in records if row.provider == provider and row.model_id == model)
+                reasoning = record.payload.get("reasoning")
+                efforts = reasoning.get("supported_efforts") if isinstance(reasoning, dict) else None
+                if isinstance(efforts, list) and "none" in efforts:
+                    effort = "none"
+                else:
+                    max_tokens = max(max_tokens, _REASONING_SMOKE_MAX_TOKENS)
             # A report probes providers concurrently. Publish a single, isolated snapshot.
             async with self._publish:
                 self._records[provider, model] = verified[0]
@@ -466,7 +477,9 @@ class LiveRouterChat:
                 )
             candidates = llm_call_configs_for_provider_model(provider=provider, model_id=model, settings=settings)
             assert candidates, (provider, model)
-            primary = candidates[0].model_copy(update={"temperature": 0.0, "max_tokens": max_tokens})
+            primary = candidates[0].model_copy(update={
+                "temperature": 0.0, "max_tokens": max_tokens, "reasoning_effort": effort,
+            })
             with production_llm_env():
                 llm = client_for_route(primary, llm=settings.llm, cooldowns=CandidateCooldownStore(self.redis))
             turn = replace(turn, url=self.url)
@@ -573,12 +586,8 @@ async def probe_openai_compat_provider(provider: str, live_router_chat: LiveRout
         )
 
     catalog_ids = [record.model_id for record in records]
-    if smoke_model is None and provider == "yandex":
-        for record in records:
-            if AICapability.LLM_CHAT in record.capabilities:
-                smoke_model = record.model_id
-                break
-    if smoke_model is None:
+    candidate_models = _catalog_smoke_models(provider, smoke_model, records)
+    if not candidate_models:
         return ProviderLiveProbe(
             provider=provider,
             configured=True,
@@ -587,39 +596,11 @@ async def probe_openai_compat_provider(provider: str, live_router_chat: LiveRout
             catalog_model_count=len(records),
             catalog_error_class=None,
             chat_result=LiveProbePhaseResult.CHAT_FAILED,
-            chat_detail=f"llm.{provider}.smoke_model пустой",
+            chat_detail=f"{provider}: нет доступной модели для проверки чата",
             chat_error_class=None,
-            smoke_model=None,
+            smoke_model=smoke_model,
         )
-
-    candidate_models: tuple[str, ...]
-    if provider == "openrouter" and smoke_model == OPENROUTER_ROUTER_MODEL_ID:
-        text_records = [
-            record
-            for record in records
-            if record.model_id != OPENROUTER_ROUTER_MODEL_ID
-            and AICapability.LLM_CHAT in record.capabilities
-            and record.is_free is True
-            and "text" in record.input_modalities
-            and "text" in record.output_modalities
-        ]
-        candidate_models = tuple(record.model_id for record in text_records[:8])
-        if not candidate_models:
-            return ProviderLiveProbe(
-                provider=provider,
-                configured=True,
-                catalog_result=LiveProbePhaseResult.OK,
-                catalog_detail=f"n={len(records)}",
-                catalog_model_count=len(records),
-                catalog_error_class=None,
-                chat_result=LiveProbePhaseResult.CHAT_FAILED,
-                chat_detail="openrouter: нет конкретной free text модели для smoke",
-                chat_error_class=None,
-                smoke_model=smoke_model,
-            )
-    else:
-        candidate_models = (smoke_model,)
-
+    smoke_model = candidate_models[0]
     catalog_detail = f"n={len(records)}"
     if smoke_model not in catalog_ids and not any(
         candidate in catalog_ids

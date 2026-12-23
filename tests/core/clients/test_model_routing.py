@@ -211,6 +211,7 @@ def test_resolve_provider_api_keys_filters_empty_and_placeholders():
 def test_platform_free_candidate_order_includes_new_account_free_tier_providers():
     assert PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER == (
         "openrouter",
+        "requesty",
         "bothub",
         "groq",
         "cerebras",

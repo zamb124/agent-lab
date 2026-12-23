@@ -210,7 +210,7 @@ def _record_max_tokens(record: AIModelRecord) -> int | None:
         value = _json_int(top_provider.get("max_completion_tokens"))
         if value is not None:
             return value
-    for key in ("maxTokens", "max_tokens", "max_completion_tokens", "outputTokenLimit"):
+    for key in ("maxTokens", "max_tokens", "max_completion_tokens", "max_output_tokens", "outputTokenLimit"):
         value = _json_int(record.payload.get(key))
         if value is not None:
             return value

@@ -1,8 +1,10 @@
 """System discovery through the compiled gateway, without an upstream account."""
 
+import pytest
 from fastapi import FastAPI, HTTPException, Request
 
 from core.ai.adapters import create_model_catalog_adapter_registry
+from core.clients.redis_client import RedisClient
 from core.config import BaseSettings
 from core.types import JsonObject
 from tests.fixtures.emulators import EmulatorServer
@@ -75,3 +77,93 @@ async def test_public_discovery_does_not_send_credentials_or_probe_models(
             "tiers": [{"currency": "RUB", "min_input_tokens": 25000, "input_per_million": 60}],
         }
         assert calls == ["cloud", "cloud", "tunnel"]
+
+
+async def test_requesty_key_scoped_free_pool(
+    catalog_router: BaseSettings, emulator_server: EmulatorServer,
+    platform_redis_client: RedisClient, platform_free_cache_key: str, unique_id: str,
+) -> None:
+    """Compiled gateway → authenticated catalog → SQL → ranked Redis pool → Flow pins."""
+    from core.ai.adapters.catalog_base import AIProviderAdapterError
+    from core.ai.free_pool import PlatformFreeModelsCache
+    from core.ai.llm_models_service import LLMModelsService
+    from core.ai.models import AIModelRecord
+    from core.ai.providers import AICapability
+    from core.clients.scheduler_client import SchedulerClient
+    from core.clients.service_client import ServiceClient
+    from core.config.models import OpenRouterProviderConfig, RequestyProviderConfig
+
+    app = FastAPI()
+    calls: list[str] = []
+    zero: JsonObject = {"input_price": 0, "output_price": 0, "cached_price": 0}
+    base: JsonObject = {"api": "chat", "supports_output_text": True, **zero}
+    free_id = f"vendor/embedding-{unique_id}"
+    free: JsonObject = {
+        **base, "id": free_id, "context_window": 262144, "max_output_tokens": 8192,
+        "supports_tool_calling": True, "supports_output_json_schema": True, "supports_vision": True,
+        "supports_reasoning": True, "reasoning": {"supported_efforts": ["none", "low"]},
+        "pricing": [{"prompt_tokens_threshold": 0, **zero}], "data_used_for_training": False,
+    }
+    conflicts: list[JsonObject] = [
+        {"input_price": 1e-9}, {"output_price": 1}, {"output_price": False}, {"input_price": "0"},
+        {"cached_price": 1}, {"other_price": 0.01}, {"pricing": []}, {"pricing": None},
+        {"pricing": [zero, {**zero, "output_price": 1}]}, {"pricing": [{"input_price": 0}]},
+        {"pricing_adjustments": [{"multiplier": 1}]}, {"discount_percentage": 100},
+        {"supports_output_text": False}, {"api": "embedding"}, {"retires": 1},
+    ]
+    rows: list[JsonObject] = [free, {"id": f"{unique_id}:free", "api": "chat", "supports_output_text": True}]
+    rows.extend({**base, "id": f"{unique_id}-{idx}", **change} for idx, change in enumerate(conflicts))
+    ids = [f"requesty:{row['id']}" for row in rows]
+
+    @app.get("/v1/models")
+    async def catalog(request: Request) -> JsonObject:
+        calls.append(request.method)
+        assert request.headers["authorization"] == "Bearer test-requesty"
+        assert not request.query_params and "x-linnex-service" not in request.headers
+        return {"object": "list", "data": rows}
+
+    with emulator_server.serve(app) as origin:
+        llm = catalog_router.llm
+        llm.openrouter = OpenRouterProviderConfig(api_key="")
+        llm.requesty = RequestyProviderConfig(api_key="YOUR_REQUESTY_API_KEY", models_url=origin + "/v1/models")
+        cache = PlatformFreeModelsCache(platform_redis_client, catalog_router)
+        service = LLMModelsService(SchedulerClient(ServiceClient()), cache, catalog_router)
+        assert "requesty" not in service.get_configured_providers()
+        llm.requesty.api_key = "test-requesty"
+        assert "requesty" in service.get_configured_providers()
+        assert "openrouter" not in service.get_configured_providers()
+        try:
+            assert await service.sync_models_by_provider("requesty") == len(rows)
+            stored = await AIModelRecord.get_many(ids)
+            assert set(stored) == set(ids)
+            assert [k for k, row in stored.items() if row.is_free] == [ids[0]]
+            candidate = stored[ids[0]]
+            assert AICapability.EMBEDDING not in candidate.capabilities
+            assert candidate.supports_json_schema and candidate.supports_tools
+            assert candidate.payload["provider_metadata"] == free
+            assert candidate.payload["reasoning"] == free["reasoning"]
+            assert (await cache.refresh())["providers"] == ["requesty"]
+            [selected] = await cache.read_records(llm)
+            assert selected.id == free_id and selected.free_reason == "verified_zero_price"
+            assert selected.context_length == 262144 and selected.max_tokens == 8192
+            assert "image" in selected.input_modalities and "tools" in selected.supported_parameters
+            assert [item["value"] for item in await cache.read_linnex_llms_model_options()] == [ids[0]]
+            assert await platform_redis_client.get(platform_free_cache_key)
+            llm.requesty.api_key = None
+            assert await cache.read_records(llm) == []
+            llm.requesty.api_key = "test-requesty"
+            rows[:] = [free, {**free, "output_price": 1}]
+            with pytest.raises(AIProviderAdapterError):
+                _ = await service.sync_models_by_provider("requesty")
+            rows[:] = [{**free, "output_price": 1}]
+            assert await service.sync_models_by_provider("requesty") == 1
+            assert await cache.read_records(llm) == []
+            rows[:] = [free]
+            assert await service.sync_models_by_provider("requesty") == 1
+            assert await cache.read_records(llm) == [selected]
+            rows.clear()
+            assert await service.sync_models_by_provider("requesty") == 0
+            assert await cache.read_records(llm) == []
+            assert calls == ["GET"] * 5
+        finally:
+            _ = await AIModelRecord.objects.filter(ai_model_id__in=ids).delete()

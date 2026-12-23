@@ -175,6 +175,7 @@ mod tests {
                 None,
                 Some("openai_compatible"),
                 Some("openrouter"),
+                Some("requesty"),
                 Some("gemini"),
                 Some("anthropic"),
                 Some("typo"),
@@ -193,6 +194,7 @@ mod tests {
                         _ => {
                             kind == "authorization"
                                 && (matches!(profile, None | Some("openai_compatible"))
+                                    || profile == Some("requesty") && path == "chat/completions"
                                     || profile == Some("openrouter")
                                         && matches!(
                                             path,
