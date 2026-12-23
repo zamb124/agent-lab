@@ -41,9 +41,13 @@ accept = (
     "application/vnd.docker.distribution.manifest.v2+json"
 )
 
+interface = os.environ.get("CLOUD_RU_CURL_INTERFACE")
+
+
 def request(*arguments):
     result = subprocess.run(
-        ["curl", "-sS", "--connect-timeout", "15", "--max-time", "45",
+        ["curl", "-sS", *(["--interface", interface] if interface else []),
+         "--connect-timeout", "15", "--max-time", "45",
          "--retry", "3", "--retry-delay", "2", "--retry-connrefused", *arguments],
         capture_output=True,
         text=True,

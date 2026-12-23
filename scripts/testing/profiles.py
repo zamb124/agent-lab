@@ -195,6 +195,19 @@ def intersects(paths: tuple[str, ...], target: str) -> bool:
     return any(contains(path, target) or contains(target, path) for path in paths)
 
 
+def file_vision_route() -> str:
+    """Resolve the same explicit vision model in the runner and the Files tests."""
+    from core.config import get_settings
+    from core.config.llm_openai_compat import llm_provider_block
+
+    provider = os.environ.get("FILES_LIVE_PROVIDER", "google")
+    config = llm_provider_block(get_settings().llm, provider)
+    model = os.environ.get("FILES_LIVE_MODEL") or (config.smoke_model if config else None)
+    if not provider or not model or model.startswith("mock-"):
+        raise ValueError("Configure a real provider and model for live file recognition")
+    return f"{provider}:{model}"
+
+
 def needs_live_catalog(paths: tuple[str, ...]) -> bool:
     return any(intersects(paths, module) for module in (
         "tests/core/ai/test_platform_model_scoring_live.py",

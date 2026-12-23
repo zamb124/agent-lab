@@ -153,7 +153,7 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 - Отчёт без перезапуска — `uv run python -m scripts.testing.timing_report --dir <каталог>`. Ищи `platform_test_timing_<pid>` в `TEST_RUN_DIR` или `/tmp`.
 
 - Запускай сценарии устройств через `device_cases`. Новый эмулятор, симулятор или нативную сборку подключай к `Run.native_slots`. Сверяй `native_jobs` и время ожидания места в `summary.json`.
-- При прерывании проверь `evidence` и последние `*.heartbeat.json`. В `active` указаны воркер, фаза и текущая фикстура. Успех подтверждают только полные результаты и JUnit.
+- При прерывании проверь `evidence` и последние `*.heartbeat.json`. В `active` указаны воркер, этап и текущая фикстура. Успех подтверждают только полные результаты и JUnit.
 - При `lag=0` проверь `pending`. В `summary.json` найди этап с высоким `max_sampled_idle_ms`. В `taskiq.jsonl` сравни ID, потребителя и число доставок. Проверь занятость VM и блокировки БД. Пропуск замера не означает пустую очередь.
 - Для Evaluation используй `evaluation_flow` или `slow_evaluation_flow`. Новому варианту нужен общий `evaluation_fixture` и учёт в `GUEST_FIXTURES`. Для проверки выбора Router без override компании используй `seed_principal(..., platform_llm=True)` только с новой частной компанией. Не удаляй метаданные через monkeypatch.
 - Для независимых загрузок используй `run_bounded_map` с лимитом по ресурсу. Упорядоченные границы страниц и транзакций оставляй последовательными.

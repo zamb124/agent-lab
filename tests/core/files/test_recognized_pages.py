@@ -26,7 +26,7 @@ from core.types import JsonObject
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.golden.bytes import png_with_text
 from tests.core.files.live.model import live_file_model
-from tests.fixtures.llm_runtime import production_llm_env
+from tests.fixtures.llm_runtime import SeedMockLLM, production_llm_env
 from tests.networkle.memory_test_helpers import (
     SUBJECT,
     commit_evidence,
@@ -47,9 +47,9 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("office_app")]
 
 
 @pytest.mark.real_taskiq
-@pytest.mark.parametrize("live", [False, pytest.param(True, marks=pytest.mark.network)], ids=["local", "live"])
+@pytest.mark.parametrize("live", [False, pytest.param(True, marks=[pytest.mark.network, pytest.mark.live_file_worker])], ids=["local", "live"])
 async def test_archive_scan_memory_proof_reopens_and_revokes(
-    live: bool, mock_llm_with_queue,
+    live: bool, mock_llm_redis: SeedMockLLM,
     sandbox_client: SandboxClient, networkle_client, office_client, auth_headers_system, auth_headers_system_user2,
     system_user_id: str, system_user2_id: str, unique_id: str,
 ) -> None:
@@ -81,12 +81,11 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     member = directory.files[0].nested[0].ref
     assert member and member.path == ["entry-0"]
     if not live:
-        _ = mock_llm_with_queue([marker])
-    with production_llm_env() if live else nullcontext():
-        ocr = ReadFileEnvelope.model_validate(await call("read", {
-            "refs": [member.model_dump(mode="json")], "image_mode": "ocr", "pin_ocr": True,
-            "vision_model": live_file_model() if live else None, "vision_prompt": FIELD_PROMPT,
-        }))
+        await mock_llm_redis([{"type": "text", "content": marker}])
+    ocr = ReadFileEnvelope.model_validate(await call("read", {
+        "refs": [member.model_dump(mode="json")], "image_mode": "ocr", "pin_ocr": True,
+        "vision_model": live_file_model() if live else None, "vision_prompt": FIELD_PROMPT,
+    }))
     scan, = ocr.files
     assert scan.success and len(scan.results) == 1, (scan.error, scan.warnings)
     page, = scan.results

@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Literal, Optional, Union
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models import NodeConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.models.tool_reference import ToolReference
@@ -27,6 +28,7 @@ from apps.flows.src.tools.json_schema_parameters import (
     sanitize_parameters_schema_for_llm,
 )
 from core.clients.networkle_models import NetworkleSearchEntitiesArgs
+from core.types import JsonObject
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.state import workflow_state
 
@@ -170,7 +172,24 @@ class RootUnion(BaseModel):
     item: Union[VariantA, VariantB] = Field(discriminator="kind")
 
 
-COMPLEX_TOOL_CODE = '\nasync def complex_demo(\n    title: str,\n    tags: list,\n    coord: dict,\n    count: int = 10,\n    ratio: float = 0.25,\n    extras: dict | None = None,\n    state=None,\n):\n    import json\n    return json.dumps(\n        {\n            "title": title,\n            "count": count,\n            "ratio": ratio,\n            "tags": tags,\n            "coord": coord,\n            "extras": extras,\n        },\n        ensure_ascii=False,\n    )\n'
+COMPLEX_TOOL_CODE = """async def run(args, state):
+    import json
+    return json.dumps(args, ensure_ascii=False)
+"""
+
+
+def _complex_schema() -> JsonObject:
+    return sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
+
+
+def _complex_tool(di: FlowsDi, tool_id: str, description: str) -> CodeTool:
+    return CodeTool(
+        sandbox_runner=di.sandbox_runner,
+        tool_id=tool_id,
+        code=COMPLEX_TOOL_CODE,
+        description=description,
+        parameters_schema=_complex_schema(),
+    )
 
 
 def test_sanitize_preserves_defs_and_constraints() -> None:
@@ -224,27 +243,18 @@ def test_tool_reference_rejects_unknown_field() -> None:
 
 @pytest.mark.asyncio
 async def test_code_tool_to_openai_schema_complex_parameters_schema(app, di) -> None:
-    schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
-    tool = CodeTool(
-        sandbox_runner=di.sandbox_runner,
-        tool_id="complex_openai_tool",
-        code=COMPLEX_TOOL_CODE.strip(),
-        description="Сложный демо-тул",
-        parameters_schema=schema,
-    )
+    tool = _complex_tool(di, "complex_openai_tool", "Сложный демо-тул")
     wrapped = tool.to_openai_schema()
     assert_openai_tools_list_entry(wrapped)
 
 
 @pytest.mark.asyncio
 async def test_registry_materialize_merges_full_parameters_schema(app, di) -> None:
-
-    schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
     ref = ToolReference(
         tool_id="mat_complex_schema",
         description="materialize complex",
-        code=COMPLEX_TOOL_CODE.strip(),
-        parameters_schema=schema,
+        code=COMPLEX_TOOL_CODE,
+        parameters_schema=_complex_schema(),
     )
     dumped = ref.model_dump(exclude_none=True)
     tool = await di.tool_registry.materialize(dumped)
@@ -254,15 +264,7 @@ async def test_registry_materialize_merges_full_parameters_schema(app, di) -> No
 
 @pytest.mark.asyncio
 async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) -> None:
-
-    schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
-    complex_tool = CodeTool(
-        sandbox_runner=di.sandbox_runner,
-        tool_id="runner_complex_tool",
-        code=COMPLEX_TOOL_CODE.strip(),
-        description="runner complex",
-        parameters_schema=schema,
-    )
+    complex_tool = _complex_tool(di, "runner_complex_tool", "runner complex")
     cfg = NodeConfig(
         node_id="n1",
         node_type="llm_node",
@@ -281,17 +283,10 @@ async def test_llm_node_runner_build_tools_schema_matches_openai_canon(app, di) 
     assert "$ref" in lim_props["coord"] or "properties" in lim_props.get("coord", {})
 
 
+@pytest.mark.sandbox_vm
 @pytest.mark.asyncio
 async def test_code_tool_run_applies_json_defaults_and_executes(app, di) -> None:
-
-    schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
-    tool = CodeTool(
-        sandbox_runner=di.sandbox_runner,
-        tool_id="complex_exec",
-        code=COMPLEX_TOOL_CODE.strip(),
-        description="exec",
-        parameters_schema=schema,
-    )
+    tool = _complex_tool(di, "complex_exec", "exec")
     state = workflow_state(flow_id="flow", task_id="t1", context_id="c1", user_id="u1")
     payload = {"title": "Заголовок", "tags": ["one", "two"], "coord": {"lat": 55.75, "lon": 37.62}}
     raw = await tool.run(payload, state)
@@ -304,17 +299,10 @@ async def test_code_tool_run_applies_json_defaults_and_executes(app, di) -> None
     assert data["extras"] is None
 
 
+@pytest.mark.sandbox_vm
 @pytest.mark.asyncio
 async def test_code_tool_explicit_args_override_defaults(app, di) -> None:
-
-    schema = sanitize_parameters_schema_for_llm(pydantic_model_to_parameters_schema(ComplexArgs))
-    tool = CodeTool(
-        sandbox_runner=di.sandbox_runner,
-        tool_id="complex_exec2",
-        code=COMPLEX_TOOL_CODE.strip(),
-        description="exec2",
-        parameters_schema=schema,
-    )
+    tool = _complex_tool(di, "complex_exec2", "exec2")
     state = workflow_state(flow_id="flow", task_id="t2", context_id="c2", user_id="u1")
     payload = {
         "title": "T",

@@ -127,6 +127,8 @@ class Run:
             "PYTEST_ADDOPTS",
             "TEST_STRESS_TOKEN",
             "TEST_LIVE_SCOPE",
+            "TEST_FILES_SCOPE",
+            "TEST_LIVE_ROUTES",
             "INFERENCE__INFRA__ENABLED_WORKERS",
             STACK_LOCK_FD,
             RESOURCE_DIR,
@@ -149,6 +151,19 @@ class Run:
             self.env["TEST_LIVE_MODEL"] = "auto"
         if self.env.get("TEST_LIVE_MODEL") and (only == "crawl" or intersects(self.paths, "tests/ui/e2e")):
             self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
+        routes: dict[str, str] = {}
+        if scope := self.env.get("TEST_LIVE_SCOPE"):
+            routes[scope] = self.env["TEST_LIVE_MODEL"]
+        if any(intersects(self.paths, path) for path in (
+            "tests/core/files/test_recognized_pages.py::test_archive_scan_memory_proof_reopens_and_revokes[live]",
+            "tests/core/files/live/test_file_reader_vision_live.py::test_live_replaced_scan_invalidates_cursor_and_search",
+        )):
+            from scripts.testing.profiles import file_vision_route
+
+            self.env["TEST_FILES_SCOPE"] = f"test_e2e_live{uuid4().hex}"
+            routes[self.env["TEST_FILES_SCOPE"]] = file_vision_route()
+        if routes:
+            self.env["TEST_LIVE_ROUTES"] = json.dumps(routes)
         if needs_live_speech(self.paths):
             self.env.update(
                 INFERENCE__INFRA__ENABLED_WORKERS="[]",  # All registered engines, including speech.

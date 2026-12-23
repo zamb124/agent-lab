@@ -215,6 +215,7 @@ async def test_live_search_across_scanned_lines(frontend_di, unique_id: str) -> 
 
 
 @pytest.mark.timeout(240)
+@pytest.mark.live_file_worker
 async def test_live_replaced_scan_invalidates_cursor_and_search(
     frontend_di, sandbox_client: SandboxClient, system_user_id: str, unique_id: str,
 ) -> None:
@@ -236,8 +237,7 @@ async def test_live_replaced_scan_invalidates_cursor_and_search(
 
     async def recognize(operation: str, arguments: JsonObject) -> JsonObject:
         async with asyncio.timeout(90):
-            with production_llm_env():
-                return await call(operation, {"refs": [ref], **arguments})
+            return await call(operation, {"refs": [ref], **arguments})
 
     async def find(pattern: str) -> GrepResult:
         result = GrepResult.model_validate(await recognize("grep", {"pattern": pattern, "recognition": recognition}))

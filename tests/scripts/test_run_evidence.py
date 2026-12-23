@@ -254,6 +254,30 @@ def test_live_scope_is_private_to_live_runs(monkeypatch: pytest.MonkeyPatch, tmp
     assert full.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{full.id}"
 
 
+def test_files_worker_has_an_exact_route_isolated_from_ui_and_local_ocr(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    from scripts.testing.run import Run
+
+    monkeypatch.setenv("FILES_LIVE_PROVIDER", "google")
+    monkeypatch.setenv("FILES_LIVE_MODEL", "vision-test")
+    monkeypatch.setenv("TEST_LIVE_MODEL", "auto")
+    monkeypatch.setenv("TEST_LIVE_ROUTES", '{"inherited":"auto"}')
+    monkeypatch.setenv("TEST_FILES_SCOPE", "inherited")
+    case = "tests/core/files/test_recognized_pages.py::test_archive_scan_memory_proof_reopens_and_revokes"
+    local = Run(case + "[local]", reports=tmp_path)
+    assert "TEST_FILES_SCOPE" not in local.env and "TEST_LIVE_ROUTES" not in local.env
+    remote = Run(case + "[live]", reports=tmp_path)
+    files = remote.env["TEST_FILES_SCOPE"]
+    assert "TEST_LIVE_SCOPE" not in remote.env
+    assert parse_json_object(remote.env["TEST_LIVE_ROUTES"]) == {files: "google:vision-test"}
+    full = Run("", reports=tmp_path)
+    assert full.env["TEST_FILES_SCOPE"] not in (files, full.env["TEST_LIVE_SCOPE"])
+    assert parse_json_object(full.env["TEST_LIVE_ROUTES"]) == {
+        full.env["TEST_FILES_SCOPE"]: "google:vision-test", full.env["TEST_LIVE_SCOPE"]: "auto",
+    }
+
+
 def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:

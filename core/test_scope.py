@@ -66,15 +66,17 @@ def live_test_model() -> tuple[str, str] | None:
     """Сетевой прогон разрешён только для явно привязанного одноразового scope."""
     if not is_testing():
         return None
-    settings = get_settings()
-    scope = settings.test_live_scope
-    if not scope or get_log_context().get(LOG_TEST_SCOPE) != scope:
+    scope = get_log_context().get(LOG_TEST_SCOPE)
+    if not isinstance(scope, str) or not scope:
+        return None
+    route = get_settings().test_live_routes.get(scope)
+    if route is None:
         return None
     if re.fullmatch(r"test_e2e_live[0-9a-f]{32}", scope) is None:
         raise ValueError("A live model requires a dedicated test scope")
-    if settings.test_live_model == LINNEX_LLM_AUTO_MODEL:
+    if route == LINNEX_LLM_AUTO_MODEL:
         return LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
-    provider, _, model = settings.test_live_model.partition(":")
+    provider, _, model = route.partition(":")
     if not provider or provider == LINNEX_LLM_PROVIDER or not model or model.startswith("mock-"):
         raise ValueError("Specify auto or a live provider:model pair")
     return provider, model
