@@ -1,7 +1,7 @@
 """Скачивает example-docs из Unstructured-IO/unstructured в tests/core/files/example-docs/.
 
-Использует GitHub Git Trees API (без токена, публичный репозиторий).
-Идемпотентен: пропускает уже скачанные файлы с совпадающим размером.
+Проверяет содержимое по идентификаторам файлов в текущей ревизии Git.
+При проверке загружается только дерево без файлов и истории.
 
 Все blobs (включая >5 MB для Git LFS) сохраняются в tests/core/files/example-docs/.
 
@@ -13,57 +13,75 @@
 
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
 import httpx2
-from pydantic import BaseModel
 
 REPO = "Unstructured-IO/unstructured"
 BRANCH = "main"
 EXAMPLE_DOCS_PREFIX = "example-docs/"
-BASE_API = "https://api.github.com"
 RAW_BASE = "https://raw.githubusercontent.com"
 
-REPO_ROOT = Path(__file__).parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 CORPUS_DIR = REPO_ROOT / "tests" / "core" / "files" / "example-docs"
 
 
-class TreeItem(BaseModel):
-    path: str
-    type: str
-    size: int | None = None
+def _upstream_blobs() -> dict[str, str]:
+    """Read the public branch without checking out files or running Git LFS."""
+    with tempfile.TemporaryDirectory(prefix="example-docs-") as directory:
+        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+        _ = subprocess.run(
+            ["git", "-c", "credential.helper=", "clone", "--quiet", "--bare", "--filter=blob:none",
+             "--depth=1", "--single-branch", "--no-tags", f"--branch={BRANCH}",
+             f"https://github.com/{REPO}.git", directory],
+            check=True, timeout=60, env=env,
+        )
+        tree = subprocess.check_output(
+            ["git", "ls-tree", "-rz", f"HEAD:{EXAMPLE_DOCS_PREFIX.rstrip('/')}"],
+            cwd=directory, timeout=10, env=env,
+        )
+    if not tree.endswith(b"\0"):
+        raise ValueError("Empty or incomplete example-docs tree")
+    blobs: dict[str, str] = {}
+    for record in tree.removesuffix(b"\0").split(b"\0"):
+        meta, name = record.decode().split("\t", 1)
+        mode, kind, oid = meta.split()
+        path = Path(name)
+        if (mode not in {"100644", "100755"} or kind != "blob" or not name or name in blobs
+                or path.is_absolute() or ".." in path.parts or path.as_posix() != name):
+            raise ValueError(f"Invalid example-docs entry: {name}")
+        blobs[name] = oid
+    return blobs
 
 
-class GitHubTree(BaseModel):
-    tree: list[TreeItem]
-    truncated: bool
+def matching_sizes(directory: Path, blobs: dict[str, str]) -> dict[str, int]:
+    """Git blob IDs bind both length and content. Hash actual files, including LFS checkouts."""
+    sizes: dict[str, int] = {}
+    for name in blobs:
+        path = directory / name
+        if not path.is_relative_to(directory) or path.resolve() != path:
+            raise ValueError(f"Invalid local example-docs path: {name}")
+        if path.is_file():
+            sizes[name] = path.stat().st_size
+    if not sizes:
+        return {}
+    hashes = subprocess.check_output(
+        ["git", "hash-object", "--no-filters", "--", *sizes], cwd=directory, text=True, timeout=30,
+    ).splitlines()
+    return {name: sizes[name] for name, oid in zip(sizes, hashes, strict=True) if oid == blobs[name]}
 
 
 def fetch_example_tree() -> dict[str, int]:
-    """Read all example-docs paths and sizes from one complete upstream tree."""
-    headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-    url = f"{BASE_API}/repos/{REPO}/git/trees/{BRANCH}?recursive=1"
-    with httpx2.Client(headers=headers, timeout=60.0, follow_redirects=True) as client:
-        response = client.get(url)
-        _ = response.raise_for_status()
-        tree = GitHubTree.model_validate_json(response.content, strict=True)
-    if tree.truncated:
-        raise ValueError("Incomplete GitHub tree")
-    result: dict[str, int] = {}
-    for item in tree.tree:
-        if item.type != "blob" or not item.path.startswith(EXAMPLE_DOCS_PREFIX):
-            continue
-        rel = item.path.removeprefix(EXAMPLE_DOCS_PREFIX)
-        if not rel or ".." in Path(rel).parts or Path(rel).is_absolute() or rel in result:
-            raise ValueError(f"Invalid example-docs path: {item.path}")
-        if item.size is None or item.size < 0:
-            raise ValueError(f"Invalid GitHub blob size: {item.path}")
-        result[rel] = item.size
-    if not result:
-        raise ValueError("Empty example-docs tree")
-    return result
+    blobs = _upstream_blobs()
+    sizes = matching_sizes(CORPUS_DIR, blobs)
+    if mismatch := blobs.keys() - sizes.keys():
+        raise ValueError(f"Run make sync-example-docs. Missing or changed files: {sorted(mismatch)[:20]}")
+    return sizes
 
 
 def _download_blob(client: httpx2.Client, path_in_repo: str) -> bytes:
@@ -90,42 +108,30 @@ def main(argv: list[str] | None = None) -> int:
 
     CORPUS_DIR.mkdir(parents=True, exist_ok=True)
 
-    missing: list[str] = []
-    tree = fetch_example_tree()
-    print(f"Найдено {len(tree)} файлов в example-docs/")
+    blobs = _upstream_blobs()
+    matched = matching_sizes(CORPUS_DIR, blobs)
+    if force:
+        matched.clear()
+    print(f"Найдено {len(blobs)} файлов в example-docs/")
     with httpx2.Client(follow_redirects=True) as client:
-        downloaded = skipped = 0
-        for rel, size in tree.items():
+        for rel, oid in blobs.items():
+            if rel in matched:
+                continue
             dest = CORPUS_DIR / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
-
-            if dest.exists() and not force and dest.stat().st_size == size:
-                skipped += 1
-                continue
-
-            size_mb = size / 1024 / 1024
-            label = f"{size_mb:.1f} MB" if size_mb >= 1 else f"{size} B"
-            print(f"  [{label:>10}] {rel}")
+            print(f"  {rel}")
             data = _download_blob(client, EXAMPLE_DOCS_PREFIX + rel)
-            if len(data) != size:
-                raise RuntimeError(f"Размер {rel} не совпал: GitHub={size}, downloaded={len(data)}")
+            actual = subprocess.check_output(["git", "hash-object", "--stdin"], input=data, timeout=30)
+            if actual.decode().strip() != oid:
+                raise RuntimeError(f"Содержимое {rel} не совпало с деревом Git")
             _ = dest.write_bytes(data)
-            downloaded += 1
             time.sleep(0.05)
 
-        for rel, expected in tree.items():
-            dest = CORPUS_DIR / rel
-            if not dest.exists():
-                missing.append(rel)
-                continue
-            actual = dest.stat().st_size
-            if actual != expected:
-                missing.append(f"{rel} (size {actual} != {expected})")
-
-    print(f"\nГотово: скачано {downloaded}, пропущено {skipped}.")
+    missing = sorted(blobs.keys() - matching_sizes(CORPUS_DIR, blobs).keys())
+    print(f"\nГотово: скачано {len(blobs) - len(matched)}, пропущено {len(matched)}.")
     print(f"Корпус: {CORPUS_DIR}")
     if missing:
-        print("Отсутствуют или размер не совпал:", file=sys.stderr)
+        print("Файлы отсутствуют или содержимое не совпало:", file=sys.stderr)
         for path in missing[:20]:
             print(f"  - {path}", file=sys.stderr)
         if len(missing) > 20:

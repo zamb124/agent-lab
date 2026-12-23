@@ -19,7 +19,6 @@ from xdist.workermanage import WorkerController
 from scripts.testing.paths import call_times
 from scripts.testing.resources import RESOURCE_DIR, startup, startup_status, wait_for_startup
 from scripts.testing.sandbox_kata import guest_slots
-from tests.core.files.corpus.models import CorpusFile
 from tests.fixtures.shared_setup import SharedFixture
 
 GUEST_BUDGET = pytest.StashKey[int | None]()
@@ -217,13 +216,8 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                 builds[family, language].add(index)
             for name in item.fixturenames:
                 if step := SharedFixture.__members__.get(name):
-                    # A fixed-provider test names its catalog at call time.
-                    if step is SharedFixture.discover_live_catalog and "provider" not in params:
-                        continue
-                    entry = params.get("entry")
-                    if step is SharedFixture.corpus_reader and (not isinstance(entry, CorpusFile) or not entry.share_extract):
-                        continue
-                    groups[step.receipt(language, provider=params.get("provider"), entry=entry)].add(index)
+                    if receipt := step.scheduled_receipt(params):
+                        groups[receipt].add(index)
                 elif artifact := _PREBUILT.get(name):
                     groups[artifact].add(index)
     plan = _DispatchPlan(

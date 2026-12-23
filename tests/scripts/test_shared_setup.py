@@ -700,6 +700,7 @@ async def test_corpus_publication_is_scoped_to_the_source(tmp_path: Path) -> Non
 
     async def consume(source: str) -> str:
         entry = CorpusFile("example.txt", FileReadKind.TEXT, directory=tmp_path / source)
+        assert step.scheduled_receipt({"entry": entry}) == step.receipt(entry=entry)
 
         async def publish() -> str:
             published.append(source)
@@ -712,5 +713,6 @@ async def test_corpus_publication_is_scoped_to_the_source(tmp_path: Path) -> Non
     assert await asyncio.gather(*(consume(key) for key in keys)) == keys
     assert sorted(published) == ["local", "mirror"]
     private = CorpusFile("video.mp4", FileReadKind.VIDEO)
+    assert step.scheduled_receipt({"entry": private}) is None
     with pytest.raises(ValueError, match="shareable"):
         _ = step.receipt(entry=private)

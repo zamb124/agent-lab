@@ -2,7 +2,7 @@
 
 import os
 import tempfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import StrEnum, unique
@@ -50,13 +50,27 @@ class SharedFixture(StrEnum):
     storefront_loopback = "storefront-loopback"
     zoned_shop = "zoned-shop"
 
+    def scheduled_receipt(self, params: Mapping[str, object]) -> str | None:
+        # A fixed-provider test names its catalog at call time.
+        if self is self.discover_live_catalog and "provider" not in params:
+            return None
+        if self is self.corpus_reader:
+            return self._corpus_receipt(params.get("entry"))
+        return self.receipt(params.get("language"), provider=params.get("provider"))
+
+    def _corpus_receipt(self, entry: object) -> str | None:
+        # Ordinary xdist workers never need the file reader or its AI adapters.
+        from tests.core.files.corpus.models import CorpusFile
+
+        if isinstance(entry, CorpusFile) and entry.share_extract:
+            return f"corpus/{entry.publication_id}/{self.value}"
+        return None
+
     def receipt(self, language: object = None, *, provider: object = None, entry: object = None) -> str:
         if self is self.corpus_reader:
-            from tests.core.files.corpus.models import CorpusFile
-
-            if not isinstance(entry, CorpusFile) or not entry.share_extract:
+            if not (receipt := self._corpus_receipt(entry)):
                 raise ValueError("Corpus publication needs a shareable manifest entry")
-            return f"corpus/{entry.publication_id}/{self.value}"
+            return receipt
         if self is self.discover_live_catalog:
             from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
 
