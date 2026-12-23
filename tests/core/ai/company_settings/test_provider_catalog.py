@@ -3,13 +3,31 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from core.ai.company_settings import CompanyAIProviders
+from core.ai.company_settings import (
+    CompanyAIProviders,
+    CompanyEmbeddingOverride,
+    CompanyLLMOverride,
+    CompanyRerankOverride,
+    CompanyVoiceOverride,
+    override_cost_origin,
+)
 from core.ai.company_settings.resolver import CompanyResolvedLLM
 from core.ai.providers import (
     AICapability,
     platform_provider_specs_for_capability,
     provider_supports_capability,
 )
+
+
+def test_saved_override_payer_is_independent_of_key_mask_and_plaintext() -> None:
+    assert override_cost_origin(CompanyLLMOverride(provider="openai")) == "platform"
+    assert override_cost_origin(CompanyLLMOverride(provider="openai", api_key_encrypted="opaque")) == "company"
+    assert override_cost_origin(CompanyLLMOverride(provider="openai", base_url="https://models.example/v1")) == "company"
+    assert override_cost_origin(CompanyEmbeddingOverride(
+        provider="custom:lab", model="vectors", dimension=256,
+    )) == "company"
+    assert override_cost_origin(CompanyRerankOverride(enabled=False)) == "platform"
+    assert override_cost_origin(CompanyVoiceOverride(provider="custom:lab")) == "company"
 
 
 def test_embedding_catalog_is_provider_capability_registry_not_model_source() -> None:
@@ -21,25 +39,24 @@ def test_embedding_catalog_is_provider_capability_registry_not_model_source() ->
     assert "bothub" in providers
     assert "huggingface" in providers
     assert "deepinfra" in providers
-    assert "provider_litserve" in providers
+    assert "inference" in providers
     assert "groq" not in providers
     assert "cerebras" not in providers
-    assert "github" not in providers
 
 
-def test_provider_litserve_is_embedding_and_rerank_provider_not_llm() -> None:
-    assert provider_supports_capability("provider_litserve", AICapability.EMBEDDING)
-    assert provider_supports_capability("provider_litserve", AICapability.RERANK)
-    assert not provider_supports_capability("provider_litserve", AICapability.LLM_CHAT)
+def test_inference_is_embedding_and_rerank_provider_not_llm() -> None:
+    assert provider_supports_capability("inference", AICapability.EMBEDDING)
+    assert provider_supports_capability("inference", AICapability.RERANK)
+    assert not provider_supports_capability("inference", AICapability.LLM_CHAT)
 
 
-def test_internal_litserve_providers_have_linnex_public_labels() -> None:
+def test_internal_inference_providers_have_linnex_public_labels() -> None:
     embedding_specs = platform_provider_specs_for_capability(AICapability.EMBEDDING)
-    embedding_spec = next(spec for spec in embedding_specs if spec.provider == "provider_litserve")
+    embedding_spec = next(spec for spec in embedding_specs if spec.provider == "inference")
     assert embedding_spec.label == "Linnex"
 
     voice_specs = platform_provider_specs_for_capability(AICapability.VOICE_STT)
-    voice_spec = next(spec for spec in voice_specs if spec.provider == "litserve")
+    voice_spec = next(spec for spec in voice_specs if spec.provider == "inference")
     assert voice_spec.label == "Linnex Voice"
 
 
@@ -48,7 +65,7 @@ def test_voice_vad_catalog_exposes_linnex_voice_not_internal_backends() -> None:
         spec.provider
         for spec in platform_provider_specs_for_capability(AICapability.VOICE_VAD)
     }
-    assert providers == {"litserve"}
+    assert providers == {"inference"}
 
 
 def test_openrouter_is_rerank_provider() -> None:
@@ -57,7 +74,7 @@ def test_openrouter_is_rerank_provider() -> None:
         for spec in platform_provider_specs_for_capability(AICapability.RERANK)
     }
     assert "openrouter" in providers
-    assert "provider_litserve" in providers
+    assert "inference" in providers
 
 
 def test_company_embedding_override_requires_explicit_model_and_dimension() -> None:
@@ -67,7 +84,7 @@ def test_company_embedding_override_requires_explicit_model_and_dimension() -> N
     aip = CompanyAIProviders.model_validate(
         {
             "embedding": {
-                "provider": "provider_litserve",
+                "provider": "inference",
                 "model": "qwen/qwen3-embedding-0.6b",
                 "dimension": 1024,
             }
@@ -75,7 +92,7 @@ def test_company_embedding_override_requires_explicit_model_and_dimension() -> N
     )
 
     assert aip.embedding is not None
-    assert aip.embedding.provider == "provider_litserve"
+    assert aip.embedding.provider == "inference"
     assert aip.embedding.model == "qwen/qwen3-embedding-0.6b"
     assert aip.embedding.dimension == 1024
 
@@ -149,6 +166,15 @@ def test_company_llm_override_rejects_api_key_encrypted_extra_on_linnex_llm() ->
         )
 
 
+@pytest.mark.parametrize("task", [AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT])
+def test_free_chat_pool_cannot_be_used_as_an_image_provider(task: AICapability) -> None:
+    assert not provider_supports_capability("linnex_llm", task)
+    assert provider_supports_capability("linnex_llm", AICapability.LLM_VISION)
+    assert provider_supports_capability("openrouter", task)
+    with pytest.raises(ValidationError, match="does not support capability"):
+        _ = CompanyAIProviders.model_validate({task.value: {"provider": "linnex_llm", "model": "auto"}})
+
+
 def test_llm_chat_catalog_includes_google() -> None:
     providers = {
         spec.provider
@@ -163,6 +189,7 @@ def test_llm_chat_catalog_includes_google() -> None:
     assert "linnex_llm" in providers
 
 
-def test_company_resolved_llm_has_single_api_key() -> None:
-    assert "api_key" in CompanyResolvedLLM.model_fields
+def test_company_resolved_llm_carries_only_connection_reference() -> None:
+    assert "connection_id" in CompanyResolvedLLM.model_fields
+    assert "api_key" not in CompanyResolvedLLM.model_fields
     assert "api_keys" not in CompanyResolvedLLM.model_fields

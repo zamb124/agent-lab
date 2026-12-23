@@ -14,7 +14,7 @@ import { leaveChatWorkspace } from '@platform/lib/components/flow-ui-workspace.j
 import '@platform/lib/components/flow-ui-assistant-create.js';
 import type { AssistantCreateRequest } from '@platform/lib/events/wire/flows.gen.js';
 import { flowUIMediaSrc } from '@platform/lib/flow-ui/runtime/agent-identity-image.js';
-import { chatProfileKey } from '@platform/lib/flow-ui/runtime/llm-selection.js';
+import { chatProfileKey } from '@platform/lib/components/llm/llm-selection.js';
 import { flowUIText } from '@platform/lib/flow-ui/utils/text.js';
 import { createCompanyAssistant } from '@platform/lib/flow-ui/runtime/create-assistant.js';
 import type { ChatSession } from '@platform/lib/flow-ui/runtime/session-page.js';

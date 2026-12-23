@@ -1,4 +1,4 @@
-"""Нарезка FileExtract: Chonkie + fixed-token tiktoken strategy."""
+"""Нарезка FileExtract: tiktoken и tree-sitter."""
 
 import pytest
 from pydantic import ValidationError
@@ -21,7 +21,7 @@ from core.rag.chunking import (
 )
 from core.rag_indexing_schema import IndexProfileConfig, IndexProfileSplitConfig
 
-# Первый импорт chonkie/tree-sitter + session autouse в unit/conftest может превысить дефолтный timeout.
+# Первый импорт tree-sitter + session autouse в unit/conftest может превысить дефолтный timeout.
 pytestmark = pytest.mark.timeout(120)
 
 
@@ -204,14 +204,35 @@ def test_auto_native_table_without_heading_stays_table() -> None:
 
 def test_split_config_rejects_removed_strategies() -> None:
     with pytest.raises(ValidationError):
-        IndexProfileSplitConfig.model_validate(
+        _ = IndexProfileSplitConfig.model_validate(
             {"strategy": "embedding_semantic", "chunk_size": 128, "chunk_overlap": 0}
         )
     with pytest.raises(ValidationError):
-        IndexProfileSplitConfig.model_validate(
+        _ = IndexProfileSplitConfig.model_validate(
             {"strategy": "token", "chunk_size": 16, "chunk_overlap": 2}
         )
     with pytest.raises(ValidationError):
-        IndexProfileSplitConfig.model_validate(
+        _ = IndexProfileSplitConfig.model_validate(
             {"strategy": "fast", "chunk_size": 12, "chunk_overlap": 0}
         )
+
+
+@pytest.mark.parametrize("size", [1, 3, 11])
+def test_fixed_tokens_never_split_unicode_or_interpret_control_text(size: int) -> None:
+    source = "Абв🚀🥝世界 <|endoftext|> café" * 8
+    parts = split_plain_text_fixed_tokens(source, size, 0)
+    assert all(parts)
+    assert "".join(parts) == source
+
+
+@pytest.mark.parametrize("size, overlap", [(0, 0), (8, 8), (8, 9), (8, -1)])
+def test_invalid_token_windows_fail_before_iteration(size: int, overlap: int) -> None:
+    with pytest.raises(ValueError, match="chunk_overlap"):
+        _ = split_plain_text_fixed_tokens("abc", size, overlap)
+
+
+def test_table_repeats_only_the_markdown_header() -> None:
+    header = "|name|id|\n|:--|--:|\n"
+    rows = ["|one|1|", "|two|2|", "|three|3|"]
+    cfg = IndexProfileSplitConfig(strategy="table", chunk_size=2, chunk_overlap=0)
+    assert _split(header + "\n".join(rows), cfg) == [header + "\n".join(rows[:2]), header + rows[2]]

@@ -269,7 +269,7 @@ export class FlowsReflectionNodeEditor extends PlatformElement {
         const next = { ...cfg };
         delete next.fallback_models;
         delete next.llm_resource_key;
-        this._emitPatch({ llm: Object.keys(next).length === 0 ? null : next });
+        this._emitPatch({ llm: next });
     }
 
     _onApplyPreset(presetId: string) {

@@ -13,82 +13,134 @@ from core.ai.company_settings.crypto import decrypt_secret
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CUSTOM_PROVIDER_SLUG,
-    CapabilityLiteral,
     CompanyAIProviders,
+    CompanyLLMOverride,
 )
-from core.ai.providers import LLM_PROVIDER_DEFAULT_BASE_URLS
-from core.billing.router import Identifier, Money
+from core.ai.llm_config import router_connection_id
+from core.ai.providers import (
+    LLM_CAPABILITIES,
+    LLM_PROVIDER_DEFAULT_BASE_URLS,
+    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
+    AICapability,
+)
+from core.ai.router_flow import ProxyScope
+from core.billing.router import Digest, Identifier, Money
 from core.config import LLMConfig
-from core.config.llm_openai_compat import collect_provider_api_keys, llm_provider_block
+from core.config.llm_openai_compat import (
+    collect_provider_api_keys,
+    llm_provider_block,
+    resolve_provider_openai_v1_base_url,
+)
+from core.http.egress_route_preference import normalized_http_origin
 from core.http.router_egress import trusted_router_url
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
-from core.models.router_key import ModelName, RouterMethod, RouterProjectId
+from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.models.router_key import (
+    ROUTER_METHOD_CAPABILITIES,
+    ModelName,
+    RouterMethod,
+    RouterProjectId,
+)
 from core.types import JsonObject
 
 type RouterAdapter = Literal["openai_compatible", "openrouter", "anthropic", "gemini"]
 
-_CAPABILITIES: dict[RouterMethod, CapabilityLiteral] = {
-    "chat/completions": "llm_chat", "responses": "llm_chat", "embeddings": "embedding",
-    "images/generations": "image_gen", "images/edits": "image_edit", "rerank": "rerank",
-    "audio/transcriptions": "voice_stt", "audio/speech": "voice_tts",
-    "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat",
-}
 _METHODS: dict[RouterAdapter, set[RouterMethod]] = {
     "openai_compatible": {
         "chat/completions", "responses", "embeddings", "images/generations", "images/edits",
         "rerank", "audio/transcriptions", "audio/speech",
     },
-    "openrouter": {"chat/completions", "responses", "embeddings", "rerank"},
+    "openrouter": {"chat/completions", "responses", "embeddings", "rerank", "images/generations", "images/edits"},
     "anthropic": {"messages"},
     "gemini": {"generateContent", "streamGenerateContent"},
 }
 
 
-class FlowPoolGrant(StrictBaseModel):
-    """A workflow may use the current free catalog, never an arbitrary destination."""
+type InternalScope = str | ProxyScope
 
+
+class RouteOwner(StrictBaseModel):
     company_id: Identifier
     user_id: Identifier
-    flow_id: Identifier
     project_id: RouterProjectId
+    flow_id: Identifier | None = None
+    proxy_scope: ProxyScope | None = None
     egress: Literal["direct", "proxy"]
 
+    @property
+    def internal_scope(self) -> InternalScope | None:
+        return self.proxy_scope or self.flow_id
 
-class RouterTarget(StrictBaseModel):
+    @model_validator(mode="after")
+    def single_owner(self) -> Self:
+        if self.flow_id is not None and self.proxy_scope is not None:
+            raise ValueError("Ambiguous Router principal")
+        if self.proxy_scope and self.company_id != SYSTEM_COMPANY_ID and (
+            self.proxy_scope.system_channel is not None or self.proxy_scope.kind == "provider_probe"
+        ):
+            raise ValueError(f"{self.proxy_scope.kind} requires the system company")
+        return self
+
+
+class FlowPoolGrant(RouteOwner):
+    """A workflow may use the current free catalog, never an arbitrary destination."""
+
+    @model_validator(mode="after")
+    def require_owner(self) -> Self:
+        if self.internal_scope is None:
+            raise ValueError("Free pool requires an internal principal")
+        return self
+
+
+class RouterTarget(RouteOwner):
     """Trusted deployment grant, never constructed from a public model request."""
 
-    company_id: Identifier
-    project_id: RouterProjectId
-    user_id: Identifier
-    flow_id: Identifier | None = None
     model_id: ModelName
     methods: list[RouterMethod] = Field(min_length=1)
     revision: Identifier
     provider: Identifier
     custom_adapter: RouterAdapter | None = None
+    byok_task: AICapability | None = None
     provider_model: ModelName
     endpoint: Identifier
-    egress: Literal["direct", "proxy"]
     maximum_usd: Money | None = None
     maximum_token_rub: Money | None = None
 
     @property
     def cost_origin(self) -> BillingCostOrigin:
-        return "company" if self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else "platform"
+        return "company" if self.byok_task or self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else "platform"
+
+    @property
+    def catalog_id(self) -> str | None:
+        return None if self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else f"{self.provider}:{self.provider_model}"
 
     @property
     def runtime_provider(self) -> str:
-        return CUSTOM_PROVIDER_SLUG if self.cost_origin == "company" else self.provider
+        return CUSTOM_PROVIDER_SLUG if self.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) else self.provider
 
     @property
     def adapter(self) -> RouterAdapter:
+        if self.provider == "google" and self.methods == ["generateContent"]:
+            return "gemini"
         return "openrouter" if self.provider == "openrouter" else self.custom_adapter or "openai_compatible"
 
     @model_validator(mode="after")
     def validate_route(self) -> Self:
         if not trusted_router_url(self.endpoint) or self.endpoint != self.endpoint.strip().rstrip("/"):
             raise ValueError("Invalid Router endpoint")
+        if self.byok_task is not None:
+            if self.adapter == "gemini":
+                if (self.internal_scope is None or self.provider != "google" or self.custom_adapter is not None
+                        or self.byok_task not in (AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT)):
+                    raise ValueError("Invalid native Google image task")
+            elif (isinstance(self, VerifiedPoolTarget) or self.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS
+                    or self.provider == "yandex" or self.byok_task not in LLM_CAPABILITIES
+                    or self.custom_adapter is not None or any(
+                        method != "chat/completions" and ROUTER_METHOD_CAPABILITIES[method] != self.byok_task
+                        for method in self.methods
+                    )):
+                raise ValueError("Invalid built-in BYOK task")
         if self.cost_origin != "company" and self.custom_adapter is not None:
             raise ValueError("Only BYOK accepts a custom adapter")
         if len(set(self.methods)) != len(self.methods) or not set(self.methods) <= _METHODS[self.adapter]:
@@ -98,7 +150,14 @@ class RouterTarget(StrictBaseModel):
             for value in (self.provider_model, self.model_id)
         ):
             raise ValueError("Invalid Gemini model segment")
-        if self.cost_origin == "company":
+        if isinstance(self, VerifiedPoolTarget):
+            if (self.provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS or self.internal_scope is None
+                    or self.methods != ["chat/completions"] or self.maximum_usd is not None
+                    or self.maximum_token_rub is not None):
+                raise ValueError("Invalid free pool target")
+        elif self.proxy_scope and self.proxy_scope.kind in ("crawl_enrichment", "provider_probe"):
+            raise ValueError(f"{self.proxy_scope.kind} requires the verified free pool")
+        elif self.cost_origin == "company":
             if (
                 not self.provider.removeprefix(CUSTOM_PROVIDER_REF_PREFIX)
                 or self.maximum_usd is not None or self.maximum_token_rub is not None
@@ -107,6 +166,9 @@ class RouterTarget(StrictBaseModel):
         elif self.provider == "openrouter":
             if self.maximum_usd is None or self.maximum_token_rub is not None:
                 raise ValueError("Invalid OpenRouter route")
+        elif self.adapter == "gemini":
+            if self.internal_scope is None or self.maximum_token_rub is None or self.maximum_usd is not None:
+                raise ValueError("Google image generation requires an internal token grant")
         elif (
             self.provider not in LLM_PROVIDER_DEFAULT_BASE_URLS or self.provider == "yandex"
             or self.maximum_token_rub is None or self.maximum_usd is not None
@@ -116,6 +178,10 @@ class RouterTarget(StrictBaseModel):
         return self
 
 
+class VerifiedPoolTarget(RouterTarget):
+    """Ephemeral target resolved from the verified snapshot, never a deployment grant."""
+
+
 type RouteScope = tuple[str, str, str, BillingCostOrigin]
 
 
@@ -123,16 +189,24 @@ class RouterDeployment(StrictBaseModel):
     service_token: SecretStr = Field(repr=False, min_length=32)
     network: Identifier
     draining: StrictBool = False
+    inference_project: RouterProjectId | None = None
+    inference_proxy_origins: list[str] = Field(default_factory=list)
+    _proxy_origins: set[str] = PrivateAttr(default_factory=set)
     routes: list[RouterTarget] = Field(default_factory=list)
     flow_pools: list[FlowPoolGrant] = Field(default_factory=list)
-    _pools: dict[tuple[str, str, str], FlowPoolGrant] = PrivateAttr(default_factory=dict)
-    _flows: dict[tuple[str, str, str, str, str], RouterTarget] = PrivateAttr(default_factory=dict)
+    _pools: dict[tuple[str, str, InternalScope], FlowPoolGrant] = PrivateAttr(default_factory=dict)
+    _flows: dict[tuple[str, str, InternalScope, BillingCostOrigin, str, str, str], tuple[RouterTarget, ...]] = PrivateAttr(default_factory=dict)
 
-    def free_pool(self, company: str, user: str, flow: str) -> FlowPoolGrant | None:
+    def requires_inference_proxy(self, endpoint: str) -> bool:
+        return normalized_http_origin(endpoint) in self._proxy_origins
+
+    def free_pool(self, company: str, user: str, flow: InternalScope) -> FlowPoolGrant | None:
         return self._pools.get((company, user, flow))
 
-    def flow_route(self, company: str, user: str, flow: str, provider: str, model: str) -> RouterTarget | None:
-        return self._flows.get((company, user, flow, provider, model))
+    def flow_routes(
+        self, company: str, user: str, flow: InternalScope, payer: BillingCostOrigin, provider: str, model: str, method: str,
+    ) -> tuple[RouterTarget, ...]:
+        return self._flows.get((company, user, flow, payer, provider, model, method), ())
 
     _index: dict[RouteScope, dict[str, list[RouterTarget]]] = PrivateAttr(default_factory=dict)
 
@@ -151,25 +225,44 @@ class RouterDeployment(StrictBaseModel):
         if not value.isascii() or not value.isprintable() or any(ch.isspace() for ch in value):
             raise ValueError("Invalid Router service token")
         index: dict[RouteScope, dict[str, list[RouterTarget]]] = {}
-        if not self.routes and not self.flow_pools:
+        if not self.routes and not self.flow_pools and not self.inference_project:
             raise ValueError("Missing Router grants")
+        if self.inference_proxy_origins and not self.inference_project:
+            raise ValueError("Inference proxy policy requires a project")
+        self._proxy_origins = set()
+        for origin in self.inference_proxy_origins:
+            if not trusted_router_url(origin) or origin != normalized_http_origin(origin):
+                raise ValueError("Expected canonical Inference origin including port")
+            if origin in self._proxy_origins:
+                raise ValueError("Duplicate Inference proxy origin")
+            self._proxy_origins.add(origin)
         self._flows = {}
         self._pools = {}
-        projects: dict[tuple[str, str, str], str] = {}
+        projects: dict[tuple[str, str, InternalScope], str] = {}
         for pool in self.flow_pools:
-            owner = (pool.company_id, pool.user_id, pool.flow_id)
+            if (scope_id := pool.internal_scope) is None:
+                raise ValueError("Missing Router pool principal")
+            owner = (pool.company_id, pool.user_id, scope_id)
             if owner in self._pools:
                 raise ValueError("Ambiguous Router pool")
             self._pools[owner] = pool
             projects[owner] = pool.project_id
         for target in self.routes:
-            if target.flow_id is not None:
-                owner = (target.company_id, target.user_id, target.flow_id)
-                key = (*owner, target.runtime_provider, target.provider_model)
-                if (key in self._flows or target.methods != ["chat/completions"] or target.model_id != target.provider_model
+            if isinstance(target, VerifiedPoolTarget):
+                raise ValueError("A free pool target must be resolved at admission")
+            if (scope_id := target.internal_scope) is not None:
+                owner = (target.company_id, target.user_id, scope_id)
+                if (not set(target.methods) <= {"chat/completions", "images/generations", "generateContent"}
+                        or ("generateContent" in target.methods and target.provider != "google")
+                        or target.model_id != target.provider_model
                         or projects.setdefault(owner, target.project_id) != target.project_id):
                     raise ValueError("Ambiguous Router workflow grant")
-                self._flows[key] = target
+                for method in target.methods:
+                    key = (*owner, target.cost_origin, target.runtime_provider, target.provider_model, method)
+                    group = self._flows.get(key, ())
+                    if any(item.provider == target.provider and item.byok_task == target.byok_task for item in group):
+                        raise ValueError("Ambiguous Router workflow grant")
+                    self._flows[key] = (*group, target)
                 continue
             scope = (target.company_id, target.user_id, target.project_id, target.cost_origin)
             siblings = index.setdefault(scope, {}).setdefault(target.model_id, [])
@@ -185,6 +278,7 @@ class RouterConnection:
     target: RouterTarget
     methods: tuple[RouterMethod, ...]
     credential: SecretStr
+    provider_label: str | None = None
 
     @property
     def revision(self) -> str:
@@ -193,6 +287,7 @@ class RouterConnection:
         identity = json.dumps([
             "router-connection-v1", target.company_id, target.project_id, target.provider,
             target.endpoint, target.provider_model, target.egress, target.revision, target.adapter,
+            *([target.byok_task] if target.byok_task else []),
         ], separators=(",", ":")).encode()
         # BYOK uses the stored ciphertext. Never decrypt a secret to compare revisions.
         return hmac.digest(self.credential.get_secret_value().encode(), identity, "sha256").hex()
@@ -213,9 +308,27 @@ class RouterConnection:
 
 
 def resolve_connection(
-    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig, *, key_index: int = 0,
+    target: RouterTarget, providers: CompanyAIProviders, llm: LLMConfig, *, connection: Digest | None = None,
 ) -> RouterConnection | None:
     """Resolve an explicit reference, never pick a replacement key from another payer."""
+    if (target.internal_scope is not None) != (connection is not None):
+        return None
+    if target.byok_task is not None:
+        task = AICapability(target.byok_task)
+        override = providers.get_capability_override(task)
+        if (not isinstance(override, CompanyLLMOverride) or override.provider != target.provider
+                or override.model != target.provider_model or not override.api_key_encrypted
+                or override.extra_request_headers or override.folder_id):
+            return None
+        if target.adapter == "gemini":
+            endpoint = override.base_url or (llm.google.native_base_url if llm.google else "")
+        else:
+            endpoint = override.base_url or resolve_provider_openai_v1_base_url(llm, target.provider)
+        if endpoint.rstrip("/") != target.endpoint:
+            return None
+        if connection is not None and not hmac.compare_digest(override.connection_id(task) or "", connection):
+            return None
+        return RouterConnection(target, tuple(target.methods), SecretStr(override.api_key_encrypted))
     if target.cost_origin == "company":
         try:
             custom = providers.find_custom(target.provider.removeprefix(CUSTOM_PROVIDER_REF_PREFIX))
@@ -225,21 +338,34 @@ def resolve_connection(
                 or custom.extra_request_headers or custom.extra_request_body):
             return None
         methods: tuple[RouterMethod, ...] = tuple(method for method in target.methods if (
-            _CAPABILITIES[method] in custom.capabilities
-            and custom.model_by_capability.get(_CAPABILITIES[method]) == target.provider_model
+            ROUTER_METHOD_CAPABILITIES[method] in custom.capabilities
+            and custom.model_by_capability.get(ROUTER_METHOD_CAPABILITIES[method]) == target.provider_model
             and (method != "rerank" or custom.rerank_path in (None, "/rerank"))
         ))
         if not methods:
             return None
-        return RouterConnection(target, methods, SecretStr(custom.api_key_encrypted))
+        if connection is not None and not hmac.compare_digest(
+            router_connection_id(target.provider, custom.api_key_encrypted), connection,
+        ):
+            return None
+        return RouterConnection(target, methods, SecretStr(custom.api_key_encrypted), custom.label)
 
     block = llm_provider_block(llm, target.provider)
     if block is None:
         return None
-    url = block.base_url or LLM_PROVIDER_DEFAULT_BASE_URLS[target.provider]
+    if target.adapter == "gemini":
+        if llm.google is None:
+            return None
+        url = llm.google.native_base_url
+    else:
+        url = block.base_url or LLM_PROVIDER_DEFAULT_BASE_URLS[target.provider]
     if url.rstrip("/") != target.endpoint:
         return None
     keys = collect_provider_api_keys(block)
-    if not 0 <= key_index < len(keys):
+    if connection is not None:
+        if not isinstance(target, VerifiedPoolTarget) or (target.proxy_scope is not None and target.proxy_scope.kind == "provider_probe"):
+            keys = keys[:1]
+        keys = [key for key in keys if hmac.compare_digest(router_connection_id(target.provider, key), connection)]
+    if not keys:
         return None
-    return RouterConnection(target, tuple(target.methods), SecretStr(keys[key_index]))
+    return RouterConnection(target, tuple(target.methods), SecretStr(keys[0]))

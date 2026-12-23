@@ -26,6 +26,7 @@ from core.errors import FlowInfiniteLoopError
 from core.types import JsonObject, JsonValue, require_json_object
 from core.variables import VariableResolver
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
 
@@ -110,12 +111,11 @@ class TestCodeNode:
     ):
         """CodeNode без NodeScheduled context не запускает remote runner."""
 
-        node = CodeNode("test", config={
-            "node_type": "code",
+        node = runtime_code_node(di, "test", {
             "code": """async def run(args, state):
     state.result = "done"
     return {"result": "done"}"""
-        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
+        })
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(workflow_state(flow_id="code_context", unique_id=unique_id))
 
@@ -125,12 +125,11 @@ class TestCodeNode:
     ):
         """CodeNode исполняется только внутри durable workflow context."""
 
-        node = CodeNode("test", config={
-            "node_type": "code",
+        node = runtime_code_node(di, "test", {
             "code": """async def run(args, state):
     state.async_result = "async_done"
     return {"async_result": "async_done"}"""
-        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
+        })
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(workflow_state(flow_id="code_context", unique_id=unique_id))
 
@@ -140,12 +139,11 @@ class TestCodeNode:
     ):
         """CodeNode не мутирует state без durable command boundary."""
 
-        node = CodeNode("test", config={
-            "node_type": "code",
+        node = runtime_code_node(di, "test", {
             "code": """async def run(args, state):
     state.stage = "next"
     return {"stage": "next"}"""
-        }, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
+        })
         state = workflow_state(flow_id="code_context", unique_id=unique_id, stage="init")
         with pytest.raises(RuntimeError, match="requires durable workflow instance"):
             _ = await node.execute(state)

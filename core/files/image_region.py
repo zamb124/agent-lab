@@ -10,6 +10,7 @@ from io import BytesIO
 from PIL import Image
 from pydantic import Field, model_validator
 
+from core.ai.router_flow import ProxyTurn
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, ImageModelOptions
 from core.context import require_active_company
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
@@ -18,7 +19,7 @@ from core.files.models import FileRecord
 from core.files.reader import FileReader
 from core.files.reader.models import FileReadKind
 from core.files.reader.nested import read_page_raster_bytes
-from core.files.reader.service import iter_pdf_read_pages, read_stored_file_by_id
+from core.files.reader.service import read_pdf_pages, read_stored_file_by_id
 from core.files.registry import build_file_create_spec
 from core.files.service import FilesService
 from core.logging import get_logger
@@ -168,14 +169,11 @@ async def page_raster_bytes(*, file_id: str, page: int) -> bytes:
     info = FileReader().recognize_file_type(file_name=original_name, head=raw[:8192])
     if info.detected_kind is FileReadKind.PDF:
         warnings: list[str] = []
-        pages = list(
-            iter_pdf_read_pages(
-                raw,
-                original_name,
-                page_indices={page},
-                force_raster=True,
-                warnings=warnings,
-            )
+        pages = read_pdf_pages(
+            raw,
+            page_indices={page},
+            force_raster=True,
+            warnings=warnings,
         )
         if not pages:
             raise ValueError(f"PDF page {page} out of range")
@@ -386,6 +384,7 @@ async def persist_page_reference(
 async def locate_image_regions(
     image_gen: ImageGenClient,
     *,
+    turn: ProxyTurn,
     sections: JsonArray,
     crop_prompt_template: str,
     files_service: FilesService,
@@ -415,6 +414,7 @@ async def locate_image_regions(
             cropped_items.append(
                 await _crop_item_photo(
                     image_gen=image_gen,
+                    turn=turn.part(len(out_sections)).part(len(cropped_items)),
                     files_service=files_service,
                     company_id=company_id,
                     item=item,
@@ -432,6 +432,7 @@ async def locate_image_regions(
 async def _crop_item_photo(
     *,
     image_gen: ImageGenClient,
+    turn: ProxyTurn,
     files_service: FilesService,
     company_id: str,
     item: JsonObject,
@@ -507,7 +508,7 @@ async def _crop_item_photo(
         ingredients=_item_ingredients(item),
     )
     try:
-        edited = await image_gen.edit(ImageGenSpec(prompt=crop_prompt, references=(page_ref,)))
+        edited = await image_gen.edit(ImageGenSpec(prompt=crop_prompt, references=(page_ref,)), turn=turn.part(0))
         file_ids = edited.file_ids
     except (ValueError, RuntimeError) as exc:
         logger.warning(
@@ -531,7 +532,7 @@ async def _crop_item_photo(
         )
         try:
             studio_edit = await image_gen.edit(
-                ImageGenSpec(prompt=studio_prompt, references=(crop_id,))
+                ImageGenSpec(prompt=studio_prompt, references=(crop_id,)), turn=turn.part(1)
             )
             studio_ids = studio_edit.file_ids
         except (ValueError, RuntimeError) as exc:

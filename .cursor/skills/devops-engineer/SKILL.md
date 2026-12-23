@@ -1,6 +1,6 @@
 ---
 name: devops-engineer
-description: DevOps инженер Платформы. Знает SSH-доступ root@77.91.94.127 (единственная нода master+GPU), полностью владеет MicroK8s + Helm-чартом deploy/helm/agent-lab/, observability стеком (Loki/Tempo/Grafana/Alloy), NVIDIA/litserve на master. Использовать при операциях на проде, диагностике подов, помощи с инцидентами, изменении инфраструктуры, добавлении ингресса/деплоймента/PVC, бэкапе/restore Postgres, продлении TLS, или когда пользователь упоминает SSH/microk8s/kubectl/helm/cert-manager/postgres/redis/loki/tempo/grafana/ingress/litserve/GPU/прод/деплой.
+description: DevOps инженер Платформы. Знает SSH-доступ root@77.91.94.127 (единственная нода master+GPU), полностью владеет MicroK8s + Helm-чартом deploy/helm/agent-lab/, observability стеком (Loki/Tempo/Grafana/Alloy), NVIDIA/Inference на master. Использовать при операциях на проде, диагностике подов, помощи с инцидентами, изменении инфраструктуры, добавлении ингресса/деплоймента/PVC, бэкапе/restore Postgres, продлении TLS, или когда пользователь упоминает SSH/microk8s/kubectl/helm/cert-manager/postgres/redis/loki/tempo/grafana/ingress/inference/GPU/прод/деплой.
 ---
 
 # DevOps Engineer — Платформа
@@ -39,7 +39,7 @@ description: DevOps инженер Платформы. Знает SSH-досту
 
 | Роль | IP | SSH | hostname / canal | Что бежит |
 |---|---|---|---|---|
-| **master** | `77.91.94.127` | `ssh root@77.91.94.127` | `master`, microk8s `1.35/stable`, `accelerator=nvidia-gpu` | control-plane, все StatefulSets, apps, workers, livekit, onlyoffice, coturn, traefik, alloy, `provider-litserve` (`nvidia.com/gpu: 1`), NVIDIA k8s-device-plugin |
+| **master** | `77.91.94.127` | `ssh root@77.91.94.127` | `master`, microk8s `1.35/stable`, `accelerator=nvidia-gpu` | control-plane, все StatefulSets, apps, workers, livekit, onlyoffice, coturn, traefik, alloy, `inference` (`nvidia.com/gpu: 1`), NVIDIA k8s-device-plugin |
 
 NVIDIA-стек (host): `deploy/scripts/bootstrap-nvidia.sh` (из `bootstrap-master.sh`) — driver через `ubuntu-drivers autoinstall`, `nvidia-container-toolkit`, drop-in `/etc/containerd/conf.d/99-nvidia.toml`, `imports` в containerd-template. Taint `dedicated=gpu` не ставится.
 
@@ -98,7 +98,7 @@ gh secret set KUBECONFIG_B64 --repo "$(git remote get-url origin | sed -E 's/.*[
 | livekit + livekit-egress | Deployment | master (hostNetwork) | `livekit.nodeName` / `livekitEgress.nodeName` | — | WebRTC сигналинг + egress; при смене ноды → `rebind-public-node.sh` |
 | coturn | DaemonSet | master (hostNetwork) | `coturn.nodeName` | — | TURN-сервер для WebRTC; при смене → `rebind-public-node.sh` |
 | onlyoffice | Deployment | master | `onlyoffice.nodeName` | — | OnlyOffice DocumentServer (CE) |
-| provider-litserve | Deployment | **master** | `litserve.nodeName` | 100Gi (`litserve.modelCacheSize`) | Эмбеддинги, rerank и audio (STT/TTS/VAD); `nodeName` в `gpuNodeNames` → `nvidia.com/gpu: 1` |
+| inference | Deployment | **master** | размещение GPU | Собственный кэш весов на PVC. Проверка ревизии → `inference.mdc` § Инварианты |
 | nvidia-device-plugin | DaemonSet | master | — (label `accelerator=nvidia-gpu`) | — | NVIDIA k8s-device-plugin v0.20.1 — публикует `nvidia.com/gpu` в Allocatable (nvcr anonymous pull закрыт → образ собран локально, см. troubleshooting §5) |
 | portainer | Deployment (community-аддон, если `microk8s enable portainer` прошёл) | master | — (вне Helm-чарта) | — | UI кластера на NodePort `30777` / `30779`; сейчас на BM аддон disabled |
 | 4 Ingress | platform / livekit / onlyoffice / grafana | — | — | — | TLS через wildcard Secret `platform-tls` (выпускается `setup-wildcard-tls.sh`) |
@@ -134,12 +134,9 @@ kubectl describe pod -n platform <pod>
 kubectl logs -n platform deployment/<svc> -f --tail=200 [-c <container>]
 kubectl exec -n platform postgres-0 -- psql -U platform_user -l
 kubectl exec -n platform redis-0 -- redis-cli info
-kubectl exec -n platform deployment/provider-litserve -- nvidia-smi
-# Audio эндпоинты provider-litserve (in-cluster, без выхода через ingress)
-kubectl exec -n platform deployment/provider-litserve -- \
-  curl -sS http://127.0.0.1:8014/v1/models | head -c 400
-kubectl get certificate -n platform
-kubectl describe certificate platform-tls -n platform
+kubectl exec -n platform deployment/inference -- nvidia-smi
+# Сверь реплику и поколение в консоли Router
+
 kubectl get events -n platform --sort-by='.lastTimestamp' | tail -30
 helm history agent-lab -n platform
 helm rollback agent-lab <REV> -n platform
@@ -175,7 +172,7 @@ helm rollback agent-lab <REV> -n platform
 | `cluster-health.sh` | Полная health-проверка | локально / master / **CI** |
 | `openfga_bootstrap_cluster.sh` | Store + model pin → Secret `openfga-ids` + helm `--set` | локально / CI; **`make k8s-openfga-bootstrap`** |
 | `openfga_backfill_cluster.sh` | SQL/KV roster → OpenFGA tuples внутри пода `flows` | локально / master; **`make k8s-openfga-backfill`** |
-| `build_helm_node_sets.sh` | Строит `--set <svc>.nodeName=<node>` из ENV (APPS_NODE/WORKERS_NODE/DATA_NODE/PUBLIC_NODE/LITSERVE_NODE/SERVICE_OVERRIDES). Вызывается из CI шага Helm upgrade. | CI / локально |
+| `build_helm_node_sets.sh` | Строит `--set <svc>.nodeName=<node>` из ENV (APPS_NODE/WORKERS_NODE/DATA_NODE/PUBLIC_NODE/INFERENCE_NODE/SERVICE_OVERRIDES). Вызывается из CI шага Helm upgrade. | CI / локально |
 | `migrate-pvc.sh` | Переносит StatefulSet с данными на другую ноду: backup → helm upgrade → delete PVC → helm upgrade → restore. `bash migrate-pvc.sh <component> <new_node>` | локально / master |
 | `rebind-public-node.sh` | Обновляет DNS A-записи apex-доменов (`linnex.io`, `humanitec.ru`) через Reg.ru API и переносит hostNetwork-сервисы (livekit/coturn) на новую ноду. `bash rebind-public-node.sh <node> <ip>` | локально / master |
 | `helm_clear_pending_release.sh` | Снять блокировку Helm `another operation is in progress` (удалить только pending-* release Secret) | локально / master; **`make k8s-helm-clear-pending`** |
@@ -247,42 +244,12 @@ helm rollback agent-lab <REV> -n platform
 3. `storageClassName: {{ .Values.storageClassName }}` (microk8s-hostpath).
 4. PR + deploy. `kubectl get pvc -n platform` → Bound.
 
-### Voice / speech (STT/TTS/VAD): диагностика
+### Диагностика речи и локальных моделей
 
-См. также `.cursor/rules/voice.mdc`.
-
-1. Канон выбора провайдера в кластере: ENV `VOICE__STT__/VOICE__TTS__/VOICE__VAD__*`
-   (Pydantic `settings.voice.{stt,tts,vad}.*`) — это **только** deployment-default.
-   Per-company override живёт в БД таблице `company_voice_providers`, per-call —
-   в `SpeechOverride` (request scope). Прямая правка ENV/секрета **не отменяет**
-   per-company запись; смотри сначала её.
-2. `provider-litserve` (порт 8014) обслуживает `/v1/audio/transcriptions`,
-   `/v1/audio/speech`, `/v1/audio/vad` для backend `litserve`. Проверка из
-   master:
-   ```bash
-   POD=$(kubectl get pod -n platform -l app=provider-litserve -o jsonpath='{.items[0].metadata.name}')
-   kubectl exec -n platform "$POD" -- wget -qO- http://127.0.0.1:8014/v1/models | head -c 400
-   kubectl logs -n platform "$POD" --tail=200
-   ```
-3. Симптом «нет звука у пользователя» / «ошибка распознавания»:
-   - `kubectl logs -n platform deployment/voice --tail=500 | rg 'voice_resolver|stt|tts|vad'`;
-   - найти `request_id` в логах → дотащить до Loki / Grafana по сквозному `request_id`.
-   - проверить, нет ли в БД per-company override на «битого» провайдера:
-     ```bash
-     kubectl exec -n platform postgres-0 -- \
-       psql -U platform_user -d agent_shared -c \
-         "SELECT company_id, kind, provider, model, updated_at FROM company_voice_providers WHERE company_id='<id>';"
-     ```
-4. Yandex/Sber секреты не подъехали: `kubectl get secret platform-secrets -n platform -o jsonpath='{.data.stt-yandex-api-key}' | base64 -d | head -c 5`
-   (если пусто — проверь GitHub Secret `VOICE__STT__YANDEX__API_KEY`,
-   `helm_platform_secrets_json.sh`, после `make k8s-secrets-sync` пересоздай
-   под voice/flows: `kubectl rollout restart deploy/voice deploy/flows -n platform`).
-5. `cluster-health.sh` секция «Provider Litserve (audio)» проверяет наличие
-   эндпоинтов и доступность пода — должна быть `[OK]` после деплоя.
-6. GPU-ноду рестартили — проверь `kubectl exec deployment/provider-litserve -- nvidia-smi`
-   (драйвер) и cold-start модели (логи `gigaam-v3-rnnt-ru` / `silero-tts-v5-5-ru` /
-   `silero-vad-v5` загружаются один раз на старт пода).
-7. `voice` и `provider-litserve` оба на `master`. GPU-образ тянется из `linnex.cr.cloud.ru` через pre-pull/pull secret.
+1. По идентификатору запроса сверь цепочку Voice, Router, исполнителя и квитанцию Billing. Область вызова и параметры сессии → `voice.mdc` § Инварианты.
+2. Сверь права на метод, профиль проекта, язык и голос. Проверь срок готовности нужной реплики, поколение, глубину очереди и свободную память на устройстве → `inference.mdc` § Инварианты.
+3. На стенде выполни пробу через Router в той же области. Сопоставь первый фрагмент аудио, завершение, обрыв и отмену. Не записывай тела и ключи. При отказе оборудования проверь состояние пода, драйвер, метрики памяти и события планировщика.
+4. Перед обслуживанием узла останови допуск к его размещениям и дождись завершения потоков. После запуска подтверди готовность каждой ревизии служебной пробой и доступность её маршрута. Проверь независимый облачный запрос при недоступности GPU.
 
 ### Расследование инцидента
 

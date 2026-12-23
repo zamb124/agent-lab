@@ -1,9 +1,13 @@
 """Use the supervisor's verified endpoints. Standalone pytest probes on first use."""
 
+import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 
 import pytest
+import pytest_asyncio
 
+from core.config.models import InferenceSTTModelEntry, InferenceTTSModelEntry
 from scripts.testing.resources import Startup, startup_status
 from scripts.testing.stack import (
     CENTRIFUGO_ORIGIN,
@@ -12,7 +16,7 @@ from scripts.testing.stack import (
     taskiq_redis,
     taskiq_stream_ready,
 )
-from tests.fixtures.shared_setup import SharedSetup
+from tests.fixtures.shared_setup import SharedSetup, exclusive_slot
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
 
@@ -78,15 +82,55 @@ def sandbox_services(live_stack: LiveStack, sandbox_service: None) -> dict[str, 
 
 
 @pytest.fixture(scope="session")
-def provider_litserve_service(live_stack: LiveStack) -> None:
-    """provider_litserve на 9014 (embeddings/rerank, placeholder backend)."""
-    _ = live_stack.http("provider_litserve")
+def inference_service(live_stack: LiveStack) -> None:
+    """Проверить процесс Inference. Готовность весов проверяется отдельно."""
+    _ = live_stack.http("inference")
+
+
+def live_speech_entries() -> tuple[InferenceSTTModelEntry, InferenceTTSModelEntry]:
+    """Resolve the seed from the Inference process, including its service-specific settings."""
+    from apps.inference.config import InferenceServiceSettings
+    from core.app.factory import load_service_settings
+
+    settings, _ = load_service_settings("inference", InferenceServiceSettings)
+    infra = settings.inference.infra
+    if not infra.stt_models or not infra.tts_models:
+        raise ValueError("Live speech requires configured STT and TTS models")
+    return infra.stt_models[0], infra.tts_models[0]
+
+
+@pytest_asyncio.fixture
+async def live_speech_ready(
+    setup_database_before_tests: None, inference_service: None, frontend_service: None,
+) -> None:
+    """Wait for actual snapshots and Router warmup before opening a microphone."""
+    from core.models.inference_model import InferenceModel
+
+    stt, tts = live_speech_entries()
+    expected = (("stt", stt), ("tts", tts))
+    async with asyncio.timeout(420):
+        while True:
+            for kind, entry in expected:
+                row = await InferenceModel.by_api_model_id(entry.api_model_id)
+                if row is None:
+                    break
+                assert row.kind == kind and row.hf_model_id == entry.hf_model_id, row.api_model_id
+                if row.status in ("failed", "deleted"):
+                    raise AssertionError(f"Speech placement {row.api_model_id} is {row.status}: {row.error}")
+                if not row.routable:
+                    break
+                assert row.artifact_digest and row.artifact_revision and row.artifact_revision != "test"
+                if entry.revision:
+                    assert row.artifact_revision == entry.revision
+            else:
+                return
+            await asyncio.sleep(0.5)
 
 
 @pytest.fixture(scope="session")
-def rag_service(live_stack: LiveStack, provider_litserve_service: None) -> None:
+def rag_service(live_stack: LiveStack, inference_service: None) -> None:
     """RAG API на 9002 (pgvector, документы, namespace)."""
-    _ = provider_litserve_service
+    _ = inference_service
     _ = live_stack.http("rag")
 
 
@@ -224,7 +268,7 @@ def all_services(
     sync_service: None,
     office_service: None,
     search_service: None,
-    provider_litserve_service: None,
+    inference_service: None,
 ) -> dict[str, str]:
     """Проверяет готовность всех сервисов платформы для полных E2E тестов."""
     _ = (
@@ -235,10 +279,20 @@ def all_services(
         sync_service,
         office_service,
         search_service,
-        provider_litserve_service,
+        inference_service,
     )
-    services = ("flows", "rag", "networkle", "frontend", "sync", "office", "search", "provider_litserve", "sandbox")
+    services = ("flows", "rag", "networkle", "frontend", "sync", "office", "search", "inference", "sandbox")
     return {
         **{name: live_stack.http(name) for name in services},
         "s3_endpoint": TEST_DATABASE_ENV["S3__ENDPOINT_URL"],
     }
+
+
+@pytest_asyncio.fixture
+async def native_window_slot() -> AsyncIterator[None]:
+    """Reserve focus before the scenario deadline, including application restarts."""
+    from tests.ui.desktop.binaries import desktop_binary
+
+    _ = await desktop_binary("linnex-agent-app")
+    async with exclusive_slot("desktop-e2e"):
+        yield

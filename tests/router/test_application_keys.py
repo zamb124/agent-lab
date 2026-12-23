@@ -6,12 +6,19 @@ from uuid import uuid4
 
 import pytest
 from httpx2 import AsyncClient
-from openai import APIStatusError, AuthenticationError, PermissionDeniedError
+from openai import APIStatusError, AuthenticationError, BadRequestError, PermissionDeniedError
 from pydantic import SecretStr, ValidationError
 
 from apps.frontend.di import FrontendDi
+from core.ai.models.model_record import AIModelRecord
+from core.ai.providers import AICapability
 from core.ai.router_access import AdmissionTiming
-from core.ai.router_control import RouterCall, RouterControl
+from core.ai.router_control import (
+    RouterCall,
+    RouterControl,
+    UnsupportedImageParameter,
+    image_parameters,
+)
 from core.ai.router_routes import RouterAdapter, RouterDeployment, RouterTarget
 from core.billing.router import RouterReceipt
 from core.config.models import (
@@ -25,9 +32,8 @@ from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company, User, UserStatus
 from core.models.router_key import RouterMethod
 from core.models.router_operation import RouterOperation
-from core.types import JsonObject, parse_json_object, require_json_object
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.fixtures.auth import set_test_company_member_roles
-from tests.fixtures.router_billing import router_rate
 from tests.router.application import (
     CONTROL,
     CUSTOM,
@@ -49,7 +55,6 @@ from tests.router.native import (
     gemini_payload,
 )
 
-__all__ = ["router_rate"]
 
 async def test_private_control_protocol(
     frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
@@ -121,6 +126,127 @@ async def test_key_page_counts_visible_keys_across_pages(
         assert [require_json_object(item, "key")["name"] for item in items] == ([mode_name] if mode_name else [])
 
 
+def _router_counts(metrics: str) -> dict[str, int]:
+    return {
+        name: int(value) for line in metrics.splitlines()
+        if line.startswith("router_") and "{" not in line
+        for name, value in [line.split()]
+        if name.endswith(("_seconds_count", "_total"))
+    }
+
+
+async def _application_counts(url: str) -> dict[str, int]:
+    async with AsyncClient(trust_env=False) as probe:
+        response = await probe.get(f"{url.removesuffix('/v1')}/metrics")
+        assert response.status_code == 200
+        return _router_counts(response.text)
+
+
+async def test_byok_application_uses_only_requested_backups(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    before = await _application_counts(application_url)
+    models = ["test/busy", "test/chat"]
+    record, secret = await issue_application_key(frontend_client, auth_headers, {**policy("byok"), "models": models})
+    backup = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id=models[1], methods=["chat/completions"], revision="backup",
+        provider="custom:lab", provider_model="upstream", endpoint=origin + "/v1", egress="direct",
+    )
+    await attach_chat_provider(frontend_client, auth_headers, backup)
+    primary = backup.model_copy(update={"model_id": models[0], "provider": "custom:busy", "revision": "primary"})
+    await attach_chat_provider(frontend_client, auth_headers, primary, key="limited-pool-key")
+    access = application_access(backup, frontend_di, control)
+    access.deployment.routes = [primary, backup]
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    async with sdk(application_url, secret) as client:
+        without_backups: tuple[JsonObject, ...] = ({}, {"fallback_models": []})
+        for extras in without_backups:
+            with pytest.raises(APIStatusError) as refused:
+                _ = await client.chat.completions.create(
+                    model=models[0], messages=[{"role": "user", "content": "hello"}], extra_body=extras,
+                )
+            assert refused.value.status_code == 429
+            assert "x-linnex-model-refused" not in refused.value.response.headers
+        assert sends == ["Bearer limited-pool-key"] * 2
+        result = await client.chat.completions.with_raw_response.create(
+            model=models[0], messages=[{"role": "user", "content": "hello"}], extra_body={"fallback_models": models[1:]},
+        )
+        assert result.headers["x-linnex-fallbacks"] == "1" and result.parse().model == models[1]
+        assert sends[2:] == ["Bearer limited-pool-key", "Bearer client-key"]
+        page = await frontend_client.get(
+            f"{KEYS}/project-activity", headers=auth_headers,
+            params={"project_id": "support", "operation_id": result.headers["x-request-id"]},
+        )
+        assert page.status_code == 200
+        items = require_json_array(parse_json_object(page.content)["items"], "activity")
+        assert [require_json_object(item)["model_id"] for item in items] == models[::-1]
+        assert [require_json_object(item)["state"] for item in items] == ["settled", "rejected"]
+    # The gateway also serves preceding cases in this worker. Compare only this scenario.
+    after = await _application_counts(application_url)
+    assert after["router_model_fallbacks_total"] - before["router_model_fallbacks_total"] == 1
+    assert after["router_proxy_replacements_total"] == before["router_proxy_replacements_total"]
+
+
+async def test_builtin_byok_catalog_respects_status_and_method_context(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    record, secret = await issue_application_key(
+        frontend_client, auth_headers, {**policy("byok"), "methods": ["chat/completions", "responses"]},
+    )
+    item = AIModelRecord(
+        provider="openai", model_id=uuid4().hex, availability_status="disabled",
+        capabilities=(AICapability.LLM_CHAT,), context_length=131072,
+    )
+    target = RouterTarget(
+        company_id=record.company_id, project_id="support", user_id=record.created_by,
+        model_id="test/chat", methods=["chat/completions"], revision="first", byok_task=AICapability.LLM_CHAT,
+        provider=item.provider, provider_model=item.model_id, endpoint=origin + "/v1", egress="direct",
+    )
+    saved = await frontend_client.put("/frontend/api/settings/ai-providers/llm_chat", headers=auth_headers, json={
+        "provider": target.provider, "model": target.provider_model, "api_key": "client-key", "base_url": target.endpoint,
+    })
+    assert saved.status_code == 200
+    access = application_access(target, frontend_di, control)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+
+    async def preview() -> JsonObject:
+        response = await frontend_client.get(f"{KEYS}/project-models", headers=auth_headers)
+        assert response.status_code == 200
+        rows = require_json_array(parse_json_object(response.content)["items"], "projects")
+        return require_json_object(require_json_object(rows[0])["byok"])
+
+    try:
+        _ = await AIModelRecord.set(item)
+        async with sdk(application_url, secret) as client:
+            assert not await preview()
+            assert not (await client.models.list()).data
+            item.availability_status = "available"
+            _ = await AIModelRecord.set(item)
+            offers = require_json_array((await preview())["test/chat"], "methods")
+            assert require_json_object(offers[0])["context_length"] == 131072
+            assert (await client.models.retrieve("test/chat")).to_dict()["context_length"] == 131072
+            other = RouterTarget(
+                company_id=record.company_id, project_id="support", user_id=record.created_by,
+                model_id="test/chat", methods=["responses"], revision="second", provider="custom:lab",
+                provider_model="upstream", endpoint=target.endpoint, egress="direct",
+            )
+            await attach_chat_provider(frontend_client, auth_headers, other)
+            access.deployment.routes = [target, other]
+            offers = require_json_array((await preview())["test/chat"], "methods")
+            assert [require_json_object(o)["context_length"] for o in offers] == [131072, None]
+            model = (await client.models.retrieve("test/chat")).to_dict()
+            assert model["allowed_methods"] == ["chat/completions", "responses"]
+            assert "context_length" not in model
+            assert not sends
+    finally:
+        _ = await AIModelRecord.delete_by_id(item.ai_model_id)
+
+
 @pytest.mark.parametrize("mode", ["byok", "managed"])
 async def test_application_key_lifecycle(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
@@ -164,6 +290,13 @@ async def test_application_key_lifecycle(
         _ = await Company.add_balance(record.company_id, 10)
         await BillingResourcePrice.replace_catalog(record.company_id, {"llm": {"*": 0.001}})
     async with sdk(url, secret) as client:
+        with pytest.raises(PermissionDeniedError):
+            _ = await client.chat.completions.create(
+                model="test/chat", messages=[{"role": "user", "content": "hello"}],
+                extra_body={"fallback_models": ["another-project/model"]},
+            )
+        assert not sends
+
         async def ask(model: str = "test/chat", *, retry: str = "first") -> str:
             result = await client.chat.completions.with_raw_response.create(
                 extra_headers={"Idempotency-Key": retry}, model=model, messages=[{"role": "user", "content": "token-price"}],
@@ -179,6 +312,18 @@ async def test_application_key_lifecycle(
             assert not (await client.models.list()).data
             with pytest.raises(PermissionDeniedError):
                 _ = await ask()
+        if managed:
+            blocked = AIModelRecord(provider="openai", model_id=key_id, availability_status="disabled")
+            access.deployment.routes = [target.model_copy(update={"provider_model": blocked.model_id})]
+            assert [item.id for item in (await client.models.list()).data] == ["test/chat"]
+            try:
+                _ = await AIModelRecord.set(blocked)
+                assert not (await client.models.list()).data
+                with pytest.raises(PermissionDeniedError):
+                    _ = await ask()
+                assert not sends
+            finally:
+                _ = await AIModelRecord.delete_by_id(blocked.ai_model_id)
         access.deployment.routes = [
             target.model_copy(update={"project_id": "other", "revision": "foreign"}),
             target.model_copy(update={"methods": ["responses"]}), target,
@@ -188,13 +333,22 @@ async def test_application_key_lifecycle(
         snapshot_models = parse_json_object(preview.content)
         assert snapshot_models["total"] == 2
         assert snapshot_models["items"] == [{
-            "project_id": "support", mode: {"test/chat": ["responses", "chat/completions"]},
+            "project_id": "support", mode: {"test/chat": [
+                {"method": "responses", "provider": target.provider, "byok_task": None, "image_parameters": None,
+                 "context_length": None,
+                 "provider_label": "OpenAI" if managed else "Lab"},
+                {"method": "chat/completions", "provider": target.provider, "byok_task": None, "image_parameters": None,
+                 "context_length": None,
+                 "provider_label": "OpenAI" if managed else "Lab"},
+            ]},
             "byok" if managed else "managed": {},
         }]
         assert not any(value in preview.text for value in (secret, SERVICE_TOKEN, origin, "client-key", "provider-key"))
         models = (await client.models.list()).data
         assert [model.id for model in models] == ["test/chat"]
         assert models[0].to_dict()["allowed_methods"] == ["chat/completions"]
+        assert models[0].to_dict()["capabilities"] == ["llm_chat"]
+        assert "custom:lab" not in models[0].model_dump_json()
         assert (await client.models.retrieve("test/chat")).to_dict() == models[0].to_dict()
         with pytest.raises(PermissionDeniedError):
             _ = await client.embeddings.create(model="test/chat", input="example")
@@ -241,6 +395,24 @@ async def test_application_key_lifecycle(
         assert operation and operation.state == "settled" and operation.principal_id == key_id
         assert len(operation.connection_revision) == 64
         assert operation.charged_rub == (Decimal("0.105") if managed else 0)
+        activity = await frontend_client.get(f"{KEYS}/project-activity?project_id=support", headers=auth_headers)
+        assert activity.status_code == 200
+        rows = [require_json_object(row) for row in require_json_array(parse_json_object(activity.content)["items"])]
+        assert rows[0]["operation_id"] == operation_id and rows[0]["billing_mode"] == mode
+        assert Decimal(str(rows[0]["charged_rub"])) == operation.charged_rub
+        assert rows[0]["state"] == "settled" and Decimal(str(rows[0]["held_rub"])) == 0
+        assert not {"network_path", "connection_revision", "receipt", "principal_id", "tariff"} & rows[0].keys()
+        lookup = f"{KEYS}/project-activity?operation_id={operation.operation_id}&project_id="
+        match = await frontend_client.get(lookup + "support", headers=auth_headers)
+        assert match.json()["items"] == rows
+        assert not activity.json()["has_more"] and activity.json()["next_cursor"] is None
+        for invalid in ("", f"&operation_id={operation.operation_id}"):
+            bad_page = await frontend_client.get(
+                f"{KEYS}/project-activity?project_id=support&cursor=invalid{invalid}", headers=auth_headers,
+            )
+            assert bad_page.status_code in (400, 422)
+        other = await frontend_client.get(lookup + "other", headers=auth_headers)
+        assert other.json()["items"] == []
         with pytest.raises(APIStatusError) as repeated:
             _ = await ask()
         assert repeated.value.status_code == 409 and repeated.value.code == "operation_already_admitted"
@@ -341,8 +513,133 @@ async def test_application_key_lifecycle(
     assert page["total"] == 1 and page["items"] == []
 
 
+def test_reference_limits_are_inclusive_and_require_measured_dimensions() -> None:
+    rule = {"min": 1, "max": 3, "min_edge": 256, "max_pixels": 16777216}
+    limits = image_parameters({"image_parameters": {"input_references": rule}}, editing=True)
+    assert limits is not None
+    call = RouterCall(
+        operation_id=uuid4(), request_digest="a" * 64, idempotency_digest=None, endpoint="images/edits",
+        api_version=None, model="test/image", fields=["image"], stream=False, body_bytes=512, max_tokens=None,
+        pricing_dimensions={"input_images": 2, "images": 1, "smallest_input_edge": 256, "largest_input_pixels": 16777216},
+    )
+    call.check_image_parameters(limits)
+    for name, wrong, code in (
+        ("smallest_input_edge", 255, "image_edge_too_short"),
+        ("largest_input_pixels", 16777217, "image_pixel_limit_exceeded"),
+    ):
+        current = call.pricing_dimensions.pop(name)
+        with pytest.raises(UnsupportedImageParameter) as missing:
+            call.check_image_parameters(limits)
+        assert missing.value.code == code
+        call.pricing_dimensions[name] = wrong
+        with pytest.raises(UnsupportedImageParameter) as invalid:
+            call.check_image_parameters(limits)
+        assert invalid.value.code == code
+        call.pricing_dimensions[name] = current
+    for invalid_limit in (False, 0, -1, "256", 2**53):
+        assert image_parameters({"image_parameters": {
+            "input_references": {**rule, "min_edge": invalid_limit},
+        }}, editing=True) is None
+
+
+async def test_managed_image_catalog_and_billing(
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
+    application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    origin, sends, _ = router_control_url
+    model = "test/image"
+    owner, secret = await issue_application_key(frontend_client, auth_headers, {
+        **policy("managed"), "models": [model], "methods": ["images/generations", "images/edits"],
+    })
+    _ = await Company.objects.filter(company_id=owner.company_id).update(
+        tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
+    )
+    item = AIModelRecord(provider="openrouter", model_id=f"image-{uuid4().hex}", capabilities=(AICapability.IMAGE_EDIT,))
+    target = RouterTarget(
+        company_id=owner.company_id, project_id="support", user_id=owner.created_by,
+        model_id=model, methods=["images/generations", "images/edits"], revision="image-v1", provider=item.provider,
+        provider_model=item.model_id, endpoint=origin + "/v1", egress="direct", maximum_usd=Decimal("0.02"),
+    )
+    access = application_access(target, frontend_di, control)
+    access.llm.openrouter = OpenRouterProviderConfig(api_key="provider-key", base_url=target.endpoint)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    async with sdk(application_url, secret) as client:
+        async def generate() -> str:
+            result = await client.images.with_raw_response.generate(
+                model=model, prompt="landscape", n=2, size="1024x1024", quality="high", response_format="b64_json",
+            )
+            return result.headers["x-request-id"]
+
+        assert not (await client.models.list()).data
+        try:
+            _ = await AIModelRecord.set(item)
+            assert not (await client.models.list()).data
+            with pytest.raises(PermissionDeniedError):
+                _ = await generate()
+            assert not sends
+            item.capabilities = (AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT)
+            item.payload["image_parameters"] = {
+                "n": {"type": "range", "min": 1, "max": 2},
+                "size": {"type": "boolean"},
+                "quality": {"type": "enum", "values": ["high"], "internal": "omit"},
+                "input_references": {"type": "range", "min": 0, "max": 3, "min_edge": 1, "max_pixels": 1},
+            }
+            _ = await AIModelRecord.set(item)
+            metadata = (await client.models.retrieve(model)).to_dict()
+            assert metadata["capabilities"] == ["image_gen", "image_edit"]
+            assert metadata["image_edit_parameters"] == {
+                "image": {"type": "range", "min": 1, "max": 3, "min_edge": 1, "max_pixels": 1},
+                "n": {"type": "range", "min": 1, "max": 2},
+                "size": {"type": "boolean"},
+                "quality": {"type": "enum", "values": ["high"]},
+            }
+            assert metadata["image_parameters"] == {
+                "n": {"type": "range", "min": 1, "max": 2},
+                "size": {"type": "boolean"},
+                "quality": {"type": "enum", "values": ["high"]},
+            }
+            for invalid in ({"n": 3}, {"quality": "medium"}, {"aspect_ratio": "1:1"},
+                            {"resolution": "1K", "size": "1024x1024"}, {"seed": 1}, {"size": "x1024"}):
+                with pytest.raises(BadRequestError) as rejected:
+                    _ = await client.images.generate(model=model, prompt="landscape", extra_body=invalid)
+                assert rejected.value.code == "unsupported_image_parameter"
+            assert not sends
+            operation = await RouterOperation.get(await generate())
+            assert sends == ["Bearer provider-key"]
+            assert operation and operation.state == "settled" and operation.tariff
+            assert operation.tariff["rate_id"] == usd_rub_rate.rate_id
+            assert operation.held_rub == 0 and operation.charged_rub == Decimal("1.23")
+            company = await Company.get(owner.company_id)
+            assert company and company.balance == 8.77
+            source = ("source.png", PNG, "image/png")
+            with pytest.raises(BadRequestError):
+                _ = await client.images.edit(model=model, prompt="edit", image=source, mask=source)
+            with pytest.raises(BadRequestError):
+                _ = await client.images.edit(model=model, prompt="edit", image=[source] * 4)
+            assert len(sends) == 1
+            item.payload["image_parameters"] = {
+                "input_references": {"type": "range", "min": 1, "max": 3, "min_edge": 256},
+            }
+            _ = await AIModelRecord.set(item)
+            with pytest.raises(BadRequestError) as too_small:
+                _ = await client.images.edit(model=model, prompt="retouch", image=[source, source])
+            assert too_small.value.code == "image_edge_too_short"
+            assert len(sends) == 1
+            item.payload["image_parameters"] = {
+                "input_references": {"type": "range", "min": 1, "max": 3, "min_edge": 1, "max_pixels": 1},
+            }
+            _ = await AIModelRecord.set(item)
+            edited = await client.images.with_raw_response.edit(model=model, prompt="retouch", image=[source, source])
+            edit_operation = await RouterOperation.get(edited.headers["x-request-id"])
+            assert edit_operation and edit_operation.state == "settled" and edit_operation.endpoint == "images/edits"
+            assert edit_operation.charged_rub == Decimal("1.23")
+            assert sends == ["Bearer provider-key"] * 2
+        finally:
+            _ = await AIModelRecord.delete_by_id(item.ai_model_id)
+
+
 async def test_managed_usd_from_project_to_settlement(
-    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, rate: ExchangeRate,
+    frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, usd_rub_rate: ExchangeRate,
     application_url: str, router_control_url: Router, control: RouterControl, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     origin, sends, _ = router_control_url
@@ -372,7 +669,7 @@ async def test_managed_usd_from_project_to_settlement(
         assert repeated.value.status_code == 409 and repeated.value.code == "operation_already_admitted"
     assert sends == ["Bearer provider-key"]
     assert operation and operation.state == "settled" and operation.receipt and operation.tariff
-    assert operation.tariff["rate_id"] == rate.rate_id
+    assert operation.tariff["rate_id"] == usd_rub_rate.rate_id
     assert Decimal(str(operation.tariff["multiplier"])) == Decimal("1.25")
     usage = require_json_object(operation.receipt["usage"])
     assert require_json_object(usage["prompt_tokens_details"])["cached_tokens"] == 80
@@ -454,7 +751,10 @@ async def test_custom_media_connection_lifecycle(
     )
     monkeypatch.setattr(frontend_di.router_http, "access", application_access(target, frontend_di, control))
     async with sdk(application_url, secret) as client:
-        assert (await client.models.retrieve(model)).to_dict()["allowed_methods"] == methods
+        metadata = (await client.models.retrieve(model)).to_dict()
+        assert metadata["allowed_methods"] == methods
+        assert metadata["capabilities"] == capabilities
+        assert "custom:media" not in str(metadata)
         embedded = await client.embeddings.create(model=model, input="example", encoding_format="float")
         assert embedded.data[0].embedding == [0.5, 0.25]
         ranked = require_json_object(await client.post(
@@ -704,6 +1004,9 @@ async def test_byok_local_load(
     _ = (RUN_DIR / "router-local-load.json").write_bytes(data)
     runs = report["runs"]
     assert isinstance(runs, list) and len(runs) == 18
+    initial = report["initial_metrics"]
+    assert isinstance(initial, str)
+    counts = _router_counts(initial)
     admitted = 0
     for entry in runs:
         run = require_json_object(entry)
@@ -716,7 +1019,8 @@ async def test_byok_local_load(
             stages = ("identity", "roles", "egress", "key_lock", "company_lock", "resolve", "reserve", "commit")
             lines = snapshot.splitlines()
             for metric in ("admission", "upstream_headers", "confirmation", *(f"admission_{stage}" for stage in stages)):
-                assert f"router_{metric}_seconds_count {admitted}" in lines, metric
+                name = f"router_{metric}_seconds_count"
+                assert f"{name} {counts[name] + admitted}" in lines, metric
             assert "127.0.0.1" not in snapshot and record.company_id not in snapshot and record.key_id not in snapshot
     assert admitted == 117
     assert sends == ["Bearer client-key"] * (2 * admitted)

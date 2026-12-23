@@ -15,6 +15,7 @@ from httpx2 import AsyncClient
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import BranchConfig, Edge, FlowConfig
+from apps.flows.src.state import ExecutionState
 from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
 from core.clients.llm.mock import MockLLMQueuedResponse
@@ -43,6 +44,7 @@ from tests.flows.agent_skills_harness import (
 from tests.flows.fixtures.bundles import install_lara
 from tests.flows.fixtures.external_api.main import external_api_app
 from tests.flows.fixtures.shares import ShareFlow
+from tests.flows.fixtures.state import workflow_state
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 
@@ -139,6 +141,11 @@ async def lara_channel(
     )
     assert member.status_code in (200, 201), member.text
     return channel_id
+
+
+@pytest.fixture
+def signed_workflow(signed_tool_actor: str) -> partial[ExecutionState]:
+    return partial(workflow_state, user_id=signed_tool_actor)
 
 
 @pytest.fixture(autouse=True)
@@ -369,14 +376,19 @@ async def remote_flow_server():
 
 
 @pytest.fixture
-async def share_flow(client: AsyncClient, unique_id: str) -> AsyncIterator[ShareFlow]:
-    """Изолированный echo-flow до первого хода."""
-    flow_id = f"share_session_{unique_id}"
+async def echo_flow(client: AsyncClient, unique_id: str) -> AsyncIterator[str]:
+    """Один изолированный маршрут A2A. Отправка в кодовую ноду требует слота Sandbox."""
+    flow_id = f"echo_{unique_id}"
     await create_echo_flow(client, flow_id)
     try:
-        yield ShareFlow(flow_id, f"ctx-{unique_id}")
+        yield flow_id
     finally:
         await delete_flow(client, flow_id)
+
+
+@pytest.fixture
+def share_flow(echo_flow: str, unique_id: str) -> ShareFlow:
+    return ShareFlow(echo_flow, f"ctx-{unique_id}")
 
 
 @pytest.fixture

@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from httpx2 import AsyncClient
 
 from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
@@ -18,12 +17,13 @@ from core.capabilities import (
     CodeExecutionKind,
     CodeValidationRequest,
 )
-from core.capabilities.models import SANDBOX_EXEC_PATH
-from core.types import JsonObject
+from core.capabilities.models import SANDBOX_EXEC_PATH, CodeExecutionResponse
+from core.types import JsonObject, require_json_object
 from tests.capabilities.capability_language_helpers import (
     documented_tool_names,
     required_sdk_names,
 )
+from tests.fixtures.clients import ServiceClients
 from tests.fixtures.sandbox import sandbox_policy
 from tests.flows.fixtures.editor import EditorCode
 from tests.sandbox.publication import SandboxActor, publish_function, validate_function
@@ -37,7 +37,8 @@ def test_builtin_ids_match_the_executable_catalog() -> None:
     assert builtin_tool_ids() == builtin_tools().keys()
 
 
-async def _request(
+async def _execute(
+    clients: ServiceClients,
     actor: SandboxActor,
     language: CapabilityLanguage,
     code: str,
@@ -46,10 +47,14 @@ async def _request(
     kind: CodeExecutionKind = "node",
     args: JsonObject | None = None,
     state: JsonObject | None = None,
-) -> dict[str, object]:
+    timeout: float = 30.0,
+) -> CodeExecutionResponse:
     source = _validation_request(actor, language, code, entrypoint=entrypoint, kind=kind)
     request = await publish_function(source, args=args or {"x": 41}, state=state or {}, actor=actor)
-    return request.model_dump(mode="json")
+    async with clients.open("sandbox", actor.correlation_headers, timeout=timeout) as client:
+        response = await client.post(SANDBOX_EXEC_PATH, json=request.model_dump(mode="json"))
+        response.raise_for_status()
+        return CodeExecutionResponse.model_validate_json(response.content, strict=True)
 
 
 def _validation_request(
@@ -97,27 +102,32 @@ def _bundle_inline_code_tools(*relative_paths: str) -> dict[str, dict[str, objec
     return tools
 
 
-def _bundle_tool_args(tool_id: str) -> JsonObject:
-    samples: dict[str, JsonObject] = {
-        "format_greeting": {"name": "Ada", "style": "formal"},
-        "react_profile_card_js": {"name": "Ada", "role": "admin"},
-        "react_priority_summary_ts": {"topic": "Billing", "priority": 9},
-        "react_order_score_go": {"amount": 1500},
-        "react_status_card_csharp": {"status": "open"},
-        "graph_extract_topic_python": {"text": "hello graph route"},
-        "graph_route_note_js": {"note": "custom note"},
-        "graph_escalation_hint_ts": {"severity": 9},
-        "graph_order_reference_go": {"number": "42"},
-        "graph_reply_footer_csharp": {"channel": "chat"},
-    }
-    return samples[tool_id]
+_BUNDLE_INPUTS: dict[str, JsonObject] = {
+    "format_greeting": {"name": "Ada", "style": "formal"},
+    "react_profile_card_js": {"name": "Ada", "role": "admin"},
+    "react_priority_summary_ts": {"topic": "Billing", "priority": 9},
+    "react_order_score_go": {"amount": 1500},
+    "react_status_card_csharp": {"status": "open"},
+    "graph_extract_topic_python": {"text": "hello graph route"},
+    "graph_route_note_js": {"note": "custom note"},
+    "graph_escalation_hint_ts": {"severity": 9},
+    "graph_order_reference_go": {"number": "42"},
+    "graph_reply_footer_csharp": {"channel": "chat"},
+}
+
+
+@pytest.fixture(scope="session")
+def bundle_tools() -> dict[str, dict[str, object]]:
+    tools = _bundle_inline_code_tools("example_react/nodes.json", "example_graph/flow.json")
+    assert tools.keys() == _BUNDLE_INPUTS.keys()
+    return tools
 
 
 @pytest.mark.asyncio
 @pytest.mark.no_test_doubles
 @pytest.mark.no_service_client_patch
-async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_services) -> None:
-    async with AsyncClient(timeout=30.0) as client:
+async def test_capability_manifest_and_docs_are_served_by_gateway(sandbox_services, service_clients: ServiceClients) -> None:
+    async with service_clients.open("sandbox", timeout=30.0) as client:
         manifest_response = await client.get(
             f"{sandbox_services['sandbox']}/sandbox/api/v1/capabilities/manifest",
             headers={"X-Request-Id": "test-request-id", "X-Trace-Id": "test-trace-id"},
@@ -260,25 +270,17 @@ Task<object?> {name}(Dictionary<string, object?> args, Dictionary<string, object
 @pytest.mark.parametrize("language", CAPABILITY_LANGUAGES)
 @pytest.mark.parametrize("entrypoint", [None, "calculate"], ids=["default", "custom"])
 async def test_runner_executes_real_code(
-    sdk_actor: SandboxActor, sandbox_services, language: CapabilityLanguage, entrypoint: str | None,
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, entrypoint: str | None,
 ) -> None:
     key = "value" if entrypoint else "x"
     name = entrypoint or "run"
     if language in {"go", "csharp"}:
         name = name.capitalize()
     code = _increment_program(language, name, key)
-    payload = await _request(sdk_actor, language, code, entrypoint=name if entrypoint else None)
-    async with AsyncClient(timeout=60.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "completed", body.get("error")
-    assert body["result"] == {"ok": 42}
-    assert body["state"] == {key: 42}
+    body = await _execute(service_clients, sdk_actor, language, code, entrypoint=name if entrypoint else None, timeout=60.0)
+    assert body.status == "completed", body.error
+    assert body.result == {"ok": 42}
+    assert body.state == {key: 42}
 
 
 _VALIDATION_CASES = [
@@ -335,6 +337,7 @@ async def test_invalid_typescript_is_rejected_at_build_time(sdk_actor: SandboxAc
 
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm
 async def test_flows_code_validate_go_uses_sandbox_runner(
     flows_client_http,
     auth_headers_system,
@@ -373,55 +376,36 @@ async def test_flows_code_validate_go_uses_sandbox_runner(
 
 
 @pytest.mark.asyncio
-async def test_python_runner_does_not_evaluate_annotations_at_load(sdk_actor: SandboxActor, sandbox_services) -> None:
-    payload = await _request(
-        sdk_actor, "python",
+async def test_python_runner_does_not_evaluate_annotations_at_load(sdk_actor: SandboxActor, service_clients: ServiceClients) -> None:
+    body = await _execute(service_clients, sdk_actor, "python",
         "async def calculate(args: MissingArgsAlias, state) -> JsonDict:\n"
         "    state['value'] = args['x'] + 1\n"
         "    return {'ok': state['value']}\n",
     )
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "completed", body
-    assert body["result"] == {"ok": 42}
-    assert body["state"] == {"value": 42}
+    assert body.status == "completed", body
+    assert body.result == {"ok": 42}
+    assert body.state == {"value": 42}
 
 
 @pytest.mark.asyncio
-async def test_python_runner_accepts_future_annotations_import(sdk_actor: SandboxActor, sandbox_services) -> None:
-    payload = await _request(
-        sdk_actor, "python",
+async def test_python_runner_accepts_future_annotations_import(sdk_actor: SandboxActor, service_clients: ServiceClients) -> None:
+    body = await _execute(service_clients, sdk_actor, "python",
         "from __future__ import annotations\n\n"
         "from typing import Any\n\n"
         "async def run(args: dict[str, Any], state: Any):\n"
         "    state['value'] = args['x'] + 1\n"
         "    return {'ok': state['value']}\n",
     )
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "completed", body
-    assert body["result"] == {"ok": 42}
-    assert body["state"] == {"value": 42}
+    assert body.status == "completed", body
+    assert body.result == {"ok": 42}
+    assert body.state == {"value": 42}
 
 
 @pytest.mark.asyncio
-async def test_python_state_supports_attribute_access_and_dict_protocol(sdk_actor: SandboxActor, sandbox_services) -> None:
+async def test_python_state_supports_attribute_access_and_dict_protocol(sdk_actor: SandboxActor, service_clients: ServiceClients) -> None:
     """Контракт state в Python sandbox: state.session_id (чтение), state.new_field = ... (запись
     произвольного поля) и dict-протокол (state["key"], state.get) работают на одном объекте."""
-    payload = await _request(
-        sdk_actor, "python",
+    body = await _execute(service_clients, sdk_actor, "python",
         "async def run(args, state):\n"
         "    sid = state.session_id\n"
         "    state.reply_text = 'sid: ' + sid\n"
@@ -429,17 +413,9 @@ async def test_python_state_supports_attribute_access_and_dict_protocol(sdk_acto
         "    return {'sid': sid, 'same_object': state['reply_text'] == state.reply_text}\n",
         state={"session_id": sdk_actor.unique_id},
     )
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "completed", body
-    assert body["result"] == {"sid": sdk_actor.unique_id, "same_object": True}
-    assert body["state"] == {
+    assert body.status == "completed", body
+    assert body.result == {"sid": sdk_actor.unique_id, "same_object": True}
+    assert body.state == {
         "session_id": sdk_actor.unique_id,
         "reply_text": f"sid: {sdk_actor.unique_id}",
         "bracket_written": sdk_actor.unique_id,
@@ -447,78 +423,39 @@ async def test_python_state_supports_attribute_access_and_dict_protocol(sdk_acto
 
 
 @pytest.mark.asyncio
-async def test_python_state_missing_attribute_raises_attribute_error(sdk_actor: SandboxActor, sandbox_services) -> None:
+async def test_python_state_missing_attribute_raises_attribute_error(sdk_actor: SandboxActor, service_clients: ServiceClients) -> None:
     """Чтение отсутствующего поля state — AttributeError на stage user (Zero-Guess, без тихого None)."""
-    payload = await _request(
-        sdk_actor, "python",
+    body = await _execute(service_clients, sdk_actor, "python",
         "async def run(args, state):\n"
         "    return state.absent_field\n",
         state={"session_id": sdk_actor.unique_id},
     )
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "failed", body
-    assert body["error"]["exception_type"] == "AttributeError"
-    assert body["error"]["stage"] == "user"
-    assert "absent_field" in body["error"]["message"]
+    assert body.status == "failed", body
+    assert body.error is not None
+    assert body.error.exception_type == "AttributeError"
+    assert body.error.stage == "user"
+    assert "absent_field" in body.error.message
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("tool_id", sorted(_BUNDLE_INPUTS))
 async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
-    sdk_actor: SandboxActor, sandbox_services,
+    sdk_actor: SandboxActor, service_clients: ServiceClients,
+    bundle_tools: dict[str, dict[str, object]], tool_id: str,
 ) -> None:
-    expected_tool_ids = {
-        "format_greeting",
-        "react_profile_card_js",
-        "react_priority_summary_ts",
-        "react_order_score_go",
-        "react_status_card_csharp",
-        "graph_extract_topic_python",
-        "graph_route_note_js",
-        "graph_escalation_hint_ts",
-        "graph_order_reference_go",
-        "graph_reply_footer_csharp",
-    }
-    tools = _bundle_inline_code_tools(
-        "example_react/nodes.json",
-        "example_graph/flow.json",
+    tool = bundle_tools[tool_id]
+    language = tool.get("language")
+    code = tool.get("code")
+    assert language in CAPABILITY_LANGUAGES
+    assert isinstance(code, str)
+    body = await _execute(
+        service_clients, sdk_actor, cast(CapabilityLanguage, language), code,
+        kind="tool", args=_BUNDLE_INPUTS[tool_id], timeout=120.0,
+        state={"content": "hello from bundle", "route": "general", "user_name": "Ada"},
     )
-    assert set(tools) >= expected_tool_ids
-
-    async with AsyncClient(timeout=120.0) as client:
-        for tool_id in sorted(expected_tool_ids):
-            tool = tools[tool_id]
-            language = tool.get("language")
-            code = tool.get("code")
-            assert language in CAPABILITY_LANGUAGES
-            assert isinstance(code, str)
-            capability_language = cast(CapabilityLanguage, language)
-            payload = await _request(
-                sdk_actor, capability_language,
-                code,
-                kind="tool",
-                args=_bundle_tool_args(tool_id),
-                state=cast(
-                    JsonObject,
-                    {"content": "hello from bundle", "route": "general", "user_name": "Ada"},
-                ),
-            )
-            response = await client.post(
-                f"{sandbox_services['sandbox']}{SANDBOX_EXEC_PATH}",
-                json=payload,
-                headers=sdk_actor.correlation_headers,
-            )
-            response.raise_for_status()
-            body = response.json()
-            assert body["status"] == "completed", {tool_id: body}
-            if tool_id != "format_greeting":
-                assert body["result"]["language"] == language
+    assert body.status == "completed", {tool_id: body}
+    if tool_id != "format_greeting":
+        assert require_json_object(body.result)["language"] == language
 
 
 @pytest.mark.asyncio
@@ -536,23 +473,17 @@ async def test_example_bundles_inline_code_tools_execute_on_declared_languages(
     ),
 ])
 async def test_runner_failure_contains_traceback_and_correlation_ids(
-    sdk_actor: SandboxActor, sandbox_services, language: CapabilityLanguage, code: str, frame: str,
+    sdk_actor: SandboxActor, service_clients: ServiceClients, language: CapabilityLanguage, code: str, frame: str,
 ) -> None:
-    payload = await _request(sdk_actor, language, code)
-    async with AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            f"{sandbox_services['sandbox']}/sandbox/api/v1/exec",
-            json=payload,
-            headers=sdk_actor.correlation_headers,
-        )
-    response.raise_for_status()
-    body = response.json()
-    assert body["status"] == "failed"
-    assert body["error"]["stage"] == "user"
-    assert body["error"]["message"] == "boom from sdk"
-    assert body["error"]["request_id"] == sdk_actor.request_id
-    assert body["error"]["trace_id"] == sdk_actor.trace_id
-    assert frame in body["error"]["traceback"]
+    body = await _execute(service_clients, sdk_actor, language, code)
+    assert body.status == "failed"
+    assert body.error is not None
+    assert body.error.stage == "user"
+    assert body.error.message == "boom from sdk"
+    assert body.error.request_id == sdk_actor.request_id
+    assert body.error.trace_id == sdk_actor.trace_id
+    assert body.error.traceback is not None
+    assert frame in body.error.traceback
 
 
 _CALCULATOR_CASES = [

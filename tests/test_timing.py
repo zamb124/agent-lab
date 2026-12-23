@@ -21,7 +21,12 @@ from tests.timing.measure import (
     format_timing_line,
     unattributed_seconds,
 )
-from tests.timing.pg_snapshot import parse_lock_row, require_test_base_dsn, waiting_rows
+from tests.timing.pg_snapshot import (
+    lock_summary,
+    parse_lock_row,
+    require_test_base_dsn,
+    waiting_rows,
+)
 from tests.timing.report import (
     FixtureTotalsRow,
     load_merged,
@@ -194,6 +199,12 @@ def test_lock_row_marks_ungranted_advisory_as_waiter() -> None:
     )
     assert waiting_rows([row]) == [row]
     assert row["xact_seconds"] == pytest.approx(1.5)
+    assert lock_summary(row).startswith("WAIT ")
+    row["blocking_pids"] = [13]
+    assert lock_summary(row) == (
+        "BLOCKED db=platform_shared pid=7 blocked_by=[13] wait=advisory "
+        "lock=advisory mode=ExclusiveLock xact=1.50s"
+    )
 
 
 def test_snapshot_dsn_rejects_non_test_port(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -452,3 +463,25 @@ def test_monitor_failure_preserves_completed_test_evidence(tmp_path: Path) -> No
     inventory = PytestInventory.model_validate_json((report / "inventory.json").read_bytes(), strict=True)
     with pytest.raises(ValueError, match="Incomplete pytest results"):
         verify_pytest(tmp_path, report, inventory)
+
+
+async def test_diagnostic_controllers_share_one_cluster_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+    import fcntl
+    import time
+
+    from scripts.testing.resources import RESOURCE_DIR
+    from tests.timing.pg_snapshot import monitor_snapshot
+
+    monkeypatch.setenv(RESOURCE_DIR, str(tmp_path))
+    now = time.time()
+    with (tmp_path / "pg-waits.lock").open("a") as owner:
+        fcntl.flock(owner, fcntl.LOCK_EX)
+        assert await asyncio.to_thread(monitor_snapshot, now=now, period=2) is None
+    first = await asyncio.to_thread(monitor_snapshot, now=now, period=2)
+    assert first is not None
+    assert await asyncio.to_thread(monitor_snapshot, now=now + 1, period=2) == first
+    fresh = await asyncio.to_thread(monitor_snapshot, now=now + 3, period=2)
+    assert fresh is not None and fresh["taken_wall"] == now + 3

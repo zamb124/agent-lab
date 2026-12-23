@@ -15,7 +15,6 @@ from core.ai.company_settings import (
     CompanyCustomOpenAICompatibleProvider,
 )
 from core.ai.free_pool import (
-    PLATFORM_FREE_MODELS_CACHE_KEY,
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     serialize_platform_free_models,
@@ -27,7 +26,7 @@ from core.ai.providers import (
     LINNEX_LLM_PROVIDER,
     LINNEX_LLMS_DISPLAY_LABEL,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
     AICapability,
 )
 from core.clients.redis_client import RedisClient
@@ -55,7 +54,13 @@ from core.config.models import (
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from core.types import JsonArray, parse_json_object, require_json_array, require_json_object
+from core.types import (
+    JsonArray,
+    JsonObject,
+    parse_json_object,
+    require_json_array,
+    require_json_object,
+)
 
 
 @pytest.mark.asyncio
@@ -90,7 +95,6 @@ async def test_registry_custom_provider_catalog_uses_label_ref_and_capability_mo
             [], catalog.get_company_custom_providers_by_capability(AICapability.LLM_CHAT),
             llms_display_label=LINNEX_LLMS_DISPLAY_LABEL,
         )
-        assert not isinstance(custom, str)
         assert custom.model_dump(mode="json", exclude_none=True) == {
             "value": "custom:corp", "label": "Corp LLM", "kind": "custom", "custom_id": "corp",
         }
@@ -100,8 +104,9 @@ async def test_registry_custom_provider_catalog_uses_label_ref_and_capability_mo
         ) == ["chat-model"]
         assert await catalog.company_model_groups(AICapability.LLM_CHAT, ["custom:corp"]) == {"custom:corp": ["chat-model"]}
         assert await catalog.company_model_groups(AICapability.LLM_VISION, ["custom:corp"]) == {"custom:corp": []}
-        with pytest.raises(ValueError, match="Unknown custom provider"):
-            _ = await catalog.company_model_groups(AICapability.LLM_CHAT, ["custom:missing"])
+        for ref in ("custom:missing", "custom: corp", "custom:corp ", "custom:"):
+            with pytest.raises(ValueError, match="Unknown custom provider"):
+                _ = await catalog.company_model_groups(AICapability.LLM_CHAT, [ref])
     finally:
         reset_context(token)
 
@@ -111,8 +116,9 @@ def test_registry_platform_provider_options_labels_linnex_llm():
         ["openrouter", LINNEX_LLM_PROVIDER], [],
         llms_display_label=LINNEX_LLMS_DISPLAY_LABEL,
     )
-    assert options[0] == "openrouter"
-    assert not isinstance(options[1], str)
+    assert options[0].model_dump(mode="json", exclude_none=True) == {
+        "value": "openrouter", "label": "OpenRouter", "kind": "platform",
+    }
     assert options[1].model_dump(mode="json", exclude_none=True) == {
         "value": LINNEX_LLM_PROVIDER,
         "label": LINNEX_LLMS_DISPLAY_LABEL,
@@ -121,14 +127,16 @@ def test_registry_platform_provider_options_labels_linnex_llm():
 
 
 @pytest.mark.asyncio
-async def test_linnex_llm_models_are_virtual_and_not_read_from_repository(
-    di: FlowsDi,
+@pytest.mark.usefixtures("di")
+async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
+    platform_free_cache_key: str, platform_redis_client: RedisClient, unique_id: str,
 ) -> None:
+    model_id = f"qwen/{unique_id}:free"
     payload = serialize_platform_free_models(
         [
             PlatformFreeModelRecord(
                 provider="openrouter",
-                id="qwen/qwen3-coder:free",
+                id=model_id,
                 score=96,
                 context_length=262144,
                 supported_parameters=("tools", "response_format"),
@@ -137,53 +145,67 @@ async def test_linnex_llm_models_are_virtual_and_not_read_from_repository(
             )
         ]
     )
-    previous = await di.redis_client.get(PLATFORM_FREE_MODELS_CACHE_KEY)
-    ttl = get_settings().llm.platform_free_pool.cache_ttl_seconds
-    written = await di.redis_client.set(PLATFORM_FREE_MODELS_CACHE_KEY, payload, ttl=ttl)
-    assert written is True
+    llm = LLMConfig(openrouter=OpenRouterProviderConfig(api_key="test-key"))
+    service = _models_service(llm, redis=platform_redis_client)
+    assert await platform_redis_client.set(platform_free_cache_key, payload, ttl=120)
+    assert await service.get_model_ids_by_provider_capability(
+        LINNEX_LLM_PROVIDER,
+        AICapability.LLM_CHAT,
+    ) == [
+        {
+            "value": LINNEX_LLM_AUTO_MODEL,
+            "label": LINNEX_LLM_AUTO_MODEL,
+            "kind": "auto",
+        },
+        {
+            "value": f"openrouter:{model_id}",
+            "label": f"OpenRouter / {model_id}",
+            "kind": "free_model",
+            "provider": "openrouter",
+            "model_id": model_id,
+            "score": 96,
+            "context_length": 262144,
+            "max_tokens": None,
+            "supported_parameters": ["tools", "response_format"],
+            "input_modalities": ["text"],
+            "output_modalities": ["text"],
+            "free_reason": "verified_zero_price",
+        },
+    ]
+    vision = await service.company_model_groups(AICapability.LLM_VISION, [LINNEX_LLM_PROVIDER])
+    assert vision[LINNEX_LLM_PROVIDER] == []
+
+    async def free_option() -> JsonObject:
+        groups = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
+        assert all(
+            isinstance(entry, dict) and entry.get("value") != "auto" for entry in groups[LINNEX_LLM_PROVIDER]
+        )
+        option = groups[LINNEX_LLM_PROVIDER][0]
+        assert isinstance(option, dict) and option["value"] == "free"
+        return option
+
+    assert "unavailable_reason" not in await free_option()
+    blocked = AIModelRecord(provider="openrouter", model_id=model_id, availability_status="disabled")
     try:
-        assert await di.llm_models_service.get_model_ids_by_provider_capability(
-            LINNEX_LLM_PROVIDER,
-            AICapability.LLM_CHAT,
-        ) == [
-            {
-                "value": LINNEX_LLM_AUTO_MODEL,
-                "label": LINNEX_LLM_AUTO_MODEL,
-                "kind": "auto",
-            },
-            {
-                "value": "openrouter:qwen/qwen3-coder:free",
-                "label": "openrouter / qwen/qwen3-coder:free",
-                "kind": "free_model",
-                "provider": "openrouter",
-                "model_id": "qwen/qwen3-coder:free",
-                "score": 96,
-                "context_length": 262144,
-                "max_tokens": None,
-                "supported_parameters": ["tools", "response_format"],
-                "input_modalities": ["text"],
-                "output_modalities": ["text"],
-                "free_reason": "verified_zero_price",
-            },
+        _ = await AIModelRecord.set(blocked)
+        assert (await free_option())["unavailable_reason"] == "no_models"
+        assert await service.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, AICapability.LLM_CHAT) == [
+            {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"},
         ]
     finally:
-        if previous is None:
-            _ = await di.redis_client.delete(PLATFORM_FREE_MODELS_CACHE_KEY)
-        else:
-            restored = await di.redis_client.set(
-                PLATFORM_FREE_MODELS_CACHE_KEY,
-                previous,
-                ttl=ttl,
-            )
-            assert restored is True
+        _ = await AIModelRecord.delete_by_id(blocked.ai_model_id)
+    llm.platform_free_pool.enabled = False
+    assert await service.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, AICapability.LLM_CHAT) == [
+        {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"},
+    ]
 
 
-def _models_service(llm: LLMConfig) -> LLMModelsService:
+def _models_service(llm: LLMConfig, *, redis: RedisClient | None = None) -> LLMModelsService:
     live = get_settings()
     settings = live.model_copy(update={"llm": llm})
     return LLMModelsService(
         SchedulerClient(ServiceClient()),
-        PlatformFreeModelsCache(RedisClient(live.database.redis_url), settings),
+        PlatformFreeModelsCache(redis or RedisClient(live.database.redis_url), settings),
         settings,
     )
 
@@ -210,7 +232,7 @@ def test_configured_providers_follow_canonical_provider_order():
     assert service.get_configured_providers() == [
         LINNEX_LLM_PROVIDER,
         *OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
-        PROVIDER_LITSERVE,
+        PROVIDER_INFERENCE,
     ]
 
 
@@ -224,7 +246,7 @@ def test_linnex_llm_available_with_account_free_tier_provider():
     assert service.get_configured_providers() == [
         LINNEX_LLM_PROVIDER,
         "groq",
-        PROVIDER_LITSERVE,
+        PROVIDER_INFERENCE,
     ]
 
 
@@ -235,15 +257,16 @@ def _items(response: Response) -> JsonArray:
 
 class TestRegistryModels:
     @pytest.mark.asyncio
-    async def test_default_models_are_strings(self, client: AsyncClient) -> None:
-        models = _items(await client.get("/flows/api/v1/registry/models/values"))
-        assert all(isinstance(model_id, str) for model_id in models)
+    @pytest.mark.parametrize("params", [{}, {"provider": ""}, {"provider": " openai"}])
+    async def test_models_require_explicit_provider(self, client: AsyncClient, params: dict[str, str]) -> None:
+        response = await client.get("/flows/api/v1/registry/models/values", params=params)
+        assert response.status_code == 422
 
     @pytest.mark.asyncio
     async def test_unknown_capability_is_400(self, client: AsyncClient) -> None:
         response = await client.get(
             "/flows/api/v1/registry/models/values",
-            params={"capability": "not_a_capability"},
+            params={"capability": "not_a_capability", "provider": "openai"},
         )
         assert response.status_code == 400
 
@@ -277,11 +300,15 @@ async def test_grouped_catalog_matches_every_provider(client: AsyncClient, capab
         assert len(groups) > 1
     for group in groups:
         assert set(group) == {"provider", "models"}
-        option = group["provider"]
-        key = option if isinstance(option, str) else require_json_object(option)["value"]
+        option = require_json_object(group["provider"])
+        assert option["kind"] in ("platform", "virtual", "custom")
+        assert option["label"]
+        key = option["value"]
         assert isinstance(key, str)
         models = await client.get(f"{root}/models/values", params={**params, "provider": key})
         assert group["models"] == _items(models)
+        if option.get("unavailable_reason") == "not_connected":
+            assert option["kind"] == "platform" and group["models"] == []
     rejected = await client.get(f"{root}/providers/values", params={"include_models": "true", "capability": "invalid"})
     assert rejected.status_code == 400
 
@@ -309,6 +336,13 @@ async def test_model_projection_is_scoped_and_capability_filtered(unique_id: str
         assert await AIModelRecord.model_ids_by_providers_asc([second], image) == {second: []}
         results = await AIModelRecord.model_ids_by_providers_asc([first], image)
         assert results[first] == ["image-only", "shared"]
+        for status in ("disabled", "unavailable"):
+            _ = await AIModelRecord.objects.filter(ai_model_id=records[0].ai_model_id).update(availability_status=status)
+            page = await AIModelRecord.model_ids_by_providers_asc([first, second], chat)
+            assert page[first] == ["alpha", {"value": "shared", "label": "shared", "unavailable_reason": status}]
+            assert page[second] == ["shared"]
+            catalog = await AIModelRecord.catalog_entries_by_id_unordered({r.ai_model_id for r in records})
+            assert {key for key, row in catalog.items() if row.usable_for(chat)} == {r.ai_model_id for r in records[2:]}
     finally:
         for record in records:
             _ = await AIModelRecord.objects.filter(ai_model_id=record.ai_model_id).delete()

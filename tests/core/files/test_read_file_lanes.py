@@ -4,18 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from apps.flows.tools.files.files import read_file
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.files.reader import ContentMode, ReadLane
-from core.types import require_json_object
 from tests.core.files.corpus.manifest import POSITIVE
-from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
-from tests.fixtures.s3 import require_s3_configured
-from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
+from tests.fixtures.file_reader import ReadCorpusFile
 
 _AUTO_DETECT = (
     ("fake-text.txt", ReadLane.TEXT),
@@ -27,126 +18,42 @@ _AUTO_DETECT = (
 )
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(("relative_path", "expected_lane"), _AUTO_DETECT)
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_file_auto_detects_lane(
-    relative_path: str,
-    expected_lane: ReadLane,
-    frontend_di,
-    unique_id: str,
-    mock_llm_redis,
+    read_corpus_file: ReadCorpusFile, relative_path: str, expected_lane: ReadLane, mock_llm_redis,
 ) -> None:
-    require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == relative_path)
     if entry.uses_vision_llm or expected_lane == ReadLane.VISION:
         await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(files=[file_ref])
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name]}, state),
-        "read_file.lane",
-    )
-    assert payload["files"][0]["read_lane"] == expected_lane.value
-    assert "MOCK_VISION" not in str(payload["files"][0]["results"])
+    result = await read_corpus_file(entry)
+    assert result.read_lane == expected_lane
+    assert "MOCK_VISION" not in str(result.results)
 
 
-@pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_file_on_image_explicit_ocr_uses_vision(
-    frontend_di,
-    unique_id: str,
-    mock_llm_redis,
-) -> None:
-    require_s3_configured()
-    entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
+async def test_read_file_on_image_explicit_ocr_uses_vision(read_corpus_file: ReadCorpusFile, mock_llm_redis) -> None:
     await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(files=[file_ref])
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": [file_ref.original_name], "image_mode":"ocr"}, state),
-        "read_file.image",
-    )
-    file_result = payload["files"][0]
-    assert file_result["success"] is True
-    assert file_result["read_lane"] == ReadLane.VISION.value
-    assert "MOCK_VISION" in str(file_result["results"])
+    result = await read_corpus_file("img/example.jpg", image_mode="ocr")
+    assert result.read_lane == ReadLane.VISION
+    assert "MOCK_VISION" in str(result.results)
 
 
-@pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_file_pdf_text_page_range(
-    frontend_di,
-    unique_id: str,
-) -> None:
-    require_s3_configured()
-    entry = next(e for e in POSITIVE if e.relative_path == "pdf/multi-column-2p.pdf")
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(files=[file_ref])
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
-            {"names": [file_ref.original_name], "page_start": 0, "page_end": 1},
-            state,
-        ),
-        "read_file.pdf_range",
-    )
-    file_result = payload["files"][0]
-    assert file_result["success"] is True
-    assert len(file_result["results"]) >= 1
+async def test_read_file_pdf_text_page_range(read_corpus_file: ReadCorpusFile) -> None:
+    result = await read_corpus_file("pdf/multi-column-2p.pdf", page_start=0, page_end=1)
+    assert len(result.results) >= 1
 
 
-@pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_file_large_pdf_text_extraction(
-    frontend_di,
-    unique_id: str,
-) -> None:
-    require_s3_configured()
-    entry = next(e for e in POSITIVE if e.relative_path == "pdf/DA-1p.pdf")
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(files=[file_ref])
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
-            {"names": [file_ref.original_name], "page_start": 0, "page_end": 0},
-            state,
-        ),
-        "read_file.pdf_page0",
-    )
-    file_result = payload["files"][0]
-    assert file_result["success"] is True
-    assert file_result["results"][0]["page"] == 0
+async def test_read_file_large_pdf_text_extraction(read_corpus_file: ReadCorpusFile) -> None:
+    result = await read_corpus_file("pdf/DA-1p.pdf", page_start=0, page_end=0)
+    assert result.results[0].page == 0
 
 
-@pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_file_audio_uses_stt_lane(
-    frontend_di,
-    unique_id: str,
-) -> None:
-    require_s3_configured()
-    entry = next(e for e in POSITIVE if e.relative_path == "CantinaBand3.wav")
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(files=[file_ref])
-
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
-            {
-                "names": [file_ref.original_name],
-            },
-            state,
-        ),
-        "read_file.audio",
-    )
-    file_result = payload["files"][0]
-    assert file_result["success"] is True
-    assert file_result["read_lane"] == ReadLane.STT.value
-    if file_result["results"]:
-        assert file_result["results"][0]["content_mode"] in (
-            ContentMode.STT.value,
-            ContentMode.FULL.value,
-        )
+async def test_read_file_audio_uses_stt_lane(read_corpus_file: ReadCorpusFile) -> None:
+    result = await read_corpus_file("CantinaBand3.wav")
+    assert result.read_lane == ReadLane.STT
+    if result.results:
+        assert result.results[0].content_mode in (ContentMode.STT, ContentMode.FULL)

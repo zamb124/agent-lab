@@ -3,6 +3,7 @@
 import httpx2
 import pytest
 
+from core.ai.router_control import RouterCall
 from core.types import parse_json_object, require_json_object
 from tests.router.client import Router
 from tests.router.media import PNG, WAV
@@ -37,7 +38,7 @@ async def test_provider_failure(router_url: Router, status: int, public: int, co
         result = await client.post("chat/completions", headers={"authorization": "Bearer managed"},
                                    json={"model": "test/chat", "messages": [{"role": "user", "content": "private"}],
                                          "fixture_status": status})
-    check_failure(result, public, code)
+    _ = check_failure(result, public, code)
     assert sends == ["Bearer provider-key"] and len(receipts) == 1
     assert receipts[0]["operation_id"] == result.headers["x-request-id"]
     assert receipts[0]["outcome"] == ("unknown" if status >= 500 or status == 408 else "rejected")
@@ -48,16 +49,16 @@ async def test_input_failures_before_admission(router_url: Router) -> None:
     async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"accept-language": "ru-RU, en;q=0.5"}) as client:
         message = check_failure(await client.post("chat/completions", json={}), 400, "missing_model")
         assert "модель" in message
-        check_failure(await client.post("chat/completions", content="private"), 415, "unsupported_media_type")
-        check_failure(await client.post("chat/completions", headers={"content-type": "application/json"},
+        _ = check_failure(await client.post("chat/completions", content="private"), 415, "unsupported_media_type")
+        _ = check_failure(await client.post("chat/completions", headers={"content-type": "application/json"},
                                         content=b'{"private"'), 400, "invalid_request")
-        check_failure(await client.get("missing"), 404, "endpoint_not_found")
+        _ = check_failure(await client.get("missing"), 404, "endpoint_not_found")
         method = await client.get("chat/completions")
-        check_failure(method, 405, "method_not_allowed")
+        _ = check_failure(method, 405, "method_not_allowed")
         assert "POST" in method.headers["allow"]
-        check_failure(await client.get("models"), 401, "invalid_api_key")
+        _ = check_failure(await client.get("models"), 401, "invalid_api_key")
         claude = await client.post("messages", json={"model": "test"})
-        check_failure(claude, 400, "invalid_request")
+        _ = check_failure(claude, 400, "invalid_request")
         assert parse_json_object(claude.content)["type"] == "error"
         google = await client.post(url.removesuffix("/v1") + "/v1beta/models/private:generateContent", json={})
         error = require_json_object(parse_json_object(google.content)["error"])
@@ -82,7 +83,7 @@ async def test_bad_files_never_leave_router(
     async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"authorization": "Bearer managed"}) as client:
         result = await client.post(endpoint, data={"model": "test/image", "prompt": "private"},
                                    files={field: (name, data, mime)})
-        check_failure(result, 400, code)
+        _ = check_failure(result, 400, code)
     assert not sends and not receipts
 
 
@@ -99,7 +100,7 @@ async def test_provider_quota_codes(router_url: Router, provider_code: str, expe
         result = await client.post("chat/completions", headers={"authorization": "Bearer personal"},
                                    json={"model": "test/chat", "messages": [{"role": "user", "content": "test"}],
                                          "fixture_status": 429, "fixture_code": provider_code})
-    check_failure(result, 429, expected)
+    _ = check_failure(result, 429, expected)
     assert len(sends) == len(receipts) == 1
 
 
@@ -115,10 +116,10 @@ async def test_audio_timestamp_lists_and_image_options(router_url: Router) -> No
             if levels == ["word", "segment"]:
                 assert result.status_code == 200
             else:
-                check_failure(result, 400, "invalid_multipart")
+                _ = check_failure(result, 400, "invalid_multipart")
         result = await client.post("images/generations", json={"model": "test/image", "prompt": "test",
                                                                "background": "transparent", "output_format": "jpeg"})
-        check_failure(result, 400, "invalid_request")
+        _ = check_failure(result, 400, "invalid_request")
     assert len(sends) == len(receipts) == 1
 
 
@@ -163,9 +164,82 @@ async def test_ambiguous_image_form_is_rejected(router_url: Router, names: tuple
     async with httpx2.AsyncClient(base_url=url, trust_env=False, headers={"authorization": "Bearer managed"}) as client:
         response = await client.post("images/edits", data={"model": "test/image", "prompt": "private"},
                                      files=[(name, ("private.png", PNG, "image/png")) for name in names])
-        check_failure(response, 400, "invalid_multipart")
+        _ = check_failure(response, 400, "invalid_multipart")
         generation = await client.post("images/generations", json={
             "model": "test/image", "prompt": "private", "image": [1, 2],
         })
-        check_failure(generation, 400, "invalid_request")
+        _ = check_failure(generation, 400, "invalid_request")
     assert not sends and not receipts
+
+
+@pytest.mark.parametrize("models", [None, "b", [""], ["a"], ["b", "b"], ["b", "c", "d", "e"], ["a b"], [{"model": "b"}]])
+async def test_invalid_model_sequence_is_rejected_before_admission(
+    router_url: Router, admissions: list[RouterCall], models: object,
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer managed"},
+                                   json={"model": "a", "messages": [], "fallback_models": models})
+    assert result.status_code == 400 and "invalid_fallback_models" in result.text
+    assert not (sends or receipts or admissions)
+
+
+@pytest.mark.parametrize(("status", "code"), [
+    (401, ""), (402, ""), (403, ""), (408, ""), (429, "insufficient_quota"), (429, "veto"), (500, ""), (503, ""),
+])
+async def test_chain_never_bypasses_access_or_retries_uncertain_outcomes(router_url: Router, status: int, code: str) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer managed"},
+                                   json={"model": "a", "messages": [{"role": "user", "content": "t"}],
+                                         "fixture_status": status, "fixture_code": code, "fallback_models": ["b"]})
+    assert result.is_error and len(sends) == len(receipts) == 1
+
+
+@pytest.mark.parametrize("stream", [False, True])
+async def test_explicit_responses_chain(router_url: Router, stream: bool) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("responses", headers={"authorization": "Bearer byok"}, json={
+            "model": "limited/a", "fallback_models": ["test/response"], "input": "ok",
+            "store": False, "stream": stream, "max_output_tokens": 100,
+        })
+    assert response.status_code == 200 and response.headers["x-linnex-fallbacks"] == "1"
+    assert "test/response" in response.text and "limited/a" not in response.text and "upstream" not in response.text
+    assert len(sends) == len(receipts) == 2
+
+
+@pytest.mark.parametrize("key", ["wrong-ack", "negative-ack"])
+async def test_unconfirmed_rejection_stops_model_sequence(router_url: Router, key: str) -> None:
+    url, sends, _ = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("chat/completions", headers={"authorization": f"Bearer {key}"}, json={
+            "model": "limited/a", "fallback_models": ["b"], "messages": [{"role": "user", "content": "hi"}],
+        })
+    assert response.is_error and sends == ["Bearer limited-pool-key"]
+    assert "x-linnex-model-refused" not in response.headers
+
+
+@pytest.mark.parametrize("field", ["models", "fallbacks", "chain"])
+async def test_provider_native_overrides_cannot_bypass_admission(
+    router_url: Router, admissions: list[RouterCall], field: str,
+) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        result = await client.post("chat/completions", headers={"authorization": "Bearer byok"},
+                                   json={"model": "a", "messages": [{"role": "user", "content": "ok"}], field: ["b"]})
+    assert result.status_code == 400 and not (sends or receipts or admissions)
+
+
+@pytest.mark.parametrize(("status", "attempts"), [(404, 2), (429, 2), (403, 1)])
+async def test_chain_stops_at_last_authorized_model(router_url: Router, status: int, attempts: int) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("chat/completions", headers={"authorization": "Bearer byok"}, json={
+            "model": "test/chat", "fallback_models": ["test/second"], "fixture_status": status,
+            "messages": [{"role": "user", "content": "hello"}],
+        })
+    assert len(sends) == len(receipts) == attempts
+    assert response.status_code == status
+    assert response.headers["x-request-id"] == receipts[0]["operation_id"]
+    assert "x-linnex-model-refused" not in response.headers

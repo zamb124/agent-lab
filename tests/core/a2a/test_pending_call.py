@@ -15,7 +15,7 @@ from typing import cast
 import pytest
 from aiohttp import web
 from fastapi import FastAPI, Request, Response
-from httpx import ASGITransport, AsyncClient
+from httpx2 import ASGITransport, AsyncClient
 from starlette.middleware.base import RequestResponseEndpoint
 
 from apps.idle.tasks.a2a_pending_tasks import (

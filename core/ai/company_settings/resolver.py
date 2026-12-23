@@ -38,8 +38,10 @@ from core.ai.company_settings.schema import (
     CompanyLLMOverride,
     CompanyRerankOverride,
     CompanyVoiceOverride,
+    override_cost_origin,
 )
-from core.ai.llm_config import LLMCallConfig
+from core.ai.llm_config import LLMCallConfig, router_connection_id
+from core.ai.providers import LLM_CAPABILITIES
 from core.context import get_context
 from core.logging import get_logger
 from core.models.billing_models import BillingCostOrigin
@@ -62,7 +64,7 @@ class CompanyResolvedLLM(_FrozenModel):
 
     provider: str
     model: str
-    api_key: str | None = None
+    connection_id: str | None = None
     base_url: str | None = None
     folder_id: str | None = None
     extra_request_headers: dict[str, str] | None = None
@@ -110,7 +112,6 @@ class CompanyResolvedRerank(_FrozenModel):
     api_key: str | None = None
     extra_request_headers: dict[str, str] | None = None
     cost_origin: CostOrigin = COST_ORIGIN_PLATFORM
-    billing_resource_id: str = "rerank"
     custom_provider_id: str | None = None
 
     @computed_field
@@ -118,7 +119,7 @@ class CompanyResolvedRerank(_FrozenModel):
     def billing_resource_name(self) -> str:
         if self.cost_origin == COST_ORIGIN_COMPANY:
             return "rerank:byok"
-        return f"rerank:{self.billing_resource_id}"
+        return f"rerank:{self.model or 'rerank'}"
 
 
 class CompanyResolvedVoice(_FrozenModel):
@@ -131,7 +132,6 @@ class CompanyResolvedVoice(_FrozenModel):
     sample_rate: int | None = None
     api_key: str | None = None
     base_url: str | None = None
-    folder_id: str | None = None
     extra_request_headers: dict[str, str] | None = None
     cost_origin: CostOrigin = COST_ORIGIN_PLATFORM
     custom_provider_id: str | None = None
@@ -144,6 +144,10 @@ def load_company_ai_providers() -> CompanyAIProviders:
         return CompanyAIProviders()
     metadata = require_json_object(ctx.active_company.metadata, "company.metadata")
     return CompanyAIProviders.from_metadata(metadata)
+
+
+def _custom_connection(custom: CompanyCustomOpenAICompatibleProvider) -> str:
+    return router_connection_id(f"{CUSTOM_PROVIDER_REF_PREFIX}{custom.id}", custom.api_key_encrypted)
 
 
 def _resolve_custom_provider(
@@ -161,18 +165,17 @@ def _decrypt_or_none(token: str | None) -> str | None:
     return decrypt_secret(token)
 
 
-def _resolve_llm_fallback_models(
+def resolve_llm_fallback_models(
     aip: CompanyAIProviders,
     capability: AICapability,
     *,
-    primary: CompanyResolvedLLM,
+    primary_origin: CostOrigin,
     fallback_models: list[LLMCallConfig] | None,
 ) -> tuple[LLMCallConfig, ...] | None:
-    """Разворачивает company-level fallback policy в конкретные LLMCallConfig.
+    """Разрешает явный список переданного источника без добавления чужого резерва.
 
-    Не читает конфиг ноды/ресурса: fallback chain для компании существует только
-    в ``Company.metadata['ai_providers']``. Для BYOK fallback используется
-    ``custom:<id>``; секреты внутри самих fallback_models схемой запрещены.
+    Все попытки сохраняют плательщика. Для custom:<id> учётные данные
+    и адрес принадлежат подключению компании.
     """
     if not fallback_models:
         return None
@@ -180,8 +183,12 @@ def _resolve_llm_fallback_models(
     for idx, fallback in enumerate(fallback_models):
         if fallback.provider is None:
             raise ValueError(f"capability {capability.value}: fallback_models[{idx}].provider is required")
+        if not fallback.model:
+            raise ValueError(f"capability {capability.value}: fallback_models[{idx}].model is required")
         is_custom = fallback.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX)
-        if is_custom != (primary.cost_origin == COST_ORIGIN_COMPANY):
+        if fallback.base_url or fallback.folder_id or fallback.connection_id:
+            raise ValueError(f"fallback_models[{idx}]: use the credentials of the selected connection")
+        if is_custom != (primary_origin == COST_ORIGIN_COMPANY):
             raise ValueError(
                 f"capability {capability.value}: fallback_models[{idx}] mixes company-cost and platform-cost. "
                 + "All fallbacks must use the same payer as the primary."
@@ -193,26 +200,16 @@ def _resolve_llm_fallback_models(
                     f"capability={capability.value}: custom_provider {custom.id!r} "
                     + f"does not support it (capabilities={custom.capabilities})"
                 )
-            resolved_model = fallback.model or custom.model_by_capability.get(capability.value)
-            if not resolved_model or not str(resolved_model).strip():
-                raise ValueError(
-                    f"capability {capability.value}: for custom_provider {custom.id!r} "
-                    + 'fallback model is not set'
-                )
             fallback_body: JsonObject = dict(custom.extra_request_body or {})
             fallback_body.update(fallback.extra_request_body or {})
             resolved_items.append(
                 fallback.model_copy(
                     update={
                         "provider": CUSTOM_PROVIDER_SLUG,
-                        "model": str(resolved_model).strip(),
-                        "api_key": decrypt_secret(custom.api_key_encrypted),
-                        "base_url": custom.base_url,
-                        "folder_id": fallback.folder_id,
-                        "extra_request_headers": dict(custom.extra_request_headers or {}) or None,
+                        "model": fallback.model,
                         "extra_request_body": fallback_body or None,
                     }
-                )
+                ).with_connection(_custom_connection(custom), base_url=custom.base_url)
             )
             continue
 
@@ -228,10 +225,10 @@ def _with_company_fallbacks(
     resolved: CompanyResolvedLLM,
     override: CompanyLLMOverride,
 ) -> CompanyResolvedLLM:
-    fallback_models = _resolve_llm_fallback_models(
+    fallback_models = resolve_llm_fallback_models(
         aip,
         capability,
-        primary=resolved,
+        primary_origin=resolved.cost_origin,
         fallback_models=override.fallback_models,
     )
     return resolved.model_copy(update={"fallback_models": fallback_models})
@@ -243,22 +240,16 @@ def resolve_company_llm(
     fallback_provider: str | None = None,
     fallback_model: str | None = None,
     include_platform_default: bool = False,
+    include_company_fallbacks: bool = True,
+    providers: CompanyAIProviders | None = None,
 ) -> CompanyResolvedLLM | None:
     """
     Резолв LLM-капасити: company override, затем опциональный platform default.
     """
-    if capability not in {
-        AICapability.LLM_CHAT,
-        AICapability.LLM_SUMMARIZE,
-        AICapability.LLM_FORMAT_MARKDOWN,
-        AICapability.LLM_CODEGEN,
-        AICapability.LLM_VISION,
-        AICapability.IMAGE_GEN,
-        AICapability.IMAGE_EDIT,
-    }:
+    if capability not in LLM_CAPABILITIES:
         raise ValueError(f"resolve_company_llm: capability {capability} is not an LLM capability")
 
-    aip = load_company_ai_providers()
+    aip = providers if providers is not None else load_company_ai_providers()
     override = aip.get_capability_override(capability)
     if override is None:
         if fallback_provider and fallback_model:
@@ -288,6 +279,8 @@ def resolve_company_llm(
             f"capability {capability} expects CompanyLLMOverride, got {type(override).__name__}"
         )
 
+    if not include_company_fallbacks:
+        override = override.model_copy(update={"fallback_models": None})
     if override.provider == LINNEX_LLM_PROVIDER:
         model = (
             override.model
@@ -322,11 +315,11 @@ def resolve_company_llm(
         resolved = CompanyResolvedLLM(
             provider=CUSTOM_PROVIDER_SLUG,
             model=str(model).strip(),
-            api_key=decrypt_secret(custom.api_key_encrypted),
+            connection_id=_custom_connection(custom),
             base_url=custom.base_url,
             extra_request_headers=dict(custom.extra_request_headers or {}) or None,
             extra_request_body=dict(custom.extra_request_body or {}) or None,
-            cost_origin=COST_ORIGIN_COMPANY,
+            cost_origin=override_cost_origin(override),
             custom_provider_id=custom.id,
         )
         return _with_company_fallbacks(
@@ -335,10 +328,6 @@ def resolve_company_llm(
             resolved=resolved,
             override=override,
         )
-
-    api_key = _decrypt_or_none(override.api_key_encrypted)
-    has_byok = bool(api_key) or bool(override.base_url)
-    cost_origin = COST_ORIGIN_COMPANY if has_byok else COST_ORIGIN_PLATFORM
 
     model = override.model or platform_default_model(capability, override.provider) or fallback_model
     if not model or not str(model).strip():
@@ -350,11 +339,11 @@ def resolve_company_llm(
     resolved = CompanyResolvedLLM(
         provider=override.provider,
         model=str(model).strip(),
-        api_key=api_key,
+        connection_id=override.connection_id(capability),
         base_url=override.base_url,
         folder_id=override.folder_id,
         extra_request_headers=dict(override.extra_request_headers or {}) or None,
-        cost_origin=cost_origin,
+        cost_origin=override_cost_origin(override),
         custom_provider_id=None,
     )
     return _with_company_fallbacks(
@@ -369,7 +358,8 @@ def resolve_company_custom_llm_provider_ref(
     provider_ref: str,
     *,
     capability: AICapability = AICapability.LLM_CHAT,
-    model: str | None = None,
+    model: str,
+    providers: CompanyAIProviders | None = None,
 ) -> CompanyResolvedLLM:
     """
     Разворачивает прямой ``custom:<id>`` ref в параметры LLM route.
@@ -379,33 +369,19 @@ def resolve_company_custom_llm_provider_ref(
     ``resolve_company_llm(...)``: здесь не требуется capability override, нужна
     только запись в ``custom_providers`` и поддержка указанной capability.
     """
-    if capability not in {
-        AICapability.LLM_CHAT,
-        AICapability.LLM_SUMMARIZE,
-        AICapability.LLM_FORMAT_MARKDOWN,
-        AICapability.LLM_CODEGEN,
-        AICapability.LLM_VISION,
-        AICapability.IMAGE_GEN,
-        AICapability.IMAGE_EDIT,
-    }:
+    if capability not in LLM_CAPABILITIES:
         raise ValueError(f"resolve_company_custom_llm_provider_ref: capability {capability} is not an LLM capability")
-    aip = load_company_ai_providers()
+    aip = providers if providers is not None else load_company_ai_providers()
     custom = _resolve_custom_provider(aip, provider_ref)
     if capability.value not in custom.capabilities:
         raise ValueError(
             f"capability={capability.value}: custom_provider {custom.id!r} does not support it "
             + f"(capabilities={custom.capabilities})"
         )
-    resolved_model = model or custom.model_by_capability.get(capability.value)
-    if not resolved_model or not str(resolved_model).strip():
-        raise ValueError(
-            f"capability {capability.value}: for custom_provider {custom.id!r} is not set "
-            + f"model (model_by_capability[{capability.value}] or an explicit model)"
-        )
     return CompanyResolvedLLM(
         provider=CUSTOM_PROVIDER_SLUG,
-        model=str(resolved_model).strip(),
-        api_key=decrypt_secret(custom.api_key_encrypted),
+        model=model,
+        connection_id=_custom_connection(custom),
         base_url=custom.base_url,
         extra_request_headers=dict(custom.extra_request_headers or {}) or None,
         extra_request_body=dict(custom.extra_request_body or {}) or None,
@@ -414,9 +390,9 @@ def resolve_company_custom_llm_provider_ref(
     )
 
 
-def resolve_company_embedding() -> CompanyResolvedEmbedding | None:
+def resolve_company_embedding(providers: CompanyAIProviders | None = None) -> CompanyResolvedEmbedding | None:
     """Резолв embedding override (provider + опц. ключ + URL); None если override не задан."""
-    aip = load_company_ai_providers()
+    aip = providers if providers is not None else load_company_ai_providers()
     if aip.embedding is None:
         return None
     ov = aip.embedding
@@ -432,39 +408,39 @@ def resolve_company_embedding() -> CompanyResolvedEmbedding | None:
             provider=CUSTOM_PROVIDER_SLUG,
             model=str(model).strip(),
             base_url=custom.base_url,
-            api_key=decrypt_secret(custom.api_key_encrypted),
-            extra_request_headers=dict(custom.extra_request_headers or {}) or None,
-            cost_origin=COST_ORIGIN_COMPANY,
+            api_key=decrypt_secret(custom.api_key_encrypted) if providers is not None else None,
+            extra_request_headers=(dict(custom.extra_request_headers or {}) or None) if providers is not None else None,
+            cost_origin=override_cost_origin(ov),
             custom_provider_id=custom.id,
             dimension=ov.dimension,
             mrl_output_dimension=ov.mrl_output_dimension,
         )
 
-    api_key = _decrypt_or_none(ov.api_key_encrypted)
-    has_byok = bool(api_key) or bool(ov.base_url)
-    cost_origin = COST_ORIGIN_COMPANY if has_byok else COST_ORIGIN_PLATFORM
+    if override_cost_origin(ov) == COST_ORIGIN_COMPANY and not (ov.api_key_encrypted or "").strip():
+        raise ValueError("Company model requires its own API key")
+    api_key = _decrypt_or_none(ov.api_key_encrypted) if providers is not None else None
 
     return CompanyResolvedEmbedding(
         provider=ov.provider,
         model=ov.model,
         base_url=ov.base_url or "",
         api_key=api_key,
-        extra_request_headers=dict(ov.extra_request_headers or {}) or None,
-        cost_origin=cost_origin,
+        extra_request_headers=(dict(ov.extra_request_headers or {}) or None) if providers is not None else None,
+        cost_origin=override_cost_origin(ov),
         custom_provider_id=None,
         dimension=ov.dimension,
         mrl_output_dimension=ov.mrl_output_dimension,
     )
 
 
-def resolve_company_rerank() -> CompanyResolvedRerank | None:
+def resolve_company_rerank(providers: CompanyAIProviders | None = None) -> CompanyResolvedRerank | None:
     """
     Резолв rerank override.
 
     Возвращает None если ``CompanyRerankOverride`` не задан (использовать глобальные настройки),
     либо ``CompanyResolvedRerank(enabled=False)`` для явного отключения, либо параметры HTTP-клиента.
     """
-    aip = load_company_ai_providers()
+    aip = providers if providers is not None else load_company_ai_providers()
     ov: CompanyRerankOverride | None = aip.rerank
     if ov is None:
         return None
@@ -499,15 +475,14 @@ def resolve_company_rerank() -> CompanyResolvedRerank | None:
             provider=CUSTOM_PROVIDER_SLUG,
             model=str(model).strip(),
             url=url,
-            api_key=decrypt_secret(custom.api_key_encrypted),
-            extra_request_headers=dict(custom.extra_request_headers or {}) or None,
-            cost_origin=COST_ORIGIN_COMPANY,
-            billing_resource_id=str(model).strip(),
+            api_key=decrypt_secret(custom.api_key_encrypted) if providers is not None else None,
+            extra_request_headers=(dict(custom.extra_request_headers or {}) or None) if providers is not None else None,
+            cost_origin=override_cost_origin(ov),
             custom_provider_id=custom.id,
         )
-    api_key = _decrypt_or_none(ov.api_key_encrypted)
-    has_byok = bool(api_key) or bool(ov.base_url)
-    cost_origin = COST_ORIGIN_COMPANY if has_byok else COST_ORIGIN_PLATFORM
+    if override_cost_origin(ov) == COST_ORIGIN_COMPANY and not (ov.api_key_encrypted or "").strip():
+        raise ValueError("Company model requires its own API key")
+    api_key = _decrypt_or_none(ov.api_key_encrypted) if providers is not None else None
     model = ov.model
     if not model or not str(model).strip():
         raise ValueError(f"rerank: model is required for provider={provider!r}")
@@ -517,18 +492,17 @@ def resolve_company_rerank() -> CompanyResolvedRerank | None:
         model=str(model).strip(),
         url=ov.base_url,
         api_key=api_key,
-        extra_request_headers=dict(ov.extra_request_headers or {}) or None,
-        cost_origin=cost_origin,
-        billing_resource_id=str(model).strip(),
+        extra_request_headers=(dict(ov.extra_request_headers or {}) or None) if providers is not None else None,
+        cost_origin=override_cost_origin(ov),
         custom_provider_id=None,
     )
 
 
-def resolve_company_voice(capability: AICapability) -> CompanyResolvedVoice | None:
+def resolve_company_voice(capability: AICapability, providers: CompanyAIProviders | None = None) -> CompanyResolvedVoice | None:
     """Резолв voice override (stt/tts/vad). None если override не задан."""
     if capability not in (AICapability.VOICE_STT, AICapability.VOICE_TTS, AICapability.VOICE_VAD):
         raise ValueError(f"resolve_company_voice: capability {capability} is not voice")
-    aip = load_company_ai_providers()
+    aip = providers if providers is not None else load_company_ai_providers()
     ov_raw = aip.get_capability_override(capability)
     if ov_raw is None:
         return None
@@ -548,15 +522,12 @@ def resolve_company_voice(capability: AICapability) -> CompanyResolvedVoice | No
             sample_rate=ov.sample_rate,
             api_key=decrypt_secret(custom.api_key_encrypted),
             base_url=custom.base_url,
-            folder_id=ov.folder_id,
             extra_request_headers=dict(custom.extra_request_headers or {}) or None,
-            cost_origin=COST_ORIGIN_COMPANY,
+            cost_origin=override_cost_origin(ov),
             custom_provider_id=custom.id,
         )
 
     api_key = _decrypt_or_none(ov.api_key_encrypted)
-    has_byok = bool(api_key) or bool(ov.base_url)
-    cost_origin = COST_ORIGIN_COMPANY if has_byok else COST_ORIGIN_PLATFORM
     return CompanyResolvedVoice(
         provider=ov.provider,
         model=ov.model,
@@ -564,10 +535,7 @@ def resolve_company_voice(capability: AICapability) -> CompanyResolvedVoice | No
         language=ov.language,
         sample_rate=ov.sample_rate,
         api_key=api_key,
-        base_url=ov.base_url,
-        folder_id=ov.folder_id,
-        extra_request_headers=dict(ov.extra_request_headers or {}) or None,
-        cost_origin=cost_origin,
+        cost_origin=override_cost_origin(ov),
     )
 
 

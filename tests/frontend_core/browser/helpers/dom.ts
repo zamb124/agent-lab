@@ -33,24 +33,40 @@ export function qsa<T extends Element = TestEl>(root: ParentNode, selector: stri
 }
 
 const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
+const FLOW_TOKENS_HREF = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
 
-/**
- * Подключает tokens.css на страницу спека. Canon-спеки, измеряющие реальный CSS
- * (padding/height/overlap), обязаны грузить токены — иначе var(--space-*) не разрешены.
- */
-export function ensureTokensLoaded(): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-        if (document.querySelector(`link[rel="stylesheet"][href="${TOKENS_HREF}"]`) !== null) {
-            resolve();
-            return;
+export async function loadStylesheet(href: string): Promise<void> {
+    const existing = document.querySelector<HTMLLinkElement>(`link[rel="stylesheet"][href="${href}"]`);
+    if (existing?.sheet) return;
+    const link = existing ?? document.createElement('link');
+    await new Promise<void>((resolve, reject) => {
+        link.addEventListener('load', () => resolve(), { once: true });
+        link.addEventListener('error', () => {
+            link.remove();
+            reject(new Error(`Failed to load stylesheet: ${href}`));
+        }, { once: true });
+        if (!existing) {
+            link.rel = 'stylesheet';
+            link.href = href;
+            document.head.appendChild(link);
         }
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`tokens.css: ${TOKENS_HREF}`));
-        document.head.appendChild(link);
     });
+}
+
+// A loaded token sheet can still render fallback glyphs until the first layout.
+async function loadTokens(): Promise<void> {
+    await loadStylesheet(TOKENS_HREF);
+    const sans = getComputedStyle(document.documentElement).getPropertyValue('--font-sans').trim();
+    const faces = await document.fonts.load(`1em ${sans}`);
+    if (!faces.length) throw new Error(`Missing platform font: ${sans}`);
+}
+
+let tokensReady: Promise<void> | undefined;
+
+export async function ensureTokensLoaded(scope?: 'flow'): Promise<void> {
+    tokensReady ??= loadTokens();
+    await tokensReady;
+    if (scope === 'flow') await loadStylesheet(FLOW_TOKENS_HREF);
 }
 
 /** Дождаться конца CSS-анимаций элемента: геометрию меряем после enter-анимации, а не на её первом кадре. */

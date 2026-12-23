@@ -29,7 +29,6 @@ from apps.flows.src.models.execution_limits import (
 from apps.flows.src.models.flow_config import FlowConfig, FlowType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.runtime.nodes import CodeNode
 from apps.flows.src.state.cancellation import (
     CancellationToken,
     FlowCancelled,
@@ -39,6 +38,7 @@ from apps.flows.src.state.cancellation import (
 from apps.flows.src.state.flow_deadline import apply_flow_wall_clock_deadline
 from core.errors import FlowWallClockTimeoutError, NodeWallClockTimeoutError
 from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
 
@@ -122,15 +122,12 @@ async def test_check_cancellation_redis_cancel_when_deadline_not_set(
 
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm
 async def test_code_node_node_timeout_stops_overlong_await(
     app, di, unique_id: str
 ) -> None:
     code = "\nimport asyncio\nasync def run(args, state):\n    await asyncio.sleep(30)\n    return state\n"
-    node = CodeNode(
-        f"sleep_node_{unique_id}",
-        config={"node_type": "code", "code": code, "node_timeout_seconds": 1},
-        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-    )
+    node = runtime_code_node(di, f"sleep_node_{unique_id}", {"code": code, "node_timeout_seconds": 1})
     state = workflow_state(flow_id=f"flow_n_{unique_id}", unique_id=unique_id, user_id="test-user")
     with pytest.raises(NodeWallClockTimeoutError) as exc_info:
         await run_node(di=di, node=node, state=state)
@@ -146,7 +143,7 @@ async def test_flow_run_aborts_on_expired_deadline_before_node(
     code = '\nasync def run(args, state):\n    state.proof = "must_not_run"\n    return state\n'
     n_id = f"step1_{unique_id}"
     flow_id = f"linear_{unique_id}"
-    node = CodeNode(n_id, config={"node_type": "code", "code": code}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
+    node = runtime_code_node(di, n_id, {"code": code})
     flow = Flow(
         flow_id=flow_id,
         name="linear",
@@ -231,6 +228,7 @@ async def test_http_validate_requires_python_entrypoint(client, app, unique_id: 
 
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm
 async def test_http_execute_node_timeout_surfaces_error(client, app, unique_id: str) -> None:
     code = "async def run(args, state):\n    while True:\n        pass\n"
     r = await client.post(

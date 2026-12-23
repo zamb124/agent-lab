@@ -178,6 +178,28 @@ impl Upload {
         self.len
     }
 
+    pub(crate) fn images(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.files.iter().filter_map(|(name, part)| {
+            matches!(name.as_str(), "image" | "image[]").then_some((part.mime, part.bytes.as_ref()))
+        })
+    }
+
+    /// Aggregate only the bounds needed for per-image limits, without decoding pixels.
+    pub fn reference_bounds(&self) -> Option<(usize, usize)> {
+        let mut shortest = usize::MAX;
+        let mut largest = 0;
+        for (_, bytes) in self.images() {
+            let size = imagesize::blob_size(bytes).ok()?;
+            let area = size.width.checked_mul(size.height)?;
+            if area == 0 {
+                return None;
+            }
+            shortest = shortest.min(size.width.min(size.height));
+            largest = largest.max(area);
+        }
+        (largest > 0).then_some((shortest, largest))
+    }
+
     pub fn form(&self, data: &Value) -> Option<Form> {
         let mut form = Form::new();
         for (name, file) in &self.files {
@@ -276,6 +298,36 @@ pub fn audio_response_type(content_type: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_bounds_cover_each_file_without_counting_masks() {
+        fn png(w: u32, h: u32) -> FilePart {
+            let mut header = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR".to_vec();
+            header.extend(w.to_be_bytes());
+            header.extend(h.to_be_bytes());
+            FilePart {
+                filename: "test.png".into(),
+                mime: "image/png",
+                bytes: header.into(),
+            }
+        }
+        let mut upload = Upload {
+            files: vec![
+                ("image[]".into(), png(512, 256)),
+                ("image[]".into(), png(128, 512)),
+                ("mask".into(), png(1, 1)),
+            ],
+            len: 72,
+            digest: String::new(),
+        };
+        assert_eq!(upload.reference_bounds(), Some((128, 512 * 256)));
+        upload.files.reverse();
+        assert_eq!(upload.reference_bounds(), Some((128, 512 * 256)));
+        upload.files[1].1 = png(0, 128);
+        assert!(upload.reference_bounds().is_none());
+        upload.files[1].1.bytes = Bytes::from_static(b"\x89PNG\r\n\x1a\n");
+        assert!(upload.reference_bounds().is_none());
+    }
 
     #[test]
     fn upload_signatures_and_declared_types_must_agree() {

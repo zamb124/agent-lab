@@ -1,40 +1,22 @@
-# GPU базовый образ платформы: Python 3.14 (GIL build), для сервисов с тяжёлыми
-# ML/Audio-нативными расширениями, у которых ПОКА НЕТ cp314t wheels:
-#   - torchaudio (silero_vad → import torchaudio): `_torchaudio.abi3.so` собран
-#     для GIL CPython, не загружается в free-threaded интерпретатор (PEP 703).
-#   - pyannote-audio, silero, transformers и прочее ML — стабильнее на 3.14 GIL.
-#
-# Главный платформенный image (Dockerfile / agent-lab-base) остаётся на 3.14t.
-# Этот образ используется ТОЛЬКО для provider-litserve (и аналогичных GPU/ML
-# сервисов, если появятся). Helm-чарт берёт его через `litserve.image`.
-#
-# Источник правды: `.github/workflows/build-base-gpu.yml` → push в
-# linnex.cr.cloud.ru/agent-lab-base-gpu:latest|:<sha>.
-#
-# Когда пересобирать: при изменении ЛЮБОЙ зависимости в группах
-# core / litserve / rag-worker / llm-model / agents / worker-base в pyproject.toml.
-
+# Python 3.14t. CUDA и модели загружаются из того же uv.lock, что и основной образ.
 FROM ghcr.io/astral-sh/uv:bookworm-slim
 
 WORKDIR /app
 
-ARG NODE_MAJOR=26
-
-# GIL build CPython 3.14: ABI совместима с published torchaudio/torch/pyannote wheels.
-# PYTHON_GIL не задаём — default для GIL-build = 1 (GIL включён).
+ENV PYTHON_GIL=0
 ENV UV_PYTHON_INSTALL_DIR=/opt/uv-python
 ENV UV_PYTHON_PREFERENCE=only-managed
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     ca-certificates \
-    gnupg \
     build-essential \
     pkg-config \
     libcairo2-dev \
     libpq-dev \
     libarchive13 \
     ffmpeg \
+    sox \
     tesseract-ocr \
     tesseract-ocr-rus \
     poppler-utils \
@@ -44,9 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
-# Rust toolchain нужен для PyO3-extensions без cp314 wheel (safetensors, tokenizers,
-# tokie у chonkie 1.6+). На GIL-build часть уже есть wheels — но Rust оставляем
-# на случай sdist-фолбэка.
+# PyO3 source builds require Rust.
 ENV RUSTUP_HOME=/usr/local/rustup
 ENV CARGO_HOME=/usr/local/cargo
 ENV PATH="${CARGO_HOME}/bin:${PATH}"
@@ -54,51 +34,21 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path \
     && rustc --version && cargo --version
 
-RUN uv python install 3.14 && uv python pin 3.14
-
-RUN mkdir -p /etc/apt/keyrings && \
-    curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
-      | gpg --dearmor -o /etc/apt/keyrings/nodesource.gpg && \
-    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_${NODE_MAJOR}.x nodistro main" \
-      > /etc/apt/sources.list.d/nodesource.list && \
-    apt-get update && apt-get install -y --no-install-recommends nodejs && \
-    rm -rf /var/lib/apt/lists/*
+COPY .python-version ./
+RUN uv python install "$(cat .python-version)"
 
 COPY pyproject.toml uv.lock README.md ./
 # sdk — workspace-мембер (linnex-platform-sdk): uv export резолвит его по пути.
 COPY sdk/ ./sdk/
 
-# GIL venv для litserve и других ML-сервисов.
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 ENV UV_HTTP_TIMEOUT=600
-RUN uv venv --python 3.14 "${VIRTUAL_ENV}"
+RUN uv venv --python "$(cat .python-version)" "${VIRTUAL_ENV}"
 
-# Production deps платформы для GPU/ML-стороны: core + litserve (litserve, silero,
-# silero-vad, pyannote-audio, sentence-transformers, transformers, flagembedding,
-# soundfile, hydra, omegaconf) + rag-worker (tiktoken, beautifulsoup4) +
-# llm-model (bitsandbytes для CUDA 4-bit chat LLM) +
-# agents + worker-base (общие зависимости для process-supervisor / granian).
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv export --frozen --no-dev --no-default-groups \
-        --group core \
-        --group agents \
-        --group worker-base \
-        --group litserve \
-        --group rag-worker \
-        --group llm-model \
-        --no-annotate --no-header --no-emit-project \
-        -o /tmp/requirements.txt && \
+    uv export --frozen --no-default-groups --group platform --group inference \
+        --no-annotate --no-header --no-emit-project -o /tmp/requirements.txt && \
     uv pip install --python "${VIRTUAL_ENV}/bin/python" \
-        --index-url https://pypi-mirror.gitverse.ru/simple \
-        -r /tmp/requirements.txt
-
-# CUDA Torch stack ПОСЛЕ lock-install: uv.lock тянет torch без torchvision,
-# и рассинхрон (torchvision 0.28+) даёт RuntimeError: operator torchvision::nms
-# does not exist. --no-deps: иначе uv требует torch==2.12.1 для torchvision==0.27.1.
-# nvidia-curand ставим явно: при --no-deps cuda-toolkit extras torch не доезжают,
-# и torch._C падает на ImportError: libcurand.so.10.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --python "${VIRTUAL_ENV}/bin/python" --force-reinstall --no-deps \
-        "torch==2.12.0" "torchvision==0.27.1" "torchaudio==2.11.0" \
-        "nvidia-curand==10.4.4.72"
+        --index-url https://pypi-mirror.gitverse.ru/simple -r /tmp/requirements.txt && \
+    uv pip check --python "${VIRTUAL_ENV}/bin/python"

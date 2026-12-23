@@ -8,12 +8,10 @@ release по токену владельца.
 from __future__ import annotations
 
 import asyncio
-import uuid
 
 import pytest
 
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
 from core.tasks import session_lock as session_lock_module
 from core.tasks.session_lock import (
     SessionLockTimeoutError,
@@ -22,24 +20,19 @@ from core.tasks.session_lock import (
 )
 
 
-def _session_id() -> str:
-    return f"s-{uuid.uuid7().hex[:8]}"
-
-
 @pytest.mark.asyncio
-async def test_same_session_tasks_are_mutually_exclusive() -> None:
+async def test_same_session_tasks_are_mutually_exclusive(unique_id: str) -> None:
     """Второй захват ждёт release первого, затем получает lock."""
-    session_id = _session_id()
     entered = asyncio.Event()
     second_entered = asyncio.Event()
 
     async def _hold() -> None:
-        async with session_lock(session_id):
+        async with session_lock(unique_id):
             entered.set()
             await asyncio.sleep(0.3)
 
     async def _second() -> None:
-        async with session_lock(session_id):
+        async with session_lock(unique_id):
             second_entered.set()
 
     holder = asyncio.create_task(_hold())
@@ -55,59 +48,47 @@ async def test_same_session_tasks_are_mutually_exclusive() -> None:
 
 @pytest.mark.asyncio
 async def test_lock_wait_timeout_fails_task(
-    monkeypatch: pytest.MonkeyPatch,
+    unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Таймаут ожидания — SessionLockTimeoutError: без lock не исполняем."""
-    session_id = _session_id()
 
     monkeypatch.setattr(session_lock_module, "LOCK_WAIT_TIMEOUT_SECONDS", 0.3)
     monkeypatch.setattr(session_lock_module, "LOCK_WAIT_INITIAL_MS", 20)
     monkeypatch.setattr(session_lock_module, "LOCK_WAIT_MAX_MS", 40)
 
-    async with session_lock(session_id):
+    async with session_lock(unique_id):
         with pytest.raises(SessionLockTimeoutError):
-            async with session_lock(session_id):
+            async with session_lock(unique_id):
                 pytest.fail("lock body must not run without acquire")
 
 
 @pytest.mark.asyncio
-async def test_release_only_own_token() -> None:
+async def test_release_only_own_token(unique_id: str, platform_redis_client: RedisClient) -> None:
     """Release по токену: истёкший и перехваченный lock не снимается."""
-    session_id = _session_id()
     foreign_token = "foreign-worker"
-    redis_client = RedisClient(get_settings().database.redis_url)
-    await redis_client.connect()
     try:
-        async with session_lock(session_id):
+        async with session_lock(unique_id):
             # Имитируем истечение TTL и захват другим воркером.
-            assert await redis_client.set(
-                f"session_lock:{session_id}", foreign_token, ttl=300
+            assert await platform_redis_client.set(
+                f"session_lock:{unique_id}", foreign_token, ttl=300
             )
         # Чужой lock пережил release нашего владения.
-        assert await redis_client.get(f"session_lock:{session_id}") == foreign_token
+        assert await platform_redis_client.get(f"session_lock:{unique_id}") == foreign_token
     finally:
-        _ = await redis_client.delete(f"session_lock:{session_id}")
-        await redis_client.close()
+        _ = await platform_redis_client.delete(f"session_lock:{unique_id}")
 
 
 @pytest.mark.asyncio
-async def test_normal_release_deletes_lock() -> None:
-    session_id = _session_id()
-    async with session_lock(session_id):
+async def test_normal_release_deletes_lock(unique_id: str, platform_redis_client: RedisClient) -> None:
+    async with session_lock(unique_id):
         pass
 
-    redis_client = RedisClient(get_settings().database.redis_url)
-    await redis_client.connect()
-    try:
-        assert await redis_client.get(f"session_lock:{session_id}") is None
-    finally:
-        await redis_client.close()
+    assert await platform_redis_client.get(f"session_lock:{unique_id}") is None
 
 
 @pytest.mark.asyncio
-async def test_wrapped_task_acquires_lock_for_kwarg_session_id() -> None:
+async def test_wrapped_task_acquires_lock_for_kwarg_session_id(unique_id: str) -> None:
     """Обёрнутая функция с параметром session_id исполняется под lock."""
-    session_id = _session_id()
     observed: list[str] = []
 
     @wrap_with_session_lock
@@ -116,36 +97,34 @@ async def test_wrapped_task_acquires_lock_for_kwarg_session_id() -> None:
         return session_id
 
     # Пока lock занят извне, вызов ждёт release.
-    async with session_lock(session_id):
-        waiter = asyncio.create_task(_task(session_id=session_id))
+    async with session_lock(unique_id):
+        waiter = asyncio.ensure_future(_task(session_id=unique_id))
         await asyncio.sleep(0.15)
         assert not waiter.done(), "task must wait for the session lock"
     result = await asyncio.wait_for(waiter, timeout=10)
-    assert result == session_id
-    assert observed == [session_id]
+    assert result == unique_id
+    assert observed == [unique_id]
 
 
 @pytest.mark.asyncio
-async def test_wrapped_task_acquires_lock_for_positional_session_id() -> None:
+async def test_wrapped_task_acquires_lock_for_positional_session_id(unique_id: str) -> None:
     """Позиционный аргумент session_id тоже попадает под lock."""
-    session_id = _session_id()
 
     @wrap_with_session_lock
     async def _task(flow_id: str, session_id: str) -> str:
         _ = flow_id
         return session_id
 
-    async with session_lock(session_id):
-        waiter = asyncio.create_task(_task("flow-1", session_id))
+    async with session_lock(unique_id):
+        waiter = asyncio.ensure_future(_task("flow-1", unique_id))
         await asyncio.sleep(0.15)
         assert not waiter.done(), "task must wait for the session lock"
-    assert await asyncio.wait_for(waiter, timeout=10) == session_id
+    assert await asyncio.wait_for(waiter, timeout=10) == unique_id
 
 
 @pytest.mark.asyncio
-async def test_wrapped_task_releases_lock_on_error() -> None:
+async def test_wrapped_task_releases_lock_on_error(unique_id: str, platform_redis_client: RedisClient) -> None:
     """Ошибка тела освобождает lock — сессия не блокируется навсегда."""
-    session_id = _session_id()
 
     @wrap_with_session_lock
     async def _task(*, session_id: str) -> None:
@@ -153,14 +132,9 @@ async def test_wrapped_task_releases_lock_on_error() -> None:
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError, match="boom"):
-        await _task(session_id=session_id)
+        await _task(session_id=unique_id)
 
-    redis_client = RedisClient(get_settings().database.redis_url)
-    await redis_client.connect()
-    try:
-        assert await redis_client.get(f"session_lock:{session_id}") is None
-    finally:
-        await redis_client.close()
+    assert await platform_redis_client.get(f"session_lock:{unique_id}") is None
 
 
 def test_task_without_session_id_is_not_wrapped() -> None:

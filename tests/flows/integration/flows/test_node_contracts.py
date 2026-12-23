@@ -16,18 +16,11 @@ import pytest
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models import Edge
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.runtime.nodes import CodeNode
-from apps.flows.src.state import ExecutionState
 from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
-
-def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
-    return CodeNode(node_id=node_id, config={"node_type": "code", **config}, execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client)
-
-
-async def run_single_node(di, node: CodeNode, state: ExecutionState) -> ExecutionState:
-    return await run_node(di=di, node=node, state=state)
+pytestmark = pytest.mark.sandbox_vm
 
 
 class TestOutputMapping:
@@ -37,9 +30,9 @@ class TestOutputMapping:
     async def test_function_node_returns_dict(self, di, unique_id: str):
         """CodeNode возвращает dict - поля пишутся в state."""
         code = '\nasync def run(args, state):\n    return {"response": "function_result", "status": "ok"}\n'
-        node = code_node(di, node_id="my_function", config={"code": code})
+        node = runtime_code_node(di, node_id="my_function", config={"code": code})
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert result.response == "function_result"
         assert result.status == "ok"
 
@@ -47,7 +40,7 @@ class TestOutputMapping:
     async def test_function_node_with_output_mapping(self, di, unique_id: str):
         """CodeNode с output_mapping маппит поля."""
         code = '\nasync def run(args, state):\n    return {"value": 42, "name": "test"}\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="my_function",
             config={
@@ -56,14 +49,14 @@ class TestOutputMapping:
             },
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert result.custom_value == 42
         assert result.custom_name == "test"
 
     @pytest.mark.asyncio
     async def test_tool_node_returns_dict(self, di, unique_id: str):
         """CodeNode возвращает dict - поля пишутся в state."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="double_tool",
             config={
@@ -72,13 +65,13 @@ class TestOutputMapping:
             },
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert result.doubled == 20
 
     @pytest.mark.asyncio
     async def test_tool_node_with_output_mapping(self, di, unique_id: str):
         """CodeNode с output_mapping маппит поля."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="triple_tool",
             config={
@@ -88,7 +81,7 @@ class TestOutputMapping:
             },
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert result.tripled_value == 30
 
 
@@ -99,26 +92,26 @@ class TestSaveToMessages:
     async def test_function_node_save_to_messages_disabled(self, di, unique_id: str):
         """CodeNode без save_to_messages не добавляет в messages."""
         code = '\nasync def run(args, state):\n    state["result"] = "some_value"\n    return state\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="no_messages",
             config={"code": code, "save_to_messages": False},
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 0
 
     @pytest.mark.asyncio
     async def test_function_node_save_to_messages_with_diff(self, di, unique_id: str):
         """CodeNode с save_to_messages добавляет diff стейта."""
         code = '\nasync def run(args, state):\n    state["new_field"] = "new_value"\n    state["another_field"] = 123\n    return state\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="with_messages",
             config={"code": code, "save_to_messages": True},
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
         message = result.messages[0]
         assert "new_field" in str(message) or "new_value" in str(message)
@@ -126,7 +119,7 @@ class TestSaveToMessages:
     @pytest.mark.asyncio
     async def test_tool_node_save_to_messages_disabled(self, di, unique_id: str):
         """CodeNode без save_to_messages не добавляет в messages."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="no_msg_tool",
             config={
@@ -136,13 +129,13 @@ class TestSaveToMessages:
             },
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 0
 
     @pytest.mark.asyncio
     async def test_tool_node_save_to_messages_with_result(self, di, unique_id: str):
         """CodeNode с save_to_messages добавляет результат."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="msg_tool",
             config={
@@ -152,7 +145,7 @@ class TestSaveToMessages:
             },
         )
         state = workflow_state(unique_id=unique_id, flow_id="node_contract_messages", messages=[])
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
 
 
@@ -162,7 +155,7 @@ class TestMessageField:
     @pytest.mark.asyncio
     async def test_tool_node_message_field(self, di, unique_id: str):
         """CodeNode с message_field пишет конкретное поле."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="field_tool",
             config={
@@ -175,7 +168,7 @@ class TestMessageField:
         state = workflow_state(
             unique_id=unique_id, flow_id="node_contract_message_field", messages=[]
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
         message = result.messages[0]
         content = str(message.content) if hasattr(message, "content") else str(message)
@@ -186,7 +179,7 @@ class TestMessageField:
     async def test_function_node_message_field(self, di, unique_id: str):
         """CodeNode с message_field."""
         code = '\nasync def run(args, state):\n    state["result"] = "public_info"\n    state["internal"] = "private_info"\n    return state\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="field_func",
             config={"code": code, "save_to_messages": True, "message_field": "result"},
@@ -194,7 +187,7 @@ class TestMessageField:
         state = workflow_state(
             unique_id=unique_id, flow_id="node_contract_message_field", messages=[]
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
         message = result.messages[0]
         content = str(message.content) if hasattr(message, "content") else str(message)
@@ -208,7 +201,7 @@ class TestStateDiff:
     async def test_diff_only_new_fields(self, di, unique_id: str):
         """Diff содержит только новые поля."""
         code = '\nasync def run(args, state):\n    state["new_field1"] = "value1"\n    state["new_field2"] = "value2"\n    return state\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="diff_test",
             config={"code": code, "save_to_messages": True},
@@ -219,7 +212,7 @@ class TestStateDiff:
             messages=[],
             existing_field="should_not_appear",
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
         message = result.messages[0]
         content = str(message.content) if hasattr(message, "content") else str(message)
@@ -230,7 +223,7 @@ class TestStateDiff:
     async def test_diff_changed_fields(self, di, unique_id: str):
         """Diff содержит измененные поля."""
         code = '\nasync def run(args, state):\n    state["mutable_field"] = "changed_value"\n    return state\n'
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="change_test",
             config={"code": code, "save_to_messages": True},
@@ -241,7 +234,7 @@ class TestStateDiff:
             messages=[],
             mutable_field="original_value",
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
         assert len(result.messages) == 1
         message = result.messages[0]
         content = str(message.content) if hasattr(message, "content") else str(message)
@@ -255,8 +248,8 @@ class TestAllNodeTypesDataFlow:
     async def test_function_to_tool_data_flow(self, di, unique_id: str):
         """CodeNode -> CodeNode: передача данных."""
         func_code = '\nasync def run(args, state):\n    state["calculated_value"] = 100\n    state["factor"] = 5\n    return state\n'
-        func_node = code_node(di, node_id="prepare", config={"code": func_code})
-        tool_node = code_node(
+        func_node = runtime_code_node(di, node_id="prepare", config={"code": func_code})
+        tool_node = runtime_code_node(
             di,
             node_id="multiply",
             config={
@@ -290,7 +283,7 @@ class TestAllNodeTypesDataFlow:
     @pytest.mark.asyncio
     async def test_tool_to_function_data_flow(self, di, unique_id: str):
         """CodeNode -> CodeNode: передача данных."""
-        tool_node = code_node(
+        tool_node = runtime_code_node(
             di,
             node_id="generate",
             config={
@@ -299,7 +292,7 @@ class TestAllNodeTypesDataFlow:
             },
         )
         func_code = "\nasync def run(args, state):\n    item = state['generated_item']\n    state['formatted'] = f\"Item #{item['id']}: {item['name']}\"\n    return state\n"
-        func_node = code_node(di, node_id="format", config={"code": func_code})
+        func_node = runtime_code_node(di, node_id="format", config={"code": func_code})
         flow_id = "tool_to_func"
         flow = Flow(
             flow_id=flow_id,
@@ -322,7 +315,7 @@ class TestAllNodeTypesDataFlow:
     @pytest.mark.asyncio
     async def test_tool_chain_data_flow(self, di, unique_id: str):
         """Цепочка CodeNode: каждый читает результат предыдущего."""
-        node1 = code_node(
+        node1 = runtime_code_node(
             di,
             node_id="add_ten",
             config={
@@ -330,7 +323,7 @@ class TestAllNodeTypesDataFlow:
                 "input_mapping": {"x": "@state:initial"},
             },
         )
-        node2 = code_node(
+        node2 = runtime_code_node(
             di,
             node_id="double",
             config={
@@ -338,7 +331,7 @@ class TestAllNodeTypesDataFlow:
                 "input_mapping": {"x": "@state:after_add"},
             },
         )
-        node3 = code_node(
+        node3 = runtime_code_node(
             di,
             node_id="subtract",
             config={
@@ -373,9 +366,9 @@ class TestAllNodeTypesDataFlow:
         code1 = '\nasync def run(args, state):\n    state["step1_done"] = True\n    state["counter"] = 1\n    return state\n'
         code2 = '\nasync def run(args, state):\n    state["step2_done"] = True\n    state["counter"] = state["counter"] + 1\n    return state\n'
         code3 = '\nasync def run(args, state):\n    state["step3_done"] = True\n    state["counter"] = state["counter"] + 1\n    state["summary"] = f"Steps completed: {state[\'counter\']}"\n    return state\n'
-        node1 = code_node(di, node_id="step1", config={"code": code1})
-        node2 = code_node(di, node_id="step2", config={"code": code2})
-        node3 = code_node(di, node_id="step3", config={"code": code3})
+        node1 = runtime_code_node(di, node_id="step1", config={"code": code1})
+        node2 = runtime_code_node(di, node_id="step2", config={"code": code2})
+        node3 = runtime_code_node(di, node_id="step3", config={"code": code3})
         flow_id = "func_chain"
         flow = Flow(
             flow_id=flow_id,
@@ -403,12 +396,12 @@ class TestAllNodeTypesDataFlow:
     async def test_mixed_nodes_with_messages(self, di, unique_id: str):
         """Смешанная цепочка с save_to_messages."""
         func_code = '\nasync def run(args, state):\n    state["user_data"] = {"name": "Alice", "score": 100}\n    return state\n'
-        func_node = code_node(
+        func_node = runtime_code_node(
             di,
             node_id="init",
             config={"code": func_code, "save_to_messages": True},
         )
-        tool_node = code_node(
+        tool_node = runtime_code_node(
             di,
             node_id="add_bonus",
             config={
@@ -536,7 +529,7 @@ class TestComplexPipeline:
         3. Load (CodeNode): сохраняет с save_to_messages
         """
         transform_code = "\nasync def run(args, state):\n    items = state['extracted']['items']\n    transformed = [\n        {**item, 'price': int(item['price'] * 1.1)}\n        for item in items\n    ]\n    state['transformed_items'] = transformed\n    state['total_price'] = sum(item['price'] for item in transformed)\n    return state\n"
-        extract_node = code_node(
+        extract_node = runtime_code_node(
             di,
             node_id="extract",
             config={
@@ -544,11 +537,11 @@ class TestComplexPipeline:
                 "input_mapping": {},
             },
         )
-        transform_node = code_node(
+        transform_node = runtime_code_node(
             di,
             node_id="transform", config={"code": transform_code, "save_to_messages": True}
         )
-        load_node = code_node(
+        load_node = runtime_code_node(
             di,
             node_id="load",
             config={
@@ -587,7 +580,16 @@ class TestComplexPipeline:
         assert len(result.messages) == 2
 
     @pytest.mark.asyncio
-    async def test_conditional_pipeline_with_all_features(self, di, unique_id: str):
+    @pytest.mark.parametrize(
+        ("content", "urgent", "kind", "priority", "handler"),
+        [
+            pytest.param("URGENT: Fix critical bug", True, "urgent", "HIGH", "urgent_team", id="urgent"),
+            pytest.param("Please help with configuration", False, "normal", "NORMAL", "standard_queue", id="normal"),
+        ],
+    )
+    async def test_conditional_pipeline_with_all_features(
+        self, di, unique_id: str, content: str, urgent: bool, kind: str, priority: str, handler: str,
+    ):
         """
         Условный pipeline со всеми фичами.
 
@@ -598,11 +600,11 @@ class TestComplexPipeline:
         """
         classify_code = '\nasync def run(args, state):\n    content = state.get("content") or ""\n    state["is_urgent"] = "urgent" in content.lower()\n    state["request_type"] = "urgent" if state["is_urgent"] else "normal"\n    return state\n'
         finalize_code = "\nasync def run(args, state):\n    result = state['process_result']\n    state['response'] = f\"Processed by {result['handler']}: {result['message']}\"\n    return state\n"
-        classify_node = code_node(
+        classify_node = runtime_code_node(
             di,
             node_id="classify", config={"code": classify_code, "save_to_messages": True}
         )
-        urgent_node = code_node(
+        urgent_node = runtime_code_node(
             di,
             node_id="urgent_process",
             config={
@@ -612,7 +614,7 @@ class TestComplexPipeline:
                 "message_field": "priority",
             },
         )
-        normal_node = code_node(
+        normal_node = runtime_code_node(
             di,
             node_id="normal_process",
             config={
@@ -622,12 +624,12 @@ class TestComplexPipeline:
                 "message_field": "priority",
             },
         )
-        finalize_node = code_node(
+        finalize_node = runtime_code_node(
             di,
             node_id="finalize",
             config={"code": finalize_code, "save_to_messages": True, "message_field": "response"},
         )
-        flow_id = "conditional_pipeline"
+        flow_id = f"conditional_pipeline_{unique_id}"
         flow = Flow(
             flow_id=flow_id,
             name="Conditional Pipeline Agent",
@@ -667,25 +669,9 @@ class TestComplexPipeline:
             interface=default_chat_document(),
             execution=di.node_constructor.execution_context, emitter_factory=di.node_constructor.emitter_factory,
         )
-        state1 = workflow_state(
-            unique_id=f"{unique_id}-urgent",
-            flow_id=flow_id,
-            content="URGENT: Fix critical bug",
-            messages=[],
-        )
-        result1 = await run_flow(di=di, flow=flow, state=state1)
-        assert result1.is_urgent is True
-        assert result1.request_type == "urgent"
-        assert result1.process_result["priority"] == "HIGH"
-        assert "urgent_team" in result1.response
-        state2 = workflow_state(
-            unique_id=f"{unique_id}-normal",
-            flow_id=flow_id,
-            content="Please help with configuration",
-            messages=[],
-        )
-        result2 = await run_flow(di=di, flow=flow, state=state2)
-        assert result2.is_urgent is False
-        assert result2.request_type == "normal"
-        assert result2.process_result["priority"] == "NORMAL"
-        assert "standard_queue" in result2.response
+        state = workflow_state(unique_id=unique_id, flow_id=flow_id, content=content, messages=[])
+        result = await run_flow(di=di, flow=flow, state=state)
+        assert result.is_urgent is urgent
+        assert result.request_type == kind
+        assert result.process_result["priority"] == priority
+        assert handler in result.response

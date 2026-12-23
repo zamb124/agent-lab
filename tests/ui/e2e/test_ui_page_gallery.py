@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable
 
 import pytest
 from playwright.async_api import Page, expect
@@ -12,9 +11,11 @@ from tests.fixtures.test_database_env import TEST_NETWORKLE_PORT
 from tests.ui.e2e.ui_gallery import (
     APEX,
     CO,
+    CRAWL_PAGE,
+    CRAWL_PATH,
     OUT,
     PRODUCT_PAGES,
-    UI_HOST,
+    SYSTEM_FRONTEND,
     VIEWPORTS,
     capture_page,
     capture_screen,
@@ -39,7 +40,7 @@ PUBLIC = {
 ADMIN = {
     "lead-requests": "frontend-leads-requests-page",
     "platform-tracing": "frontend-tracing-page",
-    "crawl-report": "frontend-crawl-report-page",
+    CRAWL_PATH: CRAWL_PAGE,
     "platform-billing": "frontend-billing-admin-page",
 }
 SERVICE = {
@@ -89,11 +90,9 @@ async def test_public_page(ui_page_anonymous: Page, path: str) -> None:
 @pytest.mark.parametrize("path", ADMIN)
 async def test_system_page(
     path: str,
-    system_admin_page_token: str,
-    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+    ui_page_system_admin: Page,
 ) -> None:
-    page = await ui_authenticated_page_factory(system_admin_page_token)
-    await _inspect(page, "frontend", f"http://system.{UI_HOST}:9004/{path}", ADMIN[path])
+    await _inspect(ui_page_system_admin, "frontend", f"{SYSTEM_FRONTEND}/{path}", ADMIN[path])
 
 
 @pytest.mark.parametrize("path", SERVICE)

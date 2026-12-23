@@ -1,8 +1,8 @@
 /**
- * Per-company override провайдеров речи (`company_voice_providers`).
+ * Профили речи и доступные подключения из общих настроек ИИ компании.
  *
  * Бэкенд:
- *   GET    /voice/api/v1/companies/{company_id}/voice-providers        → { company_id, items[] }
+ *   GET    /voice/api/v1/companies/{company_id}/voice-providers        → { company_id, items[], connections[] }
  *   PUT    /voice/api/v1/companies/{company_id}/voice-providers/{kind} → item
  *   DELETE /voice/api/v1/companies/{company_id}/voice-providers/{kind} → { deleted }
  *   GET    /voice/api/v1/voice-providers/catalog                       → VoiceProvidersCatalogDTO
@@ -30,10 +30,6 @@ function isVoiceKind(value: unknown): value is VoiceKind {
 
 export interface VoiceProviderSecretsMeta {
     api_key_set: boolean;
-    client_secret_set: boolean;
-    folder_id: string | null;
-    client_id: string | null;
-    scope: string | null;
 }
 
 export interface VoiceProviderItem {
@@ -43,45 +39,39 @@ export interface VoiceProviderItem {
     voice: string | null;
     language: string | null;
     sample_rate: number | null;
-    threshold: number | null;
     response_format: string | null;
     secrets_meta: VoiceProviderSecretsMeta | null;
+}
+
+export interface SpeechConnection {
+    provider: string;
+    kind: VoiceKind;
+    label: string;
+    model: string | null;
+}
+
+export function speechConnections(result: unknown): SpeechConnection[] {
+    if (result == null) return [];
+    if (!isPlainRecord(result) || !Array.isArray(result.connections)) {
+        throw new Error('company_voice_providers_load: response.connections required');
+    }
+    return result.connections.map(item => {
+        if (!isPlainRecord(item) || !isVoiceKind(item.kind)
+            || typeof item.provider !== 'string' || !item.provider.startsWith('custom:')
+            || typeof item.label !== 'string' || !item.label
+            || (item.model !== null && typeof item.model !== 'string')) {
+            throw new Error('Invalid speech connection');
+        }
+        return { kind: item.kind, provider: item.provider, label: item.label, model: item.model };
+    });
 }
 
 function _emptyByKind(): Record<VoiceKind, VoiceProviderItem | null> {
     return { stt: null, tts: null };
 }
 
-function _normalizeSecretsMetaField(raw: unknown): VoiceProviderSecretsMeta {
-    if (raw === null || raw === undefined) {
-        return {
-            api_key_set: false,
-            client_secret_set: false,
-            folder_id: null,
-            client_id: null,
-            scope: null,
-        };
-    }
-    if (!isPlainRecord(raw)) {
-        throw new Error('company_voice_providers: secrets_meta must be object or null');
-    }
-    const r = raw;
-    return {
-        api_key_set: r.api_key_set === true,
-        client_secret_set: r.client_secret_set === true,
-        folder_id: typeof r.folder_id === 'string' ? r.folder_id : null,
-        client_id: typeof r.client_id === 'string' ? r.client_id : null,
-        scope: typeof r.scope === 'string' ? r.scope : null,
-    };
-}
-
 function isSecretsMeta(value: unknown): value is VoiceProviderSecretsMeta {
-    if (!isPlainRecord(value)) return false;
-    return typeof value.api_key_set === 'boolean'
-        && typeof value.client_secret_set === 'boolean'
-        && (value.folder_id === null || typeof value.folder_id === 'string')
-        && (value.client_id === null || typeof value.client_id === 'string')
-        && (value.scope === null || typeof value.scope === 'string');
+    return isPlainRecord(value) && typeof value.api_key_set === 'boolean' && Object.keys(value).length === 1;
 }
 
 function isVoiceProviderItem(value: unknown): value is VoiceProviderItem {
@@ -91,7 +81,6 @@ function isVoiceProviderItem(value: unknown): value is VoiceProviderItem {
     if (value.voice !== null && typeof value.voice !== 'string') return false;
     if (value.language !== null && typeof value.language !== 'string') return false;
     if (value.sample_rate !== null && typeof value.sample_rate !== 'number') return false;
-    if (value.threshold !== null && typeof value.threshold !== 'number') return false;
     if (value.response_format !== null && typeof value.response_format !== 'string') return false;
     if (value.secrets_meta !== null && !isSecretsMeta(value.secrets_meta)) return false;
     return true;
@@ -108,9 +97,9 @@ function _normalizeItem(raw: unknown): VoiceProviderItem {
     if (typeof r.provider !== 'string' || r.provider.length === 0) {
         throw new Error('company_voice_providers: provider required');
     }
-    let secrets_meta: VoiceProviderSecretsMeta | null = null;
-    if (Object.prototype.hasOwnProperty.call(r, 'secrets_meta')) {
-        secrets_meta = _normalizeSecretsMetaField(r.secrets_meta);
+    const secrets_meta = r.secrets_meta ?? null;
+    if (secrets_meta !== null && !isSecretsMeta(secrets_meta)) {
+        throw new Error('company_voice_providers: invalid secrets_meta');
     }
     return {
         kind: r.kind,
@@ -119,7 +108,6 @@ function _normalizeItem(raw: unknown): VoiceProviderItem {
         voice: typeof r.voice === 'string' ? r.voice : null,
         language: typeof r.language === 'string' ? r.language : null,
         sample_rate: typeof r.sample_rate === 'number' ? r.sample_rate : null,
-        threshold: typeof r.threshold === 'number' ? r.threshold : null,
         response_format:
             typeof r.response_format === 'string' ? r.response_format : null,
         secrets_meta,
@@ -147,6 +135,7 @@ export const companyVoiceProvidersLoadOp = createAsyncOp({
         return {
             company_id: payload.company_id,
             items: response.items.map(_normalizeItem),
+            connections: speechConnections(response),
         };
     },
     extraInitial: {
@@ -200,7 +189,6 @@ export const companyVoiceProvidersUpsertOp = createAsyncOp({
         const voice = payload.voice;
         const language = payload.language;
         const sampleRate = payload.sample_rate;
-        const threshold = payload.threshold;
         const responseFormat = payload.response_format;
         const body: JsonObject = {
             provider,
@@ -208,7 +196,6 @@ export const companyVoiceProvidersUpsertOp = createAsyncOp({
             voice: typeof voice === 'string' && voice.length > 0 ? voice : null,
             language: typeof language === 'string' && language.length > 0 ? language : null,
             sample_rate: typeof sampleRate === 'number' ? sampleRate : null,
-            threshold: typeof threshold === 'number' ? threshold : null,
             response_format: typeof responseFormat === 'string' && responseFormat.length > 0 ? responseFormat : null,
         };
         const sec = payload.secrets;

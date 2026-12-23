@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import ast
 import re
-from collections.abc import Awaitable, Callable
 from itertools import chain
 from pathlib import Path
 
@@ -27,7 +26,7 @@ from tests.ui.e2e.ui_gallery import (
     CO,
     OUT,
     PRODUCT_PAGES,
-    UI_HOST,
+    SYSTEM_FRONTEND,
     VIEWPORTS,
     capture_page,
     capture_screen,
@@ -136,8 +135,7 @@ def test_mobile_service_inventory() -> None:
     apps = Path(__file__).resolve().parents[3] / "apps"
     services = {entry.parents[1].name.removeprefix("provider_") for entry in apps.glob("*/ui/index.ts")}
     assert services == set(SERVICE_UI_REGISTRY)
-    # Системный каталог снимается отдельно с правами администратора.
-    covered = {"litserve", *(service for service, _, _ in ROUTES)}
+    covered = {service for service, _, _ in ROUTES}
     assert services == covered
 
 
@@ -145,17 +143,17 @@ def test_mobile_service_inventory() -> None:
 @pytest.mark.e2e
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("viewport", VIEWPORTS)
-async def test_ui_audit_litserve(
+async def test_ui_audit_inference(
     viewport: str,
-    system_admin_page_token: str,
-    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]],
+    ui_page_system_admin: Page,
 ) -> None:
     """Каталог доступен только администратору системной компании."""
-    page = await ui_authenticated_page_factory(system_admin_page_token)
-    await page.set_viewport_size(VIEWPORTS[viewport])
-    await capture_page(page, "litserve", f"http://system.{UI_HOST}:9014/litserve/", "litserve-app", viewport)
+    await ui_page_system_admin.set_viewport_size(VIEWPORTS[viewport])
+    await capture_page(ui_page_system_admin, "frontend", f"{SYSTEM_FRONTEND}/ai-router/models", "frontend-app", viewport)
+    chat = ui_page_system_admin.locator('platform-flow-ui[flow-id="lara"][branch-id="console"]')
+    await expect(chat).to_be_attached()
     if viewport == "mobile":
-        await check_mobile_navigation(page)
+        await check_mobile_navigation(ui_page_system_admin)
 
 
 @pytest.mark.asyncio

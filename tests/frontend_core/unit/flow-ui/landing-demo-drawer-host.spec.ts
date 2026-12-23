@@ -35,11 +35,9 @@ describe('Landing public demo Flow UI host', () => {
         expect(source).not.toContain('getAuthToken');
     });
 
-    it('drawer forwards credentials, voice host props and isolated toggleEventName', () => {
+    it('drawer uses the shared chat and an isolated toggleEventName', () => {
         const source = readSource('core/frontend/static/lib/flow-ui/shell/drawer.ts');
-        expect(source).toContain('credentials=${this._credentials(c)}');
-        expect(source).toContain('company-id=${companyId}');
-        expect(source).toContain('voice-base-url=${voiceBaseUrl}');
+        expect(source).toContain('renderEmbed(this,');
         expect(source).toContain('toggleEventName');
         expect(source).toContain('flow-ui-drawer-open-changed');
     });

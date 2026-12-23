@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-from apps.voice.services.voice_chunker import VoiceChunker
 from apps.voice.services.voice_session import VoiceSession
+from core.clients.voice_chunker import VoiceChunker
 
 # === VoiceSession ===
 
@@ -15,14 +15,12 @@ def test_voice_session_created_with_correct_id(unique_id: str) -> None:
     assert session.session_id == f"sess-{unique_id}"
     assert session.active is True
     assert session.is_tts_active is False
-    assert session.bytes_sent == 0
+    assert session.bytes_received == 0
 
 
 def test_voice_session_queues_initialized(unique_id: str) -> None:
     session = VoiceSession(session_id=f"sess-{unique_id}")
     assert session.audio_in_queue.empty()
-    assert session.audio_out_queue.empty()
-    assert session.text_in_queue.empty()
     assert session.synthesis_queue.empty()
 
 
@@ -34,13 +32,6 @@ def test_voice_session_mark_tts_active(unique_id: str) -> None:
     assert session.is_tts_active is False
 
 
-def test_voice_session_record_bytes_sent(unique_id: str) -> None:
-    session = VoiceSession(session_id=f"sess-{unique_id}")
-    session.record_bytes_sent(100)
-    session.record_bytes_sent(200)
-    assert session.bytes_sent == 300
-
-
 async def test_voice_session_cancel_stops_active(unique_id: str) -> None:
     session = VoiceSession(session_id=f"sess-{unique_id}")
     await session.cancel()
@@ -50,10 +41,10 @@ async def test_voice_session_cancel_stops_active(unique_id: str) -> None:
 async def test_voice_session_cancel_clears_queues(unique_id: str) -> None:
     session = VoiceSession(session_id=f"sess-{unique_id}")
     await session.audio_in_queue.put(b"frame1")
-    await session.audio_out_queue.put(b"audio_out")
+    await session.synthesis_queue.put((session.synthesis_generation, "audio"))
     await session.cancel()
     assert session.audio_in_queue.empty()
-    assert session.audio_out_queue.empty()
+    assert session.synthesis_queue.empty()
 
 
 async def test_voice_session_add_task_and_cancel(unique_id: str) -> None:
@@ -128,9 +119,20 @@ def test_voice_chunker_accumulates_across_feeds() -> None:
 
 def test_voice_chunker_flush_splits_long_tail_without_punctuation() -> None:
     chunker = VoiceChunker(chunk_max_chars=40, min_words=2)
-    chunker.feed("один два " + "слово " * 30)
-    parts = chunker.flush()
+    parts = chunker.feed("один два " + "слово " * 30)
+    assert parts
+    parts += chunker.flush()
     assert len(parts) >= 3
     assert all(len(p) <= 40 for p in parts)
     joined = " ".join(parts)
     assert "один два" in joined
+
+
+def test_chunker_never_buffers_an_unbounded_word_or_sentence() -> None:
+    chunker = VoiceChunker(chunk_max_chars=12)
+    text = "абвг" * 55 + "."
+    parts = chunker.feed(text)
+    assert len(parts) >= len(text) // 12
+    parts.extend(chunker.flush())
+    assert all(0 < len(part) <= 12 for part in parts)
+    assert "".join(parts) == text

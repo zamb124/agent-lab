@@ -102,6 +102,16 @@ def test_llm_operation_name_uses_resolved_span_model() -> None:
         assert llm_operation_name(span, "auto") == "llm.qwen/qwen3-coder:free"
 
 
+async def test_missing_receipt_cannot_create_pending_llm_charge(tracer: PlatformTracer) -> None:
+    with sdk_span() as span:
+        with pytest.raises(RuntimeError, match="Missing Router operation ID"):
+            await record_llm_client_response(
+                tracer=tracer, span=span, meter=LLMCallMeter(provider_reported_cost=1.0),
+                duration_ms=1.0, billing=LLMClientBilling(), fallback_provider="openrouter",
+            )
+        assert span_attr(span, attr.ATTR_BILLING_PENDING_SETTLEMENT) is None
+
+
 async def test_byok_reported_cost_is_telemetry_only(tracer: PlatformTracer) -> None:
     with sdk_span() as span:
         await record_llm_client_response(
@@ -112,7 +122,7 @@ async def test_byok_reported_cost_is_telemetry_only(tracer: PlatformTracer) -> N
                 resolved_model="example/model",
                 input_tokens=12,
                 output_tokens=2,
-                provider_reported_cost=1.25,
+                provider_reported_cost=1.25, router_operation_id="byok",
             ),
             duration_ms=1.0,
             billing=LLMClientBilling(cost_origin="company", billing_resource_name="llm:byok"),
@@ -144,8 +154,8 @@ async def test_cache_usage_is_included_in_prompt(
         {"prompt_tokens": 10, "completion_tokens": 2, "prompt_tokens_details": details, "cost": 0.125},
         usage,
     )
-    meter = LLMCallMeter()
-    meter.apply_invoke_usage(usage)
+    meter = LLMCallMeter(router_operation_id="cache")
+    meter.apply_usage(usage)
     with sdk_span() as span:
         await record_llm_client_response(
             tracer=tracer, span=span, meter=meter, duration_ms=1.0,

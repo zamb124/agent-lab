@@ -24,17 +24,18 @@ from typing import (
     TYPE_CHECKING,
     BinaryIO,
     ClassVar,
-    Literal,
     Protocol,
     TypeIs,
 )
 from xml.etree import ElementTree
 
+from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
 from botocore.exceptions import ClientError
 from cryptography.hazmat.primitives.serialization import pkcs7
 from pydantic import TypeAdapter
 
+from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.ai.runtime import resolve_vision_ai_model
 from core.config import get_settings
 from core.context import get_context
@@ -65,7 +66,7 @@ from core.files.reader.models import (
     ReadPage,
     default_page_label,
 )
-from core.files.reader.mupdf import FitzModule, PdfDocument, PdfPage, PdfTable, renderer
+from core.files.reader.mupdf import FitzModule, PdfDocument, PdfPage, PdfTable, render_document
 from core.files.reader.vision import prepare_visual_payload
 from core.files.reader.word import read_word
 from core.files.service import FilesService
@@ -627,9 +628,6 @@ async def run_vision_on_image_bytes(
     vision_model: str | None = None,
     compression: CompressionMode = CompressionMode.NEVER,
     ocr: bool = False,
-    trace_name: Literal[
-        "core.files.reader.vision", "core.files.reader.page_vision"
-    ] = "core.files.reader.vision",
 ) -> str:
     """Запускает vision LLM на переданных байтах изображения, возвращает извлечённый текст."""
     payload, payload_mime = await asyncio.to_thread(
@@ -657,7 +655,7 @@ async def run_vision_on_image_bytes(
             "Context with user is required for vision image reading (billing and notifications)"
         )
     async with traced_operation(
-        trace_name,
+        "core.files.reader.page_vision",
         event_type="llm.vision",
         operation_category="llm",
         extra_attributes={
@@ -669,13 +667,14 @@ async def run_vision_on_image_bytes(
             tattr.ATTR_LLM_PROVIDER: resolved_llm.provider,
         },
     ) as span:
-        vision_result = await llm.invoke(
-            [message],
-            json_output=False,
-            extra_body={"reasoning_effort": "none"},
+        turn = ProxyTurn.for_request(
+            company_id=actx.active_company.company_id, user_id=actx.user.user_id, request_id=message.message_id,
+            scope=ProxyScope(kind="file_vision", namespace=actx.active_namespace, resource_id="read_file"),
         )
-        span.set_attribute(tattr.ATTR_FILES_CHARS, len(str(vision_result)))
-    return str(vision_result)
+        response = await llm.chat([message], flow_turn=turn, reasoning_effort="none")
+        text = get_message_text(response)
+        span.set_attribute(tattr.ATTR_FILES_CHARS, len(text))
+        return text
 
 
 async def _read_image_impl(
@@ -1144,20 +1143,9 @@ def _pdf_is_locked(doc: PdfDocument) -> bool:
     return doc.authenticate("") == 0
 
 
-def _open_pdf(fitz: FitzModule, raw: bytes) -> PdfDocument:
-    try:
-        return fitz.open(stream=raw, filetype="pdf")
-    except (RuntimeError, ValueError) as exc:
-        raise FileReadError("Cannot open PDF: invalid or incomplete data") from exc
-
-
 def pdf_page_count(raw: bytes) -> int:
-    fitz = renderer()
-    doc = _open_pdf(fitz, raw)
-    try:
+    with render_document(raw, "pdf") as (_, doc):
         return doc.page_count
-    finally:
-        doc.close()
 
 
 def _attachment(name: str, data: bytes, *, include_bytes: bool) -> ReadAsset:
@@ -1192,36 +1180,25 @@ def _pdf_attachments(doc: PdfDocument) -> Iterable[ReadAsset]:
         yield _attachment(name, data, include_bytes=True)
 
 
-def iter_pdf_read_pages(
+def read_pdf_pages(
     raw: bytes,
-    file_name: str,
     *,
     page_indices: set[int] | None = None,
     force_raster: bool = False,
     allow_raster: bool = True,
     warnings: list[str],
-) -> Iterable[ReadPage]:
-    """Внутренний PDF-reader: по одной ReadPage, без накопления всех картинок документа."""
-    del file_name
-    fitz = renderer()
-    doc = _open_pdf(fitz, raw)
-    try:
-        page_count = doc.page_count
-        if _pdf_is_locked(doc):
+) -> list[ReadPage]:
+    """Detach the requested pages from the native document before returning."""
+    pages: list[ReadPage] = []
+    with render_document(raw, "pdf") as (fitz, doc):
+        locked = _pdf_is_locked(doc)
+        if locked:
             warnings.append(_PDF_ENCRYPTED_WARNING)
-            for index in range(page_count):
-                if page_indices is not None and index not in page_indices:
-                    continue
-                yield ReadPage(
-                    index=index,
-                    label=default_page_label(index),
-                    text="",
-                    assets=[],
-                    blocks=[],
-                )
-            return
-        for index in range(page_count):
+        for index in range(doc.page_count):
             if page_indices is not None and index not in page_indices:
+                continue
+            if locked:
+                pages.append(ReadPage(index=index, label=default_page_label(index), text="", assets=[], blocks=[]))
                 continue
             page = doc[index]
             text = _pdf_page_text(page)
@@ -1235,15 +1212,14 @@ def iter_pdf_read_pages(
                 assets.append(_pdf_image_to_read_asset(raster, kind=ReadAssetKind.PAGE_RASTER))
             if index == 0 and not force_raster:
                 assets.extend(_pdf_attachments(doc))
-            yield ReadPage(
+            pages.append(ReadPage(
                 index=index,
                 label=default_page_label(index),
                 text=text,
                 assets=assets,
                 blocks=_pdf_structure_blocks(page),
-            )
-    finally:
-        doc.close()
+            ))
+    return pages
 
 
 def _read_pdf_sync(
@@ -1252,13 +1228,10 @@ def _read_pdf_sync(
     mime: str | None,
     opts: ReadOptions,
 ) -> FileReadResult:
-    fitz = renderer()
-
     warnings: list[str] = []
-    doc = _open_pdf(fitz, raw)
     pages: list[ReadPage] = []
     encrypt_pdf_warning = False
-    try:
+    with render_document(raw, "pdf") as (fitz, doc):
         n = doc.page_count
         for i in range(n):
             skip_raster = False
@@ -1311,8 +1284,6 @@ def _read_pdf_sync(
                     blocks=_pdf_structure_blocks(page) if page is not None else [],
                 )
             )
-    finally:
-        doc.close()
     if not pages:
         warnings.append("PDF не содержит страниц")
     return FileReadResult(

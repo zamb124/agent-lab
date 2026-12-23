@@ -8,7 +8,8 @@ import {
     platformFileImageVariantUrl,
 } from '../../utils/platform-files-url.js';
 import { brandLogoSrc, platformStaticSrc } from '../shell/brand-logo.js';
-import { iterBlocks } from './flow-ui-store.js';
+import { isPlainRecord } from '../../events/payload.js';
+import { iterBlocks, type FlowUIStore, type FlowUiRecord } from './flow-ui-store.js';
 
 /** Подписанный screenshot живой browser-сессии flows (``FlowUIBrowserPreview.screenshot_url``). */
 const BROWSER_PREVIEW_SCREENSHOT_PATH_RE =
@@ -63,6 +64,22 @@ export function flowUIMediaSrc(platformUiOrigin: unknown, raw: unknown): string 
 function flowIdentityImageUrl(flowIdentity: Record<string, unknown> | null | undefined): string | null {
     if (flowIdentity == null) return null;
     return nonemptyString(flowIdentity.image_url);
+}
+
+export interface AgentIdentityHost {
+    store: FlowUIStore;
+    interface: FlowUiRecord | null;
+    platformUiOrigin: string;
+}
+
+export function hostIdentityImageSrc(host: AgentIdentityHost | null): string {
+    if (!host) return '';
+    const identity = host.interface?.flow_identity;
+    return resolveAgentIdentityImageSrc({
+        document: host.store.document,
+        flowIdentity: isPlainRecord(identity) ? identity : null,
+        platformUiOrigin: host.platformUiOrigin,
+    });
 }
 
 export function resolveAgentIdentityImageSrc({ document = null, flowIdentity = null, imageUrl = null, platformUiOrigin = '' }: {

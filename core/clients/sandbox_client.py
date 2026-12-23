@@ -36,7 +36,11 @@ from core.capabilities.tokens import sign_sandbox_request
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.clients.service_websocket import proxy_service_websocket
 from core.context.context import require_active_company
-from core.errors.boundary import PlatformAccessDeniedError, PlatformConflictError
+from core.errors.boundary import (
+    InvalidOperationArguments,
+    PlatformAccessDeniedError,
+    PlatformConflictError,
+)
 from core.models import StrictBaseModel
 from core.sandbox.guest.models import (
     GuestRebuildRequest,
@@ -238,7 +242,19 @@ class SandboxClient:
     async def _dispatch(self, payload: JsonObject, timeout: float) -> JsonObject:
         if timeout <= 0:
             raise ValueError("timeout must be positive")
-        raw = await self._http.post("sandbox", SANDBOX_CAPABILITY_CALL_PATH, json=payload, timeout=timeout)
+        try:
+            raw = await self._http.post("sandbox", SANDBOX_CAPABILITY_CALL_PATH, json=payload, timeout=timeout)
+        except ServiceClientError as exc:
+            if exc.status_code != 400 or not exc.response_text:
+                raise
+            try:
+                body = parse_json_object(exc.response_text, "sandbox.call error")
+            except ValueError:
+                raise exc from None
+            detail = body.get("detail")
+            if body.get("error_code") != InvalidOperationArguments.error_code or not isinstance(detail, str) or not detail:
+                raise
+            raise InvalidOperationArguments(detail) from exc
         return require_json_object(raw, "sandbox.call")
 
     async def rebuild(self, body: GuestRebuildRequest) -> GuestRebuildResponse:

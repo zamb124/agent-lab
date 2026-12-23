@@ -170,6 +170,7 @@ async def _create_modes_flow(client: Any, flow_id: str) -> None:
     assert response.status_code == 200, response.text
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm
 async def test_a2a_standard_stream_sync_and_async_modes(client: Any, unique_id: str) -> None:
     flow_id = f"e2e_a2a_modes_{unique_id}"
     expected = f"A2A_OK:hello-from-request-var|runtime-branch-{unique_id}|client-var-{unique_id}"

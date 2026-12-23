@@ -22,7 +22,12 @@ from core.files.reader.markdown import file_uri
 from core.files.reader.models import ReadFileEnvelope
 from core.files.selection import FileSelection
 from core.types import JsonObject, require_json_array, require_json_object
-from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
+from tests.capabilities.assertions import invalid_arguments
+from tests.core.files.corpus.e2e_helpers import (
+    capability_files_read_request,
+    create_text_files,
+    file_caller,
+)
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.core.files.golden.bytes import (
@@ -38,17 +43,16 @@ _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_files_read_page_summarizations_and_parts(
     documents: DocumentOperations,
     frontend_di: FrontendDi,
     system_user_id: str,
-    unique_id: str,
     mock_llm_with_queue: Callable[[list[str]], MockLLM],
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
     _ = mock_llm_with_queue(
         [
@@ -95,19 +99,18 @@ async def test_files_read_page_summarizations_and_parts(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_files_read_rejects_unknown_kwarg(
     documents: DocumentOperations,
     frontend_di: FrontendDi,
     system_user_id: str,
-    unique_id: str,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
-    with pytest.raises(ValueError, match="Extra inputs|unknown_kwarg"):
+    with invalid_arguments("extra_forbidden", "unknown_kwarg"):
         _ = await documents.invoke(
             capability_files_read_request(
                 user_id=system_user_id,
@@ -119,7 +122,7 @@ async def test_files_read_rejects_unknown_kwarg(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_files_read_rejects_legacy_file_id(
     documents: DocumentOperations,
     system_user_id: str,
@@ -142,7 +145,7 @@ async def test_read_cursor_roundtrip(
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    ref = await store_corpus_in_files_service(frontend_di, entry)
     assert ref.file_id
     req = capability_files_read_request(user_id=system_user_id, file_ids=[ref.file_id])
     call = documents.invoke
@@ -352,11 +355,11 @@ async def test_nested_image_export_by_reference(
         assert b"en-US" in archive.read("word/styles.xml")
     with pytest.raises(ValueError, match="File changed"):
         _ = await call("replace", update)
-    with pytest.raises(ValueError, match="docx_image_width_inches"):
+    with invalid_arguments("greater_than", "docx_image_width_inches"):
         _ = await call("replace", {**update, "docx_image_width_inches": -1})
 
 
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_file_model_instructions_reach_vision_and_comparison(
     documents: DocumentOperations,
     system_user_id: str,
@@ -383,7 +386,7 @@ async def test_file_model_instructions_reach_vision_and_comparison(
     )
     assert preview.page_count == 1 and f"platform-file:{scan_ref.file_id}" in preview.text
     for key in ("persist_assets_namespace", "transcription_company_id"):
-        with pytest.raises(ValueError, match=key):
+        with invalid_arguments("extra_forbidden", key):
             _ = await call("read", {"refs": [ref], key: "another-tenant"})
     opts: JsonObject = {"image_mode": "ocr", "vision_prompt": "Read the invoice number"}
     _ = mock_llm_with_queue(["Invoice A123"])
@@ -600,15 +603,8 @@ async def test_folder_assembly_and_complete_search_export_without_model(
     call = file_caller(documents.invoke, req)
     sources: list[str] = []
     labels = [f"CLAUSE_{unique_id}_{i:03d}" for i in range(100)]
-    for i in reversed(range(len(labels))):
-        output = await call(
-            "create",
-            {
-                "original_name": f"{unique_id}-{i:03d}.txt",
-                "content_mode": "raw",
-                "content": labels[i],
-            },
-        )
+    files = ((f"{unique_id}-{i:03d}.txt", labels[i]) for i in reversed(range(len(labels))))
+    for output in await create_text_files(call, files, raw=True):
         file = FileRef.model_validate(output)
         assert file.file_id and "CLAUSE_" not in str(output)
         sources.append(file.file_id)
@@ -646,7 +642,7 @@ async def test_folder_assembly_and_complete_search_export_without_model(
     assert not await mock_llm_capture()
 
 
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_cursor_and_link_survive_short_budget_in_picture_description(
     documents: DocumentOperations,
     system_user_id: str,
@@ -891,8 +887,7 @@ async def test_catalog_search_beyond_one_thousand_candidates(
     assert target.file_id
     record = await FileRecord.get(target.file_id)
     assert record and record.catalog_id
-    for i in range(1000):
-        _ = await call("create", {"original_name": f"item-{i:04d}.md", "content": f"item {i}"})
+    _ = await create_text_files(call, ((f"item-{i:04d}.md", f"item {i}") for i in range(1000)))
     candidates = [
         item.file_id
         async for item in FileRecord.iter_alive(
@@ -1199,7 +1194,7 @@ async def test_no_models_on_native_and_scanned_sources(
         {"image_mode": "ocr"}, {"forced_lane": "vision"}, {"page_summarizations": True},
         {"nested_mode": "parts"},
     ]:
-        with pytest.raises(ValueError, match="allow_models"):
+        with invalid_arguments("value_error", message="allow_models=true"):
             _ = await call("read", {**options, **conflict})
     allowed = ReadFileEnvelope.model_validate(
         await call("read", {"file_ids": [native["file_id"]], "budget": 3})
@@ -1216,8 +1211,6 @@ async def test_private_session_denies_other_users_and_tenants_across_file_operat
     documents: DocumentOperations, system_user_id: str, system_user2_id: str,
     auth_token_company2: str, unique_id: str,
 ) -> None:
-    from pydantic import ValidationError
-
     from core.utils.tokens import get_token_service
 
     require_s3_configured()
@@ -1270,7 +1263,7 @@ async def test_private_session_denies_other_users_and_tenants_across_file_operat
             assert name not in str(denied.value) and content not in str(denied.value)
         with pytest.raises(ValueError, match="Unknown or expired read cursor"):
             _ = await peer("read", {"cursors": [cursor]})
-        with pytest.raises(ValidationError, match="extra_forbidden"):
+        with invalid_arguments("extra_forbidden", "catalog_id"):
             _ = await peer("create", {
                 "catalog_id": record.catalog_id, "original_name": name, "content": "attempt",
             })

@@ -10,25 +10,28 @@ from core.types import JsonObject
 
 def _merge_llm_settings(
     base: LLMResourceConfig,
-    patch: LLMResourcePatch | NodeLLMConfig,
+    patch: LLMResourcePatch,
 ) -> JsonObject:
-    excluded = {"extra_request_body", "extra_request_headers"}
+    excluded = {"extra_request_body"}
+    inherit = isinstance(patch, NodeLLMConfig) and patch.model_choice == "inherit"
     if isinstance(patch, NodeLLMConfig):
         excluded.add("llm_resource_key")
-        if patch.automatic_model:
-            excluded.update(("provider", "model"))
+    if inherit:
+        excluded.update(("provider", "model"))
+    elif patch.provider is not None or patch.model is not None:
+        if not patch.provider or not patch.provider.strip() or not patch.model or not patch.model.strip():
+            raise ValueError("A model override requires both llm.provider and llm.model")
 
-    values: JsonObject = base.model_dump(exclude={"extra_request_body", "extra_request_headers"})
+    provider_changed = not inherit and patch.provider is not None and patch.provider != base.provider
+    if provider_changed and base.extra_request_body:
+        raise ValueError("Cannot move request parameters to another provider. Select a separate LLM resource.")
+
+    values: JsonObject = base.model_dump(exclude={"extra_request_body"})
     values.update(patch.model_dump(exclude_none=True, exclude=excluded))
     if base.extra_request_body is not None or patch.extra_request_body is not None:
         values["extra_request_body"] = deep_merge_dict(
             base.extra_request_body or {}, patch.extra_request_body or {},
         )
-    if base.extra_request_headers is not None or patch.extra_request_headers is not None:
-        values["extra_request_headers"] = {
-            **(base.extra_request_headers or {}),
-            **(patch.extra_request_headers or {}),
-        }
     return values
 
 

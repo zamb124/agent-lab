@@ -52,6 +52,7 @@ from core.capabilities.operations import admitted_operation  # noqa: E402
 from core.clients.redis_client import RedisClient  # noqa: E402
 from core.config.testing import is_testing  # noqa: E402
 from core.di import recipe  # noqa: E402
+from core.files.reader.lifecycle import configure_file_reader  # noqa: E402
 from core.files.service import FilesService  # noqa: E402
 from core.frontend.mobile_discovery import page_html  # noqa: E402
 from core.logging import get_logger  # noqa: E402
@@ -168,7 +169,7 @@ app = create_service_app(
     FlowsDi,
     database="flows_url",
     operations=FLOWS_OPERATIONS,
-    lifecycle=(bind_browser_preview_sessions, recipe(bound_tool_authz_gate), recipe(boot_flows)),
+    lifecycle=(bind_browser_preview_sessions, recipe(bound_tool_authz_gate), recipe(configure_file_reader), recipe(boot_flows)),
     services_spa_index=_UI_STATIC_PATH / "index.html",
     routers=[
         api_v1_router,

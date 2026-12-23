@@ -144,11 +144,6 @@
             "menu_description": "A digital employee on your computer",
             "name": "{platformName} Desktop"
         },
-        "litserve": {
-            "description": "{modelsProductName} registry: embeddings and rerank on platform infrastructure for RAG and flows without external inference APIs",
-            "menu_description": "Local embeddings and rerank",
-            "name": "{modelsProductName}"
-        },
         "rag": {
             "description": "Your company knowledge base: upload documents, run semantic search, and give AI answers grounded in your own content",
             "menu_description": "Documents and semantic search",
@@ -699,6 +694,7 @@
         "ws_handler_not_found": "Unknown command",
         "ws_invalid_cursor": "Invalid cursor",
         "ws_invalid_frame": "Invalid request",
+        "invalid_operation_arguments": "Invalid operation arguments",
         "ws_invalid_payload": "Invalid request",
         "ws_invalid_result": "Internal error",
         "ws_unknown_type": "Unknown command"

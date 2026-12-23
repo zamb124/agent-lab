@@ -14,7 +14,7 @@
  * ``flow-ui-open-observability``/``browser-preview-open``.
  */
 
-import { isPlainRecord, recordField } from '../../events/payload.js';
+import { recordField } from '../../events/payload.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
 import { getPlatformBrandBootstrap } from '../../utils/platform-brand.js';
 import { stopStreamTtsPlayback } from '../../voice/stream-tts-registry.js';
@@ -23,13 +23,13 @@ import type { VoiceMediaSession } from '../../voice/voice-media-session.js';
 import { normalizeFlowUIBranchId } from '../../a2a/a2a-codec.js';
 import { flowUIIsAbortError } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
-import { chatProfileKey, persistLlmSelection, resolveLlmCatalogSelection } from '../runtime/llm-selection.js';
+import { hostIdentityImageSrc } from '../runtime/agent-identity-image.js';
+import { chatProfileKey, persistLlmSelection, storedLlmSelection, type ChatPreference } from '../../components/llm/llm-selection.js';
 import { sessionFiles } from '../runtime/conversation.js';
 import './flow-ui-memory-brains.js';
 import './flow-ui-skills.js';
 import { memoryActivityOfTasks, memoryBanksOfInterface } from '../runtime/memory-activity.js';
-import type { FlowUiModelOption } from '../runtime/model-registry.js';
+import { selectedModelOption, type ChatModelOption } from '../../components/llm/model-registry.js';
 import { FlowUIClient, type ClientToolsHandler, type FlowUiSendInput, type TurnVariablesProvider } from '../runtime/flow-ui-client.js';
 import { openFlowUIBrowserPreview } from '../runtime/browser-preview.js';
 import { uploadSessionFiles } from '../runtime/session-file-upload.js';
@@ -98,8 +98,8 @@ export class PlatformFlowUI extends LitElement {
     declare voiceSessionActive: boolean;
     declare modelPicker: boolean;
     declare _status: FlowUiStatus;
-    declare modelOptions: FlowUiModelOption[];
-    declare llmSelection: LLMSelection | null;
+    declare modelOptions: ChatModelOption[];
+    declare llmSelection: ChatPreference;
     store: FlowUIStore = new FlowUIStore();
     client: FlowUIClient | null = null;
     /** Исполнитель локальных инструментов (окно Linnex Agent): flow-ui передаёт его внутреннему FlowUIClient. */
@@ -313,7 +313,10 @@ export class PlatformFlowUI extends LitElement {
                 getVariables: () => (typeof this.getExtraMetadataVariables === 'function' ? this.getExtraMetadataVariables() : null),
                 getBreakpoints: () => (typeof this.getBreakpoints === 'function' ? this.getBreakpoints() : null),
                 clientTools: this.clientToolsHandler,
-                getLlmSelection: () => this.llmSelection,
+                getLlmSelection: () => {
+                    if (this.llmSelection === 'invalid') throw new Error('model_incomplete');
+                    return this.llmSelection;
+                },
                 store: this.store,
             });
             client.on('frame', (frame) => this._emit('flow-ui-a2a-frame', { contextId: client.contextId, frame }));
@@ -328,14 +331,7 @@ export class PlatformFlowUI extends LitElement {
                 await client.open({
                     contextId: trimmedContextId.length === 0 ? null : trimmedContextId,
                     document: this.initialDocument,
-                    onCatalog: this.modelPicker ? result => {
-                        if ('error' in result) {
-                            this._emit('flow-ui-error', { error: result.error, operation: 'model-catalog' });
-                            return;
-                        }
-                        this.llmSelection = resolveLlmCatalogSelection(this._modelKey, result.options);
-                        this.modelOptions = result.options;
-                    } : undefined,
+                    onCatalog: this.modelPicker ? this._setCatalog : undefined,
                 });
             }
             if (generation !== this._generation || this.client !== client) return;
@@ -343,7 +339,7 @@ export class PlatformFlowUI extends LitElement {
             this._syncHostPage();
             this._status = 'ready';
             this._emit('flow-ui-ready', { contextId: client.contextId });
-            this._emit('flow-ui-identity-changed', { image_url: this._identityImageUrl() });
+            this._emit('flow-ui-identity-changed', { image_url: hostIdentityImageSrc(this) });
         } catch (error) {
             if (generation !== this._generation) return;
             if (flowUIIsAbortError(error)) return;
@@ -359,6 +355,17 @@ export class PlatformFlowUI extends LitElement {
         }
     }
 
+    private readonly _setCatalog = (result: { options: ChatModelOption[] } | { error: unknown }) => {
+        if ('error' in result) this._emit('flow-ui-error', { error: result.error, operation: 'model-catalog' });
+        if (this._status === 'loading' && this._modelKey) this.llmSelection = storedLlmSelection(this._modelKey);
+        this.modelOptions = 'error' in result ? [] : result.options;
+        this.store.emitChange();
+    };
+
+    async refreshChatModels() {
+        if (this.modelPicker) await this.client?.syncChatCatalog(this._setCatalog);
+    }
+
     private get _modelKey(): string {
         if (!this.client?.canSelectChatModel || !this.client.contextId || !this.flowId) return '';
         return chatProfileKey(this.baseUrl, this.companyId, this.userId, this.flowId,
@@ -368,6 +375,8 @@ export class PlatformFlowUI extends LitElement {
     /** `null` — автоматический выбор для каждого шага. */
     selectLlm(selection: LLMSelection | null) {
         if (!this.modelPicker || !this.client?.canSelectChatModel) return;
+        const option = selectedModelOption(this.modelOptions, selection);
+        if (selection && (!option || option.unavailableReason)) return;
         this.llmSelection = selection;
         persistLlmSelection(this._modelKey, selection);
         this.store.emitChange();
@@ -376,8 +385,7 @@ export class PlatformFlowUI extends LitElement {
     _onStoreChange() {
         if (this.client?.contextId && this.contextId !== this.client.contextId) {
             this.contextId = this.client.contextId;
-            this.llmSelection = this.modelOptions.length
-                ? resolveLlmCatalogSelection(this._modelKey, this.modelOptions) : null;
+            this.llmSelection = this.modelPicker ? storedLlmSelection(this._modelKey) : null;
         }
         this.requestUpdate();
         if (this._status === 'ready') this._emit('flow-ui-state-changed', { state: this.store.state, pageId: this.store.pageId });
@@ -411,8 +419,12 @@ export class PlatformFlowUI extends LitElement {
         return operatorHandoffFromTasks(this.store.tasks.tasksById, this.store.tasks.taskOrder);
     }
 
+    private get viewer() {
+        return flowRecord(this.interface?.viewer);
+    }
+
     get personalWorkspace() {
-        const viewer = flowRecord(this.interface?.viewer);
+        const viewer = this.viewer;
         if (this.profile !== 'spa' || this.embedId || this.editing || this.readonly || !this.client
             || !this.companyId || !this.userId || viewer?.auth_mode !== 'platform' || viewer.can_interact !== true) return null;
         return { catalog: this.client.createdTasks, companyId: this.companyId, userId: this.userId };
@@ -421,17 +433,7 @@ export class PlatformFlowUI extends LitElement {
     get effectiveReadonly() {
         if (this.readonly || this.editing) return true;
         if (this.profile === 'operator_handoff') return this.interactionPolicy?.can_send !== true || this._hitl?.completed === true;
-        const viewer = flowRecord(this.interface?.viewer);
-        if (viewer?.can_interact === false) return true;
-        return this.userHandoff?.mode === 'single_reply';
-    }
-
-    _identityImageUrl() {
-        return resolveAgentIdentityImageSrc({
-            document: this.store.document,
-            flowIdentity: isPlainRecord(this.interface?.flow_identity) ? this.interface.flow_identity : null,
-            platformUiOrigin: this.platformUiOrigin,
-        });
+        return this.viewer?.can_interact === false || this.userHandoff?.mode === 'single_reply';
     }
 
     /** Контекст рендера блоков страницы и карточек ленты. */
@@ -477,6 +479,7 @@ export class PlatformFlowUI extends LitElement {
     private async _submit(message: FlowUiSendInput) {
         const client = this.client;
         if (!client) throw new Error('platform-flow-ui: client is not ready');
+        if (selectedModelOption(this.modelOptions, this.llmSelection)?.unavailableReason) throw new Error('model_unavailable');
         const contextId = client.contextId;
         this._emit('flow-ui-submit-start', { contextId });
         let task = null;
@@ -599,11 +602,8 @@ export class PlatformFlowUI extends LitElement {
         if (this.editing || this.initialDocument !== null || this.profile === 'editor_test' || this.profile === 'operator_handoff') return 'none';
         if (this.store.navigationPages.length > 1) return 'full';
         if (this.display === 'drawer') return 'minimal';
-        if (this.profile === 'spa' || this.display === 'panel') {
-            const viewer = flowRecord(this.interface?.viewer);
-            return viewer?.can_share === true ? 'minimal' : 'none';
-        }
-        return 'full';
+        if (this.profile !== 'spa' && this.display !== 'panel') return 'full';
+        return this.viewer?.can_share === true ? 'minimal' : 'none';
     }
 
     get assistantName(): string {
@@ -691,7 +691,7 @@ export class PlatformFlowUI extends LitElement {
         return html`<div class="shell" data-chrome=${chromeMode}>
             ${showTopbar ? html`<header class="topbar" part=${chromeMode === 'minimal' && !this.store.taskCancellable ? 'tools' : nothing}>
                 ${chromeMode === 'full' && !this.sessionNavigation ? html`<div class="brand">
-                    <span class="mark" aria-hidden="true"><img src=${this._identityImageUrl()} alt=""></span>
+                    <span class="mark" aria-hidden="true"><img src=${hostIdentityImageSrc(this)} alt=""></span>
                     <span class="brand-label">${this._brandTitle(page)}</span>
                 </div>` : nothing}
                 ${chromeMode === 'full' && tabs.length > 1 ? html`<nav aria-label=${flowUIText(locale, 'pages_nav')}>

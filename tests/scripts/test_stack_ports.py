@@ -3,8 +3,11 @@
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
+
+from core.types import parse_json_object, require_json_array, require_json_object
 
 
 def test_stack_port_overrides() -> None:
@@ -99,9 +102,10 @@ def test_only_the_ready_stack_can_supply_clients() -> None:
         _ = stack.http("flows")
 
 
-def test_readiness_does_not_mask_process_exit() -> None:
+@pytest.mark.parametrize("phase", ["functional", "k6-smoke"])
+def test_readiness_does_not_mask_process_exit(tmp_path: Path, phase: str) -> None:
     from scripts.testing.resources import Startup
-    from scripts.testing.stack import StackManifest, StackProcess
+    from scripts.testing.stack import StackManifest, StackProcess, TaskiqTrace, record_taskiq
     from tests.fixtures.services import LiveStack
 
     pid = os.getpid()
@@ -111,6 +115,79 @@ def test_readiness_does_not_mask_process_exit() -> None:
             StackManifest(controller_pid=pid, processes=[worker], external={}), Startup(pid=pid, status="ready"),
         )
         stack.worker("worker")
-        _ = child.communicate(timeout=5)
+        metrics = TaskiqTrace(phase=phase)
+        with record_taskiq(tmp_path / "trace.jsonl", [worker], metrics):
+            _ = child.communicate(timeout=5)
+        assert metrics.exited == {child.pid: f"worker pid={child.pid} phase={phase}"}
+        assert metrics.functional_loss is (phase == "functional")
         with pytest.raises(RuntimeError, match="one running"):
             stack.worker("worker")
+
+
+def test_taskiq_readiness_waits_for_each_worker(unique_id: str, tmp_path: Path) -> None:
+    from scripts.testing.stack import (
+        StackProcess,
+        TaskiqTrace,
+        record_taskiq,
+        taskiq_redis,
+        taskiq_stream_ready,
+        wait_for_taskiq_idle,
+    )
+
+    stream = f"test:readiness:{unique_id}"
+    with taskiq_redis() as client:
+        assert not taskiq_stream_ready(client, stream)
+        _ = client.xgroup_create(stream, "taskiq", mkstream=True)
+        try:
+            _ = client.xgroup_createconsumer(stream, "taskiq", "first")
+            assert taskiq_stream_ready(client, stream)
+            assert not taskiq_stream_ready(client, stream, workers=2)
+            _ = client.xgroup_createconsumer(stream, "taskiq", "second")
+            assert taskiq_stream_ready(client, stream, workers=2)
+            entry = client.xadd(stream, {"data": "test"})
+            with pytest.raises(TimeoutError, match="lag=1"):
+                wait_for_taskiq_idle(stream, timeout=0)
+            _ = client.xreadgroup("taskiq", "first", {stream: ">"})
+            with pytest.raises(TimeoutError, match="pending=1"):
+                wait_for_taskiq_idle(stream, timeout=0)
+            trace = tmp_path / "taskiq.jsonl"
+            metrics = TaskiqTrace()
+
+            def check_snapshot(lag: int) -> None:
+                worker = StackProcess("worker", "taskiq", os.getpid(), None, stream, "", "")
+                with record_taskiq(trace, [worker], metrics):
+                    pass
+                assert not metrics.exited
+                snapshot = trace.read_text()
+                row = parse_json_object(snapshot.splitlines()[0])
+                assert row[stream] == {"consumers": 2, "pending": 1, "lag": lag}
+                item, = require_json_array(row[f"{stream}_pending"])
+                pending = require_json_object(item)
+                idle = pending["idle_ms"]
+                assert isinstance(idle, int) and idle >= 0
+                assert pending == {"consumer": "first", "id": entry, "idle_ms": idle, "deliveries": 1}
+                assert "never-log-payloads" not in snapshot
+
+            check_snapshot(0)
+            assert metrics.peaks["functional"][stream]["max_pending"] == 1
+            assert metrics.peaks["functional"][stream]["backlogged_samples"] == 0
+            waiting = client.xadd(stream, {"data": "never-log-payloads"})
+            check_snapshot(1)
+            _ = client.xreadgroup("taskiq", "second", {stream: ">"})
+            assert client.xack(stream, "taskiq", waiting) == 1
+            _ = client.xack(stream, "taskiq", entry)
+            wait_for_taskiq_idle(stream, timeout=0)
+        finally:
+            _ = client.delete(stream)
+
+def test_taskiq_splits_waiting_work_from_running_and_unknown_samples() -> None:
+    from scripts.testing.stack import TaskiqGroup, TaskiqTrace
+
+    metrics = TaskiqTrace()
+    for phase, lag in (("functional", 0), ("k6-local", 4), ("k6-local", None), ("k6-local", 2)):
+        metrics.observe(phase, "flows_worker", TaskiqGroup(consumers=2, pending=3, lag=lag))
+    metrics.observe("k6-local", "flows_worker", None)
+    assert metrics.peaks["functional"]["flows_worker"]["max_lag"] == 0
+    assert metrics.peaks["k6-local"]["flows_worker"] == {
+        "samples": 4, "unknown": 2, "max_lag": 4, "max_pending": 3, "backlogged_samples": 2,
+    }

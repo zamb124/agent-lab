@@ -5,7 +5,7 @@ mod gemini;
 pub(crate) use openai_compatible::cache;
 pub use openai_compatible::media;
 mod openai_compatible;
-mod openrouter;
+pub(crate) mod openrouter;
 
 use crate::{
     sse::{Event, Frame},
@@ -150,17 +150,24 @@ impl Operation {
             gemini::upstream(path, model, data)?
         } else {
             data["model"] = json!(model);
-            path.to_owned()
+            if matches!(adapter, Adapter::Openrouter) && path == "images/edits" {
+                "images/generations".to_owned()
+            } else {
+                path.to_owned()
+            }
         };
         Some((headers, upstream))
     }
 
-    pub fn pricing_dimensions(&self, data: &Value) -> Value {
-        match self {
+    pub fn pricing_dimensions(&self, data: &Value, signed: bool) -> Option<Value> {
+        if signed && matches!(self, Self::Gemini) {
+            return Some(json!({"candidates":1,"input_images":gemini::image_inputs(data)?}));
+        }
+        Some(match self {
             Self::Compatible(method) => method.pricing_dimensions(data),
             Self::Claude(_) => json!({}),
             Self::Gemini => json!({"candidates":1}),
-        }
+        })
     }
 
     pub fn needs_output_tokens(&self) -> bool {
@@ -171,6 +178,28 @@ impl Operation {
             ),
             Self::Claude(_) | Self::Gemini => true,
         }
+    }
+
+    pub fn image_cost(&self, adapter: Adapter, reply: &Value) -> Option<f64> {
+        if !matches!(
+            (self, adapter),
+            (
+                Self::Compatible(RequestShape::Images { .. }),
+                Adapter::Openrouter
+            )
+        ) {
+            return None;
+        }
+        // Cost-only receipts are valid for per-image pricing. A malformed token
+        // report must never be silently reinterpreted as a different tariff.
+        let usage = reply["usage"].as_object()?;
+        if usage.len() != 1 {
+            return None;
+        }
+        usage
+            .get("cost")?
+            .as_f64()
+            .filter(|v| v.is_finite() && *v >= 0.0)
     }
 
     pub fn is_audio(&self) -> bool {
@@ -190,7 +219,7 @@ impl Operation {
                     openrouter::normalize(method, reply)?;
                 }
                 *usage = Usage::parse(&reply["usage"]);
-                method.finish(reply, alias)
+                method.finish(reply, alias, adapter)
             }
             Self::Claude(_) => {
                 *usage = anthropic::usage(&reply["usage"]);

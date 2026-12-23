@@ -13,6 +13,7 @@ from core.clients.sync_client import SyncClient
 from core.context.capability import capability_context
 from tests.capabilities.capability_language_helpers import assert_domain_methods
 from tests.capabilities.requests_factory import namespace_execution
+from tests.flows.fixtures.editor import EditorCode
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("sync_service")]
@@ -80,10 +81,10 @@ async def test_sync_capability_create_channel_send_and_list_messages(
     assert any(text in preview for preview in previews)
 
 
+@pytest.mark.parametrize("language", ["python"])
 async def test_python_code_node_sync_create_send_and_list(
     sync_service,
-    flows_client_http,
-    auth_headers_system,
+    editor_code: EditorCode,
     unique_id: str, frontend_di,
 ) -> None:
     _ = sync_service
@@ -95,36 +96,20 @@ async def test_python_code_node_sync_create_send_and_list(
         "async def run(args, state):\n"
         "    created = await sync.create_channel(\n"
         '        type="topic",\n'
-        f"        name={channel_name!r},\n"
-        f"        namespace={namespace!r},\n"
+        "        name=args['name'],\n"
+        "        namespace=args['namespace'],\n"
         "    )\n"
         '    channel_id = created["channel_id"]\n'
         "    await sync.send_message(\n"
         "        channel_id=channel_id,\n"
-        f"        text={text!r},\n"
+        "        text=args['text'],\n"
         "    )\n"
         "    listed = await sync.list_messages(channel_id=channel_id)\n"
         "    previews = [item.get('text_preview') or '' for item in listed['items']]\n"
         '    return {"channel_id": channel_id, "previews": previews}\n'
     )
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": "python",
-                "code": code,
-            },
-            "state": {},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    assert body["output_state"]["channel_id"]
-    previews = body["output_state"]["previews"]
+    output = await editor_code.run(code, args={"name": channel_name, "namespace": namespace, "text": text})
+    assert output["channel_id"]
+    previews = output["previews"]
     assert isinstance(previews, list)
     assert any(text in str(preview) for preview in previews)

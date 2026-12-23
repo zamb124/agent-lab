@@ -13,39 +13,22 @@
 import pytest
 
 from apps.flows.src.runtime.nodes import (
-    CodeNode,
     LlmNode,
 )
-from apps.flows.src.state import ExecutionState
-from core.config import get_settings
 from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.code_flow import runtime_code_node
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 
 
-def code_node(di, node_id: str, config: dict[str, object]) -> CodeNode:
-    return CodeNode(
-        node_id=node_id,
-        config={"node_type": "code", **config},
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-    )
-
-
-async def run_single_node(
-    di,
-    node: CodeNode | LlmNode,
-    state: ExecutionState,
-) -> ExecutionState:
-    return await run_node(di=di, node=node, state=state)
-
-
+@pytest.mark.sandbox_vm
 class TestCodeNodeOutputMapping:
     """Тесты output_mapping для CodeNode."""
 
     @pytest.mark.asyncio
     async def test_dict_result_without_mapping(self, di, unique_id: str):
         """CodeNode: dict без output_mapping -> поля пишутся напрямую."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_tool",
             config={
@@ -58,16 +41,16 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.status == "ok"
-        assert result.data == {"items": [1, 2, 3]}
-        assert result.count == 3
+        assert result["status"] == "ok"
+        assert result["data"] == {"items": [1, 2, 3]}
+        assert result["count"] == 3
 
     @pytest.mark.asyncio
     async def test_dict_result_with_mapping(self, di, unique_id: str):
         """CodeNode: dict с output_mapping -> маппинг полей."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_tool",
             config={
@@ -81,15 +64,15 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.tool_status == "success"
-        assert result.tool_value == 100
+        assert result["tool_status"] == "success"
+        assert result["tool_value"] == 100
 
     @pytest.mark.asyncio
     async def test_string_result_without_mapping(self, di, unique_id: str):
         """CodeNode: строка без output_mapping -> state.result."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_tool",
             config={
@@ -102,14 +85,14 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         assert result.result == "Tool executed successfully"
 
     @pytest.mark.asyncio
     async def test_number_result_without_mapping(self, di, unique_id: str):
         """CodeNode: число без output_mapping -> state.result."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_tool",
             config={
@@ -122,14 +105,14 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         assert result.result == 42
 
     @pytest.mark.asyncio
     async def test_list_result_without_mapping(self, di, unique_id: str):
         """CodeNode: список без output_mapping -> state.result."""
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_tool",
             config={
@@ -142,7 +125,7 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_tool_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         assert result.result == [1, 2, 3, 4, 5]
 
@@ -156,29 +139,12 @@ class TestLlmNodeOutputMapping:
         # Настраиваем MockLLM
         mock_llm_with_queue([{"type": "text", "content": "Hello! How can I help?"}])
 
-        node = LlmNode(
-            node_id="test_agent",
-            config={"node_type": "llm_node", "prompt": "You are a helpful assistant"},
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+        node = runtime_node(di, LlmNode, "test_agent", {"prompt": "You are a helpful assistant"})
 
         state = workflow_state(
             unique_id=unique_id, flow_id="test_agent_output_mapping", content="Hello"
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         assert result.response is not None
         assert "Hello" in result.response or len(result.response) > 0
@@ -189,35 +155,17 @@ class TestLlmNodeOutputMapping:
         # Настраиваем MockLLM
         mock_llm_with_queue([{"type": "text", "content": "Mock response"}])
 
-        node = LlmNode(
-            node_id="test_agent",
-            config={
-                "node_type": "llm_node",
+        node = runtime_node(di, LlmNode, "test_agent", {
                 "prompt": "You are a helpful assistant",
                 "output_mapping": {"response": "agent_answer"},
-            },
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+            })
 
         state = workflow_state(
             unique_id=unique_id, flow_id="test_agent_output_mapping", content="Hello"
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.agent_answer is not None
+        assert result["agent_answer"] is not None
 
 
 class TestLlmNodeStructuredOutput:
@@ -231,10 +179,7 @@ class TestLlmNodeStructuredOutput:
         # Настраиваем MockLLM с structured output ответом
         mock_llm_with_queue([{"type": "structured_output", "data": {"name": "John", "age": 25}}])
 
-        node = LlmNode(
-            node_id="test_agent",
-            config={
-                "node_type": "llm_node",
+        node = runtime_node(di, LlmNode, "test_agent", {
                 "prompt": "Extract user info from message",
                 "structured_output": True,
                 "output_schema": {
@@ -242,32 +187,17 @@ class TestLlmNodeStructuredOutput:
                     "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
                     "required": ["name", "age"],
                 },
-            },
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+            })
 
         state = workflow_state(
             unique_id=unique_id,
             flow_id="test_agent_structured_output",
             content="My name is John and I am 25 years old",
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.name == "John"
-        assert result.age == 25
+        assert result["name"] == "John"
+        assert result["age"] == 25
 
     @pytest.mark.asyncio
     async def test_structured_output_with_mapping(
@@ -277,10 +207,7 @@ class TestLlmNodeStructuredOutput:
         # Настраиваем MockLLM с structured output ответом
         mock_llm_with_queue([{"type": "structured_output", "data": {"name": "Alice", "score": 95}}])
 
-        node = LlmNode(
-            node_id="test_agent",
-            config={
-                "node_type": "llm_node",
+        node = runtime_node(di, LlmNode, "test_agent", {
                 "prompt": "Extract user info",
                 "structured_output": True,
                 "output_schema": {
@@ -289,34 +216,20 @@ class TestLlmNodeStructuredOutput:
                     "required": ["name", "score"],
                 },
                 "output_mapping": {"name": "user_name", "score": "user_score"},
-            },
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+            })
 
         state = workflow_state(
             unique_id=unique_id,
             flow_id="test_agent_structured_output",
             content="Extract info",
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.user_name == "Alice"
-        assert result.user_score == 95
+        assert result["user_name"] == "Alice"
+        assert result["user_score"] == 95
 
 
+@pytest.mark.sandbox_vm
 class TestOutputMappingEdgeCases:
     """Тесты граничных случаев output_mapping."""
 
@@ -327,14 +240,14 @@ class TestOutputMappingEdgeCases:
 async def run(args, state):
     return {}
 """
-        node = code_node(di, node_id="test_func", config={"code": code})
+        node = runtime_code_node(di, node_id="test_func", config={"code": code})
 
         state = workflow_state(
             unique_id=unique_id, flow_id="test_func_output_mapping", existing="value"
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.existing == "value"
+        assert result["existing"] == "value"
 
     @pytest.mark.asyncio
     async def test_mapping_with_missing_keys(self, di, unique_id: str):
@@ -343,19 +256,19 @@ async def run(args, state):
 async def run(args, state):
     return {"field1": "value1"}
 """
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_func",
             config={"code": code, "output_mapping": {"field1": "mapped1", "field2": "mapped2"}},
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         # field1 замаплен
-        assert result.mapped1 == "value1"
+        assert result["mapped1"] == "value1"
         # field2 не существует в результате - не записан
-        assert not hasattr(result, "mapped2") or result.mapped2 is None
+        assert not hasattr(result, "mapped2") or result["mapped2"] is None
 
     @pytest.mark.asyncio
     async def test_nested_dict_in_result(self, di, unique_id: str):
@@ -367,13 +280,13 @@ async def run(args, state):
         "metadata": {"timestamp": 12345}
     }
 """
-        node = code_node(di, node_id="test_func", config={"code": code})
+        node = runtime_code_node(di, node_id="test_func", config={"code": code})
 
         state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.user == {"name": "John", "profile": {"age": 25}}
-        assert result.metadata == {"timestamp": 12345}
+        assert result["user"] == {"name": "John", "profile": {"age": 25}}
+        assert result["metadata"] == {"timestamp": 12345}
 
     @pytest.mark.asyncio
     async def test_mapping_nested_dict_as_whole(self, di, unique_id: str):
@@ -382,16 +295,16 @@ async def run(args, state):
 async def run(args, state):
     return {"data": {"items": [1, 2, 3], "count": 3}}
 """
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_func",
             config={"code": code, "output_mapping": {"data": "response_data"}},
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.response_data == {"items": [1, 2, 3], "count": 3}
+        assert result["response_data"] == {"items": [1, 2, 3], "count": 3}
 
     @pytest.mark.asyncio
     async def test_overwrite_existing_field(self, di, unique_id: str):
@@ -400,14 +313,14 @@ async def run(args, state):
 async def run(args, state):
     return {"field": "new_value"}
 """
-        node = code_node(di, node_id="test_func", config={"code": code})
+        node = runtime_code_node(di, node_id="test_func", config={"code": code})
 
         state = workflow_state(
             unique_id=unique_id, flow_id="test_func_output_mapping", field="old_value"
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
-        assert result.field == "new_value"
+        assert result["field"] == "new_value"
 
     @pytest.mark.asyncio
     async def test_bool_result_without_mapping(self, di, unique_id: str):
@@ -416,14 +329,15 @@ async def run(args, state):
 async def run(args, state):
     return True
 """
-        node = code_node(di, node_id="test_func", config={"code": code})
+        node = runtime_code_node(di, node_id="test_func", config={"code": code})
 
         state = workflow_state(unique_id=unique_id, flow_id="test_func_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         assert result.result is True
 
 
+@pytest.mark.sandbox_vm
 class TestDataFlowWithOutputMapping:
     """Тесты передачи данных между нодами с output_mapping."""
 
@@ -435,7 +349,7 @@ class TestDataFlowWithOutputMapping:
 async def run(args, state):
     return {"raw_value": 10, "multiplier": 5}
 """
-        func_node = code_node(
+        func_node = runtime_code_node(
             di,
             node_id="prepare",
             config={
@@ -445,7 +359,7 @@ async def run(args, state):
         )
 
         # CodeNode использует mapped поля
-        tool_node = code_node(
+        tool_node = runtime_code_node(
             di,
             node_id="multiply",
             config={
@@ -456,14 +370,14 @@ async def run(args, state):
 
         # Выполняем цепочку
         state = workflow_state(unique_id=unique_id, flow_id="function_to_tool_output_mapping")
-        state = await run_single_node(di, func_node, state)
+        state = await run_node(di=di, node=func_node, state=state)
 
         # Проверяем что маппинг сработал
-        assert state.input_value == 10
-        assert state.factor == 5
+        assert state["input_value"] == 10
+        assert state["factor"] == 5
 
         # Выполняем tool
-        state = await run_single_node(di, tool_node, state)
+        state = await run_node(di=di, node=tool_node, state=state)
 
         # Tool записал результат
         assert state.result == 50
@@ -471,7 +385,7 @@ async def run(args, state):
     @pytest.mark.asyncio
     async def test_tool_chain_with_mapping(self, di, unique_id: str):
         """Цепочка CodeNode с output_mapping."""
-        node1 = code_node(
+        node1 = runtime_code_node(
             di,
             node_id="step1",
             config={
@@ -481,7 +395,7 @@ async def run(args, state):
             },
         )
 
-        node2 = code_node(
+        node2 = runtime_code_node(
             di,
             node_id="step2",
             config={
@@ -492,15 +406,16 @@ async def run(args, state):
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="tool_chain_output_mapping")
-        state = await run_single_node(di, node1, state)
+        state = await run_node(di=di, node=node1, state=state)
 
-        assert state.step1_result == 20
+        assert state["step1_result"] == 20
 
-        state = await run_single_node(di, node2, state)
+        state = await run_node(di=di, node=node2, state=state)
 
-        assert state.final_result == 25
+        assert state["final_result"] == 25
 
 
+@pytest.mark.sandbox_vm
 class TestExecutionStateReturnFromFunction:
     """Тесты возврата ExecutionState из CodeNode."""
 
@@ -513,19 +428,19 @@ async def run(args, state):
     state["new_field"] = "new"
     return state
 """
-        node = code_node(di, node_id="test_func", config={"code": code})
+        node = runtime_code_node(di, node_id="test_func", config={"code": code})
 
         state = workflow_state(
             unique_id=unique_id,
             flow_id="execution_state_return_output_mapping",
             existing="value",
         )
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         # Все поля сохранились
-        assert result.existing == "value"
-        assert result.modified_field == "modified"
-        assert result.new_field == "new"
+        assert result["existing"] == "value"
+        assert result["modified_field"] == "modified"
+        assert result["new_field"] == "new"
 
     @pytest.mark.asyncio
     async def test_execution_state_return_ignores_output_mapping(self, di, unique_id: str):
@@ -535,15 +450,15 @@ async def run(args, state):
     state["field1"] = "value1"
     return state
 """
-        node = code_node(
+        node = runtime_code_node(
             di,
             node_id="test_func",
             config={"code": code, "output_mapping": {"field1": "mapped_field1"}},
         )
 
         state = workflow_state(unique_id=unique_id, flow_id="execution_state_return_output_mapping")
-        result = await run_single_node(di, node, state)
+        result = await run_node(di=di, node=node, state=state)
 
         # При возврате ExecutionState маппинг не применяется
         # Поле записано как есть
-        assert result.field1 == "value1"
+        assert result["field1"] == "value1"

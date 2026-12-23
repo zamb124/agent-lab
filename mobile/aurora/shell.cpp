@@ -1,4 +1,5 @@
 #include <auroraapp.h>
+#include <webenginecontext.h>
 #include <QtDBus>
 #include <QtQuick>
 
@@ -43,6 +44,7 @@ int main(int argc, char *argv[]) {
         return 0;
     }
     if (!bus.registerObject("/", &launcher, QDBusConnection::ExportScriptableSlots)) return 1;
+    Aurora::WebView::WebEngineContext::InitBrowser(argc, argv);
     QScopedPointer<QQuickView> view(Aurora::Application::createView());
     view->rootContext()->setContextProperty("launcher", &launcher);
     view->setSource(Aurora::Application::pathTo(QStringLiteral("qml/Shell.qml")));

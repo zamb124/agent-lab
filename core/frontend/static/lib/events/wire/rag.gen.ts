@@ -135,7 +135,7 @@ export interface IndexFileResponse {
 }
 
 /**
- * Параметры нарезки FileExtract на чанки (Chonkie + fixed-token tiktoken).
+ * Параметры нарезки FileExtract на чанки (tiktoken и tree-sitter).
  */
 export interface IndexProfileSplitConfig {
     "strategy"?: "auto" | "fixed_tokens" | "semantic" | "recursive" | "structure" | "sentence" | "code" | "table" | undefined;

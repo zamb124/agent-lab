@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 from math import isfinite
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field, StrictInt
 
@@ -87,6 +87,26 @@ class PromptCacheCounts(StrictBaseModel):
         )
 
 
+type TokenCategory = Literal["input", "output", "read", "write", "5m", "1h", "30m", "12h"]
+
+
+@dataclass(frozen=True, slots=True)
+class TokenChargeLine:
+    category: TokenCategory
+    tokens: int
+    rate_rub: Decimal
+    subtotal_rub: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class TokenCharge:
+    lines: list[TokenChargeLine]
+
+    @property
+    def total(self) -> Decimal:
+        return sum((line.subtotal_rub for line in self.lines), Decimal(0))
+
+
 @dataclass(frozen=True, slots=True)
 class TokenTariff:
     """Effective RUB per token captured once, shared by Router and span settlement."""
@@ -107,11 +127,11 @@ class TokenTariff:
         if any(value is not None and (not value.is_finite() or value < 0) for value in prices):
             raise ValueError("Invalid token price")
 
-    def charge(
+    def quote(
         self, prompt: int, output: int, read: int | None, write: int | None, *,
         write_5m: int | None = None, write_1h: int | None = None,
         write_30m: int | None = None, write_12h: int | None = None,
-    ) -> Decimal:
+    ) -> TokenCharge:
         if output < 0:
             raise ValueError("Invalid token quantities")
         counts = (write_5m, write_1h, write_30m, write_12h)
@@ -123,15 +143,21 @@ class TokenTariff:
             raise MissingCacheEvidence("Missing cache read count")
         if write is None and any(rate != self.input_rub for rate in rates):
             raise MissingCacheEvidence("Missing cache write count")
+        lines: list[TokenChargeLine] = []
+
+        def add(category: TokenCategory, tokens: int | None, rate: Decimal) -> None:
+            if tokens:
+                lines.append(TokenChargeLine(category, tokens, rate, rate * tokens))
+
+        add("input", prompt - (read or 0) - (write or 0), self.input_rub)
+        add("read", read, self.cache_read_rub)
         if all(count is None for count in counts):
             if write and len(set(rates)) != 1:
                 raise MissingCacheEvidence("Missing cache write lifetime")
-            writes = rates[0] * (write or 0)
+            add("write", write, rates[0])
         else:
-            writes = sum((rate * (count or 0) for rate, count in zip(rates, counts, strict=True)), Decimal(0))
-        return (
-            self.input_rub * (prompt - (read or 0) - (write or 0))
-            + self.cache_read_rub * (read or 0)
-            + writes
-            + self.output_rub * output
-        )
+            lifetimes: tuple[TokenCategory, ...] = ("5m", "1h", "30m", "12h")
+            for lifetime, count, rate in zip(lifetimes, counts, rates, strict=True):
+                add(lifetime, count, rate)
+        add("output", output, self.output_rub)
+        return TokenCharge(lines)

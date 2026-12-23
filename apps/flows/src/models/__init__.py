@@ -1,3 +1,10 @@
+from core.models.flow_speech_settings import (
+    FlowSpeechSettings,
+    FlowSpeechSttBlock,
+    FlowSpeechTtsBlock,
+    FlowSpeechVadBlock,
+)
+
 from .agent_skill import AgentSkill, AgentSkillIndexEntry
 from .branch_contracts import (
     BranchCreateRequest,
@@ -57,12 +64,6 @@ from .flow_config import (
     FlowType,
     FlowVariableConfig,
     SimpleEdgeCondition,
-)
-from .flow_speech_settings import (
-    FlowSpeechSettings,
-    FlowSpeechSttBlock,
-    FlowSpeechTtsBlock,
-    FlowSpeechVadBlock,
 )
 from .flow_tool_reference import FlowToolReference, flow_tool_parameters_schema
 from .mcp import (

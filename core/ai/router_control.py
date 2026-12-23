@@ -1,10 +1,10 @@
 """Control boundary after authorization. Caller identity and prices never come from the payload."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import timedelta
 from uuid import UUID
 
-from pydantic import StrictBool
+from pydantic import Field, StrictBool, model_validator
 
 from core.billing.router import (
     Counter,
@@ -18,8 +18,77 @@ from core.billing.service import BillingService
 from core.http.router_egress import NetworkPath, RouterEgress
 from core.models.base import StrictBaseModel
 from core.models.identity_models import Company
+from core.models.router_key import ModelName
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, model_json_object
+
+_IMAGE_FIELDS = ("n", "size", "quality", "output_format", "resolution", "aspect_ratio",
+                 "background", "output_compression", "seed")
+
+
+def image_parameters(payload: JsonObject, *, editing: bool = False) -> JsonObject | None:
+    """The same safe projection is used for discovery and preflight."""
+    raw = payload.get("image_parameters")
+    if not isinstance(raw, dict):
+        return None
+    result: JsonObject = {}
+    if editing:
+        references = raw.get("input_references")
+        if not isinstance(references, dict):
+            return None
+        minimum, maximum = references.get("min"), references.get("max")
+        if (type(minimum) is not int or type(maximum) is not int
+                or not 0 <= minimum <= maximum or max(1, minimum) > min(16, maximum)):
+            return None
+        bounds: JsonObject = {"type": "range", "min": max(1, minimum), "max": min(16, maximum)}
+        for name in ("min_edge", "max_pixels"):
+            if name in references:
+                limit = references[name]
+                if type(limit) is not int or not 0 < limit <= 2**53 - 1:
+                    return None
+                bounds[name] = limit
+        result["image"] = bounds
+    for name in _IMAGE_FIELDS:
+        if editing and name not in ("n", "size", "quality", "background", "output_format"):
+            continue
+        rule = raw.get(name)
+        if not isinstance(rule, dict):
+            continue
+        kind = rule.get("type")
+        if name in ("seed", "size") and kind == "boolean":
+            result[name] = {"type": "boolean"}
+        elif name in ("n", "output_compression") and kind == "range":
+            lo, hi = rule.get("min"), rule.get("max")
+            if type(lo) is int and type(hi) is int and 0 <= lo <= hi <= 100:
+                result[name] = {"type": "range", "min": lo, "max": hi}
+        elif kind == "enum" and name not in ("n", "seed", "size", "output_compression"):
+            options = rule.get("values")
+            if isinstance(options, list) and 0 < len(options) <= 128 and all(
+                isinstance(option, str) and 0 < len(option) <= 64 for option in options
+            ):
+                values = [option for option in options if name != "output_format" or option in ("png", "jpeg", "webp")]
+                if values:
+                    result[name] = {"type": "enum", "values": values}
+    return result
+
+
+class UnsupportedImageParameter(ValueError):
+    """The exact model cannot serve this combination. No operation was admitted."""
+
+    @property
+    def code(self) -> str:
+        match self.args:
+            case ("min_edge",):
+                return "image_edge_too_short"
+            case ("max_pixels",):
+                return "image_pixel_limit_exceeded"
+            case _:
+                return "unsupported_image_parameter"
+
+
+class ModelChain(StrictBaseModel):
+    request_id: UUID
+    models: list[ModelName] = Field(min_length=2, max_length=4)
 
 
 class RouterCall(StrictBaseModel):
@@ -36,15 +105,93 @@ class RouterCall(StrictBaseModel):
     body_bytes: Counter
     max_tokens: Counter | None
 
-    def bind(self, binding: RouterBinding) -> RouterAdmission:
-        return RouterAdmission(
-            operation_id=self.operation_id, request_digest=self.request_digest,
+    chain: ModelChain | None = None
+
+    @model_validator(mode="after")
+    def _check_chain(self) -> "RouterCall":
+        if self.chain is not None:
+            models = self.chain.models
+            if (self.endpoint not in {"chat/completions", "responses"} or self.wire_digest is not None
+                    or len(set(models)) != len(models) or self.model not in models
+                    or (models[0] == self.model) != (self.operation_id == self.chain.request_id)):
+                raise ValueError("Invalid Router model sequence")
+        return self
+
+    def check_image_parameters(self, parameters: JsonObject) -> None:
+        """Check only bounded dimensions from Router, never the prompt or file content."""
+        dimensions = self.pricing_dimensions
+        if self.endpoint == "images/edits":
+            if "mask" in self.fields or "input_fidelity" in self.fields:
+                raise UnsupportedImageParameter("image")
+            images = dimensions.get("input_images")
+            rule = parameters.get("image")
+            if not isinstance(rule, dict):
+                raise UnsupportedImageParameter("image")
+            lo, hi = rule.get("min"), rule.get("max")
+            if type(lo) is not int or type(hi) is not int or type(images) is not int or not lo <= images <= hi:
+                raise UnsupportedImageParameter("image")
+            min_edge, max_pixels = rule.get("min_edge"), rule.get("max_pixels")
+            shortest, largest = dimensions.get("smallest_input_edge"), dimensions.get("largest_input_pixels")
+            if type(min_edge) is int and (type(shortest) is not int or shortest < min_edge):
+                raise UnsupportedImageParameter("min_edge")
+            if type(max_pixels) is int and (type(largest) is not int or not 0 < largest <= max_pixels):
+                raise UnsupportedImageParameter("max_pixels")
+        count = dimensions.get("images")
+        if type(count) is not int or not 1 <= count <= 10:
+            raise UnsupportedImageParameter("n")
+        if "size" in self.fields and ("resolution" in self.fields or "aspect_ratio" in self.fields):
+            raise UnsupportedImageParameter("size")
+        for name in _IMAGE_FIELDS:
+            value = count if name == "n" else dimensions.get(name)
+            if name != "n" and name not in self.fields:
+                continue
+            rule = parameters.get(name)
+            if name == "n" and rule is None and count == 1:
+                continue
+            if name == "size" and isinstance(value, str) and "x" not in value:
+                rule = parameters.get("resolution")
+            if not isinstance(rule, dict):
+                raise UnsupportedImageParameter(name)
+            if rule.get("type") == "enum":
+                values = rule.get("values")
+                if isinstance(value, str) and isinstance(values, list) and value in values:
+                    continue
+            elif rule.get("type") == "range":
+                minimum, maximum = rule.get("min"), rule.get("max")
+                if type(minimum) is int and type(maximum) is int and type(value) is int and minimum <= value <= maximum:
+                    continue
+            elif rule.get("type") == "boolean":
+                if name == "seed" and type(value) is int:
+                    continue
+                if name == "size" and isinstance(value, str):
+                    width, _, height = value.partition("x")
+                    if all(part.isascii() and part.isdecimal() and int(part) > 0 for part in (width, height)):
+                        continue
+            raise UnsupportedImageParameter(name)
+
+    def permitted_by(self, models: Sequence[str], methods: Sequence[str]) -> bool:
+        if self.endpoint not in methods:
+            return False
+        if self.chain is None:
+            return self.model in models
+        return all(model in models for model in self.chain.models)
+
+    def bind(self, binding: RouterBinding, *, selection_digest: str | None = None) -> RouterAdmission:
+        if (self.chain is None) != (selection_digest is None):
+            raise ValueError("Expected approved routes for every model in the sequence")
+        admission = RouterAdmission(
+            operation_id=self.operation_id, request_digest=self.request_digest, selection_digest=selection_digest,
             idempotency_digest=self.idempotency_digest, endpoint=self.endpoint, model_id=self.model,
             user_id=binding.user_id, company_id=binding.company_id, project_id=binding.project_id,
             principal_id=binding.principal_id, connection_revision=binding.connection_revision,
             free_pool=binding.free_pool, cost_origin=binding.cost_origin, maximum_usd=binding.maximum_usd,
             maximum_token_rub=binding.maximum_token_rub, daily_limit_rub=binding.daily_limit_rub,
         )
+        if self.chain and (attempt := self.chain.models.index(self.model)):
+            admission.parent_id = self.chain.request_id
+            admission.model_attempt = attempt
+            admission.previous_scope = admission.scope_digest(attempt - 1)
+        return admission
 
 
 class RouterControl:

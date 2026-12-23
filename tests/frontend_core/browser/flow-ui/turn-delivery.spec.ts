@@ -2,7 +2,7 @@ import { expect } from '../helpers/render.js';
 import { buildUserMessage, randomUuid } from '@platform/lib/a2a/a2a-codec.js';
 import { confirmsTurn, historyHasUserMessage } from '@platform/lib/a2a/a2a-task-queries.js';
 import { A2aDeliveries, clearDeliveries } from '@platform/lib/a2a/a2a-delivery.js';
-import { chatProfileKey } from '@platform/lib/flow-ui/runtime/llm-selection.js';
+import { chatProfileKey } from '@platform/lib/components/llm/llm-selection.js';
 import { storageGetJson, storageGroupKeys } from '@platform/lib/utils/platform-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { FlowUIStore } from '@platform/lib/flow-ui/runtime/flow-ui-store.js';

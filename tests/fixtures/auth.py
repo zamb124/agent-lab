@@ -52,6 +52,7 @@ async def ensure_test_company_member(
     user_id: str,
     roles: list[str],
     subdomain: str | None = None,
+    platform_llm: bool = False,
 ) -> None:
     """Членство пишется отдельно от остальной строки компании.
 
@@ -68,6 +69,7 @@ async def ensure_test_company_member(
             name=company_name,
             owner_user_id=user_id,
             members={user_id: roles},
+            platform_llm=platform_llm,
             **company_kwargs,
         )
         try:
@@ -77,6 +79,8 @@ async def ensure_test_company_member(
             existing = await Company.get(company_id)
             if existing is None:
                 raise
+    if platform_llm:
+        raise ValueError("Platform routing requires a fresh private company")
     if subdomain is not None and existing.subdomain != subdomain:
         existing.subdomain = subdomain
         _ = await existing.save(update_fields=["subdomain"])
@@ -220,6 +224,13 @@ class AccountCompany:
     name: str
     email_domain: str
     subdomain: str | None = None
+    platform_llm: bool = False
+
+    def principal(self, token: str) -> Principal:
+        actor = Principal(token)
+        if actor.company_id != self.company_id:
+            raise ValueError("Session belongs to a different company")
+        return actor
 
     async def provision(
         self, di: FrontendDi, *, user_id: str, name: str, roles: list[str],
@@ -229,7 +240,7 @@ class AccountCompany:
             raise ValueError("Expected a user, a company and matching membership roles")
         await ensure_test_company_member(
             company_id=self.company_id, company_name=self.name, user_id=user_id,
-            roles=roles, subdomain=self.subdomain,
+            roles=roles, subdomain=self.subdomain, platform_llm=self.platform_llm,
         )
         _ = await User.set(User(
             user_id=user_id, name=name, emails=[f"{user_id}@{self.email_domain}"],
@@ -246,13 +257,16 @@ class AccountCompany:
 
 
 async def seed_principal(
-    frontend_di: FrontendDi, *, unique_id: str, company_id: str | None = None, roles: list[str] | None = None
+    frontend_di: FrontendDi, *, unique_id: str, company_id: str | None = None, roles: list[str] | None = None,
+    platform_llm: bool = False,
 ) -> Principal:
     """A private company by default, or an additional member of an existing company."""
+    if platform_llm and company_id is not None:
+        raise ValueError("Platform routing requires a fresh private company")
     tenant = company_id if company_id is not None else f"live-frontend-co-{unique_id}"
     company = AccountCompany(
         company_id=tenant, name=f"Live frontend company {unique_id}", email_domain="test.local",
-        subdomain=tenant if company_id is None else None,
+        subdomain=tenant if company_id is None else None, platform_llm=platform_llm,
     )
     return await company.provision(
         frontend_di, user_id=f"live-frontend-user-{unique_id}", name=f"Live frontend {unique_id}",
@@ -332,11 +346,28 @@ class Accounts:
         if {self.primary.owner_id, self.primary.member_id} & {self.secondary.owner_id, self.secondary.member_id}:
             raise ValueError("Cross-company scenarios require distinct users")
 
-    async def prepare_companies(self, prepare: Callable[[AccountCompany], Coroutine[object, object, object]]) -> None:
+    def sessions(self, primary_token: str, secondary_token: str) -> CompanySessions:
+        return CompanySessions(
+            self.primary.company.principal(primary_token),
+            self.secondary.company.principal(secondary_token),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class CompanySessions:
+    primary: Principal
+    secondary: Principal
+
+    async def prepare_companies(self, prepare: Callable[[Principal], Coroutine[object, object, object]]) -> None:
         """Each tenant gets its own task and company context. Join both before serving a client."""
         async with asyncio.TaskGroup() as jobs:
-            for account in (self.primary, self.secondary):
-                _ = jobs.create_task(prepare(account.company))
+            for actor in (self.primary, self.secondary):
+                _ = jobs.create_task(prepare(actor))
+
+
+@pytest.fixture
+def auth_principal(auth_token: str) -> Principal:
+    return Principal(auth_token)
 
 
 @pytest.fixture(scope="session")

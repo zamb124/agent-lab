@@ -33,7 +33,8 @@ from core.files.object_store.principals import (
 from core.files.object_store.resolver import resolve_storage_id
 from core.files.storage_move import run_storage_migration_batch
 from tests.capabilities.requests_factory import capability_request
-from tests.files.object_storage import bind_company, ensure_bucket
+from tests.files.object_storage import bind_company
+from tests.fixtures.s3 import ensure_bucket
 
 _EXT = "http://127.0.0.1:19003"
 _KEY = "extadmin"

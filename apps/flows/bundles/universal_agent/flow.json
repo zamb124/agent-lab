@@ -21,9 +21,7 @@
       "name": "Универсальный агент",
       "prompt": "prompts/main.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "tools": [
         "ask_user",
@@ -63,9 +61,7 @@
           "name": "Универсальный агент (код)",
           "prompt": "prompts/code_focus.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.15,
-            "provider": "linnex_llm"
+            "temperature": 0.15
           },
           "tools": [
             "ask_user",
@@ -94,9 +90,7 @@
           "name": "Универсальный агент (RAG)",
           "prompt": "prompts/with_rag.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "tools": [
             "ask_user",

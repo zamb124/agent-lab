@@ -284,31 +284,13 @@
   },
   "components": {
     "schemas": {
-      "AICapability": {
-        "type": "string",
-        "enum": [
-          "llm_chat",
-          "llm_summarize",
-          "llm_format_markdown",
-          "llm_codegen",
-          "llm_vision",
-          "embedding",
-          "rerank",
-          "image_gen",
-          "image_edit",
-          "voice_stt",
-          "voice_tts",
-          "voice_vad"
-        ],
-        "title": "AICapability",
-        "description": "Capability is the functional AI role, not the transport provider."
-      },
       "AIProviderErrorClass": {
         "type": "string",
         "enum": [
           "rate_limited",
           "payment_required",
           "auth_rejected",
+          "probe_denied",
           "timeout",
           "transient",
           "http_error",
@@ -471,6 +453,24 @@
               }
             ],
             "title": "Sample Rate"
+          },
+          "response_format": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "wav",
+                  "mp3",
+                  "ogg",
+                  "pcm",
+                  "lpcm"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Format"
           }
         },
         "type": "object",
@@ -745,8 +745,19 @@
             "type": "array",
             "title": "Scopes",
             "description": "Разрешения"
+          },
+          "router_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterKeyPolicy-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "name",
@@ -775,6 +786,26 @@
             },
             "type": "array",
             "title": "Scopes"
+          },
+          "router_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterKeyPolicy-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "router_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -839,6 +870,26 @@
             "type": "array",
             "title": "Scopes"
           },
+          "router_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterKeyPolicy-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "router_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "type": "string",
             "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
@@ -891,6 +942,26 @@
             },
             "type": "array",
             "title": "Scopes"
+          },
+          "router_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterKeyPolicy-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "router_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "type": "string",
@@ -1720,6 +1791,14 @@
             "type": "number",
             "title": "Balance"
           },
+          "available_balance": {
+            "type": "number",
+            "title": "Available Balance"
+          },
+          "router_held": {
+            "type": "number",
+            "title": "Router Held"
+          },
           "monthly_budget": {
             "type": "number",
             "title": "Monthly Budget"
@@ -1742,6 +1821,8 @@
         "required": [
           "plan",
           "balance",
+          "available_balance",
+          "router_held",
           "monthly_budget",
           "current_month_spent",
           "billing_period_start",
@@ -3730,6 +3811,11 @@
         "title": "CookieConsentRecord",
         "description": "Журнал согласия на cookie. Таблица ``cookie_consents`` в ``platform_shared``."
       },
+      "Counter": {
+        "type": "integer",
+        "maximum": 1.8446744073709552e+19,
+        "minimum": 0.0
+      },
       "CreateCompanyRequest": {
         "properties": {
           "name": {
@@ -4499,18 +4585,6 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Documents Files Total"
-          },
-          "litserve_models_total": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Litserve Models Total",
-            "description": "Только для компании system"
           }
         },
         "additionalProperties": false,
@@ -6707,7 +6781,9 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -6718,7 +6794,9 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -6747,39 +6825,6 @@
               }
             ],
             "title": "Max Tokens"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
           },
           "top_p": {
             "anyOf": [
@@ -6868,27 +6913,6 @@
               }
             ],
             "title": "Extra Request Body"
-          },
-          "extra_request_headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Request Headers"
-          },
-          "default_headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Default Headers"
           },
           "source": {
             "type": "string",
@@ -7334,6 +7358,55 @@
           "availability": {
             "$ref": "#/components/schemas/LLMModelAvailability"
           },
+          "chat_health": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "insufficient",
+                  "measured",
+                  "degraded"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Health"
+          },
+          "chat_samples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Samples"
+          },
+          "chat_failures": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Failures"
+          },
+          "chat_p90_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat P90 Ms"
+          },
           "cooldown_seconds": {
             "anyOf": [
               {
@@ -7378,7 +7451,9 @@
             "title": "Http Status"
           },
           "capability": {
-            "$ref": "#/components/schemas/AICapability"
+            "type": "string",
+            "const": "llm_chat",
+            "title": "Capability"
           },
           "score": {
             "type": "number",
@@ -7560,7 +7635,9 @@
             "title": "Model Id"
           },
           "capability": {
-            "$ref": "#/components/schemas/AICapability"
+            "type": "string",
+            "const": "llm_chat",
+            "title": "Capability"
           },
           "enabled": {
             "type": "boolean",
@@ -8403,6 +8480,254 @@
           "items"
         ],
         "title": "ListResponse[UserSearchResult]"
+      },
+      "LocalModelCreateRequest": {
+        "properties": {
+          "expected_generation": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Generation"
+          },
+          "rollback": {
+            "type": "boolean",
+            "title": "Rollback",
+            "default": false
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "embedding",
+              "rerank",
+              "stt",
+              "tts",
+              "vad"
+            ],
+            "title": "Kind",
+            "description": "embedding | rerank | stt | tts | vad"
+          },
+          "hf_model_id": {
+            "type": "string",
+            "title": "Hf Model Id"
+          },
+          "api_model_id": {
+            "type": "string",
+            "title": "Api Model Id"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Params",
+            "description": "Поля записи каталога сверх api/hf id (backend, revision, voice, synthesis_locale, instruct, sample_rate, threshold, dimension, …). Валидируются entry-моделью kind."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "hf_model_id",
+          "api_model_id"
+        ],
+        "title": "LocalModelCreateRequest"
+      },
+      "LocalModelDeleteResponse": {
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model_id"
+        ],
+        "title": "LocalModelDeleteResponse"
+      },
+      "LocalModelItem": {
+        "properties": {
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "hf_model_id": {
+            "type": "string",
+            "title": "Hf Model Id"
+          },
+          "api_model_id": {
+            "type": "string",
+            "title": "Api Model Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "artifact_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Revision"
+          },
+          "generation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Generation"
+          },
+          "routable": {
+            "type": "boolean",
+            "title": "Routable"
+          },
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "candidate_status": {
+            "type": "string",
+            "title": "Candidate Status"
+          },
+          "candidate_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Error"
+          },
+          "candidate_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Source"
+          },
+          "previous_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Source"
+          },
+          "previous_revision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Revision"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "params": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Params"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model_id",
+          "kind",
+          "hf_model_id",
+          "api_model_id",
+          "status",
+          "artifact_revision",
+          "generation",
+          "routable",
+          "candidate_id",
+          "candidate_status",
+          "candidate_error",
+          "candidate_source",
+          "previous_source",
+          "previous_revision",
+          "error",
+          "params",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "LocalModelItem"
+      },
+      "LocalModelListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LocalModelItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "LocalModelListResponse"
       },
       "MailAttachment-Input": {
         "properties": {
@@ -10467,6 +10792,15 @@
         ],
         "title": "MobileCompletion"
       },
+      "ModelName": {
+        "type": "string",
+        "maxLength": 255,
+        "minLength": 1,
+        "pattern": "^[^\\s*\\x00-\\x1f\\x7f]+$"
+      },
+      "Money": {
+        "type": "string"
+      },
       "Namespace": {
         "properties": {
           "company_id": {
@@ -10949,6 +11283,68 @@
           "offset"
         ],
         "title": "OffsetPage[PlatformBillingCompanyOverviewItem]"
+      },
+      "OffsetPage_RouterProjectBudget_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RouterProjectBudget"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[RouterProjectBudget]"
+      },
+      "OffsetPage_RouterProjectCatalog_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RouterProjectCatalog"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "OffsetPage[RouterProjectCatalog]"
       },
       "OffsetPage_ServiceStatus_": {
         "properties": {
@@ -12997,6 +13393,866 @@
         ],
         "title": "Registration"
       },
+      "RouterActivityItem": {
+        "properties": {
+          "operation_id": {
+            "type": "string",
+            "title": "Operation Id"
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "model_id": {
+            "type": "string",
+            "title": "Model Id"
+          },
+          "endpoint": {
+            "type": "string",
+            "title": "Endpoint"
+          },
+          "billing_mode": {
+            "type": "string",
+            "enum": [
+              "byok",
+              "managed"
+            ],
+            "title": "Billing Mode"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "admitted",
+              "settled",
+              "rejected",
+              "reconciliation"
+            ],
+            "title": "State"
+          },
+          "charged_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "held_rub": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "prompt_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "completion_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reasoning_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "search_units": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inference_units": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reconciled": {
+            "type": "boolean",
+            "title": "Reconciled"
+          },
+          "cached_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cache_write_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cache_writes": {
+            "items": {
+              "$ref": "#/components/schemas/RouterCacheWrite"
+            },
+            "type": "array",
+            "title": "Cache Writes"
+          },
+          "uncached_tokens": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pricing": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterUsdPrice"
+              },
+              {
+                "$ref": "#/components/schemas/RouterTokenPrice"
+              },
+              {
+                "$ref": "#/components/schemas/RouterUnitPrice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing"
+          },
+          "proxy_replaced": {
+            "type": "boolean",
+            "title": "Proxy Replaced"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "operation_id",
+          "created_at",
+          "model_id",
+          "endpoint",
+          "billing_mode",
+          "state",
+          "charged_rub",
+          "held_rub",
+          "prompt_tokens",
+          "completion_tokens",
+          "reasoning_tokens",
+          "search_units",
+          "inference_units",
+          "reconciled",
+          "cached_tokens",
+          "cache_write_tokens",
+          "cache_writes",
+          "uncached_tokens",
+          "pricing",
+          "proxy_replaced",
+          "request_id"
+        ],
+        "title": "RouterActivityItem",
+        "description": "Only display fields. No tariff internals, route, credential, caller or content."
+      },
+      "RouterCacheComparison": {
+        "properties": {
+          "without_cache_rub": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "difference_rub": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "saving",
+              "premium",
+              "unchanged"
+            ],
+            "title": "Effect"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "without_cache_rub",
+          "difference_rub",
+          "effect"
+        ],
+        "title": "RouterCacheComparison",
+        "description": "Same usage at the original ordinary input rate. Never a second charge."
+      },
+      "RouterCacheWrite": {
+        "properties": {
+          "lifetime": {
+            "type": "string",
+            "enum": [
+              "5m",
+              "30m",
+              "1h",
+              "12h"
+            ],
+            "title": "Lifetime"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Counter"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lifetime",
+          "tokens"
+        ],
+        "title": "RouterCacheWrite"
+      },
+      "RouterDailyBudget": {
+        "properties": {
+          "charged_rub": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "held_rub": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "remaining_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Money"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "resets_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Resets At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "charged_rub",
+          "held_rub",
+          "remaining_rub",
+          "resets_at"
+        ],
+        "title": "RouterDailyBudget"
+      },
+      "RouterDailyLimit-Input": {
+        "anyOf": [
+          {
+            "type": "number",
+            "exclusiveMinimum": 0.0
+          },
+          {
+            "type": "string"
+          }
+        ]
+      },
+      "RouterDailyLimit-Output": {
+        "type": "string"
+      },
+      "RouterImageParameter": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "boolean",
+              "range",
+              "enum"
+            ],
+            "title": "Type"
+          },
+          "min": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min"
+          },
+          "max": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max"
+          },
+          "min_edge": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Edge"
+          },
+          "max_pixels": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Pixels"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "RouterImageParameter"
+      },
+      "RouterKeyPolicy-Input": {
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "billing_mode": {
+            "type": "string",
+            "enum": [
+              "byok",
+              "managed"
+            ],
+            "title": "Billing Mode"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelName"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Models"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/RouterMethod"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Methods"
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?(?:Z|[+](?:[01][0-9]|2[0-3]):[0-5][0-9]|-(?:0[1-9]|1[0-9]|2[0-3]):[0-5][0-9]|-00:(?:0[1-9]|[1-5][0-9]))$",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "daily_limit_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyLimit-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "billing_mode",
+          "models",
+          "methods",
+          "expires_at"
+        ],
+        "title": "RouterKeyPolicy"
+      },
+      "RouterKeyPolicy-Output": {
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "billing_mode": {
+            "type": "string",
+            "enum": [
+              "byok",
+              "managed"
+            ],
+            "title": "Billing Mode"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelName"
+            },
+            "type": "array",
+            "maxItems": 256,
+            "minItems": 1,
+            "title": "Models"
+          },
+          "methods": {
+            "items": {
+              "$ref": "#/components/schemas/RouterMethod"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Methods"
+          },
+          "expires_at": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9](?:[.][0-9]{1,6})?Z$",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "daily_limit_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyLimit-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "billing_mode",
+          "models",
+          "methods",
+          "expires_at"
+        ],
+        "title": "RouterKeyPolicy"
+      },
+      "RouterMethod": {
+        "type": "string",
+        "enum": [
+          "chat/completions",
+          "responses",
+          "messages",
+          "generateContent",
+          "streamGenerateContent",
+          "embeddings",
+          "rerank",
+          "images/generations",
+          "images/edits",
+          "audio/speech",
+          "audio/transcriptions"
+        ],
+        "x-wire-groups": {
+          "audio/speech": "voice_tts",
+          "audio/transcriptions": "voice_stt",
+          "chat/completions": "llm_chat",
+          "embeddings": "embedding",
+          "generateContent": "llm_chat",
+          "images/edits": "image_edit",
+          "images/generations": "image_gen",
+          "messages": "llm_chat",
+          "rerank": "rerank",
+          "responses": "llm_chat",
+          "streamGenerateContent": "llm_chat"
+        },
+        "x-wire-values": true
+      },
+      "RouterProjectActivity": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RouterActivityItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "has_more": {
+            "type": "boolean",
+            "title": "Has More"
+          },
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "has_more",
+          "project_id"
+        ],
+        "title": "RouterProjectActivity"
+      },
+      "RouterProjectBudget": {
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "managed_daily_limit_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyLimit-Output"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "byok_daily_requests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byok Daily Requests"
+          },
+          "managed": {
+            "$ref": "#/components/schemas/RouterDailyBudget"
+          },
+          "byok_admissions": {
+            "$ref": "#/components/schemas/Counter"
+          },
+          "byok_remaining": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Counter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "revision",
+          "managed_daily_limit_rub",
+          "byok_daily_requests",
+          "managed",
+          "byok_admissions",
+          "byok_remaining"
+        ],
+        "title": "RouterProjectBudget"
+      },
+      "RouterProjectCatalog": {
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "byok": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RouterProjectMethod"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Byok"
+          },
+          "managed": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/RouterProjectMethod"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Managed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "byok",
+          "managed"
+        ],
+        "title": "RouterProjectCatalog",
+        "description": "One model alias may use different connections for different methods."
+      },
+      "RouterProjectId": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+      },
+      "RouterProjectLimits": {
+        "properties": {
+          "project_id": {
+            "$ref": "#/components/schemas/RouterProjectId"
+          },
+          "revision": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Revision"
+          },
+          "managed_daily_limit_rub": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterDailyLimit-Input"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "byok_daily_requests": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 2147483647.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byok Daily Requests"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "project_id",
+          "revision",
+          "managed_daily_limit_rub",
+          "byok_daily_requests"
+        ],
+        "title": "RouterProjectLimits"
+      },
+      "RouterProjectMethod": {
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/RouterMethod"
+          },
+          "provider_label": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Provider Label"
+          },
+          "byok_task": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Byok Task"
+          },
+          "image_parameters": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/RouterImageParameter"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Parameters"
+          },
+          "provider": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Provider"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "provider_label",
+          "provider"
+        ],
+        "title": "RouterProjectMethod",
+        "description": "Admin preview. Public invocation keys never receive connection identifiers."
+      },
+      "RouterTokenPrice": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "tokens",
+            "title": "Source"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/TokenChargeLine"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RouterCacheComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "lines",
+          "comparison"
+        ],
+        "title": "RouterTokenPrice"
+      },
+      "RouterUnitPrice": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "inference",
+            "title": "Source"
+          },
+          "units": {
+            "$ref": "#/components/schemas/Counter"
+          },
+          "unit_rub": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "units",
+          "unit_rub"
+        ],
+        "title": "RouterUnitPrice"
+      },
+      "RouterUsdPrice": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "const": "usd",
+            "title": "Source"
+          },
+          "cost_usd": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "rate_date": {
+            "type": "string",
+            "title": "Rate Date"
+          },
+          "rub_per_usd": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "multiplier": {
+            "$ref": "#/components/schemas/Money"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "cost_usd",
+          "rate_date",
+          "rub_per_usd",
+          "multiplier"
+        ],
+        "title": "RouterUsdPrice"
+      },
       "SandboxAllowance": {
         "properties": {
           "included_ms": {
@@ -13943,6 +15199,47 @@
           "skipped"
         ],
         "title": "TestPushResponse"
+      },
+      "TokenCategory": {
+        "type": "string",
+        "enum": [
+          "input",
+          "output",
+          "read",
+          "write",
+          "5m",
+          "1h",
+          "30m",
+          "12h"
+        ]
+      },
+      "TokenChargeLine": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/TokenCategory"
+          },
+          "tokens": {
+            "type": "integer",
+            "title": "Tokens"
+          },
+          "rate_rub": {
+            "type": "string",
+            "title": "Rate Rub"
+          },
+          "subtotal_rub": {
+            "type": "string",
+            "title": "Subtotal Rub"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "category",
+          "tokens",
+          "rate_rub",
+          "subtotal_rub"
+        ],
+        "title": "TokenChargeLine"
       },
       "TraceSpanEvent": {
         "properties": {

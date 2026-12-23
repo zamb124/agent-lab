@@ -1,15 +1,14 @@
 """Снимок параметров эмбеддинга для ``indexing_runtime``."""
 
-from core.ai.embedding_client import AIEmbeddingClient
+from core.ai.runtime import create_embedding_client_from_runtime
 from tests.fixtures.billing import make_test_billing_service
 
 
 def test_runtime_snapshot_uses_configured_model() -> None:
-    svc = AIEmbeddingClient(
+    svc = create_embedding_client_from_runtime(
         billing_service=make_test_billing_service(),
         cost_origin="platform",
-        api_key="test-key",
-        base_url="https://example.com/v1",
+        provider="custom_openai_compatible",
         model="openai/text-embedding-3-small",
         dimension=1536,
     )
@@ -19,4 +18,4 @@ def test_runtime_snapshot_uses_configured_model() -> None:
         "embedding_tokens": 42,
         "provider": "custom_openai_compatible",
     }
-    assert "api_url" in snap
+    assert "api_url" not in snap

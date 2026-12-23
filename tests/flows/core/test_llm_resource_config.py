@@ -46,7 +46,14 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
         {"provider": "openai", "model": "gpt-4o-mini", "temperature": 0.5},
     )
     flow_resources: ResourceMapInput = {"shared": {"resource_id": resource_id}}
-    ov = NodeLLMConfig(llm_resource_key="shared", model="should-not-apply", allow_model_selection=True)
+    with pytest.raises(ValueError, match="requires both"):
+        _ = await resolve_llm_config_with_resource_key(
+            llm_config=NodeLLMConfig(llm_resource_key="shared", model="should-not-apply"),
+            flow_resources=flow_resources,
+            skill_resources=None,
+            node_resources_raw={},
+        )
+    ov = NodeLLMConfig(llm_resource_key="shared", provider="openai", model="gpt-4o", allow_model_selection=True)
     merged = await resolve_llm_config_with_resource_key(
         llm_config=ov,
         flow_resources=flow_resources,
@@ -55,7 +62,7 @@ async def test_resolve_shared_resource_from_catalog(unique_id: str) -> None:
     )
     assert merged is not None
     assert merged.allow_model_selection is True
-    assert merged.model == "should-not-apply"
+    assert merged.model == "gpt-4o"
     assert merged.provider == "openai"
     assert merged.temperature == 0.5
 
@@ -75,7 +82,7 @@ async def test_infer_unique_llm_key_single_inline() -> None:
     )
     assert key == "only"
     resolved = await resolve_llm_config_with_resource_key(
-        llm_config=NodeLLMConfig(provider="linnex_llm", model="auto", allow_model_selection=True),
+        llm_config=NodeLLMConfig(allow_model_selection=True),
         flow_resources=flow_resources,
         skill_resources=None,
         node_resources_raw={},

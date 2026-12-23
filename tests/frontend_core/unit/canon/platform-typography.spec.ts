@@ -2,12 +2,9 @@
 // Platform typography canon: manifest, tokens import, SPA shells, zero legacy fonts.
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-
-const here = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(here, '..', '..', '..', '..');
+import { LIB, ROOT, sourceFiles } from './sources.js';
 
 const MANIFEST_PATH = path.join(
     ROOT,
@@ -33,7 +30,6 @@ const SPA_SHELLS = [
     'apps/rag/ui/index.html',
     'apps/office/ui/index.html',
     'apps/worktracker/ui/index.html',
-    'apps/provider_litserve/ui/index.html',
 ];
 
 const PLATFORM_HTML = [
@@ -42,7 +38,7 @@ const PLATFORM_HTML = [
 
 const SCAN_ROOTS = [
     path.join(ROOT, 'apps'),
-    path.join(ROOT, 'core/frontend/static/lib'),
+    LIB,
     path.join(ROOT, 'core/frontend/pwa'),
 ];
 
@@ -72,21 +68,6 @@ const LEGACY_PATTERNS = [
     /var\(--font-mono,/,
     /var\(--font-sans,/,
 ];
-
-function _walk(dir: string, out: string[] = []): string[] {
-    if (!existsSync(dir)) return out;
-    for (const name of readdirSync(dir)) {
-        if (SKIP_DIRS.has(name)) continue;
-        const full = path.join(dir, name);
-        const st = statSync(full);
-        if (st.isDirectory()) {
-            _walk(full, out);
-        } else if (/\.(js|css|html)$/.test(name)) {
-            out.push(full);
-        }
-    }
-    return out;
-}
 
 describe('platform typography canon', () => {
     const manifest = JSON.parse(readFileSync(MANIFEST_PATH, 'utf8'));
@@ -152,7 +133,7 @@ describe('platform typography canon', () => {
     });
 
     it('runtime UI tree has no legacy typography patterns', () => {
-        const files = SCAN_ROOTS.flatMap((dir) => _walk(dir));
+        const files = SCAN_ROOTS.flatMap((dir) => sourceFiles(dir, /\.(js|css|html)$/, SKIP_DIRS));
         const hits = [];
         for (const filePath of files) {
             const rel = path.relative(ROOT, filePath);

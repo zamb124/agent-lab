@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
+from core.ai.router_flow import ProxyTurn
 from core.files.reader.models import (
     CompressionMode,
     ContentMode,
@@ -37,10 +38,9 @@ SUMMARIZER_REGISTRY: dict[FileReadKind, PageSummarizer] = {
     FileReadKind.SPREADSHEET: summarize_tabular_pages,
 }
 
-DEFAULT_SUMMARIZER: PageSummarizer = summarize_llm_pages
 
 
-def resolve_summarizer(*, kind: FileReadKind, file_name: str) -> PageSummarizer:
+def resolve_summarizer(*, kind: FileReadKind, file_name: str) -> PageSummarizer | None:
     ext = Path(file_name).suffix.lower()
     if ext in _TABULAR_EXTENSIONS:
         return summarize_tabular_pages
@@ -50,12 +50,13 @@ def resolve_summarizer(*, kind: FileReadKind, file_name: str) -> PageSummarizer:
         return summarize_outline_pages
     if kind in SUMMARIZER_REGISTRY:
         return SUMMARIZER_REGISTRY[kind]
-    return DEFAULT_SUMMARIZER
+    return None
 
 
 async def summarize_pages(
     pages: Sequence[UniversalPage],
     *,
+    turn: ProxyTurn | None,
     kind: FileReadKind,
     file_name: str,
     prompt: str,
@@ -65,7 +66,7 @@ async def summarize_pages(
 ) -> list[PageResult]:
     # Структурные стратегии не умеют выполнять пользовательские инструкции.
     summarizer = (
-        DEFAULT_SUMMARIZER
+        None
         if schema is not None or prompt.strip() or model.strip()
         else resolve_summarizer(kind=kind, file_name=file_name)
     )
@@ -77,17 +78,20 @@ async def summarize_pages(
             tattr.ATTR_FILES_FILE_TYPE: kind.value,
             tattr.ATTR_FILES_PAGES_COUNT: len(pages),
             tattr.ATTR_FILES_SUMMARY_MODE: (
-                "llm" if summarizer is DEFAULT_SUMMARIZER else "structural"
+                "llm" if summarizer is None else "structural"
             ),
         },
     ):
-        summaries = await summarizer(
-            pages,
-            prompt=prompt,
-            model=model,
-            compression=compression,
-            schema=schema,
-        )
+        if summarizer is None:
+            if turn is None:
+                raise ValueError("LLM page summaries require a Router grant")
+            summaries = await summarize_llm_pages(
+                pages, turn=turn, prompt=prompt, model=model, compression=compression, schema=schema,
+            )
+        else:
+            summaries = await summarizer(
+                pages, prompt=prompt, model=model, compression=compression, schema=schema,
+            )
     results: list[PageResult] = []
     for page, summary in zip(pages, summaries, strict=True):
         results.append(
@@ -106,7 +110,6 @@ async def summarize_pages(
 __all__ = [
     "PageSummarizer",
     "SUMMARIZER_REGISTRY",
-    "DEFAULT_SUMMARIZER",
     "resolve_summarizer",
     "summarize_pages",
 ]

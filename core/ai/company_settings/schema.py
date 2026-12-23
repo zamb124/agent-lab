@@ -21,20 +21,21 @@ from typing import Annotated, ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core.ai.llm_config import LLMCallConfig, validate_fallback_model_configs
+from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_fallback_model_configs
 from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     PLATFORM_LLM_PROVIDER_ORDER,
+    PROVIDER_INFERENCE,
     AICapability,
     split_linnex_llms_model_ref,
     validate_platform_provider_for_capability,
 )
+from core.clients.speech_provider_catalog import validate_synthesis_output
 from core.llm_context.models import LLMContextPatch
+from core.models.billing_models import BillingCostOrigin
+from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY as METADATA_KEY
 from core.types import JsonObject, require_json_object
-
-METADATA_KEY = "ai_providers"
-
 
 # Платформенные slug-и LLM-провайдеров компании (без custom_openai_compatible — он внутренний
 # и не выбирается компанией напрямую, только через custom:<id>). Источник правды — model_routing.
@@ -121,6 +122,12 @@ class CompanyLLMOverride(BaseModel):
         ),
     )
 
+    def connection_id(self, task: AICapability) -> str | None:
+        """A company key belongs to one configured task, even when models coincide."""
+        if not self.api_key_encrypted:
+            return None
+        return router_connection_id(f"{task.value}/{self.provider}", self.api_key_encrypted)
+
     @field_validator("provider")
     @classmethod
     def _v_provider(cls, v: str) -> str:
@@ -185,10 +192,9 @@ class CompanyLLMOverride(BaseModel):
                 )
             _ = _validate_provider_ref(fallback.provider, allow_custom=True)
             secret_fields = {
-                "api_key": fallback.api_key,
+                "connection_id": fallback.connection_id,
                 "base_url": fallback.base_url,
                 "folder_id": fallback.folder_id,
-                "extra_request_headers": fallback.extra_request_headers,
             }
             present_secret_fields = [
                 name for name, value in secret_fields.items() if value is not None
@@ -199,6 +205,15 @@ class CompanyLLMOverride(BaseModel):
                     + 'company metadata; use a platform provider without a secret or custom:<id>'
                 )
         return self
+
+
+def _validate_local_transport(
+    override: "CompanyEmbeddingOverride | CompanyRerankOverride",
+) -> None:
+    if override.provider == PROVIDER_INFERENCE and (
+        override.base_url or override.api_key_encrypted or override.extra_request_headers
+    ):
+        raise ValueError("Local model transport and credentials belong to Router")
 
 
 class CompanyEmbeddingOverride(BaseModel):
@@ -232,6 +247,7 @@ class CompanyEmbeddingOverride(BaseModel):
 
     @model_validator(mode="after")
     def _v_byok_only_for_platform(self) -> "CompanyEmbeddingOverride":
+        _validate_local_transport(self)
         if self.provider == LINNEX_LLM_PROVIDER:
             raise ValueError('provider=linnex_llm does not support embedding')
         if self.mrl_output_dimension is not None and self.mrl_output_dimension > self.dimension:
@@ -292,6 +308,7 @@ class CompanyRerankOverride(BaseModel):
 
     @model_validator(mode="after")
     def _v_consistency(self) -> "CompanyRerankOverride":
+        _validate_local_transport(self)
         if not self.enabled:
             if self.model or self.api_key_encrypted or self.base_url or self.extra_request_headers:
                 raise ValueError('rerank enabled=false does not accept model/api_key/base_url/headers')
@@ -311,17 +328,15 @@ class CompanyRerankOverride(BaseModel):
 class CompanyVoiceOverride(BaseModel):
     """Override провайдера речи компании (один из stt/tts/vad)."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     provider: str
     api_key_encrypted: str | None = None
-    base_url: str | None = None
-    folder_id: str | None = None
-    extra_request_headers: dict[str, str] | None = None
     model: str | None = None
     voice: str | None = None
     language: str | None = None
-    sample_rate: int | None = None
+    sample_rate: int | None = Field(default=None, gt=0)
+    response_format: Literal["wav", "mp3", "ogg", "pcm", "lpcm"] | None = None
 
     @field_validator("provider")
     @classmethod
@@ -329,13 +344,32 @@ class CompanyVoiceOverride(BaseModel):
         s = v.strip()
         if not s:
             raise ValueError('voice provider cannot be empty')
-        # Для voice разрешены платформенные литералы (litserve/cloud_ru/yandex/sber/silero_local/mock)
-        # и custom:<id> (только для stt/tts).
         if _is_custom_ref(s):
             return _validate_provider_ref(s, allow_custom=True)
         if not all(c.isalnum() or c in ("-", "_") for c in s) or len(s) > 32:
             raise ValueError(f"voice provider {v!r} is invalid")
         return s
+
+    @model_validator(mode="after")
+    def _check_transport(self) -> "CompanyVoiceOverride":
+        if self.api_key_encrypted and self.provider != "cloud_ru":
+            raise ValueError("Router accepts a key on the speech profile only for Cloud.ru")
+        return self
+
+    @property
+    def uses_company_key(self) -> bool:
+        return override_cost_origin(self) == "company"
+
+
+def override_cost_origin(
+    override: CompanyLLMOverride | CompanyEmbeddingOverride | CompanyRerankOverride | CompanyVoiceOverride,
+) -> BillingCostOrigin:
+    """Payer of a saved task override. Reading the catalog never requires a plaintext key."""
+    if _is_custom_ref(override.provider or "") or (override.api_key_encrypted or "").strip():
+        return "company"
+    if not isinstance(override, CompanyVoiceOverride) and override.base_url:
+        return "company"
+    return "platform"
 
 
 class CompanyCustomOpenAICompatibleProvider(BaseModel):
@@ -409,7 +443,7 @@ class CompanyCustomOpenAICompatibleProvider(BaseModel):
 class CompanyAIProviders(BaseModel):
     """Корневая схема ``Company.metadata['ai_providers']``."""
 
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     custom_providers: list[CompanyCustomOpenAICompatibleProvider] = Field(default_factory=list)
 
@@ -463,15 +497,21 @@ class CompanyAIProviders(BaseModel):
             ref = self.rerank.provider
             if ref is not None and _is_custom_ref(ref):
                 self._check_provider_ref(ref, capability="rerank", custom_index=custom_index)
-        for cap, ov_v in (("voice_stt", self.voice_stt), ("voice_tts", self.voice_tts)):
-            if ov_v is None:
-                continue
-            if _is_custom_ref(ov_v.provider):
-                self._check_provider_ref(
-                    ov_v.provider, capability=cap, custom_index=custom_index
-                )
-        if self.voice_vad is not None and _is_custom_ref(self.voice_vad.provider):
-            raise ValueError('voice_vad: custom providers are not supported')
+        for cap, voice in (
+            ("voice_stt", self.voice_stt),
+            ("voice_tts", self.voice_tts),
+            ("voice_vad", self.voice_vad),
+        ):
+            if voice is not None:
+                if cap != "voice_tts" and (voice.voice or voice.response_format):
+                    raise ValueError("voice and response_format apply only to TTS")
+                if cap == "voice_stt" and voice.sample_rate is not None:
+                    raise ValueError("STT sample rate is determined by the input")
+                if cap == "voice_tts":
+                    validate_synthesis_output(voice.provider, voice.response_format, voice.sample_rate)
+                if cap == "voice_vad" and _is_custom_ref(voice.provider):
+                    raise ValueError("voice_vad: custom providers are not supported")
+                self._check_provider_ref(voice.provider, capability=cap, custom_index=custom_index)
 
         return self
 
@@ -506,6 +546,21 @@ class CompanyAIProviders(BaseModel):
         return cls.model_validate(
             require_json_object(raw, f"company.metadata[{METADATA_KEY!r}]")
         )
+
+    def speech_profile(self, kind: Literal["stt", "tts", "vad"]) -> CompanyVoiceOverride | None:
+        match kind:
+            case "stt":
+                return self.voice_stt
+            case "tts":
+                return self.voice_tts
+            case "vad":
+                return self.voice_vad
+
+    def with_speech_profile(
+        self, kind: Literal["stt", "tts", "vad"], profile: CompanyVoiceOverride | None,
+    ) -> "CompanyAIProviders":
+        updated = self.model_copy(update={f"voice_{kind}": profile})
+        return CompanyAIProviders.model_validate(updated.to_metadata_dict())
 
     def to_metadata_dict(self) -> JsonObject:
         """Сериализация для записи в ``Company.metadata[METADATA_KEY]``."""

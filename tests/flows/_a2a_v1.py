@@ -8,6 +8,8 @@ import time
 import uuid
 from typing import Any
 
+from httpx2 import AsyncClient
+
 from core.a2a.methods import (
     CANCEL_TASK,
     CREATE_TASK_PUSH_NOTIFICATION_CONFIG,
@@ -95,6 +97,23 @@ def a2a_task_state(task: dict[str, Any]) -> str:
     state = status.get("state")
     assert isinstance(state, str) and state, task
     return state
+
+
+async def a2a_send_and_wait(
+    client: AsyncClient, headers: dict[str, str], *, flow_id: str, context_id: str, text: str,
+    attachment: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Enqueue the message without holding an HTTP worker for the graph."""
+    message = a2a_text_message(text, context_id=context_id)
+    if attachment is not None:
+        message["parts"].append(attachment)
+    response = await client.post(
+        f"/flows/api/v1/{flow_id}",
+        headers=headers,
+        json=a2a_rpc(SEND_MESSAGE, {"message": message, "configuration": {"returnImmediately": True}}),
+    )
+    assert response.status_code == 200, response.text
+    return await a2a_wait_task_completed(client, headers, flow_id=flow_id, data=response.json())
 
 
 async def a2a_wait_task_completed(

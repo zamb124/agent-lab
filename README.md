@@ -8,10 +8,14 @@
 Понадобятся Python 3.14t, uv, Node.js с npm, Docker Compose и mprocs.
 
 ```bash
-uv python install 3.14t
-uv sync --python 3.14t --group browser
+export PYTHON_GIL=0
+uv python install "$(cat .python-version)"
 cp -n conf.local.json.example conf.local.json
 ```
+
+В Linux выполни `uv sync --locked`. На macOS ARM64 установи Xcode Command Line Tools и CMake. При первом `make dev-up`, `make app`, `make test-up` или `make test` платформа собирает недостающее колесо ONNX Runtime для Python 3.14t из проверенной ревизии. Сборка занимает несколько минут. Кеш находится в `$PLATFORM_RUNTIME_DIR/wheels` (по умолчанию `~/.cache/agent-lab/runtimes/wheels`). При наличии совместимого колеса в `uv.lock` используется оно.
+
+На macOS запускай отдельные команды в подготовленном окружении через `uv run --no-sync`. Обычный `uv sync` требует колесо из реестра даже после локальной сборки. Проверка режима после импорта приложения — `uv run --no-sync python -c 'import sys, apps.flows.main; print(sys._is_gil_enabled())'`. Ожидается `False`.
 
 Заполните локальные настройки и ключи в `conf.local.json`. Приоритет настроек описан в [правилах конфигурации](.cursor/rules/configuration.mdc).
 
@@ -20,7 +24,7 @@ make dev-up   # Инфраструктура, миграции и настрой
 make app      # Сборка UI, сервисы и воркеры в mprocs
 ```
 
-Для запуска одного сервиса используйте `uv run python -m scripts.dev.run flows`.
+Для запуска одного сервиса используйте `uv run --no-sync python -m scripts.dev.run flows`.
 Список процессов находится в [скрипте запуска](scripts/dev/run.py), порты и назначение сервисов — в [описании платформы](.cursor/rules/main.mdc#сервисы-и-стек).
 
 ## Разработка
@@ -38,10 +42,12 @@ make app      # Сборка UI, сервисы и воркеры в mprocs
 
 ```bash
 make test-up
-uv run pytest tests/networkle/ -q
+uv run --no-sync pytest tests/networkle/ -q
 ```
 
-Для полного прогона используйте `make test`, для браузерных сценариев — `make test ONLY=ui`.
+Команды `make test` и `make tests` запускают полный набор, включая UI, мобильные устройства и все три профиля k6. Для отдельной проверки UI используйте `make test ONLY=ui`.
+
+В `reports/tests/<id>/summary.json` поле `functional_seconds` показывает время функциональных проверок и UI после готовности стенда. Цель — 300 секунд. Поле `after_stack_seconds` включает нагрузку. Успех всего прогона подтверждает только `full_passed`.
 Подробнее о [тестировании](.cursor/rules/testing.mdc), [фикстурах](tests/fixtures/README.md) и [UI-тестах](tests/ui/README.md).
 
 ## Документация
@@ -54,7 +60,7 @@ uv run pytest tests/networkle/ -q
 | Интеграции | [Быстрый старт A2A](docs/quickstart.md), [OpenAPI](docs/openapi/) |
 | Пользовательские инструкции | [Исходники портала](doc-sources.md), [сценарии](docs/scenarios/), [разделы и уроки](docs/scenarios/taxonomy.yaml) |
 | Устройство платформы | [Архитектура](.cursor/rules/architecture.mdc), [базы данных](.cursor/rules/database.mdc), [фронтенд](.cursor/rules/frontend.mdc) |
-| Сервисы | [Flows](.cursor/rules/flows.mdc), [NetWorkle](.cursor/rules/networkle.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [LitServe](apps/provider_litserve/README.md) |
+| Сервисы | [Flows](.cursor/rules/flows.mdc), [NetWorkle](.cursor/rules/networkle.mdc), [RAG](.cursor/rules/rag.mdc), [Sync](.cursor/rules/sync.mdc), [Inference](apps/inference/README.md) |
 | Клиенты | [Linnex Desktop](.cursor/rules/desktop.mdc), [iOS и Android](mobile/README.md) |
 | Правила разработки | [Вход в репозиторий](AGENTS.md), [правила по доменам](.cursor/rules/) |
 

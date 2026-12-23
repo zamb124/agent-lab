@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import io
 import struct
+import subprocess
+import tempfile
+from pathlib import Path
 
 
 def minimal_wav_silence(
@@ -42,3 +45,19 @@ def minimal_wav_silence(
 
 def pcm16_silence(*, sample_rate: int, duration_s: float) -> bytes:
     return bytes(2 * int(sample_rate * duration_s))
+
+
+def mp4_with_audio(wav: bytes) -> bytes:
+    """Mux a real mono track into a small video, preserving its duration."""
+    with tempfile.TemporaryDirectory(prefix="test-mp4-") as directory:
+        output = Path(directory) / "sample.mp4"
+        _ = subprocess.run(
+            [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=black:s=64x64:r=10",
+                "-f", "wav", "-i", "pipe:0",
+                "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest", str(output),
+            ],
+            input=wav, check=True, timeout=30,
+        )
+        return output.read_bytes()

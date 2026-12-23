@@ -1,7 +1,7 @@
 name: Build Base Image
 
 # Базовый образ платформы: linnex.cr.cloud.ru/agent-lab-base.
-# содержит весь Python-стек (torch CPU + 8 dep-групп), apt-runtime, Node/Go/.NET.
+# содержит весь Python-стек (torch CPU, platform, sync, voice и browser), apt-runtime, Node/Go/.NET.
 # Главный Dockerfile (target=full в Deploy workflow) делает FROM этого base и
 # только COPY кода — CI билд за минуты, не за час.
 #
@@ -21,6 +21,8 @@ on:
   push:
     branches: [main]
     paths:
+      - '.python-version'
+      - 'sdk/pyproject.toml'
       - 'pyproject.toml'
       - 'uv.lock'
       - 'Dockerfile.base'

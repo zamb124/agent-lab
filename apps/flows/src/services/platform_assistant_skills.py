@@ -29,7 +29,7 @@ LARA_PLATFORM_SKILL_ROOTS: tuple[str, ...] = (
     "documents-platform",
     "wiki-platform",
     "worktracker-platform",
-    "litserve-platform",
+    "inference-platform",
     "docs-knowledge",
     "platform-workspace",
     "business-services",
@@ -85,7 +85,7 @@ PLATFORM_ASSISTANT_SEED_SKILL_IDS: tuple[str, ...] = (
     "documents-platform",
     "wiki-platform",
     "worktracker-platform",
-    "litserve-platform",
+    "inference-platform",
 )
 
 

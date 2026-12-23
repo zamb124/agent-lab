@@ -9,9 +9,28 @@ import pytest
 from core.clients.files_client import FilesClient
 from core.clients.service_client import ServiceClient
 from core.files.object_storage import PLATFORM_STORAGE_ID
+from core.files.urls import files_api_target, files_download_url
 from tests.files.chunked_upload_helpers import platform_auxiliary_spec
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.s3 import require_s3_configured
+
+
+@pytest.mark.parametrize("service", ["inference", "/router/"])
+def test_private_model_services_do_not_expose_files(service: str) -> None:
+    with pytest.raises(ValueError, match="does not expose"):
+        FilesClient(ServiceClient(), service=service)
+    with pytest.raises(ValueError, match="does not expose"):
+        files_download_url("f", route_segment=service)
+
+
+@pytest.mark.parametrize(("name", "service", "segment"), [
+    ("office", "office", "documents"), ("documents", "office", "documents"),
+    ("rag_worker", "rag", "rag"), ("flows_worker", "flows", "flows"), ("voice", "voice", "voice"),
+])
+def test_files_http_target_and_public_url_match(name: str, service: str, segment: str) -> None:
+    target, prefix = files_api_target(name)
+    assert (target, prefix) == (service, f"/{segment}/api/v1/files")
+    assert files_download_url("f", route_segment=name) == f"{prefix}/download/f"
 
 
 @pytest.mark.asyncio
@@ -28,7 +47,7 @@ async def test_files_client_create_via_frontend(frontend_client, auth_headers_sy
             content_type="text/plain",
         )
     assert response.file_id
-    assert response.url.startswith("/frontend/api/v1/files/download/")
+    assert response.url and response.url.startswith("/frontend/api/v1/files/download/")
 
     download = await frontend_client.get(
         f"/frontend/api/v1/files/download/{response.file_id}",
@@ -66,7 +85,7 @@ async def test_files_client_register_s3(
             file_size=len(payload),
         )
     assert response.file_id
-    assert response.url.startswith("/frontend/api/v1/files/download/")
+    assert response.url and response.url.startswith("/frontend/api/v1/files/download/")
     meta = await frontend_client.get(
         f"/frontend/api/v1/files/{response.file_id}",
         headers=auth_headers_system,

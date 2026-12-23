@@ -29,6 +29,7 @@ from apps.flows.src.tools.authz_gate import bound_tool_authz_gate
 from apps.worker_manifest.runtime import wire_worker
 from core.clients.redis_client import RedisClient
 from core.di import recipe
+from core.files.reader.lifecycle import configure_file_reader
 from core.logging import get_logger
 from core.tasks.worker_bootstrap import build_worker, connect_redis_with_backoff
 from core.utils.background import finish_background_task, run_with_log_context
@@ -68,6 +69,7 @@ worker_app = build_worker(
     lifecycle=(
         bind_browser_preview_sessions,
         recipe(bound_tool_authz_gate),
+        recipe(configure_file_reader),
         recipe(connect_flows_worker_redis),
         recipe(run_flows_platform_events),
         recipe(run_flow_dispatch_relay),

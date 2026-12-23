@@ -12,6 +12,7 @@ from apps.networkle.services.networkle_task_broadcast import (
 )
 from apps.networkle.tasks.networkle_context import set_networkle_context
 from apps.networkle.tasks.task_names import NETWORKLE_FORMAT_NOTE_DESCRIPTION_MARKDOWN
+from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.config import get_settings
 from core.logging import get_logger
 from core.tasks import platform_task
@@ -25,7 +26,7 @@ logger = get_logger(__name__)
 
 async def _journal_terminal_markdown(
     *,
-    task_id: str | None,
+    task_id: str,
     company_id: str,
     snapshot_user_id: str,
     status: str,
@@ -34,8 +35,6 @@ async def _journal_terminal_markdown(
     error_message: str | None = None,
     payload_patch: JsonObject | None = None,
 ) -> None:
-    if not task_id:
-        return
     now = utcnow()
     await NetworkleTask.patch_progress(
         task_id,
@@ -62,7 +61,7 @@ async def format_note_description_markdown_task(
     auth_token: str,
     user_id: str,
     interface_language: str,
-    task_id: str | None = None,
+    task_id: str,
     *,
     di: Di,
 ) -> JsonObject:
@@ -71,26 +70,19 @@ async def format_note_description_markdown_task(
     company capability ``llm_format_markdown`` с платформенным linnex_llm default-route.
     """
     await set_networkle_context(company_id, namespace, auth_token, user_id, interface_language=interface_language)
-    snapshot_user_id = user_id
-
-    if task_id:
-        row = await NetworkleTask.by_company_and_task_id(company_id, task_id)
-        if row is None:
-            raise ValueError(f"NetWorkle task not found: {task_id}")
-        snapshot_user_id = row.user_id
-        await NetworkleTask.patch_progress(
-            task_id,
-            company_id,
-            status="running",
-            stage="format_markdown",
-            progress_pct=25,
-            started_at=utcnow(),
-        )
-        await publish_networkle_task_snapshot_for_user(
-            user_id=snapshot_user_id,
-            task_id=task_id,
-            company_id=company_id,
-        )
+    row = await NetworkleTask.by_company_and_task_id(company_id, task_id)
+    if row is None:
+        raise ValueError(f"NetWorkle task not found: {task_id}")
+    if (row.task_type != "note_markdown_format" or row.user_id != user_id
+            or row.namespace != namespace or row.payload.get("note_id") != note_id):
+        raise ValueError("Note formatting task does not match its authorized owner or resource")
+    snapshot_user_id = row.user_id
+    await NetworkleTask.patch_progress(
+        task_id, company_id, status="running", stage="format_markdown", progress_pct=25, started_at=utcnow(),
+    )
+    await publish_networkle_task_snapshot_for_user(
+        user_id=snapshot_user_id, task_id=task_id, company_id=company_id,
+    )
 
     entity = await NetworkleEntity.get(note_id)
     if entity is None:
@@ -148,7 +140,11 @@ async def format_note_description_markdown_task(
     chunk_lim = int(get_settings().text_transforms.markdown_max_chunk_chars)
     chunks_total = len(split_text_into_markdown_chunks(str(desc).strip(), chunk_lim)) or 1
     try:
-        markdown_raw = await di.text_transform_service.format_markdown(str(desc).strip())
+        turn = ProxyTurn.for_request(
+            company_id=company_id, user_id=user_id, request_id=task_id,
+            scope=ProxyScope(kind="note_markdown", namespace=namespace, resource_id="notes"),
+        )
+        markdown_raw = await di.text_transform_service.format_markdown(str(desc).strip(), turn=turn)
     except Exception as exc:
         logger.warning(
             "note_markdown_format_failed",

@@ -23,7 +23,7 @@ alwaysApply: false
 ## Канон
 
 1. Значимая операция — `traced_operation(...)` (`core/tracing/operation_span.py`) с `operation_name` вида `service.area.action` и `platform.operation.category` (`llm`, `embedding`, `stt`, `speech`, `livekit`, `livekit_egress`, `sync_command`, `rag_ingest`, `rag_search`, `rag_rerank`, `stock_mutation`, `mcp`, `handoff`, `guest`, `code_execution`, `platform_tools`, `reflection`).
-2. Биллинг — атрибуты `platform.billing.usage_type` (`UsageType`), `platform.billing.resource_name` (`category:resource`), `platform.billing.quantity`, `platform.billing.pending_settlement=true`; списание делает фоновый settlement → `billing.mdc`.
+2. У модельных вызовов связывай наблюдение с операцией и попыткой Router, без повторного начисления → `billing.mdc` § Канон. Для расчёта по спанам используй атрибуты `platform.billing.usage_type` (`UsageType`), `platform.billing.resource_name` (`category:resource`), `platform.billing.quantity`, `platform.billing.pending_settlement=true`; списание делает фоновый settlement → `billing.mdc`.
 3. Каждый span несёт `platform.tenant.company_id` и `platform.user.id`; без HTTP-контекста (воркер, LiveKit) оба передаются явно в `extra_attributes`; непустые `platform.tenant.*` задают колонки `company_id`/`namespace` поверх контекста.
 4. `extra_attributes` — только `core.types.OtelAttributes` (скаляры и последовательности OTel); внешний JSON валидируется на границе, иначе `raise`.
 5. `PlatformTracer` всегда создаёт SDK span (`ensure_tracer_provider()`), даже при выключенном экспорте; `tracing.enabled=false` отключает экспорт, а не запись атрибутов.

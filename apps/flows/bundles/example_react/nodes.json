@@ -106,9 +106,7 @@
       }
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.3,
-      "provider": "linnex_llm"
+      "temperature": 0.3
     },
     "node_type": "llm_node"
   },
@@ -123,9 +121,7 @@
       "finish"
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.1,
-      "provider": "linnex_llm"
+      "temperature": 0.1
     },
     "react": {
       "loop_mode": "explicit",
@@ -146,9 +142,7 @@
       "finish"
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.2,
-      "provider": "linnex_llm"
+      "temperature": 0.2
     },
     "react": {
       "loop_mode": "explicit",
@@ -180,9 +174,7 @@
       "reason"
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.2,
-      "provider": "linnex_llm"
+      "temperature": 0.2
     },
     "node_type": "llm_node"
   },
@@ -197,9 +189,7 @@
       "hitl_operator_task"
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.2,
-      "provider": "linnex_llm"
+      "temperature": 0.2
     },
     "node_type": "llm_node"
   },
@@ -221,9 +211,7 @@
       "gdocs_share_document"
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.2,
-      "provider": "linnex_llm"
+      "temperature": 0.2
     },
     "node_type": "llm_node"
   }

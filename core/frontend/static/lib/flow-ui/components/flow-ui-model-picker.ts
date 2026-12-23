@@ -4,26 +4,16 @@
  */
 
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
-import type { LLMSelection } from '../../a2a/contract.gen.js';
+import type { ChatPreference } from '../../components/llm/llm-selection.js';
 import { computeFloatingPosition, readViewportSize } from '../../utils/floating-position.js';
-import type { FlowUiModelOption } from '../runtime/model-registry.js';
+import '../../components/llm/provider-settings-link.js';
+import { LINNEX_LLM_PROVIDER } from '../../components/llm/model-choice.js';
+import { filterOptions, nextSelectableOption } from '../../components/combobox-navigation.js';
+import {
+    chatPickerItems, chatPickerView, sameSelection, visiblePickerItems, type ChatModelOption, type ModelPickerItem,
+} from '../../components/llm/model-registry.js';
 import { flowUIText } from '../utils/text.js';
 import { flowUIGlyph } from '../utils/glyph.js';
-
-interface ModelPickerItem {
-    key: string;
-    label: string;
-    meta: string;
-    selection: LLMSelection | null;
-}
-
-function sameSelection(left: LLMSelection, right: LLMSelection): boolean {
-    return left.provider === right.provider && left.model === right.model;
-}
-
-function selectionKey(selection: LLMSelection): string {
-    return `${selection.provider}/${selection.model}`;
-}
 
 let pickerSequence = 0;
 
@@ -36,17 +26,19 @@ export class FlowUiModelPicker extends LitElement {
         platformUiOrigin: { attribute: false },
         _open: { state: true },
         _query: { state: true },
+        _availableOnly: { state: true },
         _activeIndex: { state: true },
         _menu: { state: true },
     };
 
-    declare options: FlowUiModelOption[];
-    declare selected: LLMSelection | null;
+    declare options: ChatModelOption[];
+    declare selected: ChatPreference;
     declare disabled: boolean;
     declare locale: string;
     declare platformUiOrigin: string;
     declare _open: boolean;
     declare _query: string;
+    declare _availableOnly: boolean;
     declare _activeIndex: number;
     declare _menu: { placement: 'up' | 'down'; left: number; width: number; maxHeight: number };
     private _focusSearch = true;
@@ -91,16 +83,43 @@ export class FlowUiModelPicker extends LitElement {
             from { opacity: 0; transform: translateY(5px) scale(.98); }
             to { opacity: 1; transform: none; }
         }
-        .search-row { padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
+        .lens { position: absolute; inset-inline-start: 20px; top: 50%; transform: translateY(-50%); display: flex;
+            pointer-events: none; filter: var(--flow-ui-glyph-filter); }
+        .menu { --control-size: 40px; }
+        .search-row { position: relative; padding: 8px; border-bottom: 1px solid var(--flow-ui-border); }
         .search {
-            width: 100%; box-sizing: border-box; height: 32px; padding: 0 10px;
+            width: 100%; box-sizing: border-box; height: var(--control-size); padding: 0 var(--control-size) 0 36px;
             border-radius: var(--flow-ui-radius-md, 12px);
             border: 1px solid var(--flow-ui-border);
             background: var(--flow-ui-input); color: var(--flow-ui-text);
             font: inherit; font-size: var(--flow-ui-font-size-sm, 13px); outline: none;
         }
+        .clear-query {
+            position: absolute; inset-inline-end: 8px; top: 8px; display: grid; place-items: center;
+            width: var(--control-size); height: var(--control-size); padding: 0; border: 0;
+            border-radius: var(--flow-ui-radius-md, 12px); background: transparent; cursor: pointer;
+        }
+        .clear-query .fu-glyph { filter: var(--flow-ui-glyph-filter); }
+        .clear-query:hover { background: var(--flow-ui-accent-muted); }
+        .clear-query:focus-visible, .reveal:focus-visible { outline: 2px solid var(--flow-ui-focus-border); }
+        .reveal {
+            display: block; margin: 8px auto 0; padding: 0 14px; min-height: var(--control-size);
+            border: 0; border-radius: var(--flow-ui-radius-md, 12px); cursor: pointer;
+            background: var(--flow-ui-accent-muted); color: var(--flow-ui-accent); font: inherit; font-weight: 600;
+        }
         .search:focus { border-color: var(--flow-ui-focus-border); box-shadow: var(--flow-ui-field-ring); }
         .search::placeholder { color: var(--flow-ui-muted); }
+        .locked-row { display: flex; align-items: center; gap: 4px; }
+        .locked-row .option { flex: 1; min-width: 0; }
+        .menu > provider-settings-link { flex: none; padding: 5px 10px; border-top: 1px solid var(--flow-ui-border); }
+        .selection-issue {
+            margin-bottom: 5px; padding: 9px 9px 4px;
+            display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; align-items: center;
+            border: 1px solid var(--flow-ui-border);
+            border-radius: var(--flow-ui-radius-md, 12px); background: var(--flow-ui-input);
+        }
+        .selection-issue .reason { color: var(--flow-ui-text-secondary); }
+        .selection-issue provider-settings-link { grid-column: 2; margin-inline-start: -4px; }
         .list {
             overflow-y: auto; min-height: 0; padding: 5px;
             scrollbar-width: thin;
@@ -109,21 +128,57 @@ export class FlowUiModelPicker extends LitElement {
             width: 100%; border: 0; border-radius: var(--flow-ui-radius-md, 12px);
             background: transparent; color: var(--flow-ui-text);
             font: inherit; text-align: left; cursor: pointer;
-            display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px;
+            display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px;
             padding: 8px 9px;
         }
+        .filters {
+            display: flex; gap: 4px; padding: 5px 9px 0; flex: none;
+        }
+        .filters button {
+            min-height: 34px; padding: 4px 10px; border: none; border-radius: var(--flow-ui-radius-full, 9999px);
+            font: inherit; font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 560;
+            color: var(--flow-ui-text-secondary); background: transparent; cursor: pointer;
+        }
+        .filters button[aria-pressed=true] { color: var(--flow-ui-accent); background: var(--flow-ui-accent-muted); }
+        .filters button:focus-visible { outline: 2px solid var(--flow-ui-focus-border); }
+        .filters span { font-variant-numeric: tabular-nums; margin-inline-start: 5px; }
+        .section {
+            display: flex; align-items: center; gap: 8px;
+            letter-spacing: .01em;
+            border-top: 1px solid var(--flow-ui-border); margin-top: 5px; padding: 10px 9px 4px;
+            font-size: var(--flow-ui-font-size-xs, 12px); font-weight: 600; color: var(--flow-ui-muted);
+        }
+        .section:first-child { margin-top: 0; border: 0; padding-top: 5px; }
+        .section span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+        .option:disabled, .option:disabled[data-selected='true'] .label {
+            cursor: not-allowed; color: var(--flow-ui-text-secondary); opacity: 1;
+        }
+        .symbol {
+            display: grid; place-items: center; width: 30px; height: 30px;
+            border-radius: var(--flow-ui-radius-md, 12px);
+            background: var(--flow-ui-accent-muted); color: var(--flow-ui-text);
+        }
+        .symbol .fu-glyph { filter: var(--flow-ui-glyph-filter); }
+        .symbol[data-initial]::before { content: attr(data-initial); font-size: var(--flow-ui-font-size-sm, 13px); font-weight: 620; }
+        .option:disabled .symbol { background: var(--flow-ui-input); color: inherit; }
+        .lock { display: inline-flex; align-items: center; justify-content: center; }
+        .lock .fu-glyph { filter: var(--flow-ui-glyph-filter); }
+        .reason { font-size: var(--flow-ui-font-size-xs, 12px); line-height: 1.35; overflow-wrap: anywhere; }
+        .option:disabled .meta { color: inherit; }
         .option[data-active='true'] { background: var(--flow-ui-accent-muted); }
         .option[data-selected='true'] .label { color: var(--flow-ui-accent); font-weight: 620; }
         .text { min-width: 0; display: grid; gap: 1px; }
-        .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--flow-ui-font-size-sm, 13px); }
+        .label { font-weight: 540; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--flow-ui-font-size-sm, 13px); }
+        .meta.hint { white-space: normal; overflow-wrap: anywhere; }
         .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-xs, 12px); line-height: 1.25; }
         .check { display: inline-flex; color: var(--flow-ui-accent); }
         .check .fu-glyph { filter: none; }
         .empty { padding: 18px 12px 20px; color: var(--flow-ui-muted); font-size: var(--flow-ui-font-size-sm, 13px); text-align: center; }
         @media (pointer: coarse) {
             .trigger { height: 40px; font-size: 13px; }
-            .search { height: 40px; font-size: 16px; }
-            .option { min-height: 44px; }
+            .menu { --control-size: 44px; }
+            .search { font-size: 16px; }
+            .option, .filters button { min-height: 44px; }
         }
         @media (prefers-reduced-motion: reduce) {
             .trigger, .menu { transition: none; animation: none; }
@@ -138,6 +193,7 @@ export class FlowUiModelPicker extends LitElement {
         this.locale = 'ru';
         this.platformUiOrigin = '';
         this._open = false;
+        this._availableOnly = false;
         this._query = '';
         this._activeIndex = 0;
     }
@@ -159,37 +215,40 @@ export class FlowUiModelPicker extends LitElement {
             input?.focus();
             input?.select();
         }
-        if (this._open) this._scrollActiveIntoView();
+        if (this._open) {
+            if (changed.has('options') || changed.has('selected') || changed.has('_query') || changed.has('_availableOnly')) {
+                this.renderRoot.querySelector('.list')?.scrollTo(0, 0);
+            }
+            this._scrollActiveIntoView();
+        }
     }
 
-    private _items(): ModelPickerItem[] {
-        return [
-            {
-                key: 'default',
-                label: flowUIText(this.locale, 'model_default'),
-                meta: flowUIText(this.locale, 'model_default_hint'),
-                selection: null,
-            },
-            ...this.options.map((option) => ({
-                key: selectionKey(option.selection),
-                label: option.label,
-                meta: `${option.selection.provider} · ${option.selection.model}`,
-                selection: option.selection,
-            })),
-        ];
+    private _matches(): ModelPickerItem[] {
+        const items = chatPickerItems(this.options, this.locale);
+        return filterOptions(items, this._query, item => [item.label, item.meta, item.provider, item.providerId, item.selection?.model, item.disabledReason]);
     }
 
     private _visibleItems(): ModelPickerItem[] {
-        const query = this._query.trim().toLocaleLowerCase();
-        const items = this._items();
-        if (query === '') return items;
-        return items.filter((item) => `${item.label} ${item.meta}`.toLocaleLowerCase().includes(query));
+        return visiblePickerItems(this._matches(), this._availableOnly);
+    }
+
+    private _toggleAvailability(availableOnly: boolean) {
+        this._availableOnly = availableOnly;
+        this._activeIndex = -1;
+        this.renderRoot.querySelector<HTMLInputElement>('.search')?.focus();
+    }
+
+    protected override willUpdate(changed: PropertyValues<this>) {
+        // A refresh may replace the row under the keyboard cursor with a different model.
+        if (this._open && !changed.has('_open') && (changed.has('options') || changed.has('selected'))) {
+            this._activeIndex = -1;
+        }
     }
 
     private _selectedIndex(items: ModelPickerItem[]): number {
         if (this.selected === null) return 0;
         const index = items.findIndex((item) => item.selection !== null && sameSelection(item.selection, this.selected!));
-        return index === -1 ? 0 : index;
+        return items[index]?.disabledReason ? -1 : index;
     }
 
     private readonly _positionMenu = () => {
@@ -197,25 +256,28 @@ export class FlowUiModelPicker extends LitElement {
         const rect = this.getBoundingClientRect();
         const left = rect.left - (window.visualViewport?.offsetLeft ?? 0);
         const top = rect.top - (window.visualViewport?.offsetTop ?? 0);
-        const width = Math.max(0, Math.min(330, viewport.width - 32));
+        const width = Math.max(0, Math.min(380, viewport.width - 32));
+        const height = 540;
         const position = computeFloatingPosition({
             anchorRect: { left, top, width: rect.width, height: rect.height },
-            floatingRect: { width, height: 390 }, placement: 'top-start', offset: 8, viewport, viewportPadding: 16,
+            floatingRect: { width, height }, placement: 'top-start', offset: 8, viewport, viewportPadding: 16,
         });
         this._menu = {
             placement: position.placement.startsWith('top') ? 'up' : 'down',
-            left: position.x - left, width, maxHeight: Math.min(390, position.maxHeight),
+            left: position.x - left, width, maxHeight: Math.min(height, position.maxHeight),
         };
     };
 
     private _openMenu(focusSearch = true) {
         if (this.disabled) return;
+        this.dispatchEvent(new CustomEvent('model-catalog-refresh'));
         this._focusSearch = focusSearch;
         this._positionMenu();
         window.addEventListener('resize', this._positionMenu);
         window.visualViewport?.addEventListener('resize', this._positionMenu);
         window.visualViewport?.addEventListener('scroll', this._positionMenu);
         this._query = '';
+        this._availableOnly = false;
         this._open = true;
         this._activeIndex = this._selectedIndex(this._visibleItems());
     }
@@ -236,6 +298,7 @@ export class FlowUiModelPicker extends LitElement {
     }
 
     private _choose(item: ModelPickerItem) {
+        if (this.disabled || item.disabledReason) return;
         this.dispatchEvent(new CustomEvent('model-select', {
             detail: { selection: item.selection },
             bubbles: true,
@@ -244,120 +307,162 @@ export class FlowUiModelPicker extends LitElement {
         this._closeMenu(true);
     }
 
-    private _moveActive(delta: number) {
-        const items = this._visibleItems();
-        if (items.length === 0) return;
-        this._activeIndex = (this._activeIndex + delta + items.length) % items.length;
-    }
-
     private _scrollActiveIntoView() {
         this.renderRoot.querySelector('.option[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
     }
 
+    private _onEscape(event: KeyboardEvent) {
+        if (!this._open || event.isComposing || event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        this._closeMenu(true);
+    }
+
     private _onTriggerKeydown(event: KeyboardEvent) {
         if (this.disabled) return;
-        if (this._open && event.key === 'Escape') {
-            event.stopPropagation();
-            this._closeMenu(true);
-            return;
-        }
+        this._onEscape(event);
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             this._openMenu();
         }
     }
 
+    private _clearQuery() {
+        this._query = '';
+        this._activeIndex = -1;
+        this.renderRoot.querySelector<HTMLInputElement>('.search')?.focus();
+    }
+
     private _onSearchInput(event: Event) {
         const target = event.target;
         if (!(target instanceof HTMLInputElement)) throw new Error('flow-ui model picker: search target must be input');
         this._query = target.value;
-        this._activeIndex = 0;
+        this._activeIndex = nextSelectableOption('Home', -1, this._visibleItems());
     }
 
     private _onSearchKeydown(event: KeyboardEvent) {
+        if (event.isComposing) return;
         const items = this._visibleItems();
-        if (event.key === 'Escape') {
+        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
             event.preventDefault();
-            event.stopPropagation();
-            this._closeMenu(true);
-            return;
-        }
-        if (event.key === 'ArrowDown') {
-            event.preventDefault();
-            this._moveActive(1);
-            return;
-        }
-        if (event.key === 'ArrowUp') {
-            event.preventDefault();
-            this._moveActive(-1);
-            return;
-        }
-        if (event.key === 'Home') {
-            event.preventDefault();
-            this._activeIndex = 0;
-            return;
-        }
-        if (event.key === 'End') {
-            event.preventDefault();
-            this._activeIndex = Math.max(0, items.length - 1);
+            this._activeIndex = nextSelectableOption(event.key, this._activeIndex, items);
             return;
         }
         if (event.key === 'Enter') {
             event.preventDefault();
-            const activeIndex = Math.min(this._activeIndex, Math.max(0, items.length - 1));
-            const item = items[activeIndex];
+            const item = items[this._activeIndex];
             if (item !== undefined) this._choose(item);
         }
     }
 
     private _renderOption(item: ModelPickerItem, index: number, active: boolean): TemplateResult {
-        const selected = item.selection === null
+        const selected = !item.disabledReason && (item.selection === null
             ? this.selected === null
-            : this.selected !== null && sameSelection(item.selection, this.selected);
+            : this.selected !== null && sameSelection(item.selection, this.selected));
         return html`<button type="button" class="option" id=${`${this._id}-option-${index}`}
-            role="option" aria-selected=${selected ? 'true' : 'false'}
+            role=${item.disabledReason ? nothing : 'option'} tabindex="-1"
+            aria-selected=${item.disabledReason ? nothing : selected ? 'true' : 'false'}
+            ?disabled=${!!item.disabledReason} aria-disabled=${item.disabledReason ? 'true' : nothing}
             data-active=${active ? 'true' : 'false'} data-selected=${selected ? 'true' : 'false'}
-            @mouseenter=${() => { this._activeIndex = index; }}
+            @mouseenter=${() => { if (!item.disabledReason) this._activeIndex = index; }}
             @click=${() => this._choose(item)}>
+            <span class="symbol" aria-hidden="true"
+                data-initial=${!item.disabledReason && item.selection ? item.provider?.slice(0, 1).toLocaleUpperCase() : nothing}>
+                ${item.disabledReason || !item.selection
+                    ? flowUIGlyph(item.disabledReason ? 'lock' : 'sparkle', 16, this.platformUiOrigin) : nothing}
+            </span>
             <span class="text">
-                <span class="label">${item.label}</span>
-                ${item.meta && item.meta !== item.label ? html`<span class="meta">${item.meta}</span>` : nothing}
+                <span class="label" title=${item.label}>${item.label}</span>
+                ${item.hint ? html`<span class="meta hint">${item.meta}</span>`
+                    : item.selection && item.meta !== item.label
+                        ? html`<span class="meta">${item.label === item.selection.model ? item.provider : item.meta}</span>`
+                        : nothing}
+                ${item.disabledReason ? html`<span class="reason">${item.disabledReason}</span>` : nothing}
             </span>
             ${selected ? html`<span class="check">${flowUIGlyph('check', 14, this.platformUiOrigin)}</span>` : nothing}
         </button>`;
     }
 
     override render(): TemplateResult {
-        const current = this.selected === null
-            ? flowUIText(this.locale, 'model_default')
-            : (this.options.find((option) => sameSelection(option.selection, this.selected!))?.label ?? this.selected.model);
-        const items = this._open ? this._visibleItems() : [];
-        const activeIndex = Math.min(this._activeIndex, Math.max(0, items.length - 1));
-        const activeDescendant = items.length > 0 ? `${this._id}-option-${activeIndex}` : '';
+        const { current, description, reason, showIssue, settingsProvider, total, lockedCount, enabledCount, locked, items } =
+            chatPickerView(this.options, this.selected, this.locale, this._open ? this._matches() : [],
+                !!this._query.trim(), this._availableOnly);
+        const activeIndex = this._activeIndex;
+        const settingsLink = html`<provider-settings-link capability="llm_chat" .provider=${settingsProvider ?? ''}
+            .locale=${this.locale} .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`;
+        const activeDescendant = items[activeIndex] && !items[activeIndex]?.disabledReason
+            ? `${this._id}-option-${activeIndex}` : nothing;
         const label = flowUIText(this.locale, 'model_picker');
         return html`
-            <button type="button" class="trigger" aria-label=${`${label}, ${current}`} title=${current}
+            <button type="button" class="trigger" aria-label=${[label, description, reason].filter(Boolean).join(', ')} title=${[description, reason].filter(Boolean).join(' · ')}
                 aria-haspopup="listbox" aria-expanded=${this._open ? 'true' : 'false'} aria-controls=${`${this._id}-list`}
                 ?disabled=${this.disabled} @click=${this._toggleMenu} @keydown=${this._onTriggerKeydown}>
+                ${reason ? html`<span class="lock">${flowUIGlyph('lock', 14, this.platformUiOrigin)}</span>` : nothing}
                 <span class="current">${current}</span>
                 <span class="chevron">${flowUIGlyph(this._open ? 'chevron-up' : 'chevron-down', 12, this.platformUiOrigin)}</span>
             </button>
-            ${this._open ? html`<div class="menu" data-placement=${this._menu.placement}
+            ${this._open ? html`<div class="menu" @keydown=${this._onEscape} data-placement=${this._menu.placement}
                 style="left:${this._menu.left}px;width:${this._menu.width}px;max-height:${this._menu.maxHeight}px">
                 <div class="search-row">
+                    <span class="lens">${flowUIGlyph('search', 16, this.platformUiOrigin)}</span>
                     <input class="search" data-canon="search-as-you-type" type="text" role="combobox"
                         spellcheck="false" autocomplete="off"
+                        aria-label=${flowUIText(this.locale, 'model_search_placeholder')}
                         aria-expanded="true" aria-controls=${`${this._id}-list`} aria-autocomplete="list"
                         aria-activedescendant=${activeDescendant}
                         placeholder=${flowUIText(this.locale, 'model_search_placeholder')}
                         .value=${this._query}
                         @input=${this._onSearchInput} @keydown=${this._onSearchKeydown}>
+                    ${this._query ? html`<button type="button" class="clear-query" @click=${this._clearQuery}
+                        aria-label=${flowUIText(this.locale, 'model_clear_query')}>
+                        ${flowUIGlyph('close', 16, this.platformUiOrigin)}
+                    </button>` : nothing}
                 </div>
-                <div class="list" id=${`${this._id}-list`} role="listbox" aria-label=${label}>
-                    ${items.length > 0
-                        ? items.map((item, index) => this._renderOption(item, index, index === activeIndex))
-                        : html`<div class="empty">${flowUIText(this.locale, 'model_picker_empty')}</div>`}
+                ${lockedCount || this._availableOnly ? html`
+                    <div class="filters">
+                        ${[false, true].map(available => html`<button type="button"
+                            aria-pressed=${String(available === this._availableOnly)}
+                            aria-controls=${`${this._id}-list`}
+                            @click=${() => this._toggleAvailability(available)}>
+                            ${flowUIText(this.locale, available ? 'model_available_group' : 'model_all_group')}
+                            <span>${available ? total - lockedCount : total}</span>
+                        </button>`)}
+                    </div>` : nothing}
+                <div class="list">
+                    ${showIssue ? html`<div class="selection-issue">
+                        <span class="symbol" aria-hidden="true">${flowUIGlyph('lock', 16, this.platformUiOrigin)}</span>
+                        <span class="text" role="status">
+                            <span class="label" title=${description}>${description}</span>
+                            <span class="reason">${reason}</span>
+                        </span>
+                        ${settingsLink}
+                    </div>` : nothing}
+                    <div id=${`${this._id}-list`} role="listbox" aria-label=${label}>
+                        ${items.slice(0, enabledCount).map((item, index) => this._renderOption(item, index, index === activeIndex))}
+                    </div>
+                    ${!items.length ? html`<div class="empty">
+                        <div role="status">${flowUIText(this.locale, lockedCount ? 'model_filtered_out' : 'model_picker_empty')}</div>
+                        ${lockedCount ? html`<button type="button" class="reveal" @click=${() => this._toggleAvailability(false)}>
+                            ${flowUIText(this.locale, 'model_show_locked')}
+                        </button>` : nothing}
+                    </div>` : nothing}
+                    ${locked.length ? html`
+                        <div class="section" id=${`${this._id}-locked`}>
+                            ${flowUIText(this.locale, 'model_locked_group')}<span>${locked.length}</span>
+                        </div>
+                        <div role="group" aria-labelledby=${`${this._id}-locked`}>
+                            ${locked.map((item, index) => html`
+                                <div class="locked-row">
+                                    ${this._renderOption(item, enabledCount + index, false)}
+                                    ${item.providerId && item.providerId !== LINNEX_LLM_PROVIDER && item.providerId !== settingsProvider
+                                        ? html`<provider-settings-link capability="llm_chat" .provider=${item.providerId}
+                                            .connectionLabel=${item.provider || item.label} .locale=${this.locale}
+                                            .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`
+                                        : nothing}
+                                </div>`)}
+                        </div>` : nothing}
                 </div>
+                ${showIssue ? nothing : settingsLink}
             </div>` : nothing}
         `;
     }

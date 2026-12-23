@@ -21,13 +21,14 @@ from aiohttp import (
 )
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from tests.fixtures.tcp_proxy import TcpProxy
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE
 from tests.ui.centrifugo_ws_proxy import relay_centrifugo
 from tests.ui.desktop.native_chat import FIND
-from tests.ui.desktop.proxy import TcpProxy
 from tests.ui.e2e.android_webview import AndroidDevice
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
+    flows_loopback,
 )
 from tests.ui.e2e.ios_webview import IOSDevice
 from tests.ui.e2e.native_device import Device, PageView
@@ -366,6 +367,13 @@ async def open_session(device: Device, flow_id: str, token: str, *, entry: str =
     return pid, session
 
 
+def native_flows_client(origin: str, token: str) -> ClientSession:
+    base_url, headers = flows_loopback(origin)
+    return ClientSession(
+        base_url, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers() | headers,
+    )
+
+
 @asynccontextmanager
 async def native_flow(
     device: Device, flows: AppUI, flow_id: str, token: str, *, bundle_id: Literal["policy_reader", "return_support"],
@@ -373,7 +381,7 @@ async def native_flow(
     origin = flows.origin
     names = {"policy_reader": "Чтение правил", "return_support": "Поддержка по возвратам"}
     bundle = {"bundle_id": bundle_id, "name": names[bundle_id]}
-    async with ClientSession(origin, cookies={AUTH_TOKEN_COOKIE: token}, headers=ui_e2e_scope_headers()) as client:
+    async with native_flows_client(origin, token) as client:
         try:
             async with client.post(f"/flows/api/v1/flows/{flow_id}/reload-from-bundle", json=bundle, allow_redirects=False) as response:
                 assert response.status == 200

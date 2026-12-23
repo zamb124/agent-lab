@@ -66,6 +66,7 @@ async def _create_flow(flows_client_http: AsyncClient, auth_headers: dict[str, s
 
 
 @pytest.mark.asyncio
+@pytest.mark.sandbox_vm
 async def test_flow_ui_client_open_send_action_and_state(
     flows_client_http: AsyncClient,
     auth_headers_system: dict[str, str],

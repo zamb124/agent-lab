@@ -16,7 +16,14 @@ from core.ai.company_settings import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CompanyCustomOpenAICompatibleProvider,
 )
-from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
+from core.ai.llm_models_service import selectable_model_ids
+from core.ai.providers import (
+    LINNEX_LLM_PROVIDER,
+    LLM_CAPABILITY_VALUES,
+    AICapability,
+    platform_provider_specs_for_capability,
+    provider_display_name,
+)
 from core.models.identity_models import User
 from core.pagination import ListResponse
 from core.platform_brand.resolver import (
@@ -28,16 +35,6 @@ from core.websocket import (
     raise_invalid,
 )
 
-_LLM_CAPABILITY_VALUES = {
-    AICapability.LLM_CHAT.value,
-    AICapability.LLM_SUMMARIZE.value,
-    AICapability.LLM_FORMAT_MARKDOWN.value,
-    AICapability.LLM_CODEGEN.value,
-    AICapability.LLM_VISION.value,
-    AICapability.IMAGE_GEN.value,
-    AICapability.IMAGE_EDIT.value,
-}
-
 
 def _capability_from_query(raw: str | None) -> AICapability:
     if raw is None or not raw.strip():
@@ -46,7 +43,7 @@ def _capability_from_query(raw: str | None) -> AICapability:
         capability = AICapability(raw.strip())
     except ValueError as exc:
         raise_invalid(exc)
-    if capability.value not in _LLM_CAPABILITY_VALUES:
+    if capability.value not in LLM_CAPABILITY_VALUES:
         raise_invalid(
             ValueError(
                 f"capability {capability.value!r} is not supported by registry LLM catalog"
@@ -60,10 +57,11 @@ def registry_provider_options(
     custom_providers: list[CompanyCustomOpenAICompatibleProvider],
     *,
     llms_display_label: str,
-) -> list[str | RegistryProviderOption]:
-    options: list[str | RegistryProviderOption] = [
+) -> list[RegistryProviderOption]:
+    options: list[RegistryProviderOption] = [
         RegistryProviderOption(value=provider, label=llms_display_label, kind="virtual")
-        if provider == LINNEX_LLM_PROVIDER else provider
+        if provider == LINNEX_LLM_PROVIDER
+        else RegistryProviderOption(value=provider, label=provider_display_name(provider), kind="platform")
         for provider in providers
     ]
     options.extend(
@@ -83,7 +81,7 @@ async def op_flows_registry_providers_list(
     *,
     user: User,
     di: Di,
-) -> ListResponse[str | RegistryProviderOption | RegistryProviderGroup]:
+) -> ListResponse[RegistryProviderOption | RegistryProviderGroup]:
     _ = user
     _ = await require_company_member(di)
     capability = _capability_from_query(payload.capability)
@@ -93,14 +91,23 @@ async def op_flows_registry_providers_list(
         di.llm_models_service.get_company_custom_providers_by_capability(capability),
         llms_display_label=brand.llms_display_label,
     )
-    items: list[str | RegistryProviderOption | RegistryProviderGroup] = []
-    if payload.include_models:
-        keys = [p if isinstance(p, str) else p.value for p in providers]
-        groups = await di.llm_models_service.company_model_groups(capability, keys)
-        items.extend(RegistryProviderGroup(provider=p, models=groups[key]) for p, key in zip(providers, keys, strict=True))
-    else:
-        items.extend(providers)
-    return ListResponse[str | RegistryProviderOption | RegistryProviderGroup](items=items)
+    keys = [p.value for p in providers]
+    groups = await di.llm_models_service.company_model_groups(capability, keys)
+    # Public adapter names only. Never enumerate another company's connections or
+    # return a stale platform catalog for an unconfigured provider.
+    for spec in platform_provider_specs_for_capability(capability):
+        if spec.kind == "platform" and spec.provider not in groups:
+            providers.append(RegistryProviderOption(
+                value=spec.provider, label=spec.label, kind="platform", unavailable_reason="not_connected",
+            ))
+            groups[spec.provider] = []
+    items: list[RegistryProviderOption | RegistryProviderGroup] = []
+    for option in providers:
+        models = groups[option.value]
+        if not option.unavailable_reason and not selectable_model_ids(models):
+            option.unavailable_reason = "unavailable" if models else "no_models"
+        items.append(RegistryProviderGroup(provider=option, models=models) if payload.include_models else option)
+    return ListResponse[RegistryProviderOption | RegistryProviderGroup](items=items)
 
 
 async def op_flows_registry_models_list(

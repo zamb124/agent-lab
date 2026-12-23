@@ -251,7 +251,7 @@ export const companyPronunciationRuleTestOp = createAsyncOp({
             url: `/voice/api/v1/companies/${encodeURIComponent(companyId)}/pronunciation-rules/test`,
             body: {
                 text: p.text,
-                provider: typeof p.provider === 'string' && p.provider.length > 0 ? p.provider : 'litserve',
+                provider: typeof p.provider === 'string' && p.provider.length > 0 ? p.provider : 'inference',
                 voice: typeof p.voice === 'string' && p.voice.length > 0 ? p.voice : null,
                 language: typeof p.language === 'string' && p.language.length > 0 ? p.language : null,
             },

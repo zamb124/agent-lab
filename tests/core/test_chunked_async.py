@@ -1,8 +1,15 @@
 """Тесты chunk_sequence, run_chunked_map, map_reduce_tree без LLM."""
 
+import asyncio
+
 import pytest
 
-from core.utils.chunked_async import chunk_sequence, map_reduce_tree, run_chunked_map
+from core.utils.chunked_async import (
+    chunk_sequence,
+    map_reduce_tree,
+    run_bounded_map,
+    run_chunked_map,
+)
 
 
 def test_chunk_sequence_empty():
@@ -80,10 +87,59 @@ async def test_map_reduce_tree_empty_leaves_raises():
         return ""
 
     with pytest.raises(ValueError, match="non-empty"):
-        await map_reduce_tree(
+        _ = await map_reduce_tree(
             [],
             chunk_size=5,
             map_batch=mb,
             merge_batch=merge,
             max_concurrent=2,
         )
+
+
+@pytest.mark.asyncio
+async def test_free_worker_takes_next_item_without_waiting_for_batch():
+    started: set[asyncio.Task[object] | None] = set()
+    released = asyncio.Event()
+
+    async def process(item: int) -> int:
+        started.add(asyncio.current_task())
+        if item == 0:
+            await released.wait()
+        elif item == 2:
+            released.set()
+        return item
+
+    async with asyncio.timeout(2):
+        result = await run_bounded_map(range(1000), process, max_concurrent=2)
+    assert result == list(range(1000))
+    assert len(started) == 2
+
+
+@pytest.mark.asyncio
+async def test_failed_chunk_drains_siblings_before_returning():
+    stopped = asyncio.Event()
+    seen: list[int] = []
+
+    async def process(chunk: list[int]) -> int:
+        seen.extend(chunk)
+        if chunk == [1]:
+            raise ValueError("bad chunk")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+        return 0
+
+    with pytest.raises(ValueError, match="bad chunk"):
+        _ = await run_chunked_map([0, 1, 2], 1, process, max_concurrent=2)
+    assert stopped.is_set()
+    assert seen == [0, 1]
+
+
+@pytest.mark.asyncio
+async def test_map_reduce_rejects_non_shrinking_tree():
+    async def total(batch: list[int]) -> int:
+        return sum(batch)
+
+    with pytest.raises(ValueError, match="chunk_size"):
+        _ = await map_reduce_tree([1, 2], chunk_size=1, map_batch=total, merge_batch=total, max_concurrent=2)

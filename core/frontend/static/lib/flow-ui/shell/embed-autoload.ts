@@ -1,9 +1,8 @@
 import typography from '../../../assets/fonts/platform-typography.json' with { type: 'json' };
 import { platformStaticSrc } from './brand-logo.js';
-import { isPlainRecord } from '../../events/payload.js';
 import { assignLinnexFlowUI, createLinnexFlowUI } from './embed-host-api.js';
 import { FlowUIDrawer } from './drawer.js';
-import { FlowUIPageHost, type FlowUiPageHostConfig } from './page-host.js';
+import { FlowUIPageHost } from './page-host.js';
 import {
     bearerFor,
     buildHostConfig,
@@ -34,10 +33,6 @@ function requireDrawer(element: HTMLElement): FlowUIDrawer {
         throw new Error('Linnex Flow UI embed: flow-ui-drawer is not registered');
     }
     return element;
-}
-
-function isPageHostConfig(value: unknown): value is FlowUiPageHostConfig {
-    return isPlainRecord(value) && typeof value.baseUrl === 'string' && value.baseUrl.length > 0;
 }
 
 function sourceScript(): HTMLOrSVGElement {
@@ -101,9 +96,6 @@ export async function mount() {
     if (presentation === 'page') {
         const pageHost = requirePageHost(document.createElement('flow-ui-page-host'));
         applyPlatformAssets(pageHost, hostConfig.platformUiOrigin);
-        if (!isPageHostConfig(hostConfig)) {
-            throw new Error('Linnex Flow UI embed: page host config requires baseUrl');
-        }
         pageHost.config = hostConfig;
         document.body.append(pageHost);
         publishHost(pageHost, hostConfig.embedId, 'page');

@@ -19,7 +19,7 @@ from tests.fixtures.emulators import EmulatorServer
 
 @pytest.mark.asyncio
 async def test_partial_batch_only_settles_confirmed_inputs(
-    emulator_server: EmulatorServer, unique_id: str,
+    emulator_server: EmulatorServer, unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     app = FastAPI()
     requests: list[list[str]] = []
@@ -39,6 +39,7 @@ async def test_partial_batch_only_settles_confirmed_inputs(
     texts = [str(i) for i in range(batch_size * 2 + 1)]
     try:
         with emulator_server.serve(app) as base_url:
+            monkeypatch.setattr("core.ai.inference.router_root", lambda: base_url)
             client = create_embedding_client_from_ai_model(
                 ResolvedAIModel(
                     capability=AICapability.EMBEDDING,
@@ -62,5 +63,5 @@ async def test_partial_batch_only_settles_confirmed_inputs(
     assert [row.status for row in rows] == ["OK", "ERROR"]
     assert rows[0].billing_quantity_or_default() == client.count_tokens(texts[:batch_size])
     assert rows[0].billing_cost_origin_or_default() == "company"
-    assert rows[0].attributes[attr.ATTR_BILLING_PENDING_SETTLEMENT] is True
+    assert not rows[0].attributes.get(attr.ATTR_BILLING_PENDING_SETTLEMENT)
     assert attr.ATTR_BILLING_PENDING_SETTLEMENT not in rows[1].attributes

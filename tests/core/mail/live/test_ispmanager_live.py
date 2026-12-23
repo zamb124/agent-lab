@@ -11,11 +11,10 @@ from core.config.models import MailConfig
 from core.mail.exceptions import MailDeleteDeniedError
 from core.mail.models import (
     MailboxEnsureSpec,
-    MailboxInfo,
-    MailboxSecret,
     OutboundMailMessage,
 )
 from core.mail.ports import MailServerPort
+from tests.core.mail.live import LiveMailbox
 from tests.core.mail.live.poll import poll_fetch_message as _poll_fetch_message
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
@@ -24,9 +23,9 @@ pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
 @pytest.mark.asyncio
 async def test_healthcheck_full(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
 ) -> None:
-    _info, secret, _created = mail_live_mailbox
+    _info, secret = mail_live_mailbox
     health = await mail_live_port.healthcheck()
     assert health.provision_ok is True
     assert health.imap_ok is True
@@ -41,9 +40,9 @@ async def test_healthcheck_full(
 @pytest.mark.asyncio
 async def test_ensure_list_contains(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
 ) -> None:
-    info, _secret, _created = mail_live_mailbox
+    info, _secret = mail_live_mailbox
     listed = await mail_live_port.list_mailboxes(info.mail_domain)
     assert any(item.email_address == info.email_address for item in listed)
 
@@ -51,10 +50,10 @@ async def test_ensure_list_contains(
 @pytest.mark.asyncio
 async def test_loopback_send_fetch(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
     unique_id: str,
 ) -> None:
-    info, secret, _created = mail_live_mailbox
+    info, secret = mail_live_mailbox
     message_id = f"<plt-live-{unique_id}@linnex.io>"
     subject = f"platform-mail-live-{unique_id}"
     send_result = await mail_live_port.send_message(
@@ -82,78 +81,42 @@ async def test_loopback_send_fetch(
 @pytest.mark.asyncio
 async def test_send_between_two_plt_mailboxes(
     mail_live_port: MailServerPort,
-    mail_live_settings: MailConfig,
+    mail_live_pair: tuple[LiveMailbox, LiveMailbox],
     unique_id: str,
 ) -> None:
-    prefix = mail_live_settings.live_test.mailbox_prefix
-    domain = mail_live_settings.system.mail_domain
-    local_a = f"{prefix}{unique_id}-a".lower().replace("_", "-")[:64]
-    local_b = f"{prefix}{unique_id}-b".lower().replace("_", "-")[:64]
-    password_a = secrets.token_urlsafe(20)
-    password_b = secrets.token_urlsafe(20)
-    created: list[str] = []
-    try:
-        info_a = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_a, password=password_a)
-        )
-        created.append(info_a.email_address)
-        info_b = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_b, password=password_b)
-        )
-        created.append(info_b.email_address)
-        secret_a = MailboxSecret(email_address=info_a.email_address, password=password_a)
-        secret_b = MailboxSecret(email_address=info_b.email_address, password=password_b)
-        message_id = f"<plt-ab-{unique_id}@linnex.io>"
-        subject = f"platform-mail-ab-{unique_id}"
-        _ = await mail_live_port.send_message(
-            secret_a,
-            OutboundMailMessage(
-                to_addresses=[info_b.email_address],
-                subject=subject,
-                body_text=f"ab {unique_id}",
-                message_id=message_id,
-            ),
-        )
-        assert await _poll_fetch_message(
-            mail_live_port,
-            secret_b,
-            message_id=message_id,
+    (_, secret_a), (info_b, secret_b) = mail_live_pair
+    message_id = f"<plt-ab-{unique_id}@linnex.io>"
+    subject = f"platform-mail-ab-{unique_id}"
+    _ = await mail_live_port.send_message(
+        secret_a,
+        OutboundMailMessage(
+            to_addresses=[info_b.email_address],
             subject=subject,
-        ) is not None
-    finally:
-        for email_address in created:
-            await mail_live_port.delete_mailbox(email_address)
+            body_text=f"ab {unique_id}",
+            message_id=message_id,
+        ),
+    )
+    assert await _poll_fetch_message(
+        mail_live_port,
+        secret_b,
+        message_id=message_id,
+        subject=subject,
+    ) is not None
 
 
 @pytest.mark.asyncio
 async def test_ensure_idempotent_no_password_reset(
     mail_live_port: MailServerPort,
-    mail_live_settings: MailConfig,
-    unique_id: str,
+    mail_live_mailbox: LiveMailbox,
 ) -> None:
-    prefix = mail_live_settings.live_test.mailbox_prefix
-    domain = mail_live_settings.system.mail_domain
-    local_part = f"{prefix}{unique_id}-idem".lower().replace("_", "-")[:64]
-    password = secrets.token_urlsafe(20)
-    other_password = secrets.token_urlsafe(20)
-    created: list[str] = []
-    try:
-        first = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_part, password=password)
-        )
-        created.append(first.email_address)
-        second = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_part, password=other_password)
-        )
-        assert first.email_address == second.email_address
-        secret = MailboxSecret(email_address=first.email_address, password=password)
-        await mail_live_port.healthcheck_with_credentials(secret)
-        authed = await mail_live_port.healthcheck_with_credentials(secret)
-        assert authed.imap_ok is True
-        assert authed.smtp_ok is True
-    finally:
-        for email_address in created:
-            await mail_live_port.delete_mailbox(email_address)
+    first, secret = mail_live_mailbox
+    second = await mail_live_port.ensure_mailbox(
+        MailboxEnsureSpec(mail_domain=first.mail_domain, local_part=first.local_part, password=secrets.token_urlsafe(20))
+    )
+    assert first.email_address == second.email_address
+    authed = await mail_live_port.healthcheck_with_credentials(secret)
+    assert authed.imap_ok is True
+    assert authed.smtp_ok is True
 
 
 @pytest.mark.asyncio

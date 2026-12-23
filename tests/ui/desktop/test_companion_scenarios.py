@@ -53,7 +53,7 @@ async def _sign_in(shell: Locator) -> None:
 
 @pytest_asyncio.fixture
 async def desktop_chat_models(unique_id: str) -> AsyncIterator[str]:
-    """Два доступных варианта помимо «Авто». Параллельные тесты удаляют только свои записи."""
+    """Два доступных варианта помимо «По настройкам агента». Параллельные тесты удаляют только свои записи."""
     seeded: list[AIModelRecord] = []
     target = f"e2e-model-beta-{unique_id}"
     try:
@@ -891,11 +891,13 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(
             }"""
         )
         # Пикер настоящий: trigger в shadow DOM, playwright пирсит его нативно.
-        trigger = chat.locator("flow-ui-model-picker button.trigger").first
+        picker = chat.locator("flow-ui-model-picker").first
+        trigger = picker.locator("button.trigger")
+        inherited = "По настройкам агента"
         await expect(trigger).to_be_visible(timeout=30_000)
-        await expect(trigger).to_have_text("Авто")
+        await expect(trigger).to_have_text(inherited)
         await trigger.click()
-        beta = chat.locator("flow-ui-model-picker .option", has_text=desktop_chat_models).first
+        beta = picker.get_by_role("option", name=desktop_chat_models)
         await expect(beta).to_be_visible(timeout=10_000)
         await beta.click()
         await expect(trigger).to_contain_text(desktop_chat_models)
@@ -934,13 +936,13 @@ async def test_desktop_model_picker_selection_reaches_turn_llm(
         first = panel.get_by_title(question, exact=True)
         await expect(first).to_have_attribute("aria-current", "page", timeout=15_000)
         await panel.locator('platform-button[data-action="reset-context"]').click()
-        await expect(trigger).to_have_text("Авто")
+        await expect(trigger).to_have_text(inherited)
         await first.click()
         await expect(trigger).to_contain_text(desktop_chat_models, timeout=15_000)
         await trigger.click()
-        await chat.locator("flow-ui-model-picker .option", has_text="Авто").first.click()
-        await expect(trigger).to_have_text("Авто")
+        await picker.get_by_role("option", name=inherited).click()
+        await expect(trigger).to_have_text(inherited)
         _ = await page.reload(wait_until="domcontentloaded")
-        await expect(trigger).to_have_text("Авто", timeout=30_000)
+        await expect(trigger).to_have_text(inherited, timeout=30_000)
     finally:
         await redis_client.close()

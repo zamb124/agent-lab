@@ -2,19 +2,12 @@ from __future__ import annotations
 
 from typing import override
 
-from core.ai.adapters.catalog_base import string_headers_json
 from core.ai.adapters.openai_compatible import OpenAICompatibleModelCatalogAdapter
-from core.ai.models import AIModelRecord, AIRuntimeEndpoint, ArtificialAnalysisIndices
+from core.ai.models import AIModelRecord, ArtificialAnalysisIndices
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import AICapability
 from core.ai.scoring import normalize_aa_model_slug
-from core.config.llm_openai_compat import resolve_provider_openai_v1_base_url
-from core.types import JsonValue, require_json_object
-
-_OPENROUTER_EMBEDDING_MODELS_URL = "https://openrouter.ai/api/v1/embeddings/models"
-_OPENROUTER_RERANK_MODELS_URL = "https://openrouter.ai/api/v1/models?output_modalities=rerank"
-_OPENROUTER_RERANK_URL = "https://openrouter.ai/api/v1/rerank"
-_OPENROUTER_BENCHMARKS_URL = "https://openrouter.ai/api/v1/benchmarks"
+from core.types import JsonObject, JsonValue, require_json_object
 
 
 def _aa_optional_index(value: JsonValue | None, *, field_name: str) -> float | None:
@@ -69,6 +62,51 @@ class OpenRouterModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
     def __init__(self, settings: AiPlatformConfig) -> None:
         super().__init__("openrouter", settings)
 
+    def _interactive_records(self, payload: JsonValue, images: JsonValue) -> list[AIModelRecord]:
+        """Join the general catalog to the live Images contract, preserving model prices."""
+        data = require_json_object(images, "openrouter.images.models").get("data")
+        if not isinstance(data, list):
+            raise ValueError("openrouter images: data must be an array")
+        image_parameters: dict[str, JsonObject] = {}
+        for raw in data:
+            item = require_json_object(raw, "openrouter.images.model")
+            model_id = self._json_str(item.get("id"))
+            if not model_id or model_id in image_parameters:
+                raise ValueError("openrouter images: expected unique model id")
+            image_parameters[model_id] = require_json_object(
+                item.get("supported_parameters"), "openrouter.images.supported_parameters",
+            )
+
+        records = self._extract_provider_model_records(payload)
+        for model in records:
+            paths = self._json_string_tuple(model.payload.get("endpoints"))
+            if paths and set(paths) == {"/api/v1/batches"}:
+                model.capabilities = ()
+                continue
+            if "image" not in model.output_modalities:
+                continue
+            params = image_parameters.get(model.model_id)
+            if params is not None:
+                model.payload["image_parameters"] = params
+            else:
+                # An image-capable Chat model need not support the Images API.
+                model.capabilities = tuple(
+                    cap for cap in model.capabilities if cap not in (AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT)
+                )
+                continue
+            refs = params.get("input_references")
+            if refs is not None:
+                limits = require_json_object(refs, "openrouter.images.input_references")
+                minimum, maximum = limits.get("min"), limits.get("max")
+                if (type(minimum) is not int or type(maximum) is not int
+                        or minimum < 0 or maximum < minimum):
+                    raise ValueError("openrouter images: invalid reference bounds")
+                if minimum > 0:
+                    model.capabilities = tuple(cap for cap in model.capabilities if cap != AICapability.IMAGE_GEN)
+                if maximum == 0:
+                    model.capabilities = tuple(cap for cap in model.capabilities if cap != AICapability.IMAGE_EDIT)
+        return records
+
     def _extract_embedding_model_records(self, payload: JsonValue) -> list[AIModelRecord]:
         payload_object = require_json_object(payload, "openrouter.embedding_models.response")
         data = payload_object.get("data")
@@ -77,7 +115,6 @@ class OpenRouterModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
         return self._records_from_array(
             data,
             provider="openrouter",
-            primary_key="id",
             forced_capabilities=(AICapability.EMBEDDING,),
             forced_input_modalities=("text",),
             forced_output_modalities=("embeddings",),
@@ -91,49 +128,33 @@ class OpenRouterModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
         return self._records_from_array(
             data,
             provider="openrouter",
-            primary_key="id",
             forced_capabilities=(AICapability.RERANK,),
             forced_input_modalities=("text",),
             forced_output_modalities=("scores",),
         )
 
     @override
-    def runtime_endpoint(self, capability: AICapability) -> AIRuntimeEndpoint:
-        base_url = resolve_provider_openai_v1_base_url(self._settings.llm, self.provider)
-        return AIRuntimeEndpoint(
-            provider=self.provider,
-            capability=capability,
-            base_url=base_url,
-            endpoint_url=_OPENROUTER_RERANK_URL if capability == AICapability.RERANK else None,
-            headers=string_headers_json(self.provider_model_list_headers()),
-        )
-
-    @override
     async def list_models(self, *, probe_embeddings: bool = True) -> list[AIModelRecord]:
         if not self.is_configured():
             raise ValueError('openrouter model provider is not configured')
-        cfg = self._configured_llm_provider()
-        if cfg is None:
-            raise ValueError('openrouter provider config is not configured')
         records: list[AIModelRecord] = []
-        headers = self.provider_model_list_headers()
         payload = await self._fetch_provider_catalog_payload(
-            url=self._provider_models_url(cfg),
-            headers=headers,
             response_label="openrouter.models.response",
         )
-        records.extend(self._extract_provider_model_records(payload, "openrouter"))
+        images = await self._fetch_provider_catalog_payload(
+            section="images",
+            response_label="openrouter.images.models.response",
+        )
+        records.extend(self._interactive_records(payload, images))
 
         embedding_payload = await self._fetch_provider_catalog_payload(
-            url=_OPENROUTER_EMBEDDING_MODELS_URL,
-            headers=headers,
+            section="embeddings",
             response_label="openrouter.embedding_models.response",
         )
         records.extend(self._extract_embedding_model_records(embedding_payload))
 
         rerank_payload = await self._fetch_provider_catalog_payload(
-            url=_OPENROUTER_RERANK_MODELS_URL,
-            headers=headers,
+            section="rerank",
             response_label="openrouter.rerank_models.response",
         )
         records.extend(self._extract_rerank_model_records(rerank_payload))
@@ -147,10 +168,8 @@ class OpenRouterModelCatalogAdapter(OpenAICompatibleModelCatalogAdapter):
         if not self.is_configured():
             raise ValueError('openrouter model provider is not configured')
         payload = await self._fetch_provider_catalog_payload(
-            url=_OPENROUTER_BENCHMARKS_URL,
-            headers=self.provider_model_list_headers(),
+            section="benchmarks",
             response_label="openrouter.benchmarks.artificial_analysis",
-            params={"source": "artificial-analysis"},
         )
         return parse_artificial_analysis_payload(payload)
 

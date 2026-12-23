@@ -9,6 +9,7 @@ gap-fill gen-0 ``osm_type='overture'`` с дедупом ``ST_DWithin``, зда�
 
 from __future__ import annotations
 
+import asyncio
 import struct
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +26,7 @@ from apps.geo.models.geo_source_cursor import GeoCursorStatus, GeoSourceCursor
 from apps.geo.models.geo_stats import GeoStats
 from apps.geo.services.overture_import_service import OvertureImportService
 from core.types import SqlParameterValue
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.geo.generation import use_generation, worker_generation
 from tests.geo.sources import reset_source
 
@@ -48,114 +50,42 @@ def _wkb_polygon(ring: list[tuple[float, float]]) -> bytes:
 
 def _write_fixture(root: Path) -> None:
     """Мини-релиз: 3 адреса (дубль/gap/вне bbox) + 1 здание."""
-    bbox_t = pa.struct(
-        [
-            ("xmin", pa.float32()),
-            ("xmax", pa.float32()),
-            ("ymin", pa.float32()),
-            ("ymin_", pa.float32()),
-        ]
-    )
-    _ = bbox_t
-    address_rows = [
-        {
-            "id": "a1dup0000000000000000000000dup",
-            "xmin": 37.612, "xmax": 37.612, "ymin": 55.760, "ymax": 55.760,
-            "geometry": _wkb_point(37.612, 55.760),
-            "number": "1", "street": "Тверская улица",
-            "postcode": "125009", "city": "Москва",
-        },
-        {
-            "id": "a2gap0000000000000000000000gap",
-            "xmin": 37.650, "xmax": 37.650, "ymin": 55.770, "ymax": 55.770,
-            "geometry": _wkb_point(37.650, 55.770),
-            "number": "99", "street": "Оверчуровская улица",
-            "postcode": "", "city": "Москва",
-        },
-        {
-            "id": "a3far0000000000000000000000far",
-            "xmin": 30.0, "xmax": 30.0, "ymin": 50.0, "ymax": 50.0,
-            "geometry": _wkb_point(30.0, 50.0),
-            "number": "5", "street": "Внеbbox",
-            "postcode": "", "city": "СПб",
-        },
+    common = [
+        ("id", pa.string()),
+        ("bbox", pa.struct([(key, pa.float32()) for key in ("xmin", "xmax", "ymin", "ymax")])),
+        ("geometry", pa.binary()),
     ]
-    address_schema = pa.schema(
+
+    def address(identifier: str, lng: float, lat: float, number: str, street: str, city: str, postcode: str = "") -> dict[str, object]:
+        return {
+            "id": identifier, "bbox": {"xmin": lng, "xmax": lng, "ymin": lat, "ymax": lat},
+            "geometry": _wkb_point(lng, lat), "number": number, "street": street, "postcode": postcode, "city": city,
+        }
+
+    addresses = pa.Table.from_pylist(
         [
-            ("id", pa.string()),
-            (
-                "bbox",
-                pa.struct(
-                    [
-                        ("xmin", pa.float32()),
-                        ("xmax", pa.float32()),
-                        ("ymin", pa.float32()),
-                        ("ymax", pa.float32()),
-                    ]
-                ),
-            ),
-            ("geometry", pa.binary()),
-            ("number", pa.string()),
-            ("street", pa.string()),
-            ("postcode", pa.string()),
-            ("city", pa.string()),
-        ]
+            address("a1dup0000000000000000000000dup", 37.612, 55.760, "1", "Тверская улица", "Москва", "125009"),
+            address("a2gap0000000000000000000000gap", 37.650, 55.770, "99", "Оверчуровская улица", "Москва"),
+            address("a3far0000000000000000000000far", 30.0, 50.0, "5", "Внеbbox", "СПб"),
+        ],
+        schema=pa.schema([*common, *((key, pa.string()) for key in ("number", "street", "postcode", "city"))]),
     )
-    addresses = pa.table(
-        {
-            "id": [r["id"] for r in address_rows],
-            "bbox": [
-                {
-                    "xmin": r["xmin"], "xmax": r["xmax"],
-                    "ymin": r["ymin"], "ymax": r["ymax"],
-                }
-                for r in address_rows
-            ],
-            "geometry": [r["geometry"] for r in address_rows],
-            "number": [r["number"] for r in address_rows],
-            "street": [r["street"] for r in address_rows],
-            "postcode": [r["postcode"] for r in address_rows],
-            "city": [r["city"] for r in address_rows],
-        },
-        schema=address_schema,
-    )
-    addr_dir = root / _RELEASE / "theme=addresses" / "type=address"
-    addr_dir.mkdir(parents=True)
-    pq.write_table(addresses, addr_dir / "part-0.parquet")
     ring = [
         (37.605, 55.755), (37.615, 55.755), (37.615, 55.765),
         (37.605, 55.765), (37.605, 55.755),
     ]
-    building_schema = pa.schema(
-        [
-            ("id", pa.string()),
-            (
-                "bbox",
-                pa.struct(
-                    [
-                        ("xmin", pa.float32()),
-                        ("xmax", pa.float32()),
-                        ("ymin", pa.float32()),
-                        ("ymax", pa.float32()),
-                    ]
-                ),
-            ),
-            ("geometry", pa.binary()),
-        ]
+    buildings = pa.Table.from_pylist(
+        [{
+            "id": "b1gers00000000000000000000000b1",
+            "bbox": {"xmin": 37.605, "xmax": 37.615, "ymin": 55.755, "ymax": 55.765},
+            "geometry": _wkb_polygon(ring),
+        }],
+        schema=pa.schema(common),
     )
-    buildings = pa.table(
-        {
-            "id": ["b1gers00000000000000000000000b1"],
-            "bbox": [
-                {"xmin": 37.605, "xmax": 37.615, "ymin": 55.755, "ymax": 55.765}
-            ],
-            "geometry": [_wkb_polygon(ring)],
-        },
-        schema=building_schema,
-    )
-    bld_dir = root / _RELEASE / "theme=buildings" / "type=building"
-    bld_dir.mkdir(parents=True)
-    pq.write_table(buildings, bld_dir / "part-0.parquet")
+    for theme, kind, table in (("addresses", "address", addresses), ("buildings", "building", buildings)):
+        directory = root / _RELEASE / f"theme={theme}" / f"type={kind}"
+        directory.mkdir(parents=True)
+        pq.write_table(table, directory / "part-0.parquet")
 
 
 pytestmark = pytest.mark.geo_import
@@ -178,24 +108,23 @@ async def _clean():
 
 
 @pytest.fixture
-def fixture_root(tmp_path: Path) -> Path:
-    root = tmp_path / "overture"
-    _write_fixture(root)
-    return root
+async def overture_release(shared_setup: SharedSetup) -> GeoSettings:
+    root = shared_setup.directory / "overture"
 
+    async def publish() -> None:
+        await asyncio.to_thread(_write_fixture, root)
 
-@pytest.fixture
-def settings(fixture_root: Path) -> GeoSettings:
+    await shared_setup.once(SharedFixture.overture_release, publish)
     return GeoSettings(
-        overture_base_url=f"file://{fixture_root}",
+        overture_base_url=root.as_uri(),
         overture_release=_RELEASE,
         overture_themes=["addresses", "buildings"],
     )
 
 
 @pytest.fixture
-def service(settings: GeoSettings) -> OvertureImportService:
-    return OvertureImportService(settings)
+def service(overture_release: GeoSettings) -> OvertureImportService:
+    return OvertureImportService(overture_release)
 
 
 @pytest.fixture
@@ -250,16 +179,9 @@ async def test_overture_gap_fill_and_buildings(
 
 
 async def test_overture_resume_across_ticks(
-    moscow_region: None, _seed_addresses: None, fixture_root: Path
+    moscow_region: None, _seed_addresses: None, overture_release: GeoSettings
 ) -> None:
-    service = OvertureImportService(
-        GeoSettings(
-            overture_base_url=f"file://{fixture_root}",
-            overture_release=_RELEASE,
-            overture_themes=["addresses", "buildings"],
-            overture_tick_rowgroups=1,
-        )
-    )
+    service = OvertureImportService(overture_release.model_copy(update={"overture_tick_rowgroups": 1}))
     first = await service.run_sync()
     assert first.regions[_REGION]["status"] == "running"
     cursor = await GeoSourceCursor.by_source_region("overture", _REGION)

@@ -67,6 +67,7 @@ from tests.ui.e2e.mobile_session import (
     gateway,
     native_device,
     native_flow,
+    native_flows_client,
     native_frontend_port,
     open_session,
     open_view,
@@ -87,7 +88,7 @@ from tests.ui.e2e.native_delivery import (
     verify_remote_timer,
 )
 from tests.ui.e2e.native_device import Device, PageView
-from tests.ui.e2e_worker import ui_e2e_scope_headers, ui_e2e_subdomain_company2
+from tests.ui.e2e_worker import ui_e2e_subdomain_company2
 from tests.ui.harness import AppUI
 
 LAUNCHES = int(os.environ.get("LINNEX_SIM_LAUNCHES", "1"))
@@ -176,10 +177,10 @@ async def launch_load(frontend: AppUI, traffic: CompanyTraffic) -> AsyncGenerato
             stopped.set()
 
 
-async def model_choices(client: ClientSession, origin: str) -> list[list[str]]:
+async def model_choices(client: ClientSession) -> list[list[str]]:
     """Independent reference from the editor APIs, outside the measured WebView launch."""
     async def values(kind: str, **params: str) -> list[str]:
-        url = f"{origin}/flows/api/v1/registry/{kind}/values"
+        url = f"/flows/api/v1/registry/{kind}/values"
         async with client.get(url, params={"capability": "llm_chat", **params}, allow_redirects=False) as response:
             assert response.status == 200
             items = require_json_array(parse_json_object(await response.read())["items"])
@@ -250,22 +251,22 @@ async def check_access(traffic: CompanyTraffic, origin: str, first: JsonObject, 
         assert sent["messageId"] == message["messageId"] and task["id"] == message["taskId"]
         assert file_id in json.dumps(sent)
     assert traffic.second_token
-    async with ClientSession(cookies={AUTH_TOKEN_COOKIE: traffic.second_token}, headers=ui_e2e_scope_headers()) as client:
-        async with client.get(origin + "/flows/api/auth/me", allow_redirects=False) as response:
+    async with native_flows_client(origin, traffic.second_token) as client:
+        async with client.get("/flows/api/auth/me", allow_redirects=False) as response:
             assert response.status == 200
             user = parse_json_object(await response.read())
             assert (user["user_id"], user["company_id"]) == (first["userId"], SECONDARY)
         for resource in ("download/" + file_id, file_id, file_id + "/preview"):
-            async with client.get(origin + "/flows/api/v1/files/" + resource, allow_redirects=False) as response:
+            async with client.get("/flows/api/v1/files/" + resource, allow_redirects=False) as response:
                 assert response.status == 403, (resource, response.status)
-        async with client.post(origin + path, json=history, allow_redirects=False) as response:
+        async with client.post(path, json=history, allow_redirects=False) as response:
             if response.status == 200:
                 error = parse_json_object(await response.read())
                 assert "result" not in error
                 assert error["error"] == {"code": -32000, "message": "Flow not found: " + flow_id}
             else:
                 assert response.status in (403, 404), response.status
-        return await model_choices(client, origin)
+        return await model_choices(client)
 
 
 @dataclass(frozen=True)

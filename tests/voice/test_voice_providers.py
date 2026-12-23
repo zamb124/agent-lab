@@ -10,11 +10,11 @@ import pytest
 
 from apps.voice.providers.streaming_adapters import (
     StreamingSTTProvider,
-    StreamingTTSProvider,
     StreamingVADProvider,
 )
 from core.clients.stt_client import BaseSTTClient, MockSTTClient, STTTranscriptionResult
 from core.clients.tts_client import MockTTSClient
+from core.clients.tts_streaming import BatchBackedTTSStreamer
 from core.clients.vad_client import MockVADClient
 from core.files.models import AudioTranscriptionStatus
 
@@ -133,31 +133,14 @@ async def test_streaming_stt_peek_then_flush_returns_full_segment(
     assert not provider.has_buffered_audio()
 
 
-# === StreamingTTSProvider ===
-
-
 @pytest.mark.asyncio
-async def test_streaming_tts_synthesize_raises_when_not_initialized(unique_id: str) -> None:
-    provider = StreamingTTSProvider(tts_client=MockTTSClient())
-    with pytest.raises(RuntimeError, match="is not initialized"):
-        await provider.synthesize("Привет")
-
-
-@pytest.mark.asyncio
-async def test_streaming_tts_synthesize_returns_bytes(unique_id: str) -> None:
-    provider = StreamingTTSProvider(tts_client=MockTTSClient())
-    await provider.init()
-    audio = await provider.synthesize(f"text-{unique_id}")
-    assert isinstance(audio, bytes)
-    assert len(audio) > 0
-
-
-@pytest.mark.asyncio
-async def test_streaming_tts_synthesize_rejects_empty_text(unique_id: str) -> None:
-    provider = StreamingTTSProvider(tts_client=MockTTSClient())
-    await provider.init()
-    with pytest.raises(ValueError, match="empty text"):
-        await provider.synthesize("")
+async def test_tts_streamer_suppresses_silence_and_delivers_wav() -> None:
+    streamer = BatchBackedTTSStreamer(
+        tts_client=MockTTSClient(), sample_rate=8000, provider_name="mock", content_type="audio/wav"
+    )
+    assert await streamer.synthesize_chunk("  ") == b""
+    audio = await streamer.synthesize_chunk("Привет мир")
+    assert audio.startswith(b"RIFF") and audio[8:12] == b"WAVE" and len(audio) > 44
 
 
 # === StreamingVADProvider ===
@@ -290,3 +273,51 @@ async def test_streaming_vad_rejects_non_streaming_client(unique_id: str) -> Non
             vad_client=_NonStreamingVAD(),  # pyright: ignore[reportArgumentType]
             sample_rate=16000,
         )
+
+
+@pytest.mark.asyncio
+async def test_vad_8khz_preserves_uplink_and_zero_threshold_silence() -> None:
+    class WindowVAD(MockVADClient):
+        async def detect_speech_prob(self, *, audio_bytes: bytes, sample_rate: int) -> float:
+            assert sample_rate == 8000 and len(audio_bytes) == 512
+            assert audio_bytes in (bytes(512), b"\x03\x00" * 256)
+            return await super().detect_speech_prob(audio_bytes=audio_bytes, sample_rate=sample_rate)
+
+    provider = StreamingVADProvider(
+        vad_client=WindowVAD(), model_sample_rate=8000, activation_threshold=0, deactivation_threshold=0,
+        min_speech_ms=32, min_silence_ms=32,
+    )
+    speech = b"\x02\x00\x04\x00" * 256
+    assert not await provider.detect_speech(bytes(1024), 16000)
+    assert not await provider.detect_speech(speech[:321], 16000)
+    assert await provider.detect_speech(speech[321:], 16000)
+    assert provider.consume_preroll() + speech[321:] == bytes(1024) + speech
+    assert not await provider.detect_speech(bytes(1024), 16000)
+
+
+@pytest.mark.asyncio
+async def test_preview_and_final_share_one_request_only_for_identical_pcm():
+    class RecordingClient(MockSTTClient):
+        def __init__(self):
+            super().__init__(transcript_text="один")
+            self.requests = []
+
+        async def transcribe_audio(self, **kwargs):
+            self.requests.append(kwargs["audio_bytes"])
+            return await super().transcribe_audio(**kwargs)
+
+    client = RecordingClient()
+    provider = StreamingSTTProvider(stt_client=client)
+    await provider.push_audio(bytes(640))
+    first = await provider.peek_transcript(min_buffer_bytes=640)
+    assert first is not None
+    assert await provider.peek_transcript(min_buffer_bytes=640) == first
+    assert await provider.flush_buffer() == first
+    assert await provider.flush_buffer() is None
+    assert len(client.requests) == 1
+    await provider.push_audio(bytes(640))
+    assert await provider.peek_transcript(min_buffer_bytes=640) is not None
+    await provider.push_audio(bytes(320))
+    assert await provider.flush_buffer() is not None
+    assert len(client.requests) == 3
+    assert client.requests[0] == client.requests[1] != client.requests[2]

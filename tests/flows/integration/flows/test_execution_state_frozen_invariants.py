@@ -23,13 +23,14 @@ from apps.flows.src.state import ExecutionState
 from apps.flows.src.state.mutation_policy import FROZEN_STATE_FIELDS
 from apps.flows.src.streaming import InMemoryEmitter
 from apps.flows.src.tools.code_tool import CodeTool
-from core.config import get_settings
 from core.context import require_context
 from core.errors import FrozenStateFieldError, ToolExecutionError
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.durable import flows_di, persist_runner_state
 from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 
 MockLLMQueue = Callable[[list[JsonObject]], None]
@@ -46,36 +47,6 @@ USER_FORGE_GUARD_FIELDS: tuple[str, ...] = (
     "branch_id",
     "flow_config_version",
 )
-
-
-def _code_node(app: FastAPI, node_id: str, config: dict[str, object]) -> CodeNode:
-    di = flows_di(app)
-    return CodeNode(
-        node_id=node_id,
-        config=config,
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-    )
-
-
-def _llm_node(app: FastAPI, node_id: str, config: dict[str, object]) -> LlmNode:
-    di = flows_di(app)
-    return LlmNode(
-        node_id=node_id,
-        config=config,
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-        flow_factory=di.flow_factory,
-        networkle_client=di.node_constructor.networkle_client,
-        rag_client=di.node_constructor.rag_client,
-        namespace_service=di.node_constructor.namespace_service,
-        authz_service=di.node_constructor.authz_service,
-        tool_registry=di.tool_registry,
-        workflow_runtime=di.workflow_runtime,
-        text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory, llm_runtime=di.node_constructor.llm_runtime, llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen,
-    )
 
 
 def frozen_snapshot(state: ExecutionState) -> dict[str, object]:
@@ -128,6 +99,7 @@ async def _consume_runner(
         pass
 
 
+@pytest.mark.sandbox_vm
 class TestCodeNodeFrozenFields:
     @pytest.mark.asyncio
     async def test_dict_with_frozen_key_raises_and_state_unchanged(
@@ -145,7 +117,7 @@ class TestCodeNodeFrozenFields:
 async def run(args, state):
     return {"task_id": "forged", "safe_marker": 1}
 """
-        node = _code_node(app, f"code_{unique_id}", {"node_type": "code", "code": code})
+        node = runtime_code_node(flows_di(app), f"code_{unique_id}", {"code": code})
         snap.current_nodes = [node.node_id]
         frozen_before = frozen_snapshot(snap)
 
@@ -171,10 +143,10 @@ async def run(args, state):
 async def run(args, state):
     return {"x": "evil"}
 """
-        node = _code_node(
-            app,
+        node = runtime_code_node(
+            flows_di(app),
             f"code_{unique_id}",
-            {"node_type": "code", "code": code, "output_mapping": {"x": "session_id"}},
+            {"code": code, "output_mapping": {"x": "session_id"}},
         )
         snap.current_nodes = [node.node_id]
         frozen_before = frozen_snapshot(snap)
@@ -207,11 +179,10 @@ class TestLlmNodeStructuredOutputFrozenFields:
             ]
         )
 
-        node = _llm_node(
-            app,
+        node = runtime_node(
+            flows_di(app), LlmNode,
             f"llm_{unique_id}",
             {
-                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Extract",
                 "structured_output": True,
                 "output_schema": {
@@ -249,11 +220,10 @@ class TestLlmNodeStructuredOutputFrozenFields:
     ) -> None:
         mock_llm_with_queue([{"type": "structured_output", "data": {"task_id": "only_evil"}}])
 
-        node = _llm_node(
-            app,
+        node = runtime_node(
+            flows_di(app), LlmNode,
             f"llm_{unique_id}",
             {
-                "node_type": NodeType.LLM_NODE.value,
                 "prompt": "Out",
                 "structured_output": True,
                 "output_schema": {
@@ -278,6 +248,7 @@ class TestLlmNodeStructuredOutputFrozenFields:
         assert snap.task_id == frozen_before["task_id"]
 
 
+@pytest.mark.sandbox_vm(slots=2)
 class TestLlmNodeRunnerParallelToolsFrozen:
     @pytest.mark.asyncio
     async def test_parallel_code_tools_merge_variables_frozen_unchanged(

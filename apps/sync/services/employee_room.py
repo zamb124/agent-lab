@@ -23,6 +23,8 @@ from apps.sync.services.employee_speech import (
     transcribe_speech,
 )
 from core.clients.redis_client import RedisClient
+from core.context import reset_context, set_context
+from core.context.job_context import build_job_context
 from core.files.media.wav_merge import wav_s16le_mono_to_pcm
 from core.identity.employee_turn import (
     MAX_MEETING_NOTES,
@@ -472,7 +474,19 @@ class EmployeeRoom:
     ) -> None:
         final = "idle"
         reply: _Reply | None = None
+        token = None
         try:
+            # The participant who opened the room can differ from the current speaker.
+            token = set_context(
+                build_job_context(
+                    company=company,
+                    user=speaker,
+                    host="sync-worker.local",
+                    trace_id=uuid4().hex,
+                    session_id=self.call.call_id,
+                    channel="sync.call.employee",
+                )
+            )
             if isinstance(request, _Capture):
                 reply = await self._prepare(company, speaker, participant, request)
                 if reply is None:
@@ -514,6 +528,8 @@ class EmployeeRoom:
             final = "failed"
             logger.exception("sync.employee.turn_failed", call_id=self.call.call_id)
         finally:
+            if token is not None:
+                reset_context(token)
             self.delivering = None
             self.taking_note = False
             self.speaker = ""

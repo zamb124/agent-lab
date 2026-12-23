@@ -10,13 +10,13 @@ from pathlib import Path
 import pytest
 
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from tests.fixtures.tcp_proxy import TcpProxy, target_of
 from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.harness import (
     DesktopBridge,
     open_workspace_chat_window,
     queue_responses,
 )
-from tests.ui.desktop.proxy import TcpProxy, target_of
 from tests.ui.e2e_worker import ui_e2e_test_scope
 
 

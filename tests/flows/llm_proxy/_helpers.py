@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from apps.flows.di import FlowsDi
 from apps.networkle.di import NetworkleDi
+from core.capabilities.tokens import (
+    CapabilityExecutionTokenClaims,
+    execution_token_exp,
+    issue_execution_token,
+)
+from core.clients.onlyoffice import sign_onlyoffice_jwt_hs256
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
+from core.office.jwt_secret import resolve_onlyoffice_jwt_secret
+from core.office.platform_ai_claims import OFFICE_AI_JWT_CLAIM_KEY, OfficePlatformAiClaims
+from core.types import JsonObject
 from core.utils.tokens import get_token_service
 from tests.flows.fixtures.bundles import install_lara
 
@@ -16,6 +25,48 @@ LLM_MODELS_PATH = "/flows/api/v1/llm/v1/models"
 LLM_CHAT_COMPLETIONS_PATH = "/flows/api/v1/llm/v1/chat/completions"
 LLM_IMAGES_GENERATIONS_PATH = "/flows/api/v1/llm/v1/images/generations"
 LLM_ONLYOFFICE_PROXY_PATH = "/flows/api/v1/llm/v1/proxy"
+
+
+def office_editor_bearer(*, auth_token: str, namespace: str = "docs") -> str:
+    secret = resolve_onlyoffice_jwt_secret()
+    claims = OfficePlatformAiClaims(
+        company_id=company_id_from_auth_token(auth_token),
+        user_id=user_id_from_auth_token(auth_token),
+        namespace=namespace,
+        file_id="file_contract",
+        viewer_scope="catalog",
+    )
+    payload: JsonObject = {
+        "document": {"key": "k"},
+        "editorConfig": {"mode": "edit"},
+        OFFICE_AI_JWT_CLAIM_KEY: claims.model_dump(mode="json"),
+    }
+    return sign_onlyoffice_jwt_hs256(payload, secret)
+
+
+def execution_bearer(
+    *,
+    user_id: str | None,
+    company_id: str,
+    unique_id: str,
+    test_scope: str | None = None,
+) -> str:
+    claims = CapabilityExecutionTokenClaims(
+        company_id=company_id,
+        user_id=user_id,
+        flow_id=f"flow_guest_llm_{unique_id}",
+        branch_id="default",
+        session_id=f"sess_guest_llm_{unique_id}",
+        task_id=f"task_guest_llm_{unique_id}",
+        context_id=f"ctx_guest_llm_{unique_id}",
+        channel="guest_llm",
+        request_id=f"req_guest_llm_{unique_id}",
+        source_node_id=f"code_agent_{unique_id}",
+        namespace="default",
+        test_scope=test_scope,
+        exp=execution_token_exp(120),
+    )
+    return issue_execution_token(claims)
 
 
 def user_id_from_auth_token(auth_token: str) -> str:

@@ -1,6 +1,7 @@
 """REST-зеркало команд `frontend/api_keys/*`."""
 
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import APIRouter, Query
 
@@ -12,17 +13,19 @@ from apps.frontend.realtime.company_operations import (
     ApiKeyRenamePayload,
     ApiKeyRevoked,
     OffsetPayload,
+    RouterActivityPayload,
     op_api_keys_create,
     op_api_keys_list,
     op_api_keys_rename,
     op_api_keys_revoke,
+    op_router_project_activity,
     op_router_project_limits_list,
     op_router_project_limits_update,
     op_router_project_models_list,
 )
-from core.billing.router import RouterProjectBudget, RouterProjectLimits
+from core.billing.router import RouterProjectActivity, RouterProjectBudget, RouterProjectLimits
 from core.context import require_context
-from core.models.router_key import RouterProjectCatalog
+from core.models.router_key import RouterProjectCatalog, RouterProjectId
 from core.pagination import OffsetPage
 
 router = APIRouter(prefix="/api/api-keys", tags=["api-keys"])
@@ -42,6 +45,16 @@ async def list_api_keys(
 @router.post("", response_model=ApiKeyCreated)
 async def create_api_key(key_data: ApiKeyCreate, di: Di) -> ApiKeyCreated:
     return await op_api_keys_create(key_data, user=require_context().user, di=di)
+
+
+@router.get("/project-activity", response_model=RouterProjectActivity)
+async def project_activity(
+    project_id: RouterProjectId, di: Di, operation_id: UUID | None = None, cursor: str | None = None,
+) -> RouterProjectActivity:
+    """Latest 20 operations or a single X-Request-ID in this company project."""
+    return await op_router_project_activity(
+        RouterActivityPayload(project_id=project_id, operation_id=operation_id, cursor=cursor), user=require_context().user, di=di,
+    )
 
 
 @router.get("/project-models", response_model=OffsetPage[RouterProjectCatalog])

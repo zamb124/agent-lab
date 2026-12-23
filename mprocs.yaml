@@ -45,12 +45,11 @@ procs:
     shell: "exec .venv/bin/python -m scripts.dev.run browser"
   search:
     shell: "exec .venv/bin/python -m scripts.dev.run search"
-  provider_litserve:
-    shell: "exec .venv/bin/python -m scripts.dev.run provider_litserve"
+  inference:
+    shell: "exec .venv/bin/python -m scripts.dev.run inference"
   voice:
     shell: "exec .venv/bin/python -m scripts.dev.run voice"
   router:
-    autostart: false
     shell: "exec .venv/bin/python -m scripts.dev.run router"
   sandbox:
     shell: "exec .venv/bin/python -m scripts.dev.run sandbox"

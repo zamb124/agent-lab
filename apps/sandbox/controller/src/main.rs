@@ -73,7 +73,7 @@ async fn scopes(client: &Client) -> Result<Vec<String>> {
         .collect())
 }
 
-async fn reconcile(client: Arc<Client>) -> Result<()> {
+async fn reconcile(client: Arc<Client>, root: &str) -> Result<()> {
     for scope in scopes(&client).await? {
         let store = images::Store::new(client.clone(), namespace(&scope)?);
         let leases = client
@@ -84,7 +84,7 @@ async fn reconcile(client: Arc<Client>) -> Result<()> {
             .leases;
         for lease in leases {
             if lease.id.starts_with("attempt-") {
-                vm::cleanup(&store, &lease.id).await?;
+                vm::cleanup(&store, &lease.id, root).await?;
             } else if !lease
                 .id
                 .strip_prefix("install-")
@@ -135,8 +135,9 @@ async fn run() -> Result<()> {
     match args.as_slice() {
         [op] if op == "serve" => {
             let socket = listener()?;
-            timeout(Duration::from_secs(120), reconcile(client.clone())).await??;
-            scheduler::serve(client, socket).await
+            let root = vm::service_cgroup(&fs::read_to_string("/proc/self/cgroup")?)?.to_owned();
+            timeout(Duration::from_secs(120), reconcile(client.clone(), &root)).await??;
+            scheduler::serve(client, socket, root).await
         }
         [op] if op == "check" => {
             let info = client.version().version(()).await?.into_inner();

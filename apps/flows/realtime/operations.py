@@ -65,7 +65,6 @@ from apps.flows.src.models.flow_api import (
     ReloadFlowFromBundleResponse,
     ValidationErrorResponse,
 )
-from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings
 from apps.flows.src.services.assistant_template import build_assistant_flow
 from apps.flows.src.services.flow_dataflow_inspector import inspect_flow_dataflow
 from apps.flows.src.services.flow_employee_provisioning import (
@@ -74,8 +73,6 @@ from apps.flows.src.services.flow_employee_provisioning import (
 )
 from apps.flows.src.services.flow_speech_resolve import (
     effective_flow_speech_settings,
-    flow_speech_to_triple_override,
-    triple_to_voice_ws_query_dict,
 )
 from apps.flows.src.services.flow_validator import FlowValidator, ValidationSeverity
 from apps.flows.src.services.flows_loader import (
@@ -97,6 +94,7 @@ from core.clients.flows_models import (
     AssistantTrialRequest,
     AssistantVersion,
 )
+from core.clients.speech_override import VoiceSessionQuery
 from core.context import require_context
 from core.datasources.models import DatasourceConnectorSpec
 from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
@@ -107,6 +105,7 @@ from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
 from core.models.embed_models import EmbedConfig, EmbedStatus
+from core.models.flow_speech_settings import FlowSpeechSettings
 from core.models.identity_models import User
 from core.pagination import ListResponse, OffsetPage
 from core.request_scope import CompanyScope, command_idempotency_key, require_company
@@ -1348,9 +1347,12 @@ async def op_flows_voice_session_query(
     if cfg is None:
         raise_not_found(PlatformNotFoundError(f"Flow '{payload.flow_id}' not found"))
     branch_id = _require_path_id(payload.branch_id, "branch_id")
-    eff = effective_flow_speech_settings(cfg, branch_id)
-    stt, tts, vad = flow_speech_to_triple_override(eff)
-    query = triple_to_voice_ws_query_dict(stt, tts, vad)
+    try:
+        eff = effective_flow_speech_settings(cfg, branch_id)
+    except ValueError as exc:
+        raise_invalid(exc)
+    stt, tts, vad = eff.overrides()
+    query = VoiceSessionQuery.from_overrides(stt, tts, vad).as_query()
     resolved_voice = await resolve_voice_tts_ws_voice(
         company_id=scope.company_id,
         flow_tts=tts,

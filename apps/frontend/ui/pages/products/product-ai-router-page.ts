@@ -1,3 +1,4 @@
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import { html, svg, type CSSResultGroup, type TemplateResult } from 'lit';
 import { ProductLandingPage } from '../../components/product-landing/product-landing-page.js';
 import { FrontendLeadFormModal } from '../../modals/lead-form-modal.js';
@@ -68,7 +69,12 @@ export class ProductAiRouterPage extends ProductLandingPage {
                 </div>
             </div>
             <div class="console glass-medium">
-                <div class="line"><code>POST /v1/chat/completions</code><span class="tag">${this._t('preview')}</span></div>
+                <div class="line">
+                    <code>POST /v1/chat/completions</code>
+                    <a class="guide" href=${resolveDocumentationHref('/documentation/ai-router/', { locale: this._localeSel.value })}>
+                        ${this._t('guide')}
+                    </a>
+                </div>
                 ${this._constellation()}
                 <div class="switch" role="group" aria-label=${this._t('payer')}>
                     ${[false,true].map(managed => html`<platform-button

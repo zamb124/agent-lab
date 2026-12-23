@@ -33,7 +33,6 @@ WORKERS = MappingProxyType(
                 "apps.networkle.tasks.memory_bank_tasks",
                 "apps.networkle.tasks.namespace_integration_tasks",
                 "apps.networkle.tasks.note_markdown_tasks",
-                "apps.networkle.tasks.reembed_tasks",
                 "apps.networkle.tasks.scheduled_integration_sync_tasks",
                 "apps.networkle.tasks.suggest_tasks",
             ),

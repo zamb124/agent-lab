@@ -1,5 +1,6 @@
 """Проверка полноты по исходным nodeid контроллера, без разбора имён JUnit."""
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from core.types import parse_json_object
 from scripts.testing.evidence import Evidence
 from scripts.testing.inventory import pytest_inventory
 from tests.fixtures.clients import ServiceClients
+from tests.scripts.pytest_probe import run_pytest_probe
 
 
 def test_two_variants_require_two_results(tmp_path: Path) -> None:
@@ -34,6 +36,31 @@ def test_first_failure_is_final(tmp_path: Path, outcome: str) -> None:
     evidence.record("a", "teardown", "passed")
     assert not evidence.complete
     assert evidence.failed == ["a"]
+
+
+def test_failure_journal_survives_multiple_workers_and_phases(tmp_path: Path) -> None:
+    probe = tmp_path / "test_errors.py"
+    _ = probe.write_text(
+        """import pytest
+@pytest.fixture
+def broken(): raise RuntimeError('setup failed')
+def test_setup(broken): pass
+def test_call(): assert False, 'call failed'
+def test_skipped(): pytest.skip('missing fixture')
+"""
+    )
+    _ = run_pytest_probe(probe, "tests.scheduling", workers=2, expected_exit=1)
+    journal = tmp_path / "report/failures.jsonl"
+    entries = [parse_json_object(line, "failure") for line in journal.read_text().splitlines()]
+    assert len(entries) == 3
+    assert all(str(entry["worker"]).startswith("gw") for entry in entries)
+    assert {(entry["phase"], entry["outcome"]) for entry in entries} == {
+        ("setup", "failed"), ("call", "failed"), ("call", "skipped"),
+    }
+    for entry in entries:
+        name = str(entry["nodeid"]).split("::")[-1]
+        expected = {"test_setup": "setup failed", "test_call": "call failed", "test_skipped": "missing fixture"}
+        assert expected[name] in str(entry["detail"])
 
 
 def test_missing_duplicate_stale_or_foreign_report_fails(tmp_path: Path) -> None:
@@ -72,6 +99,11 @@ def test_browser_variants_are_independent(tmp_path: Path) -> None:
 
     from scripts.testing.inventory import expected_web, verify_web
 
+    spec = "tests/frontend_core/touch/nested/editor.spec.ts"
+    (tmp_path / spec).parent.mkdir(parents=True)
+    (tmp_path / spec).touch()
+    expected = expected_web(tmp_path, "touch")
+    assert {("chromium", spec), ("webkit", spec)} <= expected
     receipt = tmp_path / "touch.json"
     sessions = [
         {
@@ -80,7 +112,7 @@ def test_browser_variants_are_independent(tmp_path: Path) -> None:
             "passed": True,
             "results": {"suites": [], "tests": [{"name": "tap", "passed": True}]},
         }
-        for browser, file in sorted(expected_web(tmp_path, "touch"))
+        for browser, file in sorted(expected)
     ]
     _ = receipt.write_text(json.dumps(sessions))
     assert verify_web(tmp_path, "touch", receipt) == len(sessions)
@@ -153,9 +185,12 @@ def test_native_slots_and_load_are_isolated() -> None:
     assert len(slots) == len({(case.platform, case.name) for case, _ in cases}) == 16
     for key in ("UI_E2E_WORKER", "LINNEX_SIM_PORT", "LINNEX_ANDROID_PORT"):
         assert len({env[key] for env in slots}) == len(cases)
-    assert stress_environment("hard", "reports", "")["URL"] == "http://127.0.0.1:9001"
+    stress = stress_environment("hard", "reports")
+    assert stress["URL"] == "http://127.0.0.1:9001"
+    assert stress["TOKEN"] and stress["TOKEN"] == stress["STRESS_TOKEN"]
+    assert stress["STRESS_COMPANY_ID"] == "system"
     with pytest.raises(ValueError):
-        _ = stress_environment("prod", "reports", "")
+        _ = stress_environment("prod", "reports")
 
 
 def test_command_result_preserves_observable_differences() -> None:
@@ -170,6 +205,36 @@ def test_command_result_preserves_observable_differences() -> None:
     assert normalize("item-restore") == "item-restore"
 
 
+@pytest.mark.parametrize(("only", "speech"), [
+    ("", True), ("voice", True), ("ui", True),
+    ("tests/sync/live_employee_voice.py::test_two_employees_selective_speech_and_worktracker[short]", True),
+    ("tests/ui/e2e/live_sync_employee.py", True),
+    ("tests/sync/test_employee_call_actions.py", False), ("router", False),
+])
+def test_inference_workers_match_the_selected_suite(
+    only: str, speech: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.inference.worker_registry import resolved_enabled_workers
+    from core.config.models import InferenceInfraConfig
+    from scripts.testing.run import Run
+    from scripts.testing.stack import build_granian_services
+
+    key = "INFERENCE__INFRA__ENABLED_WORKERS"
+    monkeypatch.setenv(key, '["embedding"]')
+    env = Run(only, reports=tmp_path).env
+    monkeypatch.delenv(key)
+    if key in env:
+        monkeypatch.setenv(key, env[key])
+    service = next(s for s in build_granian_services(1) if s.name == "inference")
+    assert service.env is not None
+    cfg = InferenceInfraConfig.model_validate_json('{"enabled_workers":' + service.env[key] + "}")
+    workers = resolved_enabled_workers(cfg)
+    assert {"embedding", "rerank", "vad"} <= workers
+    assert workers.intersection({"stt", "tts"}) == ({"stt", "tts"} if speech else set())
+    if speech:
+        assert env["VOICE__STT__INFERENCE__ENABLED"] == env["VOICE__TTS__INFERENCE__ENABLED"] == "true"
+
+
 def test_live_scope_is_private_to_a_ui_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts.testing.run import Run
 
@@ -180,6 +245,9 @@ def test_live_scope_is_private_to_a_ui_run(monkeypatch: pytest.MonkeyPatch, tmp_
     assert ui.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{ui.id}"
     monkeypatch.delenv("TEST_LIVE_MODEL")
     assert "TEST_LIVE_SCOPE" not in Run("ui", reports=tmp_path).env
+    full = Run("", reports=tmp_path)
+    assert full.env["TEST_LIVE_MODEL"] == "auto"
+    assert full.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{full.id}"
 
 
 def test_worker_budget_includes_ui_paths_and_honours_explicit_count(
@@ -213,8 +281,8 @@ def test_stack_capacity_follows_workers() -> None:
     [
         ("web", "OK", 5, False, False),
         ("", "FAILED", 5, False, False),
-        ("", "OK", 121, True, False),
-        ("", "OK", 120, True, True),
+        ("", "OK", 301, True, False),
+        ("", "OK", 300, True, True),
     ],
 )
 def test_time_goal_requires_success_of_all_suites(
@@ -231,11 +299,12 @@ def test_time_goal_requires_success_of_all_suites(
     run = Run(only, reports=tmp_path)
     monkeypatch.setattr("scripts.testing.run.monotonic", lambda: run.started + elapsed)
     run.status.update(dict.fromkeys(run.required, "OK"))
-    run.status["browser"] = status
+    run.ready_at = run.started
+    run.result("browser", status)
     assert run.finish() == int(status != "OK")
     report = parse_json_object((run.root / "summary.json").read_text())
     assert report["full_passed"] is complete
-    assert report["within_120s"] is fast
+    assert report["within_300s_functional"] is fast
 
 
 @pytest.mark.timeout(10)
@@ -255,7 +324,6 @@ async def test_step_kills_child_and_reports_timeout(tmp_path: Path) -> None:
 
 
 async def test_only_immutable_program_ids_cross_workers(tmp_path: Path) -> None:
-    import asyncio
 
     from core.capabilities import CodeValidationResponse
     from tests.sandbox.tool_vm import ProgramKey, Publications
@@ -335,6 +403,27 @@ async def test_pool_does_not_share_client_state(service_clients: ServiceClients)
         assert (await second.get("/health")).status_code == 200
 
 
+def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: Path) -> None:
+    from scripts.testing.inventory import verify_pytest
+
+    evidence = Evidence(tmp_path)
+    evidence.collect(["done", "active", "unseen"])
+    timing = tmp_path / "platform_test_timing_1"
+    timing.mkdir()
+    _ = (timing / "gw0.jsonl").write_text(
+        '{"kind":"phase","nodeid":"done","phase":"teardown"}\n' * 2
+        + '{"kind":"fixture","nodeid":"unseen"}\n'
+    )
+    _ = (timing / "gw1.jsonl").write_text(
+        '{"kind":"phase","nodeid":"active","phase":"call"}\n'
+        '{"kind":"phase","nodeid":"other","phase":"teardown"}\n{"kind":'
+    )
+    inventory = pytest_inventory(tmp_path, ())
+    with pytest.raises(ValueError, match="collected=3 teardown=1 unfinished=1 unseen=1 unexpected=1 malformed=1"):
+        _ = verify_pytest(tmp_path, tmp_path, inventory)
+    assert not (tmp_path / "results.json").exists()
+
+
 def test_junit_and_native_phases_must_agree(tmp_path: Path) -> None:
     import json
 
@@ -359,6 +448,7 @@ def test_junit_and_native_phases_must_agree(tmp_path: Path) -> None:
         missing=[],
         unexpected=[],
         failed=[],
+        lost_workers=[],
         phases={node: SUCCESS},
         subtests={},
     )
@@ -379,6 +469,9 @@ def test_junit_and_native_phases_must_agree(tmp_path: Path) -> None:
             _ = verify_pytest(tmp_path, directory, inventory)
     _ = junit.write_text(f"<testsuite>{case}</testsuite>")
     assert verify_pytest(tmp_path, directory, inventory).complete
+    _ = receipt.write_text(json.dumps({**data, "lost_workers": ["gw0"]}))
+    with pytest.raises(ValueError, match="Lost pytest workers"):
+        _ = verify_pytest(tmp_path, directory, inventory)
     outcomes = ["passed", "passed"]
     _ = receipt.write_text(json.dumps({**data, "subtests": {node: outcomes}}))
     with pytest.raises(ValueError, match="JUnit subtest count"):
@@ -390,7 +483,7 @@ def test_junit_and_native_phases_must_agree(tmp_path: Path) -> None:
         {"phases": {node: SUCCESS[:-1]}},
         {"phases": {node: [*SUCCESS, *SUCCESS]}},
         {"subtests": {"unknown": outcomes}},
-        {"subtests": {node: []}},
+        {"subtests": {node: list[str]()}},
         *({"subtests": {node: ["passed", status]}} for status in ("skipped", "failed", "xfail")),
     ):
         _ = receipt.write_text(json.dumps({**data, **invalid}))
@@ -437,7 +530,7 @@ def test_full_run_cannot_greenlight_an_absent_suite(tmp_path: Path, missing: str
     assert report["missing_steps"] == [missing]
     steps = report["steps"]
     assert isinstance(steps, dict) and steps["overall"] == "FAILED"
-    assert not report["within_120s"]
+    assert not report["within_300s_functional"]
     assert not report["full_passed"]
 
 
@@ -479,10 +572,11 @@ def test_inventory_finds_unregistered_modules_and_separates_device_cases(tmp_pat
 def test_inventory_checks_members_and_exact_parameters_in_partial_modules(tmp_path: Path) -> None:
     module = "test_shop.py"
     _ = (tmp_path / module).write_text(
-        "class TestOrders:\n"
-        "    def test_create(self): pass\n"
-        "    async def test_cancel(self): pass\n"
-        "def test_other(): pass\n"
+        """class TestOrders:
+    def test_create(self): pass
+    async def test_cancel(self): pass
+def test_other(): pass
+"""
     )
     orders = f"{module}::TestOrders"
     create = f"{orders}::test_create"
@@ -555,8 +649,10 @@ def test_empty_doc_target_requires_evidence_but_no_invented_test(tmp_path: Path)
     listing, log = tmp_path / "list", tmp_path / "run"
     _ = listing.write_text("   Doc-tests empty\n0 tests, 0 benchmarks\n")
     _ = log.write_text(
-        "   Doc-tests empty\nrunning 0 tests\n"
-        "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s\n"
+        """   Doc-tests empty
+running 0 tests
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+"""
     )
     with pytest.raises(ValueError):
         _ = verify_rust(listing, log)
@@ -564,3 +660,269 @@ def test_empty_doc_target_requires_evidence_but_no_invented_test(tmp_path: Path)
     _ = log.write_text("")
     with pytest.raises(ValueError):
         _ = verify_rust(listing, log, docs_only=True)
+
+@pytest.mark.parametrize(("seconds", "fast"), [(300, True), (300.001, False), (301, False)])
+def test_execution_budget_starts_at_readiness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, seconds: float, fast: bool,
+) -> None:
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+    now = run.started + 45
+    monkeypatch.setattr("scripts.testing.run.monotonic", lambda: now)
+    run.result("stack", "OK")
+    run.status.update(dict.fromkeys(run.functional, "OK"))
+    now += seconds
+    run.result("ios-calendar-evidence", "OK")
+    now += 440
+    run.result("k6-hard", "OK")
+    run.result("cleanup", "RUNNING")
+    now += 10
+    run.result("cleanup", "OK")
+    run.status.update(dict.fromkeys(run.required, "OK"))
+    assert run.finish() == 0
+    report = parse_json_object((run.root / "summary.json").read_text())
+    assert report["functional_seconds"] == seconds
+    assert report["after_stack_seconds"] == round(seconds + 440, 3)
+    assert report["within_300s_functional"] is fast
+    assert report["full_passed"] is True
+    run.result("k6-hard", "FAILED")
+    assert run.finish() == 1
+    failed = parse_json_object((run.root / "summary.json").read_text())
+    assert failed["functional_passed"] is True and failed["within_300s_functional"] is fast
+    assert failed["full_passed"] is False
+
+
+def test_one_upstream_failure_per_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing import corpus
+
+    requests = 0
+
+    def fetch() -> dict[str, int]:
+        nonlocal requests
+        requests += 1
+        if requests == 1:
+            raise TimeoutError("upstream")
+        return {"file": 123}
+
+    monkeypatch.setattr(corpus, "fetch_example_tree", fetch)
+    monkeypatch.setenv(corpus.CORPUS_SNAPSHOT, str(tmp_path / "run1.json"))
+    with pytest.raises(TimeoutError):
+        _ = corpus.example_tree()
+    with pytest.raises(RuntimeError, match="TimeoutError"):
+        _ = corpus.example_tree()
+    assert requests == 1
+    monkeypatch.setenv(corpus.CORPUS_SNAPSHOT, str(tmp_path / "run2.json"))
+    assert corpus.example_tree() == corpus.example_tree() == {"file": 123}
+    assert requests == 2
+
+
+@pytest.mark.parametrize(("cpus", "gib", "slots"), [(4, 16, 1), (14, 48, 1), (14, 64, 2), (16, 96, 3)])
+def test_native_capacity_keeps_room_for_stack(cpus: int, gib: int, slots: int) -> None:
+    from scripts.testing.profiles import native_capacity
+
+    assert native_capacity(cpus=cpus, memory=gib << 30) == slots
+
+
+async def test_failed_fcm_records_blocked_evidence_and_elapsed_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+
+    async def unavailable(name: str, *_args: object, **_kwargs: object) -> bool:
+        assert name == "android-fcm"
+        run.result(name, "FAILED")
+        return False
+
+    monkeypatch.setattr(run, "step", unavailable)
+    run.status.update({step: "OK" for step in run.functional if not step.startswith(
+        ("android-notification", "android-calendar", "android-delivery", "android-fcm")
+    )})
+    run.result("stack", "OK")
+    await run.devices("android", 0, push=True)
+    assert run.status["android-notification-evidence"] == run.status["android-calendar-evidence"] == "BLOCKED android-fcm"
+    assert run.status["android-delivery"] == "BLOCKED android-fcm"
+    assert "android-delivery-evidence" not in run.status
+    report = parse_json_object((run.root / "summary.json").read_text())
+    assert report["functional_seconds"] is not None
+    assert report["functional_passed"] is False
+    assert report["within_300s_functional"] is False
+
+
+async def test_native_waiter_cancellation_keeps_actual_owner(tmp_path: Path) -> None:
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+    run.native_slots = asyncio.Semaphore(1)
+    queued = asyncio.Event()
+
+    async def wait() -> None:
+        queued.set()
+        async with run.native_slot("ios-files"):
+            pytest.fail("A second device acquired an occupied slot")
+
+    async with run.native_slot("android-resume"):
+        waiter = asyncio.create_task(wait())
+        _ = await queued.wait()
+        _ = waiter.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiter
+    async with run.native_slot("desktop-build"):
+        assert not run.native_waiting
+    trace = [parse_json_object(line) for line in (run.root / "native-slots.jsonl").read_text().splitlines()]
+    assert trace[1]["owners"] == trace[2]["owners"] == ["android-resume"]
+    waiting = trace[1]["waiting"]
+    assert isinstance(waiting, dict) and list(waiting) == ["ios-files"]
+    assert trace[2]["waiting"] == {}
+    assert trace[-1]["owners"] == []
+
+
+async def test_device_lanes_and_stress_profiles(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.profiles import STRESS_PROFILES, device_cases
+    from scripts.testing.run import Run
+
+    monkeypatch.setenv("K6_NO_THRESHOLDS", "true")
+    monkeypatch.setenv("PUSH_PROFILE", "production")
+    monkeypatch.setenv("PUSH_TEST_FCM_FILE", "external")
+    run = Run("", reports=tmp_path)
+    assert "K6_NO_THRESHOLDS" not in run.env
+    assert run.env["PUSH_PROFILE"] == "test"
+    assert "PUSH_TEST_FCM_FILE" not in run.env
+    calls: dict[str, dict[str, str]] = {}
+
+    run.native_slots = asyncio.Semaphore(1)
+    active = 0
+    android_started = asyncio.Event()
+    driver_ready = asyncio.Event()
+
+    async def record(name: str, *_args: object, extra: dict[str, str] | None = None, **_kwargs: object) -> bool:
+        nonlocal active
+        if name == "mobile-prepare":
+            assert not calls
+            return True
+        if name == "ios-driver":
+            async with asyncio.timeout(5):
+                _ = await android_started.wait()
+            assert not driver_ready.is_set()
+            driver_ready.set()
+            return True
+        assert extra is not None
+        if name.startswith("android-") and name != "android-fcm":
+            android_started.set()
+        if name.startswith("ios-") and extra.get("LINNEX_SIM_FILES"):
+            assert driver_ready.is_set()
+        assert name not in calls
+        calls[name] = extra
+        if name != "android-fcm":
+            active += 1
+            assert active == 1
+            await asyncio.sleep(0)
+            active -= 1
+        return True
+
+    monkeypatch.setattr(run, "step", record)
+    monkeypatch.setattr(run, "pytest_suite", record)
+    run.result("stack", "OK")
+    run.stack_ready.set()
+    await run.mobile(0)
+    assert driver_ready.is_set()
+    for index, case in enumerate(device_cases("ios")):
+        actual = calls.pop(f"ios-{case.name}")
+        assert case.environment(index).items() <= actual.items()
+    cases = list(device_cases("android"))
+    assert calls.pop("android-fcm")["PUSH_CHECK_OAUTH"] == "1"
+    assert len(calls) == len(cases)
+    for index, case in enumerate(cases):
+        actual = calls[f"android-{case.name}"]
+        assert case.environment(index).items() <= actual.items()
+        assert ("LINNEX_SIM_FCM_CHECKED" in actual) == case.push
+    calls.clear()
+    queues: list[str] = []
+    monkeypatch.setattr("scripts.testing.stack.wait_for_taskiq_idle", queues.append)
+    await run.stress()
+    assert queues == ["flows_worker"] * len(STRESS_PROFILES)
+    for profile in STRESS_PROFILES:
+        assert run.status[f"k6-{profile}-evidence"].startswith("FAILED")
+    assert list(calls) == ["k6-build", *(f"k6-{profile}" for profile in STRESS_PROFILES)]
+    assert {env["STRESS_BUNDLE"] for env in calls.values()} == {str(run.root / "flows.js")}
+
+
+@pytest.mark.parametrize(("started", "completed", "iterations", "dropped"), [
+    (0, 0, 0, 0), (5, 4, 4, 0), (5, 4, 5, 0), (5, 5, 5, 1), (5, 5, 5, 0),
+])
+def test_stress_requires_every_terminal_result(
+    tmp_path: Path, started: int, completed: int, iterations: int, dropped: int,
+) -> None:
+    import json
+
+    from scripts.testing.inventory import verify_stress
+
+    counts = {
+        "stress_a2a_started": started, "stress_a2a_completed": completed,
+        "stress_started__flow__a": started, "stress_completed__flow__a": completed,
+        "iterations": iterations, "dropped_iterations": dropped,
+    }
+    summary = tmp_path / "summary.json"
+    metrics = {key: {"values": {"count": n}} for key, n in counts.items() if n}
+    _ = summary.write_text(json.dumps({"stress_cases": ["flow__a"], "metrics": metrics}))
+    if started == completed == iterations == 5 and not dropped:
+        assert verify_stress(summary) == started
+    else:
+        with pytest.raises(ValueError, match="k6"):
+            _ = verify_stress(summary)
+
+
+def test_stress_cannot_replace_a_missing_branch_with_another_completion(tmp_path: Path) -> None:
+    import json
+
+    from scripts.testing.inventory import verify_stress
+
+    counts = {
+        "stress_a2a_started": 2, "stress_a2a_completed": 2, "iterations": 2,
+        "stress_started__flow__a": 1, "stress_started__flow__b": 1,
+        "stress_completed__flow__a": 2,
+    }
+    summary = tmp_path / "summary.json"
+    metrics = {key: {"values": {"count": n}} for key, n in counts.items()}
+    payload = {"stress_cases": ["flow__a", "flow__b"], "metrics": metrics}
+    _ = summary.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="flow__a=2/1 flow__b=0/1"):
+        _ = verify_stress(summary)
+
+    # Both counters can be absent when a case was never scheduled.
+    del metrics["stress_started__flow__b"]
+    metrics["stress_started__flow__a"]["values"]["count"] = 2
+    _ = summary.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="flow__b=0/0"):
+        _ = verify_stress(summary)
+
+
+def test_controller_does_not_certify_a_recovered_worker_crash(tmp_path: Path) -> None:
+    evidence = Evidence(tmp_path)
+    evidence.collect(["case"])
+    for phase in ("setup", "call", "teardown"):
+        evidence.record("case", phase, "passed")
+    assert evidence.complete
+    evidence.lost_workers.append("gw0")
+    assert not evidence.complete
+    assert not evidence.failed and not evidence.missing
+
+
+def test_stress_distinguishes_failed_tasks_from_interrupted_iterations(tmp_path: Path) -> None:
+    import json
+
+    from scripts.testing.inventory import verify_stress
+
+    counts = {
+        "stress_a2a_started": 7, "stress_a2a_completed": 1, "iterations": 5,
+        "stress_started__flow__a": 7, "stress_completed__flow__a": 1,
+        "stress_submit_error__flow__a": 1, "stress_unexpected_state__flow__a": 2,
+        "stress_timeout__flow__a": 1,
+    }
+    summary = tmp_path / "summary.json"
+    metrics = {key: {"values": {"count": n}} for key, n in counts.items()}
+    _ = summary.write_text(json.dumps({"stress_cases": ["flow__a"], "metrics": metrics}))
+    with pytest.raises(ValueError, match="submit_error=1,unexpected_state=2,timeout=1,unfinished=2"):
+        _ = verify_stress(summary)

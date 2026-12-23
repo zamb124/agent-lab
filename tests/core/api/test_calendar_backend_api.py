@@ -8,7 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from apps.realtime.models.platform_event_log import PlatformEventLog
+from core.calendar.reminders import calendar_notification_id
 from core.calendar.service import CalendarService
+from core.models.calendar_models import CalendarEvent
 from tests.fixtures.calendar_days import CALENDAR_DAYS, CalendarDay
 
 
@@ -490,124 +493,51 @@ async def test_calendar_integration_notifications_flag_roundtrip(
     assert reconnect_data["settings"]["notifications_enabled"] is True
 
 
+@pytest.mark.parametrize("by_email", [False, True], ids=["attendee_id", "email"])
 @pytest.mark.asyncio
-async def test_calendar_create_event_sends_invite_notification_by_attendee_id(
+async def test_calendar_create_event_sends_invite_notification(
     unique_id: str,
     frontend_client,
     auth_headers_system,
     auth_token_system_user2,
     system_user2_id: str,
-    monkeypatch,
+    by_email: bool,
 ) -> None:
     _ = auth_token_system_user2
-    sent_notifications: list[tuple[str, object]] = []
-
-    async def fake_notify_user(user_id: str, notification) -> None:
-        sent_notifications.append((user_id, notification))
-
-    monkeypatch.setattr("core.calendar.service.notify_user", fake_notify_user)
-
-    start_at = datetime.now(timezone.utc) + timedelta(hours=1)
-    end_at = start_at + timedelta(minutes=30)
-    create_payload = {
-        "title": f"Invite by attendee_id {unique_id}",
-        "kind": "event",
-        "source": "platform",
-        "mailbox_binding_id": f"mailbind_cal_{unique_id}",
-        "source_id": None,
-        "namespace": "tests",
-        "description": "Invite notification test",
-        "location": "Room A",
-        "status": "confirmed",
-        "timezone": "UTC",
-        "all_day": False,
-        "start_at": start_at.isoformat(),
-        "end_at": end_at.isoformat(),
-        "attendees": [{"attendee_id": system_user2_id}],
-        "recurrence_rule": None,
-        "recurrence_id": None,
-        "series_id": None,
-        "deep_link": None,
-        "metadata": {},
-    }
-    create_response = await frontend_client.post(
+    attendee = {"email": f"{system_user2_id}@system.com"} if by_email else {"attendee_id": system_user2_id}
+    start = datetime.now(timezone.utc) + timedelta(hours=2 if by_email else 1)
+    response = await frontend_client.post(
         "/frontend/api/calendar/events",
-        json=create_payload,
+        json={
+            "title": f"Invite {unique_id}",
+            "kind": "event",
+            "source": "platform",
+            "mailbox_binding_id": f"mailbind_cal_{unique_id}",
+            "namespace": "tests",
+            "description": "Invite notification test",
+            "location": "Room B" if by_email else "Room A",
+            "status": "confirmed",
+            "timezone": "UTC",
+            "all_day": False,
+            "start_at": start.isoformat(),
+            "end_at": (start + timedelta(minutes=45 if by_email else 30)).isoformat(),
+            "attendees": [attendee],
+        },
         headers=auth_headers_system,
     )
-    assert create_response.status_code == 200
-    created_event = create_response.json()
-    event_id = created_event["event_id"]
+    assert response.status_code == 200, response.text
+    event_id = response.json()["event_id"]
     try:
-        assert len(sent_notifications) == 1
-        notified_user_id, notification = sent_notifications[0]
-        assert notified_user_id == system_user2_id
-        assert notification.type.value == "calendar_new_event"
-        assert notification.service == "calendar"
-        assert notification.data["event_id"] == event_id
-    finally:
-        await frontend_client.delete(
-            f"/frontend/api/calendar/events/{event_id}",
-            headers=auth_headers_system,
-        )
-
-
-@pytest.mark.asyncio
-async def test_calendar_create_event_sends_invite_notification_by_attendee_email(
-    unique_id: str,
-    frontend_client,
-    auth_headers_system,
-    auth_token_system_user2,
-    system_user2_id: str,
-    monkeypatch,
-) -> None:
-    _ = auth_token_system_user2
-    sent_notifications: list[tuple[str, object]] = []
-
-    async def fake_notify_user(user_id: str, notification) -> None:
-        sent_notifications.append((user_id, notification))
-
-    monkeypatch.setattr("core.calendar.service.notify_user", fake_notify_user)
-
-    attendee_email = f"{system_user2_id}@system.com"
-    start_at = datetime.now(timezone.utc) + timedelta(hours=2)
-    end_at = start_at + timedelta(minutes=45)
-    create_payload = {
-        "title": f"Invite by attendee_email {unique_id}",
-        "kind": "event",
-        "source": "platform",
-        "mailbox_binding_id": f"mailbind_cal_{unique_id}",
-        "source_id": None,
-        "namespace": "tests",
-        "description": "Invite notification by email",
-        "location": "Room B",
-        "status": "confirmed",
-        "timezone": "UTC",
-        "all_day": False,
-        "start_at": start_at.isoformat(),
-        "end_at": end_at.isoformat(),
-        "attendees": [{"email": attendee_email}],
-        "recurrence_rule": None,
-        "recurrence_id": None,
-        "series_id": None,
-        "deep_link": None,
-        "metadata": {},
-    }
-    create_response = await frontend_client.post(
-        "/frontend/api/calendar/events",
-        json=create_payload,
-        headers=auth_headers_system,
-    )
-    assert create_response.status_code == 200
-    created_event = create_response.json()
-    event_id = created_event["event_id"]
-    try:
-        assert len(sent_notifications) == 1
-        notified_user_id, notification = sent_notifications[0]
-        assert notified_user_id == system_user2_id
-        assert notification.type.value == "calendar_new_event"
-        assert notification.service == "calendar"
-        assert notification.data["event_id"] == event_id
+        event = await CalendarEvent.objects.get(event_id=event_id)
+        invite = await PlatformEventLog.objects.get(event_id=calendar_notification_id(event, "invite"))
+        notice = invite.platform_event()
+        assert notice.company_id == event.company_id
+        assert notice.delivery is not None and notice.delivery.user_ids == [system_user2_id]
+        assert notice.type == "notify/calendar/calendar_new_event_received"
+        assert isinstance(notice.payload, dict)
+        assert notice.payload["kind"] == "calendar_new_event"
+        assert notice.payload["service"] == "calendar"
+        assert notice.payload["data"]["event_id"] == event_id
     finally:
         await frontend_client.delete(
             f"/frontend/api/calendar/events/{event_id}",

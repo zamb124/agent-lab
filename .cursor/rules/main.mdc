@@ -13,7 +13,7 @@ SaaS автоматизации средних компаний. Подписк�
 
 - Компании строят агентов во Flows (граф нод, isolated sandbox, skills, tools, MCP, datasources). Новые сценарии — flow, skill или capability без нового сервиса.
 - Lara (`flow_id=lara`) — ассистент всех SPA.
-- Расходы платформы (LLM, embeddings, STT/TTS, LiveKit, Sandbox) требуют billing span → settlement → `UsageRecord` → баланс компании по `billing.mdc`.
+- Единственный источник начисления по виду операции → `billing.mdc` § Канон.
 - Мульти-бренд: одна кодовая база, несколько apex-доменов, бренд по `Host` → `configuration.mdc` § Бренды.
 - Linnex Agent — одно приложение для любой ОС: окно ассистента с выбором модели и встроенный IDE-агент ACP; `local_*` исполняет только клиент на машине пользователя → `desktop.mdc`.
 
@@ -32,7 +32,8 @@ AI-first. UI, агенты, Sandbox, Flows, MCP, CLI, SDK, справка и с�
 | Бизнес-сущности и граф связей | `apps/networkle` | `NetworkleClient`, builtins `networkle_*` | `networkle.mdc` |
 | Страницы знаний | `apps/wiki` | `WikiClient`, builtins `wiki_*` | `wiki.mdc` |
 | Семантический индекс | `apps/rag`, `core/rag` | `RagClient`, индекс по `file_id` | `rag.mdc` |
-| Речь STT/TTS/VAD | `apps/voice`, `core/clients/voice_resolver.py` | `voice_resolver` | `voice.mdc` |
+| Запрос к модели | `apps/router` | `core.ai` | `ai_models.mdc` |
+| Речь | `apps/voice` | голосовая сессия | `voice.mdc` |
 | Складской учёт | `apps/stock` | `StockMoveEngine` | `stock.mdc` |
 | Витрина и заказ | `apps/shop` | `ShopOrderService`, `ShopService` | `shop.mdc` |
 | Геоданные и маршруты | `apps/geo` | `GeoClient` | `geo.mdc` |
@@ -44,7 +45,7 @@ AI-first. UI, агенты, Sandbox, Flows, MCP, CLI, SDK, справка и с�
 | Секреты и переменные | `apps/secrets` | `VariablesService`, `@var:` | `configuration.mdc` |
 | Расписания | `apps/scheduler` | `core/clients/scheduler_client.py` | `taskiq.mdc` |
 | События | шина `platform:events` (`core/events`) + bus `realtime` | `publish_event*` | `events.mdc` |
-| Деньги | billing spans (`core/tracing` + `core/billing`) | `traced_operation(billing_*)` | `billing.mdc` |
+| Деньги | `core/billing` | квитанция Router или расчётный span по виду операции | `billing.mdc` |
 | Исполнение на машине пользователя | `desktop/` (`linnex-core`) | `local_*`, `CLIENT_TOOL_RESULTS_MEDIA_TYPE` | `desktop.mdc` |
 
 ## Принципы
@@ -140,7 +141,7 @@ apps/<svc>/
 
 `sdk/` — `platform` → `sdk.mdc`. `scripts/gates/backend/sdk_isolation.py`.
 
-`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `sandbox`, `scheduler`, `scopes`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
+`core/` — общая библиотека и wire-контракты платформы. Состав top-level модулей документируется здесь: новый модуль — сначала запись в этом списке. Канон: `a2a`, `ai`, `api`, `app`, `app_state`, `auth`, `authz`, `billing`, `cache`, `calendar`, `capabilities`, `catalog`, `clients`, `code_contract`, `config`, `context`, `customers`, `data_tables`, `datasources`, `db`, `di`, `docs`, `documents`, `errors`, `events`, `facet_query`, `files`, `frontend`, `geoip`, `http`, `i18n`, `identity`, `imports`, `integrations`, `internal_context_headers`, `lanes`, `llm_context`, `logging`, `mail`, `middleware`, `models`, `namespace`, `observability`, `office`, `pagination`, `payments`, `platform_brand`, `push`, `python_runtime`, `rag`, `rag_indexing_schema`, `realtime`, `redis_inventory`, `request_scope`, `sandbox`, `scheduler`, `scopes`, `search`, `secrets`, `short_links`, `tasks`, `test_scope`, `text_transforms`, `tracing`, `types`, `ui_document`, `utils`, `variables`, `viz`, `voice`, `websocket`, `worktracker`. Клиенты к сервисам и внешним API — только `core/clients/`. Код для одного сервиса живёт в `apps/<svc>`: `ExecutionState` и контракты его полей — `apps/flows/src/state`, звонки LiveKit — `apps/sync`, схема поисковых провайдеров компании — `apps/search`.
 
 ## Типизация
 
@@ -225,7 +226,7 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | office | 8008 | Documents (`/documents`) |
 | browser | 8009 | Playwright + CDP |
 | search | 8010 | Platform Index Search, без ingress |
-| provider_litserve | 8014 | эмбеддинги, реранк, локальные STT/TTS/VAD |
+| inference | 8014 | локальные модели, память и очереди |
 | voice | 8015 | real-time голос |
 | worktracker | 8021 | WorkItem |
 | secrets | 8022 | переменные и секреты компании |
@@ -292,8 +293,8 @@ Python 3.14t free-threaded (`PYTHON_GIL=0`), FastAPI, Granian (uvicorn запр�
 | `worktracker.mdc` | любая задача — `WorkItem` |
 | `sync.mdc` | чат, звонки, упоминания |
 | `mail.mdc` | почта и календарь |
-| `voice.mdc` | STT/TTS/VAD через `voice_resolver` |
-| `provider_litserve.mdc` | локальный инференс |
+| `voice.mdc` | сессии STT/TTS/VAD |
+| `inference.mdc` | локальный инференс |
 | `invites.mdc` | invite JWT и short links |
 | `frontend.mdc` | core-базы; zero-import; i18n ru+en |
 | `ui_factories.mdc` | шесть фабрик |

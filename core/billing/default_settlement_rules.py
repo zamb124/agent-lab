@@ -5,7 +5,6 @@
 Источники spans с platform.billing.pending_settlement (operation_name при сохранении в БД):
 
 - llm.{model} — core/clients/llm/billing.py (record_llm_response на CLIENT span LLMClient)
-- flows.llm_resource.complete | .chat | .chat_with_tools — apps/flows/src/resources/wrappers/llm_resource.py
 - rag.embed.batch — core/ai/embedding_client.py
 - livekit.room.session_usage | livekit.egress.composite_usage | livekit.egress.segmented_usage
   — apps/sync/services/livekit_usage_spans.py (поминутное списание после завершения сессии / записи / речи в ленту)
@@ -73,37 +72,6 @@ def default_settlement_rules_document() -> SettlementRulesDocument:
                 usage_type=UsageType.LLM_REQUEST,
                 quantity_from=f"attr:{trace_attr.ATTR_LLM_TOTAL_TOKENS}",
                 match=SettlementRuleMatch(operation_name_prefix="llm."),
-            ),
-            SettlementRule(
-                rule_id="flows_llm_resource_qty",
-                priority=15,
-                resource_name="llm:*",
-                usage_type=UsageType.LLM_REQUEST,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(operation_name_prefix="flows.llm_resource."),
-            ),
-            SettlementRule(
-                rule_id="flows_llm_invoke_qty",
-                priority=16,
-                resource_name="llm:*",
-                usage_type=UsageType.LLM_REQUEST,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(operation_name_prefix="flows.llm."),
-            ),
-            SettlementRule(
-                rule_id="flows_evaluation_lab_llm",
-                priority=17,
-                resource_name="llm:*",
-                resource_name_from_span=True,
-                usage_type=UsageType.LLM_REQUEST,
-                quantity_from=f"attr:{trace_attr.ATTR_BILLING_QUANTITY}",
-                match=SettlementRuleMatch(
-                    operation_name_prefix="flows.evaluation_lab.",
-                    attribute_keys_present=[
-                        trace_attr.ATTR_BILLING_QUANTITY,
-                        trace_attr.ATTR_BILLING_RESOURCE_NAME,
-                    ],
-                ),
             ),
             SettlementRule(
                 rule_id="rag_embed_tokens",

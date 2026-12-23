@@ -10,8 +10,8 @@ text (Starlette/FastAPI допускают только одного «реци�
 * text JSON с полем ``type``:
 
   - ``{"type":"config","session":{...}}`` — опциональное stateful config;
-  - ``{"type":"speak","text":"..."}`` → ``session.synthesis_queue.put(text)``;
-  - ``{"type":"end_of_utterance"}`` → ``session.synthesis_queue.put(_END_OF_UTTERANCE)``;
+  - ``{"type":"speak","text":"..."}`` → ``enqueue_speak(session, text)``;
+  - ``{"type":"end_of_utterance"}`` → ``enqueue_end_of_utterance(session)``;
   - ``{"type":"end_recording"}`` — немедленный flush STT по открытому сегменту (перед закрытием клиентом WS);
 
 Никаких неявных дефолтов: незнакомый ``type`` или payload без обязательных
@@ -39,7 +39,7 @@ from apps.voice.services.speak_worker import (
     enqueue_speak,
 )
 from apps.voice.services.voice_client_channel import VoiceClientChannel
-from apps.voice.services.voice_session import MicFinalizeRequest, VoiceSession
+from apps.voice.services.voice_session import UPLINK_SAMPLE_RATE, MicFinalizeRequest, VoiceSession
 from apps.voice.services.voice_transport_interrupt import (
     VoiceTransportInterruptKind,
     execute_voice_transport_interrupt,
@@ -50,9 +50,6 @@ from core.logging import get_logger
 from core.types import parse_json_value, require_asgi_receive_message, require_json_object
 
 logger = get_logger(__name__)
-
-
-_UPLINK_DUMP_SAMPLE_RATE = 16000
 
 
 def _safe_session_id_for_filename(session_id: str) -> str:
@@ -109,7 +106,7 @@ class _UplinkDump:
         )
         path = os.path.join(self._dump_dir, name)
         wav = pcm_s16le_mono_to_wav(
-            bytes(self._buffer), sample_rate=_UPLINK_DUMP_SAMPLE_RATE
+            bytes(self._buffer), sample_rate=UPLINK_SAMPLE_RATE
         )
         with open(path, "wb") as fp:
             _ = fp.write(wav)
@@ -173,8 +170,7 @@ async def run_ws_receiver(
                         session_id=session.session_id,
                     )
                     continue
-                chunk_seq = session.record_pcm_chunk_from_client(ln)
-                await session.audio_in_queue.put(bytes_data)
+                chunk_seq = await session.enqueue_pcm(bytes_data)
                 if dump is not None:
                     dump.append(bytes_data)
                 if chunk_seq == 1 or chunk_seq % 128 == 0:
@@ -314,11 +310,9 @@ async def _handle_stop_playback(
     session: VoiceSession,
     channel: VoiceClientChannel,
 ) -> None:
-    was_active = session.is_tts_active
     await execute_voice_transport_interrupt(
         session=session,
         kind=VoiceTransportInterruptKind.STOP_PLAYBACK,
-        clear_tts_queues=True,
         reset_stt_vad=False,
         channel=channel,
         stt_provider=None,
@@ -327,8 +321,6 @@ async def _handle_stop_playback(
         peek_min_buffer_bytes=None,
         on_barge_in_timestamp=None,
     )
-    if was_active:
-        await channel.send_tts_state("stopped")
     logger.info(
         "voice.ws_receiver.stop_playback",
         session_id=session.session_id,

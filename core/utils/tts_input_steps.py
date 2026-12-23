@@ -1,8 +1,8 @@
 """Дополнительная подготовка текста для TTS по шагам из конфигурации модели.
 
-Порядок и набор шагов задаётся в ``ProviderLitserveTTSModelEntry.tts_input_steps``.
+Порядок и набор шагов задаётся в ``InferenceTTSModelEntry.tts_input_steps``.
 Базовая нормализация Unicode (``sanitize_text_for_speech_backend``) выполняется
-до этих шагов в LitServe / batch-клиентах.
+до этих шагов в Inference / batch-клиентах.
 """
 
 from __future__ import annotations

@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import inspect
-
 import pytest
 import pytest_asyncio
 
 from core.logging import get_logger
-from tests.hang_guard import bounded_call
 from tests.ui.e2e.storefront import feedback_storefront as feedback_storefront
 from tests.ui.e2e.storefront import zoned_storefront as zoned_storefront
 from tests.ui.perf.collector import (
@@ -61,9 +58,6 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             continue
         seconds = _resolve_ui_e2e_timeout_seconds(item)
         item.add_marker(pytest.mark.timeout(seconds, func_only=True), append=False)
-        if isinstance(item, pytest.Function) and inspect.iscoroutinefunction(item.obj):
-            # Keep the last half second for cancellation before the hard process deadline.
-            item.obj = bounded_call(item.obj, seconds - 0.5)
 
 
 @pytest_asyncio.fixture(autouse=True)

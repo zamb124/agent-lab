@@ -5,8 +5,6 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.files.reader.engine import read_files_to_envelope
 from core.files.reader.extract_cache import (
@@ -14,7 +12,7 @@ from core.files.reader.extract_cache import (
     load_file_extract,
     store_file_extract,
 )
-from core.files.reader.models import ReadFileArgs, StopReason
+from core.files.reader.models import ReadFileArgs, ReadFileEnvelope, StopReason
 from core.types import require_json_object
 from tests.core.files.corpus.e2e_helpers import (
     assert_files_read_envelope_body,
@@ -22,15 +20,13 @@ from tests.core.files.corpus.e2e_helpers import (
 )
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import (
-    build_corpus_extract,
     require_corpus_bytes,
     store_corpus_in_files_service,
 )
+from tests.fixtures.file_reader import CorpusReader
 from tests.fixtures.s3 import require_s3_configured
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
 
 _TEXT = "fake-text.txt"
 _CSV = "stanley-cups.csv"
@@ -41,15 +37,14 @@ _IMAGE = "img/example.jpg"
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_files_to_envelope_from_persisted_file(
     frontend_di,
-    unique_id: str,
     mock_llm_with_queue,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     args = ReadFileArgs(names=[file_ref.original_name], budget=180_000)
 
     envelope = await read_files_to_envelope([file_ref], args, tool_name="read_file")
@@ -64,15 +59,14 @@ async def test_read_files_to_envelope_from_persisted_file(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_extract_cache_hit_on_drilldown(
     frontend_di,
-    unique_id: str,
     mock_llm_with_queue,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "book-war-and-peace-1225p.txt")
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
     first_args = ReadFileArgs(names=[file_ref.original_name], budget=2_000)
@@ -95,15 +89,14 @@ async def test_extract_cache_hit_on_drilldown(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_extract_cache_miss_reextracts_without_crash(
     frontend_di,
-    unique_id: str,
     mock_llm_with_queue,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _CSV)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
     args = ReadFileArgs(names=[file_ref.original_name], budget=180_000)
@@ -124,18 +117,17 @@ async def test_extract_cache_miss_reextracts_without_crash(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_multi_file_batch_mixed_lanes(
     frontend_di,
-    unique_id: str,
     mock_llm_with_queue,
 ) -> None:
     require_s3_configured()
     mock_llm_with_queue(["MOCK_VISION"])
     pdf_entry = next(e for e in POSITIVE if e.relative_path == _PDF)
     image_entry = next(e for e in POSITIVE if e.relative_path == _IMAGE)
-    pdf_ref = await store_corpus_in_files_service(frontend_di, pdf_entry, unique_id=unique_id)
-    image_ref = await store_corpus_in_files_service(frontend_di, image_entry, unique_id=unique_id)
+    pdf_ref = await store_corpus_in_files_service(frontend_di, pdf_entry)
+    image_ref = await store_corpus_in_files_service(frontend_di, image_entry)
 
     args = ReadFileArgs(names=[pdf_ref.original_name, image_ref.original_name], budget=180_000, image_mode="ocr")
     envelope = await read_files_to_envelope([pdf_ref, image_ref], args, tool_name="read_file")
@@ -148,39 +140,40 @@ async def test_multi_file_batch_mixed_lanes(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_file_tool_missing_name_returns_error_result(
+    signed_tool_actor: str,
+    builtin_tool: BuiltinTool,
     frontend_di,
-    unique_id: str,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id="test_user")
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=signed_tool_actor)
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run({"names": ["definitely-missing.txt", file_ref.original_name]}, state),
+        await builtin_tool(read_file.name).run({"names": ["definitely-missing.txt", file_ref.original_name]}, state),
         "read_file.missing",
     )
+    result = ReadFileEnvelope.model_validate(payload)
+    missing, found = result.files
     assert payload["success"] is True
-    assert payload["files"][0]["success"] is False
-    assert payload["files"][0]["stop_reason"] == "error"
-    assert payload["files"][1]["success"] is True
+    assert missing.success is False and missing.stop_reason == "error"
+    assert found.success is True
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_capability_files_read_returns_single_file_result(
     sandbox_client,
     frontend_di,
     system_user_id: str,
-    unique_id: str,
     mock_llm_with_queue,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _XLSX)
     _ = require_corpus_bytes(entry)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
     response = await sandbox_client.call(
@@ -197,20 +190,14 @@ async def test_capability_files_read_returns_single_file_result(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_manual_extract_store_roundtrip(
+    corpus_reader: CorpusReader,
     unique_id: str,
-    mock_llm_with_queue,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    extract = await build_corpus_extract(
-        entry,
-        unique_id=unique_id,
-        mock_llm_with_queue=mock_llm_with_queue,
-        file_id="manual-roundtrip-id",
-    )
+    _, extract = await corpus_reader(_TEXT)
+    extract.file_id = f"manual-roundtrip-{unique_id}"
     await store_file_extract(extract)
-    loaded = await load_file_extract(file_id="manual-roundtrip-id", checksum=extract.source_checksum)
+    loaded = await load_file_extract(file_id=extract.file_id, checksum=extract.source_checksum)
     assert loaded is not None
     assert loaded.page_layout.pages_total == extract.page_layout.pages_total
     assert loaded.source_checksum == extract.source_checksum

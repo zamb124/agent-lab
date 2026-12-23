@@ -7,9 +7,8 @@ import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helper
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/platform-button.js';
-import { q, qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, loadStylesheet, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 const RESET_HREF = '/core/frontend/static/assets/css/reset.css';
 
 const FORBIDDEN_PRIMARY_FONTS = new Set([
@@ -35,25 +34,6 @@ if (!customElements.get('shadow-button-typography-probe')) {
 }
 
 /**
- * @param {string} href
- */
-function loadStylesheet(href: any) {
-    return new Promise<void>((resolve, reject) => {
-        const existing = q(document, `link[rel="stylesheet"][href="${href}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = (document.createElement('link') as TestEl);
-        link.rel = 'stylesheet';
-        link.href = href;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`Failed to load stylesheet: ${href}`));
-        document.head.appendChild(link);
-    });
-}
-
-/**
  * @param {string} fontFamily
  */
 function primaryFontName(fontFamily: any) {
@@ -75,7 +55,7 @@ describe('platform typography runtime', () => {
     beforeEach(async () => {
         resetPlatformState();
         bootstrapTestBus();
-        await loadStylesheet(TOKENS_HREF);
+        await ensureTokensLoaded();
         await loadStylesheet(RESET_HREF);
         await document.fonts.ready;
     });

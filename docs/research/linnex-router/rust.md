@@ -2,7 +2,7 @@
 
 [К решению](README.md) · [Архитектура](architecture.md) · [Программа испытаний](plan.md)
 
-**Решение принято.** [Router](../../../apps/router/README.md) — выделенный Rust-сервис на Axum, Tokio и reqwest. `provider_litserve` отвечает за локальный инференс. Сравнение ниже сохраняет технические основания выбора и список проверок для реализации. Ускорение на реальном трафике предстоит измерить по [плану](plan.md).
+**Решение принято.** [Router](../../../apps/router/README.md) — выделенный Rust-сервис на Axum, Tokio и reqwest. `inference` отвечает за локальный инференс. Сравнение ниже сохраняет технические основания выбора и список проверок для реализации. Ускорение на реальном трафике предстоит измерить по [плану](plan.md).
 
 ## 1.t1.a · Что измерено локально 22.12.2026
 
@@ -35,7 +35,7 @@
 
 ## 2. agentgateway как готовый процесс
 
-Проверены [v1.8.1](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.1), [workspace](https://github.com/agentgateway/agentgateway/blob/v1.8.1/Cargo.toml), [типы маршрутов](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/llm/src/lib.rs#L153) и [таблица преобразований](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/agentgateway/src/llm/mod.rs#L350). Apache-2.0. Есть Chat, Messages, Responses, Embeddings, Realtime, Gemini, Rerank и passthrough. Эти перечисления сами по себе не гарантируют взаимный перевод всех форматов или поддержку схемы конкретного LitServe.
+Проверены [v1.8.1](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.1), [workspace](https://github.com/agentgateway/agentgateway/blob/v1.8.1/Cargo.toml), [типы маршрутов](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/llm/src/lib.rs#L153) и [таблица преобразований](https://github.com/agentgateway/agentgateway/blob/v1.8.1/crates/agentgateway/src/llm/mod.rs#L350). Apache-2.0. Есть Chat, Messages, Responses, Embeddings, Realtime, Gemini, Rerank и passthrough. Эти перечисления сами по себе не гарантируют взаимный перевод всех форматов или поддержку схемы конкретного Inference.
 
 - [Standalone и динамические обновления](https://agentgateway.dev/docs/standalone/latest/documentation/about/introduction/), [архитектура Kubernetes](https://agentgateway.dev/docs/kubernetes/latest/documentation/about/architecture/) позволяют начать с процесса и небольшого набора маршрутов. Не вводить новый Kubernetes-контроллер только ради первого теста.
 - [Внешняя авторизация](https://agentgateway.dev/docs/standalone/latest/documentation/configuration/security/external-authz/) и [ключи поставщика](https://agentgateway.dev/docs/standalone/latest/documentation/llm/api-keys/) дают место для интеграции. Проверить, передаются ли в проверку нужные данные до выбора, можно ли безопасно связать ответ с каждой реальной попыткой, как быстро проходит отзыв. Документация latest может опережать тег.

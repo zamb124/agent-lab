@@ -78,3 +78,26 @@ async def test_backend_personas(
             actor.headers.clear()
             assert actor.headers == {"Authorization": f"Bearer {raw}"}
             assert raw not in repr(actor)
+
+
+async def test_company_sessions_bind_each_owner_before_parallel_setup(
+    accounts: Accounts, auth_token_system: str, auth_token_company2: str,
+) -> None:
+    with pytest.raises(ValueError, match="different company"):
+        _ = accounts.sessions(auth_token_company2, auth_token_system)
+    sessions = accounts.sessions(auth_token_system, auth_token_company2)
+    barrier = asyncio.Barrier(2)
+    owners: dict[str, str] = {}
+
+    async def record(actor: Principal) -> None:
+        async with actor.context() as context:
+            _ = await barrier.wait()
+            assert context.active_company and context.user
+            owners[context.active_company.company_id] = context.user.user_id
+
+    async with asyncio.timeout(5):
+        await sessions.prepare_companies(record)
+    assert owners == {
+        accounts.primary.company.company_id: accounts.primary.owner_id,
+        accounts.secondary.company.company_id: accounts.secondary.owner_id,
+    }

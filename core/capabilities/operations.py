@@ -21,6 +21,7 @@ from core.capabilities import (
     verify_execution_context,
 )
 from core.capabilities.cancellation import TaskCancellation
+from core.capabilities.codegen import CodegenAttemptsExhausted
 from core.capabilities.models import DelegatedRead
 from core.capabilities.tokens import assert_capability_allowed, execution_identity_digest
 from core.clients.redis_client import RedisClient
@@ -41,6 +42,7 @@ from core.types import (
     JsonValue,
 )
 from core.utils.time import utcnow
+from core.websocket.command_router import WsCommandError
 
 
 def issue_platform_effect(request: CapabilityCallRequest, effect: PlatformEffect) -> PlatformEffectEnvelope:
@@ -187,8 +189,13 @@ async def invoke_operation(
         raise HTTPException(status_code=504, detail="Capability execution timed out") from exc
     except MailError as exc:
         raise_http_for_mail_error(exc)
+    except CodegenAttemptsExhausted as exc:
+        raise WsCommandError(
+            "ws_invalid_payload", str(exc), error_code="attempts_exceeded",
+            error_params={"attempts": exc.attempts, "language": exc.language},
+        ) from exc
     except InvalidOperationArguments as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise WsCommandError("ws_invalid_payload", str(exc), error_code=exc.error_code) from exc
     except ValidationError as exc:
         raise HTTPException(
             status_code=422, detail=exc.errors(include_input=False, include_url=False, include_context=False),

@@ -10,11 +10,12 @@ from core.ai.models import (
     ArtificialAnalysisIndices,
     LLMModelScore,
 )
+from core.ai.models.model_record import model_is_blocked
 from core.ai.providers import AICapability
 from core.ai.requirements import AIRequestRequirements, model_satisfies_requirements
 
 _SIZE_RE = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)\s*([bm])\b", re.IGNORECASE)
-_ROUTER_MODEL_IDS = frozenset({"openrouter/free", "free"})
+OPENROUTER_ROUTER_MODEL_ID = "openrouter/free"
 _NON_TEXT_CHAT_OUTPUT = frozenset({"image", "audio", "music", "video"})
 
 @dataclass(frozen=True)
@@ -63,8 +64,8 @@ def _raw_catalog_text(record: AIModelRecord) -> str:
     return " ".join(parts)
 
 
-def _is_provider_router_model(record: AIModelRecord) -> bool:
-    return record.model_id in _ROUTER_MODEL_IDS
+def is_pool_aggregator(provider: str, model: str) -> bool:
+    return provider == "openrouter" and model == OPENROUTER_ROUTER_MODEL_ID
 
 
 def _modality_mismatch_penalty(record: AIModelRecord, capability: AICapability) -> float:
@@ -94,7 +95,7 @@ def catalog_heuristic(
     record: AIModelRecord,
     capability: AICapability,
 ) -> tuple[float, dict[str, float]]:
-    if _is_provider_router_model(record):
+    if is_pool_aggregator(record.provider, record.model_id):
         breakdown = {
             "router_fallback": 5.0,
         }
@@ -120,7 +121,7 @@ def catalog_heuristic(
 
     modality_penalty = _modality_mismatch_penalty(record, capability)
     availability_penalty = 0.0
-    if record.availability_status in {"disabled", "unavailable"}:
+    if model_is_blocked(record.availability_status):
         availability_penalty = 1000.0
     elif record.availability_status == "available":
         availability_penalty = -1.0
@@ -278,23 +279,3 @@ def _match_artificial_analysis(
     if len(slugs) != 1:
         return None
     return indices_by_slug[slugs[0]]
-
-
-def sort_model_records(
-    records: Iterable[AIModelRecord],
-    capability: AICapability,
-    requirements: AIRequestRequirements,
-    *,
-    overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay] | None = None,
-) -> list[AIModelRecord]:
-    overlay_map = overlays or {}
-    return sorted(
-        records,
-        key=lambda record: compute_platform_model_score(
-            record,
-            capability,
-            overlay=overlay_map.get((record.provider, record.model_id)),
-            requirements=requirements,
-        ).score,
-        reverse=True,
-    )

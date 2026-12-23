@@ -16,30 +16,18 @@ from pydantic import BaseModel
 
 from apps.voice.di import Di
 from core.ai.runtime import transcribe_audio_bytes
-from core.authz.models import AuthzObject
 from core.billing.service import COST_ORIGIN_PLATFORM
-from core.billing.speech_usage import record_stt_usage_span
+from core.billing.speech_usage import record_stt_usage_span, require_speech_billing_subjects
 from core.clients.speech_override import SpeechOverride, SpeechProviderName
-from core.context import get_context, require_context
 from core.files.audio_probe import probe_audio_duration_seconds_from_upload
 from core.files.media.ffmpeg_wav import transcode_audio_bytes_to_wav_pcm16_mono
 from core.logging import get_logger
+from core.request_scope import require_company_viewer
 from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
 
 transcribe_router = APIRouter(prefix="/api/v1", tags=["voice-transcribe"])
-
-
-async def _require_company_view_when_user_context(
-    di: Di,
-    *,
-    company_id: str,
-) -> None:
-    context = get_context()
-    if context is None or context.active_company is None:
-        return
-    await di.authz_service.require_can_view(AuthzObject.company(company_id))
 
 
 class TranscribeResponse(BaseModel):
@@ -67,24 +55,14 @@ async def transcribe_audio(
     language: Annotated[str | None, Form()] = None,
 ) -> TranscribeResponse:
     """Транскрибирует загруженный аудиофайл через платформенный STT-провайдер."""
+    company_id = (await require_company_viewer(di.authz_service)).company_id
+    user, company = require_speech_billing_subjects()
     audio_bytes = await file.read()
     if not audio_bytes:
         raise WsCommandError("unprocessable", "File is empty.", error_code="ws_invalid_payload")
 
     filename = file.filename or "audio.bin"
     content_type = file.content_type or "application/octet-stream"
-
-    ctx = require_context()
-    company = ctx.active_company
-    if company is None or company.company_id == "":
-        raise WsCommandError(
-            "unauthorized",
-            "Active company is not set in the request context.",
-            error_code="unauthorized",
-        )
-    company_id = company.company_id
-
-    await _require_company_view_when_user_context(di, company_id=company_id)
 
     override = SpeechOverride(provider=provider, model=model, language=language)
 
@@ -133,13 +111,13 @@ async def transcribe_audio(
             "voice.transcribe.stt_usage_skipped",
             reason=str(exc),
             company_id=company_id,
-            user_id=ctx.user.user_id,
+            user_id=user.user_id,
             provider=result.provider,
             size_bytes=len(audio_bytes),
         )
     else:
         await record_stt_usage_span(
-            user=ctx.user,
+            user=user,
             company=company,
             provider=result.provider,
             audio_seconds=audio_seconds,

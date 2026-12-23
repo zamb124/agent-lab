@@ -441,7 +441,12 @@ def default_ports(models_text: str) -> dict[str, int]:
     match = DEFAULT_PORTS_RE.search(models_text)
     if match is None:
         return {}
-    return {name: int(port) for name, port in re.findall(r'"([a-z_]+)":\s*(\d+)', match.group(1))}
+    ports = {name: int(port) for name, port in re.findall(r'"([a-z_]+)":\s*(\d+)', match.group(1))}
+    # Inference listens on a private port and is not a client destination.
+    inference = re.search(r"^class InferenceInfraConfig\(BaseModel\):\n((?:[ \t].*\n|\n)*)", models_text, re.M)
+    if inference and (port := re.search(r"^    gateway_port: int = (\d+)$", inference.group(1), re.M)):
+        ports["inference"] = int(port.group(1))
+    return ports
 
 
 def core_listed(main_text: str) -> list[str]:

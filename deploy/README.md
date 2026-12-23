@@ -1,6 +1,6 @@
 # Деплой Платформы
 
-Платформа разворачивается единым **Helm-чартом** в **MicroK8s** на одной ноде `master` (`77.91.94.127`). GPU (LitServe) на той же машине. Всё для деплоя — [`deploy/helm/agent-lab/`](helm/agent-lab/).
+Платформа разворачивается единым **Helm-чартом** в **MicroK8s** на одной ноде `master` (`77.91.94.127`). GPU (Inference) на той же машине. Всё для деплоя — [`deploy/helm/agent-lab/`](helm/agent-lab/).
 
 См. также:
 - [`cluster-setup.md`](cluster-setup.md) — одноразовая настройка нод кластера (MicroK8s install, GPU, лейблы).
@@ -17,7 +17,8 @@ MicroK8s (одна нода)
     ├── redis StatefulSet (PVC 10Gi)
     ├── application Deployments (flows, frontend, networkle, rag, sync, worktracker, scheduler-api, office, voice, browser, search)
     ├── worker Deployments (flows-worker x2, scheduler, rag-worker, sync-worker, networkle-worker, idle-worker)
-    ├── provider-litserve (nvidia.com/gpu: 1) + nvidia-device-plugin DaemonSet
+    ├── router (ClusterIP, TCP 8030)
+    ├── inference (nvidia.com/gpu: 1) + nvidia-device-plugin DaemonSet
     ├── livekit + livekit-egress + coturn DaemonSet (hostNetwork)
     ├── onlyoffice Deployment
     ├── observability: loki, tempo, grafana, alloy
@@ -27,9 +28,11 @@ MicroK8s (одна нода)
 
 `ytai.tech` — отдельный хост `84.38.184.105`, не namespace `platform`.
 
-### LitServe на master
+### Inference на master
 
-В [`values.yaml`](helm/agent-lab/values.yaml): `litserve.nodeName: master`, `gpuNodeNames: [master]`. Под получает `nvidia.com/gpu: 1`. Taint `dedicated=gpu` не используется.
+Router доступен приложениям по `http://router:8030`. При `inference.enabled=false` продолжают работать внешний каталог и внешние поставщики. Внутренний Service Inference доступен только Router на TCP 8014. Prometheus разрешён только TCP 9090. Публичного маршрута к реплике нет. `make k8s-lint` проверяет три конфигурации с CUDA, с CPU и без локальных моделей. В кластере дополнительно проверьте применение NetworkPolicy сетевым плагином.
+
+В [`values.yaml`](helm/agent-lab/values.yaml): `inference.nodeName: master`, `gpuNodeNames: [master]`. Под получает `nvidia.com/gpu: 1`. Taint `dedicated=gpu` не используется.
 
 ## CI/CD и релиз
 
@@ -37,22 +40,22 @@ MicroK8s (одна нода)
 
 Канон выкатки — **`make prod`** ([`deploy/scripts/prod.sh`](scripts/prod.sh)) на машине с репозиторием, Docker, kubectl, helm и ключом `linnex.cr.cloud.ru` (`CLOUD_RU_KEY_ID` / `CLOUD_RU_KEY_SECRET` или связка ключей `cloudru-linnex` на macOS).
 
-Для проверки кандидата до выкатки `bash deploy/scripts/prod.sh --publish-images` публикует образы приложения и GPU из HEAD без изменения кластера. После проверки `make prod` использует эти же образы.
+Для проверки кандидата до выкатки `bash deploy/scripts/prod.sh --publish-images` публикует образы приложения, Router и Inference из HEAD без изменения кластера. После проверки `make prod` использует эти же образы.
 
 `make prod` идемпотентно:
 
 1. берёт immutable тег из первых 7 символов `HEAD`;
-2. собирает и пушит в `linnex.cr.cloud.ru` только отсутствующие образы `agent-lab:<sha>`, `agent-lab-gpu:<sha>` и `agent-lab-postgres` по ревизии `deploy/postgres`;
+2. собирает и пушит в `linnex.cr.cloud.ru` только отсутствующие образы `agent-lab:<sha>`, `agent-lab-router:<sha>`, `agent-lab-gpu:<sha>` и `agent-lab-postgres` по ревизии `deploy/postgres`;
 3. делает pre-pull на ноде через Secret `linnex-cr-pull`;
 4. запускает `make k8s-deploy IMAGE_TAG=<sha>` и затем `cluster-health.sh`.
 
 [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) намеренно не собирает прод: hosted job падает с подсказкой использовать `make prod`. SSH, SCP и `docker compose` в контуре продакшена запрещены.
 
-Базовые образы `agent-lab-base` и `agent-lab-base-gpu` собираются workflows `build-base.yml` / `build-base-gpu.yml` и тоже пушатся в `linnex.cr.cloud.ru`. Test-compose image `agent-lab-test-a2a:<hash>` предсобирает workflow `build-test-images.yml` на GitVerse runner `linnex-mac`; при offline runner'е `make test-up` собирает отсутствующий exact image локально. `provider_litserve` в test-up запускается host-local вместе с остальными сервисами.
+Базовые образы `agent-lab-base` и `agent-lab-base-gpu` собираются workflows `build-base.yml` / `build-base-gpu.yml` и тоже пушатся в `linnex.cr.cloud.ru`. Test-compose image `agent-lab-test-a2a:<hash>` предсобирает workflow `build-test-images.yml` на GitVerse runner `linnex-mac`; при offline runner'е `make test-up` собирает отсутствующий exact image локально. `inference` в test-up запускается host-local вместе с остальными сервисами.
 
-Полный список секретов: [`deploy/github-actions-secrets-checklist.md`](github-actions-secrets-checklist.md). Логика подстановки нод для ручного Helm-деплоя: [`deploy/scripts/build_helm_node_sets.sh`](scripts/build_helm_node_sets.sh).
+Полный список секретов: [`deploy/github-actions-secrets-checklist.md`](github-actions-secrets-checklist.md). Для ручного запуска Helm [скрипт размещения](scripts/build_helm_node_sets.sh) принимает `APPS_NODE` для приложений и Router, `INFERENCE_NODE` для локальных моделей. Параметр `SERVICE_OVERRIDES=router=auto,inference=master` имеет приоритет.
 
-**Локальный `make k8s-deploy`** использует pull secret `linnex-cr-pull`, который создаётся скриптами Cloud.ru/прод-деплоя. Обычный релиз ставит `agent-lab` и `agent-lab-gpu` с одним `image.tag`. `latest` для платформенного образа запрещён. Диск ≥85% включает image GC — **`make k8s-gpu-prune`**.
+**Локальный `make k8s-deploy`** использует pull secret `linnex-cr-pull`, который создаётся скриптами Cloud.ru/прод-деплоя. Обычный релиз ставит `agent-lab`, `agent-lab-router` и `agent-lab-gpu` с одним `image.tag`. `latest` для платформенного образа запрещён. Диск ≥85% включает image GC — **`make k8s-gpu-prune`**.
 
 Никакого `docker compose` в проде. Один helm-релиз. Ошибка **`another operation ... is in progress`**: **`make k8s-helm-clear-pending`**.
 
@@ -66,16 +69,17 @@ MicroK8s (одна нода)
 
 ### Состав приложений: Helm и `cluster-health.sh`
 
-Канон процессов локально — **[`scripts/dev/run.py`](../scripts/dev/run.py)** с прямыми entrypoint-ами сервисов и воркеров. В Kubernetes тот же набор задаётся **`deploy/helm/agent-lab/values.yaml`** (`applications`, `workers`, `litserve`, внешние блоки).
+Канон процессов локально — **[`scripts/dev/run.py`](../scripts/dev/run.py)** с прямыми entrypoint-ами сервисов и воркеров. В Kubernetes тот же набор задаётся **`deploy/helm/agent-lab/values.yaml`** (`applications`, `workers`, `inference`, внешние блоки).
 
 | Зона | Источник | Проверка после деплоя |
 |------|----------|------------------------|
 | HTTP-приложения | `applications.*` → Deployments/Services из **`templates/30-apps/`** | Имена в **`EXPECTED_DEPLOYMENTS`** в [`deploy/scripts/cluster-health.sh`](scripts/cluster-health.sh) должны совпадать с включёнными сервисами (включая `secrets`, `wiki`, `worktracker`, `search`) |
 | Воркеры TaskIQ | `workers.*` → **`templates/40-workers/`** | Те же имена в **`EXPECTED_DEPLOYMENTS`** (`flows-worker`, `scheduler`, `rag-worker`, `sync-worker`, `networkle-worker`, `networkle-summary-worker`, `idle-worker`, `search-worker`). Health также ловит OOM/`worker-0 is dead` у idle/search |
-| LitServe | `litserve.*` → **`templates/50-gpu/litserve.yaml`** | `provider-litserve` в **`EXPECTED_DEPLOYMENTS`**; при **`litserve.enabled: false`** уберите его из списка и из Ingress (правила **`/litserve`** рендерятся только если LitServe включён) |
+| Router | `templates/30-apps/router.yaml` | Обязателен для локальных и внешних моделей |
+| Inference | `inference.*` → `templates/50-gpu/inference.yaml` | Проверка кластера требует реплику, когда у Router задан `ROUTER_INFERENCE_URL` |
 | Прочие деплойменты | livekit, onlyoffice, grafana и т.д. в **`templates/60-external/`**, **`70-observability/`** | Уже перечислены в **`EXPECTED_DEPLOYMENTS`** / **`EXPECTED_STATEFULSETS`** / **`EXPECTED_DAEMONSETS`** |
 
-**Правило:** если через values отключаете компонент (**`enabled: false`**), синхронно правьте **`deploy/scripts/cluster-health.sh`** (уберите соответствующее имя из ожидаемых списков). Шаблон **`templates/80-ingress/platform-ingress.yaml`** не добавляет правило для выключенного приложения или для **`litserve.enabled: false`** / **`applications.voice.enabled: false`**, чтобы не оставался backend без Service.
+**Правило:** если через values отключаете другой компонент (**`enabled: false`**), синхронно правьте **`deploy/scripts/cluster-health.sh`** (уберите соответствующее имя из ожидаемых списков). Шаблон **`templates/80-ingress/platform-ingress.yaml`** не добавляет правило для выключенного приложения или для **`applications.voice.enabled: false`**, чтобы не оставался backend без Service.
 
 ### Первый `helm install`: «invalid ownership metadata» у Secret `platform-secrets`
 
@@ -130,7 +134,7 @@ kubectl delete secret platform-secrets -n platform
 | `POSTGRES_PASSWORD` | пароль БД, общий для всех сервисных схем |
 | `OPENFGA_API_TOKEN` | preshared key OpenFGA (`platform-secrets.openfga-api-token`); `openssl rand -hex 32` |
 | `AUTH_JWT_SECRET` | подпись session JWT |
-| `HF_TOKEN` | (опционально) Hugging Face token для litserve |
+| `HF_TOKEN` | (опционально) Hugging Face token для inference |
 | `AUTH_YANDEX_CLIENT_ID` / `AUTH_YANDEX_CLIENT_SECRET` | OAuth Yandex |
 | `AUTH_GOOGLE_CLIENT_ID` / `AUTH_GOOGLE_CLIENT_SECRET` | OAuth Google |
 | `AUTH_GITHUB_CLIENT_ID` / `AUTH_GITHUB_CLIENT_SECRET` | OAuth GitHub |
@@ -144,9 +148,11 @@ kubectl delete secret platform-secrets -n platform
 | `GRAFANA_ADMIN_PASSWORD` | пароль admin@grafana |
 | `TELEGRAM_ALERTS_BOT_TOKEN` / `TELEGRAM_ALERTS_CHAT_ID` | (опционально) доставка Grafana-алертов в Telegram (бот @linnex_alerts_bot → группа LinnexAlerts) |
 | `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` | (опционально) LLM провайдеры zero-price catalog |
-| `LLM__GROQ__API_KEY` / `LLM__CEREBRAS__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__GITHUB__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` | (опционально) LLM провайдеры |
+| `LLM__GROQ__API_KEY` / `LLM__CEREBRAS__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` | (опционально) LLM провайдеры |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__YANDEX__API_KEY` | (опционально) LLM провайдеры |
-| `STT_CLOUD_RU_API_KEY` | (опционально) GitHub → `STT__CLOUD_RU__API_KEY` → Secret `stt-cloud-ru-api-key` → Pod env `VOICE__STT__CLOUD_RU__API_KEY` |
+| `ROUTER_CONTROL_TOKEN` | Допуск между Router и Frontend |
+| `ROUTER_INFERENCE_TOKEN` | Отдельный токен между Router и Inference |
+| `STT_CLOUD_RU_API_KEY` / `TTS_CLOUD_RU_API_KEY` | Платформенная речь Cloud.ru при допуске на Frontend |
 | `RAG_EMBEDDING_API_KEY` | (опционально) RAG embeddings (если отличается от LLM) |
 | `SEARCH__TINYFISH__API_KEY` / `SEARCH__LINKUP__API_KEY` / `SEARCH__SERPER__API_KEY` / `SEARCH__TAVILY__API_KEY` | (опционально) ключи провайдеров Search MCP |
 | `MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD` | (опционально) ISPmanager authinfo password для `mail.system` (company `system`); hosts/user — в `app-conf.k8s-overlay.json` |
@@ -259,7 +265,7 @@ deploy/helm/agent-lab/
     ├── 40-workers/
     │   └── deployments.yaml          # range по values.workers (init-containers wait-postgres + db-migrate)
     ├── 50-gpu/
-    │   ├── litserve.yaml             # nodeSelector: accelerator=nvidia-gpu, nvidia.com/gpu: 1
+    │   ├── inference.yaml             # nodeSelector: accelerator=nvidia-gpu, nvidia.com/gpu: 1
     │   └── nvidia-device-plugin.yaml # NVIDIA k8s-device-plugin DaemonSet
     ├── 60-external/                  # livekit, livekit-egress, coturn DaemonSet, onlyoffice
     ├── 70-observability/             # loki, tempo, grafana, alloy DaemonSet + ServiceAccount/RBAC

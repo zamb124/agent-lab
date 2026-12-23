@@ -50,6 +50,7 @@ fi
 REGISTRY="linnex.cr.cloud.ru"
 APP_IMAGE="${REGISTRY}/agent-lab:${TAG}"
 GPU_IMAGE="${REGISTRY}/agent-lab-gpu:${TAG}"
+ROUTER_IMAGE="${REGISTRY}/agent-lab-router:${TAG}"
 PG_IMAGE="${REGISTRY}/agent-lab-postgres:latest"
 
 log_section "prod ${TAG}"
@@ -139,6 +140,16 @@ else
     "${TREE}"
 fi
 
+if have_manifest agent-lab-router "${TAG}"; then
+  log_skip "образ ${ROUTER_IMAGE}"
+else
+  ensure_tree
+  log_do "сборка ${ROUTER_IMAGE}"
+  docker buildx build --platform linux/amd64 --pull --push \
+    "${BUILDX_PROXY_ARGS[@]}" --file "${TREE}/Dockerfile.router" \
+    -t "${ROUTER_IMAGE}" "${TREE}"
+fi
+
 if have_manifest agent-lab-gpu "${TAG}"; then
   log_skip "образ ${GPU_IMAGE}"
 else
@@ -154,7 +165,7 @@ else
 fi
 
 if [[ ${1:-} == --publish-images ]]; then
-  log_ok "образы приложения и GPU ${TAG} опубликованы"
+  log_ok "образы приложения, Router и GPU ${TAG} опубликованы"
   exit 0
 fi
 
@@ -173,8 +184,10 @@ else
     bash deploy/scripts/prepull-image.sh "${PG_IMAGE}"
 fi
 
-log_do "pre-pull ${GPU_IMAGE}"
-PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh "${GPU_IMAGE}"
+for image in "$ROUTER_IMAGE" "$GPU_IMAGE"; do
+  log_do "pre-pull $image"
+  PREPULL_PULL_SECRET=linnex-cr-pull bash deploy/scripts/prepull-image.sh "$image"
+done
 
 log_do "helm ${TAG}"
 make k8s-deploy IMAGE_TAG="${TAG}"

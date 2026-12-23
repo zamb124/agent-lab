@@ -51,7 +51,7 @@ alwaysApply: false
 
 ### Имена
 
-- `name` — `<svc>/<entity>`: ровно два сегмента snake_case, `<svc>` — каталог сервиса или публичный домен из `PUBLIC_FACTORY_DOMAIN_BY_SERVICE` (`scripts/gates/frontend/ui_factories.py`); у core-фабрики — префикс владельца. Повтор `name` в процессе — `throw`.
+- `name` — `<svc>/<entity>`: ровно два сегмента snake_case, `<svc>` — имя каталога сервиса (`scripts/gates/frontend/ui_factories.py`); у core-фабрики — префикс владельца. Повтор `name` в процессе — `throw`.
 - `sliceKey` выводится из `name` (`scope_entity` → `scopeEntity`); явный `sliceKey` в опциях запрещён. `[без гейта]`
 - Событие фабрики — `<name>/<verb>` по § Контракт события; в коде — `factory.events.X` или метод контроллера, не литерал.
 

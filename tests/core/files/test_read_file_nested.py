@@ -248,7 +248,7 @@ async def test_max_nested_zero_omitted_stubs(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_pseudo_text_page_hybrid_or_expansion(
     mock_llm_with_queue: Callable[[list[str]], MockLLM],
 ) -> None:

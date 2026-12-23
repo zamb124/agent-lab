@@ -15,14 +15,14 @@ from apps.networkle.constants_graph import CALL_ENTITY_TYPE_ID, MEETING_ENTITY_T
 from apps.networkle.di import NetworkleDi
 from apps.networkle.models.entity_type import EntityType
 from apps.networkle.services.namespace_template_service import NamespaceTemplateService
-from tests.fixtures.auth import AccountCompany, Accounts, temporary_company_context
+from tests.fixtures.auth import CompanySessions, Principal
 
 
-async def networkle_workspace(company: AccountCompany, di: NetworkleDi) -> AccountCompany:
+async def networkle_workspace(actor: Principal, di: NetworkleDi) -> Principal:
     """Initialize the same tenant and storage prefix that its clients will use."""
-    with temporary_company_context(company.company_id, subdomain=company.subdomain):
-        _ = await di.company_init_service.initialize_company(company.company_id)
-    return company
+    async with actor.context():
+        _ = await di.company_init_service.initialize_company(actor.company_id)
+    return actor
 
 
 _PER_TEST_CLONED_TYPE_IDS = (
@@ -145,7 +145,7 @@ async def ensure_networkle_namespace(
 
 async def provision_networkle_test_namespace(
     template_service: NamespaceTemplateService,
-    accounts: Accounts,
+    sessions: CompanySessions,
     unique_id: str,
 ) -> None:
     """Пространство g_{unique_id} из шаблона sales в system и company2.
@@ -159,9 +159,9 @@ async def provision_networkle_test_namespace(
     namespace_id = f"g_{unique_id}"
     type_ids: list[str] = list(_PER_TEST_CLONED_TYPE_IDS)
 
-    async def create(company: AccountCompany) -> None:
-        company_id = company.company_id
-        with temporary_company_context(company_id, subdomain=company.subdomain):
+    async def create(actor: Principal) -> None:
+        company_id = actor.company_id
+        async with actor.context():
             _ = await template_service.create_namespace_from_template(
                 namespace_name=namespace_id,
                 namespace_description=f"Test namespace {namespace_id}",
@@ -196,7 +196,7 @@ async def provision_networkle_test_namespace(
                     ]
                 )
 
-    await accounts.prepare_companies(create)
+    await sessions.prepare_companies(create)
 
 
 async def wait_for_networkle_semantic_search_hit(

@@ -1,7 +1,7 @@
 """Least-privilege grant for an application using the Router data plane."""
 
 from decimal import Decimal
-from typing import Annotated, Literal, Self
+from typing import TYPE_CHECKING, Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
@@ -9,12 +9,25 @@ from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
 from core.utils.time import Instant
 
+if TYPE_CHECKING:
+    from core.ai.company_settings.schema import CapabilityLiteral
+
+ROUTER_METHOD_CAPABILITIES: dict[str, "CapabilityLiteral"] = {
+    "chat/completions": "llm_chat", "responses": "llm_chat", "embeddings": "embedding",
+    "images/generations": "image_gen", "images/edits": "image_edit", "rerank": "rerank",
+    "audio/transcriptions": "voice_stt", "audio/speech": "voice_tts",
+    "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat",
+}
+
 ROUTER_SCOPE = "router:invoke"
 ROUTER_KEY_PREFIX = "lnxr_"
 
-type RouterMethod = Literal[
-    "chat/completions", "responses", "messages", "generateContent", "streamGenerateContent",
-    "embeddings", "rerank", "images/generations", "images/edits", "audio/speech", "audio/transcriptions",
+type RouterMethod = Annotated[
+    Literal[
+        "chat/completions", "responses", "messages", "generateContent", "streamGenerateContent",
+        "embeddings", "rerank", "images/generations", "images/edits", "audio/speech", "audio/transcriptions",
+    ],
+    Field(json_schema_extra={"x-wire-values": True, "x-wire-groups": dict(ROUTER_METHOD_CAPABILITIES)}),
 ]
 type ModelName = Annotated[str, Field(min_length=1, max_length=255, pattern=r"^[^\s*\x00-\x1f\x7f]+$")]
 
@@ -23,12 +36,32 @@ type RouterProjectId = Annotated[str, Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]
 type RouterDailyLimit = Annotated[Decimal, Field(gt=0, allow_inf_nan=False, max_digits=18, decimal_places=8)]
 
 
+class RouterImageParameter(StrictBaseModel):
+    type: Literal["boolean", "range", "enum"]
+    min: int | None = None
+    max: int | None = None
+    min_edge: int | None = None
+    max_pixels: int | None = None
+    values: list[str] | None = None
+
+
+class RouterProjectMethod(StrictBaseModel):
+    """Admin preview. Public invocation keys never receive connection identifiers."""
+
+    method: RouterMethod
+    context_length: int | None = Field(default=None, gt=0)
+    provider_label: Annotated[str, Field(min_length=1, max_length=255)]
+    byok_task: Annotated[str, Field(min_length=1, max_length=64)] | None = None
+    image_parameters: dict[str, RouterImageParameter] | None = None
+    provider: Annotated[str, Field(min_length=1, max_length=255)]
+
+
 class RouterProjectCatalog(StrictBaseModel):
-    """Public model IDs and methods only. A preview cannot grant access."""
+    """One model alias may use different connections for different methods."""
 
     project_id: RouterProjectId
-    byok: dict[str, list[RouterMethod]]
-    managed: dict[str, list[RouterMethod]]
+    byok: dict[str, list[RouterProjectMethod]]
+    managed: dict[str, list[RouterProjectMethod]]
 
 
 class RouterKeyPolicy(StrictBaseModel):

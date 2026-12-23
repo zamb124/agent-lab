@@ -3,7 +3,7 @@
 import asyncio
 from datetime import timedelta
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -13,7 +13,10 @@ from core.billing.router import (
     RouterConflictError,
     RouterDecision,
     RouterReceipt,
+    RouterTokenPrice,
+    RouterUnitPrice,
     RouterUsage,
+    RouterUsdPrice,
 )
 from core.billing.service import BillingService
 from core.models.billing_models import TariffPlan, UsageRecord
@@ -22,10 +25,9 @@ from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.models.router_reconciliation import RouterReconciliation
+from core.pagination import decode_cursor
 from core.utils.time import utcnow
-from tests.fixtures.router_billing import AGE, admission, admit, router_rate, service
-
-__all__ = ["router_rate"]
+from tests.fixtures.router_billing import AGE, admission, admit, service
 
 
 def completed(request: RouterAdmission, cost: float | None) -> RouterReceipt:
@@ -37,6 +39,39 @@ def completed(request: RouterAdmission, cost: float | None) -> RouterReceipt:
             "completion_tokens_details": {"reasoning_tokens": 11}, "cost": cost,
         }),
     )
+
+
+async def test_local_charge_requires_matching_quantity_and_preserves_original_price(system_user_id: str) -> None:
+    account = await admission(system_user_id)
+    billing = service()
+    request = RouterAdmission(
+        operation_id=uuid4(), request_digest="e" * 64, company_id=account.company_id,
+        user_id=system_user_id, project_id="inference", principal_id="actor", connection_revision="g1",
+        cost_origin="platform", inference_units=4, endpoint="audio/speech", model_id="speech",
+    )
+    await BillingResourcePrice.replace_catalog(account.company_id, {"tts": {"inference": 0.25}})
+    operation = await admit(billing, request, max_age=AGE)
+    assert operation.held_rub == 1
+    with pytest.raises(RouterConflictError):
+        _ = await admit(billing, request, max_age=AGE)
+    wrong = RouterReceipt(operation_id=request.operation_id, outcome="completed", inference_units=3)
+    uncertain, fresh = await billing.settle_router_operation(account.company_id, wrong)
+    assert fresh and uncertain.state == "reconciliation" and uncertain.held_rub == 1
+    assert uncertain.usage_id is None
+    await BillingResourcePrice.replace_catalog(account.company_id, {"tts": {"inference": 2.0}})
+    proof = RouterDecision(
+        authority_id="test", request_digest=request.request_digest, connection_revision="g1",
+        receipt=RouterReceipt(operation_id=request.operation_id, outcome="completed", inference_units=4),
+        evidence_digest="f" * 64,
+    )
+    settled = await billing.reconcile_router_operation(account.company_id, proof)
+    assert settled.charged_rub == 1 and settled.held_rub == 0
+    usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
+    assert usage and usage.quantity == 4 and usage.resource_name == "tts:inference"
+    row, = (await billing.router_project_activity(request.company_id, request.project_id)).items
+    assert isinstance(row.pricing, RouterUnitPrice)
+    assert row.pricing.units == 4 and row.pricing.unit_rub == Decimal("0.25")
+    assert row.pricing.total == row.charged_rub == 1
 
 
 async def test_authorization_cannot_move_a_hold_to_another_company(system_user_id: str) -> None:
@@ -56,11 +91,38 @@ async def test_byok_zero_without_rate_or_reservation(system_user_id: str) -> Non
     usage = await UsageRecord.by_span_and_rule(op.operation_id, "router:inference")
     assert usage and usage.cost == 0 and usage.metadata["cost_origin"] == "company"
     assert usage.metadata["receipt"] == result.receipt
+    row, = (await service().router_project_activity(request.company_id, request.project_id)).items
+    assert row.pricing is None and row.charged_rub == 0
+    assert row.reasoning_tokens == 11 and row.search_units is None and not row.reconciled
     company = await Company.get(request.company_id)
     assert company and company.balance == company.current_month_spent == 0
 
 
-async def test_racing_reservations_and_ack_loss(system_user_id: str, rate: ExchangeRate) -> None:
+async def test_activity_cursor_survives_ties_and_concurrent_insert(system_user_id: str) -> None:
+    billing = service()
+    req = await admission(system_user_id, balance=0, origin="company")
+
+    async def add(index: int) -> str:
+        item = req.model_copy(update={"operation_id": uuid4(), "idempotency_digest": f"{index:064x}"})
+        return (await admit(billing, item, max_age=AGE)).operation_id
+
+    ids = sorted([await add(i) for i in range(21)], reverse=True)
+    _ = await RouterOperation.objects.filter(company_id=req.company_id).update(created_at=utcnow() - timedelta(seconds=1))
+    first = await billing.router_project_activity(req.company_id, req.project_id)
+    assert [row.operation_id for row in first.items] == ids[:20]
+    assert first.has_more and first.next_cursor
+    position = decode_cursor(first.next_cursor)
+    _ = await add(22)
+    last = await billing.router_project_activity(req.company_id, req.project_id, before=position)
+    assert [row.operation_id for row in last.items] == ids[20:]
+    assert not last.has_more and last.next_cursor is None
+    assert not (await billing.router_project_activity(req.company_id, "other", before=position)).items
+    assert not (await billing.router_project_activity("other", req.project_id, before=position)).items
+    exact = await billing.router_project_activity(req.company_id, req.project_id, operation_id=UUID(ids[-1]))
+    assert exact == last
+
+
+async def test_racing_reservations_and_ack_loss(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:
     request = await admission(system_user_id)
     other = request.model_copy(update={"operation_id": uuid4(), "idempotency_digest": "b" * 64})
     results = await asyncio.gather(
@@ -69,10 +131,17 @@ async def test_racing_reservations_and_ack_loss(system_user_id: str, rate: Excha
     assert sum(isinstance(result, BillingBalanceBlockedError) for result in results) == 1, results
     winner, = [result for result in results if isinstance(result, RouterOperation)]
     assert winner.reservation_id and winner.held_rub == Decimal("10")
-    assert winner.tariff and winner.tariff["rate_id"] == rate.rate_id
+    assert winner.tariff and winner.tariff["rate_id"] == usd_rub_rate.rate_id
     assert not await service().company_may_incur_billable_operation_charge(request.company_id)
     if str(request.operation_id) != winner.operation_id:
         request = other
+    # A duplicate must be identified even when the original hold exhausted the balance.
+    assert await RouterOperation.admission_snapshot("other", request.scope_digest()) == (Decimal(0), None)
+    for changed in (False, True):
+        replay = request.model_copy(update={"model_id": "another/model"}) if changed else request
+        with pytest.raises(RouterConflictError) as conflict:
+            _ = await admit(service(), replay, max_age=AGE)
+        assert conflict.value.operation_id == winner.operation_id and conflict.value.changed is changed
     receipt = completed(request, 0.00125)
     (first, won), (second, replayed) = await asyncio.gather(
         *(service(multiplier).settle_router_operation(request.company_id, receipt) for multiplier in (2, 3))
@@ -95,10 +164,10 @@ async def test_racing_reservations_and_ack_loss(system_user_id: str, rate: Excha
 
 
 @pytest.mark.parametrize("case", ["unknown", "above", "no-price", "rejected", "zero"])
-async def test_reserve_release_and_reconciliation(system_user_id: str, rate: ExchangeRate, case: str) -> None:
+async def test_reserve_release_and_reconciliation(system_user_id: str, usd_rub_rate: ExchangeRate, case: str) -> None:
     request = await admission(system_user_id)
     op = await admit(service(), request, max_age=AGE)
-    assert op.tariff and op.tariff["rate_id"] == rate.rate_id
+    assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
     receipt = completed(request, {"above": 0.11, "zero": 0.0}.get(case))
     if case in ("unknown", "rejected"):
         receipt = RouterReceipt.model_validate({"operation_id": request.operation_id, "usage": None, "outcome": case})
@@ -116,11 +185,11 @@ async def test_reserve_release_and_reconciliation(system_user_id: str, rate: Exc
     assert company and company.balance == 10 and company.current_month_spent == 0
 
 
-async def test_daily_and_company_limits_include_open_holds(system_user_id: str, rate: ExchangeRate) -> None:
+async def test_daily_and_company_limits_include_open_holds(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:
     request = await admission(system_user_id, balance=100, budget=15)
     request.daily_limit_rub = Decimal("10")
     op = await admit(service(), request, max_age=AGE)
-    assert op.tariff and op.tariff["rate_id"] == rate.rate_id
+    assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
     another = request.model_copy(update={"operation_id": uuid4(), "idempotency_digest": "b" * 64})
     with pytest.raises(BillingBalanceBlockedError, match="company_budget_exceeded"):
         _ = await admit(service(), another, max_age=AGE)
@@ -133,10 +202,10 @@ async def test_daily_and_company_limits_include_open_holds(system_user_id: str, 
 
 
 @pytest.mark.parametrize("lost", [False, True])
-async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, rate: ExchangeRate, lost: bool) -> None:
+async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, usd_rub_rate: ExchangeRate, lost: bool) -> None:
     req = await admission(system_user_id, balance=25)
     op = await admit(service(), req, max_age=AGE)
-    assert op.tariff and op.tariff["rate_id"] == rate.rate_id
+    assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
     unknown = RouterReceipt(operation_id=req.operation_id, outcome="unknown", usage=None)
     if not lost:
         op, _ = await service().settle_router_operation(req.company_id, unknown)
@@ -162,6 +231,22 @@ async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, rat
     )
     assert first.usage_id and first.usage_id == second.usage_id and first.charged_rub == 5
     assert first.receipt == original and first.held_rub == 0
+    activity = await service().router_project_activity(req.company_id, req.project_id)
+    row, = activity.items
+    assert row.operation_id == op.operation_id and row.charged_rub == first.charged_rub
+    assert (row.cached_tokens, row.cache_write_tokens, row.uncached_tokens) == (80, 5, 15)
+    assert row.cache_writes == []
+    assert row.reconciled and row.reasoning_tokens == 11 and row.completion_tokens == 20
+    assert isinstance(row.pricing, RouterUsdPrice)
+    assert row.pricing.cost_usd == Decimal("0.05")
+    assert row.pricing.multiplier == Decimal("1.25")
+    assert row.pricing.rate_date == usd_rub_rate.effective_on.isoformat()
+    assert row.pricing.rub_per_usd == 80
+    assert (await service(multiplier=5).router_project_activity(req.company_id, req.project_id)).items == [row]
+    assert "rate_id" not in row.model_dump_json()
+    assert not (await service().router_project_activity("different-company", req.project_id, operation_id=req.operation_id)).items
+    assert not (await service().router_project_activity(req.company_id, req.project_id, operation_id=uuid4())).items
+    assert await service().router_project_activity(req.company_id, req.project_id, operation_id=req.operation_id) == activity
     assert not await RouterOperation.pending_by_created_at_asc(req.company_id, utcnow(), limit=1)
     audit = await RouterReconciliation.get(op.operation_id)
     assert audit and audit.evidence_digest == decision.evidence_digest
@@ -181,11 +266,11 @@ async def test_reconciliation_is_audited_and_idempotent(system_user_id: str, rat
     assert company and company.balance == 20 and company.current_month_spent == 5
 
 
-async def test_budget_window_by_admission_day(system_user_id: str, rate: ExchangeRate) -> None:
+async def test_budget_window_by_admission_day(system_user_id: str, usd_rub_rate: ExchangeRate) -> None:
     request = await admission(system_user_id, balance=50)
     billing = service()
     first = await admit(billing, request, max_age=AGE)
-    assert first.tariff and first.tariff["rate_id"] == rate.rate_id
+    assert first.tariff and first.tariff["rate_id"] == usd_rub_rate.rate_id
     limits = {request.principal_id: Decimal("15"), "another": None}
     budgets = await billing.router_key_budgets(request.company_id, limits, at=first.created_at)
     assert budgets["another"].remaining_rub is None and budgets["another"].held_rub == 0
@@ -205,12 +290,12 @@ async def test_budget_window_by_admission_day(system_user_id: str, rate: Exchang
 
 @pytest.mark.parametrize("byok", [False, True])
 async def test_project_limit_is_atomic_across_keys_and_does_not_reset_on_edit(
-    system_user_id: str, byok: bool, rate: ExchangeRate,
+    system_user_id: str, byok: bool, usd_rub_rate: ExchangeRate,
 ) -> None:
     from core.billing.router import RouterProjectLimits, RouterProjectQuotaExceeded
     from core.errors.boundary import PlatformConflictError
 
-    _ = rate
+    _ = usd_rub_rate
     request = await admission(system_user_id, balance=0 if byok else 100, origin="company" if byok else "platform")
     company, project = request.company_id, request.project_id
     change = RouterProjectLimits(
@@ -272,7 +357,7 @@ async def test_byok_project_quota_without_rate_or_balance(system_user_id: str) -
 
 
 @pytest.mark.parametrize(("base", "multiplier", "amount"), [(0.1, 1.1, "0.11"), (1e-8, 1.0, "0.00000001")])
-@pytest.mark.parametrize("lifetime", ["1h", "30m", "12h"])
+@pytest.mark.parametrize("lifetime", ["5m", "1h", "30m", "12h"])
 async def test_cache_price_at_exact_reservation_boundary(
     system_user_id: str, base: float, multiplier: float, amount: str, lifetime: str,
 ) -> None:
@@ -288,7 +373,7 @@ async def test_cache_price_at_exact_reservation_boundary(
     await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {resource: base}})
     _ = await admit(billing, request, max_age=AGE)
     await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {resource: 3.0}})
-    details = {"cache_write_1h_tokens": 1} if lifetime == "1h" else {
+    details = {f"cache_write_{lifetime}_tokens": 1} if lifetime in ("5m", "1h") else {
         "cache_write_tokens_details": {"ttl_30m_tokens": int(lifetime == "30m"), "ttl_12h_tokens": int(lifetime == "12h")},
     }
     receipt = RouterReceipt(
@@ -300,6 +385,65 @@ async def test_cache_price_at_exact_reservation_boundary(
     )
     result, fresh = await billing.settle_router_operation(request.company_id, receipt)
     assert fresh and result.state == "settled" and result.charged_rub == Decimal(amount)
+    activity = await billing.router_project_activity(request.company_id, request.project_id, operation_id=request.operation_id)
+    row = activity.items[0]
+    assert row.uncached_tokens == 0 and row.cache_write_tokens == 1
+    counts = {item.lifetime: item.tokens for item in row.cache_writes}
+    assert counts == ({lifetime: 1} if lifetime in ("5m", "1h") else {
+        "30m": int(lifetime == "30m"), "12h": int(lifetime == "12h"),
+    })
+    assert isinstance(row.pricing, RouterTokenPrice)
+    line, = row.pricing.lines
+    assert line.category == lifetime and line.rate_rub == line.subtotal_rub == Decimal(amount)
+    comparison = row.pricing.comparison
+    assert comparison and comparison.effect == "saving"
+    assert comparison.without_cache_rub == Decimal(str(multiplier))
+    assert comparison.difference_rub == Decimal(str(multiplier)) - Decimal(amount)
     assert result.held_rub == 0
     repeated, fresh = await billing.settle_router_operation(request.company_id, receipt)
     assert not fresh and repeated.usage_id == result.usage_id
+
+
+@pytest.mark.parametrize("token_price", [False, True])
+async def test_model_attempt_freezes_price_and_only_one_child_can_win(
+    system_user_id: str, usd_rub_rate: ExchangeRate, token_price: bool,
+) -> None:
+    request = await admission(system_user_id, balance=100)
+    request.selection_digest = "b" * 64
+    if token_price:
+        request = request.model_copy(update={"maximum_usd": None, "maximum_token_rub": Decimal("10")})
+        await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {"*": 0.001}})
+    billing = service()
+    first = await admit(billing, request, max_age=AGE)
+    assert first.model_attempt == 0
+    original_hold = first.held_rub
+    original_tariff = first.tariff
+    if not token_price:
+        assert original_tariff and original_tariff["rate_id"] == usd_rub_rate.rate_id
+    child = request.model_copy(update={
+        "operation_id": uuid4(), "model_id": "backup", "model_attempt": 1, "parent_id": request.operation_id,
+        "previous_scope": request.scope_digest(),
+    })
+    with pytest.raises(ValueError, match="confirmed rejection"):
+        _ = await admit(billing, child, max_age=AGE)
+    rejected, fresh = await billing.settle_router_operation(request.company_id, RouterReceipt(
+        operation_id=request.operation_id, outcome="rejected", usage=None,
+    ))
+    assert fresh and rejected.held_rub == 0
+    with pytest.raises(RouterConflictError):
+        _ = await admit(billing, child.model_copy(update={"selection_digest": "c" * 64}), max_age=AGE)
+    with pytest.raises(RouterConflictError):
+        _ = await admit(billing, child.model_copy(update={
+            "maximum_usd": Decimal("0.1") if token_price else None,
+            "maximum_token_rub": None if token_price else Decimal("5"),
+        }), max_age=AGE)
+    if token_price:
+        await BillingResourcePrice.replace_catalog(request.company_id, {"llm": {"*": 0.01}})
+    attempts = await asyncio.gather(*(
+        admit(service(multiplier=3), child.model_copy(update={"operation_id": uuid4()}), max_age=timedelta(0))
+        for _ in range(2)
+    ), return_exceptions=True)
+    assert sum(isinstance(item, RouterConflictError) for item in attempts) == 1
+    winner, = [item for item in attempts if isinstance(item, RouterOperation)]
+    assert winner.model_attempt == 1 and winner.held_rub == original_hold and winner.tariff == original_tariff
+    assert await RouterOperation.held_for_company(request.company_id) == original_hold

@@ -8,6 +8,12 @@ import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { FRONTEND_ROUTES, PUBLIC_ROUTE_KEYS } from '../../../../apps/frontend/ui/app/frontend-routes.js';
+import { PLATFORM_SERVICES } from '@platform/lib/utils/platform-services-catalog.js';
+import type { PlatformServicesLauncher } from '@platform/lib/components/platform-services-launcher.js';
+import '../../../../apps/frontend/ui/pages/dashboard-page.js';
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
+import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
 import frontendEn from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
 import {
     billingSubscriptionLoadOp,
@@ -15,7 +21,6 @@ import {
 } from '../../../../apps/frontend/ui/events/resources/billing.resource.js';
 import { servicesStatusLoadOp } from '../../../../apps/frontend/ui/events/resources/services-status.resource.js';
 import '@platform/lib/components/layout/platform-island.js';
-import '../../../../apps/frontend/ui/components/dashboard/dashboard-stat-strip.js';
 import { ensureTokensLoaded, type TestEl } from '../helpers/dom.js';
 
 const SHOT = '/tmp/dashboard-stat-tile-tracking.png';
@@ -39,8 +44,12 @@ function seedFrontend() {
 
 describe('dashboard stat tile tracking', function () {
     this.timeout(20_000);
+    let syncStatus: 'healthy' | 'unhealthy';
+    let statusRequests: number;
 
     beforeEach(async () => {
+        syncStatus = 'healthy';
+        statusRequests = 0;
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
         platformWs.request = (opts) => {
@@ -61,10 +70,11 @@ describe('dashboard stat tile tracking', function () {
         window.fetch = (input: RequestInfo | URL) => {
             const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
             if (url.includes('/frontend/api/services/status')) {
+                statusRequests++;
                 return Promise.resolve(new Response(JSON.stringify({
                     items: [
-                        { name: 'flows', status: 'ok' },
-                        { name: 'sync', status: 'ok' },
+                        { name: 'flows', status: 'healthy', url: '/flows', response_time: 4 },
+                        { name: 'sync', status: syncStatus, url: '/sync', response_time: syncStatus === 'healthy' ? 8 : null },
                     ],
                     total: 2,
                     limit: 100,
@@ -89,30 +99,66 @@ describe('dashboard stat tile tracking', function () {
         fixtureCleanup();
     });
 
-    it('подписи метрик стоят на общем трекинге', async () => {
+    it('открывает локальные модели только из закрытого раздела AI Router', async () => {
+        const routes = FRONTEND_ROUTES.filter(route => route.path === 'ai-router/models');
+        expect(routes).to.have.length(1);
+        expect(routes[0]?.parent).to.equal('ai-router');
+        expect(PUBLIC_ROUTE_KEYS.has(routes[0]!.key)).to.equal(false);
+        const grid = await fixture<TestEl>(html`<dashboard-services-grid></dashboard-services-grid>`);
+        const ids = [...grid.shadowRoot!.querySelectorAll('dashboard-service-card')]
+            .map(card => card.getAttribute('svc-id'));
+        const launcher = grid.shadowRoot!.querySelector<PlatformServicesLauncher>('platform-services-launcher');
+        expect(ids).to.include('flows');
+        expect(launcher?.includeServiceIds).to.deep.equal(ids);
+        expect(ids).not.to.include('inference');
+        expect(PLATFORM_SERVICES.map(service => service.id)).not.to.include('inference');
+        for (const locale of [platformEn, platformRu]) {
+            expect(locale.apps).not.to.have.property('inference');
+            for (const card of grid.shadowRoot!.querySelectorAll('dashboard-service-card')) {
+                expect(locale).to.have.nested.property(card.getAttribute('name-key')!);
+                expect(locale).to.have.nested.property(card.getAttribute('description-key')!);
+            }
+        }
+    });
+
+    async function renderStrip(expectedOnline: string) {
         const stage = await fixture<TestEl>(html`
             <div style="padding:var(--space-6);">
                 <span id="track" style="display:none;font-size:var(--text-xs);letter-spacing:var(--tracking-wide);"></span>
                 <span id="gap" style="display:flex;gap:var(--space-1);"></span>
                 <platform-island style="display:block;width:1080px;">
-                    <dashboard-stat-strip></dashboard-stat-strip>
+                    <dashboard-page></dashboard-page>
                 </platform-island>
             </div>
         `);
         seedFrontend();
         await waitUntil(() => {
-            const strip = document.querySelector('dashboard-stat-strip');
+            const strip = document.querySelector('dashboard-page')?.shadowRoot?.querySelector('dashboard-stat-strip');
             if (!(strip instanceof HTMLElement) || strip.shadowRoot === null) return false;
             const texts = [...strip.shadowRoot.querySelectorAll('dashboard-stat-tile')].map((tile) => (
                 tile instanceof HTMLElement ? tile.shadowRoot?.textContent ?? '' : ''
             ));
             const joined = texts.join('\n');
-            return joined.includes('Plan') && joined.includes('Basic') && joined.includes('950') && joined.includes('2 / 2');
+            return joined.includes('Plan') && joined.includes('Basic') && joined.includes('950') && joined.includes(expectedOnline);
         }, 'dashboard strip ready', { timeout: 4000 });
 
+        const grid = stage.querySelector('dashboard-page')!.shadowRoot!.querySelector('dashboard-services-grid')!;
+        const launcher = grid.shadowRoot!.querySelector<PlatformServicesLauncher>('platform-services-launcher')!;
+        expect(launcher.healthByServiceId?.sync).to.equal(syncStatus);
+        expect(statusRequests).to.equal(1);
+        return stage;
+    }
+
+    it('учитывает недоступный сервис только в общем количестве', async () => {
+        syncStatus = 'unhealthy';
+        await renderStrip('1 / 2');
+    });
+
+    it('подписи метрик стоят на общем трекинге', async () => {
+        const stage = await renderStrip('2 / 2');
         const track = document.querySelector('#track');
         const gap = document.querySelector('#gap');
-        const strip = document.querySelector('dashboard-stat-strip');
+        const strip = document.querySelector('dashboard-page')?.shadowRoot?.querySelector('dashboard-stat-strip');
         const tile = strip instanceof HTMLElement ? strip.shadowRoot?.querySelector('dashboard-stat-tile') : null;
         const label = tile instanceof HTMLElement ? tile.shadowRoot?.querySelector('.label') : null;
         const body = tile instanceof HTMLElement ? tile.shadowRoot?.querySelector('.body') : null;

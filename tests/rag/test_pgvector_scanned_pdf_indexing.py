@@ -15,7 +15,7 @@ from tests.rag.helpers import upload_metadata, vector_chunk_count
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_pgvector_indexes_scanned_pdf_with_hybrid_ocr(
     rag_provider_pgvector,
     ns_name,

@@ -16,13 +16,13 @@ async def test_index_search_tool_calls_real_search_service(
     search_client_http,
     rag_client_http,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     search_system_context,
     auth_headers_system,
     sandbox_client,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     marker = f"index_search_tool_marker_{unique_id}"
@@ -83,13 +83,13 @@ async def test_index_search_tool_fail_closed_empty_index(
     search_client_http,
     rag_client_http,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     search_system_context,
     sandbox_client,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
 

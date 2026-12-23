@@ -1,3 +1,4 @@
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import previews from '../../../seo/previews.json' with { type: 'json' };
 /**
  * Базовая страница продуктового лендинга — core Design System.
@@ -484,7 +485,7 @@ export class ProductLandingPage extends PlatformPage {
     }
 
     _renderCta(action = this._t('cta_button'), back = { href: this._localeSel.value === 'en' ? '/en' : '/', title: this._t('back_home') }) {
-        const docs = this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/';
+        const docs = resolveDocumentationHref('/documentation/', { locale: this._localeSel.value });
         return html`
             <section class="marketing-cta" data-cosmic-chapter data-cosmic-hue="186" data-cosmic-label=${this._t('cta_title')}>
                 <h2 class="marketing-cta-title">${this._t('cta_title')}</h2>

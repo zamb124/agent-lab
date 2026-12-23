@@ -45,7 +45,6 @@ const SERVICE_APP_TAG_SELECTORS = [
     'rag-app',
     'sync-app',
     'office-app',
-    'litserve-app',
 ];
 
 /**
@@ -2548,20 +2547,26 @@ export class PlatformCalendar extends PlatformElement {
         const events = this._eventsForDate(anchor);
         const now = new Date();
 
-        let targetHour = 8;
-
-        if (isSameDay(now, anchor)) {
-            targetHour = Math.max(0, now.getHours() - 1);
-        } else {
-            const timedEvents = events.filter((e) => !e.all_day);
-            if (timedEvents.length > 0) {
-                const earliestHour = Math.min(
-                    ...timedEvents.map((e) => new Date(instantMilliseconds(e.start_at)).getHours()),
-                );
-                targetHour = Math.max(0, earliestHour - 1);
+        const today = isSameDay(now, anchor);
+        const current = today ? now.getTime() : anchor.getTime();
+        let focus = today ? now.getHours() : 9;
+        // Keep a running meeting in view. In a gap show the next meeting,
+        // or the last one after the day ends. Week view follows the clock.
+        if (!today || this._view === 'day') {
+            let upcoming = Infinity;
+            let latest = -Infinity;
+            for (const event of events) {
+                if (event.all_day) continue;
+                const start = Math.max(anchor.getTime(), instantMilliseconds(event.start_at));
+                if (instantMilliseconds(event.end_at) > current) {
+                    upcoming = Math.min(upcoming, Math.max(current, start));
+                }
+                latest = Math.max(latest, start);
             }
+            const target = Number.isFinite(upcoming) ? upcoming : latest;
+            if (Number.isFinite(target)) focus = new Date(target).getHours();
         }
-
+        const targetHour = Math.max(0, focus - 1);
         container.scrollTop = targetHour * hourPx;
     }
 

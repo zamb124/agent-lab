@@ -15,24 +15,19 @@ import { resetFactories } from '../../helpers/factory-fixtures.js';
 
 function minimalCatalogPayload() {
     return {
-        stt_tts_provider_ids: ['litserve'],
+        stt_tts_provider_ids: ['inference'],
         response_format_ids: [],
-        credential_field_groups: {},
-        stt_litserve_models: [],
-        tts_litserve_models: [],
-        tts_litserve_voice_hints: [],
+        inference_tts_format_ids: [],
+        stt_inference_models: [],
+        tts_inference_models: [],
+        tts_inference_voice_hints: [],
         cloud_ru_stt_models: [],
         cloud_ru_tts_models: [],
-        yandex_speech_models: [],
-        sber_speech_models: [],
         speech_language_ids: [],
         vad_provider_ids: [],
         tts_sample_rate_ids: [],
         vad_sample_rate_ids: [],
-        litserve_tts_sample_rate_ids: [],
         cloud_ru_tts_voice_ids: [],
-        yandex_tts_voice_ids: [],
-        sber_tts_voice_ids: [],
     };
 }
 

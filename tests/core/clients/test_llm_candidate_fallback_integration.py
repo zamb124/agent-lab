@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from contextlib import suppress
 
 import httpx2
@@ -26,11 +25,10 @@ from a2a.types.a2a_pb2 import (
 )
 
 from core.a2a.codec import mapping_from_struct
-from core.ai.free_pool import PLATFORM_PAID_FALLBACK_SOURCE
-from core.ai.llm_config import LLMCallConfig
+from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
-from core.ai.runtime import should_use_platform_default_free_pool
-from core.billing.service import COST_ORIGIN_COMPANY, BillingService
+from core.billing.service import COST_ORIGIN_COMPANY
+from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
 from core.clients.llm.errors import LLMStreamIncompleteError
 from core.clients.llm.messages import StreamEvent
@@ -41,20 +39,22 @@ from core.config.models import (
     OpenAIProviderConfig,
     OpenRouterProviderConfig,
     PlatformFreePoolConfig,
-    PlatformFreePoolPaidFallbackConfig,
 )
 from core.llm_context import LLMContextBudget, LLMContextProfile, LLMContextRetrievalPolicy
-from core.models.exchange_rate import ExchangeRate
 from core.types import JsonObject, require_json_object
-from core.utils.time import utcnow
-from tests.fixtures.billing import make_test_billing_service
 from tests.fixtures.llm_runtime import (
     make_test_cooldowns,
     make_test_llm_client_factory,
     production_llm_env,
 )
 from tests.fixtures.messages import text_message
-from tests.fixtures.openai_emulator import OpenAIEmulator, json_reply, rate_limited, sse_text
+from tests.fixtures.openai_emulator import (
+    OpenAIEmulator,
+    json_reply,
+    rate_limited,
+    router_refusal,
+    sse_text,
+)
 
 _NO_PARAMETERS: frozenset[str] = frozenset()
 _TEXT_INPUT = frozenset({"text"})
@@ -70,27 +70,24 @@ def _candidate(
     context_length: int | None = None,
     input_modalities: frozenset[str] = _TEXT_INPUT,
 ) -> LLMCallConfig:
-    return LLMCallConfig(
-        provider=provider,
-        model=model,
-        api_key="test-key",
-        base_url=base_url,
-        source=source,
-        supported_parameters=supported_parameters,
-        input_modalities=input_modalities,
-        output_modalities=frozenset({"text"}),
-        context_length=context_length,
-    )
+    candidate = (
+        FreeCandidate(provider=provider, model=model)
+        if source == "platform_free"
+        else LLMCallConfig(provider=provider, model=model, source=source)
+    ).with_connection(router_connection_id(provider, "test-key"), base_url=base_url)
+    return candidate.model_copy(update={
+        "supported_parameters": supported_parameters, "input_modalities": input_modalities,
+        "output_modalities": frozenset({"text"}), "context_length": context_length,
+    })
 
 
 def _client_for(candidates: list[LLMCallConfig]) -> LLMClient:
     primary = candidates[0]
-    assert primary.model is not None and primary.api_key is not None
+    assert primary.model is not None
     return LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=primary.model,
-        api_key=primary.api_key,
+        connection_id=primary.connection_id,
         base_url=candidates[0].base_url,
         llm_provider=candidates[0].provider,
         candidates=candidates,
@@ -142,7 +139,7 @@ async def test_first_token_timeout_after_post_never_replays(
     )
 
     with pytest.raises(TimeoutError):
-        _ = await client.chat([text_message("hello")])
+        _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert [request.model for request in openai_api.requests] == [primary_model]
 
 
@@ -162,7 +159,7 @@ async def test_chat_model_override_uses_requested_model_for_single_call(
         ],
     )
 
-    message = await client.chat([text_message("hello")], model="override-model")
+    message = await client.chat([text_message("hello")], model="override-model", flow_turn=openai_api.turn())
 
     assert get_message_text(message) == "override-ok"
     assert [request.model for request in openai_api.requests] == ["override-model"]
@@ -175,7 +172,7 @@ async def test_stream_status_metadata_uses_resolved_candidate_model_provider_and
 ) -> None:
     openai_api.models.update(
         {
-            "primary-refused": json_reply(429, {"error": "boom"}),
+            "primary-refused": rate_limited(5),
             "fallback-fast": sse_text("fallback-ok"),
         }
     )
@@ -187,7 +184,7 @@ async def test_stream_status_metadata_uses_resolved_candidate_model_provider_and
     )
 
     events: list[StreamEvent] = []
-    async for event in client.stream([text_message("hello")]):
+    async for event in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
         events.append(event)
 
     status_events = [event for event in events if isinstance(event, TaskStatusUpdateEvent)]
@@ -227,7 +224,7 @@ async def test_stream_context_layer_clamps_to_candidate_context_length_and_repor
     ]
 
     events: list[StreamEvent] = []
-    async for event in client.stream(messages, llm_context=_context_profile()):
+    async for event in client.stream(messages, llm_context=_context_profile(), flow_turn=openai_api.turn()):
         events.append(event)
 
     body_messages = openai_api.requests[0].body["messages"]
@@ -245,76 +242,54 @@ async def test_stream_context_layer_clamps_to_candidate_context_length_and_repor
     assert usage["model_context_length"] == 32
 
 
-@pytest.fixture
-async def managed_rate() -> AsyncIterator[None]:
-    quote = await ExchangeRate.record(
-        base_currency="USD", quote_currency="RUB", rate=92.1234, effective_on=utcnow().date(),
-    )
-    try:
-        yield
-    finally:
-        _ = await quote.delete()
-
-
 @pytest.mark.asyncio
-async def test_unpriced_managed_fails_before_send_and_byok_never_uses_paid_fallback(
+async def test_unpriced_managed_and_refused_byok_never_switch_on_error(
     openai_api: OpenAIEmulator,
 ) -> None:
     primary = _candidate("primary", provider="openrouter", base_url=openai_api.base_url)
-    openai_api.models.update({"primary": json_reply(429, {"error": "down"}), "paid": sse_text("ok")})
-    unpriced = _client_for([primary])
-    unpriced.billing_service = BillingService(tariff_prices={}, resource_base_prices={})
-    with pytest.raises(ValueError, match="Missing USD pricing multiplier"):
-        async for _ in unpriced.stream([text_message("hello")]):
-            pass
-    assert not openai_api.requests
-    client = _client_for([
-        primary,
-        _candidate("paid", base_url=openai_api.base_url, source=PLATFORM_PAID_FALLBACK_SOURCE),
-    ])
+    openai_api.models["primary"] = json_reply(422, {"error": {"code": "pricing_unavailable"}})
+    with pytest.raises(httpx2.HTTPStatusError) as error:
+        _ = await _client_for([primary]).chat([text_message("hello")], flow_turn=openai_api.turn())
+    assert error.value.response.status_code == 422
+    assert [r.route.cost_origin for r in openai_api.requests] == ["platform"]
+    openai_api.models["primary"] = rate_limited(5)
+    client = _client_for([primary])
     client.billing.cost_origin = COST_ORIGIN_COMPANY
-    assert not await client.prepare_billing()
     with pytest.raises(httpx2.HTTPStatusError):
-        async for _ in client.stream([text_message("hello")]):
+        async for _ in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
             pass
-    assert [request.body["model"] for request in openai_api.requests] == ["primary"]
+    assert [(r.model, r.route.cost_origin) for r in openai_api.requests] == [("primary", "platform"), ("primary", "company")]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("stream", [True, False])
-@pytest.mark.parametrize("reason", ["paid", "unsupported", "both"])
+@pytest.mark.parametrize("tools", [True, False])
 async def test_empty_filtered_chain_must_not_restore_first_model(
-    openai_api: OpenAIEmulator, stream: bool, reason: str,
+    openai_api: OpenAIEmulator, tools: bool,
 ) -> None:
-    candidates: list[LLMCallConfig] = []
-    if reason != "paid":
-        candidates.append(_candidate(
-            "text-only", base_url=openai_api.base_url, supported_parameters=frozenset({"temperature"}),
-        ))
-    if reason != "unsupported":
-        candidates.append(_candidate(
-            "paid", base_url=openai_api.base_url, source=PLATFORM_PAID_FALLBACK_SOURCE,
-            supported_parameters=frozenset({"tools", "response_format", "json_schema"}),
-        ))
-    client = _client_for(candidates)
+    client = _client_for([_candidate(
+        "text-only", base_url=openai_api.base_url, supported_parameters=frozenset({"temperature"}),
+    )])
     client.billing.cost_origin = COST_ORIGIN_COMPANY
     with pytest.raises(RuntimeError, match="no eligible model"):
-        if stream:
-            _ = await client.chat([text_message("hello")], tools=[{"type": "function", "function": {"name": "lookup"}}])
-        else:
-            _ = await client.invoke([text_message("hello")], json_output=True)
+        async for _ in client.stream(
+            [text_message("hello")],
+            tools=[{"type": "function", "function": {"name": "lookup"}}] if tools else None,
+            response_format=None if tools else {"type": "json_object"},
+            flow_turn=openai_api.turn(),
+        ):
+            pass
     assert not openai_api.requests
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("managed_rate")
+@pytest.mark.usefixtures("usd_rub_rate")
 async def test_stream_disables_openrouter_reasoning_at_generation(
     openai_api: OpenAIEmulator,
 ) -> None:
     model = "optional-reasoning"
     openai_api.models.update({model: sse_text("ok")})
     client = _client_for([_candidate(model, provider="openrouter", base_url=openai_api.base_url)])
-    async for _ in client.stream([text_message("hello")], reasoning_effort="none"):
+    async for _ in client.stream([text_message("hello")], reasoning_effort="none", flow_turn=openai_api.turn()):
         pass
     body = openai_api.requests[0].body
     assert body["reasoning"] == {"enabled": False}
@@ -322,7 +297,7 @@ async def test_stream_disables_openrouter_reasoning_at_generation(
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("managed_rate")
+@pytest.mark.usefixtures("usd_rub_rate")
 async def test_stream_context_layer_adds_openrouter_anthropic_cache_control(
     openai_api: OpenAIEmulator,
 ) -> None:
@@ -351,7 +326,7 @@ async def test_stream_context_layer_adds_openrouter_anthropic_cache_control(
     ]
 
     events: list[StreamEvent] = []
-    async for event in client.stream(messages, llm_context=_context_profile()):
+    async for event in client.stream(messages, llm_context=_context_profile(), flow_turn=openai_api.turn()):
         events.append(event)
 
     assert events
@@ -364,7 +339,7 @@ async def test_fallback_candidate_uses_its_own_full_llm_config(
 ) -> None:
     openai_api.models.update(
         {
-            "primary-refused": json_reply(429, {"error": "boom"}),
+            "primary-refused": rate_limited(5),
             "fallback-configured": sse_text("fallback-ok"),
         }
     )
@@ -374,7 +349,6 @@ async def test_fallback_candidate_uses_its_own_full_llm_config(
             "top_p": 0.2,
             "max_tokens": 100,
             "extra_request_body": {"route": "primary"},
-            "extra_request_headers": {"X-Route": "primary"},
         }
     )
     fallback = _candidate("fallback-configured", base_url=openai_api.base_url).model_copy(
@@ -388,12 +362,11 @@ async def test_fallback_candidate_uses_its_own_full_llm_config(
             "seed": 42,
             "reasoning_effort": "low",
             "extra_request_body": {"route": "fallback"},
-            "extra_request_headers": {"X-Route": "fallback"},
         }
     )
     client = _client_for([primary, fallback])
 
-    message = await client.chat([text_message("hello")])
+    message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
 
     assert get_message_text(message) == "fallback-ok"
     assert [request.model for request in openai_api.requests] == [
@@ -404,7 +377,7 @@ async def test_fallback_candidate_uses_its_own_full_llm_config(
     assert openai_api.requests[0].body["top_p"] == 0.2
     assert openai_api.requests[0].body["max_tokens"] == 100
     assert openai_api.requests[0].body["route"] == "primary"
-    assert openai_api.requests[0].headers["x-route"] == "primary"
+    assert "x-route" not in openai_api.requests[0].headers
     assert openai_api.requests[1].body["temperature"] == 0.8
     assert openai_api.requests[1].body["top_p"] == 0.9
     assert openai_api.requests[1].body["top_k"] == 40
@@ -414,33 +387,55 @@ async def test_fallback_candidate_uses_its_own_full_llm_config(
     assert openai_api.requests[1].body["seed"] == 42
     assert openai_api.requests[1].body["reasoning_effort"] == "low"
     assert openai_api.requests[1].body["route"] == "fallback"
-    assert openai_api.requests[1].headers["x-route"] == "fallback"
+    assert "x-route" not in openai_api.requests[1].headers
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["model", "models", "fallback_models", "messages", "stream", "stream_options", "provider"])
+async def test_extensions_cannot_override_the_signed_turn(openai_api: OpenAIEmulator, field: str) -> None:
+    client = _client_for([_candidate(name, base_url=openai_api.base_url) for name in ("first", "second")])
+    with pytest.raises(ValueError, match="cannot override routing"):
+        _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn(), extra_body={field: "other"})
+    assert not openai_api.requests
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("dynamic", [False, True])
 async def test_primary_extra_request_config_does_not_bleed_into_fallback(
-    openai_api: OpenAIEmulator,
+    openai_api: OpenAIEmulator, dynamic: bool,
 ) -> None:
     openai_api.models.update(
         {
-            "primary-refused": json_reply(429, {"error": "boom"}),
+            "primary-refused": rate_limited(5),
             "fallback-clean": sse_text("fallback-ok"),
         }
     )
     primary = _candidate("primary-refused", base_url=openai_api.base_url).model_copy(
         update={
             "extra_request_body": {"primary_only": True},
-            "extra_request_headers": {"X-Primary-Only": "1"},
         }
     )
     fallback = _candidate("fallback-clean", base_url=openai_api.base_url)
-    client = _client_for([primary, fallback])
 
-    message = await client.chat([text_message("hello")])
+    async def resolve() -> list[LLMCallConfig]:
+        return [primary, fallback]
+
+    client = LLMClient(
+        model="primary-refused", llm_provider="openai", base_url=openai_api.base_url,
+        connection_id=primary.connection_id, cooldowns=make_test_cooldowns(), candidate_cooldown_seconds=0,
+        candidates=[primary, fallback], candidate_resolver=resolve if dynamic else None,
+        extra_request_body=primary.extra_request_body, context_length=65536,
+    )
+    selected = await client._resolve_candidates(
+        openai_messages=[], tools=None, response_format=None, extra_body=None,
+    )
+    assert selected[1].context_length is None and selected[1].extra_request_body is None
+
+    message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
 
     assert get_message_text(message) == "fallback-ok"
     assert openai_api.requests[0].body["primary_only"] is True
-    assert openai_api.requests[0].headers["x-primary-only"] == "1"
+    assert "x-primary-only" not in openai_api.requests[0].headers
     assert "primary_only" not in openai_api.requests[1].body
     assert "x-primary-only" not in openai_api.requests[1].headers
 
@@ -464,7 +459,7 @@ async def test_stream_does_not_fallback_after_first_chunk_is_emitted(
             ],
         )
 
-        stream = client.stream([text_message("hello")])
+        stream = client.stream([text_message("hello")], flow_turn=openai_api.turn())
         first_event = await stream.__anext__()
         assert isinstance(first_event, TaskArtifactUpdateEvent)
 
@@ -497,7 +492,7 @@ async def test_stream_eof_without_terminal_event_never_replays(
     )
     emitted = 0
     with pytest.raises(LLMStreamIncompleteError, match="llm.stream.incomplete"):
-        async for event in client.stream([text_message("hello")]):
+        async for event in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
             assert isinstance(event, TaskArtifactUpdateEvent)
             emitted += 1
     assert emitted == int(partial)
@@ -505,7 +500,7 @@ async def test_stream_eof_without_terminal_event_never_replays(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [408, 500, 502, 503, 504])
+@pytest.mark.parametrize("status", [401, 402, 403, 404, 408, 429, 500, 502, 503, 504])
 @pytest.mark.parametrize("streaming", [True, False])
 async def test_unknown_result_never_replays(
     openai_api: OpenAIEmulator, status: int, streaming: bool,
@@ -517,9 +512,10 @@ async def test_unknown_result_never_replays(
     ])
     with pytest.raises(httpx2.HTTPStatusError) as failure:
         if streaming:
-            _ = await client.chat([text_message("hello")])
+            async for _ in client.stream([text_message("hello")], flow_turn=openai_api.turn()):
+                pass
         else:
-            _ = await client.invoke([text_message("hello")])
+            _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert failure.value.response.status_code == status
     assert [request.model for request in openai_api.requests] == ["unknown"]
 
@@ -532,7 +528,7 @@ async def test_invalid_first_frame_never_replays(openai_api: OpenAIEmulator) -> 
         _candidate("unexpected", base_url=openai_api.base_url),
     ])
     with pytest.raises(ValueError, match="llm.stream.chunk"):
-        _ = await client.chat([text_message("hello")])
+        _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert [request.model for request in openai_api.requests] == ["invalid"]
 
 
@@ -573,6 +569,7 @@ async def test_stream_skips_candidate_that_cannot_handle_tools(
                 },
             }
         ],
+        flow_turn=openai_api.turn(),
     )
 
     assert get_message_text(message) == "tools-ok"
@@ -619,6 +616,7 @@ async def test_platform_free_candidate_requires_explicit_tool_support(
                 },
             }
         ],
+        flow_turn=openai_api.turn(),
     )
 
     assert get_message_text(message) == "tools-ok"
@@ -641,10 +639,9 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_tools(
         source="platform_free",
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=str(candidate.model),
-        api_key=str(candidate.api_key),
+        connection_id=candidate.connection_id,
         base_url=candidate.base_url,
         llm_provider=candidate.provider,
         candidates=[candidate],
@@ -652,7 +649,6 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_tools(
         candidate_cooldown_seconds=0.0,
         timeout=2.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
 
     with pytest.raises(RuntimeError, match="compatible with request parameters"):
@@ -668,38 +664,34 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_tools(
                     },
                 }
             ],
+            flow_turn=openai_api.turn(),
         )
 
     assert openai_api.requests == []
 
 
 @pytest.mark.asyncio
-async def test_invoke_uses_same_ordered_candidate_fallback(
+async def test_chat_uses_same_ordered_candidate_fallback(
     openai_api: OpenAIEmulator,
 ) -> None:
     openai_api.models.update(
         {
-            "primary-refused": json_reply(
-                429,
-                {"error": "primary failed"},
-            ),
-            "fallback-json": json_reply(
-                200,
-                {"choices": [{"message": {"content": "invoke-ok"}}]},
-            ),
+            "primary-refused": rate_limited(5),
+            "fallback-chat": sse_text("chat-ok"),
         }
     )
     client = _client_for(
         [
             _candidate("primary-refused", base_url=openai_api.base_url),
-            _candidate("fallback-json", base_url=openai_api.base_url),
+            _candidate("fallback-chat", base_url=openai_api.base_url),
         ],
     )
 
-    result = await client.invoke([text_message("hello")])
+    result = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
 
-    assert result == "invoke-ok"
-    assert [request.model for request in openai_api.requests] == ["primary-refused", "fallback-json"]
+    assert [request.route.attempt for request in openai_api.requests] == [0, 1]
+    assert get_message_text(result) == "chat-ok"
+    assert [request.model for request in openai_api.requests] == ["primary-refused", "fallback-chat"]
 
 
 def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_real_settings() -> (
@@ -739,18 +731,19 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
         set_settings(settings)
         with production_llm_env():
             client = make_test_llm_client_factory().create(
+                provider="openrouter",
                 model_name="openrouter/primary",
                 fallback_models=[
                     {
+                        "provider": "openrouter",
                         "model": "openrouter/fallback",
                         "temperature": 0.7,
                         "extra_request_body": {"route": "openrouter-fallback"},
                     },
                     {
-                        "model": "openai:gpt-4o-mini",
-                        "base_url": "https://api.openai.example/v1",
+                        "provider": "openai",
+                        "model": "gpt-4o-mini",
                         "top_p": 0.8,
-                        "extra_request_headers": {"X-Fallback": "openai"},
                     },
                 ],
             )
@@ -769,15 +762,17 @@ def test_create_transport_llm_client_builds_explicit_fallback_candidates_from_re
         "openrouter",
         "openai",
     ]
-    assert client.static_candidates[0].api_key == "sk-openrouter"
+    assert "api_key" not in client.static_candidates[0].model_dump()
+    assert client.static_candidates[0].connection_id == router_connection_id("openrouter", "sk-openrouter")
     assert client.static_candidates[0].context_length == 65_536
-    assert client.static_candidates[1].api_key == "sk-openrouter"
-    assert client.static_candidates[2].api_key == "sk-openai"
+    assert "api_key" not in client.static_candidates[1].model_dump()
+    assert client.static_candidates[1].connection_id == router_connection_id("openrouter", "sk-openrouter")
+    assert "api_key" not in client.static_candidates[2].model_dump()
+    assert client.static_candidates[2].connection_id == router_connection_id("openai", "sk-openai")
     assert client.static_candidates[1].temperature == 0.7
     assert client.static_candidates[1].extra_request_body == {"route": "openrouter-fallback"}
     assert client.static_candidates[2].base_url == "https://api.openai.example/v1"
     assert client.static_candidates[2].top_p == 0.8
-    assert client.static_candidates[2].extra_request_headers == {"X-Fallback": "openai"}
     assert client.first_token_timeout == 12.0
     assert client.candidate_cooldown_seconds == 3.0
 
@@ -802,10 +797,6 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
             ),
             platform_free_pool=PlatformFreePoolConfig(
                 enabled=True,
-                paid_fallback=PlatformFreePoolPaidFallbackConfig(
-                    provider="openrouter",
-                    model="qwen/qwen-2.5-7b-instruct",
-                ),
                 first_token_timeout_seconds=9.0,
                 candidate_cooldown_seconds=4.0,
             ),
@@ -819,55 +810,12 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
         set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
-    assert client.model == "qwen/qwen-2.5-7b-instruct"
+    assert client.model == LINNEX_LLM_AUTO_MODEL
     assert client.candidate_resolver is not None
-    assert [candidate.source for candidate in client.static_candidates] == [
-        "platform_paid_fallback"
-    ]
+    assert client.static_candidates == ()
     assert client.platform_default_free_pool is True
-    assert client.platform_paid_fallback_enabled is True
     assert client.first_token_timeout == 9.0
     assert client.candidate_cooldown_seconds == 4.0
-
-
-def test_create_transport_llm_client_default_pool_can_disable_paid_fallback_for_empty_balance() -> (
-    None
-):
-    original_settings = get_settings()
-    settings = BaseSettings(
-        testing=False,
-        llm=LLMConfig(
-            provider="openrouter",
-            default_strategy="platform_free_pool",
-            default_model="configured/default",
-            temperature=0.2,
-            timeout=10.0,
-            openrouter=OpenRouterProviderConfig(
-                api_key="sk-openrouter",
-                base_url="https://openrouter.ai/api/v1",
-                site_url="https://platform.example",
-                site_name="Platform Test",
-            ),
-            platform_free_pool=PlatformFreePoolConfig(
-                enabled=True,
-                paid_fallback=PlatformFreePoolPaidFallbackConfig(
-                    provider="openrouter",
-                    model="qwen/qwen-2.5-7b-instruct",
-                ),
-            ),
-        ),
-    )
-    try:
-        set_settings(settings)
-        with production_llm_env():
-            client = make_test_llm_client_factory().create(allow_platform_paid_fallback=False)
-    finally:
-        set_settings(original_settings)
-
-    assert isinstance(client, LLMClient)
-    assert client.platform_default_free_pool is True
-    assert client.platform_paid_fallback_enabled is False
-    assert client.static_candidates == ()
 
 
 def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy() -> None:
@@ -888,38 +836,21 @@ def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy()
             ),
             platform_free_pool=PlatformFreePoolConfig(
                 enabled=True,
-                paid_fallback=PlatformFreePoolPaidFallbackConfig(
-                    provider="openrouter",
-                    model="qwen/qwen-2.5-7b-instruct",
-                ),
             ),
         ),
     )
     try:
         set_settings(settings)
-        assert (
-            should_use_platform_default_free_pool(
-                model=LINNEX_LLM_AUTO_MODEL,
-                provider=LINNEX_LLM_PROVIDER,
-                api_key=None,
-                base_url=None,
-                folder_id=None,
-                settings=settings,
-            )
-            is True
-        )
         with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name=LINNEX_LLM_AUTO_MODEL,
-                allow_platform_paid_fallback=False,
             )
     finally:
         set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.platform_default_free_pool is True
-    assert client.platform_paid_fallback_enabled is False
     assert client.candidate_resolver is not None
     assert client.static_candidates == ()
 
@@ -942,28 +873,24 @@ def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_ro
             ),
             platform_free_pool=PlatformFreePoolConfig(
                 enabled=True,
-                paid_fallback=PlatformFreePoolPaidFallbackConfig(
-                    provider="openrouter",
-                    model="qwen/qwen-2.5-7b-instruct",
-                ),
             ),
         ),
     )
     try:
         set_settings(settings)
         with production_llm_env():
-            client = make_test_llm_client_factory().create(allow_platform_paid_fallback=False)
+            client = make_test_llm_client_factory().create()
     finally:
         set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
     assert client.platform_default_free_pool is True
-    assert client.platform_paid_fallback_enabled is False
     assert client.candidate_resolver is not None
     assert client.static_candidates == ()
 
 
-def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
+@pytest.mark.asyncio
+async def test_linnex_llm_accepts_concrete_free_pool_model(openai_api: OpenAIEmulator) -> None:
     original_settings = get_settings()
     settings = BaseSettings(
         testing=False,
@@ -984,7 +911,6 @@ def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
                 model_name="openrouter:qwen/qwen3-coder:free",
-                allow_platform_paid_fallback=False,
             )
     finally:
         set_settings(original_settings)
@@ -992,8 +918,9 @@ def test_linnex_llm_accepts_concrete_free_pool_model() -> None:
     assert isinstance(client, LLMClient)
     assert client.llm_provider == "openrouter"
     assert client.model == "qwen/qwen3-coder:free"
+    with pytest.raises(ValueError, match="Cannot override a model"):
+        _ = await client.chat([text_message("hello")], model="paid", flow_turn=openai_api.turn())
     assert client.platform_default_free_pool is True
-    assert client.platform_paid_fallback_enabled is False
     assert client.candidate_resolver is not None
 
 
@@ -1091,7 +1018,7 @@ def _tools_payload() -> list[JsonObject]:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [401, 402, 403, 404, 429])
+@pytest.mark.parametrize("status", [404, 429])
 async def test_stream_falls_back_before_first_chunk_on_http_status(
     openai_api: OpenAIEmulator,
     status: int,
@@ -1101,10 +1028,7 @@ async def test_stream_falls_back_before_first_chunk_on_http_status(
     fallback_model = f"fallback-fast-{status}-{unique_id}"
     openai_api.models.update(
         {
-            primary_model: json_reply(
-                status,
-                {"error": f"http-{status}"},
-            ),
+            primary_model: lambda: router_refusal(status),
             fallback_model: sse_text("fallback-ok"),
         }
     )
@@ -1114,7 +1038,7 @@ async def test_stream_falls_back_before_first_chunk_on_http_status(
             _candidate(fallback_model, base_url=openai_api.base_url),
         ],
     )
-    message = await client.chat([text_message("hello")])
+    message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert get_message_text(message) == "fallback-ok"
     assert [request.model for request in openai_api.requests] == [
         primary_model,
@@ -1123,33 +1047,31 @@ async def test_stream_falls_back_before_first_chunk_on_http_status(
 
 
 @pytest.mark.asyncio
-async def test_all_free_fail_then_paid_succeeds(openai_api: OpenAIEmulator, unique_id: str) -> None:
+async def test_all_free_fail_then_authored_reserve_succeeds(openai_api: OpenAIEmulator, unique_id: str) -> None:
     free_model = f"free-refused-{unique_id}"
     paid_model = f"paid-ok-{unique_id}"
     openai_api.models.update(
         {
-            free_model: json_reply(429, {"error": "free"}),
+            free_model: rate_limited(5),
             paid_model: sse_text("paid-ok"),
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=free_model,
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
             _candidate(free_model, base_url=openai_api.base_url, source="platform_free"),
-            _candidate(paid_model, base_url=openai_api.base_url, source="platform_paid_fallback"),
+            _candidate(paid_model, base_url=openai_api.base_url, source="fallback"),
         ],
         first_token_timeout=0.5,
         candidate_cooldown_seconds=0.0,
         timeout=5.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=True,
     )
-    message = await client.chat([text_message("hello")])
+    message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert get_message_text(message) == "paid-ok"
     assert [request.model for request in openai_api.requests] == [free_model, paid_model]
 
@@ -1162,29 +1084,27 @@ async def test_all_free_and_paid_fail_raises_last_http_error(
     paid_model = f"paid-refused-{unique_id}"
     openai_api.models.update(
         {
-            free_model: json_reply(429, {"error": "free"}),
-            paid_model: json_reply(429, {"error": "paid"}),
+            free_model: rate_limited(5),
+            paid_model: rate_limited(5),
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=free_model,
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
             _candidate(free_model, base_url=openai_api.base_url, source="platform_free"),
-            _candidate(paid_model, base_url=openai_api.base_url, source="platform_paid_fallback"),
+            _candidate(paid_model, base_url=openai_api.base_url, source="fallback"),
         ],
         first_token_timeout=0.5,
         candidate_cooldown_seconds=0.0,
         timeout=5.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=True,
     )
     with pytest.raises(httpx2.HTTPStatusError):
-        _ = await client.chat([text_message("hello")])
+        _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
     assert [request.model for request in openai_api.requests] == [free_model, paid_model]
 
 
@@ -1200,10 +1120,9 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_files(
         source="platform_free",
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=str(candidate.model),
-        api_key=str(candidate.api_key),
+        connection_id=candidate.connection_id,
         base_url=candidate.base_url,
         llm_provider=candidate.provider,
         candidates=[candidate],
@@ -1211,7 +1130,6 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_files(
         candidate_cooldown_seconds=0.0,
         timeout=2.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
     with pytest.raises(RuntimeError, match="compatible with request parameters"):
         _ = await client.chat(
@@ -1224,7 +1142,7 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_files(
                     ],
                 )
             ]
-        )
+        , flow_turn=openai_api.turn())
     assert openai_api.requests == []
 
 
@@ -1240,10 +1158,9 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_response_for
         source="platform_free",
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model=str(candidate.model),
-        api_key=str(candidate.api_key),
+        connection_id=candidate.connection_id,
         base_url=candidate.base_url,
         llm_provider=candidate.provider,
         candidates=[candidate],
@@ -1251,57 +1168,15 @@ async def test_platform_free_pool_raises_when_no_candidate_supports_response_for
         candidate_cooldown_seconds=0.0,
         timeout=2.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
     with pytest.raises(RuntimeError, match="compatible with request parameters"):
         async for _event in client.stream(
             [text_message("hello")],
             response_format={"type": "json_object"},
+            flow_turn=openai_api.turn(),
         ):
             raise AssertionError("stream must not yield")
     assert openai_api.requests == []
-
-
-@pytest.mark.asyncio
-async def test_paid_fallback_used_when_free_has_no_tools(
-    openai_api: OpenAIEmulator,
-) -> None:
-    openai_api.models.update(
-        {
-            "free-no-tools": sse_text("unexpected"),
-            "paid-tools": sse_text("paid-tools-ok"),
-        }
-    )
-    client = LLMClient(
-        billing_service=make_test_billing_service(),
-        cooldowns=make_test_cooldowns(),
-        model="free-no-tools",
-        api_key="test-key",
-        base_url=openai_api.base_url,
-        llm_provider="openai",
-        candidates=[
-            _candidate(
-                "free-no-tools",
-                base_url=openai_api.base_url,
-                supported_parameters=frozenset({"temperature"}),
-                source="platform_free",
-            ),
-            _candidate(
-                "paid-tools",
-                base_url=openai_api.base_url,
-                supported_parameters=frozenset({"tools"}),
-                source="platform_paid_fallback",
-            ),
-        ],
-        first_token_timeout=0.5,
-        candidate_cooldown_seconds=0.0,
-        timeout=5.0,
-        platform_default_free_pool=True,
-        platform_paid_fallback_enabled=True,
-    )
-    message = await client.chat([text_message("hello")], tools=_tools_payload())
-    assert get_message_text(message) == "paid-tools-ok"
-    assert [request.model for request in openai_api.requests] == ["paid-tools"]
 
 
 @pytest.mark.asyncio
@@ -1315,10 +1190,9 @@ async def test_paid_without_tools_does_not_guess(
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="free-no-tools",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1332,17 +1206,16 @@ async def test_paid_without_tools_does_not_guess(
                 "paid-no-tools",
                 base_url=openai_api.base_url,
                 supported_parameters=frozenset({"temperature"}),
-                source="platform_paid_fallback",
+                source="fallback",
             ),
         ],
         first_token_timeout=0.05,
         candidate_cooldown_seconds=0.0,
         timeout=2.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=True,
     )
     with pytest.raises(RuntimeError, match="compatible with request parameters"):
-        _ = await client.chat([text_message("hello")], tools=_tools_payload())
+        _ = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
     assert openai_api.requests == []
 
 
@@ -1357,10 +1230,9 @@ async def test_authored_fallback_used_when_free_has_no_tools(
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="free-no-tools",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1381,9 +1253,8 @@ async def test_authored_fallback_used_when_free_has_no_tools(
         candidate_cooldown_seconds=0.0,
         timeout=5.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
-    message = await client.chat([text_message("hello")], tools=_tools_payload())
+    message = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
     assert get_message_text(message) == "authored-ok"
     assert [request.model for request in openai_api.requests] == ["authored-tools"]
 
@@ -1401,22 +1272,21 @@ async def test_explicit_byok_uses_only_compatible_or_unknown_parameters(
     client.billing.cost_origin = COST_ORIGIN_COMPANY
     if metadata == "text_only":
         with pytest.raises(RuntimeError, match="no eligible model"):
-            _ = await client.chat([text_message("hello")], tools=_tools_payload())
+            _ = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
         assert not openai_api.requests
         return
-    message = await client.chat([text_message("hello")], tools=_tools_payload())
+    message = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
     assert get_message_text(message) == "byok-ok"
     assert [request.model for request in openai_api.requests] == ["byok"]
     assert openai_api.requests[0].body["tools"] == _tools_payload()
 
 
 @pytest.mark.asyncio
-async def test_empty_candidates_platform_pool_without_paid_raises() -> None:
+async def test_empty_candidates_platform_pool_without_paid_raises(openai_api: OpenAIEmulator) -> None:
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="unused",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url="https://example.invalid/v1",
         llm_provider="openai",
         candidates=[],
@@ -1424,10 +1294,9 @@ async def test_empty_candidates_platform_pool_without_paid_raises() -> None:
         candidate_cooldown_seconds=0.0,
         timeout=2.0,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
     with pytest.raises(RuntimeError, match="no available free models"):
-        _ = await client.chat([text_message("hello")])
+        _ = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
 
 
 @pytest.mark.asyncio
@@ -1442,10 +1311,9 @@ async def test_filter_then_cap_keeps_tool_capable_platform_free_beyond_global_ra
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="no-tools-0",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1473,9 +1341,8 @@ async def test_filter_then_cap_keeps_tool_capable_platform_free_beyond_global_ra
         timeout=5.0,
         max_candidates_total=2,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
-    message = await client.chat([text_message("hello")], tools=_tools_payload())
+    message = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
     assert get_message_text(message) == "tools-ok"
     assert [request.model for request in openai_api.requests] == ["tools-late"]
 
@@ -1492,10 +1359,9 @@ async def test_filter_then_cap_keeps_file_capable_platform_free_beyond_global_ra
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="text-0",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1521,7 +1387,6 @@ async def test_filter_then_cap_keeps_file_capable_platform_free_beyond_global_ra
         timeout=5.0,
         max_candidates_total=2,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
     message = await client.chat(
         [
@@ -1533,7 +1398,7 @@ async def test_filter_then_cap_keeps_file_capable_platform_free_beyond_global_ra
                 ],
             )
         ]
-    )
+    , flow_turn=openai_api.turn())
     assert get_message_text(message) == "vision-ok"
     assert [request.model for request in openai_api.requests] == ["vision-late"]
 
@@ -1550,10 +1415,9 @@ async def test_filter_then_cap_keeps_json_capable_platform_free_beyond_global_ra
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="plain-0",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1581,12 +1445,12 @@ async def test_filter_then_cap_keeps_json_capable_platform_free_beyond_global_ra
         timeout=5.0,
         max_candidates_total=2,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=False,
     )
     message_events: list[object] = []
     async for event in client.stream(
         [text_message("hello")],
         response_format={"type": "json_object"},
+        flow_turn=openai_api.turn(),
     ):
         message_events.append(event)
     assert message_events
@@ -1599,17 +1463,16 @@ async def test_filter_then_cap_limits_matching_platform_free_candidates(
 ) -> None:
     openai_api.models.update(
         {
-            "tools-0": json_reply(429, {"error": "0"}),
-            "tools-1": json_reply(429, {"error": "1"}),
+            "tools-0": rate_limited(5),
+            "tools-1": rate_limited(5),
             "tools-2": sse_text("should-not-run"),
             "paid": sse_text("paid-ok"),
         }
     )
     client = LLMClient(
-        billing_service=make_test_billing_service(),
         cooldowns=make_test_cooldowns(),
         model="tools-0",
-        api_key="test-key",
+        connection_id=router_connection_id("openai", "test-key"),
         base_url=openai_api.base_url,
         llm_provider="openai",
         candidates=[
@@ -1635,7 +1498,7 @@ async def test_filter_then_cap_limits_matching_platform_free_candidates(
                 "paid",
                 base_url=openai_api.base_url,
                 supported_parameters=frozenset({"tools"}),
-                source="platform_paid_fallback",
+                source="fallback",
             ),
         ],
         first_token_timeout=0.5,
@@ -1643,9 +1506,8 @@ async def test_filter_then_cap_limits_matching_platform_free_candidates(
         timeout=5.0,
         max_candidates_total=2,
         platform_default_free_pool=True,
-        platform_paid_fallback_enabled=True,
     )
-    message = await client.chat([text_message("hello")], tools=_tools_payload())
+    message = await client.chat([text_message("hello")], tools=_tools_payload(), flow_turn=openai_api.turn())
     assert get_message_text(message) == "paid-ok"
     assert [request.model for request in openai_api.requests] == ["tools-0", "tools-1", "paid"]
 
@@ -1674,10 +1536,9 @@ async def test_stream_uses_redis_cooldown_and_retry_after(
     ok_on_server = _candidate(ok_model, base_url=openai_api.base_url)
     try:
         client = LLMClient(
-            billing_service=make_test_billing_service(),
             cooldowns=make_test_cooldowns(),
             model=fail_model,
-            api_key="test-key",
+            connection_id=router_connection_id("openai", "test-key"),
             base_url=openai_api.base_url,
             llm_provider="openai",
             candidates=[fail_on_server, ok_on_server],
@@ -1685,7 +1546,7 @@ async def test_stream_uses_redis_cooldown_and_retry_after(
             candidate_cooldown_seconds=5.0,
             timeout=5.0,
         )
-        message = await client.chat([text_message("hello")])
+        message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
         assert get_message_text(message) == "ok"
         ttl = await redis.ttl(cooldown_redis_key(fail_on_server))
         assert 20 <= ttl <= 30
@@ -1695,8 +1556,8 @@ async def test_stream_uses_redis_cooldown_and_retry_after(
         assert record.error_class == AIProviderErrorClass.RATE_LIMITED
         assert record.http_status == 429
         with pytest.raises(RuntimeError, match="no eligible model"):
-            _ = await _client_for([fail_on_server]).chat([text_message("hello")])
-        second = await client.chat([text_message("hello")])
+            _ = await _client_for([fail_on_server]).chat([text_message("hello")], flow_turn=openai_api.turn())
+        second = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
         assert get_message_text(second) == "ok"
         assert [request.model for request in openai_api.requests] == [
             fail_model,
@@ -1727,10 +1588,9 @@ async def test_stream_uses_redis_cooldown_and_http_date_retry_after(
     ok_on_server = _candidate(ok_model, base_url=openai_api.base_url)
     try:
         client = LLMClient(
-            billing_service=make_test_billing_service(),
             cooldowns=make_test_cooldowns(),
             model=fail_model,
-            api_key="test-key",
+            connection_id=router_connection_id("openai", "test-key"),
             base_url=openai_api.base_url,
             llm_provider="openai",
             candidates=[fail_on_server, ok_on_server],
@@ -1738,11 +1598,11 @@ async def test_stream_uses_redis_cooldown_and_http_date_retry_after(
             candidate_cooldown_seconds=5.0,
             timeout=5.0,
         )
-        message = await client.chat([text_message("hello")])
+        message = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
         assert get_message_text(message) == "ok"
         ttl = await redis.ttl(cooldown_redis_key(fail_on_server))
         assert 20 <= ttl <= 30
-        second = await client.chat([text_message("hello")])
+        second = await client.chat([text_message("hello")], flow_turn=openai_api.turn())
         assert get_message_text(second) == "ok"
         assert [request.model for request in openai_api.requests] == [
             fail_model,

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
+from uuid import uuid4
 
+import pytest
+from fastapi.responses import Response
+
+from core.ai.platform_config import require_ai_platform
 from core.ai.provider_error import AIProviderErrorClass
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore, cooldown_redis_key
@@ -17,7 +21,7 @@ from core.clients.llm.provider_runtime_status import (
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.config.models import GroqProviderConfig, LLMConfig, PlatformFreePoolConfig
-from tests.fixtures.billing import make_test_billing_service
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from tests.fixtures.llm_runtime import llm_http_error
 from tests.fixtures.openai_emulator import OpenAIEmulator, json_reply, sse_text
 
@@ -56,7 +60,7 @@ async def test_collect_free_pool_runtime_status_cooldown_and_chips(unique_id: st
     redis = RedisClient(get_settings().database.redis_url)
     cooldowns = CandidateCooldownStore(redis)
     status_service = LLMRuntimeStatusService(
-        redis, cooldowns, make_test_billing_service(), settings.llm, settings.server
+        redis, cooldowns, settings.llm, settings.server
     )
     cooldown_keys = [cooldown_redis_key(candidate) for candidate in blocked_candidates]
     try:
@@ -117,82 +121,34 @@ async def test_collect_free_pool_runtime_status_cooldown_and_chips(unique_id: st
 
 
 @pytest.mark.asyncio
-async def test_probe_platform_free_providers_smoke_chat(
+@pytest.mark.parametrize("status", [200, 402, 403])
+async def test_probe_platform_free_providers_via_router(
     openai_api: OpenAIEmulator,
     unique_id: str,
     monkeypatch: pytest.MonkeyPatch,
+    status: int,
 ) -> None:
-    smoke_model = f"smoke-ok-{unique_id}"
-    openai_api.models.update({smoke_model: sse_text("pong")})
-    health_key = f"llm:platform:provider_health:test:{unique_id}"
-    monkeypatch.setattr(
-        "core.clients.llm.provider_runtime_status.PROVIDER_HEALTH_REDIS_KEY",
-        health_key,
-    )
-    settings = get_settings().model_copy(
-        update={
-            "llm": _groq_settings(
-                api_key=f"key-{unique_id}",
-                base_url=openai_api.base_url,
-                smoke_model=smoke_model,
-            )
-        }
-    )
-    redis = RedisClient(get_settings().database.redis_url)
-    cooldowns = CandidateCooldownStore(redis)
-    status_service = LLMRuntimeStatusService(
-        redis, cooldowns, make_test_billing_service(), settings.llm, settings.server
-    )
-    try:
-        snapshots = await status_service.probe_providers()
-        assert len(snapshots) == 1
-        assert snapshots[0].provider == "groq"
-        assert snapshots[0].ok is True
-        assert snapshots[0].error_class is None
-        assert [request.model for request in openai_api.requests] == [smoke_model]
-        status_map, providers = await status_service.collect_free_pool_runtime_status(
-            [("groq", smoke_model, True)],
-        )
-        assert status_map[("groq", smoke_model)].availability == LLMModelAvailability.AVAILABLE
-        groq_chip = next(row for row in providers if row.provider == "groq")
-        assert groq_chip.last_probe is not None
-        assert groq_chip.last_probe.ok is True
-        assert groq_chip.last_probe.probed_at is not None
-        health_ttl = await redis.ttl(health_key)
-        assert 1 <= health_ttl <= PROVIDER_HEALTH_TTL_SECONDS
-    finally:
-        _ = await redis.delete(health_key)
+    smoke_model = f"smoke-{unique_id}"
+    request_id = str(uuid4())
 
+    def reply() -> Response:
+        code = "provider_balance" if status == 402 else "access_denied"
+        response = sse_text("pong")() if status == 200 else json_reply(
+            status, {"request_id": request_id, "error": {"code": code, "message": "Request refused"}},
+        )()
+        response.headers["x-request-id"] = request_id
+        return response
 
-@pytest.mark.asyncio
-async def test_probe_platform_free_providers_writes_cooldown_on_402(
-    openai_api: OpenAIEmulator,
-    unique_id: str,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    smoke_model = f"smoke-402-{unique_id}"
-    openai_api.models.update(
-        {
-            smoke_model: json_reply(
-                402,
-                {"error": "Payment required"},
-            )
-        }
-    )
+    openai_api.models[smoke_model] = reply
     health_key = f"llm:platform:provider_health:test:{unique_id}"
-    monkeypatch.setattr(
-        "core.clients.llm.provider_runtime_status.PROVIDER_HEALTH_REDIS_KEY",
-        health_key,
+    monkeypatch.setattr("core.clients.llm.provider_runtime_status.PROVIDER_HEALTH_REDIS_KEY", health_key)
+    llm = _groq_settings(
+        api_key=f"key-{unique_id}", base_url="https://unused.example.org/v1", smoke_model=smoke_model,
     )
-    settings = get_settings().model_copy(
-        update={
-            "llm": _groq_settings(
-                api_key=f"key-{unique_id}",
-                base_url=openai_api.base_url,
-                smoke_model=smoke_model,
-            )
-        }
-    )
+    platform = require_ai_platform()
+    monkeypatch.setattr(platform, "llm", llm)
+    monkeypatch.setattr(platform.server, "router_service_url", openai_api.base_url.removesuffix("/v1"))
+    settings = get_settings().model_copy(update={"llm": llm})
     candidates = llm_call_configs_for_provider_model(
         provider="groq",
         model_id=smoke_model,
@@ -201,26 +157,35 @@ async def test_probe_platform_free_providers_writes_cooldown_on_402(
     redis = RedisClient(get_settings().database.redis_url)
     cooldowns = CandidateCooldownStore(redis)
     status_service = LLMRuntimeStatusService(
-        redis, cooldowns, make_test_billing_service(), settings.llm, settings.server
+        redis, cooldowns, settings.llm, settings.server
     )
     cooldown_keys = [cooldown_redis_key(candidate) for candidate in candidates]
     try:
-        snapshots = await status_service.probe_providers()
-        assert len(snapshots) == 1
-        assert snapshots[0].ok is False
-        assert snapshots[0].error_class == AIProviderErrorClass.PAYMENT_REQUIRED
+        snapshot, = await status_service.probe_providers(
+            company_id=SYSTEM_COMPANY_ID, user_id="probe-admin", namespace="test", request_id=request_id,
+        )
+        assert snapshot.provider == "groq" and snapshot.ok == (status == 200)
+        assert snapshot.http_status == (None if status == 200 else status)
+        request, = openai_api.requests
+        assert request.model == smoke_model
+        assert request.headers["authorization"].startswith("Bearer lnxf_proxy_")
+        assert f"key-{unique_id}" not in str(request.headers)
         states = await cooldowns.state_map(candidates)
-        assert candidate_key(candidates[0]) in states
-        assert states[candidate_key(candidates[0])].record.error_class == (
-            AIProviderErrorClass.PAYMENT_REQUIRED
-        )
-        _status_map, providers = await status_service.collect_free_pool_runtime_status(
-            [("groq", smoke_model, True)],
-        )
+        if status == 402:
+            assert snapshot.error_class == AIProviderErrorClass.PAYMENT_REQUIRED
+            assert states[candidate_key(candidates[0])].record.error_class == AIProviderErrorClass.PAYMENT_REQUIRED
+        else:
+            assert not states
+            if status == 200:
+                assert snapshot.error_class is None
+            else:
+                assert snapshot.error_class == "probe_denied" and snapshot.error_text is None
+        status_map, providers = await status_service.collect_free_pool_runtime_status([("groq", smoke_model, True)])
         groq_chip = next(row for row in providers if row.provider == "groq")
-        assert groq_chip.last_probe is not None
-        assert groq_chip.last_probe.ok is False
-        assert groq_chip.availability == LLMModelAvailability.COOLDOWN
+        assert groq_chip.last_probe == snapshot
+        assert snapshot.probed_at is not None
+        expected = LLMModelAvailability.COOLDOWN if status == 402 else LLMModelAvailability.AVAILABLE
+        assert groq_chip.availability == status_map[("groq", smoke_model)].availability == expected
         health_ttl = await redis.ttl(health_key)
         assert 1 <= health_ttl <= PROVIDER_HEALTH_TTL_SECONDS
     finally:

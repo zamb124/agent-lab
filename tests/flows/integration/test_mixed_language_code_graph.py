@@ -2,44 +2,27 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
-from fastapi import FastAPI
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.flow_ui.templates import default_chat_document
 from apps.flows.src.models.flow_config import Edge
 from apps.flows.src.runtime.flow import Flow
-from apps.flows.src.runtime.nodes import BaseNode, CodeNode
+from apps.flows.src.runtime.nodes import BaseNode
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
-pytestmark = pytest.mark.timeout(300)
-
-
-def _flows_di(app: FastAPI) -> FlowsDi:
-    return cast(FlowsDi, cast(object, app.state.di))
-
-
-def _code_node(app: FastAPI, node_id: str, language: str, code: str) -> CodeNode:
-    di = _flows_di(app)
-    return CodeNode(
-        node_id=node_id,
-        config={"node_type": "code", "language": language, "code": code},
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-    )
+pytestmark = [pytest.mark.timeout(300), pytest.mark.sandbox_vm]
 
 
 @pytest.mark.asyncio
 async def test_python_javascript_and_go_nodes_share_state(
-    app: FastAPI,
+    di: FlowsDi,
     sandbox_services: dict[str, str],
     unique_id: str,
 ) -> None:
     _ = sandbox_services
-    di = _flows_di(app)
     python_id = f"py_{unique_id}"
     javascript_id = f"js_{unique_id}"
     go_id = f"go_{unique_id}"
@@ -70,9 +53,9 @@ func Run(args map[string]any, state map[string]any) (any, error) {
 }
 """
     nodes: dict[str, BaseNode] = {
-        python_id: _code_node(app, python_id, "python", python_code),
-        javascript_id: _code_node(app, javascript_id, "javascript", javascript_code),
-        go_id: _code_node(app, go_id, "go", go_code),
+        python_id: runtime_code_node(di, python_id, {"language": "python", "code": python_code}),
+        javascript_id: runtime_code_node(di, javascript_id, {"language": "javascript", "code": javascript_code}),
+        go_id: runtime_code_node(di, go_id, {"language": "go", "code": go_code}),
     }
     flow = Flow(
         flow_id=f"flow_{unique_id}",

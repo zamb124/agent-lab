@@ -3,6 +3,8 @@
  *   • «Провайдеры» — per-company override STT/TTS
  *   • «Произношение» — правила подмены слов перед TTS
  */
+import { speechConnections } from '@platform/lib/events/resources/voice-company-providers.resource.js';
+import { speechModels, speechProviders, synthesisFormats, synthesisRates, synthesisVoices } from '@platform/lib/voice/speech-options.js';
 import { html, css, nothing } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/platform-spinner.js';
@@ -13,20 +15,12 @@ import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-switch.js';
 import '@platform/lib/components/platform-help-hint.js';
-import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
+import { getPlatformI18nVars } from '@platform/lib/utils/platform-i18n-vars.js';
 import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 import type { OpController } from '@platform/lib/base/use-resource.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 import type { AuthState } from '@platform/lib/events/reducers/auth.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
-
-interface SecretsDraft {
-    api_key: string;
-    folder_id: string;
-    client_id: string;
-    client_secret: string;
-    scope: string;
-}
 
 interface ProviderDraft {
     provider: string;
@@ -34,9 +28,8 @@ interface ProviderDraft {
     voice: string;
     language: string;
     sample_rate: string;
-    threshold: string;
     response_format: string;
-    secrets: SecretsDraft;
+    apiKey: string;
 }
 
 interface RuleDraft {
@@ -58,18 +51,12 @@ interface PronunciationTestResult {
 
 // ─── Voice providers constants ────────────────────────────────────────────────
 const KINDS = ['stt', 'tts'];
-const STT_TTS_UI = ['litserve', 'cloud_ru', 'yandex', 'sber'];
-const RESPONSE_FORMATS = ['', 'wav', 'mp3', 'ogg', 'pcm', 'lpcm'];
-
-function _emptySecretsDraft(): SecretsDraft {
-    return { api_key: '', folder_id: '', client_id: '', client_secret: '', scope: '' };
-}
 
 function _emptyProviderDraft(): ProviderDraft {
     return {
         provider: '', model: '', voice: '', language: '',
-        sample_rate: '', threshold: '', response_format: '',
-        secrets: _emptySecretsDraft(),
+        sample_rate: '', response_format: '',
+        apiKey: '',
     };
 }
 
@@ -78,33 +65,20 @@ function _trimOrEmpty(v: unknown) {
     return v.trim();
 }
 
-function _needsModel(provider: string) {
-    return provider === 'litserve' || provider === 'cloud_ru'
-        || provider === 'yandex' || provider === 'sber';
-}
-
 function _needsCredentials(provider: string) {
-    return provider === 'cloud_ru' || provider === 'yandex' || provider === 'sber';
+    return provider === 'cloud_ru';
 }
 
 function _itemToDraft(item: unknown): ProviderDraft {
     if (!isPlainRecord(item)) return _emptyProviderDraft();
-    const secrets = _emptySecretsDraft();
-    const sm = item.secrets_meta;
-    if (isPlainRecord(sm)) {
-        if (typeof sm.folder_id === 'string') secrets.folder_id = sm.folder_id;
-        if (typeof sm.client_id === 'string') secrets.client_id = sm.client_id;
-        if (typeof sm.scope === 'string') secrets.scope = sm.scope;
-    }
     return {
         provider: typeof item.provider === 'string' ? item.provider : '',
         model:    typeof item.model === 'string' ? item.model : '',
         voice:    typeof item.voice === 'string' ? item.voice : '',
         language: typeof item.language === 'string' ? item.language : '',
         sample_rate:     typeof item.sample_rate === 'number' ? String(item.sample_rate) : '',
-        threshold:       typeof item.threshold === 'number' ? String(item.threshold) : '',
         response_format: typeof item.response_format === 'string' ? item.response_format : '',
-        secrets,
+        apiKey: '',
     };
 }
 
@@ -115,18 +89,12 @@ const KIND_OPTIONS = [
     { value: 'stress', label: 'Ударение (+)' },
 ];
 
-function _providerOptions() {
-    const brand = getPlatformBrandBootstrap();
-    if (!brand) {
-        throw new Error('company-voice-providers: platform brand bootstrap required');
-    }
-    return [
-        { value: 'litserve', label: brand.voiceProductName },
-        { value: 'cloud_ru', label: 'Cloud.ru' },
-        { value: 'yandex',   label: 'Yandex SpeechKit' },
-        { value: 'sber',     label: 'Sber SmartSpeech' },
-        { value: 'mock',     label: 'Mock (тесты)' },
-    ];
+function providerOptions(catalog: unknown) {
+    const names: Record<string, string> = {
+        inference: getPlatformI18nVars().voiceProductName,
+        cloud_ru: 'Cloud.ru',
+    };
+    return speechProviders(catalog).map(value => ({ value, label: names[value] ?? value }));
 }
 
 const KIND_ICON = { alias: 'edit', regex: 'settings', stress: 'microphone' };
@@ -501,7 +469,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
         this._ruleDraft        = _emptyRuleDraft();
         this._ruleEditId       = null;
         this._testText         = '';
-        this._testProvider     = 'litserve';
+        this._testProvider     = 'inference';
         this._testResult       = null;
     }
 
@@ -573,11 +541,17 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
         const nextDraft = { ...this._requireDraft(kind) };
         switch (field) {
             case 'provider':
+                if (nextDraft.provider === value) return;
                 nextDraft.provider = value;
-                nextDraft.secrets = _emptySecretsDraft();
+                nextDraft.model = '';
+                nextDraft.voice = '';
+                nextDraft.response_format = '';
+                nextDraft.sample_rate = '';
+                nextDraft.apiKey = '';
                 this._credEditedByKind = { ...this._credEditedByKind, [kind]: false };
                 break;
             case 'model':
+                if (nextDraft.model !== value) nextDraft.voice = '';
                 nextDraft.model = value;
                 break;
             case 'voice':
@@ -589,9 +563,6 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             case 'sample_rate':
                 nextDraft.sample_rate = value;
                 break;
-            case 'threshold':
-                nextDraft.threshold = value;
-                break;
             case 'response_format':
                 nextDraft.response_format = value;
                 break;
@@ -601,69 +572,13 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
         this._drafts = { ...this._drafts, [kind]: nextDraft };
     }
 
-    _setSecret(kind: string, field: string, value: unknown) {
+    _setApiKey(kind: string, value: unknown) {
         if (typeof value !== 'string') {
             throw new Error('company-voice-providers: secret value must be a string');
         }
         const draft = this._requireDraft(kind);
-        const secrets = { ...draft.secrets };
-        switch (field) {
-            case 'api_key':
-                secrets.api_key = value;
-                break;
-            case 'folder_id':
-                secrets.folder_id = value;
-                break;
-            case 'client_id':
-                secrets.client_id = value;
-                break;
-            case 'client_secret':
-                secrets.client_secret = value;
-                break;
-            case 'scope':
-                secrets.scope = value;
-                break;
-            default:
-                throw new Error(`company-voice-providers: unknown secret ${field}`);
-        }
-        this._drafts = { ...this._drafts, [kind]: { ...draft, secrets } };
+        this._drafts = { ...this._drafts, [kind]: { ...draft, apiKey: value } };
         this._credEditedByKind = { ...this._credEditedByKind, [kind]: true };
-    }
-
-    _modelOptions(kind: string, provider: string) {
-        const catalog = this._catalog.lastResult;
-        if (!isPlainRecord(catalog)) return [];
-        const models = (value: unknown): unknown[] => {
-            if (!Array.isArray(value)) {
-                throw new Error('company voice providers: model list must be an array');
-            }
-            return value;
-        };
-        if (provider === 'litserve') return kind === 'stt' ? [...models(catalog.stt_litserve_models)] : [...models(catalog.tts_litserve_models)];
-        if (provider === 'cloud_ru')  return kind === 'stt' ? [...models(catalog.cloud_ru_stt_models)] : [...models(catalog.cloud_ru_tts_models)];
-        if (provider === 'yandex')    return [...models(catalog.yandex_speech_models)];
-        if (provider === 'sber')      return [...models(catalog.sber_speech_models)];
-        return [];
-    }
-
-    _secretsPayload(kind: string, provider: string) {
-        const s = this._requireDraft(kind).secrets;
-        if (provider === 'cloud_ru') {
-            const ak = _trimOrEmpty(s.api_key);
-            return { api_key: ak !== '' ? ak : null };
-        }
-        if (provider === 'yandex') {
-            const ak = _trimOrEmpty(s.api_key);
-            const fd = _trimOrEmpty(s.folder_id);
-            return { api_key: ak !== '' ? ak : null, folder_id: fd !== '' ? fd : null };
-        }
-        if (provider === 'sber') {
-            const ci = _trimOrEmpty(s.client_id);
-            const cs = _trimOrEmpty(s.client_secret);
-            const sc = _trimOrEmpty(s.scope);
-            return { client_id: ci !== '' ? ci : null, client_secret: cs !== '' ? cs : null, scope: sc !== '' ? sc : null };
-        }
-        return {};
     }
 
     async _saveProvider(kind: string) {
@@ -675,7 +590,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             return;
         }
         let sample_rate = null;
-        const srTxt = _trimOrEmpty(draft.sample_rate);
+        const srTxt = kind === 'tts' ? _trimOrEmpty(draft.sample_rate) : '';
         if (srTxt !== '') {
             const sr = Number(srTxt);
             if (!Number.isFinite(sr)) {
@@ -683,16 +598,6 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                 return;
             }
             sample_rate = sr;
-        }
-        let threshold = null;
-        const thTxt = _trimOrEmpty(draft.threshold);
-        if (thTxt !== '') {
-            const th = Number(thTxt);
-            if (!Number.isFinite(th)) {
-                this.toast('frontend:company_voice_providers_page.err_threshold_nan', { type: 'error' });
-                return;
-            }
-            threshold = th;
         }
         const modelTrim = _trimOrEmpty(draft.model);
         const voiceTrim = _trimOrEmpty(draft.voice);
@@ -706,11 +611,10 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
             voice:           voiceTrim !== '' ? voiceTrim : null,
             language:        langTrim  !== '' ? langTrim  : null,
             sample_rate,
-            threshold,
             response_format: rfTrim    !== '' ? rfTrim    : null,
         };
         if (this._credEditedByKind[kind] && _needsCredentials(draft.provider)) {
-            payload.secrets = this._secretsPayload(kind, draft.provider);
+            payload.secrets = { api_key: draft.apiKey.trim() || null };
         }
         await this._upsert.run(payload);
         await this._reloadAll();
@@ -913,19 +817,23 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
         const draft = this._requireDraft(kind);
         const secretsMeta = this._secretsMetaForKind(kind);
         const busy        = this._upsert.busy || this._remove.busy;
+        const catalog = this._catalog.lastResult;
+        const defaultOption = { value: '', label: this.t('company_voice_providers_page.option_default') };
+        const options = (values: string[], current: string) => [
+            defaultOption, ...[...new Set([...values, current])].filter(Boolean).map(value => ({ value, label: value })),
+        ];
+        const connections = speechConnections(this._load.lastResult).filter(item => item.kind === kind);
+        const connection = connections.find(item => item.provider === draft.provider);
         const providerValues = [
-            { value: '', label: this.t('company_voice_providers_page.option_default') },
-            ...STT_TTS_UI.map((p) => ({ value: p, label: p })),
+            defaultOption, ...providerOptions(catalog),
+            ...connections.map(item => ({ value: item.provider, label: item.label })),
         ];
-        const rfValues = RESPONSE_FORMATS.map((f) => ({
-            value: f,
-            label: f === '' ? this.t('company_voice_providers_page.option_default') : f,
-        }));
-        const opts = this._modelOptions(kind, draft.provider);
-        const modelValues = [
-            { value: '', label: this.t('company_voice_providers_page.option_default') },
-            ...opts.map((id) => ({ value: id, label: id })),
-        ];
+        const opts = speechModels(catalog, kind, draft.provider);
+        const modelValues = options(opts, draft.model);
+        const rfValues = options(synthesisFormats(catalog, draft.provider), draft.response_format);
+        const voices = synthesisVoices(catalog, draft.provider, draft.model);
+        const voiceValues = options(voices, draft.voice);
+        const rates = options(synthesisRates(catalog).map(String), draft.sample_rate);
         return html`
             <div class="card">
                 <h3>${this.t(`company_voice_providers_page.title_${kind}`)}</h3>
@@ -937,22 +845,30 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     .hint=${this.t(`company_voice_providers_page.hint_${kind}`)}
                     @change=${(e: CustomEvent) => this._setField(kind, 'provider', e.detail.value)}
                 ></platform-field>
-                ${_needsModel(draft.provider) && opts.length > 0 ? html`
+                ${connection || opts.length > 0 || draft.model ? html`
                     <platform-field
-                        type="enum" mode="edit"
+                        type=${connection ? 'string' : 'enum'} mode="edit"
+                        .placeholder=${connection?.model ?? ''}
                         .label=${this.t('company_voice_providers_page.field_model')}
                         .value=${draft.model}
                         .config=${{ values: modelValues }}
-                        .hint=${draft.provider === 'litserve' ? this.t('company_voice_providers_page.model_default_litserve') : ''}
+                        .hint=${draft.provider === 'inference' ? this.t('company_voice_providers_page.model_default_inference') : ''}
                         @change=${(e: CustomEvent) => this._setField(kind, 'model', e.detail.value)}
                     ></platform-field>
+                    ${!connection && draft.provider && draft.model && !opts.includes(draft.model)
+                        ? html`<p role="alert">${this.t('company_voice_providers_page.missing_model')}</p>`
+                        : nothing}
                 ` : nothing}
                 ${kind === 'tts' ? html`
-                    <platform-field type="string" mode="edit"
+                    <platform-field type=${connection ? 'string' : 'enum'} mode="edit"
+                        .config=${{ values: voiceValues }}
                         .label=${this.t('company_voice_providers_page.field_voice')}
                         .value=${draft.voice}
                         @change=${(e: CustomEvent) => this._setField(kind, 'voice', e.detail.value)}
                     ></platform-field>
+                    ${!connection && draft.provider && draft.voice && !voices.includes(draft.voice)
+                        ? html`<p role="alert">${this.t('company_voice_providers_page.missing_voice')}</p>`
+                        : nothing}
                     <platform-field type="enum" mode="edit"
                         .label=${this.t('company_voice_providers_page.field_response_format')}
                         .value=${draft.response_format}
@@ -966,12 +882,14 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     placeholder="ru-RU"
                     @change=${(e: CustomEvent) => this._setField(kind, 'language', e.detail.value)}
                 ></platform-field>
-                <platform-field type="string" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_sample_rate')}
-                    .value=${draft.sample_rate}
-                    placeholder="16000"
-                    @change=${(e: CustomEvent) => this._setField(kind, 'sample_rate', e.detail.value)}
-                ></platform-field>
+                ${kind === 'tts' ? html`
+                    <platform-field type="enum" mode="edit"
+                        .label=${this.t('company_voice_providers_page.field_sample_rate')}
+                        .value=${draft.sample_rate}
+                        .config=${{ values: rates }}
+                        @change=${(e: CustomEvent) => this._setField(kind, 'sample_rate', e.detail.value)}
+                    ></platform-field>
+                ` : nothing}
                 ${this._renderCredentials(kind, draft, secretsMeta)}
                 <div class="row">
                     <glass-button variant="ghost" ?disabled=${busy}
@@ -987,44 +905,16 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
 
     _renderCredentials(kind: string, draft: ProviderDraft, secretsMeta: Record<string, unknown> | null) {
         if (!_needsCredentials(draft.provider)) return nothing;
-        const p = draft.provider;
-        const placeholder = (flag: unknown) =>
-            flag === true ? this.t('company_voice_providers_page.placeholder_secret_set') : '';
+        const placeholder = secretsMeta?.api_key_set === true
+            ? this.t('company_voice_providers_page.placeholder_secret_set') : '';
         return html`
             <h4>${this.t('company_voice_providers_page.credentials_heading')}</h4>
-            ${p === 'cloud_ru' || p === 'yandex' ? html`
-                <platform-field type="string" input-type="password" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_api_key')}
-                    .value=${draft.secrets.api_key}
-                    .placeholder=${placeholder(secretsMeta === null ? false : secretsMeta.api_key_set)}
-                    @change=${(e: CustomEvent) => this._setSecret(kind, 'api_key', e.detail.value)}
-                ></platform-field>
-            ` : nothing}
-            ${p === 'yandex' ? html`
-                <platform-field type="string" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_folder_id')}
-                    .value=${draft.secrets.folder_id}
-                    @change=${(e: CustomEvent) => this._setSecret(kind, 'folder_id', e.detail.value)}
-                ></platform-field>
-            ` : nothing}
-            ${p === 'sber' ? html`
-                <platform-field type="string" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_client_id')}
-                    .value=${draft.secrets.client_id}
-                    @change=${(e: CustomEvent) => this._setSecret(kind, 'client_id', e.detail.value)}
-                ></platform-field>
-                <platform-field type="string" input-type="password" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_client_secret')}
-                    .value=${draft.secrets.client_secret}
-                    .placeholder=${placeholder(secretsMeta === null ? false : secretsMeta.client_secret_set)}
-                    @change=${(e: CustomEvent) => this._setSecret(kind, 'client_secret', e.detail.value)}
-                ></platform-field>
-                <platform-field type="string" mode="edit"
-                    .label=${this.t('company_voice_providers_page.field_scope')}
-                    .value=${draft.secrets.scope}
-                    @change=${(e: CustomEvent) => this._setSecret(kind, 'scope', e.detail.value)}
-                ></platform-field>
-            ` : nothing}
+            <platform-field type="string" input-type="password" mode="edit"
+                .label=${this.t('company_voice_providers_page.field_api_key')}
+                .value=${draft.apiKey}
+                .placeholder=${placeholder}
+                @change=${(e: CustomEvent) => this._setApiKey(kind, e.detail.value)}
+            ></platform-field>
         `;
     }
 
@@ -1217,7 +1107,7 @@ class FrontendCompanyVoiceProvidersPage extends PlatformPage {
                     <platform-field type="enum" mode="edit"
                         label="${this.t('pronunciation_rules_page.test_provider')}"
                         .value=${this._testProvider}
-                        .config=${{ values: _providerOptions() }}
+                        .config=${{ values: providerOptions(this._catalog.lastResult) }}
                         @change=${(e: CustomEvent) => { this._testProvider = e.detail.value; this._testResult = null; }}
                     ></platform-field>
                 </div>

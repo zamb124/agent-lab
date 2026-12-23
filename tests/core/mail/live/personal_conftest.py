@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
-from contextlib import suppress
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import AsyncExitStack, suppress
 from datetime import datetime, timezone
 
 import pytest
 
-from core.authz.factory import build_authz_service
+from apps.flows.di import FlowsDi
 from core.config import get_settings
 from core.config.models import MailConfig, MailLivePersonalConfig
 from core.context import clear_context, set_context
@@ -31,7 +32,7 @@ from core.mail.ports import MailServerPort
 from core.mail.service import MailService
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from tests.core.mail.accounts import seed_mail_company_member
+from tests.core.mail.accounts import live_mail_service, personal_payload, seed_mail_company_member
 
 _SWEEP_FOLDERS = ("INBOX", "Sent", "Drafts", "Trash", "Spam", "Junk", "Archive")
 
@@ -44,7 +45,7 @@ def _require_password(mail: MailConfig, email_address: str) -> str:
     return password
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def mail_personal_live_settings() -> MailConfig:
     settings = get_settings()
     mail = settings.mail
@@ -60,34 +61,28 @@ def mail_personal_live_settings() -> MailConfig:
     return mail
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def mail_personal_cfg(
     mail_personal_live_settings: MailConfig,
 ) -> MailLivePersonalConfig:
     return mail_personal_live_settings.live_test.personal
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def mail_personal_pair(
     mail_personal_live_settings: MailConfig,
     mail_personal_cfg: MailLivePersonalConfig,
 ) -> tuple[MailboxSecret, MailboxSecret]:
-    secret_a = MailboxSecret(
-        email_address=mail_personal_cfg.account_a.strip().lower(),
-        password=_require_password(
-            mail_personal_live_settings, mail_personal_cfg.account_a
-        ),
-    )
-    secret_b = MailboxSecret(
-        email_address=mail_personal_cfg.account_b.strip().lower(),
-        password=_require_password(
-            mail_personal_live_settings, mail_personal_cfg.account_b
-        ),
-    )
-    return secret_a, secret_b
+    def account(address: str) -> MailboxSecret:
+        return MailboxSecret(
+            email_address=address.strip().lower(),
+            password=_require_password(mail_personal_live_settings, address),
+        )
+
+    return account(mail_personal_cfg.account_a), account(mail_personal_cfg.account_b)
 
 
-@pytest.fixture()
+@pytest.fixture(scope="session")
 def mail_personal_port(mail_personal_cfg: MailLivePersonalConfig) -> MailServerPort:
     now = datetime.now(timezone.utc)
     connection = CompanyMailConnection(
@@ -119,31 +114,16 @@ def mail_personal_port(mail_personal_cfg: MailLivePersonalConfig) -> MailServerP
 @pytest.fixture()
 def mail_personal_service(
     mail_personal_live_settings: MailConfig,
-    di,
+    di: FlowsDi,
 ) -> MailService:
-    settings = get_settings()
-    shared_url = settings.database.shared_url
-    if shared_url is None:
-        raise RuntimeError("DATABASE__SHARED_URL обязателен для personal live tests")
-    return MailService(
-        authz=build_authz_service(),
-        namespace_service=di.namespace_service,
-        mail_config=mail_personal_live_settings,
-        port_override=None,
-        calendar_sync=get_settings().calendar_sync,
-    )
-
-
-@pytest.fixture()
-def mail_subject_marker(unique_id: str) -> str:
-    return f"plt-pers-{unique_id}"
+    return live_mail_service(di, mail_personal_live_settings)
 
 
 @pytest.fixture()
 async def mail_personal_company_ctx(
-    di,
+    di: FlowsDi,
     unique_id: str,
-) -> AsyncIterator[tuple[str, str, Company, User]]:
+) -> AsyncGenerator[tuple[str, str, Company, User]]:
     company_id = f"mailpers_live_{unique_id}"[:64]
     user_id = f"upers_{unique_id}"[:64]
     company, user = await seed_mail_company_member(
@@ -185,7 +165,7 @@ async def _sweep_marker_messages(
     marker: str,
 ) -> None:
     folders_result = await port.list_imap_folders(secret)
-    folder_names = {folder.name for folder in folders_result.folders} | set(_SWEEP_FOLDERS)
+    folder_names = {folder.name for folder in folders_result.folders if folder.selectable}
     for folder_name in folder_names:
         with suppress(MailError, MailTransportError, ValueError, OSError):
             messages = await port.fetch_messages(
@@ -209,22 +189,19 @@ async def _sweep_marker_messages(
 
 
 @pytest.fixture()
-async def mail_personal_message_sweeper(
+async def mail_subject_marker(
     mail_personal_port: MailServerPort,
     mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
-    mail_subject_marker: str,
-) -> AsyncIterator[str]:
-    marker = mail_subject_marker
+    unique_id: str,
+) -> AsyncGenerator[str]:
+    """Only message-producing tests own remote cleanup, including failed sends."""
+    marker = f"plt-pers-{unique_id}"
     try:
         yield marker
     finally:
-        secret_a, secret_b = mail_personal_pair
-        await _sweep_marker_messages(
-            mail_personal_port, secret_a, marker=marker
-        )
-        await _sweep_marker_messages(
-            mail_personal_port, secret_b, marker=marker
-        )
+        async with asyncio.TaskGroup() as cleanup:
+            for secret in mail_personal_pair:
+                _ = cleanup.create_task(_sweep_marker_messages(mail_personal_port, secret, marker=marker))
 
 
 @pytest.fixture()
@@ -233,65 +210,25 @@ async def mail_personal_bindings(
     mail_personal_cfg: MailLivePersonalConfig,
     mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
     mail_personal_company_ctx: tuple[str, str, Company, User],
-    mail_personal_message_sweeper: str,
-) -> AsyncIterator[tuple[str, MailboxBinding, MailboxBinding]]:
-    _ = mail_personal_message_sweeper
-    company_id, user_id, company, user = mail_personal_company_ctx
-    secret_a, secret_b = mail_personal_pair
-    set_context(
-        Context(
-            user=user,
-            active_company=company,
-            user_companies=[company],
-            channel="test",
-        )
-    )
-    binding_a = await mail_personal_service.connect_personal_mailbox(
-        PersonalMailboxConnectPayload(
-            email_address=secret_a.email_address,
-            password=secret_a.password,
-            imap_host=mail_personal_cfg.imap_host,
-            imap_port=mail_personal_cfg.imap_port,
-            smtp_host=mail_personal_cfg.smtp_host,
-            smtp_port=mail_personal_cfg.smtp_port,
-            use_ssl=mail_personal_cfg.use_ssl,
-            sync_enabled=True,
-        ),
-        company_id=company_id,
-    )
-    binding_b = await mail_personal_service.connect_personal_mailbox(
-        PersonalMailboxConnectPayload(
-            email_address=secret_b.email_address,
-            password=secret_b.password,
-            imap_host=mail_personal_cfg.imap_host,
-            imap_port=mail_personal_cfg.imap_port,
-            smtp_host=mail_personal_cfg.smtp_host,
-            smtp_port=mail_personal_cfg.smtp_port,
-            use_ssl=mail_personal_cfg.use_ssl,
-            sync_enabled=True,
-        ),
-        company_id=company_id,
-    )
-    try:
-        yield company_id, binding_a, binding_b
-    finally:
-        for binding in (binding_a, binding_b):
-            with suppress(MailError, ValueError):
-                await _wipe_local_binding_state(
-                    mailbox_binding_id=binding.mailbox_binding_id,
-                )
-            with suppress(MailError, ValueError):
-                set_context(
-                    Context(
-                        user=user,
-                        active_company=company,
-                        user_companies=[company],
-                        channel="test",
-                    )
-                )
-                await mail_personal_service.unbind_mailbox(
-                    binding.mailbox_binding_id,
-                    company_id=company_id,
-                )
-        _ = user_id
-        clear_context()
+) -> AsyncGenerator[tuple[str, MailboxBinding, MailboxBinding]]:
+    company_id, _, company, user = mail_personal_company_ctx
+    context = Context(user=user, active_company=company, user_companies=[company], channel="test")
+
+    async def release(binding: MailboxBinding) -> None:
+        _ = set_context(context)
+        try:
+            await _wipe_local_binding_state(mailbox_binding_id=binding.mailbox_binding_id)
+        finally:
+            await mail_personal_service.unbind_mailbox(binding.mailbox_binding_id, company_id=company_id)
+
+    async with AsyncExitStack() as cleanup:
+        _ = set_context(context)
+        bindings: list[MailboxBinding] = []
+        # Order determines the default mailbox. Register cleanup before connecting the next account.
+        for secret in mail_personal_pair:
+            binding = await mail_personal_service.connect_personal_mailbox(
+                personal_payload(PersonalMailboxConnectPayload, mail_personal_cfg, secret), company_id=company_id,
+            )
+            _ = cleanup.push_async_callback(release, binding)
+            bindings.append(binding)
+        yield company_id, bindings[0], bindings[1]

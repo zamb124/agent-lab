@@ -38,7 +38,6 @@ export class DashboardStatStrip extends PlatformElement {
         this._subscription = this.useOp('frontend/billing_subscription');
         this._usage = this.useOp('frontend/billing_usage');
         this._status = this.useOp('frontend/services_status_load');
-        this._activeCompanyId = this.select((s) => s.auth.activeCompanyId);
         this._locale = this.select((s) => {
             const locale = s.i18n.locale;
             if (locale.length === 0) {
@@ -51,7 +50,6 @@ export class DashboardStatStrip extends PlatformElement {
     private _subscription: OpController;
     private _usage: OpController;
     private _status: OpController;
-    private _activeCompanyId: SelectController<string | null>;
     private _locale: SelectController<string>;
     private _loaded: boolean;
 
@@ -72,7 +70,6 @@ export class DashboardStatStrip extends PlatformElement {
         this._loaded = true;
         this._subscription.run(null);
         this._usage.run(null);
-        this._status.run(null);
     }
 
     _planValue(subscription: unknown) {
@@ -94,25 +91,18 @@ export class DashboardStatStrip extends PlatformElement {
         return `${formatted} ${this.t('console_home.currency_rub')}`;
     }
 
-    _servicesValue(statusResult: unknown, activeCompanyId: string | null) {
+    _servicesValue(statusResult: unknown) {
         if (!isPlainRecord(statusResult) || !Array.isArray(statusResult.items)) {
             return '—';
         }
-        const items: unknown[] = [];
-        for (const item of statusResult.items) items.push(item);
-        const total = items.length;
-        if (activeCompanyId === 'system') {
-            return `${total} / ${total}`;
-        }
-        const hasLinnexLocalModelsInternalService = items.some((item) => isPlainRecord(item) && item.name === 'provider_litserve');
-        const online = hasLinnexLocalModelsInternalService ? total - 1 : total;
+        const total = statusResult.items.length;
+        const online = statusResult.items.filter((item: unknown) => isPlainRecord(item) && item.status === 'healthy').length;
         return `${online} / ${total}`;
     }
 
     override render(): TemplateResult {
         const subscription = this._subscription.lastResult;
         const statusResult = this._status.lastResult;
-        const activeCompanyId = this._activeCompanyId.value;
         return html`
             <div class="strip">
                 <dashboard-stat-tile
@@ -137,7 +127,7 @@ export class DashboardStatStrip extends PlatformElement {
                     icon="server"
                     tone="info"
                     label=${this.t('console_home.stat_services_online')}
-                    value=${this._servicesValue(statusResult, activeCompanyId)}
+                    value=${this._servicesValue(statusResult)}
                 ></dashboard-stat-tile>
             </div>
         `;

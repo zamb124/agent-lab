@@ -17,7 +17,6 @@ from apps.frontend.models import (
 )
 from core.ai.company_settings import (
     CUSTOM_PROVIDER_REF_PREFIX,
-    METADATA_KEY,
     PLATFORM_LLM_PROVIDERS,
     CompanyAIProviders,
     CompanyCustomOpenAICompatibleProvider,
@@ -27,18 +26,23 @@ from core.ai.company_settings import (
     CompanyVoiceOverride,
     encrypt_secret,
     mask_encrypted_secret,
+    override_cost_origin,
+)
+from core.ai.company_settings.platform_defaults import (
     platform_default_model,
     platform_default_provider_for_capability,
 )
+from core.ai.company_settings.resolver import resolve_llm_fallback_models
+from core.ai.company_settings.speech import speech_models, validate_speech_selection
+from core.ai.free_pool import free_options_for_capability
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
+    LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     LLM_CAPABILITIES,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
     VOICE_CAPABILITIES,
-    VOICE_PROVIDER_LITSERVE,
     AICapability,
-    platform_provider_spec,
     platform_provider_specs_for_capability,
     validate_platform_provider_for_capability,
 )
@@ -53,8 +57,6 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
-from core.models.provider_litserve_model import litserve_catalog_entries
-from core.models.voice_providers_catalog import build_voice_providers_catalog_dto
 from core.platform_brand.resolver import (
     resolve_brand_or_primary,
     resolve_context_host,
@@ -64,10 +66,6 @@ from core.types import JsonObject, require_json_object
 from core.websocket import EmptyPayload, raise_invalid
 
 logger = get_logger(__name__)
-
-
-_LLM_CAPABILITIES: tuple[AICapability, ...] = LLM_CAPABILITIES
-_VOICE_CAPABILITIES: tuple[AICapability, ...] = VOICE_CAPABILITIES
 
 
 class AIProvidersSnapshotPayload(StrictBaseModel):
@@ -100,7 +98,10 @@ class CustomProviderCreated(AIProvidersMutationResult):
 
 async def _require_admin_company(di: Di) -> Company:
     _ = await require_company_admin(di.authz_service)
-    return require_active_company()
+    company = await Company.get(require_active_company().company_id)
+    if company is None:
+        raise_invalid(ValueError("Unknown company"))
+    return company
 
 
 def _load_aip(company: Company) -> CompanyAIProviders:
@@ -114,14 +115,10 @@ async def _save_aip(
     company: Company,
     aip: CompanyAIProviders,
 ) -> None:
-    metadata = dict(company.metadata)
-    serialized = aip.to_metadata_dict()
-    if serialized:
-        metadata[METADATA_KEY] = serialized
-    else:
-        _ = metadata.pop(METADATA_KEY, None)
-    company.metadata = metadata
-    _ = await Company.set(company)
+    try:
+        await company.replace_ai_providers(aip.to_metadata_dict())
+    except ValueError as exc:
+        raise_invalid(exc)
 
 
 def _capability_from_payload(capability: str) -> AICapability:
@@ -152,6 +149,7 @@ def _llm_override_to_public(
         "capability": capability.value,
         "kind": "llm",
         "configured": ov is not None,
+        "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
         "base_url": ov.base_url if ov else None,
@@ -182,6 +180,7 @@ def _embedding_override_to_public(ov: CompanyEmbeddingOverride | None) -> JsonOb
         "capability": AICapability.EMBEDDING.value,
         "kind": "embedding",
         "configured": ov is not None,
+        "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
         "dimension": ov.dimension if ov else None,
@@ -199,6 +198,7 @@ def _rerank_override_to_public(ov: CompanyRerankOverride | None) -> JsonObject:
         "capability": AICapability.RERANK.value,
         "kind": "rerank",
         "configured": ov is not None,
+        "cost_origin": override_cost_origin(ov) if ov else None,
         "enabled": ov.enabled if ov else True,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
@@ -213,19 +213,19 @@ def _voice_override_to_public(
     capability: AICapability, ov: CompanyVoiceOverride | None
 ) -> JsonObject:
     platform_default_provider = platform_default_provider_for_capability(capability)
-    if capability == AICapability.VOICE_VAD and platform_default_provider in {"silero_local", "mock"}:
-        platform_default_provider = "litserve"
+    if capability == AICapability.VOICE_VAD and platform_default_provider == "mock":
+        platform_default_provider = PROVIDER_INFERENCE
     return {
         "capability": capability.value,
         "kind": "voice",
+        "response_format": ov.response_format if ov else None,
         "configured": ov is not None,
+        "cost_origin": override_cost_origin(ov) if ov else None,
         "provider": ov.provider if ov else None,
         "model": ov.model if ov else None,
         "voice": ov.voice if ov else None,
         "language": ov.language if ov else None,
         "sample_rate": ov.sample_rate if ov else None,
-        "base_url": ov.base_url if ov else None,
-        "extra_request_headers": (ov.extra_request_headers or {}) if ov else {},
         "key_masked": mask_encrypted_secret(ov.api_key_encrypted) if ov and ov.api_key_encrypted else None,
         "platform_default_provider": platform_default_provider,
     }
@@ -252,16 +252,15 @@ def _voice_override_for_capability(
 
 
 def _provider_display_label(
+    capability: AICapability,
     provider: str,
     default_label: str,
     brand: PlatformBrandConfig,
 ) -> str:
     if provider == LINNEX_LLM_PROVIDER:
         return brand.llms_display_label
-    if provider == PROVIDER_LITSERVE:
-        return brand.models_product_name
-    if provider == VOICE_PROVIDER_LITSERVE:
-        return brand.voice_product_name
+    if provider == PROVIDER_INFERENCE:
+        return brand.voice_product_name if capability in VOICE_CAPABILITIES else brand.models_product_name
     return default_label
 
 
@@ -275,64 +274,37 @@ def _provider_catalog(
     brand: PlatformBrandConfig,
     linnex_llms_models: list[JsonObject],
     provider_models: dict[str, dict[str, list[JsonObject]]],
-    embedding_models: dict[str, list[JsonObject]],
     voice_models: dict[str, dict[str, list[JsonObject]]],
 ) -> JsonObject:
     """Каталог провайдеров для UI селектора (per capability)."""
     catalog: JsonObject = {}
+    models_by_task = {**provider_models, **voice_models}
     for cap in (
-        *_LLM_CAPABILITIES,
+        *LLM_CAPABILITIES,
         AICapability.EMBEDDING,
         AICapability.RERANK,
-        *_VOICE_CAPABILITIES,
+        *VOICE_CAPABILITIES,
     ):
         items: list[JsonObject] = []
         for spec in platform_provider_specs_for_capability(cap):
             p = spec.provider
-            if (
-                cap == AICapability.EMBEDDING
-                and spec.kind == "platform"
-                and p not in embedding_models
-            ):
-                continue
-            items.append(
-                {
-                    "value": p,
-                    "label": _provider_display_label(p, spec.label, brand),
-                    "kind": spec.kind,
-                    "byok_allowed": spec.byok_allowed,
-                    **(
-                        {
-                            "models": linnex_llms_models,
-                            "tooltip_key": (
-                                "settings_page.ai_providers.linnex_llms_provider_tooltip"
-                            ),
-                        }
-                        if p == LINNEX_LLM_PROVIDER
-                        else (
-                            {"models": provider_models[cap.value][p]}
-                            if cap in (*_LLM_CAPABILITIES, AICapability.RERANK)
-                            and cap.value in provider_models
-                            and p in provider_models[cap.value]
-                            and provider_models[cap.value][p]
-                            else (
-                                {"models": embedding_models[p]}
-                                if cap == AICapability.EMBEDDING
-                                and p in embedding_models
-                                and embedding_models[p]
-                                else (
-                                    {"models": voice_models[cap.value][p]}
-                                    if cap in _VOICE_CAPABILITIES
-                                    and cap.value in voice_models
-                                    and p in voice_models[cap.value]
-                                    and voice_models[cap.value][p]
-                                    else {}
-                                )
-                            )
-                        )
-                    ),
-                }
+            models = (
+                free_options_for_capability(linnex_llms_models, cap)
+                if p == LINNEX_LLM_PROVIDER else models_by_task.get(cap.value, {}).get(p)
             )
+            if cap == AICapability.EMBEDDING and spec.kind == "platform" and not models:
+                continue
+            item: JsonObject = {
+                "value": p,
+                "label": _provider_display_label(cap, p, spec.label, brand),
+                "kind": spec.kind,
+                "byok_allowed": spec.byok_allowed,
+            }
+            if models:
+                item["models"] = list(models)
+            if p == LINNEX_LLM_PROVIDER:
+                item["tooltip_key"] = "settings_page.ai_providers.linnex_llms_provider_tooltip"
+            items.append(item)
         for cp in aip.custom_providers:
             if cap.value in cp.capabilities and (
                 cap != AICapability.RERANK or cp.rerank_path
@@ -365,61 +337,30 @@ def _provider_catalog(
 
 
 async def _provider_model_options() -> dict[str, dict[str, list[JsonObject]]]:
-    options: dict[str, dict[str, list[JsonObject]]] = {}
-    for cap in (*_LLM_CAPABILITIES, AICapability.RERANK):
-        capability_options: dict[str, list[JsonObject]] = {}
-        for spec in platform_provider_specs_for_capability(cap):
-            if spec.kind != "platform":
+    tasks = (*LLM_CAPABILITIES, AICapability.RERANK, AICapability.EMBEDDING)
+    supported = {
+        cap: {spec.provider for spec in platform_provider_specs_for_capability(cap) if spec.kind == "platform"}
+        for cap in tasks
+    }
+    storage = get_settings().rag.embedding.api.dimension
+    providers = sorted({provider for group in supported.values() for provider in group})
+    options: dict[str, dict[str, list[JsonObject]]] = {cap.value: {} for cap in tasks}
+    for entry in await AIModelRecord.catalog_entries_asc(providers, dimensions=True):
+        for cap in entry.capabilities:
+            if cap not in supported or entry.provider not in supported[cap]:
                 continue
-            rows = await AIModelRecord.list_unordered_by_provider_and_capability(
-                spec.provider,
-                cap,
-            )
-            model_ids = sorted({row.model_id.strip() for row in rows if row.model_id.strip()})
-            if not model_ids:
-                continue
-            capability_options[spec.provider] = [
-                {
-                    "value": model_id,
-                    "label": model_id,
-                    "kind": "provider_model",
-                }
-                for model_id in model_ids
-            ]
-        options[cap.value] = capability_options
-    return options
-
-
-async def _embedding_model_options() -> dict[str, list[JsonObject]]:
-    settings = get_settings()
-    storage_dimension = settings.rag.embedding.api.dimension
-    options: dict[str, list[JsonObject]] = {}
-    for spec in platform_provider_specs_for_capability(AICapability.EMBEDDING):
-        provider_options: list[JsonObject] = []
-        rows = await AIModelRecord.list_unordered_by_provider_and_capability(
-            spec.provider,
-            AICapability.EMBEDDING,
-        )
-        for model in rows:
-            if model.storage_dimension != storage_dimension:
-                continue
-            provider_options.append(
-                {
-                    "value": model.model_id,
-                    "label": model.model_id,
-                    "kind": "embedding_model",
-                    "native_dimension": model.native_dimension,
-                    "dimension": model.storage_dimension,
-                    "mrl_output_dimension": model.mrl_output_dimension,
-                    "metadata_status": model.metadata_status,
-                    "source": "provider_catalog",
-                }
-            )
-        if provider_options:
-            options[spec.provider] = sorted(
-                provider_options,
-                key=lambda item: str(item["value"]),
-            )
+            choice = entry.choice()
+            if cap == AICapability.EMBEDDING:
+                if entry.storage_dimension != storage:
+                    continue
+                choice.update({
+                    "kind": "embedding_model", "native_dimension": entry.native_dimension,
+                    "dimension": entry.storage_dimension, "mrl_output_dimension": entry.mrl_output_dimension,
+                    "metadata_status": entry.metadata_status, "source": "provider_catalog",
+                })
+            else:
+                choice["kind"] = "provider_model"
+            options[cap.value].setdefault(entry.provider, []).append(choice)
     return options
 
 
@@ -436,29 +377,28 @@ def _model_options(values: list[str], *, kind: str = "provider_model") -> list[J
 
 
 async def _voice_model_options() -> dict[str, dict[str, list[JsonObject]]]:
-    entries = await litserve_catalog_entries()
-    catalog = build_voice_providers_catalog_dto(entries)
-    vad_models = [entry.api_model_id for entry in entries.vad]
     return {
-        AICapability.VOICE_STT.value: {
-            "litserve": _model_options(catalog.stt_litserve_models, kind="voice_model"),
-            "cloud_ru": _model_options(catalog.cloud_ru_stt_models, kind="voice_model"),
-            "yandex": _model_options(catalog.yandex_speech_models, kind="voice_model"),
-            "sber": _model_options(catalog.sber_speech_models, kind="voice_model"),
-        },
-        AICapability.VOICE_TTS.value: {
-            "litserve": _model_options(catalog.tts_litserve_models, kind="voice_model"),
-            "cloud_ru": _model_options(catalog.cloud_ru_tts_models, kind="voice_model"),
-            "yandex": _model_options(catalog.yandex_speech_models, kind="voice_model"),
-            "sber": _model_options(catalog.sber_speech_models, kind="voice_model"),
-        },
-        AICapability.VOICE_VAD.value: {
-            "litserve": _model_options(vad_models, kind="voice_model"),
-        },
+        cap.value: {
+            provider: _model_options(models, kind="voice_model") for provider, models in choices.items()
+        }
+        for cap, choices in (await speech_models()).items()
     }
 
 
-def _build_llm_override(capability: AICapability, payload: AIProvidersCapabilityUpdate) -> CompanyLLMOverride:
+def _provider_key(
+    supplied: str | None, previous: str | None, previous_url: str | None, next_url: str | None,
+) -> str | None:
+    """A blank field retains the sealed key only for an unchanged provider endpoint."""
+    if supplied and supplied.strip():
+        return encrypt_secret(supplied.strip())
+    if previous and (previous_url or "").strip() != (next_url or "").strip():
+        raise ValueError("Changing provider address requires a new API key")
+    return previous
+
+
+def _build_llm_override(
+    capability: AICapability, payload: AIProvidersCapabilityUpdate, encrypted: str | None,
+) -> CompanyLLMOverride:
     if payload.provider is None:
         raise_invalid(ValueError(f"capability {capability.value}: provider is required"))
     provider = payload.provider.strip()
@@ -468,7 +408,6 @@ def _build_llm_override(capability: AICapability, payload: AIProvidersCapability
                     f"capability {capability.value}: model is required for provider={provider!r}; "
                     + f"auto is available only via {_llms_display_label_for_context()}"
                 )))
-    encrypted = encrypt_secret(payload.api_key) if payload.api_key else None
     return CompanyLLMOverride(
         provider=provider,
         api_key_encrypted=encrypted,
@@ -482,6 +421,7 @@ def _build_llm_override(capability: AICapability, payload: AIProvidersCapability
 
 async def _build_embedding_override(
     payload: AIProvidersCapabilityUpdate,
+    encrypted: str | None,
 ) -> CompanyEmbeddingOverride:
     if payload.provider is None:
         raise_invalid(ValueError("capability embedding: provider is required"))
@@ -529,7 +469,6 @@ async def _build_embedding_override(
                     + f"catalog value={mrl_output_dimension} for {provider}:{model}"
                 )))
 
-    encrypted = encrypt_secret(payload.api_key) if payload.api_key else None
     return CompanyEmbeddingOverride(
         provider=provider,
         api_key_encrypted=encrypted,
@@ -543,6 +482,7 @@ async def _build_embedding_override(
 
 async def _build_rerank_override(
     payload: AIProvidersCapabilityUpdate,
+    encrypted: str | None,
 ) -> CompanyRerankOverride:
     if payload.enabled is False:
         return CompanyRerankOverride(enabled=False)
@@ -563,7 +503,6 @@ async def _build_rerank_override(
     elif not model:
         raise_invalid(ValueError("capability rerank: model is required for custom provider"))
 
-    encrypted = encrypt_secret(payload.api_key) if payload.api_key else None
     return CompanyRerankOverride(
         enabled=True,
         provider=provider,
@@ -577,40 +516,23 @@ async def _build_rerank_override(
 async def _build_voice_override(
     capability: AICapability,
     payload: AIProvidersCapabilityUpdate,
+    encrypted: str | None,
 ) -> CompanyVoiceOverride:
+    if payload.folder_id is not None or payload.base_url or payload.extra_request_headers:
+        raise ValueError("Configure speech transport on the connection")
     if payload.provider is None:
         raise_invalid(ValueError("capability voice: provider is required"))
-    provider = validate_platform_provider_for_capability(payload.provider.strip(), capability)
-    spec = platform_provider_spec(provider)
-    if spec is None:
-        raise_invalid(ValueError(f"capability voice: provider {provider!r} is unknown"))
-    if not spec.byok_allowed and (
-        payload.api_key
-        or payload.base_url
-        or payload.folder_id
-        or payload.extra_request_headers
-    ):
-        raise_invalid(ValueError(f"capability {capability.value}: provider {provider!r} does not accept BYOK/base_url"))
-    if payload.model:
-        allowed_models: set[str] = set()
-        for item in (await _voice_model_options()).get(capability.value, {}).get(provider, []):
-            value = item.get("value")
-            if isinstance(value, str):
-                allowed_models.add(value)
-        if allowed_models and payload.model not in allowed_models:
-            raise_invalid(ValueError((
-                    f"capability {capability.value}: model must be one of: "
-                    + ", ".join(sorted(allowed_models))
-                )))
-    encrypted = encrypt_secret(payload.api_key) if payload.api_key else None
+    provider = payload.provider.strip()
+    await validate_speech_selection(
+        capability, provider, payload.model,
+        voice_label=resolve_brand_or_primary(resolve_context_host()).voice_product_name,
+    )
     return CompanyVoiceOverride(
         provider=provider,
         api_key_encrypted=encrypted,
-        base_url=payload.base_url,
-        folder_id=payload.folder_id,
-        extra_request_headers=payload.extra_request_headers,
         model=payload.model,
         voice=payload.voice,
+        response_format=payload.response_format,
         language=payload.language,
         sample_rate=payload.sample_rate,
     )
@@ -618,11 +540,11 @@ async def _build_voice_override(
 
 def _public_capabilities(aip: CompanyAIProviders) -> list[JsonObject]:
     items: list[JsonObject] = []
-    for cap in _LLM_CAPABILITIES:
+    for cap in LLM_CAPABILITIES:
         items.append(_llm_override_to_public(cap, _llm_override_for_capability(aip, cap)))
     items.append(_embedding_override_to_public(aip.embedding))
     items.append(_rerank_override_to_public(aip.rerank))
-    for cap in _VOICE_CAPABILITIES:
+    for cap in VOICE_CAPABILITIES:
         items.append(_voice_override_to_public(cap, _voice_override_for_capability(aip, cap)))
     return items
 
@@ -680,7 +602,6 @@ async def op_ai_providers_snapshot(
             brand=brand,
             linnex_llms_models=linnex_llms_models,
             provider_models=await _provider_model_options(),
-            embedding_models=await _embedding_model_options(),
             voice_models=await _voice_model_options(),
         ),
         "llm_context": _public_llm_context(aip),
@@ -718,6 +639,27 @@ async def op_ai_providers_llm_context_remove(
     return AIProvidersMutationResult()
 
 
+async def _check_model_choices(payload: AIProvidersCapabilityUpdate, capability: AICapability) -> None:
+    """Validate a stale editor snapshot in one read, including ordered fallbacks."""
+    choices = [(payload.provider, payload.model)]
+    choices.extend((item.provider, item.model) for item in payload.fallback_models or [])
+    candidates: set[str] = set()
+    for raw_provider, raw_model in choices:
+        provider = (raw_provider or "").strip()
+        model = (raw_model or "").strip()
+        if not provider or not model or provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
+            continue
+        if provider == LINNEX_LLM_PROVIDER:
+            if model != LINNEX_LLM_AUTO_MODEL:
+                candidates.add(model)
+        else:
+            candidates.add(f"{provider}:{model}")
+    catalog = await AIModelRecord.catalog_entries_by_id_unordered(candidates)
+    blocked = {key for key, entry in catalog.items() if not entry.usable_for(capability)}
+    if blocked:
+        raise ValueError(f"Model {min(blocked)} is unavailable. Choose another model.")
+
+
 async def op_ai_providers_capability_update(
     payload: AIProvidersCapabilityPayload, *, user: User, di: Di
 ) -> AIProvidersMutationResult:
@@ -726,16 +668,32 @@ async def op_ai_providers_capability_update(
     cap = _capability_from_payload(payload.capability)
     aip = _load_aip(company)
     try:
-        if cap in _LLM_CAPABILITIES:
+        if cap not in VOICE_CAPABILITIES and not (cap == AICapability.RERANK and payload.enabled is False):
+            await _check_model_choices(payload, cap)
+        previous = aip.get_capability_override(cap)
+        if previous and previous.provider != (payload.provider or "").strip():
+            previous = None
+        encrypted = _provider_key(
+            payload.api_key, previous.api_key_encrypted if previous else None,
+            previous.base_url if previous and not isinstance(previous, CompanyVoiceOverride) else None, payload.base_url,
+        )
+        if cap in LLM_CAPABILITIES:
             updated_override: (
                 CompanyLLMOverride | CompanyEmbeddingOverride | CompanyRerankOverride | CompanyVoiceOverride
-            ) = _build_llm_override(cap, payload)
+            ) = _build_llm_override(cap, payload, encrypted)
+            _ = resolve_llm_fallback_models(
+                aip, cap, primary_origin=override_cost_origin(updated_override),
+                fallback_models=updated_override.fallback_models,
+            )
         elif cap == AICapability.EMBEDDING:
-            updated_override = await _build_embedding_override(payload)
+            updated_override = await _build_embedding_override(payload, encrypted)
         elif cap == AICapability.RERANK:
-            updated_override = await _build_rerank_override(payload)
-        elif cap in _VOICE_CAPABILITIES:
-            updated_override = await _build_voice_override(cap, payload)
+            updated_override = await _build_rerank_override(payload, encrypted)
+        elif cap in VOICE_CAPABILITIES:
+            updated_override = await _build_voice_override(cap, payload, encrypted)
+            if (isinstance(previous, CompanyVoiceOverride) and cap == AICapability.VOICE_TTS
+                    and "response_format" not in payload.model_fields_set):
+                updated_override.response_format = previous.response_format
         else:
             raise_invalid(ValueError(f"capability {payload.capability} is not supported"))
         updated_aip = _validated_ai_providers(aip.model_copy(update={cap.value: updated_override}))
@@ -807,15 +765,14 @@ async def op_ai_providers_custom_update(
     except KeyError as exc:
         raise PlatformNotFoundError(f"custom provider {payload.provider_id!r} not found", error_code='not_found') from exc
     try:
-        api_key_encrypted = existing.api_key_encrypted
-        if payload.api_key is not None and payload.api_key.strip():
-            api_key_encrypted = encrypt_secret(payload.api_key.strip())
-        elif payload.base_url is not None and payload.base_url.strip() != existing.base_url:
-            raise ValueError("Changing provider address requires a new API key")
+        base_url = payload.base_url if payload.base_url is not None else existing.base_url
+        api_key_encrypted = _provider_key(payload.api_key, existing.api_key_encrypted, existing.base_url, base_url)
+        if not api_key_encrypted:
+            raise ValueError("Provider API key is required")
         built_provider = CompanyCustomOpenAICompatibleProvider(
             id=existing.id,
             label=payload.label if payload.label is not None else existing.label,
-            base_url=payload.base_url if payload.base_url is not None else existing.base_url,
+            base_url=base_url,
             api_key_encrypted=api_key_encrypted,
             extra_request_headers=(
                 payload.extra_request_headers
@@ -850,11 +807,11 @@ async def op_ai_providers_custom_remove(
     aip = _load_aip(company)
     if not any(p.id == payload.provider_id for p in aip.custom_providers):
         raise PlatformNotFoundError(f"custom provider {payload.provider_id!r} not found", error_code='not_found')
-    ref = f"custom:{payload.provider_id}"
+    ref = f"{CUSTOM_PROVIDER_REF_PREFIX}{payload.provider_id}"
     used_in: list[str] = []
-    for cap in _LLM_CAPABILITIES:
-        ov = aip.get_capability_override(cap)
-        if isinstance(ov, CompanyLLMOverride) and ov.provider == ref:
+    for cap in LLM_CAPABILITIES:
+        ov = _llm_override_for_capability(aip, cap)
+        if ov and (ov.provider == ref or any(item.provider == ref for item in ov.fallback_models or ())):
             used_in.append(cap.value)
     if aip.embedding is not None and aip.embedding.provider == ref:
         used_in.append(AICapability.EMBEDDING.value)
@@ -886,7 +843,9 @@ async def op_ai_providers_resolved(
     context_token = set_context(Context(user=user, active_company=company, channel="settings_resolved"))
     try:
         items: list[JsonObject] = []
-        for cap in _LLM_CAPABILITIES:
+        aip = _load_aip(company)
+        for cap in LLM_CAPABILITIES:
+            override = _llm_override_for_capability(aip, cap)
             resolved_llm = resolve_ai_model(cap, include_platform_default=True)
             if resolved_llm is None:
                 items.append(
@@ -902,7 +861,10 @@ async def op_ai_providers_resolved(
                     "base_url": resolved_llm.base_url,
                     "cost_origin": resolved_llm.cost_origin,
                     "custom_provider_id": resolved_llm.metadata.get("custom_provider_id"),
-                    "fallback_models": list(resolved_llm.fallback_models),
+                    "fallback_models": [
+                        {"provider": item.provider, "model": item.model}
+                        for item in (override.fallback_models or ())
+                    ] if override else [],
                 }
             )
         resolved_embedding = resolve_ai_model(AICapability.EMBEDDING, include_platform_default=True)
@@ -934,7 +896,7 @@ async def op_ai_providers_resolved(
                 "custom_provider_id": resolved_rerank.metadata.get("custom_provider_id") if resolved_rerank else None,
             }
         )
-        for cap in _VOICE_CAPABILITIES:
+        for cap in VOICE_CAPABILITIES:
             resolved_voice = resolve_ai_model(cap, include_platform_default=False)
             items.append(
                 {

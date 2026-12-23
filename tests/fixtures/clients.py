@@ -41,7 +41,7 @@ from httpx2 import (
 
 from apps.networkle.di import NetworkleDi
 from core.di import require_di
-from tests.fixtures.auth import Accounts
+from tests.fixtures.auth import Accounts, CompanySessions
 from tests.fixtures.networkle_test_setup import (
     networkle_workspace,
     provision_networkle_test_namespace,
@@ -119,7 +119,7 @@ def patch_service_clients_asgi(
         # ServiceClient часто зовёт /api/v1/... — дописываем префикс; полный /documents/... не трогаем.
         _asgi_path_prefix: dict[str, str] = {
             "office": "documents",
-            "provider_litserve": "litserve",
+            "inference": "inference",
         }
         service_prefix = _asgi_path_prefix.get(service, service)
         request_path = path
@@ -244,20 +244,20 @@ async def search_client(search_app, setup_database_before_tests, auth_headers_sy
 async def networkle_companies_initialized(
     auth_token_system: str, auth_token_company2: str, backend_accounts: Accounts,
     networkle_di: NetworkleDi, shared_setup: SharedSetup,
-) -> Accounts:
+) -> CompanySessions:
     """Token fixtures establish membership before a single producer prepares both backend tenants."""
-    _ = auth_token_system, auth_token_company2
+    sessions = backend_accounts.sessions(auth_token_system, auth_token_company2)
 
     async def prepare() -> None:
-        await backend_accounts.prepare_companies(partial(networkle_workspace, di=networkle_di))
+        await sessions.prepare_companies(partial(networkle_workspace, di=networkle_di))
 
     await shared_setup.once(SharedFixture.networkle_companies_initialized, prepare)
-    return backend_accounts
+    return sessions
 
 
 @pytest_asyncio.fixture
 async def networkle_client(
-    networkle_companies_initialized: Accounts,
+    networkle_companies_initialized: CompanySessions,
     rag_app,
     rag_service,
     flows_service,
@@ -288,9 +288,10 @@ async def sync_app(service_processes: ServiceProcesses):
     return await service_processes.app("sync")
 
 
-@pytest_asyncio.fixture
-async def office_app(service_processes: ServiceProcesses):
-    """FastAPI приложение office (Documents / OnlyOffice BFF + UI) с lifespan."""
+@pytest_asyncio.fixture(scope="session")
+async def office_app(service_processes: ServiceProcesses, setup_database_before_tests: None):
+    """Office owns FileReader configuration for the process, including asset persistence."""
+    _ = setup_database_before_tests
     return await service_processes.app("office")
 
 
@@ -312,8 +313,7 @@ def voice_app(monkeypatch: pytest.MonkeyPatch):
     Устанавливает provider = 'mock' для всех провайдеров через monkeypatch env,
     сбрасывает синглтон ``core.config.get_settings``, кэш ``voice_resolver``,
     затем локальные синглтоны ``VoiceServiceSettings`` и voice.
-    Провайдеры — реальные классы (MockSTTProvider / MockTTSProvider / MockVADProvider),
-    не unittest.mock. Внешние ML-модели и cloud.ru API не используются.
+    Voice использует рабочие адаптеры с тестовыми клиентами из core.clients.
 
     Имена переменных окружения следуют вложенности `BaseSettings` с
     `env_nested_delimiter="__"`: например `VOICE__STT__PROVIDER`,

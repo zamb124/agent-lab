@@ -106,6 +106,18 @@ impl Failure {
 
     fn message(self, ru: bool) -> &'static str {
         let (en, local) = match self.1 {
+            "image_edge_too_short" => (
+                "Check each image’s width and height against image_edit_parameters.image.min_edge. No images were sent.",
+                "Проверьте ширину и высоту каждого исходника. Минимум указан в image_edit_parameters.image.min_edge. Файлы не отправлены.",
+            ),
+            "image_pixel_limit_exceeded" => (
+                "Resize each source to fit image_edit_parameters.image.max_pixels. No images were sent.",
+                "Уменьшите размеры исходников. Лимит пикселей на файл указан в image_edit_parameters.image.max_pixels. Файлы не отправлены.",
+            ),
+            "unsupported_image_parameter" => (
+                "Check the model’s image count, dimensions, quality, format and optional settings. No image request was sent.",
+                "Проверьте доступные для модели количество изображений, размер, качество, формат и другие параметры. Запрос не отправлен.",
+            ),
             "invalid_idempotency_key" => (
                 "Supply one Idempotency-Key of 1 to 255 visible ASCII characters without commas.",
                 "Передайте один Idempotency-Key из 1–255 печатных ASCII-символов без пробелов и запятых.",
@@ -117,6 +129,10 @@ impl Failure {
             "operation_conflict" => (
                 "This key is bound to a different request or connection. Check the original operation.",
                 "Ключ повтора связан с другим запросом или подключением. Проверьте исходную операцию.",
+            ),
+            "invalid_fallback_models" => (
+                "Chat Completions and Responses accept up to three distinct fallback model IDs. Omit the primary model.",
+                "Для Chat Completions и Responses укажите до трёх разных ID резервных моделей без основной модели.",
             ),
             "invalid_api_key" => (
                 "Supply one valid Router key.",
@@ -325,6 +341,10 @@ fn prefers_russian(headers: &axum::http::HeaderMap) -> bool {
     russian.is_some_and(|(weight, _)| weight > 0.0) && russian > english.or(wildcard)
 }
 
+/// Only Router can authorize another signed attempt, after durable rejection.
+#[derive(Clone)]
+pub(super) struct ModelRefused;
+
 pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
     let id = Uuid::new_v4().to_string();
     let ru = prefers_russian(request.headers());
@@ -343,7 +363,14 @@ pub(super) async fn boundary(mut request: Request, next: Next) -> Response {
             .remove::<Failure>()
             .unwrap_or_else(|| Failure::rejection(status));
         let allow = response.headers_mut().remove(header::ALLOW);
+        let refused = response.extensions().get::<ModelRefused>().is_some();
         response = (status, failure.body(&context)).into_response();
+        if refused {
+            response.headers_mut().insert(
+                "x-linnex-model-refused",
+                header::HeaderValue::from_static("true"),
+            );
+        }
         response.headers_mut().insert(
             header::CONTENT_LANGUAGE,
             header::HeaderValue::from_static(if ru { "ru" } else { "en" }),

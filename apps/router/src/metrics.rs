@@ -12,15 +12,26 @@ const STAGES: [&str; 8] = [
     "commit",
 ];
 
+const INFERENCE: [(&str, &str); 5] = [
+    ("embeddings", "embedding"),
+    ("rerank", "rerank"),
+    ("audio/transcriptions", "stt"),
+    ("audio/speech", "tts"),
+    ("audio/vad", "vad"),
+];
+const EXECUTION: [&str; 2] = ["queue", "compute"];
+
 pub struct Metrics {
     registry: Registry,
     stages: Vec<Histogram>,
+    inference: Vec<Vec<Histogram>>,
     pub admissions: Histogram,
     pub confirmations: Histogram,
     pub proxy_connect: Histogram,
     pub upstream_headers: Histogram,
     pub attempts: IntCounter,
     pub replacements: IntCounter,
+    pub model_fallbacks: IntCounter,
     pub active: IntGauge,
     pub interrupted: IntCounter,
     pub uncertain: IntCounter,
@@ -49,6 +60,12 @@ impl Metrics {
         registry.register(Box::new(active.clone()))?;
         Ok(Self {
             active,
+            inference: INFERENCE.iter().map(|(_, kind)| {
+                EXECUTION.iter().map(|step| latency(
+                    &format!("router_inference_{kind}_{step}_seconds"),
+                    "Time observed per completed local request, including shared execution of its batch.",
+                )).collect::<prometheus::Result<_>>()
+            }).collect::<prometheus::Result<_>>()?,
             stages: STAGES
                 .iter()
                 .map(|stage| {
@@ -73,6 +90,10 @@ impl Metrics {
             upstream_headers: latency(
                 "router_upstream_headers_seconds",
                 "Upstream attempt through response headers or transport failure.",
+            )?,
+            model_fallbacks: counter(
+                "router_model_fallbacks_total",
+                "Explicit public fallback models admitted after a confirmed provider refusal.",
             )?,
             replacements: counter(
                 "router_proxy_replacements_total",
@@ -100,18 +121,28 @@ impl Metrics {
 
     /// Consume only the private control contract. Ignore duplicate or malformed entries.
     pub fn observe_admission(&self, timing: &str) {
-        let mut seen = [false; STAGES.len()];
+        Self::observe(timing, STAGES, &self.stages, 5000.0);
+    }
+
+    pub fn observe_inference(&self, method: &str, timing: &str) {
+        if let Some(index) = INFERENCE.iter().position(|(path, _)| *path == method) {
+            Self::observe(timing, EXECUTION, &self.inference[index], 300000.0);
+        }
+    }
+
+    fn observe<const N: usize>(timing: &str, names: [&str; N], metrics: &[Histogram], limit: f64) {
+        let mut seen = [false; N];
         for entry in timing.split(',') {
             let Some((name, raw)) = entry.trim().split_once(";dur=") else {
                 continue;
             };
-            let Some(index) = STAGES.iter().position(|stage| *stage == name) else {
+            let Some(index) = names.iter().position(|stage| *stage == name) else {
                 continue;
             };
             let Ok(ms) = raw.parse::<f64>() else { continue };
-            if !seen[index] && (0.0..=5000.0).contains(&ms) {
+            if !seen[index] && (0.0..=limit).contains(&ms) {
                 seen[index] = true;
-                self.stages[index].observe(ms / 1000.0);
+                metrics[index].observe(ms / 1000.0);
             }
         }
     }
@@ -126,6 +157,25 @@ impl Metrics {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inference_series_are_bounded_by_method_and_stage() {
+        let metrics = Metrics::new().unwrap();
+        metrics.observe_inference(
+            "embeddings",
+            "queue;dur=20, compute;dur=6000, queue;dur=9999",
+        );
+        metrics.observe_inference("private", "queue;dur=1234");
+        metrics.observe_inference("rerank", "queue;dur=NaN, compute;dur=-5");
+        assert_eq!(metrics.inference[0][0].get_sample_sum(), 0.02);
+        assert_eq!(metrics.inference[0][1].get_sample_sum(), 6.0);
+        assert!(
+            metrics.inference[1..]
+                .iter()
+                .flatten()
+                .all(|h| h.get_sample_count() == 0)
+        );
+    }
 
     #[test]
     fn admission_series_are_bounded_and_have_seconds_units() {

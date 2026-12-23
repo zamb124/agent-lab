@@ -1,86 +1,19 @@
-"""Тесты speak_worker — потокового озвучивания voice-сессии.
-
-speak_worker — универсальный воркер, не знающий про ``apps/flows``/A2A.
-Кормит ``session.synthesis_queue`` текстом, прогоняет через ``VoiceChunker``
-и потоковый TTS, отправляет PCM и ``tts_state`` через ``VoiceClientChannel``.
-
-Проверяется:
-
-* feed строк -> первый PCM уходит сразу после синтаксической границы;
-* ``_END_OF_UTTERANCE`` -> flush чанкера и доотправка остатка;
-* ``clear_pending_synthesis`` (barge-in) -> очистка обеих очередей;
-* начало/конец озвучивания сопровождается ``tts_state`` фреймом.
-"""
+"""Текст, звук, порядок событий и прерывание потокового синтеза."""
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
-from typing import override
 
 import pytest
 
 from apps.voice.services.speak_worker import (
-    _END_OF_UTTERANCE,
-    clear_pending_synthesis,
     enqueue_end_of_utterance,
     enqueue_speak,
     run_speak_worker,
 )
 from apps.voice.services.voice_session import VoiceSession
-from core.clients.tts_streaming import BaseTTSStreamer
-
-
-class FakeTTSStreamer(BaseTTSStreamer):
-    """Тестовый streamer: возвращает байты фиксированной длины на каждый кусок."""
-
-    def __init__(self, *, bytes_per_call: int = 32) -> None:
-        self._bytes_per_call: int = bytes_per_call
-        self.calls: list[str] = []
-
-    @property
-    @override
-    def provider(self) -> str:
-        return "fake"
-
-    @property
-    @override
-    def content_type(self) -> str:
-        return "audio/L16"
-
-    @property
-    @override
-    def sample_rate(self) -> int:
-        return 16000
-
-    @override
-    async def synthesize_chunk(self, text: str) -> bytes:
-        self.calls.append(text)
-        return bytes([0x11] * self._bytes_per_call)
-
-    @override
-    async def astream(self, text_stream: AsyncIterator[str]) -> AsyncIterator[bytes]:
-        async for piece in text_stream:
-            if piece:
-                yield await self.synthesize_chunk(piece)
-
-
-class FakeChannel:
-    """Минимальный VoiceClientChannel-совместимый мок."""
-
-    def __init__(self) -> None:
-        self.pcm_frames: list[bytes] = []
-        self.tts_states: list[str] = []
-        self.errors: list[tuple[str, str]] = []
-
-    async def send_pcm(self, audio_bytes: bytes) -> None:
-        self.pcm_frames.append(audio_bytes)
-
-    async def send_tts_state(self, state: str) -> None:
-        self.tts_states.append(state)
-
-    async def send_error(self, *, code: str, detail: str) -> None:
-        self.errors.append((code, detail))
+from core.config.models import VoiceBargeInSettings
+from tests.voice.builders import FakeChannel, FakeTTSStreamer
 
 
 async def _spawn_worker(
@@ -140,7 +73,7 @@ async def test_speak_worker_end_of_utterance_flushes_chunker(
 
     assert any(
         "Недописанная" in text for text in streamer.calls
-    ), "Flush по _END_OF_UTTERANCE должен вызвать TTS на остатке буфера."
+    ), "Конец фразы должен вызвать TTS на остатке буфера."
     assert "stopped" in channel.tts_states
 
     await _shutdown(session, worker)
@@ -175,7 +108,7 @@ async def test_speak_worker_ignores_empty_payload(
 
     worker = await _spawn_worker(session, streamer, channel)
 
-    await session.synthesis_queue.put("")
+    await enqueue_speak(session, "")
     await asyncio.sleep(0.05)
 
     assert streamer.calls == []
@@ -185,18 +118,60 @@ async def test_speak_worker_ignores_empty_payload(
 
 
 @pytest.mark.asyncio
-async def test_clear_pending_synthesis_drains_queues(unique_id: str) -> None:
-    session = VoiceSession(session_id=f"sess-{unique_id}")
-    await session.synthesis_queue.put("скоро тебя отменят.")
-    await session.audio_out_queue.put(b"\x00\x01")
-
-    removed = await clear_pending_synthesis(session)
-
-    assert removed >= 2
+async def test_interrupt_drains_queued_text_and_end_marker(unique_id: str) -> None:
+    session = VoiceSession(session_id=unique_id)
+    await enqueue_speak(session, "скоро тебя отменят.")
+    await enqueue_end_of_utterance(session)
+    assert session.interrupt_synthesis() == 2
     assert session.synthesis_queue.empty()
-    assert session.audio_out_queue.empty()
 
 
-@pytest.mark.asyncio
-async def test_speak_worker_end_of_utterance_sentinel_is_constant() -> None:
-    assert _END_OF_UTTERANCE == "__EOU__"
+@pytest.mark.parametrize("stop", ["barge_in", "stop_playback"])
+@pytest.mark.parametrize("flush", [True, False])
+async def test_late_audio_after_interrupt_never_reaches_next_turn(unique_id, stop, flush):
+    from apps.voice.services.voice_barge_in import BargeInController
+    from apps.voice.workers.ws_receiver import _handle_stop_playback
+
+    started, cancelled, delivered = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class Streamer(FakeTTSStreamer):
+        async def synthesize_chunk(self, text):
+            self.calls.append(text)
+            if len(self.calls) == 1:
+                started.set()
+                try:
+                    await asyncio.Future()
+                except asyncio.CancelledError:
+                    cancelled.set()
+                    return b"late audio"
+            return b"new audio"
+
+    class Channel(FakeChannel):
+        async def send_tts_state(self, state):
+            await super().send_tts_state(state)
+            if self.tts_states.count("stopped") == 2:
+                delivered.set()
+
+    session = VoiceSession(session_id=unique_id)
+    channel, streamer = Channel(), Streamer()
+    worker = await _spawn_worker(session, streamer, channel)
+    try:
+        await enqueue_speak(session, "Остаток" if flush else "Первая длинная фраза. Лишний хвост")
+        if flush:
+            await enqueue_end_of_utterance(session)
+        await asyncio.wait_for(started.wait(), 2)
+        await enqueue_speak(session, "Эта часть тоже отменена.")
+        if stop == "barge_in":
+            await BargeInController(VoiceBargeInSettings(enabled=True)).execute_barge_in(session, channel=channel)
+        else:
+            await _handle_stop_playback(session=session, channel=channel)
+        await asyncio.wait_for(cancelled.wait(), 2)
+        await enqueue_speak(session, "__EOU__")
+        await enqueue_end_of_utterance(session)
+        await asyncio.wait_for(delivered.wait(), 2)
+        assert streamer.calls == ["Остаток" if flush else "Первая длинная фраза.", "__EOU__"]
+        assert channel.tts_states == ["playing", "stopped", "playing", "stopped"]
+        assert channel.pcm_frames == [b"new audio"]
+        assert not channel.errors
+    finally:
+        await _shutdown(session, worker)

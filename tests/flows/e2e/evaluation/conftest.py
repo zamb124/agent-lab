@@ -1,5 +1,5 @@
-"""Fixtures for Evaluation Lab E2E matrix package."""
+"""Matrix cases also check structured output."""
 
-from __future__ import annotations
+from tests.flows.fixtures.evaluation import evaluation_fixture
 
-# Helpers live in helpers.py and are imported explicitly by tests.
+evaluation_flow = evaluation_fixture("matrix")

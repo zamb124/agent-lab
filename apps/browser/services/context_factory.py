@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import asyncio
 
-from playwright._impl._errors import is_target_closed_error
 from playwright.async_api import ProxySettings
 
 from apps.browser.models.types import (
@@ -15,6 +14,7 @@ from apps.browser.models.types import (
     BrowserPage,
     BrowserStorageState,
     ContextSignature,
+    TargetClosedError,
 )
 from apps.browser.services.playwright_stealth import apply_stealth_to_context
 
@@ -23,7 +23,7 @@ def _playwright_transport_gone(exc: BaseException) -> bool:
     """
     Playwright/CDP уже оборван (движок упал, закрыл сокет): close() не обязан повторно бросать.
     """
-    if isinstance(exc, Exception) and is_target_closed_error(exc):
+    if isinstance(exc, TargetClosedError):
         return True
     msg = str(exc).lower()
     return any(
@@ -122,11 +122,9 @@ class ContextFactory:
     async def create_page(self, context: BrowserContextHandle) -> BrowserPage:
         async with self._lock:
             try:
-                page = await context.new_page()
-                return page
-            except Exception as exc:
-                if is_target_closed_error(exc):
-                    await _safe_context_close(context)
+                return await context.new_page()
+            except TargetClosedError:
+                await _safe_context_close(context)
                 raise
 
     async def close_page(self, page: BrowserPage) -> None:

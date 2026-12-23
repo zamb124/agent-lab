@@ -4,49 +4,24 @@ import asyncio
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Awaitable, Callable
+from contextlib import closing
+from http.client import HTTPResponse
 
 import pytest
 from httpx2 import AsyncClient
 
-from core.capabilities import (
-    CapabilityExecutionTokenClaims,
-    execution_token_exp,
-    issue_execution_token,
-)
+from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.flows.llm_proxy._helpers import (
     FLOWS_HTTP_BASE,
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_MODELS_PATH,
     company_id_from_auth_token,
+    execution_bearer,
     user_id_from_auth_token,
 )
 
 pytestmark = pytest.mark.asyncio
-
-
-def _execution_bearer(
-    *,
-    user_id: str | None,
-    company_id: str,
-    unique_id: str,
-    test_scope: str | None = None,
-) -> str:
-    claims = CapabilityExecutionTokenClaims(
-        company_id=company_id,
-        user_id=user_id,
-        flow_id=f"flow_guest_llm_{unique_id}",
-        branch_id="default",
-        session_id=f"sess_guest_llm_{unique_id}",
-        task_id=f"task_guest_llm_{unique_id}",
-        context_id=f"ctx_guest_llm_{unique_id}",
-        channel="guest_llm",
-        request_id=f"req_guest_llm_{unique_id}",
-        source_node_id=f"code_agent_{unique_id}",
-        namespace="default",
-        test_scope=test_scope,
-        exp=execution_token_exp(120),
-    )
-    return issue_execution_token(claims)
 
 
 async def test_llm_proxy_execution_token_lists_models(
@@ -54,7 +29,7 @@ async def test_llm_proxy_execution_token_lists_models(
     auth_token_system: str,
     unique_id: str,
 ) -> None:
-    bearer = _execution_bearer(
+    bearer = execution_bearer(
         user_id=user_id_from_auth_token(auth_token_system),
         company_id=company_id_from_auth_token(auth_token_system),
         unique_id=unique_id,
@@ -72,7 +47,7 @@ async def test_llm_proxy_execution_token_without_user_id_401(
     auth_token: str,
     unique_id: str,
 ) -> None:
-    bearer = _execution_bearer(
+    bearer = execution_bearer(
         user_id=None,
         company_id=company_id_from_auth_token(auth_token),
         unique_id=unique_id,
@@ -97,12 +72,12 @@ async def test_llm_proxy_execution_token_test_scope_without_header(
     auth_token_system: str,
     unique_id: str,
     platform_test_scope: str,
-    mock_llm_redis,
+    mock_llm_redis: Callable[[list[JsonObject]], Awaitable[None]],
 ) -> None:
     _ = flows_service
     content = f"token-scope-{unique_id}"
     await mock_llm_redis([{"type": "text", "content": content}])
-    bearer = _execution_bearer(
+    bearer = execution_bearer(
         user_id=user_id_from_auth_token(auth_token_system),
         company_id=company_id_from_auth_token(auth_token_system),
         unique_id=unique_id,
@@ -128,7 +103,9 @@ async def test_llm_proxy_execution_token_test_scope_without_header(
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            response: object = urllib.request.urlopen(request, timeout=30)
+            assert isinstance(response, HTTPResponse)
+            with closing(response):
                 return response.status, response.read()
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
@@ -136,7 +113,7 @@ async def test_llm_proxy_execution_token_test_scope_without_header(
 
     status, raw = await asyncio.to_thread(_post)
     assert status == 200
-    payload = json.loads(raw.decode("utf-8"))
-    choices = payload["choices"]
-    message = choices[0]["message"]
+    payload = parse_json_object(raw)
+    choice, = require_json_array(payload["choices"])
+    message = require_json_object(require_json_object(choice)["message"])
     assert message["content"] == content

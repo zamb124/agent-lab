@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from collections import defaultdict
 
-from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.models.tool_tag_group import (
     ToolTagGroup,
     ToolTagGroupDescribeResult,
@@ -13,17 +13,16 @@ from apps.flows.src.models.tool_tag_group import (
 )
 from apps.flows.tools.builtin_catalog import builtin_tools
 from core.ai.providers import AICapability
+from core.ai.requirements import AIRequestRequirements
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.logging import get_logger
-from core.types import JsonObject, JsonValue
 from core.utils.time import utcnow
 
 logger = get_logger(__name__)
 
 _DESCRIPTION_MAX_LEN = 120
-_USAGE_SAMPLES_PER_TAG = 8
-_FLOW_SCAN_LIMIT = 200
 
 
 class ToolTagGroupService:
@@ -32,9 +31,10 @@ class ToolTagGroupService:
     def __init__(self, llm_runtime: LLMRuntime) -> None:
         self._llm_runtime: LLMRuntime = llm_runtime
 
-    async def describe_all_platform_tags(self) -> ToolTagGroupTickStats:
+    async def describe_all_platform_tags(self, *, job_id: str) -> ToolTagGroupTickStats:
+        if not job_id.strip():
+            raise ValueError("Tool catalog requires a job ID")
         tools_by_tag = self._collect_builtin_tools_by_tag()
-        usage_by_tag = await self._sample_flow_usage_by_tag(tools_by_tag)
         updated = 0
         skipped = 0
         for tag in sorted(tools_by_tag.keys()):
@@ -47,7 +47,7 @@ class ToolTagGroupService:
             described = await self._describe_tag_with_llm(
                 tag=tag,
                 tools=tools,
-                usage_flow_ids=usage_by_tag.get(tag, []),
+                request_id=json.dumps([job_id, tag, content_hash], separators=(",", ":")),
             )
             record = ToolTagGroup(
                 tag=tag,
@@ -79,54 +79,6 @@ class ToolTagGroupService:
                 by_tag[tag].append((tool_id, description))
         return {tag: sorted(items, key=lambda pair: pair[0]) for tag, items in by_tag.items()}
 
-    async def _sample_flow_usage_by_tag(
-        self,
-        tools_by_tag: dict[str, list[tuple[str, str]]],
-    ) -> dict[str, list[str]]:
-        if len(tools_by_tag) == 0:
-            return {}
-        flows = await FlowConfig.list_current_by_created_at_desc(limit=_FLOW_SCAN_LIMIT, offset=0)
-        tool_to_tags: dict[str, set[str]] = defaultdict(set)
-        for tag, tool_pairs in tools_by_tag.items():
-            for tool_id, _ in tool_pairs:
-                tool_to_tags[tool_id].add(tag)
-
-        usage: dict[str, list[str]] = {tag: [] for tag in tools_by_tag}
-        for flow in flows:
-            used_tool_ids = self._tool_ids_from_flow(flow)
-            if len(used_tool_ids) == 0:
-                continue
-            for tool_id in used_tool_ids:
-                for tag in tool_to_tags.get(tool_id, set()):
-                    bucket = usage[tag]
-                    if flow.flow_id in bucket:
-                        continue
-                    if len(bucket) >= _USAGE_SAMPLES_PER_TAG:
-                        continue
-                    bucket.append(flow.flow_id)
-        return usage
-
-    def _tool_ids_from_flow(self, flow: FlowConfig) -> set[str]:
-        found: set[str] = set()
-        nodes = flow.nodes
-        if nodes is None:
-            return found
-        for node in nodes.values():
-            node_obj: JsonObject = node
-            raw_tools: JsonValue | None = node_obj.get("tools")
-            if not isinstance(raw_tools, list):
-                continue
-            for tool_ref in raw_tools:
-                if isinstance(tool_ref, str) and tool_ref.strip() != "":
-                    found.add(tool_ref)
-                    continue
-                if not isinstance(tool_ref, dict):
-                    continue
-                tool_id = tool_ref.get("tool_id")
-                if isinstance(tool_id, str) and tool_id.strip() != "":
-                    found.add(tool_id)
-        return found
-
     def _content_hash(self, tools: list[tuple[str, str]]) -> str:
         digest = hashlib.sha256()
         for tool_id, description in tools:
@@ -141,11 +93,14 @@ class ToolTagGroupService:
         *,
         tag: str,
         tools: list[tuple[str, str]],
-        usage_flow_ids: list[str],
+        request_id: str,
     ) -> ToolTagGroupDescribeResult:
+        turn = ProxyTurn.for_system_job(kind="tool_catalog", resource_id="tool_tag_groups", request_id=request_id)
         resolved = resolve_ai_model(
             AICapability.LLM_CHAT,
+            requirements=AIRequestRequirements(structured_output=True),
             include_platform_default=True,
+            include_company_fallbacks=False,
         )
         if resolved is None:
             raise ValueError(
@@ -156,16 +111,14 @@ class ToolTagGroupService:
             f"- {tool_id}: {description}" if description else f"- {tool_id}"
             for tool_id, description in tools
         )
-        usage_block = ", ".join(usage_flow_ids) if usage_flow_ids else "(none)"
         prompt = (
             f"Tag group slug: {tag}\n"
             f"Tools in this group:\n{tools_block}\n"
-            f"Example flow_ids that use tools from this group: {usage_block}\n\n"
             "Write one very short phrase describing what this tool group is for. "
             "No marketing. No lists. Max 120 characters each language. "
             "Return description_ru and description_en."
         )
-        result = await llm.chat(prompt, response_model=ToolTagGroupDescribeResult)
+        result = await llm.chat(prompt, response_model=ToolTagGroupDescribeResult, flow_turn=turn)
         if result.description_ru.strip() == "" or result.description_en.strip() == "":
             raise ValueError(f"empty LLM description for tag {tag!r}")
         return result

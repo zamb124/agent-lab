@@ -8,7 +8,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import suppress
-from typing import NamedTuple, Protocol
+from dataclasses import dataclass
 
 import httpx2
 from a2a.helpers.proto_helpers import new_text_message
@@ -47,10 +47,6 @@ from core.clients.llm.openai_compat import (
     merge_openai_compatible_usage_into_usage_data as _merge_openai_compatible_usage_into_usage_data,
 )
 from core.http.client import ProxyStrategy, get_httpx_client
-from core.http.egress_route_preference import (
-    egress_prefer_proxy_set,
-    normalized_http_origin,
-)
 from core.logging import get_logger
 from core.types import (
     JsonArray,
@@ -66,13 +62,13 @@ from core.utils.background import run_with_log_context
 logger = get_logger(__name__)
 
 
-async def _apply_catalog_reasoning_effort(client: LLMTransportClient, body: JsonObject) -> None:
+async def _apply_catalog_reasoning_effort(route: StreamRoute, body: JsonObject) -> None:
     effort = body.get("reasoning_effort")
     if not isinstance(effort, str) or effort == "":
         return
-    record = await AIModelRecord.by_provider_and_model_id(client.llm_provider, client.model)
+    record = await AIModelRecord.by_provider_and_model_id(route.provider, route.model)
     adjusted = compatible_reasoning_effort(record.payload, effort) if record is not None else effort
-    if client.llm_provider == "openrouter" and adjusted == "none" and "reasoning" not in body:
+    if route.provider == "openrouter" and adjusted == "none" and "reasoning" not in body:
         # Отключаем генерацию. Флаг exclude скрыл бы только уже потраченные токены.
         del body["reasoning_effort"]
         body["reasoning"] = {"enabled": False}
@@ -81,8 +77,8 @@ async def _apply_catalog_reasoning_effort(client: LLMTransportClient, body: Json
         return
     logger.info(
         "llm.reasoning_effort_adjusted",
-        provider=client.llm_provider,
-        model=client.model,
+        provider=route.provider,
+        model=route.model,
         requested=effort,
         effort=adjusted,
     )
@@ -107,34 +103,28 @@ def _stream_tool_index(delta: JsonObject, calls: dict[int, dict[str, str]]) -> i
     return index
 
 
-class LLMInvokeTransportResult(NamedTuple):
-    content: str | JsonObject
-    usage: JsonObject
-
-
-class LLMTransportClient(Protocol):
-    """Контракт атрибутов, используемый OpenAI-compatible transport."""
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StreamRoute:
+    """Only the identity needed to sign this attempt. Provider credentials stay out of HTTP."""
 
     model: str
-    api_key: str
-    base_url: str
-    temperature: float
-    max_tokens: int | None
-    default_headers: dict[str, str]
+    provider: str
+    source: str
+    endpoint: str
     timeout: float
-    llm_provider: str
-    llm_source: str
     first_token_timeout: float
 
 
 async def stream_once(
-    client: LLMTransportClient,
+    route: StreamRoute,
     messages: list[Message],
+    *,
+    flow_attempt: FlowAttempt,
     tools: list[JsonObject] | None = None,
     response_format: JsonObject | None = None,
     task_id: str | None = None,
     context_id: str | None = None,
-    temperature: float | None = None,
+    temperature: float,
     top_p: float | None = None,
     top_k: int | None = None,
     max_tokens: int | None = None,
@@ -143,9 +133,7 @@ async def stream_once(
     seed: int | None = None,
     reasoning_effort: str | None = None,
     extra_body: JsonObject | None = None,
-    extra_headers: dict[str, str] | None = None,
     stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
-    flow_attempt: FlowAttempt | None = None,
 ) -> AsyncGenerator[StreamEvent, None]:
     """
     Stream-first метод вызова LLM.
@@ -158,35 +146,31 @@ async def stream_once(
         response_format: Формат ответа (json_schema для structured output)
         task_id: ID задачи
         context_id: ID контекста
-        temperature: Температура генерации (переопределяет client.temperature)
+        temperature: Температура генерации
         top_p: Top-P семплирование (nucleus sampling)
         top_k: Top-K семплирование
-        max_tokens: Максимальное количество токенов (переопределяет client.max_tokens)
+        max_tokens: Максимальное количество токенов
         frequency_penalty: Штраф за частоту токенов
         presence_penalty: Штраф за присутствие токенов
         seed: Seed для детерминизма
         reasoning_effort: Усилие reasoning (OpenAI-совместимые API)
-        extra_body: Доп. поля JSON-тела; мержатся последними (перекрывают остальное)
-        extra_headers: Доп. HTTP заголовки; мерж последним (перекрывают Authorization и default_headers)
+        extra_body: Дополнительные параметры генерации без полей маршрута и диалога
     """
     task_id = task_id or str(uuid.uuid4())
     context_id = context_id or task_id
 
     openai_messages = _messages_to_openai(messages)
 
-    request_temperature = temperature if temperature is not None else client.temperature
-    request_max_tokens = max_tokens if max_tokens is not None else client.max_tokens
-
     body: JsonObject = {
-        "model": client.model,
+        "model": route.model,
         "messages": openai_messages,
-        "temperature": request_temperature,
+        "temperature": temperature,
         "stream": True,
         "stream_options": {"include_usage": True},
     }
 
-    if request_max_tokens:
-        body["max_tokens"] = request_max_tokens
+    if max_tokens:
+        body["max_tokens"] = max_tokens
 
     if top_p is not None:
         body["top_p"] = top_p
@@ -213,9 +197,10 @@ async def stream_once(
         body["response_format"] = response_format
 
     if extra_body:
-        for key, extra_body_value in extra_body.items():
-            body[key] = extra_body_value
-    await _apply_catalog_reasoning_effort(client, body)
+        if extra_body.keys() & {"model", "models", "provider", "fallback_models", "messages", "stream", "stream_options"}:
+            raise ValueError("Additional generation parameters cannot override routing, messages or streaming")
+        body.update(extra_body)
+    await _apply_catalog_reasoning_effort(route, body)
 
     logger.debug(
         "llm.request_prepared",
@@ -232,41 +217,31 @@ async def stream_once(
     stream_start_time = time.monotonic()
     ttft_ms: float | None = None
 
-    def _mark_ttft() -> None:
+    def _mark_ttft(*, useful: bool = True) -> None:
         nonlocal ttft_ms
+        if ttft_ms is not None and (not useful or flow_attempt.first_output_ms is not None):
+            return
+        elapsed = (time.monotonic() - stream_start_time) * 1000.0
         if ttft_ms is None:
-            ttft_ms = round((time.monotonic() - stream_start_time) * 1000.0, 2)
+            ttft_ms = round(elapsed, 2)
+        if useful and flow_attempt.first_output_ms is None:
+            flow_attempt.first_output_ms = elapsed
 
-    encoded: bytes | None = None
-    if flow_attempt is not None:
-        encoded, headers = flow_attempt.turn.authorize(
-            body, model=client.model, provider=client.llm_provider, source=client.llm_source,
-            cost_origin=flow_attempt.cost_origin, key_index=flow_attempt.key_index, attempt=flow_attempt.number,
-            endpoint=client.base_url,
-        )
-        base_url = flow_attempt.turn.url
-        strategy = ProxyStrategy.DIRECT_ONLY
-    else:
-        headers = {"Authorization": f"Bearer {client.api_key}", "Content-Type": "application/json"}
-        headers.update(client.default_headers)
-        if extra_headers:
-            headers.update(extra_headers)
-        base_url = client.base_url
-        strategy = ProxyStrategy.SMART
-    async with get_httpx_client(timeout=client.timeout, strategy=strategy) as http_client:
-        url = f"{base_url}/chat/completions"
-        request = (
-            http_client.stream("POST", url, headers=headers, content=encoded, follow_redirects=False)
-            if encoded is not None else http_client.stream("POST", url, headers=headers, json=body)
-        )
-        async with request as http_response:
+    encoded, headers = flow_attempt.turn.authorize(
+        body, model=route.model, provider=route.provider, source=route.source,
+        cost_origin=flow_attempt.cost_origin, connection=flow_attempt.connection, attempt=flow_attempt.number,
+        endpoint=route.endpoint,
+    )
+    async with get_httpx_client(timeout=route.timeout, strategy=ProxyStrategy.DIRECT_ONLY) as http_client:
+        async with http_client.stream(
+            "POST", f"{flow_attempt.turn.url}/chat/completions", headers=headers, content=encoded, follow_redirects=False,
+        ) as http_response:
             if http_response.status_code != 200:
                 _ = await http_response.aread()
                 _ = http_response.raise_for_status()
 
-            if flow_attempt is not None:
-                # This is the gateway response, never an upstream SSE field.
-                flow_attempt.operation_id = str(uuid.UUID(http_response.headers["x-request-id"]))
+            # Only the gateway response can identify the operation, never an SSE field.
+            flow_attempt.operation_id = str(uuid.UUID(http_response.headers.get("x-request-id", "")))
             cancelled_evt = asyncio.Event()
             idle_timeout_evt = asyncio.Event()
             # Общая мутабельная переменная: watchdog обновляет/читает last_chunk_time
@@ -289,7 +264,7 @@ async def stream_once(
                         # 2. Проверяем idle timeout
                         idle_seconds = time.monotonic() - last_chunk_time
                         idle_limit = (
-                            client.first_token_timeout
+                            route.first_token_timeout
                             if chunks_received == 0
                             else STREAM_IDLE_TIMEOUT_SECONDS
                         )
@@ -298,7 +273,7 @@ async def stream_once(
                                 "clients.llm.stream.idle.timeout.s",
                                 idle_seconds=idle_seconds,
                                 chunks_received=chunks_received,
-                                model=client.model,
+                                model=route.model,
                             )
                             idle_timeout_evt.set()
                             with suppress(Exception):
@@ -310,7 +285,7 @@ async def stream_once(
             # Watchdog запускается всегда (не только при stream_cancel_poll)
             idle_watch_task = run_with_log_context(
                 _watch_idle_and_cancel(),
-                name=f"llm.stream_idle_watch.{client.model}",
+                name=f"llm.stream_idle_watch.{route.model}",
                 background_kind="llm_stream",
             )
             await asyncio.sleep(0)
@@ -328,7 +303,7 @@ async def stream_once(
                                 "clients.llm.stream.slow.chunk.s",
                                 inter_chunk_seconds=inter_chunk_seconds,
                                 chunks_received=chunks_received,
-                                model=client.model,
+                                model=route.model,
                             )
                         if not line.startswith("data:"):
                             continue
@@ -348,6 +323,9 @@ async def stream_once(
                             # Providers can reject a tool call after sending HTTP 200.
                             # Do not forward the request or raw model output in the error.
                             code = error.get("code") if isinstance(error, dict) else None
+                            if (code == "outcome_unknown"
+                                    and chunk.get("request_id") == flow_attempt.operation_id):
+                                raise LLMStreamIncompleteError("llm.stream.incomplete")
                             if isinstance(code, str) and code.isidentifier() and len(code) <= 64:
                                 raise ValueError(f"llm.stream.provider_error.{code}")
                             raise ValueError("llm.stream.provider_error")
@@ -441,7 +419,7 @@ async def stream_once(
 
                         if reasoning_text:
                             reasoning_length += len(reasoning_text)
-                            _mark_ttft()
+                            _mark_ttft(useful=False)
                             logger.debug(
                                 "llm.reasoning_chunk",
                                 content_length=len(reasoning_text),
@@ -473,7 +451,7 @@ async def stream_once(
                                     tool_call_delta, tool_calls_buffer
                                 )
                                 if tool_call_index not in tool_calls_buffer:
-                                    _mark_ttft()
+                                    _mark_ttft(useful=False)
                                     tool_call_id = tool_call_delta.get("id")
                                     tool_calls_buffer[tool_call_index] = {
                                         "id": tool_call_id if isinstance(tool_call_id, str) else "",
@@ -491,6 +469,7 @@ async def stream_once(
                                     )
                                     function_name = function_delta.get("name")
                                     if isinstance(function_name, str) and function_name:
+                                        _mark_ttft()
                                         tool_calls_buffer[tool_call_index]["name"] = (
                                             function_name
                                         )
@@ -499,6 +478,7 @@ async def stream_once(
                                         isinstance(function_arguments, str)
                                         and function_arguments
                                     ):
+                                        _mark_ttft()
                                         tool_calls_buffer[tool_call_index]["arguments"] += (
                                             function_arguments
                                         )
@@ -517,27 +497,9 @@ async def stream_once(
                     if cancelled_evt.is_set():
                         raise LLMStreamUserCancelledError() from exc
                     if idle_timeout_evt.is_set():
-                        if flow_attempt is None:
-                            # Учим SMART что этот origin надо через прокси:
-                            # прямое соединение зависает mid-stream.
-                            try:
-                                origin = normalized_http_origin(
-                                    f"{client.base_url}/chat/completions"
-                                )
-                                await egress_prefer_proxy_set(origin)
-                                logger.info(
-                                    "llm.stream_origin_marked_proxy_preferred",
-                                    origin=origin,
-                                    chunks_received=chunks_received,
-                                )
-                            except Exception as proxy_exc:
-                                logger.warning(
-                                    "llm.stream_origin_proxy_preference_failed",
-                                    error_type=type(proxy_exc).__name__,
-                                )
                         raise LLMStreamIdleTimeoutError(
                             idle_seconds=(
-                                client.first_token_timeout
+                                route.first_token_timeout
                                 if chunks_received == 0
                                 else STREAM_IDLE_TIMEOUT_SECONDS
                             ),
@@ -595,9 +557,9 @@ async def stream_once(
             metadata={
                 "tool_calls": tool_call_payloads,
                 "usage": usage_data,
-                "model": client.model,
-                "provider": client.llm_provider,
-                "source": client.llm_source,
+                "model": route.model,
+                "provider": route.provider,
+                "source": route.source,
             },
         )
         yield TaskStatusUpdateEvent(
@@ -628,9 +590,9 @@ async def stream_once(
             struct_from_mapping(
                 {
                     "usage": usage_data,
-                    "model": client.model,
-                    "provider": client.llm_provider,
-                    "source": client.llm_source,
+                    "model": route.model,
+                    "provider": route.provider,
+                    "source": route.source,
                     "ttft_ms": ttft_ms,
                     "output_tokens_per_second": output_tokens_per_second,
                 }
@@ -649,9 +611,9 @@ async def stream_once(
 
     logger.info(
         "llm.stream_complete",
-        provider=client.llm_provider,
-        model=client.model,
-        source=client.llm_source,
+        provider=route.provider,
+        model=route.model,
+        source=route.source,
         chunks_count=chunks_received,
         content_length=len(full_content),
         reasoning_length=reasoning_length,
@@ -662,115 +624,13 @@ async def stream_once(
     log_llm_stream_response(
         has_tool_calls=bool(tool_calls_buffer),
         usage=usage_data,
-        provider=client.llm_provider,
-        model=client.model,
-        source=client.llm_source,
+        provider=route.provider,
+        model=route.model,
+        source=route.source,
         duration_ms=stream_duration_ms,
         ttft_ms=ttft_ms,
         output_tokens_per_second=output_tokens_per_second,
     )
 
 
-async def invoke_once(
-    client: LLMTransportClient,
-    messages: list[Message],
-    json_output: bool = False,
-    max_tokens: int | None = None,
-    extra_body: JsonObject | None = None,
-    extra_headers: dict[str, str] | None = None,
-) -> LLMInvokeTransportResult:
-    """
-    Non-streaming вызов LLM.
-
-    Удобен для vision/OCR запросов где не нужен streaming.
-
-    Аргументы:
-        messages: Список A2A сообщений (может содержать Part(raw=...))
-        json_output: Запросить JSON формат ответа
-        max_tokens: Максимальное количество токенов
-        extra_body: Доп. поля JSON-тела; мержатся последними
-        extra_headers: Доп. HTTP заголовки; мерж последним
-
-    Возвращает:
-        Строка или dict (при json_output=True)
-    """
-    openai_messages = _messages_to_openai(messages)
-
-    headers: dict[str, str] = {
-        "Authorization": f"Bearer {client.api_key}",
-        "Content-Type": "application/json",
-    }
-    headers.update(client.default_headers)
-    if extra_headers:
-        headers.update(extra_headers)
-
-    body: JsonObject = {
-        "model": client.model,
-        "messages": openai_messages,
-        "temperature": client.temperature,
-        "max_tokens": max_tokens or client.max_tokens or 4096,
-    }
-
-    if json_output:
-        body["response_format"] = {"type": "json_object"}
-
-    if extra_body:
-        for key, extra_body_value in extra_body.items():
-            body[key] = extra_body_value
-    await _apply_catalog_reasoning_effort(client, body)
-
-    logger.info(
-        "llm.invoke_request_prepared",
-        model=client.model,
-        messages_count=len(openai_messages),
-        json_output=json_output,
-    )
-    async with get_httpx_client(timeout=client.timeout, strategy=ProxyStrategy.SMART) as http_client:
-        http_response = await http_client.post(
-            f"{client.base_url}/chat/completions",
-            headers=headers,
-            json=body,
-        )
-
-        if http_response.status_code != 200:
-            _ = http_response.raise_for_status()
-
-        response_payload = parse_json_object(http_response.content, "llm.invoke.response")
-
-    choices = require_json_array(response_payload.get("choices"), "llm.invoke.response.choices")
-    if not choices:
-        raise ValueError("LLM invoke response must contain at least one choice")
-    choice = require_json_object(choices[0], "llm.invoke.response.choices[0]")
-    response_message = require_json_object(
-        choice.get("message"),
-        "llm.invoke.response.choices[0].message",
-    )
-    content_raw = response_message.get("content")
-    content = content_raw if isinstance(content_raw, str) else ""
-
-    logger.info(
-        "llm.invoke_complete",
-        content_length=len(content) if content else 0,
-    )
-
-    usage_raw = response_payload.get("usage")
-    usage_data: JsonObject = {"usage_unconfirmed": True, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
-    if usage_raw is not None:
-        _merge_openai_compatible_usage_into_usage_data(
-            require_json_object(usage_raw, "llm.invoke.response.usage"),
-            usage_data,
-        )
-
-    if json_output and content:
-        return LLMInvokeTransportResult(
-            content=require_json_object(
-                parse_json_value(content, "llm.invoke.response.content"),
-                "llm.invoke.response.content",
-            ),
-            usage=usage_data,
-        )
-
-    return LLMInvokeTransportResult(content=content or "", usage=usage_data)
-
-
-__all__ = ["LLMInvokeTransportResult", "invoke_once", "stream_once"]
+__all__ = ["stream_once"]

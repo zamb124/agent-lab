@@ -195,7 +195,7 @@ async def test_client_closes_all_outstanding_streams(explicit: bool) -> None:
 
 @pytest.mark.parametrize("host", [
     "127.0.0.2", "172.31.10.5", "[::1]", "[fd00::200]", "localhost.", "company.localhost",
-    "service.team.svc", "service.team.svc.cluster.local", "model.internal", "provider_litserve",
+    "service.team.svc", "service.team.svc.cluster.local", "model.internal", "inference",
 ])
 async def test_only_proxy_never_receives_local_target(host: str, monkeypatch: pytest.MonkeyPatch) -> None:
     hits: list[str] = []

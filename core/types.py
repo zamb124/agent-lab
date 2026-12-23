@@ -20,6 +20,9 @@ import yaml
 from pydantic import BaseModel, SerializerFunctionWrapHandler, TypeAdapter, ValidationError
 from pydantic import JsonValue as PydanticJsonValue
 
+SpeechProvider: TypeAlias = Literal["inference", "cloud_ru", "mock"]
+VadProvider: TypeAlias = Literal["inference", "mock"]
+
 if TYPE_CHECKING:
     JsonScalar: TypeAlias = str | int | float | bool | None
     JsonValue: TypeAlias = JsonScalar | Mapping[str, "JsonValue"] | Sequence["JsonValue"]
@@ -32,8 +35,6 @@ if TYPE_CHECKING:
         | Sequence["DocxTemplateContextValue"]
     )
     DocxTemplateContext: TypeAlias = Mapping[str, DocxTemplateContextValue]
-    SpeechProvider: TypeAlias = Literal["litserve", "cloud_ru", "yandex", "sber", "mock"]
-    VadProvider: TypeAlias = Literal["litserve", "silero_local", "mock"]
     OtelAttributeScalar: TypeAlias = str | bool | int | float
     OtelAttributeValue: TypeAlias = (
         OtelAttributeScalar | Sequence[str] | Sequence[bool] | Sequence[int] | Sequence[float]
@@ -53,8 +54,6 @@ else:
         | Sequence["DocxTemplateContextValue"]
     )
     DocxTemplateContext: TypeAlias = Mapping[str, DocxTemplateContextValue]
-    SpeechProvider: TypeAlias = Literal["litserve", "cloud_ru", "yandex", "sber", "mock"]
-    VadProvider: TypeAlias = Literal["litserve", "silero_local", "mock"]
     OtelAttributeScalar: TypeAlias = str | bool | int | float
     OtelAttributeValue: TypeAlias = (
         OtelAttributeScalar | Sequence[str] | Sequence[bool] | Sequence[int] | Sequence[float]

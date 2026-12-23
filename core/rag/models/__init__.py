@@ -18,7 +18,7 @@ from core.rag.models.contracts import (
     RAGSearchResult,
 )
 from core.rag.models.processing_status import DocumentProcessingStatus
-from core.rag.models.vector_document import VectorDocument
+from core.rag.models.vector_document import ReembedChunk, VectorDocument
 
 __all__ = [
     "DocumentProcessingStatus",
@@ -37,5 +37,6 @@ __all__ = [
     "RAGReembedTickResult",
     "RAGSearchOptions",
     "RAGSearchResult",
+    "ReembedChunk",
     "VectorDocument",
 ]

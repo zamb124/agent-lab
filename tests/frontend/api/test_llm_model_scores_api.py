@@ -178,7 +178,7 @@ async def test_llm_model_score_editorial_prior_outside_cap_is_422(
 async def test_llm_model_score_overlay_upsert_updates_existing_row(
     unique_id: str,
 ) -> None:
-    provider = "github"
+    provider = "groq"
     model_id = f"unit/overlay-{unique_id}"
 
     created = await LLMModelScore.upsert_result_by_provider_model_id_and_capability(

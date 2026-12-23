@@ -1,9 +1,4 @@
-# Базовый образ платформы: Python 3.14t, free-threaded venv, apt-runtime, всё
-# тяжёлое (torch CPU + ML stack: sentence-transformers, transformers,
-# pyannote-audio, silero, nvidia-cu*, tiktoken). Главный Dockerfile стартует
-# `FROM linnex.cr.cloud.ru/agent-lab-base:latest` и поверх делает COPY кода →
-# CI build за минуты вместо часа.
-#
+# Платформа на Python 3.14t. Модели Inference устанавливаются в GPU-образе.
 # Источник правды для production — GHA workflow `.github/workflows/build-base.yml`:
 #   - Триггер: push в main с изменением pyproject.toml / uv.lock / Dockerfile.base
 #   - Триггер: workflow_dispatch (Actions UI → Build Base Image → Run workflow)
@@ -13,8 +8,7 @@
 #   make base
 #
 # Когда пересобирать: при изменении ЛЮБОЙ зависимости в группах core / agents /
-# worker-base / rag-worker / networkle / rag / sync / browser в pyproject.toml.
-# Группа `dev` в base НЕ ставится (нужна только для test runner).
+# platform, sync и browser в pyproject.toml.
 
 FROM ghcr.io/astral-sh/uv:bookworm-slim
 
@@ -52,7 +46,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Rust toolchain нужен для сборки PyO3-extensions без cp314t wheel:
-# safetensors (HuggingFace), tokenizers (HuggingFace), tokie (chonkie >=1.6),
+# safetensors (HuggingFace), tokenizers (HuggingFace),
 # pyo3-runtime и пр. Без него `uv pip install transformers/sentence-transformers`
 # падает с "maturin failed: Cargo metadata failed. Do you have cargo in your PATH?"
 ENV RUSTUP_HOME=/usr/local/rustup
@@ -62,7 +56,8 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
     | sh -s -- -y --default-toolchain stable --profile minimal --no-modify-path \
     && rustc --version && cargo --version
 
-RUN uv python install 3.14t && uv python pin 3.14t
+COPY .python-version ./
+RUN uv python install "$(cat .python-version)"
 
 RUN mkdir -p /etc/apt/keyrings && \
     curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key \
@@ -122,31 +117,13 @@ COPY sdk/ ./sdk/
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="/opt/venv/bin:${PATH}"
 ENV UV_HTTP_TIMEOUT=600
-RUN uv venv --python 3.14t "${VIRTUAL_ENV}"
+RUN uv venv --python "$(cat .python-version)" "${VIRTUAL_ENV}"
 
-# Torch только для CPU (экономит ~2-3 GB по сравнению с CUDA-вариантом).
-# Ставим ДО основных deps чтобы транзитивный CUDA-torch из ML-deps его не перетёр.
+# CPU-сборка той же версии Torch. Убираем из экспорта всю ветку CUDA.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --python "${VIRTUAL_ENV}/bin/python" torch torchvision \
-    --index-url https://download.pytorch.org/whl/cpu
-
-# Все production deps платформы (строго по uv.lock), без `dev`. После сборки
-# venv `/opt/venv` содержит весь Python-стек: FastAPI, Granian, asyncpg, redis,
-# taskiq, sentence-transformers, transformers, pyannote-audio, silero, livekit,
-# playwright и т.д. Main Dockerfile уже ничего не доставляет — только COPY кода.
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv export --frozen --no-dev --no-default-groups \
-        --group core \
-        --group agents \
-        --group worker-base \
-        --group rag-worker \
-        --group networkle \
-        --group rag \
-        --group sync \
-        --group voice \
-        --group browser \
-        --no-annotate --no-header --no-emit-project \
-        -o /tmp/requirements.txt && \
+    uv export --frozen --no-default-groups --group platform --group sync --group browser \
+        --no-annotate --no-header --no-emit-project -o /tmp/requirements.txt && \
     uv pip install --python "${VIRTUAL_ENV}/bin/python" \
         --index-url https://pypi-mirror.gitverse.ru/simple \
-        -r /tmp/requirements.txt
+        -r /tmp/requirements.txt && \
+    uv pip check --python "${VIRTUAL_ENV}/bin/python"

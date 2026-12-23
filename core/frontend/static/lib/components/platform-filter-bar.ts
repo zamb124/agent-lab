@@ -60,7 +60,7 @@ export class PlatformFilterBar extends PlatformElement {
             @container filter-bar (max-width: ${MOBILE_MAX_WIDTH_PX}px) {
                 :host([grid]) .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                 ::slotted([slot="search"]) { flex: 1 1 0; max-width: none; }
-                .toggle.btn {
+                :where(:host(:not([pinned]))) .toggle.btn {
                     display: inline-flex;
                     min-height: var(--control-height);
                     padding: 0 var(--space-3);
@@ -85,7 +85,7 @@ export class PlatformFilterBar extends PlatformElement {
                     min-width: 0;
                     gap: var(--space-2);
                 }
-                .bar .toggle[aria-expanded="false"] + .options { display: none; }
+                :host(:not([pinned])) .bar .toggle[aria-expanded="false"] + .options { display: none; }
                 @media (prefers-reduced-motion: no-preference) {
                     .toggle[aria-expanded="true"] + .options {
                         animation: platformMotionEnterUp var(--motion-duration-enter) var(--motion-ease-decelerate);

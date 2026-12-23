@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
@@ -18,7 +18,7 @@ from core.ai.models import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.scoring import PlatformModelScoreOverlay
 from core.clients.redis_client import RedisClient
-from core.config import get_settings
+from core.config import BaseSettings, get_settings
 from core.config.models import (
     BothubProviderConfig,
     CerebrasProviderConfig,
@@ -107,34 +107,25 @@ async def test_refresh_empty_records_keeps_existing_redis(
 async def test_refresh_aa_http_500_does_not_change_redis(
     seeded_pool: SeededPool,
     emulator_server: EmulatorServer,
-    monkeypatch: pytest.MonkeyPatch,
+    catalog_router: BaseSettings,
 ) -> None:
     app = FastAPI()
+    queries: list[str] = []
 
     @app.get("/benchmarks", status_code=500)
-    async def failed_benchmarks() -> dict[str, str]:
+    async def failed_benchmarks(request: Request) -> dict[str, str]:
+        assert request.headers["authorization"] == "Bearer sk-test"
+        assert request.headers["x-title"] == "Platform Test"
+        queries.append(request.query_params["source"])
         return {"error": "aa fail"}
 
-    live = get_settings()
-    settings = live.model_copy(
-        update={
-            "llm": live.llm.model_copy(
-                update={
-                    "openrouter": OpenRouterProviderConfig(
-                        api_key="sk-test",
-                        site_url="https://platform.example",
-                        site_name="Platform Test",
-                    )
-                }
-            )
-        }
-    )
     with emulator_server.serve(app) as url:
-        monkeypatch.setattr(
-            "core.ai.adapters.openrouter._OPENROUTER_BENCHMARKS_URL", f"{url}/benchmarks",
+        catalog_router.llm.openrouter = OpenRouterProviderConfig(
+            api_key="sk-test", base_url=url, site_url="https://platform.example", site_name="Platform Test",
         )
-        with pytest.raises(AIProviderAdapterError):
-            _ = await PlatformFreeModelsCache(seeded_pool.client, settings).refresh()
+        with pytest.raises(AIProviderAdapterError, match="HTTP 500"):
+            _ = await PlatformFreeModelsCache(seeded_pool.client, catalog_router).refresh()
+        assert queries == ["artificial-analysis"]
         await seeded_pool.assert_unchanged()
 
 

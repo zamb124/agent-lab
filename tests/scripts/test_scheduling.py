@@ -145,6 +145,16 @@ def test_nested_guests_leave_room_for_child_calls() -> None:
     assert dispatch([2, 3, 5], [], [[0]], resources, limits, guests=pool) == [2, 3]
 
 
+def test_browser_lookahead_leaves_the_last_guest_for_an_idle_worker() -> None:
+    pool = GuestPool(single=1, pair=2, exclusive=3)
+    resources = bytes([0, 1, 1, 2])
+    limits = (0, 2, 1, 1)
+    pending = [2, 3]
+    assert dispatch(pending, [0], [[1], []], resources, limits, guests=pool) == []
+    assert dispatch(pending, [], [[0], [1]], resources, limits, guests=pool) == [2]
+    assert pending == [3]
+
+
 def test_live_directory_is_published_before_parallel_ui_readers() -> None:
     # Readers may arrive first. The final writer may hold the next reader, but
     # a second worker must never open a map while its rows can still be deleted.
@@ -185,25 +195,48 @@ def test_last_publisher_with_one_reader_keeps_a_worker_alive() -> None:
 
 
 @pytest.mark.parametrize(
-    ("producer", "consumer", "workers", "ordinary"),
+    ("producer", "consumer", "workers", "ordinary", "background"),
     [
-        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 0),
-        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 3),
-        ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7),
-        ("geo_import", "usefixtures('geo_directory_ready')", 3, 0),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 0, ""),
+        ("sandbox_vm(exclusive=True)", "usefixtures('sdk_actor')", 3, 0, ""),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 3, ""),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7, ""),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7, "router"),
+        ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 20, "desktop"),
+        ("geo_import", "usefixtures('geo_directory_ready')", 3, 0, ""),
     ],
 )
 def test_idle_workers_rejoin_after_exclusive_setup(
-    tmp_path: Path, producer: str, consumer: str, workers: int, ordinary: int,
+    tmp_path: Path, producer: str, consumer: str, workers: int, ordinary: int, background: str,
 ) -> None:
     """Retain the last ordinary index even between consecutive whole-pool reservations."""
     probe = tmp_path / "test_release.py"
-    # Two positions per peer except one singleton. Only two peers are
-    # needed to join the producer when its three VM slots become available.
+    shared = background == "router"
+    windows = ""
+    if background == "desktop":
+        from scripts.testing.resources import startup
+
+        with startup(tmp_path, "desktop-binary"):
+            pass
+        # Hold the window until peers are about to run out of ordinary jobs.
+        windows = """
+@pytest.fixture
+def native_window_slot():
+    return True
+
+@pytest.mark.parametrize("case", range(4))
+def test_window(native_window_slot, case):
+    asyncio.run(wait_for_files("ordinary-*", 12))
+    (root / f"window-{case}").touch()
+"""
+
     work = f"""
 @pytest.mark.parametrize("case", range({ordinary}))
-def test_ordinary(case):
+def test_ordinary(case{", router_executable" if shared else ""}):
     (root / f"ordinary-{{case}}").touch()
+    if {shared} and case == 0:
+        # This worker stays busy until the other workers have drained the guests.
+        asyncio.run(wait_for_files("worker-*", 3))
 """ if ordinary else ""
     _ = probe.write_text(f"""import asyncio
 from pathlib import Path
@@ -216,20 +249,34 @@ root = Path(__file__).parent
 def geo_directory_ready():
     return (root / "ready").read_text()
 
+@pytest.fixture
+def sdk_actor():
+    return object()
+
+async def wait_for_files(pattern, count):
+    async with asyncio.timeout(5):
+        while len(list(root.glob(pattern))) < count:
+            await asyncio.sleep(0.01)
+
+@pytest.fixture
+def router_executable():
+    with startup(root, "router-executable", join=True):
+        return True
+
 @pytest.mark.{producer}
 @pytest.mark.parametrize("batch", range({2 if ordinary else 1}))
 def test_exclusive(batch):
-    async def peers_started():
-        async with asyncio.timeout(5):
-            while len(list(root.glob("ordinary-*"))) < {ordinary - 2}:
-                await asyncio.sleep(0.01)
     assert not list(root.glob("worker-*"))
     if {ordinary} and batch == 0:
-        asyncio.run(peers_started())
+        if {bool(windows)}:
+            asyncio.run(wait_for_files("window-*", 4))
+        else:
+            asyncio.run(wait_for_files("ordinary-*", {ordinary - 2 - int(shared)}))
         return
     with startup(root, "geo" if "{producer}" == "geo_import" else "sandbox"):
         (root / "ready").touch()
 
+{windows}
 {work}
 @pytest.mark.{consumer}
 @pytest.mark.parametrize("case", range(3))
@@ -387,3 +434,32 @@ def test_first_build_reserves_only_its_own_language() -> None:
     assert dispatch(pending, [], [[0], [2, 4]], resources, (0, 3), cold=[go, csharp]) == []
     assert dispatch(pending, [], [[2, 4]], resources, (0, 3), cold=[csharp]) == [1]
     assert pending == [3]
+
+
+def test_controller_build_releases_workers_for_ready_tests() -> None:
+    pending = [0, 1, 2, 3]
+    resources = bytes([0, 0, 0, 0])
+    building = [frozenset({0, 2})]
+    assert dispatch(pending, [], [[]], resources, (0,), preparing=building) == [1, 3]
+    assert dispatch(pending, [], [], resources, (0,), preparing=building) == [0, 2]
+    assert not pending
+
+
+def test_native_guest_holds_window_and_sandbox_together() -> None:
+    guests = GuestPool(1, 2, 3)
+    resources = bytes([1, 0, 3, 1, 0])
+    pending = [1, 2, 3, 4]
+    windows = [frozenset({0, 1})]
+    assert dispatch(pending, [], [[0]], resources, (0, 3, 1, 1), guests=guests, cold=windows) == [3, 4]
+    assert pending == [1, 2]
+    assert dispatch(pending, [], [], resources, (0, 3, 1, 1), guests=guests, cold=windows) == [2, 1]
+
+
+def test_slow_calls_do_not_share_the_same_lookahead() -> None:
+    from tests.scheduling import spread_calls
+
+    items = list("abcdef")
+    durations = {"b": 10.0, "c": 60.0, "d": 20.0}
+    assert spread_calls(items, {}) == items
+    assert spread_calls(items, durations) == list("cadebf")
+    assert spread_calls(list("bcd"), durations) == list("cdb")

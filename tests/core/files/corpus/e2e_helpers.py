@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine, Iterable
 from dataclasses import dataclass
 
 from core.capabilities import (
@@ -13,11 +13,10 @@ from core.capabilities import (
     execution_token_exp,
     issue_execution_token,
 )
-from core.context import get_context, set_context
 from core.files.file_ref import FileRef
 from core.files.reader.models import FileReadKind, ReadLane
-from core.models.identity_models import User
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
+from core.utils.chunked_async import run_bounded_map
 from tests.core.files.corpus.manifest import CorpusFile
 
 
@@ -81,7 +80,7 @@ def capability_files_read_request(
 
 def file_caller(
     invoke: Callable[[CapabilityCallRequest], Awaitable[CapabilityCallResponse]], req: CapabilityCallRequest
-) -> Callable[[str, JsonObject], Awaitable[JsonObject]]:
+) -> Callable[[str, JsonObject], Coroutine[object, object, JsonObject]]:
     async def call(name: str, kwargs: JsonObject) -> JsonObject:
         response = await invoke(
             req.model_copy(update={"name": "files." + name, "kwargs": kwargs})
@@ -92,20 +91,21 @@ def file_caller(
     return call
 
 
-def bind_persisted_user(user_id: str) -> None:
-    """Gateway build_context грузит User из БД; tool conftest ставит ephemeral u1."""
-    context = get_context()
-    if context is None:
-        raise RuntimeError("test context missing")
-    user = User(user_id=user_id, name="System")
-    _ = set_context(
-        context.model_copy(
-            update={
-                "user": user,
-                "metadata": {**context.metadata, "user_id": user_id},
-            }
-        )
-    )
+async def create_text_files(
+    call: Callable[[str, JsonObject], Awaitable[JsonObject]],
+    files: Iterable[tuple[str, str]],
+    *,
+    raw: bool = False,
+) -> list[JsonObject]:
+    """Bound concurrent S3 and DB operations and return results in input order."""
+    async def create(file: tuple[str, str]) -> JsonObject:
+        name, content = file
+        params: JsonObject = {"original_name": name, "content": content}
+        if raw:
+            params["content_mode"] = "raw"
+        return await call("create", params)
+
+    return await run_bounded_map(list(files), create, max_concurrent=6)
 
 
 def read_file_kwargs_for_entry(entry: CorpusFile) -> CorpusReadKwargs:

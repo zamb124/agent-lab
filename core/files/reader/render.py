@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from core.ai.router_flow import ProxyTurn
 from core.files.reader.markdown import render_markdown_page, strip_nested_bytes
 from core.files.reader.models import (
     MAX_READ_BUDGET,
@@ -92,6 +93,7 @@ async def render_file_result(
     *,
     tool_name: str,
     budget: int,
+    summary_turn: ProxyTurn | None = None,
     source: FileSelection | None = None,
     nested: list[NestedContent] | None = None,
     recursive_texts: dict[str, str] | None = None,
@@ -159,7 +161,7 @@ async def render_file_result(
     if args.page_summarizations:
         summarizations_used = True
         summary_results = await summarize_pages(
-            selected,
+            selected, turn=summary_turn,
             kind=extract.kind,
             file_name=extract.file_name,
             prompt=args.summarization_prompt,

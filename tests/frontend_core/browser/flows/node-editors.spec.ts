@@ -273,7 +273,7 @@ describe('node editors — top-level NodeConfig contract', () => {
             }
             if (opts.type === 'flows/registry/providers_list_requested') {
                 wsCalls.push(opts);
-                return { items: ['openrouter'] };
+                return { items: [{ value: 'openrouter', label: 'OpenRouter' }] };
             }
             if (opts.type === 'flows/registry/models_list_requested') {
                 wsCalls.push(opts);
@@ -359,8 +359,8 @@ describe('node editors — top-level NodeConfig contract', () => {
         for (const config of [
             { llm: { ...fixed, allow_model_selection: true } },
             { llm, resources: { shared } },
-            { llm: { llm_resource_key: 'shared', model: 'other' }, resources: { shared } },
-            { llm: { provider: 'linnex_llm', model: 'auto' }, resources: { shared } },
+            { llm: { llm_resource_key: 'shared', provider: 'openai', model: 'other' }, resources: { shared } },
+            { llm: { temperature: 0.4 }, resources: { shared } },
         ]) {
             el.nodeConfig = { ...node, ...config };
             await elementUpdated(el);
@@ -369,11 +369,17 @@ describe('node editors — top-level NodeConfig contract', () => {
             expect(hint).to.contain(el.t('llm_node_editor.model_fixed'));
             expect(hint).to.contain('openai · ' + ('model' in config.llm && config.llm.model === 'other' ? 'other' : 'gpt-4o'));
         }
+        el.nodeConfig = { ...node, llm: { llm_resource_key: 'shared', model: 'other' }, resources: { shared } };
+        await elementUpdated(el);
+        expect(toggle()).to.equal(undefined);
+        const incomplete = qs(shadow(el), '.block-hint[role="status"]').textContent;
+        expect(incomplete).to.contain(el.t('llm_node_editor.model_incomplete'));
+        expect(incomplete).not.to.contain('openai · other');
         el.nodeConfig = { ...node, llm: { provider: 'openai' } };
         await elementUpdated(el);
         expect(toggle()).to.equal(undefined);
         expect(qs(shadow(el), '.block-hint[role="status"]').textContent).to.contain(el.t('llm_node_editor.model_incomplete'));
-        el.nodeConfig = { ...node, llm: { provider: 'linnex_llm', model: 'auto', allow_model_selection: true } };
+        el.nodeConfig = { ...node, llm: { allow_model_selection: true } };
         await elementUpdated(el);
         expect(toggle()?.value).to.equal(true);
         el.nodeConfig = { ...node, llm_capability: 'llm_vision', llm: { ...llm, allow_model_selection: true } };

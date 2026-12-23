@@ -19,7 +19,7 @@ case "$mode" in
       echo "Для выпуска нужен сертификат Авроры в $cert. Для эмулятора укажите AURORA_TEST=1." >&2
       exit 2
     }
-    set -- --nosign --noval
+    set -- --nosign --novalidate
     ;;
   1) set -- ;;
   *) echo 'AURORA_TEST expects 0 or 1' >&2; exit 2 ;;
@@ -34,6 +34,8 @@ for arch in armv7hl aarch64; do
 done
 if [[ $mode == 0 ]]; then
   # Pipe the password into an offline signer. Decrypted material lives only in tmpfs.
+  # The package arguments are expanded by Bash inside the signer.
+  # shellcheck disable=SC2016
   security find-generic-password -s 'Linnex Aurora Release' -a linnex.io -w |
     "${runner[@]}" -i --network none --tmpfs /tmp:mode=1777 \
       -v "$cert:/cert.pem:ro" -v "$credentials/developer.pem:/encrypted.pem:ro" \
@@ -45,10 +47,13 @@ if [[ $mode == 0 ]]; then
         openssl pkey -engine gost -in /tmp/sign.pem -pubout > /tmp/key.pub
         cmp /tmp/cert.pub /tmp/key.pub
         apptool sign -k /tmp/sign.pem -c /cert.pem "$@"
-        apptool validate -p regular "$@"
+        for package in "$@"; do apptool validate -p regular "$package"; done
       ' bash "${packages[@]}"
-  echo "RuStore · $id $version ($build)"
+  label="RuStore"
 else
-  echo "Только эмулятор · тестовая подпись SDK · $id $version ($build)"
+  label="Только эмулятор · тестовая подпись SDK"
 fi
+"${runner[@]}" --network none -v "$PWD/RPMS:/packages:ro" -w /packages \
+  "$image" rpmsign-external verify "${packages[@]}"
+echo "$label · $id $version ($build)"
 for file in "${packages[@]}"; do echo "$PWD/RPMS/$file"; done

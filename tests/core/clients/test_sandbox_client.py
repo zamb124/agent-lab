@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
+from core.capabilities import CapabilityDocumentation
 
 pytestmark = pytest.mark.asyncio
 
 
-async def test_sandbox_client_get_documentation() -> None:
-    docs = await SandboxClient(ServiceClient()).get_documentation("python")
+@pytest.mark.parametrize("language", ["python"])
+async def test_sandbox_client_get_documentation(language: str, sdk_documentation: CapabilityDocumentation) -> None:
+    docs = sdk_documentation
     assert docs.markdown.strip()
     assert docs.version.strip()
-    assert docs.language == "python"
+    assert docs.language == language
     assert docs.namespaces

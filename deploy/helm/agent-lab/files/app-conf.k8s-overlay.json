@@ -26,14 +26,6 @@
      "lightpanda": null
     }
    }
-  },
-  "provider_litserve": {
-   "provider_litserve": {
-    "infra": {
-     "embedding_accelerator": "auto",
-     "rerank_accelerator": "auto"
-    }
-   }
   }
  },
  "geoip": {

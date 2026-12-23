@@ -67,6 +67,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         _apiKey: { state: true },
         _rerankPath: { state: true },
         _capabilities: { state: true },
+        initialCapability: { attribute: false },
         availableCapabilities: { attribute: false },
         _models: { state: true },
         _headersJson: { state: true },
@@ -79,6 +80,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
     declare _baseUrl: string;
     declare _apiKey: string;
     declare _rerankPath: string;
+    declare initialCapability: string | null;
     declare availableCapabilities: string[];
     declare _capabilities: string[];
     declare _models: Record<string, string>;
@@ -120,12 +122,9 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
         this._editingId = pid.length > 0 ? pid : null;
         this._id = pid;
         this._label = p.label != null ? String(p.label) : '';
-        const bu = p.base_url != null ? String(p.base_url) : (p.baseUrl != null ? String(p.baseUrl) : '');
-        this._baseUrl = bu;
+        this._baseUrl = typeof p.base_url === 'string' ? p.base_url : '';
         this._apiKey = '';
-        this._rerankPath = p.rerank_path != null
-            ? String(p.rerank_path)
-            : (p.rerankPath != null ? String(p.rerankPath) : '');
+        this._rerankPath = typeof p.rerank_path === 'string' ? p.rerank_path : '';
         const caps = Array.isArray(p.capabilities) ? p.capabilities.map((c) => String(c)) : [];
         this._capabilities = caps;
         this._models = {};
@@ -146,12 +145,15 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
-        if (changed.has('initialProvider')) {
+        if (changed.has('initialProvider') || changed.has('initialCapability')) {
             const p = this.initialProvider;
             if (p && typeof p === 'object' && (p.id != null && String(p.id).length > 0)) {
                 this._seedFromProvider(p);
             } else {
                 this._resetForm();
+                if (this.initialCapability && this.availableCapabilities.includes(this.initialCapability)) {
+                    this._capabilities = [this.initialCapability];
+                }
             }
             this.isDirty = false;
         }

@@ -18,17 +18,8 @@ from apps.flows.src.runtime.nodes import CodeNode, create_node
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
-
-
-def code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
-    if "node_type" in config:
-        raise ValueError("test code node config must not override canonical node type")
-    return CodeNode(
-        node_id=node_id,
-        config={"node_type": NodeType.CODE.value, **config},
-        execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-    )
 
 
 async def execute_node(
@@ -46,6 +37,9 @@ async def execute_node(
     )
 
 
+pytestmark = pytest.mark.sandbox_vm
+
+
 class TestCodeNode:
     @pytest.mark.asyncio
     async def test_tool_node_basic_execution(
@@ -53,7 +47,7 @@ class TestCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "test_node",
             {
@@ -113,7 +107,7 @@ class TestCodeNode:
         expected_field: str,
         expected_value: object,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "mapping_node",
             {
@@ -138,7 +132,7 @@ class TestCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "greeting_node",
             {
@@ -169,7 +163,7 @@ class TestCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "calculator_node",
             {
@@ -193,7 +187,7 @@ class TestCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "preserve_node",
             {
@@ -223,7 +217,7 @@ class TestInlineCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "inline_node",
             {
@@ -247,7 +241,7 @@ class TestInlineCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "reader_node",
             {
@@ -272,7 +266,7 @@ class TestInlineCodeNode:
         di: FlowsDi,
         unique_id: str,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "greeting_node",
             {
@@ -447,7 +441,7 @@ class TestCodeNodeNamedArguments:
         state_extra: dict[str, object],
         expected: Any,
     ) -> None:
-        node = code_node(
+        node = runtime_code_node(
             di,
             "named_args_node",
             {"code": code, "input_mapping": input_mapping},

@@ -1,7 +1,7 @@
 """
 Auth для OpenAI-compatible LLM proxy:
 
-1. execution token (guest code_agent) — 2-part HMAC, ``user_id`` обязателен;
+1. execution token (guest code_agent) — Ed25519, ``user_id`` обязателен;
 2. OnlyOffice editor JWT — ``platformAi`` claims + set_context.
 
 Route ``/flows/api/v1/llm/*`` — anonymous (middleware не ставит company из JWT).
@@ -11,11 +11,13 @@ Route ``/flows/api/v1/llm/*`` — anonymous (middleware не ставит compan
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from uuid import uuid4
 
 from fastapi import Request
 
+from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.capabilities import verify_execution_token
+from core.capabilities.tokens import SANDBOX_CAPABILITY_TOKEN_AUDIENCE
 from core.clients.onlyoffice import OnlyOfficeJwtError, verify_onlyoffice_jwt_hs256
 from core.context import get_context, set_context
 from core.logging import bind_test_scope, get_logger
@@ -31,13 +33,22 @@ from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
 
-LlmProxyAuthKind = Literal["office_editor", "execution"]
-
-
 @dataclass(frozen=True)
 class LlmProxyAuthResult:
-    kind: LlmProxyAuthKind
+    scope: ProxyScope
+    company_id: str
+    user_id: str
     office_ai: OfficePlatformAiClaims | None = None
+
+    def chat_turn(self, request: Request) -> ProxyTurn:
+        keys = request.headers.getlist("idempotency-key")
+        if keys and (len(keys) != 1 or not 1 <= len(keys[0]) <= 255
+                     or any(not "!" <= char <= "~" or char == "," for char in keys[0])):
+            raise WsCommandError("ws_invalid_payload", "Invalid Idempotency-Key", error_code="invalid_idempotency_key")
+        key = keys[0] if keys else uuid4().hex
+        return ProxyTurn.for_request(
+            company_id=self.company_id, user_id=self.user_id, scope=self.scope, request_id=key,
+        )
 
 
 def _extract_bearer_token(request: Request) -> str:
@@ -54,7 +65,7 @@ def _extract_bearer_token(request: Request) -> str:
             "Authorization Bearer is required",
             error_code="authorization_bearer_required",
         )
-    token = authorization.removeprefix("Bearer ").removeprefix("bearer ").strip()
+    token = authorization[len("Bearer "):].strip()
     if not token:
         raise WsCommandError(
             "unauthorized",
@@ -148,7 +159,7 @@ async def require_llm_proxy_auth(request: Request) -> LlmProxyAuthResult:
     """
     Execution token (guest code_agent) или OnlyOffice editor JWT с ``platformAi``.
 
-    Execution: 2-part HMAC token; ``user_id`` обязателен.
+    Execution: Ed25519 token; ``user_id`` обязателен.
     Office: verify HS256 office secret → set_context из claims.
     """
     token = _extract_bearer_token(request)
@@ -156,6 +167,8 @@ async def require_llm_proxy_auth(request: Request) -> LlmProxyAuthResult:
     if len(token_parts) == 2:
         try:
             claims = verify_execution_token(token)
+            if claims.audience != SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
+                raise ValueError("Unexpected execution audience")
         except ValueError as exc:
             raise WsCommandError(
                 "unauthorized",
@@ -184,7 +197,10 @@ async def require_llm_proxy_auth(request: Request) -> LlmProxyAuthResult:
             raise RuntimeError("context with active_company is required after execution token")
         if claims.test_scope is not None:
             bind_test_scope(claims.test_scope)
-        return LlmProxyAuthResult(kind="execution")
+        return LlmProxyAuthResult(
+            scope=ProxyScope(kind="execution", namespace=execution_namespace, resource_id=claims.flow_id),
+            user_id=claims.user_id.strip(), company_id=claims.company_id,
+        )
 
     try:
         office_secret = resolve_onlyoffice_jwt_secret()
@@ -210,11 +226,13 @@ async def require_llm_proxy_auth(request: Request) -> LlmProxyAuthResult:
     office_context = get_context()
     if office_context is None or office_context.active_company is None:
         raise RuntimeError("context with active_company is required after OnlyOffice auth")
-    return LlmProxyAuthResult(kind="office_editor", office_ai=claims)
+    return LlmProxyAuthResult(
+        scope=ProxyScope(kind="office_editor", namespace=claims.namespace, resource_id=claims.file_id),
+        user_id=claims.user_id, company_id=claims.company_id, office_ai=claims,
+    )
 
 
 __all__ = [
-    "LlmProxyAuthKind",
     "LlmProxyAuthResult",
     "require_llm_proxy_auth",
 ]

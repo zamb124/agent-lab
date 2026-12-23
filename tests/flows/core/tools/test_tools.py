@@ -14,7 +14,6 @@ from apps.flows.tools.misc.finish_tool import finish
 from apps.flows.tools.misc.math_tools import calculator
 from core.clients.service_client import ServiceClientError
 from core.types import JsonObject, require_json_object
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.flows.fixtures.state import workflow_state
 
 EMPTY_PARAMETERS_SCHEMA: JsonObject = {"type": "object", "properties": {}, "required": []}
@@ -42,9 +41,8 @@ class TestBaseTool:
 
 
 @pytest.fixture
-def tool_state(system_user_id: str, unique_id: str) -> ExecutionState:
-    bind_persisted_user(system_user_id)
-    return workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=system_user_id)
+def tool_state(signed_tool_actor: str, unique_id: str) -> ExecutionState:
+    return workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=signed_tool_actor)
 
 
 @pytest.mark.asyncio

@@ -6,6 +6,21 @@ import { PlatformFilterBar } from '@platform/lib/components/platform-filter-bar.
 describe('platform-filter-bar', () => {
     beforeEach(() => { resetPlatformState(); bootstrapTestBus(); });
 
+    it('keeps pinned filters available without a toggle on a narrow screen', async () => {
+        await ensureTokensLoaded();
+        const bar = await fixture<PlatformFilterBar>(html`
+            <platform-filter-bar pinned style="width: 320px">
+                <input slot="search">
+                <input value="selected">
+            </platform-filter-bar>
+        `);
+        const toggle = bar.shadowRoot!.querySelector('button')!;
+        const field = bar.querySelector<HTMLInputElement>('input:not([slot])')!;
+        expect(toggle.offsetWidth).to.equal(0);
+        expect(field.offsetWidth).to.be.greaterThan(0);
+        expect(bar.scrollWidth).to.equal(bar.clientWidth);
+    });
+
     it('keeps the query visible and preserves filters across collapse and resize', async function () {
         this.timeout(15000);
         await ensureTokensLoaded();

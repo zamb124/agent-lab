@@ -86,6 +86,36 @@ pub fn terminal(frame: &Value) -> Option<bool> {
         .map(|_| false)
 }
 
+/// Signed image jobs carry one text prompt and zero or more inline files.
+/// Report only the count to control so that edit permissions cannot be inferred from chat.
+pub(super) fn image_inputs(data: &Value) -> Option<usize> {
+    let contents = data["contents"].as_array()?;
+    if contents.len() != 1
+        || contents[0]["role"] != "user"
+        || data["generationConfig"]["responseModalities"] != json!(["TEXT", "IMAGE"])
+    {
+        return None;
+    }
+    let (prompt, references) = contents[0]["parts"].as_array()?.split_first()?;
+    if prompt.as_object()?.len() != 1 || prompt["text"].as_str()?.trim().is_empty() {
+        return None;
+    }
+    for part in references {
+        let file = &part["inlineData"];
+        if part.as_object()?.len() != 1
+            || file.as_object()?.len() != 2
+            || !matches!(
+                file["mimeType"].as_str()?,
+                "image/png" | "image/jpeg" | "image/webp"
+            )
+            || file["data"].as_str()?.is_empty()
+        {
+            return None;
+        }
+    }
+    Some(references.len())
+}
+
 pub fn limit(data: &Value) -> Option<Option<u64>> {
     let config = &data["generationConfig"];
     if data["contents"].as_array()?.is_empty()
@@ -153,6 +183,20 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_image_jobs_distinguish_generation_and_edits() {
+        let mut data = json!({"contents":[{"role":"user","parts":[{"text":"draw"}]}],
+            "generationConfig":{"responseModalities":["TEXT","IMAGE"]}});
+        assert_eq!(image_inputs(&data), Some(0));
+        data["contents"][0]["parts"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"inlineData":{"mimeType":"image/png","data":"aQ=="}}));
+        assert_eq!(image_inputs(&data), Some(1));
+        data["contents"][0]["parts"][1] = json!({"fileData":{"fileUri":"external"}});
+        assert_eq!(image_inputs(&data), None);
+    }
 
     #[test]
     fn cache_is_part_of_input_and_thoughts_are_additional_output() {

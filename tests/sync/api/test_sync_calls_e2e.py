@@ -1,6 +1,6 @@
 """E2E-сценарии звонков sync через настоящий WebSocket + REST + Redis.
 
-Все тесты идут через `sync_service` (uvicorn 127.0.0.1:9005) и реальный
+Все тесты идут через `sync_service` (Granian 127.0.0.1:9005) и реальный
 TaskIQ worker. Никаких моков и monkeypatch. Push-фреймы валидируются
 двумя способами:
 

@@ -12,7 +12,6 @@ import hashlib
 import json
 import time
 from collections.abc import AsyncGenerator, Sequence
-from functools import partial
 from typing import ClassVar, NotRequired, TypedDict, override
 
 from a2a.helpers.proto_helpers import get_message_text
@@ -73,6 +72,7 @@ from apps.flows.src.runtime.llm_context_memory import (
     write_runtime_memory_close,
 )
 from apps.flows.src.runtime.llm_context_resource import is_employee_meeting
+from apps.flows.src.runtime.llm_turn import require_scheduled_turn, scheduled_turn
 from apps.flows.src.runtime.meeting_actions import unique_meeting_calls
 from apps.flows.src.runtime.state_merge import merge_parallel_branch
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
@@ -108,9 +108,7 @@ from core.a2a import (
     part_has_text,
 )
 from core.ai.llm_models_service import LLMModelsService
-from core.ai.platform_config import require_ai_platform
 from core.ai.providers import AICapability
-from core.ai.router_flow import FlowTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
 from core.clients.llm import (
@@ -703,6 +701,12 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             and ref.content_type.startswith("image/")
         ]
         require_image_gen_enabled(self.image_gen, usage="llm_node")
+        branch_id = await self._active_execution_branch_id(state)
+        turn = require_scheduled_turn(
+            state, node_id=sid, branch_id=branch_id, task_id=task_id, context_id=context_id,
+            activity_id=f"{state.session_id}:{branch_id}:node:{sid}:image:schedule:{state.durable_node_schedule_sequence}",
+            iteration=0, purpose="image",
+        )
         client = ImageGenClient(self.llm_runtime, self.image_gen)
         resolved = resolved_image_model(effective_llm)
         reference_ids = tuple(
@@ -712,11 +716,11 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         )
         if image_node_call(effective_llm.capability) == "edit":
             image_result = await client.edit(
-                ImageGenSpec(prompt=prompt, references=reference_ids),
+                ImageGenSpec(prompt=prompt, references=reference_ids), turn=turn,
                 resolved=resolved,
             )
         else:
-            image_result = await client.generate(ImageGenSpec(prompt=prompt), resolved=resolved)
+            image_result = await client.generate(ImageGenSpec(prompt=prompt), resolved=resolved, turn=turn)
         file_ids = image_result.file_ids
         if not file_ids:
             raise FlowExecutionError(
@@ -1166,7 +1170,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
                         iteration, llm_node_label, trace_ctx=trace_ctx
                     ):
                         llm, max_tok = self._resolve_llm_client(
-                            state,
                             effective_llm=effective_llm,
                             mock_llm_client=mock_llm_client,
                         )
@@ -1620,7 +1623,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
 
     def _resolve_llm_client(
         self,
-        state: ExecutionState,
         *,
         effective_llm: EffectiveLLMConfig,
         mock_llm_client: MockLLM | None = None,
@@ -1631,7 +1633,6 @@ class LlmNodeRunner(BaseLlmNodeRunner):
             return mock_llm_client, max_tok
         llm = self.llm_runtime.client_from_call_config(
             llm_config,
-            variables=state.variables,
             fallback_models=llm_config.fallback_models,
             cost_origin=effective_llm.cost_origin,
             billing_resource_name=effective_llm.billing_resource_name,
@@ -1700,28 +1701,18 @@ class LlmNodeRunner(BaseLlmNodeRunner):
         tool_calls: list[LLMToolCall] | None = None
         resolved: dict[str, str] = {}
         try:
-            if isinstance(llm, LLMClient):
-                ctx = get_context()
-                schedule = state.durable_node_schedule_sequence
-                if ctx is None or ctx.active_company is None or schedule is None:
-                    raise RuntimeError("A scheduled workflow and active company are required for Router")
-                turn_context = FlowTurn(
-                    url=require_ai_platform().server.get_service_url("router").rstrip("/") + "/v1",
-                    company_id=ctx.active_company.company_id, initiator=state.initiator_user_id or state.user_id,
-                    executor=state.user_id, flow_id=state.session_flow_id, branch_id=state.branch_id,
-                    session_id=state.session_id, task_id=task_id, context_id=context_id,
-                    execution_branch=branch_id, schedule=schedule, node_id=node_id, activity_id=activity_id,
-                    iteration=iteration, summary=internal_summary,
-                )
-                stream = partial(llm.stream, flow_turn=turn_context)
-            else:
-                stream = llm.stream
+            turn_context = scheduled_turn(
+                llm, state, node_id=node_id, activity_id=activity_id, branch_id=branch_id,
+                task_id=task_id, context_id=context_id, iteration=iteration,
+                purpose="summary" if internal_summary else "chat",
+            )
             context_policy: LLMContextInput = (
                 {"profile": "off"} if internal_summary
                 else self.llm_context_policy or self.node_config.llm_context or {}
             )
-            async for event in stream(
+            async for event in llm.stream(
                 messages=messages,
+                flow_turn=turn_context,
                 tools=tools,
                 response_format=response_format,
                 task_id=task_id,

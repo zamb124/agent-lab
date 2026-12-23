@@ -1,0 +1,688 @@
+"""Exercise the compiled gateway and both HTTP boundaries with no external model traffic."""
+
+import asyncio
+from decimal import Decimal
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+from uuid import UUID
+
+import httpx2
+import pytest
+from fastapi import FastAPI, Request, Response, WebSocket
+from pydantic import SecretStr, ValidationError
+from starlette.datastructures import UploadFile
+
+from apps.inference.http import execute
+from apps.inference.runtime import Runtime
+from apps.inference.vad.stream import serve_vad
+from core.ai import PROVIDER_INFERENCE
+from core.ai.adapters import create_model_catalog_adapter_registry
+from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride, encrypt_secret
+from core.ai.inference import (
+    KINDS,
+    MAX_BODY_BYTES,
+    Method,
+    VadStream,
+    dimension_probe,
+    invoke,
+    rerank_scope,
+    router_root,
+)
+from core.ai.router_access import RouterApplicationAccess
+from core.ai.router_control import RouterControl
+from core.ai.router_routes import RouterDeployment
+from core.ai.runtime import create_embedding_client_from_runtime
+from core.api.router_control import RouterControlHttp
+from core.authz import AuthzService
+from core.authz.company_sync import sync_company_member_roles
+from core.billing.exceptions import BillingBalanceBlockedError
+from core.billing.router import RouterProjectLimits, RouterReceipt
+from core.clients.redis_client import RedisClient
+from core.config import BaseSettings, ProxyConfig, get_settings
+from core.config.models import InferenceInfraConfig
+from core.context import reset_context, set_context
+from core.middleware.auth.route_config import RouteMatcher
+from core.models.billing_models import UsageRecord
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
+from core.models.inference_model import InferenceModel
+from core.models.router_operation import RouterOperation
+from core.rag.post_retrieval_rerank import RerankResolution, RerankScoreCache, score_rerank_passages
+from core.types import JsonObject
+from tests.fixtures.audio_bytes import minimal_wav_silence
+from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.router_billing import admission
+from tests.rag.semantic_retrieval import assert_semantic_paraphrases
+from tests.router.client import REPLICA_TOKEN, SERVICE_TOKEN, running_router
+
+
+def test_inference_proxy_origins_are_exact_and_unique() -> None:
+    origin = "https://provider.example:443"
+    token = SecretStr(SERVICE_TOKEN)
+    policy = RouterDeployment(service_token=token, network="test", inference_project="vectors",
+                              inference_proxy_origins=[origin])
+    assert policy.requires_inference_proxy("https://PROVIDER.example/v1/embeddings")
+    assert not policy.requires_inference_proxy("https://provider.example:8443/v1/embeddings")
+    assert not policy.requires_inference_proxy("https://provider.example.org/v1/embeddings")
+    for origins in ([origin, origin], [origin + "/v1"], ["https://provider.example"], ["https://user@host:443"]):
+        with pytest.raises(ValidationError):
+            _ = RouterDeployment(service_token=token, network="test", inference_project="vectors",
+                                 inference_proxy_origins=origins)
+
+
+def test_replica_routes_have_no_anonymous_platform_exception() -> None:
+    matcher = RouteMatcher()
+    for method in ("models", *KINDS):
+        path = f"/v1/{method}"
+        assert not matcher.should_skip(path)
+        rule = matcher.match(path)
+        assert rule is None or rule.auth_required
+
+
+async def test_catalog_grants_only_named_sections(
+    catalog_router: BaseSettings, emulator_server: EmulatorServer, monkeypatch: pytest.MonkeyPatch, unused_tcp_port: int,
+) -> None:
+    from core.ai.adapters.catalog_base import AIProviderAdapterError
+    from core.config.models import OpenRouterProviderConfig
+
+    supplier = FastAPI()
+    calls: list[tuple[str, str | None]] = []
+
+    @supplier.get("/{section:path}")
+    async def read(section: str, request: Request) -> JsonObject:
+        assert request.headers["authorization"] == "Bearer platform-only"
+        assert request.headers["http-referer"] == "https://platform.example"
+        assert not await request.body() and "x-linnex-service" not in request.headers
+        modality = request.query_params.get("output_modalities")
+        calls.append((section, modality))
+        if section == "images/models":
+            return {"data": []}
+        return {"data": [{"id": modality or "vectors"}]}
+
+    with emulator_server.serve(supplier) as origin:
+        catalog_router.llm.openrouter = OpenRouterProviderConfig(
+            base_url=origin, models_url=origin + "/models", api_key="platform-only", site_url="https://platform.example",
+        )
+        consumer = catalog_router.model_copy(deep=True)
+        consumer.llm.openrouter = OpenRouterProviderConfig(
+            api_key="consumer-key", base_url=origin + "/invalid", models_url=origin + "/invalid",
+        )
+        adapter = create_model_catalog_adapter_registry(consumer).get("openrouter")
+        expected = [("models", "text,image"), ("images/models", None), ("embeddings/models", None), ("models", "rerank")]
+        invalid_catalog: list[tuple[JsonObject, str, bool]] = [
+            ({"model": "catalog"}, "openrouter", True),
+            ({"model": "catalog", "url": origin}, "openrouter", False),
+            ({"model": "images"}, "openai", False),
+            ({"model": "unknown"}, "openrouter", False),
+            ({"model": "catalog", "headers": {}}, "inference", False),
+        ]
+        for data, provider, own in invalid_catalog:
+            rejected = await invoke("models", data, provider=provider, purpose="discovery", byok=own, timeout=10)
+            assert rejected.status_code == 403
+        assert not calls
+        rows = await adapter.list_models(probe_embeddings=False)
+        assert {item.model_id for item in rows} == {"text,image", "vectors", "rerank"}
+        assert calls == expected
+        monkeypatch.setattr(get_settings().server, "router_service_url", f"http://127.0.0.1:{unused_tcp_port}")
+        with pytest.raises(AIProviderAdapterError, match="Router"):
+            await adapter.list_models(probe_embeddings=False)
+        assert calls == expected
+
+
+async def test_router_inference(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
+) -> None:
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=False)
+
+
+@pytest.mark.slow
+@pytest.mark.network
+@pytest.mark.timeout(300)
+async def test_router_qwen_retrieval(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    system_user_id: str, authz_service: AuthzService, platform_redis_client: RedisClient,
+) -> None:
+    await _exercise_gateway(router_executable, emulator_server, control, system_user_id, authz_service, platform_redis_client, real_weights=True)
+
+
+async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorServer, ledger: RouterControl, principal: str,
+    authz: AuthzService, redis: RedisClient, *, real_weights: bool,
+) -> None:
+    account = await admission(principal, balance=100)
+    company = account.company_id
+    await BillingResourcePrice.replace_catalog(company, {"embedding": {"*": 0.125}, "vad": {"inference": 0.0}, "rerank": {"*": 0.0}})
+    _ = await ledger.billing.update_router_project_limits(company, principal, RouterProjectLimits(
+        project_id="inference", revision=0, managed_daily_limit_rub=Decimal("0.25"), byok_daily_requests=None,
+    ))
+    scope = SimpleNamespace(user=SimpleNamespace(user_id=principal), active_company=SimpleNamespace(company_id=company))
+    deployment = RouterDeployment(
+        service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference",
+    )
+    access = RouterApplicationAccess(authz, ledger, deployment, get_settings().llm, ProxyConfig())
+    control = RouterControlHttp(access)
+    dimension = 1024 if real_weights else 24
+    cfg = InferenceInfraConfig(
+        backend="transformers" if real_weights else "placeholder", accelerator="cpu",
+    )
+    runtime = Runtime(cfg, replica_token=SecretStr(REPLICA_TOKEN))
+    row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
+                         hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
+                         status="warming", params={"dimension": dimension, "context_length": 64},
+                         artifact_revision=cfg.embedding_models[0].revision if real_weights else "rev",
+                         generation="g1")
+    attempts: list[str] = []
+
+    async def run(method: str, request: Request) -> Response:
+        attempts.append(method)
+        return await execute(method, request, runtime)
+
+    app = emulator_server.app
+    app.add_api_route("/v1/{method:path}", run, methods=["POST"])
+    app.add_api_route("/control/{action}", control.handle, methods=["POST"])
+    async def vad(socket: WebSocket) -> None:
+        await serve_vad(socket, runtime)
+
+    app.add_api_websocket_route("/v1/audio/vad/stream", vad)
+    routes = app.router.routes[-3:]
+    worker = asyncio.create_task(runtime.queue.serve())
+    payload: JsonObject = {"model": row.api_model_id, "input": ["alpha", "beta"]}
+    try:
+        async with running_router(router_executable, emulator_server.origin + "/control",
+                                  replica=emulator_server.origin) as (url, _):
+            with (patch.object(get_settings().server, "router_service_url", url.removesuffix("/v1")),
+                  patch.object(InferenceModel, "by_api_model_id", return_value=row)):
+                async with httpx2.AsyncClient(trust_env=False) as client:
+                    direct = await client.post(emulator_server.origin + "/v1/embeddings", json=payload)
+                    assert direct.status_code == 403
+                    if not real_weights:
+                        # Bind the Python upload budget to the compiled Router, before any dispatch.
+                        for size, status in ((MAX_BODY_BYTES, 401), (MAX_BODY_BYTES + 1, 413)):
+                            boundary = await client.post(
+                                router_root() + "/audio/transcriptions", content=bytes(size),
+                                headers={"content-type": "multipart/form-data; boundary=recording"},
+                            )
+                            assert boundary.status_code == status
+                denied = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                assert denied.status_code == 403 and attempts == ["embeddings"]
+                warm = await invoke("embeddings", payload, timeout=180, purpose="warmup", target_generation=row.generation)
+                assert warm.status_code == 200, warm.text
+                assert len(warm.headers["x-linnex-attempt"]) == 32
+                row.status = "ready"
+                row.ready_until = InferenceModel.deadline()
+                catalog = create_model_catalog_adapter_registry(get_settings()).get(PROVIDER_INFERENCE)
+                before = len(attempts)
+                with patch.object(InferenceModel, "list_ready_by_created_at_asc", return_value=[row]):
+                    records = await catalog.list_models(probe_embeddings=False)
+                assert attempts[before:] == ["models"]
+                assert [(item.provider, item.model_id, item.native_dimension) for item in records] == [
+                    (PROVIDER_INFERENCE, row.api_model_id, dimension),
+                ]
+                response = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                assert response.status_code == 200, response.text
+                assert all(len(v["embedding"]) == dimension for v in response.json()["data"])
+                assert [v["index"] for v in response.json()["data"]] == [0]
+                invalid = await invoke("embeddings", payload, timeout=10, purpose="probe")
+                assert invalid.status_code == 403
+                assert len(runtime.residents) == 1
+                with patch("core.ai.inference.get_context", return_value=scope):
+                    forbidden = await invoke("embeddings", payload, timeout=10)
+                    assert forbidden.status_code == 403
+                    await sync_company_member_roles(authz, company_id=company, user_id=principal, roles=["owner"])
+                    paid = await invoke("embeddings", payload, timeout=10)
+                    assert paid.status_code == 200, paid.text
+                    assert [v["index"] for v in paid.json()["data"]] == [0, 1]
+                    operation = await RouterOperation.get(str(UUID(hex=paid.headers["x-linnex-attempt"])))
+                    assert operation and operation.state == "settled" and operation.project_id == "inference"
+                    assert operation.charged_rub == Decimal("0.25") and operation.held_rub == 0
+                    receipt = RouterReceipt.model_validate(operation.receipt)
+                    assert receipt.inference_units == 2
+                    assert (await ledger.finish(receipt)).usage_id == operation.usage_id
+                    usage = await UsageRecord.by_span_and_rule(operation.operation_id, "router:inference")
+                    assert usage and usage.quantity == 2 and usage.cost == 0.25
+                    assert paid.json()["usage"] == {"prompt_tokens": 2, "total_tokens": 2}
+                    async with httpx2.AsyncClient(trust_env=False) as client:
+                        metrics = await client.get(url.removesuffix("/v1") + "/metrics")
+                    for stage in ("queue", "compute"):
+                        assert f"router_inference_embedding_{stage}_seconds_count 1" in metrics.text
+                    sent = len(attempts)
+                    over = await invoke("embeddings", payload, timeout=10)
+                    assert over.status_code == 402 and len(attempts) == sent
+                    assert over.json()["error"]["code"] == "project_daily_limit_exceeded"
+                    blocked = create_embedding_client_from_runtime(
+                        provider="inference", billing_service=ledger.billing, cost_origin="platform", model="local/embedding",
+                    )
+                    with patch("core.ai.embedding_client.get_context", return_value=scope), pytest.raises(BillingBalanceBlockedError):
+                        await blocked.generate_embedding("over budget")
+                    assert len(attempts) == sent
+                    current = await Company.get(company)
+                    assert current and current.balance == 99.75
+                    if real_weights:
+                        await ledger.billing.update_router_project_limits(company, principal, RouterProjectLimits(
+                            project_id="inference", revision=1, managed_daily_limit_rub=Decimal("100"), byok_daily_requests=None,
+                        ))
+                        row.ready_until = InferenceModel.deadline()
+                        attempt = await assert_semantic_paraphrases(row.api_model_id, company)
+                        assert attempts[sent:] == ["embeddings"]
+                        semantic = await RouterOperation.get(str(UUID(hex=attempt)))
+                        assert semantic and semantic.state == "settled" and semantic.company_id == company
+                        assert semantic.project_id == "inference" and semantic.held_rub == 0
+                        await _assert_context_rejection(
+                            ledger, company, "embeddings", {"model": row.api_model_id, "input": ["ok", "word " * 80]},
+                        )
+                row.ready_until = None
+                expired = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                assert expired.status_code == 403
+                row.ready_until = InferenceModel.deadline()
+                row.generation = "g2"
+                stale = await invoke("embeddings", dimension_probe("local/embedding"), timeout=10, purpose="probe")
+                assert stale.status_code == 503
+                assert len(runtime.residents) == 1
+                if real_weights:
+                    row.hf_model_id = cfg.rerank_models[0].hf_model_id
+                    row.artifact_revision = cfg.rerank_models[0].revision
+                with (patch("core.ai.inference.get_context", return_value=scope),
+                      patch("core.ai.rerank_client.get_context", return_value=scope)):
+                    await _check_rerank_cache(row, attempts, scope, principal, authz, redis, real_weights=real_weights)
+                    if real_weights:
+                        await _assert_context_rejection(
+                            ledger, company, "rerank", {"model": row.api_model_id, "query": "q", "passages": ["ok", "word " * 220]},
+                        )
+                row.kind = "vad"
+                row.api_model_id = "silero"
+                row.hf_model_id = "snakers4/silero-vad"
+                row.params = {"threshold": 0.5, "sample_rate": 16000}
+                row.status = "warming"
+                pcm = bytes(32000)
+                warm = await invoke("audio/vad", {"model": "silero", "sample_rate": 16000},
+                                    audio=pcm, timeout=15, purpose="warmup", target_generation=row.generation)
+                assert warm.status_code == 200 and warm.json()["segments"] == []
+                row.status = "ready"
+                row.ready_until = InferenceModel.deadline()
+                stream = VadStream("silero", 10)
+                other = VadStream("silero", 10)
+                with patch("core.ai.inference.get_context", return_value=scope):
+                    try:
+                        first = await stream.probability(pcm[:1024], 16000)
+                        second = await stream.probability(pcm[:1024], 16000)
+                        assert first < 0.5 and second < 0.5 and stream.sequence == 2
+                        assert await other.probability(pcm[:1024], 16000) == first
+                        assert other.sequence == 1 and stream.sequence == 2
+                        stream.reset = True
+                        assert await stream.probability(pcm[:1024], 16000) == first
+                        assert await other.probability(pcm[:1024], 16000) == second
+                    finally:
+                        await asyncio.gather(stream.close(), other.close())
+                async with asyncio.timeout(5):
+                    while True:
+                        page = await ledger.billing.router_project_activity(company, "inference")
+                        if any(i.endpoint == "audio/vad/stream" and i.state == "settled" for i in page.items):
+                            break
+                        await asyncio.sleep(0.05)
+    finally:
+        runtime.queue.close()
+        await worker
+        for route in routes:
+            app.router.routes.remove(route)
+
+
+
+async def _assert_context_rejection(
+    control: RouterControl, company: str, method: Method, payload: JsonObject,
+) -> None:
+    before = await Company.get(company)
+    assert before
+    previous = await control.billing.router_project_activity(company, "inference")
+    response = await invoke(method, payload, timeout=15)
+    assert response.status_code == 400, response.text
+    page = await control.billing.router_project_activity(company, "inference")
+    assert len(page.items) == len(previous.items) + 1
+    failed = page.items[0]
+    assert failed.endpoint == method and failed.state == "rejected"
+    assert failed.held_rub == 0 and failed.charged_rub is None
+    operation = await RouterOperation.get(failed.operation_id)
+    assert operation and operation.usage_id is None
+    after = await Company.get(company)
+    assert after and after.balance == before.balance
+
+
+async def _check_rerank_cache(row: InferenceModel, attempts: list[str], scope: SimpleNamespace, principal: str,
+    authz: AuthzService, redis: RedisClient, *, real_weights: bool,
+) -> None:
+    row.kind = "rerank"
+    row.params = {"context_length": 192}
+    row.api_model_id = "rank"
+    resolution = RerankResolution(
+        enabled=True, provider="inference", model="rank", max_candidates=None, cost_origin="platform",
+    )
+    cache = RerankScoreCache(redis)
+
+    async def publish(generation: str) -> None:
+        row.generation = generation
+        row.status = "warming"
+        response = await invoke("rerank", {"model": "rank", "query": "warmup", "passages": ["warmup"]},
+                                purpose="warmup", target_generation=generation, timeout=180)
+        assert response.status_code == 200
+        row.status = "ready"
+        row.ready_until = InferenceModel.deadline()
+
+    query = "What is the capital of France?"
+    relevant = "Paris is the capital of France."
+    unrelated = "Bananas are yellow fruit."
+
+    async def score(passages: list[str]) -> list[float]:
+        return await score_rerank_passages(
+            passages=passages, query=query, resolution=resolution,
+            score_cache=cache, timeout_seconds=10,
+        )
+
+    await publish("first")
+    initial = await rerank_scope("rank", 10)
+    tenant = scope.active_company
+    scope.active_company = SimpleNamespace(company_id=(await admission(principal)).company_id)
+    await sync_company_member_roles(authz, company_id=scope.active_company.company_id, user_id=principal, roles=["owner"])
+    other = await rerank_scope("rank", 10)
+    scope.active_company = tenant
+    assert other.scope != initial.scope
+    calls = len(attempts)
+    first, duplicate = await score([relevant, relevant])
+    assert first == duplicate
+    cached, second, repeat = await score([relevant, unrelated, relevant])
+    assert first == cached == repeat and first > second
+    if real_weights:
+        assert 0 <= second < first <= 1
+    else:
+        assert (first, second) == (4, 0)
+    assert await score([unrelated, relevant]) == [second, first]
+    assert len(attempts) == calls + 2
+    await publish("second")
+    stale = await invoke("rerank", {"model": "rank", "query": query, "passages": [unrelated]},
+                         timeout=10, target_generation=initial.generation)
+    assert stale.status_code == 403
+    assert await score([unrelated, relevant]) == pytest.approx([second, first], abs=1e-5)
+    assert len(attempts) == calls + 4
+
+@pytest.mark.timeout(90)
+async def test_router_cloud_speech(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No replica configured. Exercise approved provider, stale payer, rotation and fail-closed transport."""
+    account = await admission(system_user_id)
+    cid = account.company_id
+    await sync_company_member_roles(authz_service, company_id=cid, user_id=system_user_id, roles=["owner"])
+    await BillingResourcePrice.replace_catalog(cid, {"stt": {"cloud_ru": 0.125}, "tts": {"cloud_ru": 0.125}})
+    company = await Company.get(cid)
+    user = await User.get(system_user_id)
+    assert company and user
+    settings = get_settings()
+    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
+    access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
+    requests = []
+    wav = minimal_wav_silence(duration_sec=1.0)
+    speech: JsonObject = {"model": "openai/tts-1", "input": "Test", "voice": "alloy", "response_format": "wav"}
+    origin = emulator_server.origin
+    app = emulator_server.app
+
+    async def provider(request: Request) -> Response:
+        assert not request.headers.get("x-linnex-replica")
+        requests.append((request.url.path, request.headers["authorization"]))
+        if "/supplier/audio/" in request.url.path:
+            assert request.headers["x-tenant"] == "company"
+        if request.url.path.endswith("transcriptions"):
+            async with request.form() as form:
+                assert form["model"] == "openai/whisper-large-v3"
+                assert form["language"] == "ru"
+                source = form["file"]
+                assert isinstance(source, UploadFile) and await source.read() == wav
+            return Response("Привет", media_type="text/plain")
+        assert await request.json() == speech
+        return Response(wav, media_type="audio/wav", headers={"x-linnex-inference-units": "999"})
+
+    for config, path in ((settings.voice.stt.cloud_ru, "transcriptions"), (settings.voice.tts.cloud_ru, "speech")):
+        monkeypatch.setattr(config, "enabled", True)
+        monkeypatch.setattr(config, "api_key", "test-platform")
+        monkeypatch.setattr(config, "base_url", origin + "/supplier/" + path)
+    start = len(app.router.routes)
+    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    app.add_api_route("/supplier/{method}", provider, methods=["POST"])
+    app.add_api_route("/supplier/audio/{method}", provider, methods=["POST"])
+
+    async def synthesize(byok: bool):
+        return await invoke("audio/speech", speech, timeout=10, provider="cloud_ru", byok=byok)
+
+    token = set_context(Context(user=user, active_company=company, channel="test"))
+    try:
+        async with running_router(router_executable, origin + "/control") as (url, _):
+            monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
+            assert (await synthesize(True)).status_code == 403
+            denied = await invoke("audio/speech", {**speech, "model": "unknown"}, provider="cloud_ru", timeout=10)
+            assert denied.status_code == 403 and not requests
+            stt = await invoke("audio/transcriptions", {"model": "openai/whisper-large-v3", "language": "ru"},
+                               provider="cloud_ru", audio=wav, file_name="input.wav", content_type="audio/wav", timeout=10)
+            assert stt.status_code == 200 and stt.text == "Привет"
+            assert (await synthesize(False)).content == wav
+            for key in ("company-a", "company-b"):
+                profile = CompanyAIProviders(voice_tts=CompanyVoiceOverride(
+                    provider="cloud_ru", api_key_encrypted=encrypt_secret(key),
+                ))
+                await company.replace_ai_providers(profile.to_metadata_dict())
+                assert (await synthesize(False)).status_code == 403
+                assert (await synthesize(True)).content == wav
+            await company.replace_ai_providers({})
+            assert (await synthesize(True)).status_code == 403
+            page = await control.billing.router_project_activity(cid, "inference")
+            assert len(page.items) == 4 and all(item.state == "settled" for item in page.items)
+            assert sorted(item.charged_rub for item in page.items if item.charged_rub is not None) == [0, 0, Decimal("0.125"), Decimal("0.5")]
+            assert sum(item.billing_mode == "byok" for item in page.items) == 2
+
+            from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
+
+            profile = CompanyAIProviders.model_validate({
+                "custom_providers": [{
+                    "id": "lab", "label": "Lab", "base_url": origin + "/supplier",
+                    "api_key_encrypted": encrypt_secret("company-custom"),
+                    "extra_request_headers": {"x-tenant": "company"},
+                    "capabilities": ["voice_stt", "voice_tts"],
+                    "model_by_capability": {"voice_stt": "openai/whisper-large-v3", "voice_tts": "openai/tts-1"},
+                }],
+                "voice_stt": {"provider": "custom:lab", "language": "ru"},
+                "voice_tts": {"provider": "custom:lab", "voice": "alloy", "response_format": "wav", "sample_rate": 24000},
+            })
+            await company.replace_ai_providers(profile.to_metadata_dict())
+            for ref, byok, model in (
+                ("custom:other", True, speech["model"]), ("custom:lab", False, speech["model"]),
+                ("custom:lab", True, "other-model"),
+            ):
+                denied = await invoke("audio/speech", {**speech, "model": model}, timeout=10, provider=ref, byok=byok)
+                assert denied.status_code == 403
+            transcript = await transcribe_audio_bytes(
+                company_id=cid, audio_bytes=wav, file_name="input.wav", content_type="audio/wav",
+            )
+            assert (transcript.provider, transcript.text) == ("custom:lab", "Привет")
+            audio = await synthesize_speech_audio(company_id=cid, text="Test")
+            assert (audio.provider, audio.audio_bytes) == ("custom:lab", wav)
+            await company.replace_ai_providers({})
+            assert (await invoke("audio/speech", speech, timeout=10, provider="custom:lab", byok=True)).status_code == 403
+            page = await control.billing.router_project_activity(cid, "inference")
+            assert len(page.items) == 6 and all(item.state == "settled" for item in page.items)
+            assert sum(item.billing_mode == "byok" for item in page.items) == 4
+        with pytest.raises(httpx2.RequestError):
+            await synthesize(False)
+        assert requests == [
+            ("/supplier/transcriptions", "Bearer test-platform"), ("/supplier/speech", "Bearer test-platform"),
+            ("/supplier/speech", "Bearer company-a"), ("/supplier/speech", "Bearer company-b"),
+            ("/supplier/audio/transcriptions", "Bearer company-custom"), ("/supplier/audio/speech", "Bearer company-custom"),
+        ]
+    finally:
+        reset_context(token)
+        del app.router.routes[start:]
+
+
+@pytest.mark.timeout(90)
+async def test_router_company_text_models(
+    router_executable: Path, emulator_server: EmulatorServer, control: RouterControl,
+    system_user_id: str, authz_service: AuthzService, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi.responses import JSONResponse
+
+    from core.ai.company_settings import METADATA_KEY, encrypt_secret
+    from core.ai.platform_config import require_ai_platform
+    from core.ai.runtime import create_embedding_client_from_runtime
+    from core.config.models import OpenAIProviderConfig
+    from core.rag.post_retrieval_rerank import rerank_options
+
+    company = await Company.get((await admission(system_user_id)).company_id)
+    user = await User.get(system_user_id)
+    assert company and user
+    cid = company.company_id
+    await sync_company_member_roles(authz_service, company_id=cid, user_id=system_user_id, roles=["owner"])
+    settings = get_settings()
+    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
+    access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
+    origin = emulator_server.origin
+    app = emulator_server.app
+    calls = []
+
+    async def save_profile(key: str, tenant: str = "alpha", field: str = "X-Tenant") -> None:
+        company.metadata = {METADATA_KEY: {
+            "embedding": {"provider": "openai", "model": "vectors", "dimension": 2, "base_url": origin,
+                          "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
+            "rerank": {"provider": "openrouter", "model": "sort", "base_url": origin + "/rerank",
+                       "extra_request_headers": {field: tenant}, "api_key_encrypted": encrypt_secret(key)},
+        }}
+        await Company.set(company)
+
+    async def supplier(request: Request) -> Response:
+        body = await request.json()
+        calls.append((request.url.path, request.headers["authorization"]))
+        if request.url.path == "/v1/embeddings":
+            assert "x-tenant" not in request.headers
+            assert body == dimension_probe("vectors")
+            return JSONResponse({"data": [{"index": 0, "embedding": [1, 2]}]})
+        assert request.headers["x-tenant"] == "alpha"
+        if request.url.path == "/embeddings":
+            assert body == {"input": ["first", "second"], "model": "vectors"}
+            return JSONResponse({"data": [{"index": 1, "embedding": [3, 4]}, {"index": 0, "embedding": [1, 2]}]})
+        assert body == {"query": "q", "documents": ["a", "b"], "top_n": 2, "model": "sort"}
+        return JSONResponse({"results": [{"index": 1, "relevance_score": 0.9}, {"index": 0, "relevance_score": 0.1}]})
+
+    await save_profile("fixture-a")
+    token = set_context(Context(user=user, active_company=company, channel="test"))
+    start = len(app.router.routes)
+    app.add_api_route("/control/{action}", RouterControlHttp(access).handle, methods=["POST"])
+    app.add_api_route("/embeddings", supplier, methods=["POST"])
+    app.add_api_route("/v1/embeddings", supplier, methods=["POST"])
+    app.add_api_route("/rerank", supplier, methods=["POST"])
+    try:
+        async with running_router(router_executable, origin + "/control") as (url, _):
+            monkeypatch.setattr(settings.server, "router_service_url", url.removesuffix("/v1"))
+            platform = require_ai_platform()
+            monkeypatch.setattr(platform.llm, "openai", OpenAIProviderConfig(
+                api_key="catalog-only", base_url=origin + "/v1",
+            ))
+            adapter = create_model_catalog_adapter_registry(platform).get("openai")
+            assert await adapter.probe_embedding_dimension("vectors") == 2
+            invalid_probes: list[tuple[JsonObject, bool]] = [
+                (dimension_probe("vectors"), True), ({"model": "vectors", "input": "other"}, False),
+            ]
+            for payload, own in invalid_probes:
+                rejected_probe = await invoke("embeddings", payload, provider="openai", purpose="probe", byok=own, timeout=10)
+                assert rejected_probe.status_code == 403
+            assert calls == [("/v1/embeddings", "Bearer catalog-only")]
+            assert not (await control.billing.router_project_activity(cid, "inference")).items
+            client = create_embedding_client_from_runtime(
+                provider="openai", model="vectors", cost_origin="company", dimension=2, billing_service=control.billing,
+            )
+            assert await client.generate_embeddings(["first", "second"]) == [[1, 2], [3, 4]]
+            stale = await rerank_scope("sort", 10, provider="openrouter", byok=True)
+            await save_profile("fixture-a", tenant="beta")
+            other = await rerank_scope("sort", 10, provider="openrouter", byok=True)
+            assert stale.scope != other.scope
+            await save_profile("fixture-a", field="Authorization")
+            refused = await invoke("embeddings", {"model": "vectors", "input": ["a"]},
+                                   provider="openai", byok=True, timeout=10)
+            assert refused.status_code == 403
+            await save_profile("fixture-b")
+            current = await rerank_scope("sort", 10, provider="openrouter", byok=True)
+            assert stale.scope != current.scope
+            for byok, generation in [(True, stale.generation), (False, current.generation)]:
+                refused = await invoke("rerank", {"query": "q", "passages": ["a", "b"], "model": "sort"},
+                                       provider="openrouter", byok=byok, target_generation=generation, timeout=10)
+                assert refused.status_code == 403
+            resolution = rerank_options(True, None, settings)
+            assert resolution.cost_origin == "company" and resolution.model == "sort"
+            assert await score_rerank_passages(
+                resolution=resolution, query="q", passages=["a", "b"], score_cache=None, timeout_seconds=10,
+            ) == [0.1, 0.9]
+            assert await client.generate_embeddings(["first", "second"]) == [[1, 2], [3, 4]]
+            page = await control.billing.router_project_activity(cid, "inference")
+            assert len(page.items) == 3
+            assert all(item.state == "settled" and item.charged_rub == 0 and item.billing_mode == "byok" for item in page.items)
+            invalid = await invoke("embeddings", {"model": "vectors", "input": ["a"], "encoding_format": "bogus"},
+                                   provider="openai", byok=True, timeout=10)
+            assert invalid.status_code == 400
+            page = await control.billing.router_project_activity(cid, "inference")
+            assert len(page.items) == 4
+            rejected = [item for item in page.items if item.state == "rejected"]
+            assert len(rejected) == 1 and rejected[0].held_rub == 0
+            await _check_inference_proxy(access, origin, cid)
+        with pytest.raises(ValueError, match="Embedding request failed"):
+            await client.generate_embeddings(["first", "second"])
+        assert await adapter.probe_embedding_dimension("vectors") is None
+        assert calls == [("/v1/embeddings", "Bearer catalog-only"), ("/embeddings", "Bearer fixture-a"), ("/rerank", "Bearer fixture-b"),
+                         ("/embeddings", "Bearer fixture-b")]
+    finally:
+        del app.router.routes[start:]
+        reset_context(token)
+
+
+async def _check_inference_proxy(access: RouterApplicationAccess, origin: str, cid: str) -> None:
+    access.deployment = RouterDeployment(
+        service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference",
+        inference_proxy_origins=[origin],
+    )
+    body: JsonObject = {"model": "vectors", "input": ["first", "second"]}
+    unavailable = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
+    assert unavailable.status_code == 503 and "egress_unavailable" in unavailable.text
+    probe = await invoke("embeddings", dimension_probe("vectors"), provider="openai", purpose="probe", timeout=10)
+    assert probe.status_code == 503 and "egress_unavailable" in probe.text
+    assert len((await access.control.billing.router_project_activity(cid, "inference")).items) == 4
+    received: list[bytes] = []
+
+    async def proxy(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            received.append(await reader.readline())
+            headers = (await reader.readuntil(b"\r\n\r\n")).lower()
+            length = next(int(line.split(b":")[1]) for line in headers.splitlines() if line.startswith(b"content-length:"))
+            _ = await reader.readexactly(length)
+            assert b"authorization: bearer fixture-b" in headers
+            data = b'{"data":[{"index":0,"embedding":[1,2]},{"index":1,"embedding":[3,4]}]}'
+            writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                         + f"Content-Length: {len(data)}\r\n\r\n".encode() + data)
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
+
+    async with await asyncio.start_server(proxy, "127.0.0.1", 0) as server:
+        access.proxy = ProxyConfig(enabled=True, proxies=[f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"])
+        result = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
+        assert result.status_code == 200
+    assert received == [f"POST {origin}/embeddings HTTP/1.1\r\n".encode()]
+    operation = await RouterOperation.get(str(UUID(hex=result.headers["x-linnex-attempt"])))
+    assert operation and operation.state == "settled" and operation.charged_rub == 0
+    assert operation.network_path and operation.network_path["proxy"] and not operation.network_path["can_replace"]
+    receipt = RouterReceipt.model_validate(operation.receipt)
+    assert receipt.proxy_connect_us is not None and receipt.inference_units == 2
+    page = await access.control.billing.router_project_activity(cid, "inference")
+    item = next(row for row in page.items if row.operation_id == operation.operation_id)
+    assert item.inference_units == 2 and item.pricing is None and item.billing_mode == "byok"
+    # The listening socket has closed. This must produce a new rejection, never a direct POST.
+    refused = await invoke("embeddings", body, provider="openai", byok=True, timeout=10)
+    assert refused.status_code == 503 and "egress_unavailable" in refused.text
+    page = await access.control.billing.router_project_activity(cid, "inference")
+    assert len(page.items) == 6 and sum(row.state == "rejected" for row in page.items) == 2
+    assert all(row.held_rub == 0 for row in page.items)

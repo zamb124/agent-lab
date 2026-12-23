@@ -10,7 +10,6 @@ Tools автоматически работают в mock режиме (TESTING=
 
 import os
 
-from scripts.testing.paths import RUN_DIR
 from tests.fixtures.billing import make_test_billing_service
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV, configure_test_process
 
@@ -46,6 +45,8 @@ pytest_plugins = [
     "tests.fixtures.memory_banks",
     "tests.fixtures.service_processes",
     "tests.fixtures.chromium",
+    "tests.fixtures.crawl_page",
+    "tests.fixtures.router_billing",
     "tests.fixtures.auth",
     "tests.fixtures.clients",
     "tests.frontend.api.tinkoff_live",
@@ -134,7 +135,7 @@ def pytest_sessionfinish(session, exitstatus):
 
 _OFFLINE_PACKAGES = (
     "tests/browser/test_control_pointer_click.py::", "tests/clients/", "tests/core/ai/",
-    "tests/core/sandbox/guest/", "tests/provider_litserve/", "tests/rag/unit/",
+    "tests/core/sandbox/guest/", "tests/inference/", "tests/rag/unit/",
     "tests/search/unit/", "tests/utils/",
 )
 
@@ -299,22 +300,6 @@ def pytest_runtest_call(item) -> Generator[None, object, object]:
         return (yield)
     finally:
         faulthandler.cancel_dump_traceback_later()
-
-
-_FIRST_FAIL_DUMP = RUN_DIR / "pytest-first-fail.txt"
-
-
-@pytest.hookimpl(hookwrapper=True)
-def pytest_runtest_makereport(
-    item: pytest.Item, call: pytest.CallInfo[None]
-) -> Generator[None, Any, None]:
-    """xdist -x печатает traceback только после drain. Первый fail — сразу на диск."""
-    _ = item
-    outcome = yield
-    report = outcome.get_result()
-    if report.when != "call" or not report.failed or _FIRST_FAIL_DUMP.exists():
-        return
-    _FIRST_FAIL_DUMP.write_text(f"{report.nodeid}\n{report.longrepr}\n", encoding="utf-8")
 
 
 def _skip_autouse_test_context(request: pytest.FixtureRequest) -> bool:
@@ -661,7 +646,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
     from apps.flows.src.tasks import (
         company_init_tasks,
         flow_tasks,
-        llm_tasks,
         scheduled_tasks,
         tool_tasks,
     )
@@ -669,7 +653,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         TASK_EXECUTE_SCHEDULED,
         TASK_EXECUTE_TOOL,
         TASK_INIT_COMPANY_RESOURCES,
-        TASK_INVOKE_LLM,
         TASK_PROCESS_FLOW,
     )
     from apps.idle.tasks.task_names import (
@@ -836,7 +819,6 @@ def sync_tools(request: pytest.FixtureRequest, service_processes):
         TASK_PROCESS_FLOW: sync_agent_kiq,
         TASK_EXECUTE_TOOL: sync_tool_kiq,
         TASK_EXECUTE_SCHEDULED: scheduled_tasks.execute_scheduled_task,
-        TASK_INVOKE_LLM: llm_tasks.invoke_llm,
         TASK_INIT_COMPANY_RESOURCES: company_init_tasks.init_company_resources,
         TASK_SEND_TASK_UPDATE: sync_send_task_update_kiq,
         TASK_PUSH_NOTIFICATION_SEND: sync_send_webhook_kiq,
@@ -1317,7 +1299,7 @@ async def auth_headers(auth_token):
 
 
 @pytest_asyncio.fixture
-async def rag_provider_pgvector(rag_app: FastAPI):
+async def rag_provider_pgvector(rag_app: FastAPI, auth_token_system: str, inference_service: None):
     """
     Реальный pgvector провайдер для тестов.
 
@@ -1326,23 +1308,20 @@ async def rag_provider_pgvector(rag_app: FastAPI):
     from apps.rag.di import RagDi
     from core.config import get_settings
     from core.config.models import RAGProviderConfig
-    from core.config.openai_v1_base_url import openai_v1_base_url
     from core.di import require_di
     from core.files.reader import FileReader
     from core.rag.embedding_runtime import resolve_rag_embedding_runtime
     from core.rag.providers.pgvector_provider import PgVectorProvider
+    from tests.fixtures.auth import Principal
 
     settings = get_settings()
-    config = RAGProviderConfig(db_url=os.environ["DATABASE__RAG_URL"])
-    embedding_runtime = resolve_rag_embedding_runtime(
-        settings.rag.embedding,
-        settings.llm,
-        openai_v1_base_url(settings.server.get_service_url("provider_litserve")),
-    )
+    config = RAGProviderConfig(enabled=True)
+    embedding_runtime = resolve_rag_embedding_runtime(settings.rag.embedding)
     provider = PgVectorProvider(config, embedding_runtime,
         billing_service=make_test_billing_service())
     FileReader.configure_asset_persist(require_di(rag_app, RagDi).files_service)
-    return provider
+    async with Principal(auth_token_system).context():
+        yield provider
 
 
 @pytest.fixture

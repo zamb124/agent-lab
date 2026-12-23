@@ -1,4 +1,5 @@
 import { executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
+import type { PlatformLlmConfigEditor } from '@platform/lib/components/llm/llm-config-editor.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
@@ -7,28 +8,42 @@ import { waitUntil, fixture, fixtureCleanup, html, expect, elementUpdated, aTime
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import '@platform/lib/components/platform-modal-stack.js';
+import platformRu from '../../../../core/i18n/translations/ru/platform.json' with { type: 'json' };
+import platformEn from '../../../../core/i18n/translations/en/platform.json' with { type: 'json' };
 import formRu from '../../../../core/i18n/translations/ru/form_modal.json' with { type: 'json' };
 import formEn from '../../../../core/i18n/translations/en/form_modal.json' with { type: 'json' };
 import ru from '../../../../core/i18n/translations/ru/frontend.json' with { type: 'json' };
 import en from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import { apiKeysResource, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
+import { apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
 import '../../../../apps/frontend/ui/pages/api-keys/api-keys-page.js';
+
+import {
+    aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+    aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp,
+} from '../../../../apps/frontend/ui/events/resources/settings.resource.js';
+import '../../../../apps/frontend/ui/components/company-ai-providers.js';
 
 const original = platformWs.request;
 
 describe('Router application grants', function () {
     this.timeout(20_000);
 
+    let bodyStyles: string;
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [apiKeysResource, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp] });
+        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
+            aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
+            aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
+        bodyStyles = document.body.style.cssText;
+        document.body.style.minHeight = '100vh';
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';
     });
 
     afterEach(() => {
+        document.body.style.cssText = bodyStyles;
         platformWs.request = original;
         delete document.documentElement.dataset.theme;
         document.documentElement.style.removeProperty('font-size');
@@ -51,11 +66,216 @@ describe('Router application grants', function () {
         expect(shadow(page).querySelector('[data-mode]')).to.equal(null);
         expect(calls).not.to.include('frontend/router_project_limits/list_requested');
         expect(calls).not.to.include('frontend/router_project_models/list_requested');
+        const providers = await fixture<TestEl>(html`<company-ai-providers router-page style="min-height: 100vh"></company-ai-providers>`);
+        await elementUpdated(providers);
+        expect(shadow(providers).querySelector('.custom-provider-list')).to.equal(null);
+        const bus = getPlatformBus();
+        bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+            pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search: '?capability=llm_chat&extra=discard',
+        }, { source: 'system' });
+        await elementUpdated(providers);
+        const copies: unknown[] = [];
+        bus.subscribeAny(event => {
+            if (event.type === CoreEvents.UI_CLIPBOARD_COPY_REQUESTED) copies.push(event.payload);
+        });
+        qs(shadow(providers), 'platform-empty-state platform-button').click();
+        expect(copies).to.have.length(1);
+        expect(copies[0]).to.include({ text: location.origin + '/ai-router/providers?capability=llm_chat' });
+        expect(calls).not.to.include('frontend/ai_providers/snapshot_requested');
+        expect(calls).not.to.include('frontend/router_project_activity/load_requested');
     });
 
     for (const [mode, width, locale, theme] of [
         ['byok', 390, 'ru', 'light'], ['managed', 1200, 'ru', 'dark'], ['managed', 320, 'en', 'dark'],
     ] as const) {
+        it(`shows provider models and recovers from an unavailable snapshot at ${width}px`, async () => {
+            const bus = getPlatformBus();
+            bus.dispatch(CoreEvents.I18N_LOCALE_LOADED, {
+                locale, bundle: { ...bus.getState().i18n.translations[locale], platform: locale === 'ru' ? platformRu : platformEn, frontend: locale === 'ru' ? ru : en },
+            }, { source: 'system' });
+            bus.dispatch(CoreEvents.I18N_LOCALE_CHANGED, { locale, default_namespace: 'frontend' }, { source: 'system' });
+            document.documentElement.dataset.theme = theme;
+            if (width === 320) document.documentElement.style.fontSize = '125%';
+            await setViewport({ width, height: 844 });
+            const calls: string[] = [];
+            platformWs.request = opts => {
+                calls.push(opts.type);
+                if (calls.length === 1) return Promise.reject(new WsTransportError('Offline'));
+                return Promise.resolve({
+                    catalog: { llm_chat: [{ value: 'openai', label: 'OpenAI', kind: 'platform',
+                        models: [{ value: 'old', label: 'Archive', unavailable_reason: 'disabled' }, 'current'] },
+                        { value: 'openrouter', label: 'OpenRouter', kind: 'platform', models: ['vendor/chat'] },
+                        { value: 'custom:support', label: 'Support', kind: 'custom', models: ['internal'] }] },
+                    custom_capabilities: ['llm_chat'],
+                    capabilities: [{ capability: 'llm_chat', configured: true, cost_origin: 'company', key_masked: '***42', provider: 'openai' }],
+                    custom_providers: [{
+                        label: 'Support', id: 'support', key_masked: '***42', base_url: 'https://models.example.org/v1',
+                        capabilities: ['llm_chat'], model_by_capability: { llm_chat: 'support/' + 'instruct'.repeat(8) },
+                    }],
+                });
+            };
+            bus.dispatch(CoreEvents.AUTH_LOGIN_SUCCEEDED, {
+                user: { user_id: 'owner', company_id: 'company', canAdmin: true },
+            }, { source: 'local' });
+            const page = await fixture<TestEl>(html`<company-ai-providers router-page></company-ai-providers>`);
+            const root = shadow(page);
+            await waitUntil(() => Boolean(root.querySelector('[role=alert]')));
+            qs(root, 'platform-button').click();
+            await waitUntil(() => Boolean(root.querySelector('.capability-card')));
+            expect(qs(root, 'dd').textContent).to.include('support/instruct');
+            const catalogEditor = qs<PlatformLlmConfigEditor>(root, 'platform-llm-config-editor');
+            expect(catalogEditor.costOrigin).to.equal('company');
+            const options = catalogEditor._modelOptionsForProvider('openai');
+            expect(options.map(item => item.value)).to.deep.equal(['current', 'old']);
+            expect(options[1]?.disabledReason).to.equal(locale === 'ru' ? 'Модель отключена' : 'Model disabled');
+            expect(calls).to.deep.equal(Array(2).fill('frontend/ai_providers/snapshot_requested'));
+            await aTimeout(250);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-providers-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            qs(root, '.custom-provider-card platform-button[variant=danger]').click();
+            const confirm = qs(document, 'platform-confirm-modal');
+            await elementUpdated(confirm);
+            expect(shadow(confirm).textContent).to.include('Support');
+            qs(shadow(confirm), 'button.btn-secondary').click();
+            await elementUpdated(confirm);
+            const link = qs(root, '.title-line a');
+            expect(link.getAttribute('href')).to.equal('/ai-router/providers?provider=support');
+            for (const task of ['llm_chat', 'unknown']) {
+                bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                    pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search: '?capability=' + task,
+                }, { source: 'system' });
+                await elementUpdated(page);
+                expect(root.querySelector('.custom-provider-card')).to.equal(null);
+                expect(root.querySelectorAll('.capability-card')).to.have.length(task === 'llm_chat' ? 1 : 0);
+                expect(root.querySelector('[role=status]') !== null).to.equal(task === 'unknown');
+                expect(root.querySelector('.focused-task platform-button[icon=plus]') !== null).to.equal(task === 'llm_chat');
+                if (task === 'llm_chat') {
+                    await aTimeout(120);
+                    await executeServerCommand('review-screenshot', {
+                        path: `/tmp/lr8-task-${width}.png`, x: 0, y: 0, width, height: 844,
+                    });
+                    expect(page.scrollWidth).to.be.at.most(width + 1);
+                }
+            }
+            expect(calls).to.have.length(2);
+            for (const builtin of ['openrouter', 'invalid', 'custom:support', 'openai']) {
+                bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                    pathname: '/ai-router/providers', routeKey: 'ai-router-providers',
+                    search: '?capability=llm_chat&builtin=' + encodeURIComponent(builtin),
+                }, { source: 'local' });
+                await elementUpdated(page);
+                const editor = root.querySelector<PlatformLlmConfigEditor>('platform-llm-config-editor');
+                if (builtin === 'openrouter' || builtin === 'openai') {
+                    if (!editor) throw new Error('Expected focused provider editor');
+                    await elementUpdated(editor);
+                    expect(editor.providerFixed).to.equal(true);
+                    expect(editor.config.provider).to.equal(builtin);
+                    if (builtin === 'openrouter') {
+                        expect(editor.config).to.deep.equal({ provider: builtin, model: '', api_key: '' });
+                        expect(editor.keyMasked).to.equal(null);
+                        expect(editor.clearable).to.equal(false);
+                        await executeServerCommand('review-screenshot', {
+                            path: `/tmp/lr9-builtin-${width}.png`, x: 0, y: 0, width, height: 844,
+                        });
+                        expect(page.scrollWidth).to.be.at.most(width + 1);
+                    } else expect(editor.keyMasked).to.equal('***42');
+                } else {
+                    expect(editor).to.equal(null);
+                    expect(root.querySelector('[role=status]')).to.exist;
+                }
+            }
+            expect(calls).to.have.length(2);
+            for (const search of [
+                '?provider=support&capability=llm_chat', '?provider=support&provider=other', '?builtin=openrouter',
+                '?capability=llm_chat&builtin=openrouter&builtin=openai', '?capability=llm_chat&capability=llm_vision',
+            ]) {
+                bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                    pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search,
+                }, { source: 'system' });
+                await elementUpdated(page);
+                expect(root.querySelector('[role=status]')).not.to.equal(null);
+                expect(root.querySelector('.capability-card, .custom-provider-card, platform-button[icon=copy]')).to.equal(null);
+                expect(qs<HTMLAnchorElement>(root, 'a').pathname).to.equal('/ai-router/providers');
+            }
+            for (const id of ['support', 'deleted']) {
+                bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                    pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search: '?provider=' + id,
+                }, { source: 'system' });
+                await elementUpdated(page);
+                expect(root.querySelector('.capability-card')).to.equal(null);
+                expect(root.querySelectorAll('.custom-provider-card')).to.have.length(id === 'support' ? 1 : 0);
+                expect(root.querySelector('[role=status]') !== null).to.equal(id === 'deleted');
+                expect(Boolean(root.querySelector('.header platform-button[icon=copy]'))).to.equal(id === 'support');
+                if (id === 'support') {
+                    expect(qs(root, '.billing-mode').textContent).to.equal('BYOK');
+                    const copy = qs(root, '.header platform-button[icon=copy]');
+                    await elementUpdated(copy);
+                    expect(qs(shadow(copy), 'button').getBoundingClientRect().height).to.be.greaterThan(0);
+                    expect(page.scrollWidth).to.be.at.most(width + 1);
+                    await aTimeout(190);
+                    await executeServerCommand('review-screenshot', {
+                        path: `/tmp/router-connection-${width}.png`, x: 0, y: 0, width, height: 844,
+                    });
+                }
+            }
+            bus.dispatch(CoreEvents.ROUTER_ROUTE_CHANGED, {
+                pathname: '/ai-router/providers', routeKey: 'ai-router-providers', search: '',
+            }, { source: 'system' });
+            await elementUpdated(page);
+            expect(calls).to.have.length(2);
+            expect(root.querySelector('.custom-provider-card')).not.to.equal(null);
+            const editor = qs(root, 'platform-llm-config-editor');
+            editor.config = { ...editor.config, api_key: 'draft', base_url: 'https://models.example.org/v1',
+                folder_id: 'test', extra_request_headers: { group: 'billing' } };
+            editor._onProviderChange(new CustomEvent('change', { detail: { value: 'openrouter' } }));
+            await elementUpdated(page);
+            expect(editor.config.api_key).to.equal(null);
+            expect(editor.config.extra_request_headers).to.equal(null);
+            expect(editor.config.base_url).to.equal(null);
+            expect(editor.config.folder_id).to.equal(null);
+            expect(editor.keyMasked).to.equal(null);
+            expect(editor.costOrigin).to.equal('platform');
+            const choose = (value: string) => new CustomEvent('change', { detail: { value } });
+            const save = qs(root, '.capability-card .actions platform-button');
+            expect(save.disabled).to.equal(true);
+            editor._onModelChange(choose('vendor/chat'));
+            editor._addFallbackModel();
+            await elementUpdated(page);
+            expect(editor.config.fallback_models).to.deep.equal([{}]);
+            expect(save.disabled).to.equal(true);
+            editor._onFallbackProviderChange(0, choose('openai'));
+            editor._onFallbackModelChange(0, choose('old'));
+            editor._onFallbackModelChange(0, choose('missing'));
+            await elementUpdated(page);
+            expect(editor.config.fallback_models).to.deep.equal([{ provider: 'openai' }]);
+            expect(save.disabled).to.equal(true);
+            editor._onFallbackModelChange(0, choose('current'));
+            await elementUpdated(page);
+            expect(editor.config.fallback_models).to.deep.equal([{ provider: 'openai', model: 'current' }]);
+            expect(save.disabled).to.equal(false);
+            editor._onFallbackProviderChange(0, choose('custom:support'));
+            expect(editor.config.fallback_models).to.deep.equal([{ provider: 'openai', model: 'current' }]);
+            editor._onApiKeyChange(choose('edited-key'));
+            await elementUpdated(page);
+            await elementUpdated(editor);
+            expect(editor.costOrigin).to.equal('company');
+            expect(save.disabled).to.equal(true);
+            expect(qs(shadow(editor), '.fallback-item [role=status]').textContent?.trim()).to.be.ok;
+            editor._onFallbackProviderChange(0, choose('custom:support'));
+            editor._onFallbackModelChange(0, choose('internal'));
+            await elementUpdated(page);
+            expect(save.disabled).to.equal(false);
+            editor._onApiKeyChange(choose(''));
+            await elementUpdated(page);
+            expect(save.disabled).to.equal(true);
+            editor._onFallbackProviderChange(0, choose('openrouter'));
+            await elementUpdated(page);
+            expect(editor.config.fallback_models).to.deep.equal([{ provider: 'openrouter' }]);
+            expect(save.disabled).to.equal(true);
+        });
+
         it(`issues ${mode} at ${width}px`, async () => {
             const bus = getPlatformBus();
             const previous = bus.getState().i18n.translations[locale];
@@ -73,8 +293,31 @@ describe('Router application grants', function () {
             };
             const projects = () => Promise.resolve({ items: [project], total: 1 });
             const catalog = () => Promise.resolve({
-                items: [{ project_id: 'support', [mode]: { 'test/Chat': ['chat/completions', 'responses'], 'test/Vector': ['embeddings'] },
-                    [mode === 'managed' ? 'byok' : 'managed']: { hidden: ['audio/speech'] } }], total: 1,
+                items: [{ project_id: 'support', [mode]: {
+                    'test/Chat': [
+                        { method: 'chat/completions', context_length: 131072, provider: 'openai', provider_label: 'OpenAI', byok_task: mode === 'byok' ? 'llm_chat' : null },
+                        { method: 'responses', provider: mode === 'byok' ? 'custom:second' : 'openrouter', provider_label: mode === 'byok' ? 'Lab West' : 'OpenRouter' },
+                    ],
+                    'test/Vector': [{ method: 'embeddings', provider: mode === 'byok' ? 'custom:team' : 'openai', provider_label: mode === 'byok' ? 'Team' : 'OpenAI' }],
+                }, [mode === 'managed' ? 'byok' : 'managed']: {
+                    'test/Canvas': [{
+                        method: 'images/generations', provider: mode === 'managed' ? 'custom:studio' : 'openrouter',
+                        provider_label: mode === 'managed' ? 'Studio' : 'OpenRouter',
+                        image_parameters: mode === 'managed' ? null : {
+                            n: { type: 'range', min: 1, max: 4 },
+                            resolution: { type: 'enum', values: ['1K', '2K', '4K'] },
+                            aspect_ratio: { type: 'enum', values: ['1:1', '4:3', '16:9'] },
+                            output_format: { type: 'enum', values: ['png', 'webp'] },
+                            seed: { type: 'boolean' },
+                        },
+                    }, ...(mode === 'byok' ? [{
+                        method: 'images/edits', provider: 'openrouter', provider_label: 'OpenRouter',
+                        image_parameters: {
+                            image: { type: 'range', min: 1, max: 10, min_edge: 256, max_pixels: 16777216 },
+                        },
+                    }] : [])],
+                    'test/Speech': [{ method: 'audio/speech', provider: mode === 'managed' ? 'custom:audio' : 'openai', provider_label: mode === 'managed' ? 'Lab West' : 'OpenAI' }],
+                } }], total: 1,
             });
             const requests: unknown[] = [];
             platformWs.request = opts => {
@@ -146,10 +389,68 @@ describe('Router application grants', function () {
                 charged_rub: '0.105', held_rub: '1', remaining_rub: '19.395', resets_at: '2027-01-01T00:00:00Z',
             } : null;
             const offsets: number[] = [];
+            let activityRequests = 0;
             const updates: unknown[] = [];
             platformWs.request = opts => {
                 if (opts.type === 'frontend/router_project_limits/list_requested') return projects();
                 if (opts.type === 'frontend/router_project_models/list_requested') return catalog();
+                if (opts.type === 'frontend/router_project_activity/load_requested') {
+                    activityRequests++;
+                    if (activityRequests === 5) {
+                        expect(opts.payload).to.deep.equal({ project_id: 'support', cursor: 'next-page' });
+                        return Promise.resolve({ project_id: 'support', items: [], has_more: false });
+                    }
+                    if (activityRequests === 7) {
+                        expect(opts.payload).to.deep.equal({
+                            project_id: 'support', operation_id: '00000000-0000-0000-0000-000000000004',
+                        });
+                    }
+                    if (activityRequests === 3) {
+                        expect(opts.payload).to.deep.equal({
+                            project_id: 'support', operation_id: '00000000-0000-0000-0000-000000000003',
+                        });
+                        return Promise.resolve({ project_id: 'support', items: [] });
+                    }
+                    if (activityRequests !== 7) expect(opts.payload).to.deep.equal({ project_id: 'support' });
+                    const inference = activityRequests === 6;
+                    if (activityRequests === 1) return Promise.reject(new WsTransportError('Offline'));
+                    return Promise.resolve({ project_id: 'support', next_cursor: 'next-page', has_more: true, items: [{
+                        operation_id: '00000000-0000-0000-0000-000000000001', model_id: inference ? 'test/Voice' : 'test/Chat',
+                        endpoint: inference ? 'audio/speech' : 'responses', created_at: '2026-12-22T08:00:00Z', billing_mode: mode,
+                        state: 'settled', charged_rub: mode === 'byok' ? '0' : '0.105', held_rub: '0',
+                        request_id: '00000000-0000-0000-0000-000000000001', proxy_replaced: true,
+                        pricing: mode === 'byok' ? null : inference ? {
+                            source: 'inference', units: 3, unit_rub: '0.035',
+                        } : activityRequests === 4 ? {
+                            source: 'usd', cost_usd: '0.00105', multiplier: '1.25', rub_per_usd: '80', rate_date: '2026-12-21',
+                        } : {
+                            source: 'tokens',
+                            lines: [
+                                { category: 'input', tokens: 85, rate_rub: '0.00075', subtotal_rub: '0.06375' },
+                                { category: 'read', tokens: 100, rate_rub: '0', subtotal_rub: '0' },
+                                { category: '30m', tokens: 10, rate_rub: '0.0005', subtotal_rub: '0.005' },
+                                { category: '12h', tokens: 5, rate_rub: '0.00125', subtotal_rub: '0.00625' },
+                                { category: 'output', tokens: 30, rate_rub: '0.001', subtotal_rub: '0.03' },
+                            ],
+                            comparison: { effect: 'saving', difference_rub: '0.075', without_cache_rub: '0.18' },
+                        },
+                        inference_units: inference ? 3 : null, reasoning_tokens: inference ? null : 12, search_units: inference ? null : 0, reconciled: !inference,
+                        ...(inference ? {
+                            prompt_tokens: null, completion_tokens: null, cached_tokens: null, cache_write_tokens: null,
+                            uncached_tokens: null, cache_writes: [],
+                        } : {
+                            prompt_tokens: 200, completion_tokens: 30, cached_tokens: 100, cache_write_tokens: 15,
+                            uncached_tokens: 85, cache_writes: [{ lifetime: '30m', tokens: 10 }, { lifetime: '12h', tokens: 5 }],
+                        }),
+                    }, {
+                        operation_id: '00000000-0000-0000-0000-000000000002', model_id: 'test/Chat',
+                        endpoint: 'responses', created_at: '2026-12-22T07:00:00Z', billing_mode: mode,
+                        inference_units: null, reasoning_tokens: null, search_units: null, reconciled: false,
+                        state: 'reconciliation', charged_rub: null, held_rub: mode === 'byok' ? '0' : '1',
+                        request_id: '00000000-0000-0000-0000-000000000004', proxy_replaced: false, pricing: null,
+                        prompt_tokens: null, completion_tokens: null, cached_tokens: null, cache_write_tokens: null, uncached_tokens: null, cache_writes: [],
+                    }] });
+                }
                 if (opts.type === 'frontend/router_project_limits/update_requested') {
                     updates.push(opts.payload);
                     project.revision++;
@@ -173,10 +474,11 @@ describe('Router application grants', function () {
             await waitUntil(() => apiKeysResource.selectors.slice(bus.getState()).items.length === 201);
             await elementUpdated(page);
             expect(offsets).to.deep.equal([0, 200]);
+            expect(shadow(page).activeElement).to.equal(qs(shadow(page), '.secret-banner .btn-primary'));
             expect(shadow(page).querySelectorAll('tbody tr')).to.have.length(1);
             if (mode === 'managed') await waitUntil(() => shadow(page).textContent?.includes('395') === true);
             expect(shadow(page).querySelector('.info-banner')).to.equal(null);
-            const details = qs(shadow(page), 'details');
+            const details = qs(shadow(page), '.router-access details');
             qs(details, 'summary').click();
             expect(details.textContent).to.include('test/Chat');
             await executeServerCommand('review-screenshot', {
@@ -186,8 +488,9 @@ describe('Router application grants', function () {
             expect(apiKeysResource.selectors.slice(bus.getState()).lastSecret).to.equal(null);
             await elementUpdated(page);
             expect(shadow(page).querySelector('.secret-banner')).to.equal(null);
-            expect(qs(shadow(page), 'a').getAttribute('href')).to.equal('/settings?tab=ai_providers');
+            expect(qs(shadow(page), 'a').getAttribute('href')).to.equal('/ai-router/providers');
             expect(page.scrollWidth).to.be.at.most(width + 1);
+            page.scrollIntoView({ block: 'start', behavior: 'instant' });
             const heading = qs(shadow(page), '.key-modes h2');
             const token = document.createElement('span');
             token.style.color = 'var(--text-primary)';
@@ -213,10 +516,239 @@ describe('Router application grants', function () {
                     expect(shadow(page).querySelectorAll('[data-project]')).to.have.length(value === 'missing' ? 0 : 1);
                 }
             }
+            if (mode === 'byok') {
+                const builtin = qs(shadow(page), '.catalog a[href="/ai-router/providers?capability=llm_chat&builtin=openai"]');
+                expect(builtin.textContent).to.include('OpenAI');
+            }
+            const searchModels = qs(shadow(page), '[data-field=model-search]');
+            qs(shadow(page), '.catalog').scrollIntoView();
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-catalog-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            const context = qs(shadow(page), '[data-field=model-context]');
+            context.dispatchEvent(new CustomEvent('change', { detail: { value: '131072' } }));
+            await elementUpdated(page);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(1);
+            expect(qs(shadow(page), '[data-context]').textContent).to.include((131072).toLocaleString(locale));
+            expect(qs(shadow(page), '.catalog [data-method]').dataset.method).to.equal('chat/completions');
+            expect(shadow(page).querySelectorAll('.catalog [data-method]')).to.have.length(1);
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/l15-context-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            context.dispatchEvent(new CustomEvent('change', { detail: { value: '' } }));
+            await elementUpdated(page);
+            for (const value of ['support RAG ' + mode, 'no-match']) {
+                searchModels.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(value === 'no-match' ? 0 : 1);
+            }
+            qs(shadow(page), '[data-action=clear-model-search]').click();
+            await elementUpdated(page);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(5);
+            const task = qs(shadow(page), '[data-field=model-task]');
+            expect(task.getBoundingClientRect().height).to.be.greaterThan(0);
+            for (const [value, count] of [['image_gen', 1], ['image_edit', mode === 'byok' ? 1 : 0], ['', 5]] as const) {
+                task.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(count);
+                if (value === 'image_edit' && count === 1) {
+                    const details = qs<HTMLDetailsElement>(shadow(page), '.image-options');
+                    if (!details.open) qs<HTMLElement>(shadow(page), '.image-options summary').click();
+                    expect(details.open).to.equal(true);
+                    expect(qs(details, 'dl').getBoundingClientRect().height).to.be.greaterThan(0);
+                    expect(details.textContent).to.include('256 px').and.to.include('1–10');
+                    expect(details.textContent).to.include((16777216).toLocaleString(locale));
+                    expect(details.textContent).not.to.include('router_console.');
+                    qs(shadow(page), '.catalog').scrollIntoView();
+                    await executeServerCommand('review-screenshot', {
+                        path: `/tmp/lr11-edits-${locale}-${width}.png`, x: 0, y: 0, width, height: 844,
+                    });
+                    expect(page.scrollWidth).to.be.at.most(width + 1);
+                }
+                if (value === 'image_edit' && count === 0) {
+                    const link = qs(shadow(page), '.catalog .empty-action a');
+                    expect(link.getAttribute('href')).to.equal('/ai-router/providers?capability=image_edit');
+                    expect(link.textContent).not.to.include('router_console.');
+                    expect(qs(shadow(page), '.catalog [role=status]').textContent).to.include(locale === 'ru' ? 'для этой задачи' : 'for this task');
+                    qs(shadow(page), '.catalog').scrollIntoView();
+                    await executeServerCommand('review-screenshot', {
+                        path: `/tmp/router-missing-${width}.png`, x: 0, y: 0, width, height: 844,
+                    });
+                    expect(page.scrollWidth).to.be.at.most(width + 1);
+                }
+                if (value === 'image_gen') {
+                    expect(qs(shadow(page), '.catalog article').textContent).to.include('test/Canvas');
+                    expect(qs(shadow(page), '[data-method="images/generations"]')).to.exist;
+                    const settings = shadow(page).querySelector<HTMLDetailsElement>('.image-options');
+                    if (mode === 'byok') {
+                        qs<HTMLElement>(shadow(page), '.image-options summary').click();
+                        expect(settings?.open).to.equal(true);
+                        expect(settings?.textContent).to.include('1–4').and.to.include('1K · 2K · 4K');
+                        expect(settings?.textContent).not.to.include('router_console.');
+                    } else {
+                        expect(settings).to.equal(null);
+                    }
+                    qs(shadow(page), '.catalog').scrollIntoView();
+                    await executeServerCommand('review-screenshot', {
+                        path: `/tmp/router-images-${width}.png`, x: 0, y: 0, width, height: 844,
+                    });
+                    expect(page.scrollWidth).to.be.at.most(width + 1);
+                }
+            }
+            const ref = mode === 'byok' ? 'second' : 'audio';
+            const anchor = qs(shadow(page), `.catalog article a[href="/ai-router/providers?provider=${ref}"]`);
+            expect(anchor.textContent).to.include('Lab West');
+            expect(anchor.getAttribute('title')).to.equal('custom:' + ref);
+            const payer = qs(shadow(page), '[data-field=model-mode]');
+            for (const value of ['byok', 'managed', '']) {
+                payer.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                const cards = shadow(page).querySelectorAll('.catalog article');
+                expect(cards).to.have.length(value ? value === mode ? 3 : 2 : 5);
+                if (value) for (const card of cards) expect(qs(card, '.payer').getAttribute('data-mode')).to.equal(value);
+            }
+            searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'lab west' } }));
+            await elementUpdated(page);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(1);
+            expect(qs(shadow(page), '.catalog article a').getAttribute('href')).to.equal(anchor.getAttribute('href'));
+            searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'custom:' + ref } }));
+            await elementUpdated(page);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(1);
+            expect(qs(shadow(page), '.catalog [data-method]').getAttribute('data-method'))
+                .to.equal(mode === 'byok' ? 'responses' : 'audio/speech');
+            searchModels.dispatchEvent(new CustomEvent('change', { detail: { value: 'support RESPONSES' } }));
+            await elementUpdated(page);
+            expect(shadow(page).querySelectorAll('.catalog article')).to.have.length(1);
+            expect(shadow(page).querySelectorAll('[data-method]')).to.have.length(1);
+            qs(shadow(page), '[data-method=responses]').click();
+            await elementUpdated(stack);
+            const selected = qs(document, 'frontend-create-api-key-modal');
+            await elementUpdated(selected);
+            expect(selected._project).to.equal('support');
+            expect(selected._models).to.equal('test/Chat');
+            expect(selected._methods).to.deep.equal(['responses']);
+            expect(selected._mode).to.equal(mode);
+            qs(shadow(selected), '.form-footer platform-button[variant=ghost]').click();
+            await waitUntil(() => !document.querySelector('frontend-create-api-key-modal'));
             const panel = qs(shadow(page), '[data-project=support]');
+            expect(activityRequests).to.equal(0);
+            qs(panel, '[data-action=activity]').click();
+            await waitUntil(() => Boolean(shadow(page).querySelector('.activity [role=alert]')));
+            qs(shadow(page), '.activity platform-button').click();
+            await waitUntil(() => shadow(page).querySelectorAll('.activity li').length === 2);
+            const activity = qs(shadow(page), '.activity');
+            expect(getComputedStyle(qs(activity, 'h3')).color).to.equal(getComputedStyle(heading).color);
+            expect(activity.querySelectorAll('[data-unit=cache-share]')).to.have.length(1);
+            expect(qs(activity, '[data-unit=cache-share]').textContent).to.match(/50\s?%/);
+            const share = qs<HTMLProgressElement>(activity, '.receipt-usage progress');
+            expect(share.value).to.equal(100);
+            expect(share.max).to.equal(200);
+            expect(qs(activity, '[data-unit=cache-read] b').textContent).to.equal('100');
+            expect(qs(activity, '[data-unit=cache-write] b').textContent).to.equal('15');
+            expect(activity.textContent).to.include(locale === 'ru' ? 'Обычный ввод 85' : 'Uncached input 85');
+            expect(activity.querySelectorAll('.cache-writes')).to.have.length(1);
+            expect(qs(activity, '.cache-writes').textContent).to.include(
+                locale === 'ru' ? '30 мин — 10 · 12 ч — 5' : '30 min — 10 · 12 hr — 5',
+            );
+            expect(activity.textContent).to.include(locale === 'ru' ? 'Прокси заменён' : 'Proxy replaced');
+            expect(activity.querySelectorAll('[data-effect=saving]')).to.have.length(mode === 'managed' ? 1 : 0);
+            if (mode === 'managed') expect(qs(activity, '.cache-comparison').textContent).to.match(/0[.,]075/);
+            expect(activity.querySelector('li:last-child .receipt-usage')).to.equal(null);
+            expect(activity.textContent).to.include('200 / 30');
+            expect(activity.querySelectorAll('[data-unit=reasoning]')).to.have.length(1);
+            expect(qs(activity, '[data-unit=reasoning]').textContent).to.include('12');
+            expect(qs(activity, '[data-unit=search]').textContent).to.include('0');
+            expect(activity.querySelectorAll('.reconciled')).to.have.length(1);
+            expect(activity.querySelectorAll('.receipt-id platform-button[icon=copy]')).to.have.length(2);
+            const requestCopies: unknown[] = [];
+            bus.subscribeAny(event => {
+                if (event.type === CoreEvents.UI_CLIPBOARD_COPY_REQUESTED) requestCopies.push(event.payload);
+            });
+            qs(activity, 'li:last-child .receipt-id platform-button[icon=copy]').click();
+            expect(requestCopies).to.have.length(1);
+            expect(requestCopies[0]).to.include({ text: '00000000-0000-0000-0000-000000000004' });
+            expect(activity.querySelectorAll('.price')).to.have.length(mode === 'managed' ? 1 : 0);
+            if (mode === 'managed') {
+                const pricing = qs(activity, '.price[data-source=tokens]');
+                qs(pricing, 'summary').click();
+                expect(pricing.hasAttribute('open')).to.equal(true);
+                expect(pricing.querySelectorAll('dd')).to.have.length(6);
+                expect(pricing.textContent).to.match(/10 × .*0[.,]0005/);
+                expect(pricing.textContent).to.match(/0[.,]00625/);
+                expect(qs(pricing, 'dl > div:last-child dd').textContent).to.match(/0[.,]105/);
+                pricing.scrollIntoView();
+                await aTimeout(200);
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/router-pricing-${width}.png`, x: 0, y: 0, width, height: 844,
+                });
+                expect(page.scrollWidth).to.be.at.most(width + 1);
+                qs(pricing, 'summary').click();
+            } else {
+                expect(activity.textContent).to.include('Прокси бесплатно');
+            }
+            activity.scrollIntoView();
+            await aTimeout(300);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-activity-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            const input = qs(activity, '[data-field=request-id]');
+            for (const value of ['invalid', ' 00000000-0000-0000-0000-000000000003 ']) {
+                input.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+                await elementUpdated(page);
+                expect(qs(activity, '[data-action=lookup]').disabled).to.equal(value === 'invalid');
+            }
+            qs(activity, '[data-action=lookup]').click();
+            await waitUntil(() => Boolean(activity.querySelector('[role=status]')));
+            expect(activity.querySelector('li')).to.equal(null);
+            qs(activity, '[data-action=recent]').click();
+            await waitUntil(() => activity.querySelectorAll('li').length === 2);
+            if (mode === 'managed') {
+                const usd = qs(activity, '.price[data-source=usd]');
+                qs(usd, 'summary').click();
+                expect(usd.textContent).to.match(/0[.,]00105 USD/);
+                expect(usd.textContent).to.match(/× 1[.,]25/);
+                expect(usd.textContent).to.match(/21[./]12[./]2026|12[./]21[./]2026/);
+                expect(activity.querySelector('.cache-comparison')).to.equal(null);
+                expect(page.scrollWidth).to.be.at.most(width + 1);
+            }
+            expect(qs(activity, '[data-action=newer]').disabled).to.equal(true);
+            qs(activity, '[data-action=older]').click();
+            await waitUntil(() => Boolean(activity.querySelector('[role=status]')));
+            expect(qs(activity, '[data-action=older]').disabled).to.equal(true);
+            qs(activity, '[data-action=newer]').click();
+            await waitUntil(() => activity.querySelectorAll('li').length === 2);
+            if (mode === 'managed') {
+                const units = qs(activity, '.price[data-source=inference]');
+                qs(units, 'summary').click();
+                expect(units.textContent).to.match(/0[.,]035/);
+                expect(qs(units, 'dd').textContent).to.equal('3');
+                expect(page.scrollWidth).to.be.at.most(width + 1);
+            }
+            expect(qs(activity, '[data-unit=inference] b').textContent).to.equal('3');
+            expect(qs(activity, '[data-unit=inference]').textContent).to.include(
+                locale === 'ru' ? 'Символы для озвучки' : 'Speech characters',
+            );
+            expect(activity.querySelector('[data-unit=cache-read]')).to.equal(null);
+            expect(activity.querySelector('[data-unit=cache-write]')).to.equal(null);
+            expect(activity.textContent).not.to.include('— / —');
+            activity.scrollIntoView();
+            await aTimeout(300);
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-units-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
+            qs(activity, '[data-action=attempts]').click();
+            await waitUntil(() => activity.querySelectorAll('li').length === 2 && !activity.querySelector('[data-action=attempts]'));
+            expect(qs(activity, '[data-field=request-id]').value).to.equal('00000000-0000-0000-0000-000000000004');
+            expect(activityRequests).to.equal(7);
+            qs(panel, '[data-action=activity]').click();
+            await elementUpdated(page);
+            expect(shadow(page).querySelector('.activity')).to.equal(null);
             expect(panel.textContent).to.include('69 / 100');
             expect(panel.textContent).to.include('46');
-            qs(panel, 'platform-button').click();
+            qs(panel, '[data-action=limits]').click();
             await elementUpdated(stack);
             const editor = qs(document, 'frontend-router-project-limits-modal');
             await elementUpdated(editor);

@@ -175,10 +175,10 @@ fi
 #     Canon: единственная точка входа — helpers PlatformElement (useResource/useOp/useForm/useCursorList/useFacets/useSlice,
 #     openModal/closeModal/toast/copyToClipboard/navigate). I18nNs не нужен — namespace резолвится через
 #     static i18nNamespace или PlatformApp.defaultI18nNamespace.
-FACTORY_CANON_SERVICES=( frontend networkle rag sync office flows provider_litserve voice wiki worktracker )
+FACTORY_CANON_SERVICES=( frontend networkle rag sync office flows voice wiki worktracker )
 for svc in "${FACTORY_CANON_SERVICES[@]}"; do
     # rg падает с error если ни одной из переданных директорий нет; игнорируем
-    # отсутствующие (например, у provider_litserve нет модалок).
+    # отсутствующие каталоги.
     PG_DIRS=()
     [ -d "apps/${svc}/ui/pages" ] && PG_DIRS+=("apps/${svc}/ui/pages")
     [ -d "apps/${svc}/ui/modals" ] && PG_DIRS+=("apps/${svc}/ui/modals")

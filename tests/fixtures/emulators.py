@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator, Callable, Generator, Mapping
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -44,18 +44,18 @@ class EmulatorServer:
             self.app.router.routes.remove(route)
 
 
-@pytest_asyncio.fixture(scope="session")
-async def emulator_server(unused_tcp_port_factory: Callable[[], int]) -> AsyncIterator[EmulatorServer]:
+@asynccontextmanager
+async def serve_http(app: ASGIApp, port: int, *, lifespan: bool = True) -> AsyncIterator[str]:
+    """Run a loopback ASGI endpoint. Only a newly created app owns its lifespan."""
     host = "127.0.0.1"
-    unused_tcp_port = unused_tcp_port_factory()
-    app = FastAPI()
-    server = GranianEmbedServer(app, interface=Interfaces.ASGI, address=host, port=unused_tcp_port)
+    interface = Interfaces.ASGI if lifespan else Interfaces.ASGINL
+    server = GranianEmbedServer(app, interface=interface, address=host, port=port)
     task = asyncio.create_task(server.serve())
     try:
         async with asyncio.timeout(5):
             while not task.done():
                 try:
-                    _, writer = await asyncio.open_connection(host, unused_tcp_port)
+                    _, writer = await asyncio.open_connection(host, port)
                 except OSError:
                     await asyncio.sleep(0.05)
                     continue
@@ -64,7 +64,14 @@ async def emulator_server(unused_tcp_port_factory: Callable[[], int]) -> AsyncIt
                 break
         if task.done():
             raise RuntimeError("Emulator server stopped before readiness")
-        yield EmulatorServer(app, f"http://{host}:{unused_tcp_port}")
+        yield f"http://{host}:{port}"
     finally:
         server.stop()
         await task
+
+
+@pytest_asyncio.fixture(scope="session")
+async def emulator_server(unused_tcp_port_factory: Callable[[], int]) -> AsyncIterator[EmulatorServer]:
+    app = FastAPI()
+    async with serve_http(app, unused_tcp_port_factory()) as origin:
+        yield EmulatorServer(app, origin)

@@ -24,7 +24,6 @@ TASK_RUN_EVALUATION_GATE_POLICY = declare_task(
 TASK_RUN_EVALUATION_MONITOR_CYCLE = declare_task(
     "run_evaluation_monitor_cycle", queue="flows_worker"
 )
-TASK_INVOKE_LLM = declare_task("invoke_llm", queue="flows_worker")
 TASK_INIT_COMPANY_RESOURCES = declare_task(
     "init_company_resources", queue="flows_worker", retry=True, max_retries=3
 )
@@ -55,7 +54,6 @@ __all__ = [
     "TASK_EXECUTE_TOOL",
     "TASK_FLOWS_REMOTE_TASK_FINISHED",
     "TASK_INIT_COMPANY_RESOURCES",
-    "TASK_INVOKE_LLM",
     "TASK_MCP_CATALOG_CRAWL",
     "TASK_MCP_CATALOG_PROVISION_COMPANIES",
     "TASK_MCP_CATALOG_RESYNC_TOOLS",

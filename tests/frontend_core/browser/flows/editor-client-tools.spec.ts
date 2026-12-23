@@ -103,6 +103,24 @@ describe('flows editor client tools — живой редактор', () => {
         ]);
     });
 
+    it('сохраняет инспектор Lara при обновлении графа и закрывает его при удалении ноды', async () => {
+        const { bus, getState } = await mountHelper();
+        bus.dispatch('flows/editor/node_selected', { nodeId: 'n1' });
+        seedEditorWithPositions(bus, 'code');
+        const refreshed = getState().flowsEditor;
+        expect(refreshed.openNodePanelIds).to.deep.equal(['n1']);
+        expect(refreshed.selectedNodeId).to.equal('n1');
+        expect(refreshed.panelOpen).to.equal(true);
+        bus.dispatch('flows/editor/flow_loaded', {
+            branchId: 'default',
+            flow: { flow_id: 'flow_editor_ct', name: 'Editor client tools', nodes: {}, edges: [] },
+        });
+        const empty = getState().flowsEditor;
+        expect(empty.openNodePanelIds).to.deep.equal([]);
+        expect(empty.selectedNodeId).to.equal(null);
+        expect(empty.panelOpen).to.equal(false);
+    });
+
     it('get_selection читает выделение из живого slice после node_selected', async () => {
         const { el, bus } = await mountHelper();
         bus.dispatch('flows/editor/multi_selection_changed', { nodeIds: ['n1', 'n2'] });

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from apps.flows.src.models import NodeConfig, NodeLLMConfig
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.flow_config import Edge, SimpleEdgeCondition
-from apps.flows.src.models.node_config import ReactConfig, ReactLoopMode
+from apps.flows.src.models.node_config import GraphNodeConfig, ReactConfig, ReactLoopMode
 from apps.flows.src.reflection import (
     CriticCriterion,
     CriticExit,
@@ -111,6 +111,15 @@ def test_node_config_reflection_requires_llm_model() -> None:
         )
 
 
+@pytest.mark.parametrize("schema", [NodeConfig, GraphNodeConfig])
+def test_reflection_cannot_guess_provider_for_a_model(schema: type[NodeConfig] | type[GraphNodeConfig]) -> None:
+    with pytest.raises(ValidationError, match="llm.provider"):
+        _ = schema(
+            node_id="critic", node_type=NodeType.REFLECTION, name="Critic",
+            llm=NodeLLMConfig(model="saved"), critic_policy=reflection_policy(),
+        )
+
+
 def test_node_config_reflection_forbids_fallback_models() -> None:
     with pytest.raises(ValidationError, match="fallback_models"):
         NodeConfig(
@@ -119,7 +128,7 @@ def test_node_config_reflection_forbids_fallback_models() -> None:
             name="Critic",
             llm=NodeLLMConfig(
                 model="mock-gpt-4",
-                fallback_models=[LLMCallConfig(model="mock-gpt-4")],
+                fallback_models=[LLMCallConfig(provider="openai", model="mock-gpt-4")],
             ),
             critic_policy=reflection_policy(),
         )

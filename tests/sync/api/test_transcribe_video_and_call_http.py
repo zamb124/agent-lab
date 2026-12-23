@@ -3,63 +3,19 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-import subprocess
-import tempfile
 import time
 import uuid
-from pathlib import Path
 
 import pytest
 from httpx2 import AsyncClient
 
+from apps.sync.models.messages import CallTranscriptContent
 from tests.files.chunked_upload_helpers import (
     chunked_upload_file,
     platform_auxiliary_upload_spec_json,
 )
-from tests.fixtures.audio_bytes import minimal_wav_silence
+from tests.fixtures.audio_bytes import minimal_wav_silence, mp4_with_audio
 from tests.sync.conftest import require_sync_di
-
-
-def _minimal_mp4_bytes() -> bytes:
-    ffmpeg = shutil.which("ffmpeg")
-    out_path = Path(tempfile.gettempdir()) / f"sync_stt_vid_{uuid.uuid4().hex[:10]}.mp4"
-    try:
-        proc = subprocess.run(
-            [
-                ffmpeg,
-                "-y",
-                "-hide_banner",
-                "-loglevel",
-                "error",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=frequency=440:duration=0.5",
-                "-f",
-                "lavfi",
-                "-i",
-                "color=c=black:s=64x64:d=0.5",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-c:a",
-                "aac",
-                "-shortest",
-                str(out_path),
-            ],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-        if proc.returncode != 0:
-            pytest.fail(
-                f"ffmpeg не смог собрать тестовый mp4: {proc.stderr.strip() or proc.stdout.strip()}"
-            )
-        return out_path.read_bytes()
-    finally:
-        out_path.unlink(missing_ok=True)
 
 
 @pytest.mark.asyncio
@@ -73,7 +29,7 @@ async def test_transcribe_video_endpoint_marks_done_via_worker(
     company_id: str,
     unique_id: str,
 ) -> None:
-    mp4 = _minimal_mp4_bytes()
+    mp4 = mp4_with_audio(minimal_wav_silence(0.5))
     from tests.sync.api._helpers import seed_namespace_via_repo
 
     namespace = f"ns_{unique_id}_vid"
@@ -365,34 +321,21 @@ async def test_transcribe_call_aggregate_includes_guest_line(
         assert agg.status_code == 202
 
         deadline2 = time.monotonic() + 90.0
-        found_entries: list[dict] | None = None
         while time.monotonic() < deadline2:
-            lr = await client.get(
+            messages = await client.get(
                 f"/sync/api/v1/channels/{channel_id}/messages",
                 headers=sync_auth_headers,
             )
-            assert lr.status_code == 200
-            for m in lr.json()["items"]:
-                for c in m.get("contents") or []:
-                    if c.get("type") == "call/transcript" and isinstance(c.get("data"), dict):
-                        entries = c["data"].get("entries", [])
-                        has_guest = any(
-                            e.get("display_name") == guest_label and e.get("is_guest") is True
-                            for e in entries
-                        )
-                        has_transcription = any(
-                            "Тестовая транскрипция" in (e.get("text") or "") for e in entries
-                        )
-                        if has_guest and has_transcription:
-                            found_entries = entries
-                            break
-                if found_entries is not None:
-                    break
-            if found_entries is not None:
-                break
+            assert messages.status_code == 200
+            for message in messages.json()["items"]:
+                for content in message.get("contents") or []:
+                    if content.get("type") != "call/transcript":
+                        continue
+                    transcript = CallTranscriptContent.model_validate(content["data"])
+                    if transcript.call_id != call_id:
+                        continue
+                    for entry in transcript.entries:
+                        if entry.is_guest and entry.display_name == guest_label and "Тестовая транскрипция" in entry.text:
+                            return
             await asyncio.sleep(0.5)
-
-        assert found_entries is not None
-        guest_entry = next(e for e in found_entries if e.get("is_guest") is True)
-        assert guest_entry["display_name"] == guest_label
-        assert "Тестовая транскрипция" in guest_entry["text"]
+        pytest.fail("Не найдена расшифровка реплики гостя в текущем звонке")

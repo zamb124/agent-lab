@@ -119,8 +119,8 @@ async def test_pronunciation_aware_multiple_rules():
 
 @pytest.mark.asyncio
 async def test_pronunciation_aware_provider_filter():
-    """Правило с providers=[litserve] не применяется для mock."""
-    compiled = _compile_rules([pronunciation_rule("alias", "hello", "привет", providers=["litserve"])])
+    """Правило с providers=[inference] не применяется для mock."""
+    compiled = _compile_rules([pronunciation_rule("alias", "hello", "привет", providers=["inference"])])
     received_texts: list[str] = []
 
     class _CapturingMock(MockTTSClient):

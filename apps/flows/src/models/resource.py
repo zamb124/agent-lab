@@ -10,12 +10,11 @@ from enum import Enum
 from typing import ClassVar, Literal, Self, TypeAlias, assert_never, override
 
 from oxyde import Field as DbField
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.flows.src.models.rag_resource_bind import RagResourceBindParams
 from core.ai.llm_config import (
     LLMCallConfig,
-    ReasoningEffort,
     validate_fallback_model_configs,
 )
 from core.clients.networkle_models import MemoryQueryBudget, MemoryReadScope
@@ -23,7 +22,7 @@ from core.context.context import get_context
 from core.llm_context.models import LLMContextPatch
 from core.models import StrictBaseModel
 from core.models.platform_model import CompanyScopedModel, instant_field
-from core.types import JsonObject, JsonValue, require_json_object
+from core.types import JsonObject
 from core.utils.time import utcnow
 
 
@@ -39,14 +38,13 @@ class ResourceType(str, Enum):
     AGENT_MEMORY = "agent_memory"
 
 
-class LLMResourceConfig(LLMCallConfig):
-    """LLM модель как ресурс."""
+class LLMResourcePatch(LLMCallConfig):
+    """Overrides of an LLM resource. The resource itself also requires a complete selection."""
 
     fallback_models: list[LLMCallConfig] | None = Field(
         default=None,
-        description="Ordered список полноценных LLM-конфигов fallback-попыток.",
+        description="Явный упорядоченный список резервных моделей с параметрами генерации.",
     )
-    temperature: float | None = Field(default=0.7)
 
     @field_validator("fallback_models")
     @classmethod
@@ -55,6 +53,10 @@ class LLMResourceConfig(LLMCallConfig):
         v: list[LLMCallConfig] | None,
     ) -> list[LLMCallConfig] | None:
         return validate_fallback_model_configs(v)
+
+
+class LLMResourceConfig(LLMResourcePatch):
+    temperature: float | None = Field(default=0.7)
 
     @model_validator(mode="after")
     def _provider_and_model_required(self) -> Self:
@@ -68,65 +70,6 @@ class LLMResourceConfig(LLMCallConfig):
         if self.provider is None or self.model is None:
             raise ValueError("LLMResourceConfig.provider/model are required")
         return self.provider, self.model
-
-
-class LLMResourcePatch(StrictBaseModel):
-    """
-    Типизированный patch к LLMResourceConfig (ResourceReference.config для shared LLM).
-    Все поля опциональны; неизвестные ключи в JSON запрещены (extra=forbid).
-    """
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    provider: str | None = Field(default=None)
-    model: str | None = Field(default=None)
-    fallback_models: list[LLMCallConfig] | None = Field(default=None)
-    temperature: float | None = Field(default=None)
-    max_tokens: int | None = Field(default=None)
-    top_p: float | None = Field(default=None)
-    top_k: int | None = Field(default=None)
-    frequency_penalty: float | None = Field(default=None)
-    presence_penalty: float | None = Field(default=None)
-    seed: int | None = Field(default=None)
-    reasoning_effort: ReasoningEffort | None = Field(default=None)
-    api_key: str | None = Field(default=None)
-    folder_id: str | None = Field(default=None)
-    base_url: str | None = Field(default=None)
-    extra_request_body: JsonObject | None = Field(default=None)
-    extra_request_headers: dict[str, str] | None = Field(default=None)
-
-    @field_validator("fallback_models")
-    @classmethod
-    def _fallback_models_require_model(
-        cls,
-        v: list[LLMCallConfig] | None,
-    ) -> list[LLMCallConfig] | None:
-        return validate_fallback_model_configs(v)
-
-    @field_validator("extra_request_body", mode="before")
-    @classmethod
-    def _extra_body_must_be_object(cls, value: JsonValue) -> JsonObject | None:
-        if value is None:
-            return None
-        if isinstance(value, dict):
-            return require_json_object(value, "extra_request_body")
-        raise ValueError("extra_request_body must be a JSON object, not an array or scalar")
-
-    @field_validator("extra_request_headers", mode="before")
-    @classmethod
-    def _extra_headers_must_be_object(cls, value: JsonValue) -> dict[str, str] | None:
-        if value is None:
-            return None
-        if not isinstance(value, dict):
-            raise ValueError("extra_request_headers must be a JSON object, not an array or scalar")
-        headers: dict[str, str] = {}
-        for key, val in value.items():
-            if not key.strip():
-                raise ValueError("extra_request_headers: keys must be non-empty strings")
-            if not isinstance(val, str):
-                raise ValueError("extra_request_headers: values must be strings")
-            headers[key] = val
-        return headers
 
 
 class DataTableResourceConfig(StrictBaseModel):

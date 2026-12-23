@@ -19,6 +19,21 @@ async def queue_response(queue: QueueModel, data: JsonObject) -> None:
     await queue([{"type": "text", "content": json.dumps(data, ensure_ascii=False)}])
 
 
+def reflect_response(
+    answer: str,
+    citations: list[JsonObject],
+    *,
+    confidence: float = 0.8,
+    insufficient: bool = False,
+) -> JsonObject:
+    return {
+        "answer": answer,
+        "citations": citations,
+        "confidence": confidence,
+        "insufficient_evidence": insufficient,
+    }
+
+
 async def queue_analysis(
     queue: QueueModel, title: str, *, entities: list[JsonObject] | None = None,
     relationships: list[JsonObject] | None = None,

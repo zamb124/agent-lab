@@ -39,13 +39,11 @@ from core.context import get_context
 from core.context.capability import capability_context
 from core.identity.company_membership import remove_company_membership
 from core.models.identity_models import User
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.fixtures.auth import seed_membership
 from tests.flows.fixtures.state import workflow_state
 
 
 def _context(user_id: str, task: str, *, max_calls: int = 0) -> CapabilityExecutionContext:
-    bind_persisted_user(user_id)
     state = workflow_state(flow_id="budget", unique_id=task, user_id=user_id)
     context = capability_execution_context(
         state, allowed_capabilities=["sandbox.codegen", "state.get_nested", "tools.calculator"],
@@ -70,8 +68,8 @@ def _read(context: CapabilityExecutionContext) -> CapabilityCallRequest:
 
 
 @pytest.mark.asyncio
-async def test_parallel_calls_and_refreshed_tokens_share_budget(sandbox_client, system_user_id, unique_id):
-    original = _context(system_user_id, unique_id, max_calls=3)
+async def test_parallel_calls_and_refreshed_tokens_share_budget(sandbox_client, signed_tool_actor, unique_id):
+    original = _context(signed_tool_actor, unique_id, max_calls=3)
     assert (await sandbox_client.call(_read(original))).result == 42
     refreshed = _resign(original, max_calls=100, seconds=600)
     assert original.execution_token != refreshed.execution_token
@@ -81,12 +79,12 @@ async def test_parallel_calls_and_refreshed_tokens_share_budget(sandbox_client, 
     with pytest.raises(ServiceClientError) as denied:
         await sandbox_client.call(_read(_resign(original, max_calls=0)))
     assert denied.value.status_code == 403 and "max_calls" in (denied.value.response_text or "")
-    assert (await sandbox_client.call(_read(_context(system_user_id, unique_id + "-other")))).result == 42
+    assert (await sandbox_client.call(_read(_context(signed_tool_actor, unique_id + "-other")))).result == 42
 
 
 @pytest.mark.asyncio
-async def test_reissue_does_not_extend_deadline(sandbox_client, system_user_id, unique_id):
-    context = _resign(_context(system_user_id, unique_id), max_calls=4, seconds=3)
+async def test_reissue_does_not_extend_deadline(sandbox_client, signed_tool_actor, unique_id):
+    context = _resign(_context(signed_tool_actor, unique_id), max_calls=4, seconds=3)
     assert (await sandbox_client.call(_read(context))).result == 42
     refreshed = _resign(context, max_calls=0, seconds=900)
     await asyncio.sleep(3)
@@ -97,8 +95,8 @@ async def test_reissue_does_not_extend_deadline(sandbox_client, system_user_id, 
 
 
 @pytest.mark.asyncio
-async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_id, system_user_id):
-    context = _context(system_user_id, unique_id)
+async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_id, signed_tool_actor):
+    context = _context(signed_tool_actor, unique_id)
     token = CancellationToken(context.task_id, di.redis_client)
     assert (await sandbox_client.call(_read(context))).result == 42
     await token.cancel()
@@ -112,7 +110,7 @@ async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_
                 context=context, name="sandbox.codegen", kwargs={"task": "Never call the model"},
             ))
         assert cancelled.value.status_code == rejected.value.status_code == 409
-        user = await User.get(system_user_id)
+        user = await User.get(signed_tool_actor)
         assert user is not None
         with pytest.raises(ServiceClientError) as blocked:
             await op_flows_tool_runtime_call(
@@ -121,7 +119,7 @@ async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_
                     tool_id="calculator",
                     arguments={"expression": "2+2"},
                     state=workflow_state(
-                        flow_id="budget", unique_id=unique_id, user_id=system_user_id
+                        flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor
                     ).model_dump(mode="json"),
                 ),
                 user=user,
@@ -133,17 +131,16 @@ async def test_cancel_reaches_gateway_and_final_tool(di, sandbox_client, unique_
 
 
 @pytest.mark.asyncio
-async def test_expired_budget_never_starts_operation(sandbox_client, unique_id, system_user_id):
-    expired = _resign(_context(system_user_id, unique_id), max_calls=1, seconds=-1)
+async def test_expired_budget_never_starts_operation(sandbox_client, unique_id, signed_tool_actor):
+    expired = _resign(_context(signed_tool_actor, unique_id), max_calls=1, seconds=-1)
     with pytest.raises(ServiceClientError) as rejected:
         await sandbox_client.call(_read(expired))
     assert rejected.value.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_flow_and_nested_node_bound_codegen_expiry(di, system_user_id, unique_id):
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=system_user_id)
+async def test_flow_and_nested_node_bound_codegen_expiry(di, signed_tool_actor, unique_id):
+    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor)
     state.flow_deadline_monotonic = time.monotonic() + 90
 
     def remaining() -> float:
@@ -214,9 +211,9 @@ async def test_membership_revocation_stops_active_execution(frontend_di, sandbox
 
 @pytest.mark.asyncio
 async def test_graph_request_is_single_use_and_shares_the_sdk_budget(
-    sandbox_services, sandbox_client, system_user_id, unique_id,
+    sandbox_services, sandbox_client, signed_tool_actor, unique_id,
 ):
-    context = _context(system_user_id, unique_id, max_calls=2)
+    context = _context(signed_tool_actor, unique_id, max_calls=2)
     request = CapabilityCallRequest(context=context, name="tools.calculator", kwargs={"expression": "2+2"})
     packet = SandboxClient._signed_tool(request, uuid4())
     async with AsyncClient(base_url=sandbox_services["sandbox"], trust_env=False, timeout=15) as client:
@@ -233,9 +230,8 @@ async def test_graph_request_is_single_use_and_shares_the_sdk_budget(
 
 
 @pytest.mark.asyncio
-async def test_cancelled_graph_action_cannot_change_live_state(di, system_user_id, unique_id):
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=system_user_id)
+async def test_cancelled_graph_action_cannot_change_live_state(di, signed_tool_actor, unique_id):
+    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor)
     tool = await di.tool_registry.materialize({"tool_id": "reason"})
     args = {"observation": "a", "analysis": "b", "plan": "c", "next_action": "d"}
     token = CancellationToken(state.task_id, di.redis_client)
@@ -252,9 +248,8 @@ async def test_cancelled_graph_action_cannot_change_live_state(di, system_user_i
 
 
 @pytest.mark.asyncio
-async def test_file_tool_uses_one_grant_and_one_budget_slot(di, frontend_di, system_user_id, unique_id):
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=system_user_id)
+async def test_file_tool_uses_one_grant_and_one_budget_slot(di, frontend_di, signed_tool_actor, unique_id):
+    state = workflow_state(flow_id="budget", unique_id=unique_id, user_id=signed_tool_actor)
     tool = await di.tool_registry.materialize({"tool_id": "create_file"})
     context = _resign(capability_execution_context(state, allowed_capabilities=["tools.create_file"]), max_calls=1)
     args = {"content": "only once", "original_name": f"note_{unique_id}.md", "content_mode": "raw"}

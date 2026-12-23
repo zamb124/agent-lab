@@ -5,7 +5,7 @@
  *   `platform:<scope>:<key>`
  *
  * `<scope>` — `frontend`, `networkle`, `sync`, `office`, `rag`, `flows`, `voice`,
- * `litserve`, `worktracker`, `wiki`, `stock` или `core`. Для общеплатформенных
+ * `worktracker`, `wiki`, `stock` или `core`. Для общеплатформенных
  * вещей (тема, локаль) — `core`.
  *
  * Запрещены свободные префиксы вроде `linnex.sync.*`, `networkle:*`,
@@ -21,7 +21,6 @@ export type PlatformStorageScope =
     | 'rag'
     | 'flows'
     | 'voice'
-    | 'litserve'
     | 'worktracker'
     | 'wiki'
     | 'stock';
@@ -35,7 +34,6 @@ const _ALLOWED_SCOPES: ReadonlySet<string> = new Set<PlatformStorageScope>([
     'rag',
     'flows',
     'voice',
-    'litserve',
     'worktracker',
     'wiki',
     'stock',

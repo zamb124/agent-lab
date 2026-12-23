@@ -1,5 +1,5 @@
 import { fieldFeedback, type FieldFeedback } from '../../platform-element/field-feedback.js';
-import { isOptionKey, nextOption } from '../combobox-navigation.js';
+import { filterOptions, isOptionKey, nextSelectableOption } from '../combobox-navigation.js';
 import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
@@ -28,9 +28,13 @@ function enumText(value: string | null | undefined): string {
  *
  * Если нет явного `value: ''`, список добавляет пустой пункт для сброса.
  * `config.allowBlank: false` выключает этот пункт для обязательного выбора.
+ * `config.disabledGroup` отделяет недоступные варианты от listbox.
+ * В таком каталоге только явный выбор меняет значение, уход к действию сохраняет черновик.
+ * Действия в `config.disabledActions` — локальные шаблоны рядом с вариантом.
  */
 
 interface EnumOption {
+    disabledReason?: string;
     value: string;
     label: string;
 }
@@ -59,6 +63,9 @@ function normalizeOption(raw: unknown): EnumOption {
             return { value: '', label: labelRaw };
         }
         const label = typeof labelRaw === 'string' && labelRaw.length > 0 ? labelRaw : optValue;
+        if (typeof raw.disabledReason === 'string' && raw.disabledReason.trim()) {
+            return { value: optValue, label, disabledReason: raw.disabledReason };
+        }
         return { value: optValue, label };
     }
     throw new Error(`platform-field-enum: option must be string or {value, label}; got ${typeof raw}`);
@@ -154,7 +161,34 @@ export class PlatformFieldEnum extends PlatformElement {
                 color: var(--accent);
             }
 
-            .enum-option:hover,
+            .enum-option[aria-disabled="true"] {
+                color: var(--text-secondary);
+                background: transparent;
+                cursor: not-allowed;
+            }
+            .enum-option-copy { display: grid; gap: var(--space-1); flex: 1; min-width: 0; }
+            .enum-option-copy small { font-size: var(--text-xs); line-height: 1.4; overflow-wrap: anywhere; }
+            .enum-lock { flex: none; color: var(--text-secondary); }
+            .enum-section {
+                display: flex;
+                align-items: baseline;
+                gap: var(--space-2);
+                padding: var(--space-2) var(--space-3) var(--space-1);
+                border-top: 1px solid var(--border-subtle);
+                font-size: var(--text-xs);
+                font-weight: var(--font-medium);
+                color: var(--text-secondary);
+            }
+            .enum-section span { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+            .enum-blocked { display: flex; align-items: center; padding-inline-end: var(--space-2); }
+            .enum-blocked .enum-option { flex: 1; min-width: 0; padding-inline-end: var(--space-2); }
+            .enum-blocked .enum-option-label { white-space: normal; overflow-wrap: anywhere; }
+            .enum-blocked .enum-lock { order: -1; }
+            .enum-section + .enum-list { padding-top: 0; }
+            @media (pointer: coarse), (max-width: 600px) {
+                .enum-option { box-sizing: border-box; min-height: 44px; }
+            }
+            .enum-option:not([aria-disabled="true"]):hover,
             .enum-option:focus {
                 outline: none;
                 background: var(--accent-subtle);
@@ -166,7 +200,7 @@ export class PlatformFieldEnum extends PlatformElement {
             }
 
             .enum-option[data-active],
-            .enum-option--selected:hover {
+            .enum-option--selected:not([aria-disabled="true"]):hover {
                 background: var(--accent-subtle);
             }
 
@@ -273,17 +307,8 @@ export class PlatformFieldEnum extends PlatformElement {
 
     get _filteredDisplayOptions(): EnumOption[] {
         const opts = this._displayOptions;
-        if (this._deferOptionFilter) {
-            return opts.slice();
-        }
-        const q = normalizedQuery(this._filterQuery);
-        if (!q.length) {
-            return opts.slice();
-        }
-        return opts.filter(
-            (o) =>
-                normalizedQuery(o.label).includes(q)
-                || normalizedQuery(o.value).includes(q),
+        return this._deferOptionFilter ? opts : filterOptions(
+            opts, this._filterQuery, option => [option.label, option.value, option.disabledReason],
         );
     }
 
@@ -304,23 +329,28 @@ export class PlatformFieldEnum extends PlatformElement {
     _renderList(): TemplateResult {
         const ariaList = this.t('platform_field.enum_list_aria') ?? 'platform_field.enum_list_aria';
         const list = this._filteredDisplayOptions;
+        const group = this.config.disabledGroup;
+        const actions = this.config.disabledActions;
+        const locked = typeof group === 'string' ? list.filter(item => item.disabledReason) : [];
         const listBody = list.length === 0
             ? html`<li class="enum-empty" role="option" aria-disabled="true">${this.t('platform_field.enum_no_matches') ?? 'platform_field.enum_no_matches'}</li>`
             : list.map((opt, index) => {
+                  if (locked.length && opt.disabledReason) return nothing;
                   const selected = enumText(this.value) === opt.value;
                   return html`
                   <li
                       class=${`enum-option${selected ? ' enum-option--selected' : ''}`}
                       id=${`${this._listDomId}-${index}`}
-                      ?data-active=${index === this._cursor}
+                      ?data-active=${!opt.disabledReason && index === this._cursor}
+                      aria-disabled=${opt.disabledReason ? 'true' : nothing}
                       role="option"
                       aria-selected=${selected ? 'true' : 'false'}
                       data-enum-value=${opt.value}
                       @mousedown=${this._onOptionMouseDown}
                       @click=${() => this._pickOption(opt)}
                   >
-                      <span class="enum-option-label">${opt.label}</span>
-                      ${selected ? html`<platform-icon class="enum-option-check" name="check" size="14"></platform-icon>` : nothing}
+                      ${opt.disabledReason ? this._lockedLabel(opt) : html`<span class="enum-option-label" title=${opt.label}>${opt.label}</span>`}
+                      ${selected && !opt.disabledReason ? html`<platform-icon class="enum-option-check" name="check" size="14"></platform-icon>` : nothing}
                   </li>
               `;
               });
@@ -334,7 +364,24 @@ export class PlatformFieldEnum extends PlatformElement {
             >
                 ${listBody}
             </ul>
+            ${locked.length ? html`
+                <div class="enum-section" id=${this._listDomId + '-locked'}>${group}<span>${locked.length}</span></div>
+                <ul class="enum-list" aria-labelledby=${this._listDomId + '-locked'}>
+                    ${locked.map(opt => html`<li class="enum-blocked">
+                        <div class="enum-option" data-enum-value=${opt.value} aria-disabled="true"
+                            @mousedown=${this._onOptionMouseDown}>${this._lockedLabel(opt)}</div>
+                        ${actions instanceof Map ? actions.get(opt.value) : nothing}
+                    </li>`)}
+                </ul>` : nothing}
         `;
+    }
+
+    private _lockedLabel(opt: EnumOption) {
+        return html`<span class="enum-option-copy">
+            <span class="enum-option-label" title=${opt.label}>${opt.label}</span>
+            <small>${opt.disabledReason}</small>
+        </span>
+        <platform-icon class="enum-lock" name="lock" size="16" aria-hidden="true"></platform-icon>`;
     }
 
     _onPopoverDismiss(): void {
@@ -349,7 +396,9 @@ export class PlatformFieldEnum extends PlatformElement {
     }
 
     _pickOption(opt: EnumOption): void {
-        if (this.disabled) return;
+        if (this.disabled || opt.disabledReason) return;
+        const current = this._displayOptions.find(item => item.value === opt.value);
+        if (!current || current.disabledReason) return;
         this._skipBlurSync = true;
         this._listOpen = false;
         this._deferOptionFilter = false;
@@ -379,7 +428,7 @@ export class PlatformFieldEnum extends PlatformElement {
                 // помечен галочкой — «значение» и «запрос» не сосуществуют
                 // как два одинаковых текста на экране.
                 const input = this.renderRoot?.querySelector('input.field-pill-enum-input');
-                if (input instanceof HTMLInputElement) {
+                if (input instanceof HTMLInputElement && input.matches(':focus')) {
                     input.select();
                 }
                 this.renderRoot
@@ -422,7 +471,7 @@ export class PlatformFieldEnum extends PlatformElement {
             this._deferOptionFilter = false;
             this._listOpen = false;
             const q = normalizedQuery(this._filterQuery);
-            if (q.length > 0) {
+            if (q.length > 0 && !this.config.disabledGroup) {
                 const exact = this._displayOptions.filter(
                     (o) =>
                         normalizedQuery(o.label) === q
@@ -433,7 +482,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     if (chosen === undefined) {
                         throw new Error('platform-field-enum: exact option missing');
                     }
-                    if (chosen.value !== enumText(this.value)) {
+                    if (!chosen.disabledReason && chosen.value !== enumText(this.value)) {
                         this.dispatchEvent(new CustomEvent('change', {
                             detail: { value: chosen.value },
                             bubbles: true,
@@ -478,7 +527,7 @@ export class PlatformFieldEnum extends PlatformElement {
         if (isOptionKey(e, this._listOpen)) {
             e.preventDefault();
             if (!this._listOpen) this._openList();
-            this._cursor = nextOption(e.key, this._cursor, this._filteredDisplayOptions.length);
+            this._cursor = nextSelectableOption(e.key, this._cursor, this._filteredDisplayOptions);
             this.requestUpdate();
             void this.updateComplete.then(() => {
                 this.renderRoot.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
@@ -495,6 +544,7 @@ export class PlatformFieldEnum extends PlatformElement {
             return html`<span class="enum-chip">${this._labelForValue(v)}</span>`;
         }
 
+        const active = this._listOpen && !this.disabled ? this._filteredDisplayOptions[this._cursor] : undefined;
         const ph = typeof this.placeholder === 'string' ? this.placeholder : '';
         const ariaList = this.t('platform_field.enum_list_aria') ?? 'platform_field.enum_list_aria';
 
@@ -509,7 +559,7 @@ export class PlatformFieldEnum extends PlatformElement {
                     role="combobox"
                     aria-label=${this.ariaLabel ? this.ariaLabel : ariaList}
                     ${fieldFeedback(this.fieldFeedback)}
-                    aria-activedescendant=${this._listOpen && this._filteredDisplayOptions[this._cursor]
+                    aria-activedescendant=${active && !active.disabledReason
                         ? `${this._listDomId}-${this._cursor}` : nothing}
                     aria-expanded=${this._listOpen && !this.disabled ? 'true' : 'false'}
                     aria-controls=${this._listDomId}
@@ -525,6 +575,7 @@ export class PlatformFieldEnum extends PlatformElement {
                 />
                 <button
                     class="field-pill-enum-chevron"
+                    tabindex=${this._listOpen && this.config.disabledActions instanceof Map && this.config.disabledActions.size ? '-1' : nothing}
                     type="button"
                     aria-label=${ariaList}
                     aria-controls=${this._listDomId}
@@ -536,12 +587,14 @@ export class PlatformFieldEnum extends PlatformElement {
             </div>
             <platform-popover
                 trigger="manual"
-                role="listbox"
+                role="presentation"
+                .restoreFocus=${false}
                 placement="bottom-start"
                 match-width
                 offset="4"
                 .anchor=${this._anchor}
                 ?open=${this._listOpen && !this.disabled}
+                @focusout=${this._onBlur}
                 @popover-dismiss=${this._onPopoverDismiss}
             >
                 ${this._listOpen && !this.disabled ? this._renderList() : nothing}

@@ -1,5 +1,5 @@
 ---
-description: "Voice gateway (apps/voice, 8015): WS-сессия STT/TTS/VAD, тиры voice_resolver, company_voice_providers, pronunciation, биллинг. Читать при правке речи"
+description: "Voice gateway (apps/voice, 8015): WS-сессия STT/TTS/VAD, параметры сессии, каталог Router, pronunciation, биллинг. Читать при правке речи"
 globs:
   - "apps/voice/**"
   - "core/clients/voice*.py"
@@ -8,7 +8,7 @@ globs:
   - "core/clients/vad*.py"
   - "core/clients/speech*.py"
   - "core/models/voice*.py"
-  - "core/models/company_voice_provider*.py"
+  - "core/models/flow_speech_settings.py"
   - "core/frontend/static/lib/voice/**"
   - "tests/voice/**"
 alwaysApply: false
@@ -16,54 +16,54 @@ alwaysApply: false
 
 # Voice
 
-Сервис `voice` (порт 8015, база `shared_url`) — акустический шлюз: WS-сессия принимает аудио клиента, делает STT/VAD и по команде клиента синтезирует TTS. Сервис не знает про flows и A2A — связку с агентом делает клиент (`voice-agent-bridge` в вебе, bridge в мобильном приложении). DI — `VoiceDi(PlatformDi)`: `session_providers` (`VoiceSessionProviders`). TaskIQ-воркера и `<SVC>_OPERATIONS` у сервиса нет; REST и WS — единственные входы.
+Сервис `voice` (порт 8015, база `shared_url`) — акустический шлюз: WS-сессия принимает аудио клиента, организует распознавание и детекцию речи и по команде клиента запрашивает синтез. Сервис не знает про flows и A2A — связку с агентом делает клиент (`voice-agent-bridge` в вебе, bridge в мобильном приложении). DI — `VoiceDi(PlatformDi)`: `session_providers` (`VoiceSessionProviders`). TaskIQ-воркера и `<SVC>_OPERATIONS` у сервиса нет; REST и WS — единственные входы.
 
 ## Модель
 
-- `CompanyVoiceProvider` (`core/models/voice_models.py`, таблица `company_voice_providers`): per-company override провайдера, `kind` — `Literal["stt", "tts", "vad"]`, `unique_together (company_id, kind)`; `secrets` — JSONB, сливаются и не отдаются наружу (`core/models/company_voice_provider_secrets.py`).
-- Каталог провайдеров — `core/models/voice_providers_catalog.py` (спецификации, `credential_field_groups`, списки моделей litserve/облаков).
-- Клиенты речи — `core/clients/`: `stt_client.py`, `stt_streaming.py`, `tts_client.py`, `tts_streaming.py`, `vad_client.py`, `speech_provider_catalog.py`, `speech_override.py` (`SpeechOverride`), `voice_chunker.py`, `voice_observability.py`.
-- Резолвер — `core/clients/voice_resolver.py`: `VoiceResolver` (секции `voice` и `database`, ставит DI процесса), `resolve_stt_settings`, `get_stt_client`/`get_tts_client`/`get_vad_client`, `get_stt_streamer`/`get_tts_streamer`, `resolve_tts_pronunciation`, `resolve_effective_tts_voice_for_ws`; инвалидация кэша — `invalidate_company_overrides_cache`, `invalidate_platform_pronunciation_cache`.
-- Сессия — `apps/voice/services/` (`voice_session.py` `VoiceSession`, `voice_client_channel.py` `VoiceClientChannel`, `voice_barge_in.py` `BargeInController`, `speak_worker.py`, `voice_chunker.py`, `voice_transport_interrupt.py`, `session_providers.py`) + `apps/voice/workers/` (`ws_receiver.py`, `stt_worker.py` с `VadCallbackState`) — asyncio-циклы внутри сессии, не TaskIQ.
+- Профиль компании задаёт ссылку на разрешённую модель и параметры речи. Каталог и права принадлежат общему контуру → `ai_models.mdc` § Единый путь Linnex AI Router. [без гейта]
+
+- Сессия — `apps/voice/services/` (`voice_session.py` `VoiceSession`, `voice_client_channel.py` `VoiceClientChannel`, `voice_barge_in.py` `BargeInController`, `speak_worker.py`, `voice_transport_interrupt.py`, `session_providers.py`) + `apps/voice/workers/` (`ws_receiver.py`, `stt_worker.py` с `VadCallbackState`) — asyncio-циклы внутри сессии, не TaskIQ.
 - Кадры WS — `apps/voice/models.py`: `VoiceMediaConfigFrame`, `VoiceMediaUplinkConfig`, `VoiceTranscriptFrame`, `VoiceVadFrame`, `VoiceTtsStateFrame`, `VoiceErrorFrame`, `VoicePingFrame`, `VoiceFinalizeDoneFrame`, `VoiceSpeakCommand`, `VoiceProvidersHealth`.
 - Pronunciation — `core/clients/tts_pronunciation/`: платформенные и компанейные правила, `CompiledPronunciation`; шаги входа TTS — реестр `core.utils.tts_input_steps` (`ru_latin_to_cyrillic` и др.).
-- Тестовые провайдеры — `MockSTTProvider`/`MockTTSProvider`/`MockVADProvider` (`apps/voice/providers/*/mock.py`), только `tests/voice/`.
+- Распознавание в сеансе использует `StreamingSTTProvider` (`apps/voice/providers/streaming_adapters.py`). Для синтеза HTTP и WebSocket используй `core/clients/tts_streaming.py` и общий `VoiceChunker` (`core/clients/voice_chunker.py`).
+- Для STT и TTS список провайдеров задаёт `core.types.SpeechProvider`. Flow может выбрать `inference` и `cloud_ru` или наследовать подключение компании. Тестовые адаптеры Voice находятся в `tests/voice/builders.py`.
+- Для микрофона учитывай PCM вместе с предзаписью. Предел одного высказывания — 240 секунд при 16 кГц, 16 бит, моно. При превышении очисти буфер и верни `voice/stt/utterance_too_long` до отправки финального запроса. Размеры очередей входа и синтеза задаёт `VoiceQueueSettings`. [без гейта]
+- В Sync создавай контекст задания на время ответа от имени говорящего. При повторе воспроизведения используй уже полученный звук. При выходе восстанавливай контекст комнаты. [без гейта]
 
 ## Инварианты
 
-1. Тир резолва значения: параметр WS-сессии → `SpeechOverride`/строка `company_voice_providers` → каталог `provider_litserve_models` (первая `ready`-запись по `created_at`) → `settings.voice.*`. После `PUT`/`DELETE` компанейского override обязателен `invalidate_company_overrides_cache(company_id)`.
-   При явной смене провайдера профиль одного провайдера не наследует параметры и ключи другого. В Core проверка совместимости профиля компании выполняется и при чтении из кэша. Ветка Flow с тем же провайдером может заменить только голос, сохранив модель и язык.
-2. Per-company override — только `stt`/`tts`: REST отклоняет `vad` (`_reject_vad_path_kind`); VAD резолвится из настроек и каталога.
+1. Параметры вызова имеют приоритет над профилем компании, затем действуют настройки платформы. При создании клиента читай актуальный профиль. Локально кешируй только скомпилированные правила произношения. При смене провайдера используй параметры и ключи только выбранного подключения. Голос наследуется только для той же модели. [без гейта]
+2. `CompanyAIProviders` в `Company.metadata` хранит профили `voice_stt`, `voice_tts` и `voice_vad`. Общие настройки ИИ и REST Voice используют один профиль и сохраняют его через `Company.replace_ai_providers`. REST Voice редактирует STT и TTS. Модель и частота VAD задаются в общих настройках ИИ, порог задаёт сессия или платформа. Ключ компании хранится зашифрованным. Для собственного подключения сохраняй ссылку `custom:<id>` с требуемой возможностью. [без гейта]
 3. Auth на WS — cookie `auth_token` → `_open_voice_session_context`; `session_id` — path-параметр.
-4. Адрес, ключи и модель провайдера собирает только `voice_resolver`: ни `apps/voice`, ни вызывающие сервисы не хранят provider-URL и secrets в своих настройках.
+4. Формируй требования к языку, голосу, частоте и формату. Подключение выбирает общий механизм допуска. Секреты и адрес поставщика в Voice запрещены. [без гейта]
 5. Пустой текст после нормализации и `tts_input_steps` не уходит в синтез: провайдер отвечает тишиной (`sanitize_text_for_speech_backend` отсекает пустые чанки).
-6. `language` сессии резолвится и в STT, и в TTS; для litserve TTS `api_model_id` выбирается по `synthesis_locale` (ISO 639-1) записи каталога — `_pick_tts_api_model_for_synthesis_locale`.
-7. Биллинг: pre-flight `BALANCE_BLOCK_OPERATION_SPEECH` при открытии сессии; usage — `record_stt_usage_span`/`record_tts_usage_span` (`core/billing/speech_usage.py`) → `billing.mdc`.
+6. Учитывай язык сессии для STT и TTS, локаль синтеза и список голосов модели. Недоступное явное закрепление требует явного отказа. [без гейта]
+7. Голосовая операция сохраняет ID до завершения или отмены. Объём аудио и результат фиксируются один раз → `billing.mdc` § Канон. [без гейта]
 
 ## Контракты
 
 - WS `GET /voice/api/ws/session/{session_id}` — uplink аудио и кадры `media_config`/`speak`/VAD; downlink — транскрипты, tts-стейт и ошибки по типам кадров `apps/voice/models.py`.
-- REST `/voice/api/v1/`: `POST /transcribe` (batch STT), `POST /synthesize` (batch TTS), `GET/PUT/DELETE /company-voice-providers/{kind}` (`kind` ∈ `stt`/`tts`), `*/pronunciation-rules` (платформа и компания), `GET /voice-providers-catalog`, `/health`.
-- Потоковые клиенты — `get_stt_streamer`/`get_tts_streamer`; batch-клиенты — `get_stt_client`/`get_tts_client`/`get_vad_client`; wiring через `core.ai.runtime` (`create_voice_tts_streamer`).
+- REST `/voice/api/v1/`: `POST /transcribe` (batch STT), `POST /synthesize` (batch TTS), `GET /companies/{company_id}/voice-providers`, `PUT/DELETE /companies/{company_id}/voice-providers/{kind}` (`kind` ∈ `stt`/`tts`), `*/pronunciation-rules` (платформа и компания), `GET /voice-providers/catalog`, `/health`.
+- Пакетная и потоковая речь используют `core.ai.runtime`. В потоке сохраняй состояние VAD, порядок кадров, границы высказываний и отмену текущего синтеза. Прерывание исключает проигрывание запоздалых кадров. [без гейта]
 
 ## Интеграции
 
-- Flows: `GET /flows/api/v1/flows/{flow_id}/voice-session-query` — query-параметры WS-сессии для ветки (команда `flows/flows/voice_session_query_requested`, `op_flows_voice_session_query`); язык берётся из локали UI.
-- `provider_litserve` — локальный инференс за `/v1/*` и каталог `provider_litserve_models`; дефолт модели — первая `ready`-запись → `provider_litserve.mdc`.
-- Batch-транскрипция файлов и сообщений — `transcribe_audio_with_chunking` (`core/files/media/chunked_stt.py`), клиент речи от резолвера; потребитель — sync → `sync.mdc`.
+- Flows: `GET /flows/api/v1/flows/{flow_id}/voice-session-query` — query-параметры WS-сессии для ветки (команда `flows/flows/voice_session_query_requested`, `op_flows_voice_session_query`); языки STT и TTS задаются отдельно. Локаль UI используется при отсутствии явного языка. Ветка уточняет `FlowSpeechSettings` через `overlay`. Для действий кода профиль передаётся в подписанном контексте исполнения. Неизвестная ветка отклоняется. При редактировании отсутствие поля `speech` сохраняет настройки, `null` возвращает наследование.
+- Определение речи (VAD), распознавание (STT/ASR) и синтез (TTS) → `ai_models.mdc` § Единый путь Linnex AI Router. Состояние живой сессии относится к одной реплике → `inference.mdc` § Ресурсы.
+- Для записи целиком используй `core.ai.runtime.transcribe_audio_bytes`. Один клиент обслуживает все части записи через Router. `transcribe_audio_with_chunking` ограничивает размер до отправки с учётом multipart. Files и Sync передают файлы через `MediaTranscriber` → `sync.mdc`.
 - Observability — `voice_logging.py`, `voice_observability.py`; трассировка → `tracing.mdc`.
 
 ## UI
 
 - `core/frontend/static/lib/voice/`: `voice-agent-bridge.ts` (связка с агентом), `voice-media-session.ts`, `fetch-flow-voice-session-query.ts`, `speakable.ts`, `stream-tts-registry.ts`, `a2a-result-tts.ts`, `worklets/`; голос в Flow UI — `lib/flow-ui/voice/coordinator.ts` и `<platform-flow-ui>`.
-- Настройки компании — `lib/events/resources/voice-company-providers.resource.ts` поверх REST `/company-voice-providers*`.
+- Настройки компании используют общую карточку подключения Router и доступные профили речи → `frontend.mdc` § Инварианты. [без гейта]
 
 ## Запреты
 
 1. Связь `apps/voice` → `apps/flows`, A2A и агентская логика внутри шлюза.
-2. Второй resolver или прямая сборка провайдера (URL, ключ, модель) вне `voice_resolver`; secrets компании в JSON-ответах.
+2. Дублирование каталога, допуска, транспорта и хранения ключей в домене речи. [без гейта]
 3. Per-company `vad`-override и второй акустический сервис/WS-протокол.
-4. Имена голосов чужих провайдеров (OpenAI и т.п.) для локальных TTS-моделей litserve.
+4. Имена голосов чужих провайдеров (OpenAI и т.п.) для локальных TTS-моделей.
 
 ## Гейты
 

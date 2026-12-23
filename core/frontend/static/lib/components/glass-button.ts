@@ -63,14 +63,17 @@ export class GlassButton extends PlatformElement {
             }
             
             .danger {
-                color: white;
-                background: var(--error);
-                border-color: var(--error);
+                color: var(--platform-btn-danger-text);
+                background: var(--platform-btn-danger-bg);
             }
             
             .danger:hover:not(:disabled) {
-                background: #dc2626;
+                background: var(--platform-btn-danger-bg-hover);
                 box-shadow: var(--error-glow);
+            }
+
+            .danger:active:not(:disabled) {
+                background: var(--platform-btn-danger-bg-pressed);
             }
             
             .ghost {

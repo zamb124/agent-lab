@@ -23,7 +23,6 @@ from apps.flows.src.models.flow_config import FlowConfig
 from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from apps.flows.src.services.flow_speech_resolve import (
     effective_flow_speech_settings,
-    flow_speech_to_triple_override,
 )
 from core.capabilities.cancellation import TaskCancellation
 from core.clients.redis_client import RedisClient
@@ -113,9 +112,7 @@ class EmployeeInboxService:
             reset_context(token)
         if flow is None or not flow.employee.enabled:
             return False
-        _, voice, _ = flow_speech_to_triple_override(
-            effective_flow_speech_settings(flow, "default")
-        )
+        _, voice, _ = effective_flow_speech_settings(flow, "default").overrides()
         if not await turn.claim(redis, company_id, raw):
             return False
         if await TaskCancellation(company_id, turn.task_id, redis).is_cancelled():

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 
-from core.ai.models import AIModelRecord, AIRuntimeEndpoint
-from core.ai.providers import AICapability
+from core.ai.models import AIModelRecord
 
 
 class AIProviderAdapter(ABC):
@@ -23,7 +22,3 @@ class AIProviderAdapter(ABC):
     async def probe_embedding_dimension(self, model_id: str) -> int | None:
         _ = model_id
         return None
-
-    @abstractmethod
-    def runtime_endpoint(self, capability: AICapability) -> AIRuntimeEndpoint:
-        raise NotImplementedError

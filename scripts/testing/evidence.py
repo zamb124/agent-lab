@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import final
 
 import pytest
+from xdist.workermanage import WorkerController
 
 NODE_PROPERTY = "linnex.nodeid"
 SUBTEST_PROPERTY = "linnex.subtests"
@@ -33,6 +34,7 @@ class Evidence:
         self.collection = directory / "collected.json"
         self.collection.touch(exist_ok=False)
         self.ids: tuple[str, ...] | None = None
+        self.lost_workers: list[str] = []
         self.phases: dict[str, list[tuple[str, str]]] = defaultdict(list)
         self.subtests: dict[str, list[str]] = defaultdict(list)
 
@@ -70,8 +72,15 @@ class Evidence:
             bool(ids)
             and len(ids) == len(self.phases)
             and set(ids) == self.phases.keys()
+            and not self.lost_workers
             and not self.failed
         )
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_testnodedown(self, node: WorkerController, error: object | None) -> None:
+        # Allow xdist to finish the inventory, but never certify a recovered crash.
+        if error is not None:
+            self.lost_workers.append(node.gateway.id)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_xdist_node_collection_finished(self, ids: Sequence[str]) -> None:
@@ -84,6 +93,23 @@ class Evidence:
     @pytest.hookimpl(tryfirst=True)
     def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         outcome = "xfail" if hasattr(report, "wasxfail") else report.outcome
+        if outcome != "passed":
+            # The controller is the only writer. Keep failures even if a later
+            # worker restart aborts the session before pytest prints its summary.
+            match report:
+                case pytest.TestReport(worker_id=str(worker_id)):
+                    worker = worker_id
+                case _:
+                    worker = "master"
+            entry = {
+                "nodeid": report.nodeid,
+                "worker": worker,
+                "phase": report.when,
+                "outcome": outcome,
+                "detail": str(report.longrepr),
+            }
+            with (self.directory / "failures.jsonl").open("a", encoding="utf-8") as stream:
+                _ = stream.write(json.dumps(entry, ensure_ascii=False) + "\n")
         # xdist may deliver subtests before the parent's setup report.
         if isinstance(report, pytest.SubtestReport):
             self.subtests[report.nodeid].append(outcome)
@@ -116,6 +142,7 @@ class Evidence:
             "unexpected": sorted(self.phases.keys() - set(ids)),
             "duplicates": len(ids) - len(set(ids)),
             "failed": self.failed,
+            "lost_workers": self.lost_workers,
             "phases": self.phases,
             "subtests": self.subtests,
             "complete": self.complete and success,
@@ -127,7 +154,8 @@ class Evidence:
             if session.exitstatus == 0:
                 session.exitstatus = pytest.ExitCode.TESTS_FAILED
             print(
-                f"Неполный прогон: {len(self.missing)} не начато, {len(self.failed)} без успеха. {self.directory}"
+                f"Неполный прогон: {len(self.missing)} не начато, {len(self.failed)} без успеха. "
+                f"Потеряно воркеров {len(self.lost_workers)}. {self.directory}"
             )
 
 

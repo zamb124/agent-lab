@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
 from apps.flows.src.models.tool_tag_group import ToolTagGroup, ToolTagGroupDescribeResult
 from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
+from apps.flows.src.tasks.task_names import TASK_TOOL_TAG_GROUPS_DESCRIBE_TICK
+from apps.flows.src.tasks.tool_tag_groups_tasks import tool_tag_groups_describe_tick
+from core.ai.router_flow import ProxyScope, ProxyTurn
+from core.ai.router_routes import FlowPoolGrant
+from core.context import get_context
+from core.identity.system_bootstrap import load_system_admin_membership
+from core.models.identity_models import SYSTEM_COMPANY_ID
 from tests.fixtures.llm_runtime import make_test_llm_runtime
+from tests.flows.fixtures.taskiq import worker_context
 
 
 @pytest.mark.asyncio
@@ -69,52 +78,57 @@ async def test_describe_skips_unchanged_hash(di, monkeypatch):
         lambda: {"misc": misc_tools},
     )
 
-    async def _empty_usage(_tools_by_tag):
-        return {"misc": []}
-
-    monkeypatch.setattr(service, "_sample_flow_usage_by_tag", _empty_usage)
-
-    stats = await service.describe_all_platform_tags()
+    stats = await service.describe_all_platform_tags(job_id="tick")
     assert stats.tags_total == 1
     assert stats.tags_skipped == 1
     assert stats.tags_updated == 0
 
 
 @pytest.mark.asyncio
-async def test_describe_writes_llm_result(di, monkeypatch):
+async def test_catalog_tick_is_system_scoped_and_skips_unchanged_entries(di, monkeypatch, unique_id):
+    _, admin = await load_system_admin_membership()
     service = di.tool_tag_group_service
+    tag = f"tag_{unique_id}"
     tools = [("calculator", "Math expressions")]
-    content_hash = service._content_hash(tools)
+    monkeypatch.setattr(service, "_collect_builtin_tools_by_tag", lambda: {tag: tools, tag + "_2": tools})
+    turns = []
 
-    monkeypatch.setattr(
-        service,
-        "_collect_builtin_tools_by_tag",
-        lambda: {"misc": tools},
-    )
+    async def chat(prompt, *, response_model, flow_turn):
+        assert response_model is ToolTagGroupDescribeResult
+        assert "calculator: Math expressions" in prompt and "flow_ids" not in prompt
+        assert isinstance(flow_turn, ProxyTurn)
+        assert flow_turn.company_id == SYSTEM_COMPANY_ID and flow_turn.initiator == admin.user_id
+        assert flow_turn.scope == ProxyScope(kind="tool_catalog", namespace="default", resource_id="tool_tag_groups")
+        turns.append(flow_turn.request_digest)
+        return response_model(description_ru="Счёт и формулы", description_en="Calc and formulas")
 
-    async def _empty_usage(_tools_by_tag):
-        return {"misc": ["demo_flow"]}
+    def make_client(resolved):
+        return SimpleNamespace(chat=chat)
 
-    monkeypatch.setattr(service, "_sample_flow_usage_by_tag", _empty_usage)
+    monkeypatch.setattr(di.llm_runtime, "client_from_ai_model", make_client)
+    task = worker_context(task_name=TASK_TOOL_TAG_GROUPS_DESCRIBE_TICK.name, task_id=unique_id, labels={})
+    initial = get_context()
+    invoke = tool_tag_groups_describe_tick.original_func
+    with pytest.raises(ValueError, match="platform job"):
+        await invoke(task, di=di, company_id="other")
+    assert not turns
+    first = await invoke(task, di=di)
+    assert first["tags_updated"] == 2
+    assert get_context() is initial
+    second = await invoke(task, di=di)
+    assert second["tags_updated"] == 0 and second["tags_skipped"] == 2
+    assert len(turns) == len(set(turns)) == 2
+    stored = await ToolTagGroup.get(tag)
+    assert stored and stored.description_ru == "Счёт и формулы" and stored.description_en == "Calc and formulas"
+    assert stored.content_hash == service._content_hash(tools)
 
-    async def _fake_llm(*, tag, tools, usage_flow_ids):
-        assert tag == "misc"
-        assert tools == [("calculator", "Math expressions")]
-        assert usage_flow_ids == ["demo_flow"]
-        return ToolTagGroupDescribeResult(
-            description_ru="Счёт и формулы",
-            description_en="Calc and formulas",
+
+def test_tool_catalog_grant_rejects_tenant_ownership():
+    with pytest.raises(ValueError, match="system company"):
+        FlowPoolGrant(
+            company_id="other", user_id="user", project_id="catalog", egress="direct",
+            proxy_scope=ProxyScope(kind="tool_catalog", namespace="default", resource_id="tool_tag_groups"),
         )
-
-    monkeypatch.setattr(service, "_describe_tag_with_llm", _fake_llm)
-
-    stats = await service.describe_all_platform_tags()
-    assert stats.tags_updated == 1
-    stored = await ToolTagGroup.get("misc")
-    assert stored is not None
-    assert stored.description_ru == "Счёт и формулы"
-    assert stored.description_en == "Calc and formulas"
-    assert stored.content_hash == content_hash
 
 
 @pytest.mark.asyncio

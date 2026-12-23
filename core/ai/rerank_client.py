@@ -2,16 +2,17 @@ from __future__ import annotations
 
 from typing import cast as type_cast
 
-import httpx2
-import tiktoken
+from httpx2 import RequestError, Response, TimeoutException
+from pydantic import ValidationError
 
 import core.tracing.attributes as trace_attributes
+from core.ai.inference import count_input_tokens, invoke
 from core.ai.models import AICostOrigin
+from core.ai.retrieval_contracts import RerankResponseBody
 from core.context import get_context
-from core.http import ProxyStrategy, get_httpx_client
 from core.models.billing_models import UsageType
 from core.tracing.operation_span import traced_operation
-from core.types import JsonValue, require_json_object, require_json_value
+from core.types import JsonValue, require_json_value
 
 
 class AIRerankerClientError(Exception):
@@ -23,7 +24,7 @@ class AIRerankerClientError(Exception):
         super().__init__(str(detail))
 
 
-def _response_body_as_detail(response: httpx2.Response) -> JsonValue:
+def _response_body_as_detail(response: Response) -> JsonValue:
     try:
         return require_json_value(type_cast(JsonValue, response.json()), "reranker error response")
     except Exception:
@@ -36,32 +37,24 @@ class AIRerankerHTTPClient:
         self,
         *,
         timeout_seconds: float = 60.0,
-        billing_resource_id: str = "rerank",
         cost_origin: AICostOrigin = "platform",
-        model: str | None = None,
-        api_key: str | None = None,
-        extra_request_headers: dict[str, str] | None = None,
+        model: str,
+        provider: str,
     ) -> None:
         self._timeout_seconds: float = timeout_seconds
-        self.billing_resource_id: str = billing_resource_id
         self.cost_origin: AICostOrigin = cost_origin
-        self.model: str | None = model.strip() if model is not None and model.strip() else None
-        self.api_key: str | None = api_key
-        self.extra_request_headers: dict[str, str] | None = dict(extra_request_headers or {}) or None
-        self._tokenizer: tiktoken.Encoding = tiktoken.get_encoding("cl100k_base")
+        self.model: str = model
+        self.provider: str = provider
 
     def count_tokens(self, query: str, passages: list[str]) -> int:
-        total = len(self._tokenizer.encode(query))
-        for text in passages:
-            total += len(self._tokenizer.encode(text))
-        return total
+        return count_input_tokens([query, *passages])
 
     async def _record_usage_span(self, token_count: int) -> None:
         """Billing span `rerank.{model}`: quantity — токены; цена — `billing.resource_base_prices.rerank`."""
         context = get_context()
         if context is None or context.active_company is None:
             raise ValueError('Rerank: Context with active_company is required for billing')
-        resource = self.billing_resource_id.strip() or "rerank"
+        resource = self.model
         is_company = self.cost_origin == "company"
         resource_name = "rerank:byok" if is_company else f"rerank:{resource}"
         async with traced_operation(
@@ -71,7 +64,7 @@ class AIRerankerHTTPClient:
             billing_usage_type=UsageType.RERANK_REQUEST.value,
             billing_resource_name=resource_name,
             billing_quantity=token_count,
-            billing_pending_settlement=True,
+            billing_pending_settlement=False,
             billing_cost_origin=self.cost_origin,
             extra_attributes={
                 trace_attributes.ATTR_TENANT_COMPANY_ID: context.active_company.company_id,
@@ -84,48 +77,23 @@ class AIRerankerHTTPClient:
 
     async def rerank_scores(
         self,
-        endpoint_url: str,
         query: str,
         passages: list[str],
+        *, generation: str | None = None,
     ) -> list[float]:
         if not passages:
             return []
-        if not endpoint_url or not endpoint_url.strip():
-            raise AIRerankerClientError(
-                status_code=422,
-                detail="rerank: empty reranker service URL",
-            )
-
-        token_count = self.count_tokens(query, passages)
-        payload = {"query": query, "passages": passages}
-        if self.model is not None:
-            payload["model"] = self.model
-
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
-        if self.api_key:
-            headers["Authorization"] = f"Bearer {self.api_key}"
-        if self.extra_request_headers:
-            headers.update(self.extra_request_headers)
-
         try:
-            async with get_httpx_client(
-                timeout=self._timeout_seconds,
-                strategy=ProxyStrategy.DIRECT_ONLY,
-            ) as client:
-                response = await client.post(
-                    endpoint_url.strip(),
-                    json=payload,
-                    headers=headers,
-                )
-        except httpx2.TimeoutException as e:
+            response = await invoke(
+                "rerank", {"query": query, "passages": passages, "model": self.model}, timeout=self._timeout_seconds,
+                target_generation=generation, provider=self.provider, byok=self.cost_origin == "company",
+            )
+        except TimeoutException as e:
             raise AIRerankerClientError(
                 status_code=503,
                 detail={"reason": "timeout", "message": str(e)},
             ) from e
-        except httpx2.RequestError as e:
+        except RequestError as e:
             raise AIRerankerClientError(
                 status_code=503,
                 detail={"reason": "request_error", "message": str(e)},
@@ -147,26 +115,12 @@ class AIRerankerHTTPClient:
                 raise AIRerankerClientError(status_code=503, detail=detail)
             raise AIRerankerClientError(status_code=422, detail=detail)
 
-        data = require_json_object(type_cast(JsonValue, response.json()), "reranker response")
-        if "scores" not in data:
+        try:
+            scores = RerankResponseBody.model_validate_json(response.content).scores
+        except ValidationError:
             raise AIRerankerClientError(
-                status_code=422,
-                detail="Reranker response must be a JSON object with key scores",
-            )
-        scores_raw = data["scores"]
-        if not isinstance(scores_raw, list):
-            raise AIRerankerClientError(
-                status_code=422,
-                detail="Reranker response scores must be an array",
-            )
-        scores: list[float] = []
-        for score in scores_raw:
-            if isinstance(score, bool) or not isinstance(score, (int, float)):
-                raise AIRerankerClientError(
-                    status_code=422,
-                    detail="Every reranker score must be a number",
-                )
-            scores.append(float(score))
+                status_code=422, detail={"reason": "invalid_rerank_response"},
+            ) from None
 
         if len(scores) != len(passages):
             raise AIRerankerClientError(
@@ -178,7 +132,7 @@ class AIRerankerHTTPClient:
                 },
             )
 
-        await self._record_usage_span(token_count)
+        await self._record_usage_span(self.count_tokens(query, passages))
         return scores
 
 

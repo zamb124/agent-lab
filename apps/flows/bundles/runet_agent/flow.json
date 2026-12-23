@@ -17,8 +17,6 @@
         "index_search"
       ],
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"

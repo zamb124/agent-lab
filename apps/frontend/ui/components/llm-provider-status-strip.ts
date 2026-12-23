@@ -14,6 +14,7 @@ export const LLM_PROVIDER_ERROR_CLASS_I18N = Object.freeze({
     rate_limited: 'settings_page.model_scoring.error_rate_limited',
     payment_required: 'settings_page.model_scoring.error_payment_required',
     auth_rejected: 'settings_page.model_scoring.error_auth_rejected',
+    probe_denied: 'settings_page.model_scoring.error_probe_denied',
     timeout: 'settings_page.model_scoring.error_timeout',
     transient: 'settings_page.model_scoring.error_transient',
     http_error: 'settings_page.model_scoring.error_http_error',
@@ -47,7 +48,6 @@ export class LlmProviderStatusStrip extends PlatformElement {
         providers: { attribute: false },
     }
     declare providers: LLMProviderRuntimeStatus[];
-;
 
     static override styles: CSSResultGroup = [
         PlatformElement.styles,
@@ -62,6 +62,9 @@ export class LlmProviderStatusStrip extends PlatformElement {
             }
             .chip {
                 display: inline-flex;
+                max-inline-size: 100%;
+                box-sizing: border-box;
+                overflow-wrap: anywhere;
                 align-items: center;
                 gap: var(--space-1);
                 padding: var(--space-1) var(--space-2);
@@ -114,6 +117,9 @@ export class LlmProviderStatusStrip extends PlatformElement {
         if (provider.availability === 'not_configured') {
             return this.t('settings_page.model_scoring.meta_no_key');
         }
+        if (provider.last_probe?.error_class === 'probe_denied') {
+            return this.t('settings_page.model_scoring.error_probe_denied');
+        }
         if (provider.availability === 'cooldown') {
             if (typeof provider.http_status === 'number') {
                 return String(provider.http_status);
@@ -130,7 +136,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
         ) {
             return llmProviderErrorClassLabel((key: string) => this.t(key), provider.last_probe.error_class);
         }
-        return '';
+        return provider.last_probe?.ok ? this.t('settings_page.model_scoring.probe_ok') : '';
     }
 
     _hintText(provider: LLMProviderRuntimeStatus) {
@@ -147,7 +153,9 @@ export class LlmProviderStatusStrip extends PlatformElement {
             && provider.last_probe.ok === false
             && provider.last_probe.error_class != null
         ) {
-            const probeLabel = llmProviderErrorClassLabel(translate, provider.last_probe.error_class);
+            const probeLabel = provider.last_probe.error_class === 'probe_denied'
+                ? this.t('settings_page.model_scoring.probe_denied_hint')
+                : llmProviderErrorClassLabel(translate, provider.last_probe.error_class);
             if (!parts.includes(probeLabel)) {
                 parts.push(probeLabel);
             }
@@ -168,7 +176,7 @@ export class LlmProviderStatusStrip extends PlatformElement {
             throw new Error('llm-provider-status-strip: providers must be an array');
         }
         return html`
-            <div class="strip">
+            <div class="strip" role="status">
                 ${this.providers.map((provider) => {
                     if (!provider || typeof provider !== 'object') {
                         throw new Error('llm-provider-status-strip: provider must be an object');

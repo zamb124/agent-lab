@@ -146,6 +146,21 @@ impl Job {
 }
 
 impl Queue {
+    // Reclaim cancelled callers at admission, even if all VMs are still busy.
+    // Keep the live tenants in their current round-robin order.
+    fn full(&mut self, limit: usize) -> bool {
+        if self.len < limit {
+            return false;
+        }
+        self.waiting.retain(|_, jobs| {
+            jobs.retain(Job::pending);
+            !jobs.is_empty()
+        });
+        self.tenants.retain(|key| self.waiting.contains_key(key));
+        self.len = self.waiting.values().map(VecDeque::len).sum();
+        self.len >= limit
+    }
+
     fn push(&mut self, job: Job) {
         let key = job.request.image.scope.clone();
         let queue = self.waiting.entry(key.clone()).or_default();
@@ -406,7 +421,7 @@ async fn accept(
     }
 }
 
-pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
+pub async fn serve(client: Arc<Client>, listener: UnixListener, cgroup: String) -> Result<()> {
     let limits: Capacity = toml::from_str(&std::fs::read_to_string("/etc/linnex/capacity.toml")?)?;
     ensure!(
         (1..=256).contains(&limits.slots) && limits.queue <= 1024,
@@ -415,8 +430,7 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
     let (tx, mut rx) = mpsc::channel(limits.slots + limits.queue);
     let node = Node {
         client,
-        cgroup: crate::vm::service_cgroup(&std::fs::read_to_string("/proc/self/cgroup")?)?
-            .to_owned(),
+        cgroup,
         installer: Arc::default(),
         cache: Arc::default(),
     };
@@ -465,7 +479,7 @@ pub async fn serve(client: Arc<Client>, listener: UnixListener) -> Result<()> {
                         }else{
                             refills.request(job,limits.slots).await;
                         }
-                    }else if queue.len>=limits.queue{
+                    }else if queue.full(limits.queue){
                         reject(job).await;
                     }else{
                         queue.push(job);
@@ -642,6 +656,31 @@ mod tests {
         assert_eq!(queued.len, 0);
         assert!(queued.waiting.is_empty() && queued.tenants.is_empty());
     }
+    #[tokio::test]
+    async fn saturated_queue_reclaims_dead_clients_before_a_slot_is_released() {
+        let mut q = Queue::default();
+        assert!(q.full(0));
+        let (first, _first) = job("a", "first");
+        let (cancelled, disconnect) = job("b", "cancelled");
+        let (mut expired, _expired) = job("a", "expired");
+        let (last, _last) = job("a", "last");
+        let (other, _other) = job("c", "other");
+        expired.deadline = Instant::now();
+        for item in [first, cancelled, expired, last, other] {
+            q.push(item);
+        }
+        drop(disconnect);
+        assert!(!q.full(5));
+        assert_eq!(q.len, 3);
+        assert!(q.full(3));
+        let (new, _new) = job("b", "new");
+        q.push(new);
+        for id in ["first", "other", "new", "last"] {
+            assert_eq!(q.pop().unwrap().request.image.digest, id);
+        }
+        assert!(q.pop().is_none());
+    }
+
     #[tokio::test]
     async fn expired_and_cancelled_jobs_never_receive_a_slot() {
         let mut q = Queue::default();

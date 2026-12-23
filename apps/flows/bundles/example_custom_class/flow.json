@@ -16,9 +16,7 @@
         "ask_user"
       ],
       "llm": {
-        "model": "auto",
-        "temperature": 0.3,
-        "provider": "linnex_llm"
+        "temperature": 0.3
       },
       "node_type": "llm_node"
     },
@@ -29,9 +27,7 @@
         "ask_user"
       ],
       "llm": {
-        "model": "auto",
-        "temperature": 0.5,
-        "provider": "linnex_llm"
+        "temperature": 0.5
       },
       "node_type": "llm_node"
     }

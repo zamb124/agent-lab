@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig
 from apps.flows.src.runtime.exceptions import FlowInterrupt
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
@@ -19,7 +20,6 @@ from apps.flows.src.tools.base import BaseTool
 from apps.flows.tools.misc.math_tools import calculator
 from apps.flows.tools.misc.sandbox_codegen import sandbox_codegen
 from core.clients.llm import LLMToolCall, MockLLM
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.state import workflow_state
@@ -43,6 +43,7 @@ class _RendezvousTool(BaseTool):
 
     async def _run_impl(self, args, state):
         key = args["key"]
+        assert isinstance(key, str)
         state.variables[key] = key
         await self.barrier.wait()
         return key
@@ -53,14 +54,16 @@ class _InterruptingTool(BaseTool):
     description = "Raises FlowInterrupt"
 
     async def _run_impl(self, args, state):
-        raise FlowInterrupt(question=args["question"])
+        question = args["question"]
+        assert isinstance(question, str)
+        raise FlowInterrupt(question=question)
 
 
 @pytest.fixture
 def runner(di) -> LlmNodeRunner:
     return make_llm_runner(
         node_config=NodeConfig(
-            node_id="agent", node_type="llm_node", name="Agent", prompt="Calculate"
+            node_id="agent", node_type=NodeType.LLM_NODE, name="Agent", prompt="Calculate"
         ),
         tools=[calculator],
         llm=None,
@@ -70,9 +73,8 @@ def runner(di) -> LlmNodeRunner:
 
 
 @pytest.fixture
-async def started_state(di, unique_id: str, system_user_id: str) -> ExecutionState:
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id=system_user_id)
+async def started_state(di, unique_id: str, signed_tool_actor: str) -> ExecutionState:
+    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id=signed_tool_actor)
     await ensure_workflow_started(di=di, state=state, flow_id="agent", branch_id=state.branch_id)
     return state
 
@@ -171,12 +173,10 @@ async def test_parallel_tool_interrupt_keeps_completed_sibling_state(runner, sta
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_codegen_wave_calls_attached_calculator(
-    runner: LlmNodeRunner, di, unique_id: str, system_user_id: str, mock_llm_redis, sandbox_service,
+    runner: LlmNodeRunner, di, started_state: ExecutionState, mock_llm_redis, sandbox_service,
 ) -> None:
     _ = sandbox_service
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="agent", unique_id=unique_id, user_id=system_user_id)
-    await ensure_workflow_started(di=di, state=state, flow_id="agent", branch_id=state.branch_id)
+    state = started_state
     runner.tools = await di.tool_registry.materialize_many([
         {"tool_id": sandbox_codegen.name}, {"tool_id": calculator.name},
     ])

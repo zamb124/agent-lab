@@ -16,6 +16,7 @@ from apps.flows.src.llm_proxy.proxy import (
     OpenAIModelsResponse,
     dispatch_chat_completions,
     dispatch_images_generations,
+    parse_proxy_data,
     proxy_target_path,
 )
 from core.context import require_context
@@ -30,11 +31,13 @@ router = APIRouter(tags=["llm-proxy"])
 async def _run_chat_completions(
     body: OpenAIChatCompletionsRequest,
     auth: LlmProxyAuthResult,
+    request: Request,
     di: Di,
 ) -> JSONResponse | StreamingResponse:
     return await dispatch_chat_completions(
         body=body,
         auth=auth,
+        request=request,
         llm_models_service=di.llm_models_service,
         flow_ingress_service=di.flow_ingress_service,
         llm_runtime=di.llm_runtime,
@@ -48,17 +51,13 @@ async def llm_proxy_models(
 ) -> OpenAIModelsResponse:
     _ = await require_llm_proxy_auth(request)
     _ = require_context()
+    return await _models_response(di)
+
+
+async def _models_response(di: Di) -> OpenAIModelsResponse:
     model_ids = await read_llm_proxy_model_ids(di.llm_models_service)
     created_at = int(time.time())
-    return OpenAIModelsResponse(
-        data=[
-            OpenAIModelItem(
-                id=model_id,
-                created=created_at,
-            )
-            for model_id in model_ids
-        ]
-    )
+    return OpenAIModelsResponse(data=[OpenAIModelItem(id=model_id, created=created_at) for model_id in model_ids])
 
 
 @router.post(
@@ -73,7 +72,7 @@ async def llm_proxy_chat_completions(
 ) -> JSONResponse | StreamingResponse:
     auth = await require_llm_proxy_auth(request)
     _ = require_context()
-    return await _run_chat_completions(body, auth, di)
+    return await _run_chat_completions(body, auth, request, di)
 
 
 @router.post(
@@ -86,10 +85,10 @@ async def llm_proxy_images_generations(
     request: Request,
     di: Di,
 ) -> JSONResponse:
-    _ = await require_llm_proxy_auth(request)
+    auth = await require_llm_proxy_auth(request)
     _ = require_context()
     return await dispatch_images_generations(
-        body=body,
+        body=body, turn=auth.chat_turn(request),
         files_service=di.files_service,
         llm_runtime=di.llm_runtime,
         image_gen=di.image_gen,
@@ -123,7 +122,7 @@ async def llm_proxy_onlyoffice_proxy(
         "llm_proxy.onlyoffice_proxy",
         target_path=relative,
         method=method,
-        auth_kind=auth.kind,
+        auth_kind=auth.scope.kind,
     )
 
     if relative == "models":
@@ -133,16 +132,7 @@ async def llm_proxy_onlyoffice_proxy(
                 "models accepts GET only",
                 error_code="llm_proxy_models_get_only",
             )
-        model_ids = await read_llm_proxy_model_ids(di.llm_models_service)
-        created_at = int(time.time())
-        return JSONResponse(
-            OpenAIModelsResponse(
-                data=[
-                    OpenAIModelItem(id=model_id, created=created_at)
-                    for model_id in model_ids
-                ]
-            ).model_dump(mode="json")
-        )
+        return JSONResponse((await _models_response(di)).model_dump(mode="json"))
 
     raw_data = envelope.data
     payload: JsonObject
@@ -176,8 +166,8 @@ async def llm_proxy_onlyoffice_proxy(
                 "chat/completions accepts POST only",
                 error_code="llm_proxy_chat_post_only",
             )
-        body = OpenAIChatCompletionsRequest.model_validate(payload)
-        return await _run_chat_completions(body, auth, di)
+        body = parse_proxy_data(OpenAIChatCompletionsRequest, payload)
+        return await _run_chat_completions(body, auth, request, di)
 
     if relative == "images/generations":
         if method != "POST":
@@ -186,9 +176,9 @@ async def llm_proxy_onlyoffice_proxy(
                 "images/generations accepts POST only",
                 error_code="llm_proxy_images_post_only",
             )
-        images_body = OpenAIImagesGenerationsRequest.model_validate(payload)
+        images_body = parse_proxy_data(OpenAIImagesGenerationsRequest, payload)
         return await dispatch_images_generations(
-            body=images_body,
+            body=images_body, turn=auth.chat_turn(request),
             files_service=di.files_service,
             llm_runtime=di.llm_runtime,
             image_gen=di.image_gen,

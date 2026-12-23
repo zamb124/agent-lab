@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import io
 
@@ -30,9 +31,9 @@ from core.files.reader.models import (
     UniversalPage,
 )
 from core.files.reader.nested import page_raster_bytes_from_extract, read_page_raster_bytes
-from core.files.reader.service import iter_pdf_read_pages
+from core.files.reader.service import read_pdf_pages
 from core.types import JsonObject
-from tests.core.files.golden.bytes import pdf_printed_page
+from tests.core.files.golden.bytes import pdf_printed_page, pdf_text_and_embedded_image
 
 
 def _quadrant_collage() -> bytes:
@@ -107,17 +108,26 @@ class TestCropImageBytes:
 
 
 class TestFileReaderPageRaster:
+    async def test_parallel_pdf_reads_keep_text_and_images_together(self) -> None:
+        documents = {f"PAGE_{i}": pdf_text_and_embedded_image(f"PAGE_{i}") for i in range(8)}
+        results = await asyncio.gather(*(
+            asyncio.to_thread(read_pdf_pages, raw, warnings=[]) for raw in documents.values()
+        ))
+        for marker, pages in zip(documents, results, strict=True):
+            page, = pages
+            assert page.text.startswith(marker)
+            image, = page.assets
+            assert image.kind == ReadAssetKind.EMBEDDED_IMAGE
+        assert len({pages[0].assets[0].checksum for pages in results}) == len(documents)
+
     def test_force_raster_decodable(self) -> None:
         pdf_bytes = pdf_printed_page("PAGE_RASTER_MARKER", width=200, height=200)
         warnings: list[str] = []
-        pages = list(
-            iter_pdf_read_pages(
-                pdf_bytes,
-                "marker.pdf",
-                page_indices={0},
-                force_raster=True,
-                warnings=warnings,
-            )
+        pages = read_pdf_pages(
+            pdf_bytes,
+            page_indices={0},
+            force_raster=True,
+            warnings=warnings,
         )
         assert len(pages) == 1
         assert any(asset.kind is ReadAssetKind.PAGE_RASTER for asset in pages[0].assets)
@@ -129,14 +139,11 @@ class TestFileReaderPageRaster:
     def test_page_out_of_range_empty(self) -> None:
         pdf_bytes = pdf_printed_page("ONE", width=100, height=100)
         warnings: list[str] = []
-        pages = list(
-            iter_pdf_read_pages(
-                pdf_bytes,
-                "one.pdf",
-                page_indices={3},
-                force_raster=True,
-                warnings=warnings,
-            )
+        pages = read_pdf_pages(
+            pdf_bytes,
+            page_indices={3},
+            force_raster=True,
+            warnings=warnings,
         )
         assert pages == []
 

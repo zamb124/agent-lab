@@ -50,8 +50,6 @@ class BrowserRuntimeIntegrationConfig(BaseModel):
     control_backend: Literal["playwright", "browser_use", "agent_browser"] = Field(
         default="playwright",
     )
-    e2e_lightpanda: bool = Field(default=False)
-    e2e_lightpanda_cdp_url: str = Field(default="")
     crawl_fetch_max_inflight: int = Field(default=5, ge=1)
 
 

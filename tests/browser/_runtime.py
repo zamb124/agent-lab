@@ -1,40 +1,6 @@
-"""Сборка BrowserRuntimeFacade для тестов с реальными зависимостями (Redis, S3 files_service)."""
+"""Typed requests for the Browser runtime and its control adapters."""
 
-from __future__ import annotations
-
-import importlib
-import os
-
-from fastapi import FastAPI
-
-from apps.browser.config import get_browser_settings
-from apps.browser.models.types import BrowserRuntimeSettingsView, ContextSignature
-from apps.browser.services.runtime_facade import BrowserRuntimeFacade
-from core.authz.factory import build_authz_service
-from core.clients.redis_client import RedisClient
-from core.config import get_settings
-from core.documents.tree_service import DocumentTreeService
-from core.files.service import FilesService
-
-
-def build_test_facade(view: BrowserRuntimeSettingsView) -> BrowserRuntimeFacade:
-    """
-    Собрать фасад с теми же зависимостями, что и BrowserDi: RedisClient для состояния
-    сессий и FilesService (S3) для артефактов. URL берутся из конфигурации сервиса.
-    """
-    settings = get_browser_settings()
-    redis_url = settings.database.redis_url
-    shared_url = settings.database.shared_url
-    if not redis_url:
-        raise ValueError("database.redis_url обязателен для тестового фасада browser")
-    if not shared_url:
-        raise ValueError("database.shared_url обязателен для тестового фасада browser")
-    redis_client = RedisClient(redis_url)
-    files_service = FilesService(
-        files_route_segment="browser",
-        tree=DocumentTreeService(build_authz_service(get_settings().openfga)),
-    )
-    return BrowserRuntimeFacade(view, redis_client=redis_client, files_service=files_service)
+from apps.browser.models.types import BrowserAcquireRequest, BrowserFetchRequest, ContextSignature
 
 
 def crawl_signature() -> ContextSignature:
@@ -51,35 +17,29 @@ def crawl_signature() -> ContextSignature:
     )
 
 
-def build_browser_app(*, cdp_url: str, reset_e2e: bool = False) -> FastAPI:
-    if reset_e2e:
-        for key in (
-            "BROWSER__E2E_CDP_URL",
-            "BROWSER__E2E_LIGHTPANDA",
-            "BROWSER__E2E_LIGHTPANDA_CDP_URL",
-        ):
-            os.environ.pop(key, None)
-    os.environ["BROWSER__CDP_URL"] = cdp_url
-
-    from apps.browser.config import reset_browser_settings
-
-    reset_browser_settings()
-
-    import apps.browser.main as browser_main
-
-    return importlib.reload(browser_main).app
+def acquire_request(endpoint_key: str, session_id: str, *, restore_key: str | None = None) -> BrowserAcquireRequest:
+    return BrowserAcquireRequest(
+        run_id=f"run-{session_id}",
+        task_id=f"task-{session_id}",
+        session_id=session_id,
+        page_mode="crawl",
+        shared_storage_key=None,
+        proxy_policy="",
+        anti_bot_tier="white",
+        timeout_ms=60_000,
+        endpoint_key=endpoint_key,
+        session_mode="restore" if restore_key else "warm",
+        restore_state_key=restore_key,
+        context_signature=crawl_signature(),
+    )
 
 
-def browser_cdp_url() -> str:
-    cdp = os.environ.get("BROWSER_E2E_CDP_URL", "").strip()
-    if cdp:
-        return cdp
-    cdp = os.environ.get("BROWSER__E2E_CDP_URL", "").strip()
-    if cdp:
-        return cdp
-    cdp = os.environ.get("BROWSER__CDP_URL", "").strip()
-    if not cdp:
-        raise RuntimeError(
-            "Не задан CDP URL: BROWSER_E2E_CDP_URL (рекомендуется) или BROWSER__CDP_URL"
-        )
-    return cdp
+def fetch_request(url: str = "https://example.com") -> BrowserFetchRequest:
+    return BrowserFetchRequest(
+        url=url,
+        wait_policy="domcontentloaded",
+        screenshot=False,
+        snapshot=False,
+        capture_pdf=False,
+        navigation_timeout_ms=60_000,
+    )

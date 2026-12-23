@@ -18,7 +18,7 @@ _TEXT_MARKER = "VISION_PAGE_RASTER_MARKER"
 
 
 @pytest.mark.asyncio
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_forced_lane_vision_pdf_page_raster_bytes(
     mock_llm_with_queue: Callable[[list[str]], None],
 ) -> None:

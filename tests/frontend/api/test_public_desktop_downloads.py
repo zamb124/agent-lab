@@ -13,7 +13,7 @@ from apps.frontend.config import DesktopReleaseConfig, get_frontend_settings
 from apps.frontend.services.desktop_release_service import DesktopReleaseService
 from core.errors.boundary import PlatformNotFoundError, PlatformUnavailableError
 from core.files.object_store.gate import raise_object_read_error
-from core.files.object_store.s3_client import S3ClientFactory
+from core.files.object_store.s3_client import S3Client
 from core.types import parse_json_object
 
 _MANIFEST_BYTES = (
@@ -25,9 +25,8 @@ _ASSET_BYTES = bytes(range(256)) * 2
 
 
 @pytest_asyncio.fixture
-async def desktop_release_mirror(unique_id: str) -> AsyncIterator[tuple[str, ...]]:
+async def desktop_release_mirror(s3_client: S3Client, unique_id: str) -> AsyncIterator[tuple[str, ...]]:
     """Кладёт deterministic latest/versioned артефакты в реальный platform bucket."""
-    client = S3ClientFactory.create_platform_client()
     prefix = get_frontend_settings().desktop_release.object_prefix
     version = f"0.0.0-test-{unique_id}"
     keys = [
@@ -35,25 +34,13 @@ async def desktop_release_mirror(unique_id: str) -> AsyncIterator[tuple[str, ...
         f"{prefix}/latest/{_ASSET_NAME}",
         f"{prefix}/versions/{version}/{_ASSET_NAME}",
     ]
-    _ = await client.upload_bytes(
-        _MANIFEST_BYTES,
-        keys[0],
-        content_type="application/octet-stream",
-    )
-    _ = await client.upload_bytes(
-        _ASSET_BYTES,
-        keys[1],
-        content_type="application/octet-stream",
-    )
-    _ = await client.upload_bytes(
-        _ASSET_BYTES,
-        keys[2],
-        content_type="application/octet-stream",
-    )
-    yield (version, *keys)
-    for key in keys:
-        _ = await client.delete_file(key)
-    await client.close()
+    try:
+        for key, data in zip(keys, (_MANIFEST_BYTES, _ASSET_BYTES, _ASSET_BYTES), strict=True):
+            assert await s3_client.upload_bytes(data, key, content_type="application/octet-stream")
+        yield (version, *keys)
+    finally:
+        for key in keys:
+            _ = await s3_client.delete_file(key)
 
 
 @pytest.mark.asyncio

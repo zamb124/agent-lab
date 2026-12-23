@@ -16,7 +16,7 @@ from core.a2a.codec import (
 from core.a2a.task_json import task_response_text
 from core.a2a.task_projection import TaskProjectionAccumulator
 from core.a2a.task_stream import parse_event, task_stream_channel
-from core.ai.runtime import synthesize_speech_audio, transcribe_audio_bytes
+from core.ai.runtime import company_speech_language, synthesize_speech_audio, transcribe_audio_bytes
 from core.billing.service import COST_ORIGIN_PLATFORM
 from core.billing.speech_usage import record_stt_usage_span, record_tts_usage_span
 from core.capabilities.cancellation import TaskCancellation
@@ -28,7 +28,6 @@ from core.i18n import t
 from core.identity.employee_turn import EMPLOYEE_ADDRESSED, TURN_TTL, EmployeeSpeech, EmployeeTurn
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User
-from core.models.voice_models import CompanyVoiceProvider
 from core.ui_document.protocol import RESPONSE_ARTIFACT_NAME
 from core.worktracker.receipts import CREATE_WORK_ITEM, WorkItemReceipts
 
@@ -117,10 +116,7 @@ async def _reply(
 async def _creation_warning(company_id: str, voice: SpeechOverride, count: int) -> str:
     # A model may say "done" even after a rejected or partial write.
     # Never repeat that claim or read a raw tool error to the room.
-    locale = voice.language
-    if not locale:
-        settings = await CompanyVoiceProvider.by_kind(company_id=company_id, kind="tts")
-        locale = settings.language if settings else None
+    locale = await company_speech_language(company_id, voice)
     language = Language.EN if locale and locale.lower().startswith("en") else Language.RU
     key = "employee_partial" if count else "employee_unconfirmed"
     return await asyncio.to_thread(t, f"sync.call_overlay.{key}", language)

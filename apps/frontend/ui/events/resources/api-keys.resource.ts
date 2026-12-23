@@ -101,6 +101,15 @@ export const routerProjectsResource = createResourceCollection<RouterProjectBudg
     mapItem: readRouterProject,
 });
 
+export const routerActivityOp = createAsyncOp({
+    name: 'frontend/router_project_activity',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    silent: true,
+    commandType: 'frontend/router_project_activity/load_requested',
+    restMirror: { method: 'GET', path: '/frontend/api/api-keys/project-activity' },
+});
+
 export const updateRouterLimitsOp = createAsyncOp({
     name: 'frontend/router_project_limits_update',
     transport: 'ws',
@@ -116,6 +125,7 @@ export const updateRouterLimitsOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/router_project_activity': typeof routerActivityOp;
         'frontend/router_project_models': typeof routerCatalogResource;
         'frontend/router_project_limits': typeof routerProjectsResource;
         'frontend/router_project_limits_update': typeof updateRouterLimitsOp;

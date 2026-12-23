@@ -24,6 +24,8 @@ struct Grant {
     credential: Credential,
     egress: Egress,
     cost_origin: Payer,
+    #[serde(default)]
+    free_pool: bool,
     reservation_id: Option<String>,
     #[serde(default)]
     can_replace_proxy: bool,
@@ -47,9 +49,12 @@ pub fn fields(data: &Value) -> Option<Vec<&String>> {
                 | "base_url"
                 | "provider"
                 | "models"
+                | "fallbacks"
+                | "chain"
                 | "route"
                 | "headers"
                 | "cost_origin"
+                | "free_pool"
                 | "authorization"
                 | "proxy"
                 | "egress"
@@ -96,8 +101,13 @@ impl Route {
             return None;
         }
         let needs_usd = match (grant.cost_origin, grant.reservation_id.as_deref()) {
-            (Payer::Company, None) => false,
-            (Payer::Platform, Some(id)) if !id.trim().is_empty() => grant.adapter.requires_usd(),
+            (Payer::Company, None) if !grant.free_pool => false,
+            (Payer::Platform, Some(id)) if !id.trim().is_empty() => {
+                if grant.free_pool && path != "chat/completions" {
+                    return None;
+                }
+                !grant.free_pool && grant.adapter.requires_usd()
+            }
             _ => return None,
         };
         crate::providers::cache::bind(data, path, grant.cache_scope.as_deref())?;
@@ -193,6 +203,8 @@ mod tests {
                                                 | "responses"
                                                 | "embeddings"
                                                 | "rerank"
+                                                | "images/generations"
+                                                | "images/edits"
                                         ))
                         }
                     };
@@ -213,12 +225,32 @@ mod tests {
     }
 
     #[test]
+    fn only_control_can_approve_zero_price_chat_without_dollar_usage() {
+        assert!(fields(&json!({"free_pool":true})).is_none());
+        let path = "chat/completions";
+        let mut input = json!({"messages":[{"role":"user","content":"test"}]});
+        let (op, _) = Operation::parse(path, &HeaderMap::new(), &mut input, true).unwrap();
+        let mut permission = grant("authorization");
+        permission["adapter"] = json!("openrouter");
+        permission["cost_origin"] = json!("platform");
+        permission["reservation_id"] = json!("operation");
+        for free in [false, true] {
+            permission["free_pool"] = json!(free);
+            let route = Route::bind(permission.clone(), &op, path, &mut input).unwrap();
+            assert_eq!(route.needs_usd, !free);
+        }
+        permission["reservation_id"] = Value::Null;
+        assert!(Route::bind(permission, &op, path, &mut input).is_none());
+    }
+
+    #[test]
     fn invalid_grants_cannot_fall_back_to_the_default() {
         let mut input = json!({"input":"test"});
         let path = "responses";
         let (op, _) = Operation::parse(path, &HeaderMap::new(), &mut input, false).unwrap();
         for (name, value) in [
             ("adaptor", json!("openrouter")),
+            ("free_pool", json!(true)),
             ("adapter", Value::Null),
             ("endpoint", json!("https://vendor.example/v1?route=other")),
             ("provider_model", json!(" ")),

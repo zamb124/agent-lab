@@ -5,14 +5,16 @@ edition = "2024"
 publish = false
 
 [dependencies]
-axum = { version = "0.8", features = ["multipart"] }
+axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.22"
 futures-util = "0.3"
+imagesize = { version = "0.15", default-features = false, features = ["jpeg", "png", "webp"] }
 prometheus = { version = "0.14", default-features = false }
 ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time"] }
+tokio-tungstenite = "0.29"
 tower = { version = "0.5", features = ["timeout", "util"] }
 uuid = { version = "1", features = ["v4"] }

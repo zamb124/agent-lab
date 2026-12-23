@@ -131,9 +131,6 @@ ATTR_LLM_CONTEXT_MAX_INPUT_TOKENS = "platform.llm.context.max_input_tokens"
 ATTR_LLM_CONTEXT_MODEL_CONTEXT_LENGTH = "platform.llm.context.model_context_length"
 ATTR_LLM_CONTEXT_COMPILE_MS = "platform.llm.context.compile_ms"
 ATTR_LLM_CONTEXT_TOOL_BLOCKS_COMPACTED = "platform.llm.context.tool_blocks_compacted"
-# число LLM-попыток внутри одной операции (retry) и тип последней ошибки попытки
-ATTR_LLM_ATTEMPTS = "platform.llm.attempts"
-ATTR_LLM_ATTEMPT_ERROR = "platform.llm.attempt_error"
 
 ATTR_TASK_QUEUE_WAIT_MS = "platform.task.queue_wait_ms"
 ATTR_TASK_LOCK_WAIT_MS = "platform.task.lock_wait_ms"

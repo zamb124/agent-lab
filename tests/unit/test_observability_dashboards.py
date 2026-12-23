@@ -1,31 +1,17 @@
-import json
 import re
-from pathlib import Path
 
 import pytest
 import yaml
 
-# Источник правды для дашбордов / Loki / Alloy / Grafana provisioning — Helm chart files.
-_OBSERVABILITY_FILES = Path(__file__).parents[2] / "deploy" / "helm" / "agent-lab" / "files"
-DASHBOARDS_DIR = _OBSERVABILITY_FILES / "dashboards"
-ALERTS_DIR = _OBSERVABILITY_FILES / "grafana-alerts"
-OBSERVABILITY_DIR = _OBSERVABILITY_FILES
+from tests.fixtures.grafana import ALERTS_DIR, OBSERVABILITY_DIR, load_dashboards
 
 LOKI_DATASOURCE_UID = "loki"
 TEMPO_DATASOURCE_UID = "tempo"
 
 
-def _load_dashboards():
-    dashboards = {}
-    for path in sorted(DASHBOARDS_DIR.glob("*.json")):
-        with open(path, encoding="utf-8") as f:
-            dashboards[path.name] = json.load(f)
-    return dashboards
-
-
 @pytest.fixture(scope="module")
 def dashboards():
-    return _load_dashboards()
+    return load_dashboards()
 
 
 class TestDashboardStructure:

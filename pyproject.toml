@@ -3,13 +3,10 @@ name = "agent-lab"
 version = "0.1.0"
 description = "Agent Platform - платформа агентских систем"
 license = "Elastic-2.0"
-# Python 3.14 — single target. Локально на macOS: 3.14 GIL build (cp314). В Docker:
-# 3.14t free-threaded (cp314t), закрепляется в Dockerfile + Helm PYTHON_GIL=0.
-# requires-python оставляем диапазоном, чтобы оба ABI считались валидными.
+# requires-python constrains the language. Check the free-threaded ABI in the runtime.
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "google-auth>=2.62.0",
-    "greenlet>=3.5.6",
     "num2words>=0.5.14",
     "pyahocorasick>=2.3.1",
     "playwright-stealth>=2.0.3",
@@ -42,17 +39,12 @@ members = ["sdk"]
 linnex-platform-sdk = { workspace = true }
 
 [tool.uv]
-default-groups = [
-    "core",
-    "agents",
-    "worker-base",
-    "rag-worker",
-    "networkle",
-    "rag",
-    "litserve",
-    "sync",
-    "dev",
-]
+default-groups = ["platform", "inference", "sync", "dev"]
+
+# PyMuPDF 1.28.2 defaults to abi3. Its generated SWIG traceback code also
+# refers to the old Python string API when built against the full 3.14t ABI.
+[tool.uv.extra-build-variables]
+pymupdf = { PYMUPDF_SETUP_PY_LIMITED_API = "0", CXX = "c++ -std=c++14 -DPyString_FromString=PyUnicode_FromString" }
 
 [build-system]
 requires = ["hatchling"]
@@ -76,26 +68,38 @@ ignore = ["E501"]
 
 [tool.basedpyright]
 exclude = [
+    "apps/router/target",
+    "apps/sandbox/target",
     "sdk/sandbox/examples",
 ]
 
 [dependency-groups]
-core = [
-    "fastapi>=0.162.0",
+platform = [
+    {include-group = "core"},
+    {include-group = "agents"},
+    "tiktoken>=0.14.0",
+]
+
+client = [
+    "httpx2[http2]>=2.16.0",
     "pydantic>=2.14.1",
+    "pyyaml>=6.0.3",
+    "pillow>=13.0.0",
+]
+
+core = [
+    {include-group = "client"},
+    "fastapi>=0.162.0",
     "a2a-sdk>=1.3.0,<2",
     "pydantic-settings>=2.16.2",
     "granian>=2.8.6",
     "asyncpg>=0.32.0",
     "redis>=8.1.0",
-    "httpx2[http2]>=2.16.0",
-    "aioboto3>=15.5.0",
-    "boto3>=1.40.61",
+    "aiobotocore>=3.0",
+    "botocore>=1.40.61",
     "bcrypt>=5.0.0",
-    # tokie (зависимость chonkie 1.6+) публикует колёса cp314, но не cp314t.
-    # check-ft-wheels ставит группу core на 3.14t только из колёс.
-    "chonkie>=1.5.6,<1.6",
-    "tree-sitter-language-pack>=1.22.1",
+    "tree-sitter>=0.27.0",
+    "tree-sitter-language-pack>=2.2.0",
     "authlib>=1.9.1",
     "itsdangerous>=2.2.0",
     "jsonschema>=4.26.0",
@@ -106,19 +110,15 @@ core = [
     "python-multipart>=0.0.32",
     "pyjwt>=2.15.1",
     "python-dotenv>=1.2.4",
-    "pyyaml>=6.0.3",
-    "pywebpush>=2.5.0",
     "opentelemetry-instrumentation-asyncpg>=0.66b1",
     "pgvector>=0.5.1",
     "croniter>=6.2.4",
     "markdown>=3.11.2",
     "python-docx>=1.2.0",
     "openpyxl>=3.1.5",
-    "pillow>=13.0.0",
     "pillow-heif>=1.8.1",
     "docxtpl>=0.20.2",
-    "reportlab>=5.1.0",
-    "unstructured[xlsx]>=0.21.5",
+    "unstructured[xlsx]>=0.27.39",
     "python-pptx>=1.0.2",
     "striprtf>=0.0.35",
     "libarchive-c>=5.3",
@@ -127,7 +127,6 @@ core = [
     "ebooklib>=0.20",
     "beautifulsoup4>=4.15.0",
     "extract-msg>=0.57.1",
-    "yt-dlp>=2026.10.26",
     "structlog>=26.1.0",
     "trafilatura>=2.3.1",
     "aiosmtplib>=5.1.3",
@@ -142,37 +141,18 @@ agents = [
     "pymupdf>=1.28.2,<2.0",
     "simpleeval>=1.0.8",
     "openai>=3.40.0",
-    "Pillow>=13.0.0",
     "sse-starlette>=3.6.0",
     "pydub>=0.25.1",
     "taskiq>=0.13.0",
     "taskiq-redis>=1.2.4",
 ]
 
-worker-base = [
-    "taskiq>=0.13.0",
-    "taskiq-redis>=1.2.4",
-    "openai>=3.40.0",
-]
-
-rag-worker = [
-    "tiktoken>=0.14.0",
-    "beautifulsoup4>=4.15.0",
-]
-
-networkle = [
-    "tiktoken>=0.14.0",
-]
-
-rag = [
-    "tiktoken>=0.14.0",
-]
-
-# Зависимости GPU-пода provider_litserve (локальный инференс embedding/rerank/STT/TTS/VAD).
+# Зависимости GPU-пода inference (локальный инференс embedding/rerank/STT/TTS/VAD).
 # В Dockerfile.base они не входят — общий образ их не тянет; в Dockerfile.base.gpu — да.
-litserve = [
-    "flagembedding>=1.4.2",
-    "litserve>=0.2.19",
+inference = [
+    "torch>=2.15.0",
+    "torchaudio>=2.11.1",
+    "accelerate>=1.15.0",
     "sentence-transformers>=6.2.0",
     "transformers>=5.21.0",
     "silero-vad>=6.2.3",
@@ -181,20 +161,7 @@ litserve = [
     "hydra-core>=1.3.8",
     "omegaconf>=2.3.1",
     "pyannote-audio>=4.0.7",
-]
-
-# Зависимости пода apps/voice (voice gateway): in-process стейтфул Silero VAD
-# для streaming-диктовки (`silero_local`). Пакет держит веса модели в wheel,
-# весит ~11 MB и не тянет torchaudio/onnxruntime (torch уже в образе).
-voice = [
-    "silero-vad>=6.2.3",
-]
-
-llm-model = [
-    "torch>=2.15.0",
-    "transformers>=5.21.0",
-    "accelerate>=1.15.0",
-    "bitsandbytes>=0.50.2",
+    "sentencepiece>=0.2.3",
 ]
 
 sync = [
@@ -211,24 +178,30 @@ docs = [
     "zensical>=0.0.73",
 ]
 
-dev = [
-    "skia-python>=144.1",
-    "pillow>=13.0.0",
+python-lsp = ["basedpyright>=1.40.2"]
+wheel-tools = ["packaging>=26.4"]
+
+desktop-window = [
+    {include-group = "client"},
+    "filelock>=3.32.7",
     "pytest>=9.2.0",
+]
+
+dev = [
+    {include-group = "desktop-window"},
+    {include-group = "browser"},
+    {include-group = "wheel-tools"},
+    {include-group = "python-lsp"},
+    "skia-python>=144.1",
     "pytest-asyncio>=1.4.1",
     "pytest-cov>=7.1.0",
-    "pytest-xdist>=3.8.0",
+    "pytest-xdist>=3.9.0",
     "pytest-rerunfailures>=16.7",
-    "filelock>=3.32.7",
     "ruff>=0.17.3",
-    "websockets>=17.3",
     "schemathesis>=4.32.7",
     "coverage>=7.17.0",
     "pytest-timeout>=2.4.0",
-    "playwright>=1.64.1",
     "xlwt>=1.3.0",
-    "basedpyright>=1.40.2",
-    "sqlalchemy>=2.1.6",
     "scipy-stubs>=1.18.1.1",
     "protoc-wheel-0==30.2",
 ]

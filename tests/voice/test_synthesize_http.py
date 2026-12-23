@@ -10,7 +10,7 @@ Streaming chunked TTS: клиент шлёт текст, получает пот
 * если потоковый TTS не отдал ни одного чанка — ``502``, без ``200`` с пустым телом;
 * валидация: пустой ``text`` → ``422``;
 * заголовок ``X-Voice-Provider`` проставляется;
-* ошибка batch TTS от ``provider_litserve`` в форме ``TTSLitserveHttpError``
+* ошибка batch TTS от ``inference`` в форме ``TTSInferenceHttpError``
   (например ``422`` за невалидный вход локального TTS) маппится в тот же HTTP-код
   на ``/synthesize``, не ``500``.
 """
@@ -27,7 +27,7 @@ import pytest
 from httpx2 import AsyncClient
 
 from core.clients.speech_override import SpeechOverride
-from core.clients.tts_client import TTSLitserveHttpError
+from core.clients.tts_client import TTSInferenceHttpError
 from core.clients.tts_streaming import BaseTTSStreamer
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 
@@ -143,19 +143,19 @@ async def test_synthesize_zero_audio_returns_502(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(15)
-async def test_synthesize_litserve_upstream_422_returns_same_detail(
+async def test_synthesize_inference_upstream_422_returns_same_detail(
     voice_client: AsyncClient,
     auth_headers_system: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
     unique_id: str,
 ) -> None:
-    """Ошибка batch TTS от litserve (например, невалидный вход локального TTS) → HTTP 422, не 500."""
+    """Ошибка batch TTS от inference (например, невалидный вход локального TTS) → HTTP 422, не 500."""
 
-    class _Litserve422Streamer(BaseTTSStreamer):
+    class _Inference422Streamer(BaseTTSStreamer):
         @property
         @override
         def provider(self) -> str:
-            return "litserve"
+            return "inference"
 
         @property
         @override
@@ -179,19 +179,19 @@ async def test_synthesize_litserve_upstream_422_returns_same_detail(
                 if piece == "\0":
                     yield b""
                     return
-                raise TTSLitserveHttpError(
+                raise TTSInferenceHttpError(
                     status_code=422,
-                    detail=f"litserve-reject-{unique_id}",
-                    url="http://127.0.0.1:8014/v1/audio/speech",
+                    detail=f"inference-reject-{unique_id}",
+                    url="http://127.0.0.1:9030/internal/inference/v1/audio/speech",
                 )
 
     async def _fake_create_voice_tts_streamer(
         *, company_id: str, override: SpeechOverride | None = None
-    ) -> _Litserve422Streamer:
+    ) -> _Inference422Streamer:
         if company_id == "":
             raise AssertionError("company_id must be non-empty")
         _ = override
-        return _Litserve422Streamer()
+        return _Inference422Streamer()
 
     monkeypatch.setattr(
         "apps.voice.api.synthesize.create_voice_tts_streamer",
@@ -205,7 +205,7 @@ async def test_synthesize_litserve_upstream_422_returns_same_detail(
     )
 
     assert response.status_code == 422, response.text
-    assert f"litserve-reject-{unique_id}" in response.text
+    assert f"inference-reject-{unique_id}" in response.text
 
 
 @pytest.mark.asyncio
@@ -221,7 +221,7 @@ async def test_synthesize_upstream_connect_error_returns_503(
         @property
         @override
         def provider(self) -> str:
-            return "litserve"
+            return "inference"
 
         @property
         @override
@@ -337,3 +337,60 @@ async def test_synthesize_merges_multi_wav_chunks_into_one_playable_file(
 
     with wave.open(io.BytesIO(body), "rb") as w:
         assert w.getnframes() == 120
+
+
+@pytest.mark.parametrize("finish", ["complete", "disconnect", "failure"])
+async def test_pcm_stream_delivery_and_cleanup(monkeypatch, finish, frontend_di, unique_id):
+    """First audio must be available while the second chunk is still pending."""
+    from apps.voice.api.synthesize import SynthesizeRequest, synthesize
+    from core.tracing.models import Span
+    from core.tracing.tracer import get_tracer
+    from tests.voice.builders import FakeTTSStreamer
+
+    events = []
+
+    class Streamer(FakeTTSStreamer):
+        async def astream(self, text_stream):
+            async for text in text_stream:
+                assert text == "Ответ"
+            events.append("first")
+            yield b"first"
+            events.append("second")
+            if finish == "failure":
+                raise ValueError("interrupted synthesis")
+            yield b"second"
+
+        async def close(self):
+            events.append("closed")
+
+    async def provide_streamer(*, company_id, override):
+        assert company_id == "system"
+        return Streamer()
+
+    async def delivered_sizes():
+        spans = await Span.list_for_trace_by_start_time_asc(trace_id)
+        return [span.attributes["total_audio_bytes"] for span in spans if span.event_type == "speech.tts"]
+
+    monkeypatch.setattr("apps.voice.api.synthesize.create_voice_tts_streamer", provide_streamer)
+    async with get_tracer().resource_root_span(
+        "voice.test", resource_type="voice", resource_id=unique_id,
+    ) as span:
+        trace_id = format(span.get_span_context().trace_id, "032x")
+        response = await synthesize(SynthesizeRequest(text="Ответ"), frontend_di)
+        body = response.body_iterator
+        assert await anext(body) == b"first"
+        assert events == ["first"]
+        assert await delivered_sizes() == []
+        if finish == "disconnect":
+            await body.aclose()
+            assert events == ["first", "closed"]
+            assert await delivered_sizes() == []
+        elif finish == "failure":
+            with pytest.raises(ValueError, match="interrupted synthesis"):
+                await anext(body)
+            assert events == ["first", "second", "closed"]
+            assert await delivered_sizes() == []
+        else:
+            assert [chunk async for chunk in body] == [b"second"]
+            assert events == ["first", "second", "closed"]
+            assert await delivered_sizes() == [11]

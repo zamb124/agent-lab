@@ -16,6 +16,7 @@ from core.capabilities.codegen import SandboxCodegenCapabilityArgs
 from core.capabilities.models import function_sandbox_policy
 from core.capabilities.sandbox_codegen import _result_validator
 from core.clients.service_client import ServiceClientError
+from core.errors.boundary import InvalidOperationArguments
 from core.types import JsonObject, require_json_object
 from tests.capabilities.requests_factory import capability_request, python_codegen_responses
 
@@ -34,6 +35,10 @@ def test_codegen_strict_provider_round_trip(ready: bool) -> None:
     function = require_json_object(sandbox_codegen.to_openai_schema()["function"])
     schema = require_json_object(function["parameters"])
     payload: JsonObject = dict.fromkeys(require_json_object(schema["properties"]))
+    assert "model" not in payload
+    for parameters in (SandboxCodegenArgs, SandboxCodegenCapabilityArgs):
+        with pytest.raises(ValidationError):
+            _ = parameters.model_validate({"task": "x", "model": "openai:gpt-4"})
     payload.update(run_args='{"x":42}')
     if ready:
         payload.update(code="async def run(args, state): return args['x']")
@@ -199,13 +204,13 @@ async def test_no_automatic_replay_after_gateway_call(
     await mock_llm_redis(python_codegen_responses(
         'await files.list(limit=1)\nraise ValueError("after gateway")', "return 42",
     ))
-    with pytest.raises(ServiceClientError) as failed:
+    with pytest.raises(InvalidOperationArguments, match="sandbox.codegen: user failed") as failed:
         await sandbox_client.call(capability_request(
             "sandbox.codegen", {"task": "files.list then fail", "max_iterations": 2},
             user_id=system_user_id, allowed_capabilities=["sandbox.codegen", "files.list"],
         ))
-    assert failed.value.status_code == 400
-    assert "sandbox.codegen: user failed" in str(failed.value)
+    cause = failed.value.__cause__
+    assert isinstance(cause, ServiceClientError) and cause.status_code == 400
     assert len(await mock_llm_capture()) == 1
 
 

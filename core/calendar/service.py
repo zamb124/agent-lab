@@ -896,7 +896,8 @@ class CalendarService:
             else:
                 body["calendar_event_id"] = event_id
                 response = await self._service_client.post("sync", path, json=body)
-            data = require_json_object(response, "Sync call link response")
+            operation = "update" if prev_token else "create"
+            data = require_json_object(response, f"Sync call link {operation} response")
             token = data.get("link_token")
             if not isinstance(token, str) or token == "":
                 raise ValueError("sync calls/links response has no link_token")

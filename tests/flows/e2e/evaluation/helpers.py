@@ -14,40 +14,17 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationCase,
     EvaluationCaseRun,
     EvaluationCaseRunState,
+    EvaluationEventType,
     EvaluationRubricWithVersion,
+    EvaluationRunEvent,
     EvaluationRunState,
     EvaluationRunWithCases,
     EvaluationSuite,
 )
 from core.clients.llm.mock import MockLLMQueuedResponse
+from core.pagination import ListResponse
 
 JudgeSeedFn = Callable[[list[MockLLMQueuedResponse]], Awaitable[None]]
-
-
-async def create_echo_flow(client: AsyncClient, flow_id: str) -> None:
-    response = await client.post(
-        "/flows/api/v1/flows/",
-        json={
-            "flow_id": flow_id,
-            "name": "Evaluation Lab Matrix Flow",
-            "entry": "echo",
-            "nodes": {
-                "echo": {
-                    "node_type": "code",
-                    "code": (
-                        "async def run(args, state):\n"
-                        "    content = state['content']\n"
-                        "    state['answer'] = '42'\n"
-                        "    state['structured_output'] = {'answer': '42', 'ok': True}\n"
-                        "    state['response'] = f'Echo: {content} / answer=42'\n"
-                        "    return state\n"
-                    ),
-                }
-            },
-            "edges": [{"from_node": "echo", "to_node": None}],
-        },
-    )
-    assert response.status_code == 200, response.text
 
 
 async def put_flow_nodes(
@@ -116,14 +93,21 @@ async def ensure_judge_and_tester_nodes(
     )
 
 
-async def create_suite(client: AsyncClient, flow_id: str, name: str) -> EvaluationSuite:
+async def create_suite(
+    client: AsyncClient,
+    flow_id: str,
+    name: str,
+    *,
+    description: str = "Evaluation matrix suite",
+    tags: Sequence[str] = ("e2e", "matrix"),
+) -> EvaluationSuite:
     response = await client.post(
         "/flows/api/v1/evaluation/suites",
         json={
             "flow_id": flow_id,
             "name": name,
-            "description": "Evaluation matrix suite",
-            "tags": ["e2e", "matrix"],
+            "description": description,
+            "tags": list(tags),
         },
     )
     assert response.status_code == 200, response.text
@@ -135,6 +119,7 @@ async def create_rubric(
     flow_id: str,
     name: str,
     *,
+    description: str = "Matrix rubric",
     prompt: str = "Response must satisfy the rubric.",
     pass_threshold: float = 7.0,
 ) -> EvaluationRubricWithVersion:
@@ -145,7 +130,7 @@ async def create_rubric(
             "name": name,
             "prompt": prompt,
             "pass_threshold": pass_threshold,
-            "description": "Matrix rubric",
+            "description": description,
             "tags": ["rubric"],
         },
     )
@@ -241,6 +226,13 @@ async def create_run(
     raise AssertionError(last_error)
 
 
+_TERMINAL_RUN_EVENT_TYPES = {
+    EvaluationEventType.RUN_FINISHED,
+    EvaluationEventType.RUN_FAILED,
+    EvaluationEventType.RUN_CANCELED,
+}
+
+
 async def wait_for_run(
     client: AsyncClient,
     run_id: str,
@@ -261,7 +253,15 @@ async def wait_for_run(
         payload = EvaluationRunWithCases.model_validate(response.json())
         last_payload = payload
         if payload.run.state in terminal_states:
-            return payload
+            # State становится terminal до commit terminal-event в ledger —
+            # ждём событие, иначе assert по events ловит гонку.
+            events_response = await client.get(
+                f"/flows/api/v1/evaluation/runs/{run_id}/events"
+            )
+            assert events_response.status_code == 200, events_response.text
+            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
+            if any(item.event_type in _TERMINAL_RUN_EVENT_TYPES for item in events.items):
+                return payload
         await asyncio.sleep(0.2)
     raise AssertionError(f"Evaluation run did not finish: {last_payload}")
 

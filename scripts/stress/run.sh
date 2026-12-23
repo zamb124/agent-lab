@@ -28,8 +28,10 @@ case "$PROFILE" in
   smoke)
     RATE="${RATE:-1}"
     DURATION="${DURATION:-20s}"
-    PRE_ALLOCATED_VUS="${PRE_ALLOCATED_VUS:-5}"
     MAX_VUS="${MAX_VUS:-20}"
+    # Allocate before the clock starts. Cold VU creation drops arrivals
+    # while the first graph tasks are still running in Kata.
+    PRE_ALLOCATED_VUS="${PRE_ALLOCATED_VUS:-$MAX_VUS}"
     ;;
   local)
     RATE="${RATE:-5}"
@@ -69,20 +71,13 @@ if [[ -n "$RPS" ]]; then
   fi
 fi
 
-SCRIPT_SRC="$ROOT_DIR/scripts/stress/services/$SERVICE.ts"
-if [[ ! -f "$SCRIPT_SRC" ]]; then
-  echo "Stress service script not found: $SCRIPT_SRC" >&2
-  exit 2
+SCRIPT="${STRESS_BUNDLE:-$ROOT_DIR/scripts/stress/.dist/services/$SERVICE.js}"
+if [[ ${1:-} == --build || -z ${STRESS_BUNDLE:-} ]]; then
+  mkdir -p "$(dirname "$SCRIPT")"
+  "$ROOT_DIR/node_modules/.bin/esbuild" "$ROOT_DIR/scripts/stress/services/$SERVICE.ts" \
+    --bundle --format=esm --platform=neutral --external:k6 --external:k6/* --log-level=warning --outfile="$SCRIPT"
+  if [[ ${1:-} == --build ]]; then exit 0; fi
 fi
-
-SCRIPT="$ROOT_DIR/scripts/stress/.dist/services/$SERVICE.js"
-ESBUILD="$ROOT_DIR/node_modules/.bin/esbuild"
-if [[ ! -x "$ESBUILD" ]]; then
-  echo "esbuild not found at $ESBUILD; run npm install" >&2
-  exit 2
-fi
-mkdir -p "$(dirname "$SCRIPT")"
-"$ESBUILD" "$SCRIPT_SRC" --bundle --format=esm --platform=neutral --external:k6 --external:k6/* --log-level=warning --outfile="$SCRIPT"
 
 if ! command -v k6 >/dev/null 2>&1; then
   echo "k6 is required. Install Grafana k6 and rerun make stress." >&2
@@ -121,6 +116,21 @@ if [[ "${DRY_RUN:-${STRESS_DRY_RUN:-}}" == "1" || "${DRY_RUN:-${STRESS_DRY_RUN:-
 fi
 
 k6 run "$SCRIPT"
+
+# Managed runs validate the same receipt in Run.stress, even if k6 exits nonzero.
+if [[ "$SERVICE" == flows && -z ${STRESS_BUNDLE:-} ]]; then
+  PYTHONPATH="$ROOT_DIR" uv run --project "$ROOT_DIR" --no-sync python - "$RESULTS_DIR/summary.json" <<'PYTHON'
+import sys
+from pathlib import Path
+
+from scripts.testing.inventory import verify_stress
+
+try:
+    verify_stress(Path(sys.argv[1]))
+except (OSError, ValueError) as exc:
+    sys.exit(f"Incomplete stress run: {exc}")
+PYTHON
+fi
 
 echo ""
 echo "Reports:"

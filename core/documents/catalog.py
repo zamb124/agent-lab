@@ -11,7 +11,7 @@ from oxyde import Index as OxydeIndex
 from oxyde import atomic, execute_raw
 
 from core.documents.names import title_key, validate_segment
-from core.errors.boundary import PlatformNotFoundError
+from core.errors.boundary import PlatformConflictError, PlatformNotFoundError
 from core.files.create_spec import FileSourceKind
 from core.files.models import FileRecord
 from core.models.platform_model import PlatformModel, instant_field
@@ -191,88 +191,47 @@ class DocumentCatalog(PlatformModel):
     ) -> tuple[Self, bool]:
         segment = validate_segment(title)
         key = title_key(segment)
-        existing = await cls.child_by_title_key(
-            company_id=company_id,
-            namespace=namespace,
-            parent_catalog_id=parent_catalog_id,
-            key=key,
-        )
+
+        async def lookup() -> Self | None:
+            row = await cls.child_by_title_key(
+                company_id=company_id, namespace=namespace, parent_catalog_id=parent_catalog_id, key=key,
+            )
+            if row is not None and source_object is not None and row.source_object != source_object:
+                raise PlatformConflictError("Catalog name belongs to a different source")
+            return row
+
+        existing = await lookup()
         if existing is not None:
             return existing, False
         if owner_user_id.strip() == "":
             raise ValueError("owner_user_id is required")
-        catalog_id = uuid.uuid4().hex
         now = utcnow()
         async with atomic(using="shared"):
-            if parent_catalog_id is None:
-                inserted = await execute_raw(
-                    """
-                    INSERT INTO document_catalogs (
-                        catalog_id, company_id, namespace, parent_catalog_id, title, title_key,
-                        managed, source_object, company_visible, owner_user_id, authz_synced_at,
-                        rag_index_enabled, rag_index_include_subcatalogs, rag_index_search_options,
-                        rag_index_updated_at, created_at, updated_at
-                    ) VALUES (
-                        $1, $2, $3, NULL, $4, $5, $6, $7, $8, $9, NULL,
-                        FALSE, FALSE, NULL, NULL, $10, $10
-                    )
-                    ON CONFLICT (company_id, namespace, title_key) WHERE parent_catalog_id IS NULL
-                    DO NOTHING
-                    RETURNING catalog_id
-                    """,
-                    [
-                        catalog_id,
-                        company_id,
-                        namespace,
-                        segment,
-                        key,
-                        managed,
-                        source_object,
-                        company_visible,
-                        owner_user_id,
-                        now,
-                    ],
-                    using="shared",
+            # Concurrent inserts can hit either the path or the source index.
+            # Read the winner in a fresh statement after PostgreSQL resolves the conflict.
+            inserted = await execute_raw(
+                """
+                INSERT INTO document_catalogs (
+                    catalog_id, company_id, namespace, parent_catalog_id, title, title_key,
+                    managed, source_object, company_visible, owner_user_id, authz_synced_at,
+                    rag_index_enabled, rag_index_include_subcatalogs, rag_index_search_options,
+                    rag_index_updated_at, created_at, updated_at
+                ) VALUES (
+                    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL,
+                    FALSE, FALSE, NULL, NULL, $11, $11
                 )
-            else:
-                inserted = await execute_raw(
-                    """
-                    INSERT INTO document_catalogs (
-                        catalog_id, company_id, namespace, parent_catalog_id, title, title_key,
-                        managed, source_object, company_visible, owner_user_id, authz_synced_at,
-                        rag_index_enabled, rag_index_include_subcatalogs, rag_index_search_options,
-                        rag_index_updated_at, created_at, updated_at
-                    ) VALUES (
-                        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NULL,
-                        FALSE, FALSE, NULL, NULL, $11, $11
-                    )
-                    ON CONFLICT (parent_catalog_id, title_key) WHERE parent_catalog_id IS NOT NULL
-                    DO NOTHING
-                    RETURNING catalog_id
-                    """,
-                    [
-                        catalog_id,
-                        company_id,
-                        namespace,
-                        parent_catalog_id,
-                        segment,
-                        key,
-                        managed,
-                        source_object,
-                        company_visible,
-                        owner_user_id,
-                        now,
-                    ],
-                    using="shared",
-                )
-            row = await cls.child_by_title_key(
-                company_id=company_id,
-                namespace=namespace,
-                parent_catalog_id=parent_catalog_id,
-                key=key,
+                ON CONFLICT DO NOTHING
+                RETURNING catalog_id
+                """,
+                [
+                    uuid.uuid4().hex, company_id, namespace, parent_catalog_id, segment, key,
+                    managed, source_object, company_visible, owner_user_id, now,
+                ],
+                using="shared",
             )
-        if row is None:
-            raise RuntimeError("catalog ensure did not return a row")
+            row = await lookup()
+            if row is None:
+                raise PlatformConflictError("Catalog source already exists at another path")
         return row, bool(inserted)
 
     @classmethod

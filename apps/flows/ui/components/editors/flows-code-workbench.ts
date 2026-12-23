@@ -101,6 +101,10 @@ export class FlowsCodeWorkbench extends PlatformElement {
                 flex-direction: column;
                 gap: 0;
             }
+            /* In a stacked inspector the toolbar and source share half the panel with Lara. */
+            @container node-panel (max-width: 820px) {
+                .settings-wrap > .sandbox-time { order: 1; }
+            }
             .entrypoint { flex: 1 1 16rem; min-width: 0; }
             .toolbar-start-wrap {
                 display: contents;

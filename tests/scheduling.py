@@ -3,7 +3,6 @@
 import asyncio
 import inspect
 import os
-import tomllib
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from itertools import islice
@@ -17,7 +16,10 @@ from xdist.remote import Producer
 from xdist.scheduler.load import LoadScheduling
 from xdist.workermanage import WorkerController
 
+from scripts.testing.paths import call_times
 from scripts.testing.resources import RESOURCE_DIR, startup, startup_status, wait_for_startup
+from scripts.testing.sandbox_kata import guest_slots
+from tests.core.files.corpus.models import CorpusFile
 from tests.fixtures.shared_setup import SharedFixture
 
 GUEST_BUDGET = pytest.StashKey[int | None]()
@@ -25,6 +27,7 @@ GUEST_BUDGET = pytest.StashKey[int | None]()
 
 class _DispatchPlan(BaseModel):
     capacities: list[int]
+    windows: frozenset[int]
     preparations: dict[str, frozenset[int]]
     builds: list[frozenset[int]]
 
@@ -46,8 +49,21 @@ def pytest_configure_node(node: _Node) -> None:
         node.workerinput["dispatch_file"] = str(directory / f"{uuid4().hex}.dispatch")
 
 
-GUEST_FIXTURES = frozenset({"vm", "sdk", "queued_flows", "editor_code", "director_flow", "share_session", "embed_stream"})
+GUEST_FIXTURES = frozenset({
+    "vm", "sdk", "sdk_actor", "queued_flows", "editor_code", "director_flow", "evaluation_flow", "slow_evaluation_flow", "share_session", "embed_stream",
+    "child_agent_with_code_interrupt",
+})
+_PREBUILT = {
+    "updater_key": "desktop-updater",
+    "typescript_sdk": "sdk-build",
+    "desktop_shell": "desktop-prepare",
+    "native_window_slot": "desktop-binary",
+}
 _SANDBOX_ACCESS = frozenset({"sandbox_client", "sandbox_services"})
+
+
+def _window(item: pytest.Item) -> bool:
+    return isinstance(item, pytest.Function) and "native_window_slot" in item.fixturenames
 
 
 def _resource(item: pytest.Item) -> str:
@@ -60,8 +76,6 @@ def _resource(item: pytest.Item) -> str:
         return "geo_read"
     if "telegram_poll" in fixtures:
         return "telegram"
-    if "native_window_slot" in fixtures or item.path.name == "desktop_mcp_pilot.py":
-        return "window"
     if item.get_closest_marker("livekit_egress"):
         return "egress"
     marker = item.get_closest_marker("sandbox_vm")
@@ -93,6 +107,8 @@ def _resource(item: pytest.Item) -> str:
         return "sandbox"
     if "require_sandbox" in fixtures:
         return "flows"
+    if _window(item):
+        return "window"
     if item.nodeid.startswith("tests/ui/"):
         return "ui"
     return "other"
@@ -103,11 +119,14 @@ def interleave[T](
     *,
     workers: int,
     sandbox_slots: int,
+    durations: dict[T, float] | None = None,
 ) -> list[T]:
-    """Merge in proportion to queue size. Preserve order within each resource."""
+    """Merge proportional queues. Keep constrained resources in collection order."""
     queues: dict[str, list[T]] = defaultdict(list)
     for resource, item in entries:
         queues[resource].append(item)
+    if durations and "other" in queues:
+        queues["other"] = spread_calls(queues["other"], durations)
     # Load gives each worker a pair on initial dispatch (maxschedchunk=1).
     # For a short VM queue keep those pairs on the available physical slots.
     # Otherwise time spent waiting for a guest consumes the other workers.
@@ -127,15 +146,26 @@ def interleave[T](
     return start + [item for _, item in ranked]
 
 
+def spread_calls[T](items: list[T], durations: dict[T, float]) -> list[T]:
+    """Start long calls early with a short lookahead so one worker cannot claim both."""
+    if not durations:
+        return items
+    slow = sorted((item for item in items if item in durations), key=durations.__getitem__, reverse=True)
+    remaining = iter(item for item in items if item not in durations)
+    result: list[T] = []
+    for item in slow:
+        result.append(item)
+        result.extend(islice(remaining, 1))
+    result.extend(remaining)
+    return result
+
+
 def _limits(guest_budget: int | None = None) -> dict[str, int]:
-    capacity = Path(__file__).resolve().parents[1] / "deploy/sandbox/capacity.toml"
-    with capacity.open("rb") as stream:
-        slots = tomllib.load(stream)["slots"]
-    if not isinstance(slots, int) or slots < 1:
-        raise pytest.UsageError(f"Invalid Sandbox capacity in {capacity}")
-    if guest_budget is not None:
-        slots = min(slots, guest_budget)
-    single = ("sandbox_exclusive", "telegram", "window", "egress", "geo_import")
+    try:
+        slots = guest_slots(guest_budget)
+    except ValueError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    single = ("sandbox_exclusive", "telegram", "egress", "geo_import")
     # The live Geo suite shares one browser GPU process. A burst of six
     # MapLibre pages can exhaust all six call deadlines at once.
     return {"sandbox": slots, **dict.fromkeys(single, 1), "geo_read": 3, "sandbox_pair": slots // 2}
@@ -163,10 +193,12 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     if not limits["sandbox_pair"] and "sandbox_pair" in resources.values():
         raise pytest.UsageError("Paired Sandbox calls require at least two Kata slots")
     if count > 1:
+        _, history = call_times()
         session.items[:] = interleave(
             # One queue per resource. Per-file queues put every Flows module
             # at rank zero and starve other services during the cold start.
             ((resource, item) for item, resource in resources.items()),
+            durations={item: history[item.nodeid] for item in resources if item.nodeid in history},
             workers=count,
             sandbox_slots=limits["sandbox"],
         )
@@ -176,7 +208,8 @@ def pytest_collection_finish(session: pytest.Session) -> None:
     builds: dict[tuple[str, str], set[int]] = defaultdict(set)
     for index, item in enumerate(session.items):
         if isinstance(item, pytest.Function):
-            language = item.callspec.params.get("language") if hasattr(item, "callspec") else None
+            params = item.callspec.params if hasattr(item, "callspec") else {}
+            language = params.get("language")
             marker = item.get_closest_marker("sandbox_vm")
             if marker and (family := marker.kwargs.get("build")):
                 if not isinstance(family, str) or not isinstance(language, str):
@@ -184,9 +217,19 @@ def pytest_collection_finish(session: pytest.Session) -> None:
                 builds[family, language].add(index)
             for name in item.fixturenames:
                 if step := SharedFixture.__members__.get(name):
-                    groups[step.receipt(language)].add(index)
+                    # A fixed-provider test names its catalog at call time.
+                    if step is SharedFixture.discover_live_catalog and "provider" not in params:
+                        continue
+                    entry = params.get("entry")
+                    if step is SharedFixture.corpus_reader and (not isinstance(entry, CorpusFile) or not entry.share_extract):
+                        continue
+                    groups[step.receipt(language, provider=params.get("provider"), entry=entry)].add(index)
+                elif artifact := _PREBUILT.get(name):
+                    groups[artifact].add(index)
     plan = _DispatchPlan(
         capacities=[codes.get(resources[item], 0) for item in session.items],
+        # The window mutex applies independently of VM, Geo or other quotas.
+        windows=frozenset(i for i, item in enumerate(session.items) if _window(item)),
         builds=[frozenset(group) for group in builds.values() if len(group) > 1],
         preparations={step: frozenset(indices) for step, indices in groups.items()},
     )
@@ -216,6 +259,7 @@ def dispatch(
     guests: GuestPool | None = None,
     publication: tuple[int, int] | None = None,
     cold: Sequence[frozenset[int]] = (),
+    preparing: Sequence[frozenset[int]] = (),
 ) -> list[int]:
     """The two xdist lookahead positions of a worker share one resource reservation."""
     available = list(limits)
@@ -255,6 +299,19 @@ def dispatch(
             return not writers_pending
         return not resource or available[resource] > 0
 
+    def select(*, ordinary: bool = False) -> int | None:
+        # A controller-owned build may finish while other tests run. Keep a
+        # fallback for a suite consisting solely of consumers of that build.
+        fallback = None
+        for i, index in enumerate(pending):
+            if (ordinary and resources[index]) or not eligible(index):
+                continue
+            if not any(index in group for group in preparing):
+                return i
+            if not ordinary and fallback is None:
+                fallback = i
+        return fallback
+
     batch: list[int] = []
     if not assigned:
         # Start a whole-pool request before other workers claim individual slots.
@@ -265,7 +322,7 @@ def dispatch(
                 None,
             )
         if first is None:
-            first = next((i for i, index in enumerate(pending) if eligible(index)), None)
+            first = select()
         if first is None:
             return []
         batch.append(pending.pop(first))
@@ -276,7 +333,10 @@ def dispatch(
     # one of their tests can already start on a free worker.
     active = resources[(assigned or batch)[0]]
     if active and active != reader and available[active] > 0:
-        matches = (i for i, index in enumerate(pending) if resources[index] == active and eligible(index))
+        matches = (
+            i for i, index in enumerate(pending)
+            if resources[index] == active and eligible(index) and not any(index in group for group in preparing)
+        )
         same = list(islice(matches, available[active]))
         if len(same) == available[active]:
             batch.append(pending.pop(same[0]))
@@ -291,10 +351,16 @@ def dispatch(
     # that could be used immediately on another idle worker.
     second = None
     if active or any(not queue for queue in others):
-        second = next((i for i, index in enumerate(pending) if not resources[index] and eligible(index)), None)
+        second = select(ordinary=True)
     if second is None:
-        second = next((i for i, index in enumerate(pending) if eligible(index)), None)
+        second = select()
     if second is not None:
+        # Do not reserve a guest behind a slow ordinary call while another
+        # worker can start it now. A pair may be waiting for this last slot.
+        if not active and guests and guests.slots(resources[pending[second]], total) and any(
+            not queue for queue in others
+        ):
+            return batch
         batch.append(pending.pop(second))
     return batch
 
@@ -307,6 +373,7 @@ class CapacityScheduling(LoadScheduling):
         self.directory = Path(os.environ[RESOURCE_DIR])
         self.plan: _DispatchPlan | None = None
         self.resources = b""
+        self.windows: frozenset[int] = frozenset()
         self.preparations: dict[str, frozenset[int]] = {}
         self.builds: list[frozenset[int]] = []
         self.ready: set[str] = set()
@@ -320,7 +387,12 @@ class CapacityScheduling(LoadScheduling):
         self.publication: tuple[int, int] | None = None
 
     @override
-    def add_node_collection(self, node: WorkerController, collection: Sequence[str]) -> None:
+    def add_node_collection(
+        self,
+        node: WorkerController,
+        collection: Sequence[str],
+        group_names: Sequence[str | None] | None = None,
+    ) -> None:
         path = Path(str(node.workerinput["dispatch_file"]))
         plan = _DispatchPlan.model_validate_json(path.read_bytes(), strict=True)
         path.unlink()
@@ -332,10 +404,11 @@ class CapacityScheduling(LoadScheduling):
             self.builds = plan.builds
             self.preparations = plan.preparations
             self.resources = resources
-            self.constrained = any(resources) or bool(self.preparations)
+            self.windows = plan.windows
+            self.constrained = any(resources) or bool(self.preparations or self.windows)
             if self.geo[1] in resources:
                 self.publication = self.geo
-        super().add_node_collection(node, collection)
+        super().add_node_collection(node, collection, group_names)
 
     @override
     def schedule(self) -> None:
@@ -376,7 +449,12 @@ class CapacityScheduling(LoadScheduling):
             self._wake_idle()
 
     def _releases_capacity(self, index: int) -> bool:
-        return bool(self.resources[index]) or any(index in group for group in self.preparations.values())
+        return index in self.windows or bool(self.resources[index]) or any(
+            # A consumer of an already published artifact is ordinary work.
+            # Shutting it down as a publisher strands later guests on one worker.
+            name not in self.ready and index in group and not group.isdisjoint(self.pending)
+            for name, group in self.preparations.items()
+        )
 
     @override
     def _send_tests(self, node: WorkerController, num: int) -> None:
@@ -397,10 +475,16 @@ class CapacityScheduling(LoadScheduling):
         # A validation may run inside the test call. Keep other workers off
         # that program until the first invocation completes, including codegen.
         cold = self.builds.copy()
+        if self.windows:
+            cold.append(self.windows)
+        preparing: list[frozenset[int]] = []
         for name, group in self.preparations.items():
-            if name in self.ready or all(group.isdisjoint(queue) for queue in others):
+            if name in self.ready:
                 continue
-            if not self._published(name):
+            if name in _PREBUILT.values() and not self._published(name):
+                preparing.append(group)
+                cold.append(group)
+            elif any(not group.isdisjoint(queue) for queue in others) and not self._published(name):
                 cold.append(group)
         batch = dispatch(
             self.pending,
@@ -411,6 +495,7 @@ class CapacityScheduling(LoadScheduling):
             guests=self.guests,
             publication=self.publication,
             cold=cold,
+            preparing=preparing,
         )
         assigned.extend(batch)
         if batch:
@@ -426,9 +511,17 @@ class CapacityScheduling(LoadScheduling):
             # When only guests remain, surplus workers can run their last ordinary
             # check immediately. Keeping them alive cannot increase VM throughput.
             slots = self.limits[self.guests.single]
-            if sum(not peer.shutting_down for peer in self.node2pending) <= slots or any(
-                not self.guests.slots(self.resources[index], slots) for index in self.pending
-            ):
+            # A final window owner needs shutdown to run its last item.
+            # Only count peers that can still take a VM job after this owner releases.
+            ready = sum(
+                not peer.shutting_down and (
+                    not queue
+                    or bool(self.guests.slots(self.resources[queue[0]], slots))
+                    or (len(queue) == 1 and not self._releases_capacity(queue[0]))
+                )
+                for peer, queue in self.node2pending.items()
+            )
+            if ready <= slots or any(not self.guests.slots(self.resources[index], slots) for index in self.pending):
                 return
         if not self.pending or any(peer is not node and not peer.shutting_down for peer in self.node2pending):
             node.shutdown()

@@ -328,6 +328,8 @@ async def test_unified_file_reader_upgrades_saved_graphs(
 
 
 class _Statements:
+    dialect = "postgres"
+
     def __init__(self) -> None:
         self.sql: list[str] = []
 
@@ -510,5 +512,179 @@ async def test_router_reservation_survives_network_migration(chain_database: Cha
         assert [(row["reservation_id"], row["held"], row["network_path"]) for row in rows] == [
             ("res", "0.000001", None)
         ]
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_inference_identity_conflict_and_rollback(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import UniqueViolationError
+
+    migration = _migration("migrations.shared.0048_inference_model_identity")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE inference_models (api_model_id TEXT UNIQUE, generation TEXT, status TEXT);
+            INSERT INTO inference_models VALUES ('Rank', 'live', 'ready'), ('rank', 'retired', 'deleted');
+        """)
+        query = "SELECT api_model_id, generation, status FROM inference_models ORDER BY generation"
+        before = await connection.fetch(query)
+        with pytest.raises(UniqueViolationError):
+            async with connection.transaction():
+                await _apply_sql(connection, migration.upgrade)
+        assert await connection.fetch(query) == before
+
+        _ = await connection.execute("UPDATE inference_models SET api_model_id='reserved' WHERE generation='retired'")
+        resolved = await connection.fetch(query)
+        async with connection.transaction():
+            await _apply_sql(connection, migration.upgrade)
+        insert = "INSERT INTO inference_models VALUES ($1, 'candidate', 'pending')"
+        for name in ("RANK", "Reserved"):
+            with pytest.raises(UniqueViolationError):
+                _ = await connection.execute(insert, name)
+        assert await connection.fetch(query) == resolved
+        await _apply_sql(connection, migration.downgrade)
+        assert await connection.fetch(query) == resolved
+        _ = await connection.execute(insert, "RANK")
+        with pytest.raises(UniqueViolationError):
+            _ = await connection.execute(insert, "Rank")
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_rag_index_space_preserves_known_vectors_and_isolates_unverified_sources(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import CheckViolationError
+
+    from core.models.embedding_space import EmbeddingSpace
+
+    migration = _migration("migrations.rag.0007_index_versions")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE EXTENSION vector;
+            CREATE TABLE vector_documents (
+                id int PRIMARY KEY, embedding_model varchar(255), embedding vector(1024), metadata jsonb NOT NULL
+            );
+            CREATE INDEX vector_documents_embedding_model_idx ON vector_documents (embedding_model);
+            INSERT INTO vector_documents VALUES
+                (1, 'модель', array_fill(1.0::real, ARRAY[1024])::vector,
+                 '{"indexing_runtime":{"embedding":{"model_used":"модель","provider":"inference","dimension":1024}}}'),
+                (2, 'модель', array_fill(2.0::real, ARRAY[1024])::vector,
+                 '{"indexing_runtime":{"embedding":{"model_used":"модель","provider":"inference",
+                    "dimension":1024,"mrl_output_dimension":512}}}'),
+                (3, 'модель', array_fill(3.0::real, ARRAY[1024])::vector, '{}'),
+                (4, 'модель', array_fill(4.0::real, ARRAY[1024])::vector,
+                 '{"indexing_runtime":{"embedding":{"model_used":"другая","provider":"inference","dimension":1024}}}'),
+                (5, NULL, NULL, '{}');
+        """)
+        await _apply_sql(connection, migration.upgrade)
+        rows = await connection.fetch("""
+            SELECT embedding_space, (embedding::real[])[1] AS first, alternate_embedding_space
+            FROM vector_documents ORDER BY id
+        """)
+        space = EmbeddingSpace(provider="inference", model="модель", dimension=1024)
+        prefix = space.model_copy(update={"mrl_output_dimension": 512})
+        assert [row["first"] for row in rows] == [1.0, 2.0, 3.0, 4.0, None]
+        assert rows[0]["embedding_space"] == space.space_id
+        assert rows[1]["embedding_space"] == prefix.space_id != space.space_id
+        assert all(row["embedding_space"] not in {space.space_id, prefix.space_id} for row in rows[2:])
+        assert all(row["alternate_embedding_space"] is None for row in rows)
+        with pytest.raises(CheckViolationError):
+            _ = await connection.execute("UPDATE vector_documents SET alternate_embedding = embedding WHERE id = 1")
+        with pytest.raises(RuntimeError, match="verified snapshot"):
+            await _apply_sql(connection, migration.downgrade)
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_only_system_duplicate_index_schedule_is_cancelled(chain_database: ChainDatabase) -> None:
+    migration = _migration("migrations.shared.0049_rag_index_schedule")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE scheduler_tasks (
+                id int PRIMARY KEY, company_id text DEFAULT 'system', created_by_user_id text,
+                schedule_id text DEFAULT 'redis', next_run_at timestamptz DEFAULT now(), updated_at timestamptz,
+                task_name text DEFAULT 'networkle_reembed_stale_documents_tick', target_service text DEFAULT 'networkle',
+                schedule_type text DEFAULT 'cron', status text DEFAULT 'pending'
+            );
+            INSERT INTO scheduler_tasks (id) SELECT generate_series(1, 7);
+            UPDATE scheduler_tasks SET status = 'paused' WHERE id = 2;
+            UPDATE scheduler_tasks SET company_id = 'company' WHERE id = 3;
+            UPDATE scheduler_tasks SET created_by_user_id = 'owner' WHERE id = 4;
+            UPDATE scheduler_tasks SET task_name = 'rag_reembed_stale_documents_tick', target_service = 'rag' WHERE id = 5;
+            UPDATE scheduler_tasks SET status = 'executed' WHERE id = 6;
+            UPDATE scheduler_tasks SET schedule_type = 'one_time' WHERE id = 7;
+        """)
+        await _apply_sql(connection, migration.upgrade)
+        await _apply_sql(connection, migration.upgrade)
+        rows = await connection.fetch("SELECT * FROM scheduler_tasks ORDER BY id")
+        assert [row["status"] for row in rows] == [
+            "cancelled", "cancelled", "pending", "pending", "pending", "executed", "pending",
+        ]
+        assert all(row["schedule_id"] is None and row["next_run_at"] is None for row in rows[:2])
+        assert all(row["schedule_id"] == "redis" and row["updated_at"] is None for row in rows[2:])
+    finally:
+        await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_router_graph_transport_migration(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import RaiseError
+
+    migration = _migration("migrations.flows.0026_router_connections")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE resources(resource_row_id text PRIMARY KEY, company_id text, resource_id text, resource_type text, config jsonb);
+            CREATE TABLE nodes(node_row_id text PRIMARY KEY, company_id text, llm jsonb, resources jsonb, tools jsonb);
+            CREATE TABLE flows(flow_row_id text PRIMARY KEY, company_id text, nodes jsonb, resources jsonb, branches jsonb);
+            CREATE TABLE tools(tool_row_id text PRIMARY KEY, company_id text, resources jsonb);
+            CREATE TABLE agent_skills(agent_skill_row_id text PRIMARY KEY, company_id text, tool_refs jsonb);
+            INSERT INTO resources VALUES
+                ('a:r','a','r','llm','{"provider":"custom:one","model":"v:1","api_key":null}'),
+                ('b:r','b','r','rag','{"api_key":"unrelated"}');
+            INSERT INTO nodes VALUES ('n','a','{"base_url":null,"temperature":0.2}',
+                '{"x":{"resource_id":"r","config":{"api_key":null,"seed":1}}}',NULL);
+            INSERT INTO tools VALUES ('t','b','{"x":{"resource_id":"r","config":{"api_key":"keep"}}}');
+            INSERT INTO agent_skills VALUES ('s','a','[{"resources":{"x":{"resource_type":"llm",
+                "config":{"provider":"custom:one","model":"v:1","folder_id":null}}}}]');
+            INSERT INTO flows VALUES ('old','a',
+                '{"n":{"llm":{"provider":"linnex_llm","model":"free","api_key":null},"prompt":"unchanged"}}',
+                '{"r":{"resource_type":"llm","config":{"provider":"openai","model":"m","base_url":null}}}',
+                '{"main":{"nodes":{"step":{"llm":{"fallback_models":[
+                    {"provider":"custom:one","model":"v:1","api_key":"do-not-print"},
+                    {"provider":"custom:two","model":"v:2"}]}}}}}');
+        """)
+        with pytest.raises(RaiseError, match=r"branches.main.nodes.step.llm.fallback_models\[0\].api_key") as refusal:
+            await _apply_sql(connection, migration.upgrade)
+        assert "do-not-print" not in str(refusal.value)
+        assert await connection.fetchval("SELECT config ? 'api_key' FROM resources WHERE company_id='a'")
+        _ = await connection.execute("""
+            UPDATE flows SET branches = jsonb_set(branches,'{main,nodes,step,llm,fallback_models,0,api_key}','null');
+            UPDATE nodes SET llm = '{"provider":"linnex_llm","model":"auto"}';
+        """)
+        with pytest.raises(RaiseError, match="inheritance or Free"):
+            await _apply_sql(connection, migration.upgrade)
+        _ = await connection.execute("""UPDATE nodes SET llm = '{"base_url":null,"temperature":0.2}'""")
+        await _apply_sql(connection, migration.upgrade)
+        assert await connection.fetchval("""
+            SELECT (SELECT config = '{"provider":"custom:one","model":"v:1"}' FROM resources WHERE company_id='a')
+                AND (SELECT config->>'api_key' = 'unrelated' FROM resources WHERE company_id='b')
+                AND (SELECT resources #>> '{x,config,api_key}' = 'keep' FROM tools)
+                AND (SELECT NOT (tool_refs #> '{0,resources,x,config}') ? 'folder_id' FROM agent_skills)
+                AND (SELECT llm = '{"temperature":0.2}' AND resources #> '{x,config}' = '{"seed":1}' FROM nodes)
+                AND nodes #> '{n,llm}' = '{"provider":"linnex_llm","model":"free"}'
+                AND nodes #>> '{n,prompt}' = 'unchanged'
+                AND NOT (resources #> '{r,config}') ? 'base_url'
+                AND branches #> '{main,nodes,step,llm,fallback_models}' =
+                    '[{"provider":"custom:one","model":"v:1"},{"provider":"custom:two","model":"v:2"}]'
+            FROM flows
+        """)
+        original = await connection.fetchval("SELECT xmin::text FROM flows")
+        await _apply_sql(connection, migration.upgrade)
+        assert original == await connection.fetchval("SELECT xmin::text FROM flows")
     finally:
         await connection.close()

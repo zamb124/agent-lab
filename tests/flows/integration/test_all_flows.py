@@ -7,7 +7,6 @@
 3. Выполняется с mock ответом
 """
 
-import uuid
 from pathlib import Path
 
 import pytest
@@ -20,6 +19,7 @@ from apps.flows.src.services.flows_loader import (
     read_bundle_flow_config,
 )
 from core.clients.llm import setup_mock_responses
+from core.models.context_models import Context
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.state import workflow_state
@@ -231,8 +231,14 @@ class TestAllFlowsExecution:
         assert "public_search" in EXTERNAL_REQUIREMENTS_BY_FLOW
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("flow_id", EXECUTABLE_FLOW_IDS)
-    async def test_flow_executes_with_mock_llm(self, flow_id: str, app: object, di):
+    @pytest.mark.parametrize("flow_id", [
+        pytest.param(flow_id, marks=pytest.mark.sandbox_vm)
+        if _iter_sandbox_code(BUNDLE_CONFIGS[flow_id]) else flow_id
+        for flow_id in EXECUTABLE_FLOW_IDS
+    ])
+    async def test_flow_executes_with_mock_llm(
+        self, flow_id: str, app: object, di, test_context: Context, unique_id: str,
+    ):
         """Самодостаточный flow выполняется с test LLM и возвращает ответ."""
         _ = app
         config = await FlowConfig.current_for_flow(flow_id)
@@ -250,7 +256,8 @@ class TestAllFlowsExecution:
 
         state = workflow_state(
             flow_id=flow_id,
-            unique_id=uuid.uuid4().hex,
+            unique_id=unique_id,
+            request_context=test_context,
             content="Тестовый запрос",
             messages=[],
         )

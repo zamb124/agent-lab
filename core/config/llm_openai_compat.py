@@ -30,9 +30,8 @@ from core.config.models import (
     YandexLLMProviderConfig,
     ZAIProviderConfig,
 )
-from core.config.openai_v1_base_url import normalize_openai_v1_base_url
 
-_LLMProviderConfig = (
+ConfiguredLLMProvider = (
     OpenAIProviderConfig
     | OpenRouterProviderConfig
     | BothubProviderConfig
@@ -47,17 +46,6 @@ _LLMProviderConfig = (
     | SambaNovaProviderConfig
     | DeepInfraProviderConfig
     | CailaProviderConfig
-)
-
-_ACCOUNT_FREE_TIER_PROVIDER_CONFIGS = (
-    GroqProviderConfig,
-    CerebrasProviderConfig,
-    GoogleLLMProviderConfig,
-    HuggingFaceProviderConfig,
-    NvidiaProviderConfig,
-    MistralProviderConfig,
-    ZAIProviderConfig,
-    SambaNovaProviderConfig,
 )
 
 _LLM_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
@@ -96,18 +84,24 @@ def normalize_llm_api_key(raw: str | None) -> str:
 
 
 def openai_compat_http_root(raw: str) -> str:
-    """Корень OpenAI-совместимого HTTP API: ``.../v1`` нормализуется, иначе как есть."""
+    """Корень HTTP API без пробелов и завершающих слешей, с сохранением версии поставщика."""
     cleaned = raw.strip().rstrip("/")
     if not cleaned:
         raise ValueError('Non-empty base_url is required')
-    if cleaned.endswith("/v1"):
-        return normalize_openai_v1_base_url(cleaned)
     return cleaned
+
+
+def normalize_openai_v1_base_url(url: str) -> str:
+    """Корень API для поставщиков, которым необходим суффикс /v1."""
+    root = openai_compat_http_root(url)
+    if not root.endswith("/v1"):
+        raise ValueError("OpenAI-compatible base_url must end with /v1")
+    return root
 
 
 def _active_llm_provider_block(
     llm: LLMConfig,
-) -> tuple[str, _LLMProviderConfig | None]:
+) -> tuple[str, ConfiguredLLMProvider | None]:
     p = (llm.provider or "").strip().lower()
     if p == LINNEX_LLM_PROVIDER:
         raise ValueError(
@@ -119,12 +113,12 @@ def _active_llm_provider_block(
 def llm_provider_block(
     llm: LLMConfig,
     provider: str,
-) -> _LLMProviderConfig | None:
+) -> ConfiguredLLMProvider | None:
     """Provider sub-config by explicit slug, independent of active ``llm.provider``."""
     p = provider.strip().lower()
     if p not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
         raise ValueError(f"provider={p!r} is not supported for the OpenAI-compatible API.")
-    blocks: dict[str, _LLMProviderConfig | None] = {
+    blocks: dict[str, ConfiguredLLMProvider | None] = {
         "openai": llm.openai,
         "openrouter": llm.openrouter,
         "bothub": llm.bothub,
@@ -145,7 +139,7 @@ def llm_provider_block(
     return blocks[p]
 
 
-def collect_provider_api_keys(cfg: _LLMProviderConfig) -> list[str]:
+def collect_provider_api_keys(cfg: ConfiguredLLMProvider) -> list[str]:
     """Все нормализованные API ключи из provider config блока (может быть пустым).
 
     Единая точка нормализации для всей платформы: ``api_key`` становится первым
@@ -164,7 +158,7 @@ def collect_provider_api_keys(cfg: _LLMProviderConfig) -> list[str]:
     return keys
 
 
-def first_provider_api_key(cfg: _LLMProviderConfig) -> str:
+def first_provider_api_key(cfg: ConfiguredLLMProvider) -> str:
     """Первый usable ключ блока. Нет ключей — ошибка, не пустая строка."""
     keys = collect_provider_api_keys(cfg)
     if not keys:
@@ -186,22 +180,18 @@ def provider_is_configured_for_free_pool(llm: LLMConfig, provider: str) -> bool:
     if not collect_provider_api_keys(cfg):
         return False
     if p in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
-        if not isinstance(cfg, _ACCOUNT_FREE_TIER_PROVIDER_CONFIGS):
-            raise ValueError(f"provider {p!r} must have smoke_model")
-        return bool(cfg.smoke_model.strip())
+        return bool(cfg.smoke_model and cfg.smoke_model.strip())
     return True
 
 
-def provider_smoke_model(llm: LLMConfig, provider: str) -> str:
-    """Непустой smoke_model провайдера. Нет строки — ошибка."""
-    p = provider.strip().lower()
-    cfg = llm_provider_block(llm, p)
-    if cfg is None:
-        raise ValueError(f"Provider config is not set for provider={p!r}")
-    smoke_model = cfg.smoke_model
-    if not isinstance(smoke_model, str) or not smoke_model.strip():
-        raise ValueError(f"llm.{p}.smoke_model is required")
-    return smoke_model.strip()
+def provider_smoke_model(llm: LLMConfig, provider: str) -> str | None:
+    """Only a configured Free provider with an explicit probe model can be checked."""
+    if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS or not provider_is_configured_for_free_pool(llm, provider):
+        return None
+    cfg = llm_provider_block(llm, provider)
+    if cfg is None or not cfg.smoke_model:
+        return None
+    return cfg.smoke_model.strip() or None
 
 
 def resolve_provider_api_keys(llm: LLMConfig, provider: str) -> list[str]:
@@ -213,17 +203,6 @@ def resolve_provider_api_keys(llm: LLMConfig, provider: str) -> list[str]:
     if not keys:
         raise ValueError(f"At least one api_key is required for provider={provider!r}.")
     return keys
-
-
-def resolve_llm_api_key_for_openai_compatible_calls(llm: LLMConfig) -> str:
-    """Ключ для ``POST .../embeddings`` при привязке эмбеддингов к активному ``llm``."""
-    p, cfg = _active_llm_provider_block(llm)
-    if cfg is None:
-        raise ValueError(f"Provider config is not set for llm.provider={p!r}")
-    keys = collect_provider_api_keys(cfg)
-    if not keys:
-        raise ValueError(f"Non-empty api_key is required for llm.provider={p!r} (embeddings).")
-    return keys[0]
 
 
 def resolve_provider_api_key_for_openai_compatible_calls(llm: LLMConfig, provider: str) -> str:
@@ -272,7 +251,7 @@ def resolve_llm_openai_v1_base_url(llm: LLMConfig) -> str:
 
 def _provider_openai_v1_base_url(
     provider: str,
-    cfg: _LLMProviderConfig | None,
+    cfg: ConfiguredLLMProvider | None,
 ) -> str:
     if cfg is None:
         default_base_url = LLM_PROVIDER_DEFAULT_BASE_URLS.get(provider)

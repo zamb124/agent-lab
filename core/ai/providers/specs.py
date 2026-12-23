@@ -10,64 +10,8 @@ from __future__ import annotations
 PROVIDER_OPENROUTER = "openrouter"
 LINNEX_LLM_PROVIDER = "linnex_llm"
 LINNEX_LLM_AUTO_MODEL = "auto"
+LINNEX_LLM_FREE_MODEL = "free"  # Explicit authoring choice. Execution uses the same verified Auto pool.
 LINNEX_LLMS_DISPLAY_LABEL = "Linnex LLMs"
-
-OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER: tuple[str, ...] = (
-    PROVIDER_OPENROUTER,
-    "bothub",
-    "groq",
-    "cerebras",
-    "google",
-    "huggingface",
-    "nvidia",
-    "mistral",
-    "zai",
-    "sambanova",
-    "deepinfra",
-    "caila",
-    "openai",
-    "yandex",
-)
-OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
-
-ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset({PROVIDER_OPENROUTER, "bothub"})
-ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS = frozenset(
-    {
-        "groq",
-        "cerebras",
-        "google",
-        "huggingface",
-        "nvidia",
-        "mistral",
-        "zai",
-        "sambanova",
-    }
-)
-PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS = frozenset(
-    {
-        *ZERO_PRICE_LLM_PROVIDER_SLUGS,
-        *ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
-    }
-)
-PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER: tuple[str, ...] = tuple(
-    provider
-    for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
-    if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
-)
-
-PLATFORM_LLM_PROVIDER_ORDER: tuple[str, ...] = (
-    LINNEX_LLM_PROVIDER,
-    *OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
-)
-PLATFORM_LLM_PROVIDER_SLUGS = frozenset(PLATFORM_LLM_PROVIDER_ORDER)
-
-LLM_ROUTING_PROVIDER_SLUGS = frozenset(
-    {
-        *PLATFORM_LLM_PROVIDER_SLUGS,
-        "custom_openai_compatible",
-        "provider_litserve",
-    }
-)
 
 LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
     PROVIDER_OPENROUTER: "zero_price_catalog",
@@ -86,6 +30,37 @@ LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
     "yandex": "no_verified_free_policy",
 }
 
+OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER = tuple(LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER)
+OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS = frozenset(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
+ZERO_PRICE_LLM_PROVIDER_SLUGS = frozenset(
+    provider for provider, policy in LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER.items()
+    if policy == "zero_price_catalog"
+)
+ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS = frozenset(
+    provider for provider, policy in LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER.items()
+    if policy == "account_free_tier"
+)
+PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS = ZERO_PRICE_LLM_PROVIDER_SLUGS | ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS
+PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER: tuple[str, ...] = tuple(
+    provider
+    for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
+    if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS
+)
+
+PLATFORM_LLM_PROVIDER_ORDER: tuple[str, ...] = (
+    LINNEX_LLM_PROVIDER,
+    *OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
+)
+PLATFORM_LLM_PROVIDER_SLUGS = frozenset(PLATFORM_LLM_PROVIDER_ORDER)
+
+LLM_ROUTING_PROVIDER_SLUGS = frozenset(
+    {
+        *PLATFORM_LLM_PROVIDER_SLUGS,
+        "custom_openai_compatible",
+        "inference",
+    }
+)
+
 LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1",
     "openai": "https://api.openai.com/v1",
@@ -102,6 +77,8 @@ LLM_PROVIDER_DEFAULT_BASE_URLS: dict[str, str] = {
     "deepinfra": "https://api.deepinfra.com/v1/openai",
     "caila": "https://caila.io/api/openai/v1",
 }
+
+HUGGINGFACE_HUB_MODELS_URL = "https://huggingface.co/api/models"
 
 LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
     PROVIDER_OPENROUTER: "https://openrouter.ai/api/v1/models",
@@ -122,7 +99,7 @@ LLM_PROVIDER_DEFAULT_MODELS_URLS: dict[str, str] = {
 
 LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
     PROVIDER_OPENROUTER: "openrouter/free",
-    "bothub": "gpt-4o-mini",
+    "bothub": "gemma-4-31b-it:free",
     "openai": "gpt-4o-mini",
     "groq": "openai/gpt-oss-20b",
     "cerebras": "gpt-oss-120b",
@@ -136,44 +113,23 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
     "caila": "gpt-4o-mini",
 }
 
-LLM_PROVIDER_DETECTION_HOSTS: dict[str, tuple[str, ...]] = {
-    PROVIDER_OPENROUTER: ("openrouter.ai",),
-    "bothub": ("bothub.chat", "openai.bothub.chat"),
-    "openai": ("api.openai.com",),
-    "yandex": ("llm.api.cloud.yandex.net",),
-    "groq": ("api.groq.com",),
-    "cerebras": ("api.cerebras.ai",),
-    "google": ("generativelanguage.googleapis.com",),
-    "huggingface": ("router.huggingface.co",),
-    "nvidia": ("integrate.api.nvidia.com",),
-    "mistral": ("api.mistral.ai",),
-    "zai": ("api.z.ai",),
-    "sambanova": ("api.sambanova.ai",),
-    "deepinfra": ("api.deepinfra.com",),
-    "caila": ("caila.io",),
-}
-
-
-
-def _provider_field_set(provider: str | None) -> bool:
-    return provider is not None and str(provider).strip() != ""
-
 
 def split_provider_prefixed_model(
     provider: str | None, model: str | None
 ) -> tuple[str | None, str | None]:
-    if _provider_field_set(provider):
+    """Separate fields preserve opaque IDs. Single-field inputs require a registered prefix."""
+    if provider is not None:
+        if not provider or provider != provider.strip():
+            raise ValueError("Invalid LLM provider")
+        if not model or model != model.strip():
+            raise ValueError("Explicit LLM provider requires a model")
         return provider, model
-    if not model:
-        return None, model
-    if ":" not in model:
-        return None, model
-    provider_prefix, _, model_without_provider_prefix = model.partition(":")
-    if not provider_prefix or not model_without_provider_prefix:
-        return None, model
-    if provider_prefix not in LLM_ROUTING_PROVIDER_SLUGS:
-        return None, model
-    return provider_prefix, model_without_provider_prefix
+    if model is None:
+        return None, None
+    prefix, _, identifier = model.partition(":")
+    if prefix not in LLM_ROUTING_PROVIDER_SLUGS or not identifier or identifier != identifier.strip():
+        raise ValueError("Expected a registered provider:model reference")
+    return prefix, identifier
 
 
 def linnex_llms_model_ref(provider: str, model_id: str) -> str:
@@ -204,12 +160,13 @@ def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
 __all__ = [
     "ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS",
     "LINNEX_LLM_AUTO_MODEL",
+    "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",
     "LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER",
     "LLM_PROVIDER_DEFAULT_BASE_URLS",
+    "HUGGINGFACE_HUB_MODELS_URL",
     "LLM_PROVIDER_DEFAULT_MODELS_URLS",
-    "LLM_PROVIDER_DETECTION_HOSTS",
     "LLM_PROVIDER_SMOKE_MODELS",
     "LLM_ROUTING_PROVIDER_SLUGS",
     "OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER",

@@ -9,6 +9,7 @@ import pytest
 from apps.networkle.constants_graph import NOTE_ROOT_ENTITY_TYPE_ID
 from apps.networkle.di import NetworkleDi
 from apps.networkle.models.networkle_entity import NetworkleEntity
+from apps.networkle.models.task import NetworkleTask
 from apps.networkle.tasks.note_markdown_tasks import format_note_description_markdown_task
 from core.utils.tokens import get_token_service
 
@@ -45,6 +46,10 @@ async def test_note_markdown_format_replaces_description_with_one_transform_call
     )
     await mock_llm_redis([{"type": "text", "content": "# ok\n"}])
 
+    task = await NetworkleTask.create(NetworkleTask(
+        task_id=unique_id, task_type="note_markdown_format", user_id="test_user",
+        company_id=_COMPANY_ID, namespace=note.namespace, payload={"note_id": note.entity_id},
+    ))
     result = await format_note_description_markdown_task(
         note.entity_id,
         _COMPANY_ID,
@@ -52,7 +57,7 @@ async def test_note_markdown_format_replaces_description_with_one_transform_call
         get_token_service().create_token("test_user", company_id=_COMPANY_ID),
         "test_user",
         "ru",
-        di=networkle_worker_di,
+        task_id=task.task_id, di=networkle_worker_di,
     )
 
     assert result == {

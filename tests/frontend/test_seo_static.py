@@ -141,6 +141,11 @@ def test_robots_txt_structure() -> None:
     assert "Disallow: /login" in body
     assert "Disallow: /en/login" in body
     assert "Disallow: /en/dashboard" in body
+    for section in body.split("User-agent: ")[1:]:
+        rules = section.splitlines()
+        for prefix in ("", "/en"):
+            assert f"Disallow: {prefix}/ai-router" in rules
+            assert f"Disallow: {prefix}/products/ai-router" not in rules
     assert "GPTBot" in body and "ClaudeBot" in body and "PerplexityBot" in body
     assert body.rstrip().endswith(f"Sitemap: {_seo_base()}/sitemap.xml")
 

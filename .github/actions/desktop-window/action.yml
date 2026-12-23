@@ -13,8 +13,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
-        command=(uv run --no-project --python 3.14 --with httpx==0.28.1 --with pillow==13.0.0
-          --with PyYAML==6.0.3 --with pydantic==2.14.1 --with filelock==3.32.7
+        export PYTHON_GIL=0
+        command=(uv run --locked --only-group desktop-window
           python -m tests.ui.desktop.window_smoke)
         if [[ "$RUNNER_OS" == Linux ]]; then
           export GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1

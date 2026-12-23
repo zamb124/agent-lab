@@ -3,6 +3,7 @@ pub(crate) mod cache;
 mod embeddings;
 pub mod media;
 mod stream;
+use super::Adapter;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use embeddings::Batch;
 use serde_json::{Value, json};
@@ -86,9 +87,19 @@ impl RequestShape {
             }
             "embeddings" => Some(Self::Embeddings(Batch::from_request(data)?)),
             "images/generations" | "images/edits" if nonblank(&data["prompt"]) => {
-                if data
-                    .get("output_format")
-                    .is_some_and(|v| !matches!(v.as_str(), Some("png" | "jpeg" | "webp")))
+                if data.get("input_references").is_some()
+                    || data.get("markup").is_some()
+                    || data.get("seed").is_some_and(|v| v.as_i64().is_none())
+                    || data.get("output_compression").is_some_and(|v| {
+                        !v.as_u64().is_some_and(|n| n <= 100)
+                            || !matches!(data["output_format"].as_str(), Some("jpeg" | "webp"))
+                    })
+                    || data
+                        .get("response_format")
+                        .is_some_and(|v| !matches!(v.as_str(), Some("url" | "b64_json")))
+                    || data
+                        .get("output_format")
+                        .is_some_and(|v| !matches!(v.as_str(), Some("png" | "jpeg" | "webp")))
                     || data.get("background").is_some_and(|v| {
                         !matches!(v.as_str(), Some("auto" | "opaque" | "transparent"))
                     })
@@ -97,11 +108,14 @@ impl RequestShape {
                     return None;
                 }
                 let count = match data.get("n") {
-                    None | Some(Value::Null) => 1,
+                    None => 1,
                     Some(n) => n.as_u64().filter(|n| *n > 0)?,
                 };
-                for field in ["size", "quality", "output_format"] {
-                    if !data[field].is_null() && !nonblank(&data[field]) {
+                for field in ["size", "quality", "resolution", "aspect_ratio"] {
+                    if data
+                        .get(field)
+                        .is_some_and(|v| !nonblank(v) || v.as_str().is_some_and(|s| s.len() > 64))
+                    {
                         return None;
                     }
                 }
@@ -185,9 +199,9 @@ impl RequestShape {
         }
     }
 
-    pub fn finish(&self, reply: &mut Value, alias: &str) -> Option<bool> {
+    pub fn finish(&self, reply: &mut Value, alias: &str, adapter: Adapter) -> Option<bool> {
         cache::strip_echo(reply);
-        if !self.validate_reply(reply) {
+        if !self.validate_reply(reply, adapter) {
             return None;
         }
         if reply.get("model").is_some() || !matches!(self, Self::Transcription { .. }) {
@@ -208,6 +222,8 @@ impl RequestShape {
                 bytes,
             } => json!({
                 "images":count,"size":data["size"],"quality":data["quality"],"output_format":data["output_format"],
+                "resolution":data["resolution"],"aspect_ratio":data["aspect_ratio"],"background":data["background"],
+                "output_compression":data["output_compression"],"seed":data["seed"],
                 "input_images":inputs,"image_bytes":bytes,"mask_bytes":data["mask"]
             }),
             Self::Rerank { count } => json!({"passages":count}),
@@ -216,7 +232,7 @@ impl RequestShape {
         }
     }
 
-    pub fn validate_reply(&self, reply: &mut Value) -> bool {
+    fn validate_reply(&self, reply: &mut Value, adapter: Adapter) -> bool {
         match self {
             Self::Chat => reply["choices"].as_array().is_some_and(|choices| {
                 choices.len() == 1
@@ -239,7 +255,11 @@ impl RequestShape {
                         .all(|score| score.as_f64().is_some_and(f64::is_finite))
             }),
             Self::Images { count, .. } => reply["data"].as_array().is_some_and(|items| {
-                items.len() as u64 == *count
+                !items.is_empty()
+                    && match adapter {
+                        Adapter::Openrouter => items.len() as u64 <= *count,
+                        _ => items.len() as u64 == *count,
+                    }
                     && items.iter().all(|item| {
                         item["url"].as_str().is_some_and(|url| {
                             reqwest::Url::parse(url).is_ok_and(|parsed| parsed.scheme() == "https")
@@ -261,9 +281,45 @@ mod tests {
         let body = json!({"query":"test","passages":["a","b"]});
         let request = RequestShape::parse("rerank", &body, false).unwrap();
         assert_eq!(request.pricing_dimensions(&body), json!({"passages":2}));
-        assert!(!request.validate_reply(&mut json!({"scores":[1]})));
-        assert!(!request.validate_reply(&mut json!({"scores":[1,false]})));
-        assert!(request.validate_reply(&mut json!({"scores":[0.1,0.2]})));
+        assert!(!request.validate_reply(&mut json!({"scores":[1]}), Adapter::OpenaiCompatible));
+        assert!(
+            !request.validate_reply(&mut json!({"scores":[1,false]}), Adapter::OpenaiCompatible)
+        );
+        assert!(
+            request.validate_reply(&mut json!({"scores":[0.1,0.2]}), Adapter::OpenaiCompatible)
+        );
+    }
+
+    #[test]
+    fn image_request_cannot_bypass_upload_policy() {
+        for field in [
+            json!({"input_references":["private"]}),
+            json!({"response_format":"raw"}),
+            json!({"n":null}),
+            json!({"markup":{"data":"private"}}),
+            json!({"seed":false}),
+            json!({"resolution":null}),
+            json!({"output_compression":20,"output_format":"png"}),
+            json!({"output_compression":101,"output_format":"jpeg"}),
+        ] {
+            let mut body = field;
+            body["prompt"] = json!("test");
+            assert!(RequestShape::parse("images/generations", &body, false).is_none());
+        }
+    }
+
+    #[test]
+    fn openrouter_n_is_an_upper_bound() {
+        let body = json!({"prompt":"test","n":2});
+        let request = RequestShape::parse("images/generations", &body, false).unwrap();
+        let item = json!({"b64_json":"YQ=="});
+        for count in 0..=3 {
+            let mut reply = json!({"data":vec![item.clone();count]});
+            assert_eq!(
+                request.validate_reply(&mut reply, Adapter::Openrouter),
+                (1..=2).contains(&count)
+            );
+        }
     }
 
     #[test]
@@ -271,9 +327,13 @@ mod tests {
         let body = json!({"prompt":"test","n":2});
         let request = RequestShape::parse("images/generations", &body, false).unwrap();
         assert!(RequestShape::parse("images/generations", &body, true).is_none());
-        assert!(!request.validate_reply(&mut json!({"data":[{"url":"https://example.test"}]})));
+        assert!(!request.validate_reply(
+            &mut json!({"data":[{"url":"https://example.test"}]}),
+            Adapter::OpenaiCompatible
+        ));
         assert!(request.validate_reply(
-            &mut json!({"data":[{"url":"https://example.test"},{"b64_json":"YQ=="}]})
+            &mut json!({"data":[{"url":"https://example.test"},{"b64_json":"YQ=="}]}),
+            Adapter::default()
         ));
     }
 }

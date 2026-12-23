@@ -727,7 +727,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const stripped = { ...cfg };
         const permission = this._llmConfigForEditor().allow_model_selection;
         if (typeof permission === 'boolean') {
-            stripped.allow_model_selection = permission && modelChoice(stripped) === 'auto';
+            stripped.allow_model_selection = permission && modelChoice(stripped) === 'inherit';
         }
         delete stripped.llm_resource_key;
         const merged = key.length > 0 ? { ...stripped, llm_resource_key: key } : stripped;
@@ -1286,13 +1286,8 @@ export class FlowsLlmNodeEditor extends PlatformElement {
         const pinned = resourceKey.length > 0;
         const local = this._llmConfigForEditor();
         const mode = modelChoice(local);
-        const resource = mode === 'fixed' ? undefined : this._modelResource(resourceKey);
-        const inherited = asObject(resource?.config);
-        const effective = resource && mode === 'auto' ? inherited : {
-            ...local,
-            provider: local.provider ?? inherited.provider,
-            model: local.model ?? inherited.model,
-        };
+        const resource = mode === 'inherit' ? this._modelResource(resourceKey) : undefined;
+        const effective = resource ? asObject(resource.config) : local;
         const llmForEditor = pinned ? effective : local;
         const choice = modelChoice(effective);
         const capability = this.nodeConfig?.llm_capability;
@@ -1315,12 +1310,13 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                         .config=${this._llmCapabilityOptions()}
                         @change=${this._onLlmCapabilityChange}
                     ></platform-field>
-                    ${choice !== 'auto' ? html`
+                    ${choice !== 'inherit' ? html`
                         <div class="row block-hint" role="status">
-                            <platform-icon name=${choice === 'fixed' ? 'lock' : 'info'} size="14"></platform-icon>
+                            <platform-icon name=${choice === 'incomplete' ? 'info' : 'lock'} size="14"></platform-icon>
                             ${choice === 'fixed'
                                 ? html`<strong>${effective.provider} · ${effective.model}</strong> ${this.t('llm_node_editor.model_fixed')}`
-                                : this.t('llm_node_editor.model_incomplete')}
+                                : choice === 'free' ? this.t('llm_config_editor.free_hint')
+                                    : this.t('llm_node_editor.model_incomplete')}
                         </div>
                     ` : llmCapability === 'llm_chat' ? html`
                         <platform-field
@@ -1334,6 +1330,7 @@ export class FlowsLlmNodeEditor extends PlatformElement {
                     ` : nothing}
                     <flows-llm-config-editor
                         .config=${llmForEditor}
+                        .allowInheritance=${!pinned}
                         .capability=${llmCapability}
                         ?readOnly=${pinned}
                         @change=${pinned ? nothing : this._onLlmConfigChange}

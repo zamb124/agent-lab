@@ -47,7 +47,6 @@ FACTORY_CANON_SERVICES = {
     "networkle",
     "rag",
     "office",
-    "provider_litserve",
     "sync",
     "flows",
     "wiki",
@@ -176,7 +175,7 @@ def _core_factory_files_by_service() -> dict[str, list[Path]]:
 # имени каталога `apps/<svc>/` (`settings.server.name` в conf.json). Например,
 # `apps/office` слушает на `/documents/...` (см. `office.mdc`). Здесь —
 # карта `<dir name> -> <public mount prefix>`.
-SERVICE_PUBLIC_NAME = {"office": "documents", "provider_litserve": "litserve"}
+SERVICE_PUBLIC_NAME = {"office": "documents"}
 
 FACTORY_KINDS = (
     "createAsyncOp",
@@ -447,8 +446,7 @@ def _collect_fastapi_routes(svc_dir: Path) -> set[tuple[str, str]]:
     for module_file in _pages_router_files(main_py):
         _scan_router_file(module_file, f"/{public_name}", routes)
 
-    # 1b. Сервисы, регистрирующие роутеры прямо в main.py (например,
-    #     provider_litserve через `_register_model_management_api`):
+    # 1b. Сервисы, регистрирующие роутеры прямо в main.py.
     #     APIRouter(prefix=...) в нём указан полный путь, без сервисного
     #     префикса; mount_prefix здесь — пустой.
     if main_py.exists():

@@ -176,3 +176,33 @@ async def test_same_bytes_preserve_provenance_and_visibility(unique_id: str) -> 
     finally:
         _ = await FileRecord.objects.filter(catalog_id=folder.catalog_id).delete()
         _ = await DocumentCatalog.objects.filter(catalog_id=folder.catalog_id).delete()
+
+
+@pytest.mark.parametrize("nested", [False, True])
+async def test_concurrent_catalog_creation_keeps_source_identity(unique_id: str, nested: bool) -> None:
+    company = f"docs-{unique_id}"
+    parent = None
+    if nested:
+        root, _ = await DocumentCatalog.ensure_child(
+            company_id=company, namespace=company, parent_catalog_id=None, title="Flows", owner_user_id="owner",
+        )
+        parent = root.catalog_id
+
+    async def ensure(title: str, source: str) -> tuple[DocumentCatalog, bool]:
+        return await DocumentCatalog.ensure_child(
+            company_id=company, namespace=company, parent_catalog_id=parent, title=title,
+            owner_user_id="owner", managed=True, source_object=source,
+        )
+
+    source = f"flow:{company}/first"
+    try:
+        results = await asyncio.gather(*(ensure("Reports", source) for _ in range(6)))
+        assert sum(created for _, created in results) == 1
+        assert len({row.catalog_id for row, _ in results}) == 1
+        assert all(row.source_object == source and row.parent_catalog_id == parent for row, _ in results)
+        with pytest.raises(PlatformConflictError):
+            _ = await ensure("Reports", f"flow:{company}/second")
+        with pytest.raises(PlatformConflictError):
+            _ = await ensure("Other", source)
+    finally:
+        _ = await DocumentCatalog.objects.filter(company_id=company).delete()

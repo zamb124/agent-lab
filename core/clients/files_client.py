@@ -12,28 +12,14 @@ from core.files.file_ref import FileRef
 from core.files.models import FileRecord
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
-from core.files.urls import (
-    files_api_prefix,
-    normalize_files_route_segment,
-    require_files_route_segment,
-)
+from core.files.urls import files_api_target
 from core.types import JsonObject, require_json_object
-
-# Public Files path segment → ServiceClient service name
-_HTTP_SERVICE_BY_FILES_SEGMENT: dict[str, str] = {
-    "documents": "office",
-    "litserve": "provider" + "_litserve",
-}
-
-
-def _http_service_for_files_segment(route_segment: str) -> str:
-    mapped = _HTTP_SERVICE_BY_FILES_SEGMENT.get(route_segment)
-    if mapped is not None:
-        return mapped
-    return route_segment
 
 
 class FilesClient:
+    _http_service: str
+    _prefix: str
+
     def __init__(
         self,
         service_client: ServiceClient,
@@ -46,16 +32,7 @@ class FilesClient:
                 None → segment текущего процесса.
         """
         self._http: ServiceClient = service_client
-        self._route_segment: str
-        self._http_service: str
-        if service is None:
-            self._route_segment = require_files_route_segment()
-        else:
-            self._route_segment = normalize_files_route_segment(service)
-        self._http_service = _http_service_for_files_segment(self._route_segment)
-
-    def _prefix(self) -> str:
-        return files_api_prefix(self._route_segment)
+        self._http_service, self._prefix = files_api_target(service)
 
     async def get_record(self, file_id: str) -> FileRecord:
         if file_id.strip() == "":
@@ -80,7 +57,7 @@ class FilesClient:
         if content_type.strip() == "":
             raise ValueError("FilesClient.create: content_type required")
 
-        prefix = self._prefix()
+        prefix = self._prefix
         init_payload: JsonObject = {
             "spec": require_json_object(spec.model_dump(mode="json"), "spec"),
             "original_name": original_name,
@@ -143,7 +120,7 @@ class FilesClient:
         }
         response = await self._http.post(
             self._http_service,
-            f"{self._prefix()}/register-s3",
+            f"{self._prefix}/register-s3",
             json=body,
             timeout=120.0,
         )

@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import Sequence
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 
 from a2a.helpers.proto_helpers import new_text_message
 from a2a.types import Role
@@ -15,9 +16,10 @@ from core.ai.provider_error import (
     AI_PROVIDER_IO_ERRORS,
     AIProviderErrorClass,
     classify_ai_provider_error,
+    router_error_code,
 )
 from core.ai.providers import PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-from core.billing.service import BillingService
+from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.clients.llm.candidate_cooldown import (
     CandidateCooldownState,
     CandidateCooldownStore,
@@ -25,6 +27,7 @@ from core.clients.llm.candidate_cooldown import (
 from core.clients.llm.candidates import candidate_key
 from core.clients.llm.client import LLMClient
 from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
+from core.clients.llm.pool_ranking import evidence_key, rank_positions
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool,
@@ -54,6 +57,10 @@ class LLMModelRuntimeStatus(StrictBaseModel):
     provider: str
     model_id: str
     availability: LLMModelAvailability
+    chat_health: Literal["insufficient", "measured", "degraded"] | None = None
+    chat_samples: int | None = None
+    chat_failures: int | None = None
+    chat_p90_ms: float | None = None
     cooldown_seconds: int | None = None
     error_class: AIProviderErrorClass | None = None
     error_text: str | None = None
@@ -85,19 +92,6 @@ class LLMProviderRuntimeStatus(StrictBaseModel):
     error_text: str | None = None
     http_status: int | None = None
     last_probe: LLMProviderProbeSnapshot | None = None
-def _require_resolved_candidate(candidate: LLMCallConfig) -> tuple[str, str, str]:
-    provider = candidate.provider
-    model = candidate.model
-    api_key = candidate.api_key
-    if provider is None or not provider.strip():
-        raise ValueError("probe: provider is required")
-    if model is None or not model.strip():
-        raise ValueError("probe: model is required")
-    if api_key is None or not api_key.strip():
-        raise ValueError("probe: api_key is required")
-    if candidate.base_url is None or not candidate.base_url.strip():
-        raise ValueError("probe: base_url is required")
-    return provider, model, api_key
 
 
 def _worst_cooldown(states: Sequence[CandidateCooldownState]) -> CandidateCooldownState:
@@ -170,13 +164,11 @@ class LLMRuntimeStatusService:
         self,
         redis_client: RedisClient,
         cooldowns: CandidateCooldownStore,
-        billing_service: BillingService,
         llm: LLMConfig,
         server: ServerConfig,
     ) -> None:
         self._redis: RedisClient = redis_client
         self._cooldowns: CandidateCooldownStore = cooldowns
-        self._billing_service: BillingService = billing_service
         self.llm: LLMConfig = llm
         self.server: ServerConfig = server
 
@@ -220,6 +212,7 @@ class LLMRuntimeStatusService:
 
         cooldown_states = await self._cooldowns.state_map(candidates)
         snapshots = await self.load_health_snapshots()
+        evidence = await self._cooldowns.ranking.read([evidence_key(c) for c in candidates])
 
         model_status: dict[tuple[str, str], LLMModelRuntimeStatus] = {}
         for provider, model_id, enabled in models:
@@ -230,6 +223,17 @@ class LLMRuntimeStatusService:
                 enabled=enabled,
                 cooldown=_model_cooldown(model_candidates[key], cooldown_states),
             )
+
+            if enabled and evidence:
+                active = [evidence[evidence_key(c)] for c in model_candidates[key] if candidate_key(c) not in cooldown_states]
+                if active:
+                    # Plain text chat, current eligible connection, no key or endpoint in the response.
+                    best = active[rank_positions([(False, 0, sample) for sample in active])[0]]
+                    status = model_status[key]
+                    status.chat_health = best.health
+                    status.chat_samples = best.samples
+                    status.chat_failures = best.failures
+                    status.chat_p90_ms = best.p90_us / 1000 if best.p90_us is not None else None
 
         providers: list[LLMProviderRuntimeStatus] = []
         for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER:
@@ -285,47 +289,47 @@ class LLMRuntimeStatusService:
             )
         return model_status, providers
 
-    async def probe_provider(self, provider: str) -> LLMProviderProbeSnapshot:
-        settings = self
+    async def _probe_provider(self, provider: str, smoke_model: str, turn: ProxyTurn) -> LLMProviderProbeSnapshot:
         probed_at = utcnow()
-        if not provider_is_configured_for_free_pool(settings.llm, provider):
-            raise ValueError(f"probe: provider {provider!r} is not configured for free-pool")
-        smoke_model = provider_smoke_model(settings.llm, provider)
         candidates = llm_call_configs_for_provider_model(
             provider=provider,
             model_id=smoke_model,
-            settings=settings,
+            settings=self,
         )
         if not candidates:
             raise ValueError(f"probe: no api_key for provider={provider!r}")
         candidate = candidates[0]
-        resolved_provider, resolved_model, resolved_api_key = _require_resolved_candidate(candidate)
         if candidate.base_url is None:
             raise ValueError(f"probe: base_url is required for {provider}")
-        pool = settings.llm.platform_free_pool
+        pool = self.llm.platform_free_pool
         client = LLMClient(
-            model=resolved_model,
-            api_key=resolved_api_key,
+            model=smoke_model,
+            connection_id=candidate.connection_id,
             base_url=candidate.base_url,
-            llm_provider=resolved_provider,
+            llm_provider=provider,
             candidates=[candidate],
             timeout=PROBE_TIMEOUT_SECONDS,
             first_token_timeout=PROBE_TIMEOUT_SECONDS,
             candidate_cooldown_seconds=pool.candidate_cooldown_seconds,
             max_tokens=PROBE_SMOKE_MAX_TOKENS,
-            billing_service=self._billing_service,
             cooldowns=self._cooldowns,
         )
         try:
             _ = await asyncio.wait_for(
                 client.chat(
                     [new_text_message("ping", role=Role.ROLE_USER)],
+                    flow_turn=turn,
                     max_tokens=PROBE_SMOKE_MAX_TOKENS,
                 ),
                 timeout=PROBE_TIMEOUT_SECONDS,
             )
         except AI_PROVIDER_IO_ERRORS as exc:
-            record = classify_ai_provider_error(provider, exc, api_key=resolved_api_key)
+            if router_error_code(exc) == "access_denied":
+                return LLMProviderProbeSnapshot(
+                    provider=provider, probed_at=probed_at, ok=False, error_class=AIProviderErrorClass.PROBE_DENIED,
+                    http_status=403, smoke_model=smoke_model,
+                )
+            record = classify_ai_provider_error(provider, exc)
             logger.warning(
                 "llm.provider_probe_failed",
                 provider=provider,
@@ -350,21 +354,17 @@ class LLMRuntimeStatusService:
             smoke_model=smoke_model,
         )
 
-    async def probe_providers(self) -> list[LLMProviderProbeSnapshot]:
-        settings = self
-        configured = [
-            provider
+    async def probe_providers(
+        self, *, company_id: str, user_id: str, namespace: str, request_id: str,
+    ) -> list[LLMProviderProbeSnapshot]:
+        snapshots = list(await asyncio.gather(*(
+            self._probe_provider(provider, model, ProxyTurn.for_request(
+                company_id=company_id, user_id=user_id, request_id=request_id,
+                scope=ProxyScope(kind="provider_probe", namespace=namespace, resource_id=provider),
+            ))
             for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
-            if provider_is_configured_for_free_pool(settings.llm, provider)
-        ]
-        if not configured:
-            await self._save_health_snapshots(())
-            return []
-        snapshots = list(
-            await asyncio.gather(
-                *[self.probe_provider(provider) for provider in configured]
-            )
-        )
+            if (model := provider_smoke_model(self.llm, provider)) is not None
+        )))
         await self._save_health_snapshots(snapshots)
         return snapshots
 

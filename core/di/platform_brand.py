@@ -6,7 +6,8 @@ Lifespan собирает ``BrandResolver`` из settings и ставит его
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Generator
+from contextlib import contextmanager
 
 from core.config.base import BaseSettings
 from core.di.kit import recipe
@@ -18,8 +19,8 @@ from core.platform_brand.resolver import (
 )
 
 
-@recipe
-async def bind_brand_resolver(settings: BaseSettings) -> AsyncIterator[None]:
+@contextmanager
+def brand_context(settings: BaseSettings) -> Generator[None, None, None]:
     resolver = BrandResolver(
         platform_brands=settings.platform_brands,
         primary_platform_domain=settings.primary_platform_domain,
@@ -33,3 +34,9 @@ async def bind_brand_resolver(settings: BaseSettings) -> AsyncIterator[None]:
         yield
     finally:
         reset_brand_resolver()
+
+
+@recipe
+async def bind_brand_resolver(settings: BaseSettings) -> AsyncIterator[None]:
+    with brand_context(settings):
+        yield

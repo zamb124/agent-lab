@@ -9,13 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager, closing
 from dataclasses import dataclass
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from types import TracebackType
 from urllib.parse import urlparse
 
-import aioboto3
+from aiobotocore import session as s3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 
@@ -93,11 +95,17 @@ class S3Client:
         self.endpoint_url: str | None = endpoint_url
         self.provider_name: str = provider_name
         self.track_files: bool = track_files
-        self._session: aioboto3.Session | None = None
-        self._client: aioboto3.S3ServiceClient | None = None
+        self._resources: AsyncExitStack = AsyncExitStack()
+        self._client: s3.S3ServiceClient | None = None
         self._client_lock: asyncio.Lock | None = None
         self._bucket_lock: asyncio.Lock | None = None
         self._ready_buckets: set[str] = set()
+
+    def _resolve_bucket(self, bucket: str | None) -> str:
+        name = self.bucket_name if bucket is None else bucket
+        if not name:
+            raise ValueError("Bucket is not specified")
+        return name
 
     def require_bucket_config_key(self) -> str:
         """Ключ из settings.s3.buckets для поля FileRecord.s3_bucket."""
@@ -141,38 +149,24 @@ class S3Client:
             self._client_lock = asyncio.Lock()
         return self._client_lock
 
-    async def _get_client(self) -> aioboto3.S3ServiceClient:
+    async def _get_client(self) -> s3.S3ServiceClient:
         """Получает или создает S3 клиент (потокобезопасно)"""
         if self._client is None:
             lock = self._get_client_lock()
             async with lock:
                 if self._client is None:
-                    if self._session is None:
-                        self._session = aioboto3.Session()
-
-                    session = self._session
-                    bc = self._botocore_client_config()
-                    if bc is None:
-                        self._client = await session.client(
-                            "s3",
-                            endpoint_url=self.endpoint_url,
-                            aws_access_key_id=self.access_key_id,
-                            aws_secret_access_key=self.secret_access_key,
-                            region_name=self.region_name,
-                        ).__aenter__()
-                    else:
-                        self._client = await session.client(
-                            "s3",
-                            endpoint_url=self.endpoint_url,
-                            aws_access_key_id=self.access_key_id,
-                            aws_secret_access_key=self.secret_access_key,
-                            region_name=self.region_name,
-                            config=bc,
-                        ).__aenter__()
-
+                    connection = s3.get_session().create_client(
+                        "s3",
+                        endpoint_url=self.endpoint_url,
+                        aws_access_key_id=self.access_key_id,
+                        aws_secret_access_key=self.secret_access_key,
+                        region_name=self.region_name,
+                        config=self._botocore_client_config(),
+                    )
+                    self._client = await self._resources.enter_async_context(connection)
         return self._client
 
-    async def _ensure_bucket_exists(self, bucket: str) -> None:
+    async def ensure_bucket(self, bucket: str) -> None:
         """
         Self-hosted S3 (SeaweedFS, MinIO) не создаёт bucket при первом PutObject.
         Имя берётся только из конфига (self.bucket_name / аргумент), без
@@ -210,11 +204,9 @@ class S3Client:
         """Закрывает соединения клиента"""
         lock = self._get_client_lock()
         async with lock:
-            client = self._client
-            if client is not None:
-                await client.__aexit__(None, None, None)
-                self._client = None
-                self._session = None
+            self._client = None
+            self._ready_buckets.clear()
+            await self._resources.aclose()
 
     async def __aenter__(self) -> S3Client:
         """Асинхронный контекстный менеджер"""
@@ -252,30 +244,21 @@ class S3Client:
         Возвращает:
             True если загрузка успешна
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
-
-        await self._ensure_bucket_exists(target_bucket)
-        client = await self._get_client()
-
-        extra_args: aioboto3.S3UploadExtraArgs = {}
-        if metadata is not None:
-            extra_args["Metadata"] = metadata
-        if content_type is not None:
-            if content_type == "":
-                raise ValueError("content_type cannot be empty")
-            extra_args["ContentType"] = content_type
-        if public:
-            extra_args["ACL"] = "public-read"
-
-        await client.upload_file(
-            str(file_path),
-            target_bucket,
-            key,
-            ExtraArgs=extra_args if extra_args else None,
-        )
-
+        part_size = get_settings().files.chunk_size_bytes
+        with Path(file_path).open("rb") as source:
+            first = await asyncio.to_thread(source.read, part_size)
+            if len(first) < part_size:
+                return await self.upload_bytes(
+                    first, key, bucket=bucket, metadata=metadata, content_type=content_type, public=public,
+                )
+            async with self.multipart_writer(
+                key, bucket=bucket, metadata=metadata, public=public,
+                content_type="application/octet-stream" if content_type is None else content_type,
+            ) as write_part:
+                await write_part(first)
+                while chunk := await asyncio.to_thread(source.read, part_size):
+                    await write_part(chunk)
+        target_bucket = self._resolve_bucket(bucket)
         logger.info("s3.file_uploaded", bucket=target_bucket, key=key)
         return True
 
@@ -302,14 +285,12 @@ class S3Client:
         Возвращает:
             True если загрузка успешна
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
-        await self._ensure_bucket_exists(target_bucket)
+        await self.ensure_bucket(target_bucket)
         client = await self._get_client()
 
-        put_object_request: aioboto3.S3PutObjectRequest = {
+        put_object_request: s3.S3PutObjectRequest = {
             "Bucket": target_bucket,
             "Key": key,
             "Body": data,
@@ -328,6 +309,31 @@ class S3Client:
         logger.info("s3.data_uploaded", bucket=target_bucket, key=key, bytes=len(data))
         return True
 
+    @asynccontextmanager
+    async def multipart_writer(
+        self, key: str, *, content_type: str, bucket: str | None = None,
+        metadata: dict[str, str] | None = None, public: bool = False,
+    ) -> AsyncGenerator[Callable[[bytes], Awaitable[None]]]:
+        """Commit only after the producer validates the whole stream."""
+        upload_id = await self.create_multipart_upload(
+            key, bucket=bucket, content_type=content_type, metadata=metadata, public=public,
+        )
+        parts: list[tuple[int, str]] = []
+
+        async def write_part(data: bytes) -> None:
+            number = len(parts) + 1
+            etag = await self.upload_part(
+                key, bucket=bucket, upload_id=upload_id, part_number=number, data=data,
+            )
+            parts.append((number, etag))
+
+        try:
+            yield write_part
+            await self.complete_multipart_upload(key, bucket=bucket, upload_id=upload_id, parts=parts)
+        except BaseException:
+            await self.abort_multipart_upload(key, bucket=bucket, upload_id=upload_id)
+            raise
+
     async def create_multipart_upload(
         self,
         key: str,
@@ -335,21 +341,22 @@ class S3Client:
         content_type: str,
         bucket: str | None = None,
         metadata: dict[str, str] | None = None,
+        public: bool = False,
     ) -> str:
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
         if content_type == "":
             raise ValueError("content_type cannot be empty")
-        await self._ensure_bucket_exists(target_bucket)
+        await self.ensure_bucket(target_bucket)
         client = await self._get_client()
-        params: aioboto3.S3CreateMultipartUploadRequest = {
+        params: s3.S3CreateMultipartUploadRequest = {
             "Bucket": target_bucket,
             "Key": key,
             "ContentType": content_type,
         }
         if metadata is not None:
             params["Metadata"] = metadata
+        if public:
+            params["ACL"] = "public-read"
         response = await client.create_multipart_upload(**params)
         upload_id = response["UploadId"]
         if upload_id == "":
@@ -365,9 +372,7 @@ class S3Client:
         data: bytes,
         bucket: str | None = None,
     ) -> str:
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
         if upload_id == "":
             raise ValueError("upload_id is required")
         if part_number < 1:
@@ -395,9 +400,7 @@ class S3Client:
         parts: list[tuple[int, str]],
         bucket: str | None = None,
     ) -> None:
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
         if upload_id == "":
             raise ValueError("upload_id is required")
         if len(parts) == 0:
@@ -422,9 +425,7 @@ class S3Client:
         upload_id: str,
         bucket: str | None = None,
     ) -> None:
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
         if upload_id == "":
             raise ValueError("upload_id is required")
         client = await self._get_client()
@@ -451,13 +452,14 @@ class S3Client:
         Возвращает:
             True если скачивание успешно
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
-
-        client = await self._get_client()
-
-        await client.download_file(target_bucket, key, str(file_path))
+        target_bucket = self._resolve_bucket(bucket)
+        target = Path(file_path)
+        with closing(await self.open_object_body(key, bucket=bucket)) as body:
+            with NamedTemporaryFile(dir=target.parent, delete_on_close=False) as stream:
+                while chunk := await body.read(get_settings().files.chunk_size_bytes):
+                    _ = await asyncio.to_thread(stream.write, chunk)
+                stream.close()
+                _ = Path(stream.name).replace(target)
 
         logger.info("s3.file_downloaded", bucket=target_bucket, key=key, path=str(file_path))
         return True
@@ -477,14 +479,9 @@ class S3Client:
         Возвращает:
             Данные файла
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
-
-        client = await self._get_client()
-
-        response = await client.get_object(Bucket=target_bucket, Key=key)
-        data = await response["Body"].read()
+        target_bucket = self._resolve_bucket(bucket)
+        with closing(await self.open_object_body(key, bucket=bucket)) as body:
+            data = await body.read()
 
         logger.info("s3.data_downloaded", bucket=target_bucket, key=key, bytes=len(data))
         return data
@@ -494,10 +491,8 @@ class S3Client:
         key: str,
         bucket: str | None = None,
         byte_range: str | None = None,
-    ) -> aioboto3.S3ObjectBody:
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+    ) -> s3.S3ObjectBody:
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
         if byte_range is None:
@@ -517,8 +512,7 @@ class S3Client:
         digest = hashlib.sha256()
         size = 0
         pending = bytearray()
-        body = await self.open_object_body(key)
-        try:
+        with closing(await self.open_object_body(key)) as body:
             while chunk := await body.read(part_size - len(pending)):
                 size += len(chunk)
                 digest.update(chunk)
@@ -529,8 +523,6 @@ class S3Client:
                         pending.clear()
             if pending and write_part is not None:
                 await write_part(bytes(pending))
-        finally:
-            body.close()
         return size, digest.hexdigest()
 
     async def delete_file(
@@ -548,9 +540,7 @@ class S3Client:
         Возвращает:
             True если удаление успешно
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
 
@@ -574,9 +564,7 @@ class S3Client:
         Возвращает:
             True если файл существует
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
 
@@ -603,9 +591,7 @@ class S3Client:
         Возвращает:
             Метаданные объекта
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
 
@@ -618,38 +604,6 @@ class S3Client:
             etag=response["ETag"].strip('"'),
             metadata=response["Metadata"],
         )
-
-    async def get_presigned_url(
-        self,
-        key: str,
-        bucket: str | None = None,
-        expiration: int = 3600,
-    ) -> str:
-        """
-        Генерирует временный URL для доступа к файлу.
-
-        Аргументы:
-            key: Ключ объекта в S3
-            bucket: Имя bucket (если не указан, используется дефолтный)
-            expiration: Время жизни URL в секундах
-
-        Возвращает:
-            Временный URL
-        """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
-
-        client = await self._get_client()
-
-        params: aioboto3.S3ObjectRequest = {"Bucket": target_bucket, "Key": key}
-        url = await client.generate_presigned_url(
-            "get_object",
-            Params=params,
-            ExpiresIn=expiration,
-        )
-
-        return url
 
     def get_public_url(
         self,
@@ -666,9 +620,7 @@ class S3Client:
         Возвращает:
             Публичный URL
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         if self.endpoint_url:
             return f"{self.endpoint_url}/{target_bucket}/{key}"
@@ -693,9 +645,7 @@ class S3Client:
         Возвращает:
             Список объектов с ключами и метаданными
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
 
@@ -746,14 +696,12 @@ class S3Client:
         Возвращает:
             True если копирование успешно
         """
-        target_source_bucket = self.bucket_name if source_bucket is None else source_bucket
-        target_dest_bucket = self.bucket_name if dest_bucket is None else dest_bucket
-        if target_source_bucket == "" or target_dest_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_source_bucket = self._resolve_bucket(source_bucket)
+        target_dest_bucket = self._resolve_bucket(dest_bucket)
 
         client = await self._get_client()
 
-        copy_source: aioboto3.S3CopySource = {"Bucket": target_source_bucket, "Key": source_key}
+        copy_source: s3.S3CopySource = {"Bucket": target_source_bucket, "Key": source_key}
         await client.copy_object(
             CopySource=copy_source,
             Bucket=target_dest_bucket,
@@ -774,7 +722,7 @@ class S3Client:
         key: str,
         bucket: str | None = None,
         expiration: int = 3600,
-        method: aioboto3.S3PresignedMethod = "get_object",
+        method: s3.S3PresignedMethod = "get_object",
     ) -> str:
         """
         Генерирует presigned URL с указанным методом.
@@ -788,13 +736,11 @@ class S3Client:
         Возвращает:
             Временный URL
         """
-        target_bucket = self.bucket_name if bucket is None else bucket
-        if target_bucket == "":
-            raise ValueError("Bucket is not specified")
+        target_bucket = self._resolve_bucket(bucket)
 
         client = await self._get_client()
 
-        params: aioboto3.S3ObjectRequest = {"Bucket": target_bucket, "Key": key}
+        params: s3.S3ObjectRequest = {"Bucket": target_bucket, "Key": key}
         url = await client.generate_presigned_url(
             method,
             Params=params,
@@ -834,8 +780,4 @@ class S3ClientFactory:
         settings = get_settings()
         if bucket_name not in (PLATFORM_STORAGE_ID, settings.s3.bucket_name):
             raise ValueError(f"Bucket {bucket_name} is not the platform storage")
-        return S3ClientFactory.create_platform_client()
-
-    @staticmethod
-    def create_default_client() -> S3Client:
         return S3ClientFactory.create_platform_client()

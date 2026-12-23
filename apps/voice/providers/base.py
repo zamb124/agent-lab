@@ -1,4 +1,4 @@
-"""Базовые интерфейсы провайдеров STT/TTS/VAD."""
+"""Базовые интерфейсы провайдеров STT и VAD."""
 
 from __future__ import annotations
 
@@ -62,21 +62,6 @@ class BaseSTTProvider(ABC):
         """
         _ = min_buffer_bytes
         return None
-
-    async def close(self) -> None:
-        """Освободить ресурсы. По умолчанию — ничего не делает."""
-
-
-class BaseTTSProvider(ABC):
-    """Синтез речи (Text-to-Speech)."""
-
-    @abstractmethod
-    async def init(self, config: JsonObject | None = None) -> None:
-        """Загрузить модель синтезатора."""
-
-    @abstractmethod
-    async def synthesize(self, text: str) -> bytes:
-        """Синтезировать текст в PCM-байты."""
 
     async def close(self) -> None:
         """Освободить ресурсы. По умолчанию — ничего не делает."""

@@ -1,0 +1,591 @@
+//! Private calls share control authentication, transport, body limits and error boundaries.
+use super::{Failure, INVALID, NO_ROUTE, Outcome, Receipt, RequestContext, Shared, UNKNOWN};
+use crate::providers::{Adapter, Credential, Operation};
+use crate::{
+    fingerprint::Fingerprint,
+    transport::{Egress, proxy_not_sent, read_body, send_upstream},
+};
+use axum::{
+    body::Bytes,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+};
+use serde_json::json;
+use std::{env, time::Duration};
+
+pub(super) struct Replica {
+    base: String,
+    token: String,
+}
+
+impl Replica {
+    pub(super) fn configured() -> Result<Option<Self>, &'static str> {
+        let Ok(base) = env::var("ROUTER_INFERENCE_URL") else {
+            return Ok(None);
+        };
+        let token = env::var("ROUTER_INFERENCE_TOKEN").map_err(|_| "Missing Inference identity")?;
+        let local = base
+            .strip_prefix("http://127.0.0.1:")
+            .and_then(|port| port.parse::<u16>().ok())
+            .is_some_and(|port| port != 0);
+        if (!local && base != "http://inference:8014")
+            || token.len() < 32
+            || !token.bytes().all(|b| b.is_ascii_graphic())
+        {
+            return Err("Invalid Inference configuration");
+        }
+        Ok(Some(Self { base, token }))
+    }
+}
+
+struct Prepared<'a> {
+    request: reqwest::RequestBuilder,
+    attempt: &'a str,
+    text_operation: Option<(Operation, Adapter, &'a str)>,
+}
+
+fn destination(target: &serde_json::Value) -> Result<(&str, Egress), Failure> {
+    let binding = &target["destination"];
+    if target.get("endpoint").is_some() || target.get("egress").is_some() {
+        return Err(NO_ROUTE);
+    }
+    let endpoint = binding["endpoint"]
+        .as_str()
+        .filter(|s| super::trusted_url(s))
+        .ok_or(NO_ROUTE)?;
+    let route = serde_json::from_value(binding["egress"].clone()).map_err(|_| NO_ROUTE)?;
+    Ok((endpoint, route))
+}
+
+fn prepare<'a>(
+    g: &Shared,
+    method: &str,
+    mime: &str,
+    body: Bytes,
+    grant: &'a serde_json::Value,
+) -> Result<Prepared<'a>, Failure> {
+    let attempt = grant["attempt"].as_str().ok_or(NO_ROUTE)?;
+    let external = grant.get("external");
+    let mut body = body;
+    let mut text_operation = None;
+    let request = if let Some(target) = external {
+        let probe = target.get("probe").and_then(|v| v.as_str());
+        if grant["operation_id"].is_string() == probe.is_some()
+            || probe.is_some() && method != "embeddings"
+            || !matches!(
+                method,
+                "audio/speech" | "audio/transcriptions" | "embeddings" | "rerank"
+            )
+        {
+            return Err(NO_ROUTE);
+        }
+        let (endpoint, route) = destination(target)?;
+        let authorization = target["authorization"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(NO_ROUTE)?;
+        let client = g.transport.for_route(route).ok_or(NO_ROUTE)?;
+        let mut request = client.post(endpoint);
+        if let Some(extra) = target.get("headers") {
+            for (key, value) in extra.as_object().ok_or(NO_ROUTE)? {
+                request = request.header(key, value.as_str().ok_or(NO_ROUTE)?);
+            }
+        }
+        if let Some(format) = probe {
+            let model = target["model"].as_str().ok_or(NO_ROUTE)?;
+            let data: serde_json::Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+            if data["model"] != model || data["input"] != "dimension probe" {
+                return Err(INVALID);
+            }
+            let payload = match format {
+                "embeddings" => json!({"model": model, "input": data["input"]}),
+                "feature-extraction" => json!({"inputs": data["input"]}),
+                _ => return Err(NO_ROUTE),
+            };
+            body = serde_json::to_vec(&payload).map_err(|_| INVALID)?.into();
+            request.bearer_auth(authorization.strip_prefix("Bearer ").ok_or(NO_ROUTE)?)
+        } else if matches!(method, "embeddings" | "rerank") {
+            let adapter: Adapter =
+                serde_json::from_value(target["adapter"].clone()).map_err(|_| NO_ROUTE)?;
+            let model = target["model"].as_str().ok_or(NO_ROUTE)?;
+            let mut data: serde_json::Value = serde_json::from_slice(&body).map_err(|_| INVALID)?;
+            if data["model"] != model {
+                return Err(INVALID);
+            }
+            let (operation, _) =
+                Operation::parse(method, &HeaderMap::new(), &mut data, false).ok_or(INVALID)?;
+            let (headers, _) = operation
+                .bind(
+                    adapter,
+                    &Credential::Authorization(authorization.to_owned()),
+                    method,
+                    model,
+                    &mut data,
+                )
+                .ok_or(NO_ROUTE)?;
+            text_operation = Some((operation, adapter, model));
+            body = serde_json::to_vec(&data).map_err(|_| INVALID)?.into();
+            request.headers(headers)
+        } else {
+            let mut value = header::HeaderValue::from_str(authorization).map_err(|_| NO_ROUTE)?;
+            value.set_sensitive(true);
+            request.header(header::AUTHORIZATION, value)
+        }
+    } else {
+        let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
+        let permit = grant["permit"].as_str().ok_or(NO_ROUTE)?;
+        g.transport
+            .direct()
+            .post(format!("{}/v1/{}", replica.base, method))
+            .timeout(Duration::from_secs(300))
+            .bearer_auth(permit)
+            .header("x-linnex-replica", &replica.token)
+    };
+    let request = request.header(header::CONTENT_TYPE, mime).body(body);
+    Ok(Prepared {
+        request,
+        attempt,
+        text_operation,
+    })
+}
+
+// The deadline covers both headers and the last byte. A successful GET with
+// a stalled body must not be reported as a model operation of unknown outcome.
+enum CatalogReply {
+    Data(Vec<u8>),
+    Rejected(reqwest::Response),
+}
+
+async fn catalog_get(
+    request: reqwest::RequestBuilder,
+    deadline: Duration,
+) -> Result<CatalogReply, Failure> {
+    let timeout = Failure::provider(StatusCode::GATEWAY_TIMEOUT);
+    tokio::time::timeout(deadline, async {
+        let (response, _) = send_upstream(request).await;
+        let response = response.map_err(|err| if err.is_timeout() { timeout } else { UNKNOWN })?;
+        if response.status() != StatusCode::OK {
+            return Ok(CatalogReply::Rejected(response));
+        }
+        let body = read_body(response)
+            .await
+            .filter(|body| !body.is_empty())
+            .ok_or(UNKNOWN)?;
+        Ok(CatalogReply::Data(body))
+    })
+    .await
+    .map_err(|_| timeout)?
+}
+
+/// Metadata is a read-only system operation. No client headers, URL or request
+/// bytes are forwarded. Only control can authorize an alternate network path.
+async fn catalog(g: &Shared, grant: &serde_json::Value) -> Result<Response, Failure> {
+    let target = &grant["catalog"];
+    let attempt = grant["attempt"].as_str().ok_or(NO_ROUTE)?;
+    let (endpoint, mut route) = destination(target)?;
+    let query = target["query"]
+        .as_str()
+        .filter(|s| !s.contains('#') && s.is_ascii() && !s.bytes().any(|b| b.is_ascii_control()))
+        .ok_or(NO_ROUTE)?;
+    let url = if query.is_empty() {
+        endpoint.to_owned()
+    } else {
+        format!("{endpoint}?{query}")
+    };
+    let mut headers = HeaderMap::new();
+    for (name, value) in target["headers"].as_object().ok_or(NO_ROUTE)? {
+        if !matches!(
+            name.as_str(),
+            "authorization" | "http-referer" | "x-title" | "x-folder-id"
+        ) {
+            return Err(NO_ROUTE);
+        }
+        let field = header::HeaderName::from_bytes(name.as_bytes()).map_err(|_| NO_ROUTE)?;
+        let mut value =
+            header::HeaderValue::from_str(value.as_str().ok_or(NO_ROUTE)?).map_err(|_| NO_ROUTE)?;
+        value.set_sensitive(true);
+        headers.insert(field, value);
+    }
+    if !headers.contains_key(header::AUTHORIZATION) {
+        return Err(NO_ROUTE);
+    }
+    let mut alternate = target.get("alternate");
+    if alternate.is_some() && !matches!(route, Egress::Direct) {
+        return Err(NO_ROUTE);
+    }
+    for retry in 0..3 {
+        let client = g.transport.for_route(route.clone()).ok_or(NO_ROUTE)?;
+        let request = client
+            .get(&url)
+            .headers(headers.clone())
+            .header(header::ACCEPT, "application/json");
+        g.metrics.attempts.inc();
+        let result = catalog_get(request, Duration::from_secs(30)).await;
+        let response = match result {
+            Ok(CatalogReply::Data(body)) => {
+                return Ok((
+                    [
+                        ("x-linnex-attempt", attempt),
+                        ("cache-control", "no-store"),
+                        ("content-type", "application/json"),
+                    ],
+                    body,
+                )
+                    .into_response());
+            }
+            Ok(CatalogReply::Rejected(response)) => Ok(response),
+            Err(error) => Err(error),
+        };
+        let switch = response.as_ref().map_or(true, |response| {
+            matches!(response.status().as_u16(), 403 | 429 | 451)
+                || response.status() == StatusCode::UNAUTHORIZED && target["proxy_on_401"] == true
+        });
+        if retry < 2
+            && switch
+            && let Some(next) = alternate.take()
+        {
+            route = serde_json::from_value(next.clone()).map_err(|_| NO_ROUTE)?;
+            if !matches!(route, Egress::Proxy { .. }) {
+                return Err(NO_ROUTE);
+            }
+            continue;
+        }
+        let response = response?;
+        let status = response.status();
+        if status == StatusCode::TOO_MANY_REQUESTS && retry < 2 {
+            let wait = response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0)
+                .clamp(1 + retry, 5);
+            drop(response);
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            continue;
+        }
+        if status.is_client_error() || status.is_server_error() {
+            return Err(Failure(status, "provider_rejected"));
+        }
+        return Err(UNKNOWN);
+    }
+    Err(NO_ROUTE)
+}
+
+pub(super) async fn execute(
+    State(g): State<Shared>,
+    axum::Extension(context): axum::Extension<RequestContext>,
+    Path(method): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, Failure> {
+    let mime = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .ok_or(INVALID)?;
+    let valid = match method.as_str() {
+        "audio/transcriptions" | "audio/vad" => mime.starts_with("multipart/form-data; boundary="),
+        "embeddings" | "rerank" | "audio/speech" | "models" => mime == "application/json",
+        _ => false,
+    };
+    if !valid || headers.get_all(header::CONTENT_TYPE).iter().count() != 1 {
+        return Err(INVALID);
+    }
+    let mut digest = Fingerprint::new(b"router-inference-v1");
+    digest.add(mime.as_bytes());
+    digest.add(&body);
+    let grant = g
+        .control(
+            "inference",
+            Some(&headers),
+            &json!({
+                "method": method, "digest": digest.finish()
+            }),
+        )
+        .await?;
+    if grant.get("catalog").is_some() {
+        if method != "models"
+            || ["operation_id", "external", "permit"]
+                .iter()
+                .any(|key| grant.get(*key).is_some())
+        {
+            return Err(NO_ROUTE);
+        }
+        return catalog(&g, &grant).await;
+    }
+    if method == "rerank"
+        && let Some(cache) = grant.get("cache")
+    {
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            axum::Json(cache.clone()),
+        )
+            .into_response());
+    }
+    let mut receipt = grant["operation_id"]
+        .as_str()
+        .map(|id| Receipt::start(g.clone(), context, id.to_owned(), false));
+    let Prepared {
+        request,
+        attempt,
+        text_operation,
+    } = match prepare(&g, &method, mime, body, &grant) {
+        Ok(prepared) => prepared,
+        Err(error) => {
+            if let Some(receipt) = receipt {
+                receipt.finish(Outcome::Rejected).await?;
+            }
+            return Err(error);
+        }
+    };
+    let external = grant.get("external");
+    g.metrics.attempts.inc();
+    let (sent, sample) = send_upstream(request).await;
+    if let Some(active) = &mut receipt {
+        active.proxy_connection = sample;
+    }
+    if proxy_not_sent(&sent, sample) || sent.as_ref().is_err_and(reqwest::Error::is_builder) {
+        if let Some(receipt) = receipt {
+            receipt.finish(Outcome::Rejected).await?;
+        }
+        return Err(NO_ROUTE);
+    }
+    let result = sent.map_err(|_| UNKNOWN)?;
+    let status = result.status();
+    if status != StatusCode::OK {
+        if let Some(receipt) = receipt
+            && (matches!(
+                status,
+                StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY | StatusCode::FORBIDDEN
+            ) || external.is_none()
+                && result
+                    .headers()
+                    .get("x-linnex-dispatch")
+                    .is_some_and(|v| v == "rejected"))
+        {
+            receipt.finish(Outcome::Rejected).await?;
+        }
+        return Err(match status {
+            StatusCode::BAD_REQUEST | StatusCode::UNPROCESSABLE_ENTITY => INVALID,
+            StatusCode::SERVICE_UNAVAILABLE | StatusCode::TOO_MANY_REQUESTS => NO_ROUTE,
+            _ => UNKNOWN,
+        });
+    }
+    let content = result
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .cloned()
+        .ok_or(UNKNOWN)?;
+    if external.is_none()
+        && receipt.is_some()
+        && let Some(timing) = result
+            .headers()
+            .get("server-timing")
+            .and_then(|v| v.to_str().ok())
+    {
+        g.metrics.observe_inference(&method, timing);
+    }
+    let units = if let Some(target) = external {
+        target["units"].as_u64()
+    } else {
+        result
+            .headers()
+            .get("x-linnex-inference-units")
+            .and_then(|n| n.to_str().ok()?.parse::<u64>().ok())
+    };
+    let mut response = read_body(result)
+        .await
+        .filter(|body| !body.is_empty())
+        .ok_or(UNKNOWN)?;
+    if let Some((operation, adapter, model)) = text_operation {
+        let mut data = serde_json::from_slice(&response).map_err(|_| UNKNOWN)?;
+        operation
+            .finish(adapter, &mut data, model, &mut None)
+            .ok_or(UNKNOWN)?;
+        response = serde_json::to_vec(&data).map_err(|_| UNKNOWN)?;
+    } else if external.is_some() && receipt.is_some() {
+        let mime = content.to_str().map_err(|_| UNKNOWN)?;
+        match method.as_str() {
+            "audio/speech" if crate::providers::media::audio_response_type(mime).is_some() => {}
+            "audio/transcriptions" => {
+                let text = std::str::from_utf8(&response).map_err(|_| UNKNOWN)?.trim();
+                if text.is_empty() || text.starts_with('<') {
+                    return Err(UNKNOWN);
+                }
+                if mime.starts_with("application/json") || text.starts_with(['{', '[']) {
+                    let data: serde_json::Value =
+                        serde_json::from_str(text).map_err(|_| UNKNOWN)?;
+                    if !data["error"].is_null()
+                        || !data["errors"].is_null()
+                        || !data["text"]
+                            .as_str()
+                            .or_else(|| data.as_str())
+                            .is_some_and(|s| !s.trim().is_empty())
+                    {
+                        return Err(UNKNOWN);
+                    }
+                } else if !mime.starts_with("text/plain") {
+                    return Err(UNKNOWN);
+                }
+            }
+            _ => return Err(UNKNOWN),
+        }
+    }
+    if let Some(receipt) = receipt {
+        receipt.complete_inference(units.ok_or(UNKNOWN)?).await?;
+    }
+    Ok((
+        [(header::CONTENT_TYPE, content)],
+        [("x-linnex-attempt", attempt), ("cache-control", "no-store")],
+        response,
+    )
+        .into_response())
+}
+
+pub(super) async fn vad_stream(
+    State(g): State<Shared>,
+    axum::Extension(context): axum::Extension<RequestContext>,
+    headers: HeaderMap,
+    upgrade: axum::extract::WebSocketUpgrade,
+) -> Result<Response, Failure> {
+    use axum::extract::ws::Message;
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::time::timeout;
+    use tokio_tungstenite::tungstenite::{Message as Frame, client::IntoClientRequest};
+
+    let replica = g.replica.as_ref().ok_or(NO_ROUTE)?;
+    let mut digest = Fingerprint::new(b"router-inference-v1");
+    digest.add(b"application/octet-stream");
+    digest.add(b"");
+    let grant = g
+        .control(
+            "inference",
+            Some(&headers),
+            &json!({
+                "method":"audio/vad/stream","digest":digest.finish()
+            }),
+        )
+        .await?;
+    let receipt = grant["operation_id"]
+        .as_str()
+        .map(|id| Receipt::start(g.clone(), context, id.to_owned(), false));
+    let permit = grant["permit"].as_str().ok_or(NO_ROUTE)?;
+    let receipt = receipt.ok_or(NO_ROUTE)?;
+    let address = format!(
+        "{}/v1/audio/vad/stream",
+        replica.base.replacen("http:", "ws:", 1)
+    );
+    let mut req = address.into_client_request().map_err(|_| NO_ROUTE)?;
+    req.headers_mut().insert(
+        "x-linnex-replica",
+        replica.token.parse().map_err(|_| NO_ROUTE)?,
+    );
+    req.headers_mut().insert(
+        header::AUTHORIZATION,
+        format!("Bearer {permit}").parse().map_err(|_| NO_ROUTE)?,
+    );
+    let (mut upstream, _) = timeout(
+        Duration::from_secs(8),
+        tokio_tungstenite::connect_async(req),
+    )
+    .await
+    .map_err(|_| NO_ROUTE)?
+    .map_err(|_| NO_ROUTE)?;
+    Ok(upgrade
+        .max_message_size(1033)
+        .on_upgrade(move |mut client| async move {
+            let mut closed = false;
+            while let Ok(Some(Ok(frame))) = timeout(Duration::from_secs(60), client.recv()).await {
+                let bytes = match frame {
+                    Message::Binary(bytes) if matches!(bytes.len(), 521 | 1033) => bytes,
+                    Message::Ping(_) | Message::Pong(_) => continue,
+                    Message::Close(_) => {
+                        closed = true;
+                        break;
+                    }
+                    _ => break,
+                };
+                if upstream.send(Frame::Binary(bytes)).await.is_err() {
+                    break;
+                }
+                let response = timeout(Duration::from_secs(5), async {
+                    while let Some(Ok(frame)) = upstream.next().await {
+                        match frame {
+                            Frame::Binary(bytes) if bytes.len() == 12 => return Some(bytes),
+                            Frame::Ping(_) | Frame::Pong(_) => continue,
+                            _ => break,
+                        }
+                    }
+                    None
+                })
+                .await;
+                let Ok(Some(bytes)) = response else {
+                    break;
+                };
+                if client.send(Message::Binary(bytes)).await.is_err() {
+                    break;
+                }
+            }
+            let _ = upstream.close(None).await;
+            if closed {
+                let _ = receipt.complete_inference(1).await;
+            }
+            let _ = client.send(Message::Close(None)).await;
+        }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[test]
+    fn external_destination_requires_one_complete_route() {
+        let endpoint = "https://models.example/v1";
+        let binding = json!({"endpoint":endpoint, "egress":{"kind":"direct"}});
+        assert!(matches!(
+            destination(&json!({"destination":binding})),
+            Ok((_, Egress::Direct))
+        ));
+        for invalid in [
+            json!({"endpoint":endpoint}),
+            json!({"endpoint":endpoint, "destination":binding}),
+            json!({"destination":{"endpoint":endpoint}}),
+            json!({"destination":{"endpoint":endpoint,"egress":{"kind":"proxy"}}}),
+            json!({"destination":{"endpoint":endpoint,"egress":{"kind":"other"}}}),
+        ] {
+            assert!(destination(&invalid).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn catalog_deadline_covers_a_partial_body() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}/models", listener.local_addr().unwrap());
+        let request = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get(endpoint);
+        let (ready, headers) = tokio::sync::oneshot::channel();
+        let provider = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0; 1024];
+            assert!(socket.read(&mut buf).await.unwrap() > 0);
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n[")
+                .await
+                .unwrap();
+            ready.send(()).unwrap();
+            std::future::pending::<()>().await;
+        });
+        let reply = catalog_get(request, Duration::from_secs(1)).await;
+        provider.abort();
+        headers.await.unwrap();
+        assert!(matches!(
+            reply,
+            Err(Failure(StatusCode::BAD_GATEWAY, "upstream_timeout"))
+        ));
+    }
+}

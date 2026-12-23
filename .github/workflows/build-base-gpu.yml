@@ -1,11 +1,6 @@
 name: Build Base GPU Image
 
-# GPU-вариант базового образа (linnex.cr.cloud.ru/agent-lab-base-gpu) для
-# provider-litserve и других ML-сервисов с GIL-only нативными расширениями
-# (torchaudio через silero_vad, pyannote-audio и т.п.). Python 3.14 GIL build —
-# совместим со stable-ABI .so из upstream pytorch wheels, в отличие от cp314t.
-# Главный платформенный base (agent-lab-base) остаётся на 3.14t.
-#
+# Inference использует общий Python 3.14t и отдельные зависимости CUDA.
 # Триггеры:
 #   - auto: push в main с изменениями pyproject.toml / uv.lock / Dockerfile.base.gpu
 #   - manual: workflow_dispatch
@@ -21,6 +16,8 @@ on:
   push:
     branches: [main]
     paths:
+      - '.python-version'
+      - 'sdk/pyproject.toml'
       - 'pyproject.toml'
       - 'uv.lock'
       - 'Dockerfile.base.gpu'

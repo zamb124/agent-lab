@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
-from fastapi import FastAPI
 
+from apps.flows.di import FlowsDi
 from apps.flows.src.models.agent_skill import AgentSkill, AgentSkillUpdatePayload
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
@@ -17,7 +15,6 @@ from apps.flows.src.runtime.agent_skill_runtime import (
 )
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
-from core.config import get_settings
 from core.files.create_spec import FileCreateSpec
 from core.files.file_ref import FileRef
 from core.types import JsonObject
@@ -27,9 +24,10 @@ from tests.flows.agent_skills_harness import (
     consume_runner,
     load_skill,
     mock_load_skill_then_calculator,
+    skill_execution,
 )
 from tests.flows.durable_runtime_harness import ensure_workflow_started
-from tests.flows.fixtures.durable import flows_di, persist_runner_state
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 from tests.flows.fixtures.tools import captured_tool_names
 
@@ -49,37 +47,40 @@ _CALC_SCHEMA: JsonObject = {
 }
 
 
+async def _calculator_skill(skill_id: str, description: str, body: str) -> None:
+    _ = await AgentSkill.create(AgentSkill(
+        agent_skill_id=skill_id, name=skill_id, description=description, body_markdown=body,
+        tool_refs=[ToolReference(tool_id="calculator", description="calc", parameters_schema=dict(_CALC_SCHEMA))],
+    ))
+
+
+def _skill_config(
+    unique_id: str, skills: list[str], *, name: str = "Skill runner", prompt: str = "Load the skill then calculate.",
+) -> NodeConfig:
+    return NodeConfig(
+        node_id=f"node_{unique_id}", node_type=NodeType.LLM_NODE, name=name, description="",
+        prompt=prompt, tools=[], agent_skills=skills, llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
+    )
+
+
+def _skill_node(di: FlowsDi, config: NodeConfig) -> LlmNode:
+    return runtime_node(di, LlmNode, config.node_id, config.model_dump(mode="json", exclude={"node_type"}))
+
+
 def _tool_names(runner: LlmNodeRunner) -> set[str]:
     return {tool.name for tool in runner.tools}
 
 
 @pytest.mark.asyncio
 async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
-    app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
-    di,
+    di: FlowsDi,
 ) -> None:
-    company_id = f"company_rt_{unique_id}"
     skill_id = f"calc-skill-{unique_id}"
     flow_id = f"skill_flow_{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        di = flows_di(app)
-        await AgentSkill.create(
-            AgentSkill(
-                agent_skill_id=skill_id,
-                name=skill_id,
-                description="Unlock calculator for math tasks",
-                body_markdown="## Math\n\nUse calculator after load.",
-                tool_refs=[
-                    ToolReference(
-                        tool_id="calculator",
-                        description="calc",
-                        parameters_schema=dict(_CALC_SCHEMA),
-                    )
-                ],
-            )
-        )
+    async with skill_execution(di, unique_id, flow_id=flow_id, content="compute") as state:
+        await _calculator_skill(skill_id, "Unlock calculator for math tasks", "## Math\n\nUse calculator after load.")
         mock_llm_with_queue(
             mock_load_skill_then_calculator(
                 agent_skill_id=skill_id,
@@ -87,43 +88,9 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
                 final_text="four",
             )
         )
-        node_config = NodeConfig(
-            node_id=f"node_{unique_id}",
-            node_type=NodeType.LLM_NODE,
-            name="Skill runner",
-            description="",
-            prompt="Load the skill then calculate.",
-            tools=[],
-            agent_skills=[skill_id],
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-        )
-        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="compute")
-        di = await persist_runner_state(app, state)
-        await ensure_workflow_started(
-            di=di,
-            state=state,
-            flow_id=flow_id,
-            branch_id=state.branch_id,
-        )
-        node = LlmNode(
-            node_id=node_config.node_id,
-            config=cast(JsonObject, node_config.model_dump(mode="json")),
-            node_config=node_config,
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+        node_config = _skill_config(unique_id, [skill_id])
+        await ensure_workflow_started(di=di, state=state, flow_id=flow_id, branch_id=state.branch_id)
+        node = _skill_node(di, node_config)
         runner = await node.get_runner(state)
         assert "load_agent_skill" in _tool_names(runner)
         assert "calculator" not in _tool_names(runner)
@@ -148,32 +115,15 @@ async def test_llm_runner_load_skill_unlocks_and_runs_calculator(
 
 @pytest.mark.asyncio
 async def test_loaded_skill_stays_on_the_next_run(
-    app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
-    di,
+    di: FlowsDi,
 ) -> None:
     """Новый экземпляр ноды поднимает tools из loaded_agent_skill_ids без повторного load."""
-    company_id = f"company_keep_{unique_id}"
     skill_id = f"keep-skill-{unique_id}"
     flow_id = f"skill_keep_{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        di = flows_di(app)
-        await AgentSkill.create(
-            AgentSkill(
-                agent_skill_id=skill_id,
-                name=skill_id,
-                description="Unlock calculator for the next run",
-                body_markdown="## Math\n\nUse calculator.",
-                tool_refs=[
-                    ToolReference(
-                        tool_id="calculator",
-                        description="calc",
-                        parameters_schema=dict(_CALC_SCHEMA),
-                    )
-                ],
-            )
-        )
+    async with skill_execution(di, unique_id, flow_id=flow_id, content="compute") as state:
+        await _calculator_skill(skill_id, "Unlock calculator for the next run", "## Math\n\nUse calculator.")
         mock_llm_with_queue(
             mock_load_skill_then_calculator(
                 agent_skill_id=skill_id,
@@ -181,47 +131,11 @@ async def test_loaded_skill_stays_on_the_next_run(
                 final_text="four",
             )
         )
-        node_config = NodeConfig(
-            node_id=f"node_{unique_id}",
-            node_type=NodeType.LLM_NODE,
-            name="Skill runner",
-            description="",
-            prompt="Load the skill then calculate.",
-            tools=[],
-            agent_skills=[skill_id],
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-        )
-        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="compute")
-        di = await persist_runner_state(app, state)
-        await ensure_workflow_started(
-            di=di,
-            state=state,
-            flow_id=flow_id,
-            branch_id=state.branch_id,
-        )
+        node_config = _skill_config(unique_id, [skill_id])
+        await ensure_workflow_started(di=di, state=state, flow_id=flow_id, branch_id=state.branch_id)
 
-        def build_node() -> LlmNode:
-            return LlmNode(
-                node_id=node_config.node_id,
-                config=cast(JsonObject, node_config.model_dump(mode="json")),
-                node_config=node_config,
-                execution=di.node_constructor.execution_context,
-                redis_client=di.node_constructor.redis_client,
-                flow_factory=di.flow_factory,
-                networkle_client=di.node_constructor.networkle_client,
-                rag_client=di.node_constructor.rag_client,
-                namespace_service=di.node_constructor.namespace_service,
-                authz_service=di.node_constructor.authz_service,
-                tool_registry=di.tool_registry,
-                workflow_runtime=di.workflow_runtime,
-                text_transform_service=di.node_constructor.text_transform_service,
-                emitter_factory=di.node_constructor.emitter_factory,
-                llm_runtime=di.node_constructor.llm_runtime,
-                llm_models_service=di.node_constructor.llm_models_service,
-                image_gen=get_settings().image_gen,
-            )
+        first = _skill_node(di, node_config)
 
-        first = build_node()
         first_runner = await first.get_runner(state)
         reference_tool = next(tool for tool in first_runner.tools if tool.name == "read_agent_skill_reference")
         assert reference_tool is di.tool_registry.get("read_agent_skill_reference")
@@ -237,7 +151,7 @@ async def test_loaded_skill_stays_on_the_next_run(
                 {"type": "text", "content": "six"},
             ]
         )
-        second = build_node()
+        second = _skill_node(di, node_config)
         second_runner = await second.get_runner(state)
         assert "calculator" not in _tool_names(second_runner)
         await consume_runner(second_runner, state, content="again")
@@ -253,35 +167,16 @@ async def test_loaded_skill_stays_on_the_next_run(
 
 @pytest.mark.asyncio
 async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
-    app: FastAPI,
     mock_llm_with_queue,
     mock_llm_capture,
     unique_id: str,
-    di,
+    di: FlowsDi,
 ) -> None:
     """Doctrine: call[0] без unlocked tool, call[1] с ним после load_agent_skill."""
-    company_id = f"company_schema_{unique_id}"
     skill_id = f"schema-skill-{unique_id}"
     flow_id = f"skill_schema_{unique_id}"
-
-
-    async with company_scope(company_id, unique_id, di=di):
-        di = flows_di(app)
-        await AgentSkill.create(
-            AgentSkill(
-                agent_skill_id=skill_id,
-                name=skill_id,
-                description="Unlock calculator for schema rebuild doctrine",
-                body_markdown="## Math\n\nUse calculator after load.",
-                tool_refs=[
-                    ToolReference(
-                        tool_id="calculator",
-                        description="calc",
-                        parameters_schema=dict(_CALC_SCHEMA),
-                    )
-                ],
-            )
-        )
+    async with skill_execution(di, unique_id, flow_id=flow_id, content="compute") as state:
+        await _calculator_skill(skill_id, "Unlock calculator for schema rebuild doctrine", "## Math\n\nUse calculator after load.")
         mock_llm_with_queue(
             mock_load_skill_then_calculator(
                 agent_skill_id=skill_id,
@@ -289,43 +184,9 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
                 final_text="four",
             )
         )
-        node_config = NodeConfig(
-            node_id=f"node_{unique_id}",
-            node_type=NodeType.LLM_NODE,
-            name="Skill schema rebuild",
-            description="",
-            prompt="Load the skill then calculate.",
-            tools=[],
-            agent_skills=[skill_id],
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-        )
-        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="compute")
-        di = await persist_runner_state(app, state)
-        await ensure_workflow_started(
-            di=di,
-            state=state,
-            flow_id=flow_id,
-            branch_id=state.branch_id,
-        )
-        node = LlmNode(
-            node_id=node_config.node_id,
-            config=cast(JsonObject, node_config.model_dump(mode="json")),
-            node_config=node_config,
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+        node_config = _skill_config(unique_id, [skill_id], name="Skill schema rebuild")
+        await ensure_workflow_started(di=di, state=state, flow_id=flow_id, branch_id=state.branch_id)
+        node = _skill_node(di, node_config)
         runner = await node.get_runner(state)
         await consume_runner(runner, state, content="compute")
 
@@ -340,42 +201,14 @@ async def test_llm_runner_rebuilds_tools_schema_after_skill_load(
 
 @pytest.mark.asyncio
 async def test_no_agent_skills_does_not_inject_meta_tools(
-    app: FastAPI,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
     flow_id = f"noskill_{unique_id}"
-    di = flows_di(app)
-    node_config = NodeConfig(
-        node_id=f"node_{unique_id}",
-        node_type=NodeType.LLM_NODE,
-        name="No skills",
-        description="",
-        prompt="Hi",
-        tools=[],
-        agent_skills=[],
-        llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-    )
+    node_config = _skill_config(unique_id, [], name="No skills", prompt="Hi")
     state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="run")
-    di = await persist_runner_state(app, state)
-    node = LlmNode(
-        node_id=node_config.node_id,
-        config=cast(JsonObject, node_config.model_dump(mode="json")),
-        node_config=node_config,
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-        flow_factory=di.flow_factory,
-        networkle_client=di.node_constructor.networkle_client,
-        rag_client=di.node_constructor.rag_client,
-        namespace_service=di.node_constructor.namespace_service,
-        authz_service=di.node_constructor.authz_service,
-        tool_registry=di.tool_registry,
-        workflow_runtime=di.workflow_runtime,
-        text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory,
-        llm_runtime=di.node_constructor.llm_runtime,
-        llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen,
-    )
+    await ensure_workflow_started(di=di, state=state, flow_id=flow_id, branch_id=state.branch_id)
+    node = _skill_node(di, node_config)
     tools = await node.get_tools(state)
     names = {tool.name for tool in tools}
     assert "load_agent_skill" not in names
@@ -384,40 +217,22 @@ async def test_no_agent_skills_does_not_inject_meta_tools(
 
 @pytest.mark.asyncio
 async def test_load_agent_skill_without_host_raises(unique_id: str, di) -> None:
-    async with company_scope(f"company_no_host_{unique_id}", unique_id, di=di):
-        state = workflow_state(flow_id=f"flow_{unique_id}", unique_id=unique_id, content="run")
+    async with skill_execution(di, unique_id) as state:
         with pytest.raises(RuntimeError, match="AgentSkillRuntimeHost is not active"):
             await load_skill(di, state, "document-workspace")
 
 
 @pytest.mark.asyncio
 async def test_depends_on_merge_unlocks_child_tool(
-    app: FastAPI,
     mock_llm_with_queue,
     unique_id: str,
-    di,
+    di: FlowsDi,
 ) -> None:
-    company_id = f"company_dep_{unique_id}"
     parent_id = f"parent-{unique_id}"
     child_id = f"child-{unique_id}"
     flow_id = f"dep_flow_{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        di = flows_di(app)
-        await AgentSkill.create(
-            AgentSkill(
-                agent_skill_id=child_id,
-                name=child_id,
-                description="Child skill with calculator",
-                body_markdown="Child body",
-                tool_refs=[
-                    ToolReference(
-                        tool_id="calculator",
-                        description="calc",
-                        parameters_schema=dict(_CALC_SCHEMA),
-                    )
-                ],
-            )
-        )
+    async with skill_execution(di, unique_id, flow_id=flow_id) as state:
+        await _calculator_skill(child_id, "Child skill with calculator", "Child body")
         await AgentSkill.create(
             AgentSkill(
                 agent_skill_id=parent_id,
@@ -440,43 +255,9 @@ async def test_depends_on_merge_unlocks_child_tool(
                 {"type": "text", "content": "loaded"},
             ]
         )
-        node_config = NodeConfig(
-            node_id=f"node_{unique_id}",
-            node_type=NodeType.LLM_NODE,
-            name="Depends",
-            description="",
-            prompt="Load parent then child.",
-            tools=[],
-            agent_skills=[parent_id],
-            llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
-        )
-        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="run")
-        di = await persist_runner_state(app, state)
-        await ensure_workflow_started(
-            di=di,
-            state=state,
-            flow_id=flow_id,
-            branch_id=state.branch_id,
-        )
-        node = LlmNode(
-            node_id=node_config.node_id,
-            config=cast(JsonObject, node_config.model_dump(mode="json")),
-            node_config=node_config,
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+        node_config = _skill_config(unique_id, [parent_id], name="Depends", prompt="Load parent then child.")
+        await ensure_workflow_started(di=di, state=state, flow_id=flow_id, branch_id=state.branch_id)
+        node = _skill_node(di, node_config)
         runner = await node.get_runner(state)
         await consume_runner(runner, state)
         assert "calculator" in _tool_names(runner)
@@ -488,32 +269,16 @@ async def test_depends_on_merge_unlocks_child_tool(
 
 @pytest.mark.asyncio
 async def test_live_catalog_update_seen_on_next_load(
-    di,
+    di: FlowsDi,
     unique_id: str,
 ) -> None:
-    company_id = f"company_live_{unique_id}"
     skill_id = f"live-skill-{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
-        await AgentSkill.create(
-            AgentSkill(
-                agent_skill_id=skill_id,
-                name=skill_id,
-                description="Old description for live skill",
-                body_markdown="## Old body",
-                tool_refs=[
-                    ToolReference(
-                        tool_id="calculator",
-                        description="calc",
-                        parameters_schema=dict(_CALC_SCHEMA),
-                    )
-                ],
-            )
-        )
+    async with skill_execution(di, unique_id, flow_id=f"live_{unique_id}") as state:
+        await _calculator_skill(skill_id, "Old description for live skill", "## Old body")
         host = AgentSkillRuntimeHost(
             attached_ids=frozenset({skill_id}),
             index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
-        state = workflow_state(flow_id=f"live_{unique_id}", unique_id=unique_id, content="run")
         with agent_skill_runtime_host_scope(host):
             first = await load_skill(di, state, skill_id)
             assert first["tools_unlocked"] == ["calculator"]
@@ -570,9 +335,8 @@ async def test_company_isolation_skills(di, unique_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_read_reference_requires_loaded_skill(di, unique_id: str) -> None:
-    company_id = f"company_ref_{unique_id}"
     skill_id = f"ref-skill-{unique_id}"
-    async with company_scope(company_id, unique_id, di=di):
+    async with skill_execution(di, unique_id, flow_id=f"ref_{unique_id}") as state:
         record = await di.files_service.create(
             FileCreateSpec.model_validate(
                 {
@@ -607,7 +371,6 @@ async def test_read_reference_requires_loaded_skill(di, unique_id: str) -> None:
             attached_ids=frozenset({skill_id}),
             index_entries=tuple(await AgentSkill.resolve_index([skill_id])),
         )
-        state = workflow_state(flow_id=f"ref_{unique_id}", unique_id=unique_id, content="run")
         with agent_skill_runtime_host_scope(host):
             with pytest.raises(ValueError, match="not loaded"):
                 await call_skill_tool(

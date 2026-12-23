@@ -15,11 +15,11 @@ async def test_index_provider_fail_closed_empty_namespace(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
 
@@ -57,11 +57,11 @@ async def test_index_provider_fail_closed_missing_source_url(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     marker = f"no_source_url_marker_{unique_id}"
@@ -118,11 +118,11 @@ async def test_index_provider_ok_with_source_url(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     source_url = f"https://integration.test/{unique_id}/fail-closed-ok"

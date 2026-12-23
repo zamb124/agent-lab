@@ -10,31 +10,13 @@ E2E тесты для FlowInterrupt с реальным TaskIQ worker.
 БЕЗ МОКОВ - используют реальный LLM и TaskIQ worker.
 """
 
-from collections.abc import AsyncIterator
-
 import pytest
 import pytest_asyncio
 
-from apps.flows.src.models import FlowConfig
-from core.authz.company_sync import sync_company_member_roles
+from apps.flows.src.models import Edge, FlowConfig
 from tests.flows.durable_runtime_harness import run_flow
-from tests.flows.fixtures.state import workflow_state
 
-_INTERRUPT_E2E_USER_ID = "test-user"
 _MOCK_LLM = {"provider": "mock", "model": "mock-gpt-4"}
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def _interrupt_e2e_tool_authz(app, di) -> AsyncIterator[None]:
-    """OpenFGA company membership for in-process BaseTool.run. Does not replace Context."""
-    _ = app
-    await sync_company_member_roles(
-        di.authz_service,
-        company_id="system",
-        user_id=_INTERRUPT_E2E_USER_ID,
-        roles=["owner", "admin"],
-    )
-    yield
 
 
 @pytest.mark.real_taskiq
@@ -48,7 +30,7 @@ class TestInterruptE2E:
         return flow
 
     @pytest.mark.asyncio
-    async def test_simple_ask_user_interrupt(self, agent_flow, mock_llm_with_queue, unique_id, di):
+    async def test_simple_ask_user_interrupt(self, agent_flow, mock_llm_with_queue, signed_workflow, di):
         """
         Простой interrupt от ask_user tool.
 
@@ -64,14 +46,7 @@ class TestInterruptE2E:
                 "Приятно познакомиться, Иван!",
             ]
         )
-        context_id = f"e2e-context-1-{unique_id}"
-        state = workflow_state(
-            flow_id=agent_flow.flow_id,
-            task_id=f"e2e-test-1-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="Привет",
-        )
+        state = signed_workflow(flow_id=agent_flow.flow_id, content="Привет")
         result = await run_flow(di=di, flow=agent_flow, state=state)
         assert result.interrupt is not None, "Должен быть interrupt"
         assert "зовут" in result.interrupt.question.lower()
@@ -83,7 +58,7 @@ class TestInterruptE2E:
         assert "иван" in final_result.response.lower()
 
     @pytest.mark.asyncio
-    async def test_subagent_interrupt_and_resume(self, agent_flow, mock_llm_with_queue, unique_id, di):
+    async def test_subagent_interrupt_and_resume(self, agent_flow, mock_llm_with_queue, signed_workflow, di):
         """
         Interrupt в субагенте (llm_node как tool).
 
@@ -107,14 +82,7 @@ class TestInterruptE2E:
                 "Рекомендую магазин на Тверской!",
             ]
         )
-        context_id = f"e2e-context-2-{unique_id}"
-        state = workflow_state(
-            flow_id=agent_flow.flow_id,
-            task_id=f"e2e-test-2-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="где купить цветы",
-        )
+        state = signed_workflow(flow_id=agent_flow.flow_id, content="где купить цветы")
         result = await run_flow(di=di, flow=agent_flow, state=state)
         assert result.interrupt is not None, "Должен быть interrupt от субагента"
         assert "город" in result.interrupt.question.lower()
@@ -134,7 +102,7 @@ class TestInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_multiple_interrupts_preserve_history(
-        self, agent_flow, mock_llm_with_queue, unique_id, di
+        self, agent_flow, mock_llm_with_queue, signed_workflow, di
     ):
         """
         Множественные interrupts сохраняют историю.
@@ -159,14 +127,7 @@ class TestInterruptE2E:
                 "Рекомендую магазин в Раменках!",
             ]
         )
-        context_id = f"e2e-context-3-{unique_id}"
-        state = workflow_state(
-            flow_id=agent_flow.flow_id,
-            task_id=f"e2e-test-3-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="найти цветочный магазин",
-        )
+        state = signed_workflow(flow_id=agent_flow.flow_id, content="найти цветочный магазин")
         result1 = await run_flow(di=di, flow=agent_flow, state=state)
         assert result1.interrupt is not None
         assert "город" in result1.interrupt.question.lower()
@@ -190,7 +151,7 @@ class TestInterruptE2E:
         )
 
     @pytest.mark.asyncio
-    async def test_interrupt_path_correctness(self, agent_flow, mock_llm_with_queue, unique_id, di):
+    async def test_interrupt_path_correctness(self, agent_flow, mock_llm_with_queue, signed_workflow, di):
         """
         Проверка правильности interrupt_path.
 
@@ -204,14 +165,7 @@ class TestInterruptE2E:
                 {"type": "tool_call", "tool": "ask_user", "args": {"question": "test?"}},
             ]
         )
-        context_id = f"e2e-context-4-{unique_id}"
-        state = workflow_state(
-            flow_id=agent_flow.flow_id,
-            task_id=f"e2e-test-4-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="test",
-        )
+        state = signed_workflow(flow_id=agent_flow.flow_id, content="test")
         result = await run_flow(di=di, flow=agent_flow, state=state)
         assert result.interrupt is not None
         assert len(result.interrupt_path) >= 2, (
@@ -228,7 +182,7 @@ class TestInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_nested_states_preserved_through_resume(
-        self, agent_flow, mock_llm_with_queue, unique_id, di
+        self, agent_flow, mock_llm_with_queue, signed_workflow, di
     ):
         """
         nested_states сохраняются через весь цикл interrupt/resume.
@@ -241,14 +195,7 @@ class TestInterruptE2E:
                 "Ответ готов!",
             ]
         )
-        context_id = f"e2e-context-5-{unique_id}"
-        state = workflow_state(
-            flow_id=agent_flow.flow_id,
-            task_id=f"e2e-test-5-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="тест",
-        )
+        state = signed_workflow(flow_id=agent_flow.flow_id, content="тест")
         result = await run_flow(di=di, flow=agent_flow, state=state)
         assert "example_subflow" in result.nested_states
         initial_messages_count = len(result.nested_states["example_subflow"].messages)
@@ -290,7 +237,7 @@ class TestSubflowInterruptE2E:
             name="Child Agent with Code Interrupt",
             entry="ask_name_node",
             nodes={"ask_name_node": {"node_type": "code", "code": code_with_interrupt}},
-            edges=[{"from_node": "ask_name_node", "to_node": None}],
+            edges=[Edge(from_node="ask_name_node", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
         yield flow_id
@@ -310,7 +257,7 @@ class TestSubflowInterruptE2E:
             name="Parent Agent with Subflow",
             entry="call_child",
             nodes={"call_child": {"node_type": "flow", "flow_id": child_agent_with_code_interrupt}},
-            edges=[{"from_node": "call_child", "to_node": None}],
+            edges=[Edge(from_node="call_child", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
         yield flow_id
@@ -318,7 +265,7 @@ class TestSubflowInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_subflow_code_node_interrupt(
-        self, app, di, parent_agent_with_subflow, unique_id
+        self, app, di, parent_agent_with_subflow, signed_workflow
     ):
         """
         Interrupt в CodeNode внутри subflow (FlowNode).
@@ -329,14 +276,7 @@ class TestSubflowInterruptE2E:
         3. current_nodes указывает на subflow ноду для resume
         """
         flow = await di.flow_factory.get_flow(parent_agent_with_subflow, tool_registry=di.tool_registry)
-        context_id = f"subflow-context-{unique_id}"
-        state = workflow_state(
-            flow_id=parent_agent_with_subflow,
-            task_id=f"subflow-code-test-1-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="start",
-        )
+        state = signed_workflow(flow_id=parent_agent_with_subflow, content="start")
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.interrupt is not None, "Должен быть interrupt от CodeNode"
         assert "зовут" in result.interrupt.question.lower(), (
@@ -348,7 +288,7 @@ class TestSubflowInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_subflow_code_node_resume_answer_reaches_node(
-        self, app, di, parent_agent_with_subflow, unique_id
+        self, app, di, parent_agent_with_subflow, signed_workflow
     ):
         """
         ГЛАВНЫЙ ТЕСТ: Ответ пользователя попадает именно в CodeNode.
@@ -361,14 +301,7 @@ class TestSubflowInterruptE2E:
         5. Response содержит имя, доказывая что ответ достиг CodeNode
         """
         flow = await di.flow_factory.get_flow(parent_agent_with_subflow, tool_registry=di.tool_registry)
-        context_id = f"subflow-context-2-{unique_id}"
-        state = workflow_state(
-            flow_id=parent_agent_with_subflow,
-            task_id=f"subflow-code-test-2-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="start",
-        )
+        state = signed_workflow(flow_id=parent_agent_with_subflow, content="start")
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.interrupt is not None, "Должен быть interrupt"
         assert result.interrupt.question == "Как вас зовут?"
@@ -420,7 +353,7 @@ class TestSubflowInterruptE2E:
                     "llm": _MOCK_LLM,
                 }
             },
-            edges=[{"from_node": "react_main", "to_node": None}],
+            edges=[Edge(from_node="react_main", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
         yield flow_id
@@ -480,7 +413,7 @@ class TestSubflowInterruptE2E:
                     "llm": _MOCK_LLM,
                 }
             },
-            edges=[{"from_node": "main", "to_node": None}],
+            edges=[Edge(from_node="main", to_node=None)],
         )
         await FlowConfig.create_version(flow_config)
         yield flow_id
@@ -488,7 +421,7 @@ class TestSubflowInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_subflow_llm_node_ask_user_interrupt(
-        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, unique_id
+        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, signed_workflow
     ):
         """
         Interrupt от ask_user в LlmNode внутри subflow.
@@ -504,14 +437,7 @@ class TestSubflowInterruptE2E:
             ]
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
-        context_id = f"subflow-react-context-{unique_id}"
-        state = workflow_state(
-            flow_id=parent_agent_with_react_subflow,
-            task_id=f"subflow-react-test-1-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="Привет",
-        )
+        state = signed_workflow(flow_id=parent_agent_with_react_subflow, content="Привет")
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.interrupt is not None, "Должен быть interrupt от ask_user"
         assert "зовут" in result.interrupt.question.lower()
@@ -528,7 +454,7 @@ class TestSubflowInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_subflow_llm_node_resume_answer_in_messages(
-        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, unique_id
+        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, signed_workflow
     ):
         """
         ГЛАВНЫЙ ТЕСТ: Ответ пользователя появляется в messages child агента.
@@ -549,14 +475,7 @@ class TestSubflowInterruptE2E:
             ]
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
-        context_id = f"subflow-react-context-2-{unique_id}"
-        state = workflow_state(
-            flow_id=parent_agent_with_react_subflow,
-            task_id=f"subflow-react-test-2-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="Привет",
-        )
+        state = signed_workflow(flow_id=parent_agent_with_react_subflow, content="Привет")
         result = await run_flow(di=di, flow=flow, state=state)
         assert result.interrupt is not None
         child_before = result.nested_states["child_agent"]
@@ -582,7 +501,7 @@ class TestSubflowInterruptE2E:
 
     @pytest.mark.asyncio
     async def test_subflow_multiple_interrupts_answers_accumulate(
-        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, unique_id
+        self, app, di, parent_agent_with_react_subflow, mock_llm_with_queue, signed_workflow
     ):
         """
         Несколько interrupt: каждый ответ появляется в истории child агента.
@@ -604,14 +523,7 @@ class TestSubflowInterruptE2E:
             ]
         )
         flow = await di.flow_factory.get_flow(parent_agent_with_react_subflow, tool_registry=di.tool_registry)
-        context_id = f"subflow-multi-context-{unique_id}"
-        state = workflow_state(
-            flow_id=parent_agent_with_react_subflow,
-            task_id=f"subflow-multi-interrupt-{unique_id}",
-            context_id=context_id,
-            user_id=_INTERRUPT_E2E_USER_ID,
-            content="Регистрация",
-        )
+        state = signed_workflow(flow_id=parent_agent_with_react_subflow, content="Регистрация")
         result1 = await run_flow(di=di, flow=flow, state=state)
         assert result1.interrupt is not None
         result1.content = "Иван"

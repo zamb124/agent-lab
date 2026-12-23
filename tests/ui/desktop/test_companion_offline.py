@@ -19,6 +19,7 @@ from apps.flows.src.models.client_tool_dispatch import (
     ClientToolClaimResponse,
     ClientToolReleaseResponse,
 )
+from tests.fixtures.tcp_proxy import TcpProxy, target_of
 from tests.ui.desktop.assertions import assert_turn_completes
 from tests.ui.desktop.harness import (
     WORKSPACE_SKILL,
@@ -27,7 +28,6 @@ from tests.ui.desktop.harness import (
     open_signed_in_chat,
     queue_responses,
 )
-from tests.ui.desktop.proxy import TcpProxy, target_of
 
 
 def _dead_port() -> int:

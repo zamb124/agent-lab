@@ -7,11 +7,9 @@ from pydantic import ValidationError
 
 from apps.realtime.services.bus_service import RealtimeBusService
 from apps.realtime.services.command_dispatcher import CommandDispatcher
-from core.capabilities.sandbox_codegen import codegen_provider
 from core.clients.pravo import PravoClient, pravo_request_headers
 from core.config.models import (
     AuthConfig,
-    LLMConfig,
     PlatformBrandConfig,
     PushConfig,
     RealtimeConfig,
@@ -43,25 +41,6 @@ def _resolver(
         push=PushConfig(),
         server=ServerConfig(),
     )
-
-
-def test_codegen_provider_reads_llm_section() -> None:
-    assert codegen_provider(None, LLMConfig(provider="openrouter")) == "openrouter"
-    assert codegen_provider("  ", LLMConfig(provider="google")) == "google"
-    assert codegen_provider("anthropic", LLMConfig(provider="google")) == "anthropic"
-
-
-def test_codegen_provider_blank_section_raises() -> None:
-    with pytest.raises(
-        ValueError,
-        match="sandbox.codegen: llm.provider is required for an explicit model",
-    ):
-        _ = codegen_provider(None, LLMConfig(provider=""))
-    with pytest.raises(
-        ValueError,
-        match="sandbox.codegen: llm.provider is required for an explicit model",
-    ):
-        _ = codegen_provider("   ", LLMConfig(provider="   "))
 
 
 def test_flows_and_sandbox_routes_use_server_section() -> None:

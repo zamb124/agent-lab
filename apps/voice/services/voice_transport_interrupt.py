@@ -32,7 +32,6 @@ async def execute_voice_transport_interrupt(
     *,
     session: "VoiceSession",
     kind: VoiceTransportInterruptKind,
-    clear_tts_queues: bool,
     reset_stt_vad: bool,
     channel: VoiceClientChannel | None,
     stt_provider: BaseSTTProvider | None,
@@ -49,6 +48,11 @@ async def execute_voice_transport_interrupt(
     Полный ``flush_buffer`` после barge-in запрещён: в буфере смешаны uplink и
     эхо TTS (`voice.mdc`).
     """
+    was_active = session.is_tts_active
+    removed = session.interrupt_synthesis()
+    session.mark_tts_active(False)
+    if was_active and channel is not None:
+        await channel.send_tts_state("stopped")
     if kind == VoiceTransportInterruptKind.BARGE_IN and on_barge_in_timestamp is not None:
         on_barge_in_timestamp()
 
@@ -74,11 +78,6 @@ async def execute_voice_transport_interrupt(
                     interrupted=True,
                 )
 
-    session.mark_tts_active(False)
-    if clear_tts_queues:
-        removed = session.clear_synthesis_and_audio_out()
-    else:
-        removed = 0
     if reset_stt_vad and stt_provider is not None:
         stt_provider.reset()
     if reset_stt_vad and vad_provider is not None:

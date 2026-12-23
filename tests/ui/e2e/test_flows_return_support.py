@@ -16,9 +16,9 @@ from playwright.async_api import BrowserContext, Page, Request, expect
 from core.authz import AuthzService
 from core.models.identity_models import User
 from core.types import parse_json_object, require_json_array, require_json_object
+from tests.fixtures.tcp_proxy import StreamCut, TcpProxy
 from tests.ui.browser_auth import AUTH_TOKEN_COOKIE, add_auth_token_cookie
 from tests.ui.desktop.native_chat import FIND, open_native_chat
-from tests.ui.desktop.proxy import StreamCut, TcpProxy
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_chat_session_url,

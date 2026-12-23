@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -18,7 +18,12 @@ from apps.search.services.crawl.page_enrichment_service import CrawlPageEnrichme
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
 from core.ai.requirements import AIRequestRequirements, AISelection
-from core.clients.llm.client import LLMClient
+from core.ai.router_flow import ProxyScope, ProxyTurn
+from core.ai.router_routes import FlowPoolGrant, RouterTarget
+from core.clients.llm.mock import MockLLM
+from core.context import reset_context, set_context
+from core.models.context_models import Context
+from core.models.identity_models import SYSTEM_COMPANY_ID, Company, User
 from core.search.index_models import SearchIndexCrawlTaxonomy
 from tests.fixtures.llm_runtime import make_test_llm_runtime
 from tests.search.unit.crawl_enrichment_fixtures import sample_enriched_chunk
@@ -104,7 +109,7 @@ def test_resolve_enrichment_llm_structured_output_requirements() -> None:
 
 
 @pytest.mark.asyncio
-async def test_invoke_enrichment_llm_allows_paid_fallback() -> None:
+async def test_enrich_markdown_uses_signed_system_route() -> None:
     llm_runtime = make_test_llm_runtime()
     service = CrawlPageEnrichmentService(
         SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
@@ -121,30 +126,59 @@ async def test_invoke_enrichment_llm_allows_paid_fallback() -> None:
         page_summary="summary",
         chunks=[sample_enriched_chunk()],
     )
-    llm_client = MagicMock()
-    llm_client.__class__ = LLMClient
-    llm_client.model = "openrouter:qwen/qwen-2.5-7b-instruct:free"
-    llm_client.chat = AsyncMock(return_value=llm_output)
+    turns: list[ProxyTurn] = []
 
+    async def answer(client: MockLLM, _messages: object, *, flow_turn: ProxyTurn, **_kwargs: object) -> CrawlEnrichedPageLLMOutput:
+        turns.append(flow_turn)
+        client.model = "openrouter:qwen/qwen-2.5-7b-instruct:free"
+        return llm_output
+
+    ctx = Context(
+        user=User(user_id="worker", name="Worker"), channel="search",
+        active_company=Company(company_id=SYSTEM_COMPANY_ID, name="System"),
+    )
     with (
         patch.object(service, "_resolve_enrichment_llm", return_value=resolved_mock),
-        patch.object(llm_runtime, "client_from_ai_model", return_value=llm_client) as create_client_mock,
+        patch.object(MockLLM, "chat", answer),
         patch(
             "apps.search.services.crawl.page_enrichment_service.resolve_crawl_taxonomy",
             return_value=_taxonomy(),
         ),
     ):
-        enriched = await service._invoke_enrichment_llm(
-            markdown="# Title\n\nBody",
-            url="https://example.com/",
-            profile=_profile(),
-            search_index_id="runet",
-            crawl_domain_id="dom-1",
-            domain=_domain(),
-            structural_signals=CrawlStructuralSignals(),
-            sitemap_lastmod=None,
-        )
+        token = set_context(ctx)
+        try:
+            enriched = await service.enrich_markdown(
+                crawl_job_id="job", crawl_url_id="page",
+                markdown="# Title\n\nBody",
+                url="https://example.com/",
+                profile=_profile(),
+                search_index_id="runet",
+                crawl_domain_id="dom-1",
+                domain=_domain(),
+                structural_signals=CrawlStructuralSignals(),
+            )
+        finally:
+            reset_context(token)
 
-    create_client_mock.assert_called_once()
-    assert create_client_mock.call_args.kwargs["allow_platform_paid_fallback"] is True
+    turn, = turns
+    assert isinstance(turn, ProxyTurn)
+    assert turn.company_id == SYSTEM_COMPANY_ID and turn.initiator == ctx.user.user_id
+    assert turn.scope == ProxyScope(kind="crawl_enrichment", namespace=ctx.active_namespace, resource_id="runet")
     assert enriched.enrichment_model == "openrouter:qwen/qwen-2.5-7b-instruct:free"
+
+
+def test_crawl_denies_unverified_free_and_tenant_grants() -> None:
+    scope = ProxyScope(kind="crawl_enrichment", namespace="default", resource_id="runet")
+    with pytest.raises(ValueError, match="system company"):
+        FlowPoolGrant(company_id="other", user_id="user", project_id="search", egress="direct", proxy_scope=scope)
+    with pytest.raises(ValueError, match="verified free pool"):
+        RouterTarget(
+            company_id=SYSTEM_COMPANY_ID, user_id="user", project_id="search", egress="direct", proxy_scope=scope,
+            provider="custom:corp", provider_model="chat", model_id="chat", methods=["chat/completions"],
+            endpoint="https://example.com/v1", revision="v1",
+        )
+    service = CrawlPageEnrichmentService(
+        SearchCrawlEnrichmentConfig(provider="openai", model="paid"), make_test_llm_runtime(),
+    )
+    with pytest.raises(ValueError, match="not free"):
+        _ = service._resolve_enrichment_llm(_profile())

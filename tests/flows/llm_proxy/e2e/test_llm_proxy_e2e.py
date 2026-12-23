@@ -12,22 +12,19 @@ from core.types import JsonObject, parse_json_object, require_json_array, requir
 from tests.flows.llm_proxy._helpers import (
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_MODELS_PATH,
+    office_editor_bearer,
 )
-from tests.flows.llm_proxy.contract.conftest import office_editor_bearer
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("seed_public_flows")]
+pytestmark = pytest.mark.asyncio
 
 
 async def test_e2e_llm_proxy_models_list_auto(
     flows_client_http: AsyncClient,
-    auth_token: str,
-    flows_service: None,
+    office_catalog_bearer: str,
 ) -> None:
-    _ = flows_service
-    bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.get(
         LLM_MODELS_PATH,
-        headers={"Authorization": f"Bearer {bearer}"},
+        headers={"Authorization": f"Bearer {office_catalog_bearer}"},
     )
     assert response.status_code == 200
     body = parse_json_object(response.content)
@@ -42,9 +39,7 @@ async def test_e2e_llm_proxy_chat_completions(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "Hello from MockLLM"}])
     bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -73,9 +68,7 @@ async def test_e2e_llm_proxy_chat_completions_stream(
     auth_token: str,
     mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]],
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "Streamed hello"}])
     bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -118,9 +111,7 @@ async def test_e2e_llm_proxy_chat_completions_stream(
 
 async def test_e2e_llm_proxy_requires_bearer(
     flows_client_http: AsyncClient,
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     response = await flows_client_http.get(LLM_MODELS_PATH)
     assert response.status_code == 401
 
@@ -129,10 +120,9 @@ async def test_e2e_llm_proxy_requires_bearer(
 @pytest.mark.parametrize("stream", [False, True])
 @pytest.mark.parametrize("empty", [False, True])
 async def test_proxy_result_contract(
-    flows_client_http: AsyncClient, auth_token: str, flows_service: None,
+    flows_client_http: AsyncClient, auth_token: str,
     mock_llm_redis: Callable[[Sequence[object]], Awaitable[None]], stream: bool, empty: bool,
 ) -> None:
-    _ = flows_service
     calls = [{"id": key, "tool": "lookup", "args": {"key": key}} for key in ("first", "second")]
     await mock_llm_redis([{"type": "text", "content": ""} if empty else {"type": "tool_calls", "calls": calls}])
     bearer = office_editor_bearer(auth_token=auth_token)

@@ -4,15 +4,15 @@
 
 ## Нода и сеть
 
-- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `provider_litserve`, NVIDIA device plugin, `sandbox` (одноразовые VM Kata).
+- Одна нода `master` `77.91.94.127` (лейблы `kubernetes.io/hostname=master`, `accelerator=nvidia-gpu`): Postgres, Redis, Loki, Tempo, Grafana, приложения, воркеры, LiveKit, Coturn, OnlyOffice, ingress, `inference`, NVIDIA device plugin, `sandbox` (одноразовые VM Kata).
 - На `master` KVM обслуживает отдельный `linnex-containerd`. Доступ pod ограничен сокетом оператора и двумя локальными PVC. Перед выпуском проверь запас памяти и диска, нагрузку БД и лимиты VM.
 - Postgres — `postgres.platform.svc.cluster.local:5432` (StatefulSet, PVC 50Gi `microk8s-hostpath`, `postgres.maxConnections`/`sharedBuffers`); Redis — `redis.platform.svc.cluster.local:6379` (PVC 10Gi, AOF).
 - DNS: `@` и `*` каждого apex (`linnex.io`, `humanitec.ru`) → `77.91.94.127`, плюс `livekit`, `onlyoffice`, `grafana`, `cdn`, `api`; скрипт — `deploy/scripts/setup-brand-dns.sh`; smoke — `deploy/docs/multi-brand-prod-smoke.md`.
 
 ## Чарт
 
-- `templates/`: `01-platform-secrets.yaml`, `02-configmap-app-conf.yaml`, `10-postgres/`, `11-redis/`, `30-apps/`, `40-workers/`, `50-gpu/litserve.yaml`, `60-external/` (livekit, livekit-egress, coturn, onlyoffice), `61-centrifugo/` (Centrifugo v6 + `redis-realtime` noeviction), `70-observability/`, `80-ingress/`; источники ConfigMap — `files/`.
-- `values.yaml`: `applications.<name>` (порт, реплики, command), `workers.<name>`, `litserve`, `livekit`, `coturn`, `onlyoffice`, `observability.*`, `ingress.*`, `platformSecrets`; общий env — `_helpers.tpl::agentlab.appEnv`.
+- `templates/`: `01-platform-secrets.yaml`, `02-configmap-app-conf.yaml`, `10-postgres/`, `11-redis/`, `30-apps/`, `40-workers/`, `50-gpu/`, `60-external/` (livekit, livekit-egress, coturn, onlyoffice), `61-centrifugo/` (Centrifugo v6 + `redis-realtime` noeviction), `70-observability/`, `80-ingress/`; источники ConfigMap — `files/`.
+- `values.yaml`: `applications.<name>` (порт, реплики, command), `workers.<name>`, `inference`, `livekit`, `coturn`, `onlyoffice`, `observability.*`, `ingress.*`, `platformSecrets`; общий env — `_helpers.tpl::agentlab.appEnv`.
 - Frontend — initContainer `extract-static` копирует `/app/static/` в `emptyDir` `shared-static`; npm lazy-чанки (three, echarts и др.) отдаются внутри `apps/<svc>/ui-dist/chunks/`.
 - Browser — sidecar `chromium-cdp` (`zenika/alpine-chrome`, CDP `127.0.0.1:9222`), без Ingress, ClusterIP `http://browser:8009`.
 
@@ -25,9 +25,8 @@
 
 ## GPU
 
-- `provider-litserve`: `litserve.nodeName: master`, `nvidia.com/gpu: 1`, образ `linnex.cr.cloud.ru/agent-lab-gpu:<tag>` (`--set litserve.image=...`), PVC `litserve-model-cache` 50Gi, ENV `PROVIDER_LITSERVE__INFRA__BACKEND=flagllm`, `PROVIDER_LITSERVE__INFRA__ACCELERATOR=cuda`, `MODEL_ID`, `EMBEDDING_MODEL_ID`, `HF_TOKEN`; внутри кластера — `http://provider-litserve:8014/v1`, снаружи — `https://<apex>/litserve/*`.
-- Причина отдельного образа: `torchaudio` (через `silero_vad`) не имеет cp314t wheels; базовый образ — `.github/workflows/build-base-gpu.yml`.
-- Smoke: `kubectl exec -n platform deployment/provider-litserve -- nvidia-smi`, `curl -fsS https://linnex.io/litserve/health`.
+- Для `inference` сверь назначение ноды, запрос `nvidia.com/gpu`, тег GPU-образа и привязку PVC с весами. Проверь отсутствие публичного ingress и доступ к модельным операциям только из Router.
+- Сверь показания `nvidia-smi` с бюджетом устройства и активными загрузками. Проверь доступность через консоль Router → `inference.mdc` § Размещение и готовность.
 
 ## Observability
 

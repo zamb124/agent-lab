@@ -21,11 +21,6 @@ export const REFLECTION_POLICY_PRESET_IDS = Object.freeze([
     'quality',
 ]);
 
-const REFLECTION_LLM_TEMPLATE = Object.freeze({
-    provider: 'linnex_llm',
-    model: 'auto',
-});
-
 const DEFAULT_PASS_FAIL_EXITS = Object.freeze([
     Object.freeze({
         exit_id: 'approved',
@@ -163,13 +158,9 @@ export function getReflectionPolicyPreset(presetId: unknown) {
     return cloneJson(REFLECTION_POLICY_PRESETS[presetId]);
 }
 
-export function getReflectionLlmTemplate() {
-    return cloneJson(REFLECTION_LLM_TEMPLATE);
-}
-
 export function getBlankReflectionNodeConfig() {
     return {
-        llm: getReflectionLlmTemplate(),
+        llm: {},
         critic_policy: getReflectionPolicyTemplate(),
         tools: [],
         prompt: '',

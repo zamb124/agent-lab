@@ -509,12 +509,32 @@ def state_roundtrip_violations(path: Path, tree: ast.Module) -> Iterable[Violati
             yield Violation(path, node.lineno, "Копируйте ExecutionState через model_copy(deep=True) или fork().")
 
 
+def router_turn_violations(path: Path, tree: ast.Module) -> Iterable[Violation]:
+    """Catch missing explicit Router context at Flows chat and streaming call sites."""
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        if node.func.attr not in {"chat", "stream"}:
+            continue
+        match node.func.value:
+            case ast.Name(id="llm" | "llm_client") | ast.Attribute(attr="llm" | "llm_client"):
+                pass
+            case ast.Call(func=ast.Attribute(attr="client_from_ai_model" | "client_from_call_config")):
+                pass
+            case _:
+                continue
+        turn = next((kw.value for kw in node.keywords if kw.arg == "flow_turn"), None)
+        if turn is None or isinstance(turn, ast.Constant):
+            yield Violation(path, node.lineno, "Передайте подписанный ход Router через flow_turn.")
+
+
 def _scan_flow_dispatch() -> Iterable[Violation]:
     worker = REPO_ROOT / "apps/flows/src/tasks/flow_tasks.py"
     producer = REPO_ROOT / "apps/flows/src/tasks/dispatch.py"
     for path in _iter_files(("apps/flows",), (".py",)):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         yield from state_roundtrip_violations(path, tree)
+        yield from router_turn_violations(path, tree)
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and path != producer:
                 func = node.func

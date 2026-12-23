@@ -4,8 +4,8 @@ use super::{
 };
 use crate::{
     admission::Route,
-    providers::media::Upload,
-    transport::{Egress, ProxyConnection, send_upstream, trusted_url},
+    providers::{Adapter, media::Upload, openrouter},
+    transport::{Egress, proxy_not_sent, send_upstream, trusted_url},
 };
 use axum::http::{HeaderMap, StatusCode};
 use reqwest::{RequestBuilder, Response, Url};
@@ -36,6 +36,18 @@ impl Replacement {
     }
 }
 
+/// Only a provider refusal followed by a committed rejection permits another model.
+pub(super) enum DeliveryFailure {
+    Final(Failure),
+    Refused(Failure),
+}
+
+impl From<Failure> for DeliveryFailure {
+    fn from(error: Failure) -> Self {
+        Self::Final(error)
+    }
+}
+
 pub(super) struct Delivery<'a> {
     pub route: &'a Route,
     pub data: &'a Value,
@@ -50,6 +62,9 @@ impl Delivery<'_> {
             .post(&self.route.url)
             .headers(self.route.headers.clone());
         let request = match self.upload {
+            Some(file) if matches!(self.route.adapter, Adapter::Openrouter) => {
+                request.json(&openrouter::edit(self.data, file).ok_or(INVALID)?)
+            }
             Some(file) => request.multipart(file.form(self.data).ok_or(INVALID)?),
             None => request.json(self.data),
         };
@@ -66,14 +81,15 @@ impl Delivery<'_> {
         headers: &HeaderMap,
         call: &Value,
         mut receipt: Receipt,
-    ) -> Result<(Response, Receipt), Failure> {
+        proxy_replaced: &mut bool,
+    ) -> Result<(Response, Receipt), DeliveryFailure> {
         let mut egress = self.route.egress.clone();
         let result = loop {
             let request = match self.request(g, egress) {
                 Ok(request) => request,
                 Err(error) => {
                     receipt.finish(Outcome::Rejected).await?;
-                    return Err(error);
+                    return Err(error.into());
                 }
             };
             g.metrics.attempts.inc();
@@ -81,16 +97,12 @@ impl Delivery<'_> {
             let (sent, sample) = send_upstream(request).await;
             timer.observe_duration();
             receipt.proxy_connection = sample;
-            // A connector failure alone cannot disambiguate a concurrent pooled
-            // request. Only this pair of observations proves non-delivery.
-            if !matches!(sample, Some(ProxyConnection::Failed))
-                || !sent.as_ref().is_err_and(reqwest::Error::is_connect)
-            {
+            if !proxy_not_sent(&sent, sample) {
                 break sent;
             }
-            if receipt.replacement || !self.route.can_replace_proxy {
+            if *proxy_replaced || !self.route.can_replace_proxy {
                 receipt.finish(Outcome::Rejected).await?;
-                return Err(NO_ROUTE);
+                return Err(NO_ROUTE.into());
             }
             let decision = timeout_at(self.deadline, g.control("reconnect", Some(headers), call))
                 .await
@@ -100,6 +112,7 @@ impl Delivery<'_> {
                 });
             match decision {
                 Ok(next) => {
+                    *proxy_replaced = true;
                     receipt.replacement = true;
                     receipt.proxy_connection = None;
                     egress = next;
@@ -107,7 +120,7 @@ impl Delivery<'_> {
                 }
                 Err(error) => {
                     receipt.finish(Outcome::Rejected).await?;
-                    return Err(error);
+                    return Err(error.into());
                 }
             }
         };
@@ -118,7 +131,24 @@ impl Delivery<'_> {
                     && result.status() != StatusCode::REQUEST_TIMEOUT =>
             {
                 receipt.finish(Outcome::Rejected).await?;
-                return Err(Failure::rejected(result).await);
+                let permitted = result
+                    .headers()
+                    .get_all("x-should-retry")
+                    .iter()
+                    .all(|v| v == "true");
+                let failure = Failure::rejected(result).await;
+                return Err(
+                    if permitted
+                        && matches!(
+                            failure.1,
+                            "provider_rate_limited" | "provider_model_not_found"
+                        )
+                    {
+                        DeliveryFailure::Refused(failure)
+                    } else {
+                        DeliveryFailure::Final(failure)
+                    },
+                );
             }
             other => {
                 receipt.finish(Outcome::Unknown).await?;
@@ -126,7 +156,8 @@ impl Delivery<'_> {
                     Ok(result) => Failure::provider(result.status()),
                     Err(err) if err.is_timeout() => Failure::provider(StatusCode::GATEWAY_TIMEOUT),
                     Err(_) => UNKNOWN,
-                });
+                }
+                .into());
             }
         };
 

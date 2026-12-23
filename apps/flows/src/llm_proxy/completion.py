@@ -5,8 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 
-from core.ai.provider_error import AIProviderErrorClass, classify_ai_provider_error
+from core.ai.provider_error import (
+    AIProviderErrorClass,
+    classify_ai_provider_error,
+    router_error_code,
+)
 from core.clients.llm.billing import LLMCallMeter
+from core.clients.llm.errors import LLMStreamIncompleteError
 from core.clients.llm.messages import LLMToolCall
 from core.clients.llm.openai_api_codec import (
     build_chat_completion_chunk,
@@ -49,7 +54,7 @@ class ProxyCallState(LLMCallMeter):
 
     def usage(self) -> JsonObject | None:
         # Billing owns the actual charge. Provider cost is not the customer's price.
-        if not self.usage_confirmed:
+        if self.usage_issue is not None:
             return None
         return build_openai_usage(
             prompt_tokens=self.input_tokens, completion_tokens=self.output_tokens, cache=self.cache,
@@ -99,6 +104,15 @@ def is_rate_limit_error(exc: Exception, *, provider: str) -> bool:
 
 
 def call_error(exc: Exception, model: str, *, provider: str) -> WsCommandError:
+    code = "outcome_unknown" if isinstance(exc, LLMStreamIncompleteError) else router_error_code(exc)
+    if code in ("operation_already_admitted", "operation_conflict"):
+        return WsCommandError("conflict", t("flows.llm_proxy.duplicate"), error_code=code)
+    if code == "access_denied":
+        return WsCommandError("forbidden", t("flows.llm_proxy.route_denied"), error_code=code)
+    if code in ("company_budget_exceeded", "project_daily_limit_exceeded", "insufficient_balance"):
+        return WsCommandError("forbidden", t("flows.llm_proxy.budget"), error_code=code)
+    if code in ("outcome_unknown", "upstream_outcome_unknown"):
+        return WsCommandError("upstream", t("flows.llm_proxy.unknown"), error_code=code)
     if is_rate_limit_error(exc, provider=provider):
         return WsCommandError(
             "rate_limited",

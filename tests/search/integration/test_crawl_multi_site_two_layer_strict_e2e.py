@@ -4,7 +4,7 @@ Strict crawl E2E: multi-site list → HTTP parse/index → index search → LLM 
 Без MockLLM, без monkeypatch, без прямых вызовов crawl_tasks:
 - orchestrator tick через REST → TaskIQ search_worker
 - fetch/enrich/ingest в worker-процессе
-- RAG индексация через rag_worker + provider_litserve embeddings
+- RAG индексация через rag_worker + inference embeddings
 - LLM enrichment через linnex_llm free pool при --crawl-live-llm
 """
 
@@ -40,7 +40,7 @@ async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
     search_worker,
     rag_worker,
     rag_service,
-    provider_litserve_service,
+    inference_service,
     search_di,
     search_system_context,
     unique_id,
@@ -50,7 +50,7 @@ async def test_crawl_multi_site_layer1_parse_and_index_search_strict(
         search_worker,
         rag_worker,
         rag_service,
-        provider_litserve_service,
+        inference_service,
         search_system_context,
     )
     search_index_id, crawl_profile_id = await create_search_index_and_profile(
@@ -92,7 +92,7 @@ async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
     search_worker,
     rag_worker,
     rag_service,
-    provider_litserve_service,
+    inference_service,
     search_di,
     search_system_context,
     unique_id,
@@ -106,7 +106,7 @@ async def test_crawl_multi_site_two_layer_parse_search_then_llm_strict(
         search_worker,
         rag_worker,
         rag_service,
-        provider_litserve_service,
+        inference_service,
         search_system_context,
     )
 

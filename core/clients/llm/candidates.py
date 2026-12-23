@@ -2,20 +2,31 @@
 
 from __future__ import annotations
 
-import hashlib
+from typing import Self
 
-from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
+from pydantic import Field, model_validator
+
+from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 from core.ai.llm_config import LLMCallConfig
 from core.types import JsonObject
 
 
+class FreeCandidate(LLMCallConfig):
+    """Internal reference to a configured connection, never an upstream credential."""
+
+    source: str = Field(default=PLATFORM_FREE_MODEL_SOURCE, exclude=True)
+
+    @model_validator(mode="after")
+    def _validate_connection(self) -> Self:
+        if self.source != PLATFORM_FREE_MODEL_SOURCE:
+            raise ValueError("Free candidates require a platform connection reference without credentials or headers")
+        return self
+
+
 def candidate_key(candidate: LLMCallConfig) -> str:
-    key_hash = (
-        hashlib.sha256(candidate.api_key.encode()).hexdigest()[:12]
-        if candidate.api_key
-        else "nokey"
-    )
-    return f"{candidate.provider}:{candidate.base_url}:{candidate.model}:{key_hash}"
+    if not candidate.connection_id:
+        raise ValueError("A candidate requires a resolved connection")
+    return f"{candidate.provider}:{candidate.base_url}:{candidate.model}:{candidate.connection_id}"
 
 
 def candidate_capability_metadata_is_strict(candidate: LLMCallConfig) -> bool:
@@ -49,17 +60,9 @@ def candidate_supports_request(
     # Пустые metadata означают "unknown" для explicit-моделей. Verified free-pool
     # записи являются результатом provider discovery, поэтому отсутствие capability
     # там трактуется как отсутствие поддержки request-shaping возможностей.
-    # platform_paid_fallback без modalities — конфиг text-safe fallback; на image/file
-    # его нельзя подставлять (иначе OpenRouter 404 "No endpoints found that support image input").
     strict_metadata = candidate_capability_metadata_is_strict(candidate)
-    if has_files:
-        if candidate.input_modalities:
-            if (
-                "image" not in candidate.input_modalities
-                and "file" not in candidate.input_modalities
-            ):
-                return False
-        elif candidate.source == PLATFORM_PAID_FALLBACK_SOURCE:
+    if has_files and (strict_metadata or candidate.input_modalities):
+        if not candidate.input_modalities.intersection({"image", "file"}):
             return False
     parameters = candidate.supported_parameters
     if strict_metadata or parameters:
@@ -73,7 +76,6 @@ def candidate_supports_request(
     if requires_image_output:
         if "image" not in candidate.output_modalities and (
             candidate.output_modalities
-            or candidate.source == PLATFORM_PAID_FALLBACK_SOURCE
             or strict_metadata
         ):
             return False
@@ -81,6 +83,7 @@ def candidate_supports_request(
 
 
 __all__ = [
+    "FreeCandidate",
     "candidate_key",
     "candidate_supports_request",
     "request_requires_image_output",

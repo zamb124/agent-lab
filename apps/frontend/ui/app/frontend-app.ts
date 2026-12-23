@@ -46,7 +46,8 @@ import { applyCompanyHostRedirectIfNeeded, companyListEntries } from '@platform/
 import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 
-import { apiKeysResource, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../events/resources/api-keys.resource.js';
+import { linnexLocalModelsResource, linnexLocalModelRetryOp, linnexLocalModelCancelOp } from '../events/resources/inference.resource.js';
+import { apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../events/resources/api-keys.resource.js';
 import { secretsVariablesResource } from '@platform/lib/events/resources/secrets-variables.resource.js';
 import { secretsVariablesResolveOp } from '@platform/lib/events/resources/secrets-variables-resolve.resource.js';
 import { secretsVariableVersionsLoadOp } from '@platform/lib/events/resources/secrets-variable-versions.resource.js';
@@ -205,7 +206,8 @@ import '../pages/team/team-page.js';
 import '../pages/access/access-page.js';
 import '../components/sheets/access-why-sheet.js';
 import '../pages/namespaces/namespaces-page.js';
-import '../pages/api-keys/api-keys-page.js';
+const inferencePage = routeModule(() => import('../pages/api-keys/inference-models-page.js'));
+const apiKeysPage = routeModule(() => import('../pages/api-keys/api-keys-page.js'));
 import '../pages/company-variables/company-variables-page.js';
 import '../pages/company-voice-providers/company-voice-providers-page.js';
 import '../pages/embed-configs-page.js';
@@ -262,7 +264,11 @@ export class FrontendApp extends PlatformApp {
     };
 
     static factories = [
+        linnexLocalModelsResource,
+        linnexLocalModelRetryOp,
+        linnexLocalModelCancelOp,
         apiKeysResource,
+        routerActivityOp,
         routerCatalogResource,
         routerProjectsResource,
         updateRouterLimitsOp,
@@ -736,8 +742,10 @@ export class FrontendApp extends PlatformApp {
             case 'team':              content = html`<frontend-team-page></frontend-team-page>`; break;
             case 'access':            content = html`<frontend-access-page></frontend-access-page>`; break;
             case 'namespaces':        content = html`<frontend-namespaces-page></frontend-namespaces-page>`; break;
-            case 'ai-router':         content = html`<frontend-api-keys-page router-only></frontend-api-keys-page>`; break;
-            case 'api-keys':          content = html`<frontend-api-keys-page></frontend-api-keys-page>`; break;
+            case 'ai-router-models': content = inferencePage(html`<linnex-local-models-page></linnex-local-models-page>`); break;
+            case 'ai-router-providers': content = html`<company-ai-providers router-page></company-ai-providers>`; break;
+            case 'ai-router':         content = apiKeysPage(html`<frontend-api-keys-page router-only></frontend-api-keys-page>`); break;
+            case 'api-keys':          content = apiKeysPage(html`<frontend-api-keys-page></frontend-api-keys-page>`); break;
             case 'company-variables': content = html`<frontend-company-variables-page></frontend-company-variables-page>`; break;
             case 'company-voice-providers': content = html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`; break;
             case 'embed-configs':     content = html`<frontend-embed-configs-page></frontend-embed-configs-page>`; break;

@@ -8,7 +8,7 @@ from tests.core.files.corpus.models import CORPUS_DIR
 
 
 def corpus_stt_company_id(unique_id: str) -> str:
-    """company_id без строки в company_voice_providers → STT резолвится в mock-провайдер.
+    """company_id без профиля ai_providers.voice_stt → STT резолвится в mock-провайдер.
 
     Тот же паттерн, что в test_media_transcriber.py.
     """

@@ -127,7 +127,7 @@ impl LinnexAcpAgent {
         }
     }
 
-    /// Модели компании и выбор для новой сессии; без входа — только модель компании.
+    /// Каталог компании и сохранённый выбор загружаются независимо.
     async fn model_catalog(&self) -> Result<(Vec<ModelChoice>, Option<LLMSelection>), acp::Error> {
         let choices = match self.current_connection()? {
             Some(connection) => model_option::load_catalog(&platform_api(connection)?)
@@ -138,8 +138,7 @@ impl LinnexAcpAgent {
         let saved = prefs::load()
             .map_err(|err| internal(format!("prefs: {err}")))?
             .llm_selection;
-        let selection = model_option::initial_selection(&choices, saved);
-        Ok((choices, selection))
+        Ok((choices, saved))
     }
 
     fn config_options(
@@ -250,6 +249,8 @@ impl LinnexAcpAgent {
             .sessions
             .get_mut(session_key)
             .ok_or_else(|| unknown_session(session_key))?;
+        model_option::validate_selection(session.llm_selection.as_ref(), &session.model_choices)
+            .map_err(invalid_params)?;
         if session.active_turn.get().is_some() {
             session.cancel.cancel();
             if let (Some(flow), Some(task)) = (&session.flow_id, &session.task_id) {

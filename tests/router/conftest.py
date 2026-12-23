@@ -1,9 +1,10 @@
 """Official SDK → compiled Router → HTTP control and provider, with no external calls."""
 
 import asyncio
+import json
+from base64 import b64encode
 from collections.abc import AsyncIterator
 from pathlib import Path
-from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, Request
@@ -18,29 +19,21 @@ from core.billing.router import (
     RouterProjectQuotaExceeded,
     RouterReceipt,
 )
-from core.clients.redis_client import RedisClient
-from core.config import ProxyConfig
-from core.http.egress_route_preference import EgressRoutePreference
-from core.http.proxy_pool import ProxyPool
-from core.http.router_egress import NetworkPath, RouterEgress
+from core.http.router_egress import NetworkPath
 from core.types import JsonObject, parse_json_object, require_json_object
-from scripts.dev.run import ROUTER_EXECUTABLE, router_binary
 from tests.fixtures.emulators import EmulatorServer
-from tests.fixtures.router_billing import AGE, service
-from tests.fixtures.shared_setup import SharedFixture, SharedSetup
+from tests.fixtures.router_gateway import catalog_router as catalog_router
+from tests.fixtures.router_gateway import control as control
+from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.router.application import CONTROL
 from tests.router.client import SERVICE_TOKEN, Router, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
-from tests.router.provider_events import chat_events, claude_events, gemini_events, response_events
-
-
-@pytest.fixture(scope="session")
-async def router_executable(shared_setup: SharedSetup) -> Path:
-    async def build() -> None:
-        _ = await asyncio.to_thread(router_binary)
-
-    await shared_setup.once(SharedFixture.router_executable, build)
-    return ROUTER_EXECUTABLE
+from tests.router.provider_events import (
+    chat_events,
+    gemini_events,
+    install_messages_provider,
+    response_events,
+)
 
 
 @pytest.fixture
@@ -62,12 +55,6 @@ def billing_bindings() -> dict[str, RouterBinding]:
 @pytest.fixture
 def admissions() -> list[RouterCall]:
     return []
-
-
-@pytest.fixture
-def control(platform_redis_client: RedisClient) -> RouterControl:
-    preference = EgressRoutePreference(platform_redis_client, ProxyConfig())
-    return RouterControl(service(), RouterEgress(uuid4().hex, ProxyPool(), preference), max_rate_age=AGE)
 
 
 @pytest.fixture
@@ -146,7 +133,8 @@ async def router_control_url(
             if binding is not None:
                 try:
                     path, egress = await control.egress.select(url, approved_proxy_routes.get(key))
-                    operation, _ = await control.admit(binding.company_id, path, lambda _: (call.bind(binding), None))
+                    approved = call.bind(binding, selection_digest=call.request_digest if call.chain else None)
+                    operation, _ = await control.admit(binding.company_id, path, lambda _: (approved, None))
                 except RouterConflictError as exc:
                     return JSONResponse({"code": str(exc)}, status_code=409)
                 except RouterProjectQuotaExceeded as exc:
@@ -171,6 +159,8 @@ async def router_control_url(
                 "credential": {"kind": "authorization", "value": f"Bearer {secret}"},
                 "reservation_id": reservation,
             }
+            if call.chain and call.model.startswith("limited/"):
+                grant["credential"] = {"kind": "authorization", "value": "Bearer limited-pool-key"}
             if body["endpoint"] == "messages":
                 grant["adapter"] = "anthropic"
                 if key != "Bearer wrong-profile":
@@ -191,6 +181,27 @@ async def router_control_url(
             elif key == "Bearer incompatible":
                 grant["adapter"] = "gemini"
             return JSONResponse(grant)
+
+        @app.post("/v1beta/models/image-{image_model}:generateContent")
+        async def generate_native_image(image_model: str, request: Request) -> Response:
+            assert image_model and not request.url.query
+            assert not {"authorization", "x-api-key", "x-linnex-service"} & set(request.headers)
+            sends.append(request.headers["x-goog-api-key"])
+            body = parse_json_object(await request.body())
+            prompt = {"text": "landscape"}
+            encoded = {"mimeType": "image/png", "data": b64encode(PNG).decode()}
+            assert body["generationConfig"] == {"responseModalities": ["TEXT", "IMAGE"]}
+            assert "model" not in body
+            assert body["contents"] in (
+                [{"role": "user", "parts": [prompt]}],
+                [{"role": "user", "parts": [prompt, {"inlineData": encoded}]}],
+            )
+            return JSONResponse({
+                "candidates": [{"finishReason": "STOP", "content": {"parts": [
+                    {"thought": True, "text": "hidden"}, {"text": "caption"}, {"inlineData": encoded},
+                ]}}],
+                "usageMetadata": {"promptTokenCount": 1, "candidatesTokenCount": 2, "totalTokenCount": 3},
+            })
 
         @app.post("/v1beta/models/upstream:generateContent")
         @app.post("/v1beta/models/upstream:streamGenerateContent")
@@ -268,7 +279,26 @@ async def router_control_url(
         async def images(request: Request) -> JsonObject:
             sends.append(request.headers["authorization"])
             body = parse_json_object(await request.body(), "image")
-            assert body["model"] == "upstream" and body["prompt"] == "landscape"
+            assert body["model"] == "upstream" or str(body["model"]).startswith("image-")
+            if body["prompt"] == "retouch":
+                assert "image" not in body and "mask" not in body
+                assert body["input_references"] == [
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64encode(PNG).decode()}},
+                ] * 2
+                return {"created": 123, "data": [{"b64_json": b64encode(PNG).decode()}], "usage": {"cost": 0.0123}}
+            if body["prompt"] == "signed landscape":
+                assert body["response_format"] == "b64_json" and body["n"] == 1
+                assert body["size"] == "1024x1024"
+                return {
+                    "created": 123, "data": [{"b64_json": b64encode(PNG).decode()}],
+                    "usage": {"cost": 0.0123},
+                }
+            assert body["prompt"] == "landscape"
+            if body.get("response_format") == "b64_json":
+                return {
+                    "created": 123, "data": [{"b64_json": "YQ=="}, {"b64_json": "Yg=="}],
+                    "usage": {"cost": 0.0123} if body.get("quality") == "high" else {},
+                }
             return {
                 "created": 123,
                 "data": [{"url": "https://example.test/1.png"}, {"url": "https://example.test/2.png"}],
@@ -309,6 +339,7 @@ async def router_control_url(
             assert "x-linnex-service" not in request.headers
             sends.append(request.headers["authorization"])
             body = parse_json_object(await request.body(), "provider")
+            assert "fallback_models" not in body
             assert body["model"] == "upstream"
             rows: list[JsonObject] = [{"index": 0, "object": "embedding", "embedding": [0.5, 0.25]}]
             if body["input"] == ["first", "second"]:
@@ -327,17 +358,16 @@ async def router_control_url(
                 "usage": {"prompt_tokens": 1, "total_tokens": 1},
             }
 
-        @app.post("/v1/messages")
-        async def messages(request: Request) -> Response:
-            sends.append(request.headers["x-api-key"])
-            assert "authorization" not in request.headers and "x-linnex-service" not in request.headers
-            assert request.headers["anthropic-version"] in ("2023-06-01", "2026-10-21")
-            return claude_events(parse_json_object(await request.body(), "messages"))
+        install_messages_provider(app, sends)
 
         @app.post("/v1/responses")
         async def responses(request: Request) -> Response:
             sends.append(request.headers["authorization"])
-            return response_events(parse_json_object(await request.body(), "responses"))
+            body = parse_json_object(await request.body(), "responses")
+            assert "fallback_models" not in body
+            if request.headers["authorization"] == "Bearer limited-pool-key":
+                return Response(status_code=429)
+            return response_events(body)
 
         @app.post("/v1/chat/completions")
         async def chat(request: Request) -> Response:
@@ -345,16 +375,19 @@ async def router_control_url(
             assert "x-linnex-service" not in request.headers
             sends.append(request.headers["authorization"])
             body = parse_json_object(await request.body(), "provider")
-            assert body["model"] == "upstream"
+            assert body["model"] == "upstream" and "fallback_models" not in body
             if request.headers["authorization"] == "Bearer limited-pool-key":
                 return JSONResponse({"error": {"message": "limited"}}, status_code=429)
+            if request.headers["authorization"] == "Bearer veto-pool-key":
+                return Response(status_code=429, headers={"x-should-retry": "false"})
             if request.headers["authorization"] == "Bearer uncertain-pool-key":
                 return Response(status_code=500)
             if isinstance(body.get("fixture_status"), int):
                 status = body["fixture_status"]
                 assert isinstance(status, int)
                 return JSONResponse({"error": {"message": "private-provider-detail", "code": body.get("fixture_code")}},
-                                    status_code=status)
+                                    status_code=status,
+                                    headers={"x-should-retry": "false"} if body.get("fixture_code") == "veto" else {})
             if body.get("fixture_case"):
                 return chat_events(body)
             if body["messages"] == [{"role": "user", "content": "timeout"}]:
@@ -369,7 +402,8 @@ async def router_control_url(
                 "cost": 0.000001,
                 "prompt_tokens_details": {"cached_tokens": 80, "cache_write_tokens": 5},
             }
-            if body["messages"] == [{"role": "user", "content": "token-price"}]:
+            if (request.headers["authorization"] == "Bearer free-key"
+                    or body["messages"] == [{"role": "user", "content": "token-price"}]):
                 _ = usage.pop("cost")
             if body["messages"] == [{"role": "user", "content": "mixed-ttl"}]:
                 _ = usage.pop("cost")
@@ -387,12 +421,25 @@ async def router_control_url(
                         await asyncio.sleep(10)
 
                     return StreamingResponse(unfinished(), media_type="text/event-stream")
+                content = "ok"
+                output = body.get("response_format")
+                if isinstance(output, dict) and isinstance(schema := output.get("json_schema"), dict):
+                    if schema.get("name") == "ToolTagGroupDescribeResult":
+                        assert output["type"] == "json_schema" and schema["strict"] is True
+                        assert "calculator: Math expressions" in str(body["messages"])
+                        assert "flow_ids" not in str(body["messages"])
+                        content = json.dumps({"description_ru": "Формулы", "description_en": "Formulas"})
+                    if schema.get("name") == "ReflectionCritiqueResult":
+                        assert output["type"] == "json_schema" and schema["strict"] is True
+                        content = json.dumps({"decision": "approved", "summary": "checked", "confidence": 1, "issues": []})
+                chunk = {"id": "r", "object": "chat.completion.chunk", "model": "upstream",
+                         "choices": [{"index": 0, "delta": {"content": content}, "finish_reason": None}]}
                 return StreamingResponse(
                     iter(
                         [
-                            b'data: {"id":"r","object":"chat.completion.chunk","model":"upstream","choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":null}]}\r\n\r\n',
+                            b"data: " + json.dumps(chunk).encode() + b"\r\n\r\n",
                             b'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\n',
-                            b'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5,"total_tokens":105,"cost":0.000001,"prompt_tokens_details":{"cached_tokens":80,"cache_write_tokens":5}}}\n\n',
+                            b"data: " + json.dumps({"choices": [], "usage": usage}).encode() + b"\n\n",
                             b"data: [DONE]\n\n",
                         ]
                     ),

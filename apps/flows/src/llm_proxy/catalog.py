@@ -6,8 +6,8 @@ from apps.flows.src.llm_proxy.lara_bridge import (
     list_lara_branch_model_ids,
     load_lara_branch_ids,
 )
-from core.ai.llm_models_service import LLMModelsService
-from core.ai.models import AIModelRecord, ResolvedAIModel
+from core.ai.llm_models_service import LLMModelsService, selectable_model_ids
+from core.ai.models import ResolvedAIModel
 from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
@@ -77,25 +77,26 @@ def resolve_chat_model(requested_model: str, *, use_mock_auto: bool) -> Resolved
     return resolved
 
 
-async def read_llm_proxy_model_ids(llm_models_service: LLMModelsService) -> list[str]:
-    model_ids = [
-        LINNEX_LLM_AUTO_MODEL,
-        IMAGE_AUTO_MODEL_ID,
-        *list_lara_branch_model_ids(await load_lara_branch_ids()),
-    ]
+async def read_llm_proxy_model_ids(
+    llm_models_service: LLMModelsService, *, requested: str | None = None,
+) -> list[str]:
+    """List all models for discovery, or only the relevant source for admission."""
+    model_ids = [LINNEX_LLM_AUTO_MODEL, IMAGE_AUTO_MODEL_ID]
+    if requested is not None:
+        requested = requested.strip()
+        if not requested or requested in model_ids:
+            return model_ids
+    if requested is None or requested.startswith(LARA_MODEL_PREFIX):
+        model_ids.extend(list_lara_branch_model_ids(await load_lara_branch_ids()))
+        if requested is not None:
+            return model_ids
     configured_providers = llm_models_service.get_configured_providers_by_capability(
         AICapability.LLM_CHAT,
     )
-    for provider in configured_providers:
-        if provider == LINNEX_LLM_PROVIDER:
-            continue
-        if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
-            continue
-        catalog_records = await AIModelRecord.list_unordered_by_provider_and_capability(
-            provider,
-            AICapability.LLM_CHAT,
-        )
-        model_ids.extend(linnex_llms_model_ref(record.provider, record.model_id) for record in catalog_records)
+    providers = [provider for provider in configured_providers if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS]
+    groups = await llm_models_service.company_model_groups(AICapability.LLM_CHAT, providers)
+    for provider, entries in groups.items():
+        model_ids.extend(linnex_llms_model_ref(provider, model) for model in selectable_model_ids(entries))
     return list(dict.fromkeys(model_ids))
 
 

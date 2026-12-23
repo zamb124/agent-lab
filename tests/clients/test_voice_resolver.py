@@ -9,94 +9,33 @@
 
 from __future__ import annotations
 
-import ast
-import json
-import logging
-import time
-from collections.abc import Generator
+from unittest.mock import patch
 
 import pytest
 
+from core.ai.company_settings import METADATA_KEY, CompanyAIProviders, CompanyVoiceOverride
 from core.clients.speech_override import SpeechOverride
 from core.clients.voice_resolver import (
-    _company_cache,
     get_stt_client,
     get_vad_client,
+    resolve_effective_tts_voice_for_ws,
     reset_voice_resolver_for_tests,
     resolve_stt_settings,
 )
 from core.config import get_settings
 from core.logging.scope import SystemLogScope
-from core.models.voice_models import CompanyVoiceProvider, VoiceKind
+from core.models.identity_models import Company
 
 pytestmark = pytest.mark.timeout(15)
 
 
-def _caplog_message_to_dict(raw: str) -> dict[str, object]:
-    """structlog в caplog может дать JSON или repr(dict) в зависимости от рендера."""
-    stripped = raw.strip()
-    if stripped.startswith("{"):
-        try:
-            parsed: object = json.loads(stripped)
-            if isinstance(parsed, dict):
-                return parsed
-        except json.JSONDecodeError:
-            pass
-    try:
-        parsed = ast.literal_eval(stripped)
-    except (ValueError, SyntaxError) as exc:
-        raise AssertionError(
-            f"voice_resolver caplog: не удалось разобрать message: {raw[:200]!r}"
-        ) from exc
-    if not isinstance(parsed, dict):
-        raise AssertionError(
-            f"voice_resolver caplog: ожидался dict, получено {type(parsed).__name__}"
-        )
-    return parsed
-
-
-def _voice_resolver_log_dict(rec: logging.LogRecord) -> dict[str, object]:
-    return _caplog_message_to_dict(rec.getMessage())
-
-
-def _find_voice_resolver_caplog_record(
-    caplog: pytest.LogCaptureFixture, *, event_name: str
-) -> logging.LogRecord:
-    for r in caplog.records:
-        if r.name != "core.clients.voice_resolver":
-            continue
-        msg = r.getMessage()
-        if event_name in msg:
-            return r
-        if msg.strip().startswith("{"):
-            try:
-                parsed = _caplog_message_to_dict(msg)
-                if parsed.get("message") == event_name:
-                    return r
-            except AssertionError:
-                continue
-    raise AssertionError(f"Нет log record voice_resolver с событием {event_name!r}")
-
-
-def _stub_company_cache(company_id: str, *, kind: VoiceKind, row: CompanyVoiceProvider | None) -> None:
-    """Положить готовое значение в TTL-кэш, чтобы не ходить в БД."""
-    _company_cache[(company_id, kind)] = (time.monotonic() + 3600, row)
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _voice_resolver_info_logging() -> Generator[None, None, None]:
-    """structlog при LOGGING__LEVEL=WARNING не пишет INFO — для caplog-тестов поднимаем уровень."""
-    from core.config import get_settings
-    from core.logging.setup import reset_logging_for_tests, setup_logging
-
-    settings = get_settings()
-    warning_config = settings.logging
-    info_config = warning_config.model_copy(update={"level": "INFO"})
-    reset_logging_for_tests()
-    setup_logging("pytest-voice-resolver", info_config)
-    yield
-    reset_logging_for_tests()
-    setup_logging("pytest", warning_config)
+async def _company_stt(company_id: str) -> None:
+    providers = CompanyAIProviders(voice_stt=CompanyVoiceOverride(
+        provider="cloud_ru", model="openai/whisper-large-v3", language="en",
+    ))
+    await Company.set(Company(
+        company_id=company_id, name=company_id, metadata={METADATA_KEY: providers.to_metadata_dict()},
+    ))
 
 
 @pytest.fixture(autouse=True)
@@ -111,7 +50,6 @@ async def test_resolve_stt_settings_uses_settings_when_no_company_override(
     unique_id: str,
 ) -> None:
     cid = f"company_{unique_id}"
-    _stub_company_cache(cid, kind="stt", row=None)
 
     resolved = await resolve_stt_settings(company_id=cid)
 
@@ -123,17 +61,7 @@ async def test_resolve_stt_settings_uses_settings_when_no_company_override(
 @pytest.mark.asyncio
 async def test_resolve_stt_settings_company_override_wins(unique_id: str) -> None:
     cid = f"company_{unique_id}"
-    _stub_company_cache(
-        cid,
-        kind="stt",
-        row=CompanyVoiceProvider(
-            company_id=cid,
-            kind="stt",
-            provider="cloud_ru",
-            model="openai/whisper-large-v3",
-            language="en",
-        ),
-    )
+    await _company_stt(cid)
 
     resolved = await resolve_stt_settings(company_id=cid)
 
@@ -147,17 +75,7 @@ async def test_resolve_stt_settings_company_override_wins(unique_id: str) -> Non
 @pytest.mark.asyncio
 async def test_resolve_stt_settings_override_beats_company(unique_id: str) -> None:
     cid = f"company_{unique_id}"
-    _stub_company_cache(
-        cid,
-        kind="stt",
-        row=CompanyVoiceProvider(
-            company_id=cid,
-            kind="stt",
-            provider="cloud_ru",
-            model="openai/whisper-large-v3",
-            language="en",
-        ),
-    )
+    await _company_stt(cid)
 
     resolved = await resolve_stt_settings(
         company_id=cid,
@@ -172,22 +90,21 @@ async def test_resolve_stt_settings_override_beats_company(unique_id: str) -> No
 
 @pytest.mark.asyncio
 async def test_get_stt_client_logs_resolved_fields(
-    unique_id: str, caplog: pytest.LogCaptureFixture
+    unique_id: str
 ) -> None:
     """get_stt_client пишет info-лог `voice_resolver.stt_resolved` с провайдером, моделью и language."""
     cid = f"company_{unique_id}"
-    _stub_company_cache(cid, kind="stt", row=None)
 
-    with SystemLogScope():
-        caplog.set_level("INFO", logger="core.clients.voice_resolver")
+    with SystemLogScope(), patch("core.clients.voice_resolver.logger") as logger:
         client = await get_stt_client(
             company_id=cid,
             override=SpeechOverride(provider="mock", language="en"),
         )
 
     assert client is not None
-    rec = _find_voice_resolver_caplog_record(caplog, event_name="voice_resolver.stt_resolved")
-    payload = _voice_resolver_log_dict(rec)
+    logger.info.assert_called_once()
+    assert logger.info.call_args.args == ("voice_resolver.stt_resolved",)
+    payload = logger.info.call_args.kwargs
     assert payload["provider"] == "mock"
     assert payload["language"] == "en"
     assert payload["source_provider"] == "override"
@@ -195,27 +112,28 @@ async def test_get_stt_client_logs_resolved_fields(
 
 
 @pytest.mark.asyncio
-async def test_get_vad_client_ignores_company_vad_row_in_cache(
-    unique_id: str, caplog: pytest.LogCaptureFixture
+async def test_get_vad_client_uses_current_company_model(
+    unique_id: str
 ) -> None:
-    """Устаревший кэш по kind=vad не влияет: VAD только override + deployment."""
     cid = f"company_{unique_id}"
-    _stub_company_cache(
-        cid,
-        kind="vad",
-        row=CompanyVoiceProvider(
-            company_id=cid,
-            kind="vad",
-            provider="cloud_ru",
-            model="openai/whisper-large-v3",
-            language="en",
-        ),
-    )
-
-    with SystemLogScope():
-        caplog.set_level("INFO", logger="core.clients.voice_resolver")
+    profile = CompanyAIProviders(voice_vad=CompanyVoiceOverride(provider="inference", model="live-vad"))
+    await Company.set(Company(company_id=cid, name=cid, metadata={METADATA_KEY: profile.to_metadata_dict()}))
+    with SystemLogScope(), patch("core.clients.voice_resolver.logger") as logger:
         await get_vad_client(company_id=cid)
 
-    rec = _find_voice_resolver_caplog_record(caplog, event_name="voice_resolver.vad_resolved")
-    payload = _voice_resolver_log_dict(rec)
-    assert payload["source_provider"] == "settings"
+    logger.info.assert_called_once()
+    assert logger.info.call_args.args == ("voice_resolver.vad_resolved",)
+    payload = logger.info.call_args.kwargs
+    assert payload["source_provider"] == "company"
+    assert payload["model"] == "live-vad"
+
+
+@pytest.mark.asyncio
+async def test_company_voice_only_applies_to_its_model(unique_id: str) -> None:
+    cid = f"company_{unique_id}"
+    profile = CompanyAIProviders(voice_tts=CompanyVoiceOverride(provider="inference", model="alpha", voice="serena"))
+    await Company.set(Company(company_id=cid, name=cid, metadata={METADATA_KEY: profile.to_metadata_dict()}))
+    for selected, expected in (("alpha", "serena"), ("beta", None)):
+        assert await resolve_effective_tts_voice_for_ws(
+            company_id=cid, flow_tts=SpeechOverride(provider="inference", model=selected),
+        ) == expected

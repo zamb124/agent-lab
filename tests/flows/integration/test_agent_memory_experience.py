@@ -7,12 +7,9 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
 from fastapi import FastAPI
 
-from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.flows.src.durable_execution import (
     NodeScheduledPayload,
     SuperstepStartedPayload,
@@ -21,12 +18,12 @@ from apps.flows.src.durable_execution import (
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.nodes import LlmNode
-from core.config import get_settings
+from apps.networkle.models.networkle_entity import NetworkleEntity
 from core.llm_context import LLMContextPatch
-from core.types import JsonObject
 from tests.flows.agent_skills_harness import company_scope, consume_runner, memory_resource
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.fixtures.durable import persist_runner_state
+from tests.flows.fixtures.nodes import configured_node
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
@@ -69,25 +66,7 @@ async def test_successful_turn_writes_experience_fact_to_memory_bank(
             flow_id=flow_id,
             branch_id=state.branch_id,
         )
-        node = LlmNode(
-            node_id=node_config.node_id,
-            config=cast(JsonObject, node_config.model_dump(mode="json")),
-            node_config=node_config,
-            execution=di.node_constructor.execution_context,
-            redis_client=di.node_constructor.redis_client,
-            flow_factory=di.flow_factory,
-            networkle_client=di.node_constructor.networkle_client,
-            rag_client=di.node_constructor.rag_client,
-            namespace_service=di.node_constructor.namespace_service,
-            authz_service=di.node_constructor.authz_service,
-            tool_registry=di.tool_registry,
-            workflow_runtime=di.workflow_runtime,
-            text_transform_service=di.node_constructor.text_transform_service,
-            emitter_factory=di.node_constructor.emitter_factory,
-            llm_runtime=di.node_constructor.llm_runtime,
-            llm_models_service=di.node_constructor.llm_models_service,
-            image_gen=get_settings().image_gen,
-        )
+        node = configured_node(di, LlmNode, node_config)
         runner = await node.get_runner(state)
         placement = runner.memory_capture_placement
         assert placement is not None

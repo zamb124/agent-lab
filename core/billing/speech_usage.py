@@ -1,4 +1,4 @@
-"""Billing spans STT/TTS: `pending_settlement` → фоновый settlement → UsageRecord.
+"""STT/TTS. Операции Inference и Cloud.ru учитывает Router.
 
 Прайс — `billing.resource_base_prices` категорий `stt`/`tts`, resource_name
 `<category>:<provider>` (нет провайдера в прайсе — ключ `*` категории); при
@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 
 import core.tracing.attributes as trace_attributes
+from core.ai.providers import PROVIDER_INFERENCE
 from core.billing.service import COST_ORIGIN_COMPANY
 from core.context import get_context
 from core.models.billing_models import BillingCostOrigin, UsageType
@@ -68,7 +69,7 @@ async def record_stt_usage_span(
         billing_usage_type=UsageType.TOOL_CALL.value,
         billing_resource_name=resource,
         billing_quantity=max(1, int(audio_seconds + 0.999)),
-        billing_pending_settlement=True,
+        billing_pending_settlement=provider not in (PROVIDER_INFERENCE, "cloud_ru"),
         billing_cost_origin=cost_origin,
         extra_attributes=attributes,
     ):
@@ -103,7 +104,7 @@ async def record_tts_usage_span(
         billing_usage_type=UsageType.TOOL_CALL.value,
         billing_resource_name=resource,
         billing_quantity=max(1, char_count),
-        billing_pending_settlement=True,
+        billing_pending_settlement=provider not in (PROVIDER_INFERENCE, "cloud_ru"),
         billing_cost_origin=cost_origin,
         extra_attributes=attributes,
     ):

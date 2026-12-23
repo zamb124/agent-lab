@@ -741,7 +741,7 @@ async def test_guest_pdf_crop(
     mock_llm_capture: Callable[[], Awaitable[list[JsonObject]]],
 ) -> None:
     pdf = next(entry for entry in POSITIVE if entry.relative_path == "pdf/embedded-images.pdf")
-    source = await store_corpus_in_files_service(frontend_di, pdf, unique_id=call.key)
+    source = await store_corpus_in_files_service(frontend_di, pdf)
     assert source.file_id
     region: JsonObject = {
         "file_id": source.file_id, "page": 0, "x0": 0.1, "y0": 0.1, "x1": 0.8, "y1": 0.6,

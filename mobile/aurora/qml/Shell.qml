@@ -10,15 +10,20 @@ ApplicationWindow {
         Page {
             id: page
             property var settings: Profile.shell
+            // loadHtml passes the local document through beforeUrlLoad as a data URL.
+            readonly property string bootstrapUrl: "data:text/html;base64," + encodeURIComponent(Qt.btoa(settings.bootstrap))
             property int generation: 0
             property bool ready: false
-            property bool failed: false
+            property bool loadError: false
+            property bool timedOut: false
+            readonly property bool failed: loadError || timedOut
             property bool slow: false
             property bool showProgress: false
             property string loginPage: ""
             function start() {
                 generation++
-                ready = failed = slow = showProgress = false
+                probe.stop()
+                ready = loadError = timedOut = slow = showProgress = false
                 loginPage = ""
                 progress.restart()
                 retry.restart()
@@ -42,7 +47,7 @@ ApplicationWindow {
                     nativeSchemeHandling: false
                     function beforeUrlLoad(target, userGesture, isRedirect) {
                         var value = target.url
-                        if (value === "about:blank" || page.trusted(value)) return true
+                        if (value === page.bootstrapUrl || value === "about:blank" || page.trusted(value)) return true
                         if (!page.trusted(web.url)) return false
                         var prefix = "linnex-auth:"
                         if (value.indexOf(prefix) === 0) {
@@ -58,15 +63,16 @@ ApplicationWindow {
                     }
                 }
                 onLoadStart: {
+                    probe.stop()
                     page.generation++
                     page.loginPage = ""
                 }
                 onLoadError: {
-                    if (errorCode !== -3 && url === web.url) page.failed = true
+                    if (errorCode !== -3 && url === web.url) page.loadError = true
                 }
                 onLoadFinished: {
                     if (!page.trusted(web.url)) return
-                    if (httpStatusCode >= 400) page.failed = true
+                    if (httpStatusCode >= 400) page.loadError = true
                     else if (!page.ready) probe.restart()
                 }
             }
@@ -84,15 +90,18 @@ ApplicationWindow {
             }
             Timer {
                 id: probe
-                interval: 80
+                // A slow document can still render after the retry prompt appears.
+                interval: page.timedOut ? 1000 : 80
                 repeat: true
                 triggeredOnStart: true
                 onTriggered: {
-                    if (page.ready || page.failed || !page.trusted(web.url)) { stop(); return }
+                    if (page.ready || page.loadError || !page.trusted(web.url)) { stop(); return }
                     var sequence = page.generation
                     web.runJavaScript("document.documentElement.dataset.linnexFrame || ''", function(frame) {
-                        if (sequence !== page.generation || !frame) return
+                        if (sequence !== page.generation || page.ready || page.loadError || !frame) return
+                        page.timedOut = false
                         page.ready = true
+                        console.info("Linnex first frame")
                         probe.stop()
                         deadline.stop()
                         retry.stop()
@@ -102,7 +111,7 @@ ApplicationWindow {
             }
             Timer { id: progress; interval: page.settings.progressMs; onTriggered: page.showProgress = true }
             Timer { id: retry; interval: page.settings.retryMs; onTriggered: page.slow = true }
-            Timer { id: deadline; interval: page.settings.timeoutMs; onTriggered: page.failed = true }
+            Timer { id: deadline; interval: page.settings.timeoutMs; onTriggered: page.timedOut = true }
             Rectangle {
                 anchors.fill: parent
                 color: page.settings.background

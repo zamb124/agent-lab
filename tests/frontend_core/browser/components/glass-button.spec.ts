@@ -17,6 +17,16 @@ describe('glass-button', () => {
         expect(btn.classList.contains('primary')).to.be.true;
     });
 
+    it('берёт фон и цвет удаления из одной пары токенов', async () => {
+        const el = await fixture<TestEl>(html`<glass-button variant="danger">Delete</glass-button>`);
+        el.style.setProperty('--platform-btn-danger-text', 'rgb(245, 246, 247)');
+        el.style.setProperty('--platform-btn-danger-bg', 'rgb(110, 20, 34)');
+        const btn = qs(shadow(el), 'button');
+        btn.style.transition = 'none';
+        expect(getComputedStyle(btn).color).to.equal('rgb(245, 246, 247)');
+        expect(getComputedStyle(btn).backgroundColor).to.equal('rgb(110, 20, 34)');
+    });
+
     it('применяет variant и size как классы', async () => {
         const el = await fixture<TestEl>(html`<glass-button variant="ghost" size="lg">x</glass-button>`);
         const btn = qs(shadow(el), 'button');

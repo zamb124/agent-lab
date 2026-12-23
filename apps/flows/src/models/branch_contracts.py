@@ -7,6 +7,7 @@ from typing import ClassVar
 from pydantic import ConfigDict, Field, model_validator
 
 from core.models import StrictBaseModel
+from core.models.flow_speech_settings import FlowSpeechSettings
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument
 
@@ -17,7 +18,6 @@ from .flow_config import (
     FlowVariableConfig,
     normalize_flow_variables_payload,
 )
-from .flow_speech_settings import FlowSpeechSettings
 from .resource import ResourceReference
 
 

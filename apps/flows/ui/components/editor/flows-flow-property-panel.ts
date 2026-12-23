@@ -5,6 +5,7 @@
  * Не привязана к выбранной ноде.
  */
 
+import { speechModels, speechProviders, synthesisFormats, synthesisRates, synthesisVoices } from '@platform/lib/voice/speech-options.js';
 import { inspectorPanelStyles } from '@platform/lib/styles/shared/panel-shell.styles.js';
 import { renderLoadError } from '@platform/lib/components/platform-empty-state.js';
 import '@platform/lib/components/platform-icon.js';
@@ -19,15 +20,6 @@ import type {CSSResultGroup, PropertyDeclarations, TemplateResult} from 'lit';
 type SpeechBlockName = 'stt' | 'tts' | 'vad';
 type SpeechScope = 'flow' | 'branch';
 type SpeechChange = (event: CustomEvent) => void;
-
-function _needsSttTtsModel(provider: unknown) {
-    return (
-        provider === 'litserve' ||
-        provider === 'cloud_ru' ||
-        provider === 'yandex' ||
-        provider === 'sber'
-    );
-}
 
 const VAD_THRESHOLD_OPTS = Object.freeze(
     Array.from({ length: 21 }, (_, i) => (i * 0.05).toFixed(2)),
@@ -135,6 +127,13 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         const previous = speech[block];
         const prevBlock = isPlainObject(previous) ? { ...previous } : {};
         const nextBlock = { ...prevBlock };
+        if (field === 'provider' && value !== prevBlock.provider) {
+            delete nextBlock.model;
+            delete nextBlock.voice;
+            delete nextBlock.sample_rate;
+            delete nextBlock.response_format;
+        }
+        if (field === 'model' && value !== prevBlock.model) delete nextBlock.voice;
         if (value === null || value === undefined || value === '') {
             delete nextBlock[field];
         } else {
@@ -148,48 +147,11 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         return Object.keys(speech).length === 0 ? null : speech;
     }
 
-    /**
-     * Эффективный TTS=flow.speech + branch.speech; голос на ветке перекрывает flow.
-     * Устаревший `branches.*.speech.tts.voice` в состоянии редактора давит на flow
-     * после смены голоса на уровне flow — снимаем только поле voice на всех ветках.
-     * @param {unknown} flowConfig
-     * @returns {Record<string, unknown>|null}
-     */
-    _stripTtsVoiceFromAllBranches(flowConfig: unknown): Record<string, unknown> | null {
-        if (!isPlainObject(flowConfig)) return null;
-        const branches = copyBranchMap(flowConfig);
-        const keys = Object.keys(branches);
-        if (keys.length === 0) return null;
-        let changed = false;
-        for (const branchKey of keys) {
-            const rawBranch = branches[branchKey];
-            if (!isPlainObject(rawBranch)) continue;
-            const speech = isPlainObject(rawBranch.speech) ? rawBranch.speech : null;
-            const tts = speech !== null && isPlainObject(speech.tts) ? speech.tts : null;
-            if (tts === null || typeof tts.voice !== 'string' || tts.voice === '') continue;
-            const nextSpeech = this._mergeSpeechBlock(speech, 'tts', 'voice', null);
-            const nextBranch: Record<string, unknown> = { ...rawBranch };
-            if (nextSpeech === null) {
-                delete nextBranch.speech;
-            } else {
-                nextBranch.speech = nextSpeech;
-            }
-            branches[branchKey] = nextBranch;
-            changed = true;
-        }
-        return changed ? branches : null;
-    }
-
     _commitFlowSpeech(block: SpeechBlockName, field: string, value: unknown) {
         const flowConfig = requireFlowConfig(this._editor.state);
         const prev = isPlainObject(flowConfig.speech) ? flowConfig.speech : null;
         const next = this._mergeSpeechBlock(prev, block, field, value);
-        const patch: Record<string, unknown> = { speech: next };
-        if (block === 'tts' && field === 'voice') {
-            const branchesNext = this._stripTtsVoiceFromAllBranches(flowConfig);
-            if (branchesNext !== null) patch.branches = branchesNext;
-        }
-        this._editor.patchFlowConfig({ patch });
+        this._editor.patchFlowConfig({ patch: { speech: next } });
     }
 
     _commitBranchSpeech(branchKey: string, block: SpeechBlockName, field: string, value: unknown) {
@@ -228,21 +190,6 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         this._editor.patchFlowConfig({ patch: { branches } });
     }
 
-    _modelOptions(kind: string, provider: unknown, catalog: unknown): string[] {
-        if (!_needsSttTtsModel(provider) || !isPlainObject(catalog)) return [];
-        if (provider === 'litserve') {
-            if (kind === 'stt') return requireStringIds(catalog.stt_litserve_models, 'stt_litserve_models');
-            return requireStringIds(catalog.tts_litserve_models, 'tts_litserve_models');
-        }
-        if (provider === 'cloud_ru') {
-            if (kind === 'stt') return requireStringIds(catalog.cloud_ru_stt_models, 'cloud_ru_stt_models');
-            return requireStringIds(catalog.cloud_ru_tts_models, 'cloud_ru_tts_models');
-        }
-        if (provider === 'yandex') return requireStringIds(catalog.yandex_speech_models, 'yandex_speech_models');
-        if (provider === 'sber') return requireStringIds(catalog.sber_speech_models, 'sber_speech_models');
-        return [];
-    }
-
     _enumChangeString(e: CustomEvent, ctx: string) {
         const d = e.detail;
         if (!isPlainObject(d)) {
@@ -260,20 +207,20 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
 
     _renderModelSelect(
         kind: string,
-        provider: unknown,
+        provider: string,
         catalog: unknown,
         currentModel: unknown,
         onPick: SpeechChange,
         emptyLabelKey: string,
         hintKey = '',
     ) {
-        const opts = this._modelOptions(kind, provider, catalog);
-        if (opts.length === 0) {
-            return '';
-        }
+        const opts = speechModels(catalog, kind, provider);
         const cur = typeof currentModel === 'string' ? currentModel : '';
+        const unavailable = cur !== '' && !opts.includes(cur);
+        if (opts.length === 0 && !cur) return html`<p role="status">${this.t('property_panel.speech_no_models')}</p>`;
         const values = [
             { value: '', label: this.t(emptyLabelKey) },
+            ...(unavailable ? [{ value: cur, label: cur }] : []),
             ...opts.map((id) => ({ value: id, label: id })),
         ];
         return html`
@@ -286,6 +233,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 .config=${{ values }}
                 @change=${onPick}
             ></platform-field>
+            ${unavailable ? html`<p role="alert">${this.t('property_panel.speech_missing_model')}</p>` : nothing}
         `;
     }
 
@@ -293,53 +241,6 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
     _speechLanguageIds(catalog: unknown) {
         if (!isPlainObject(catalog)) return [];
         return optionalStringIds(catalog.speech_language_ids, 'speech_language_ids');
-    }
-
-    /** @param {unknown} catalog */
-    _litserveTtsVoiceIdsUnion(catalog: unknown) {
-        if (!isPlainObject(catalog) || !Array.isArray(catalog.tts_litserve_voice_hints)) return [];
-        const seen = new Set<string>();
-        for (const hint of catalog.tts_litserve_voice_hints) {
-            if (!isPlainObject(hint) || !Array.isArray(hint.voice_ids)) continue;
-            for (const id of hint.voice_ids) {
-                if (typeof id === 'string' && id !== '') seen.add(id);
-            }
-        }
-        return [...seen].sort();
-    }
-
-    /**
-     * Litserve: при заданной model — голоса из hint; иначе union по hint'ам каталога.
-     * Пустой prov при непустом union — те же id (наследование провайдера с компании).
-     */
-    /** @param {unknown} catalog */
-    _ttsVoiceIds(ttsProv: unknown, ttsModel: unknown, catalog: unknown) {
-        if (!isPlainObject(catalog)) return [];
-        const litserveUnion = this._litserveTtsVoiceIdsUnion(catalog);
-        if (ttsProv === 'litserve') {
-            if (typeof ttsModel === 'string' && ttsModel !== '') {
-                const hints = catalog.tts_litserve_voice_hints;
-                if (!Array.isArray(hints)) return [];
-                const hint = hints.find((item) => isPlainObject(item) && item.api_model_id === ttsModel);
-                if (!isPlainObject(hint) || !Array.isArray(hint.voice_ids)) return [];
-                return requireStringIds(hint.voice_ids, 'tts voice_ids');
-            }
-            return litserveUnion;
-        }
-        if (ttsProv === '' && litserveUnion.length > 0) return litserveUnion;
-        if (ttsProv === 'cloud_ru') return optionalStringIds(catalog.cloud_ru_tts_voice_ids, 'cloud_ru_tts_voice_ids');
-        if (ttsProv === 'yandex') return optionalStringIds(catalog.yandex_tts_voice_ids, 'yandex_tts_voice_ids');
-        if (ttsProv === 'sber') return optionalStringIds(catalog.sber_tts_voice_ids, 'sber_tts_voice_ids');
-        return [];
-    }
-
-    /** @param {unknown} catalog */
-    _ttsSampleRateInts(ttsProv: unknown, catalog: unknown) {
-        if (!isPlainObject(catalog)) return [];
-        if (ttsProv === 'litserve' && Array.isArray(catalog.litserve_tts_sample_rate_ids)) {
-            return requireNumberIds(catalog.litserve_tts_sample_rate_ids, 'litserve_tts_sample_rate_ids');
-        }
-        return optionalNumberIds(catalog.tts_sample_rate_ids, 'tts_sample_rate_ids');
     }
 
     /** @param {unknown} catalog */
@@ -477,19 +378,11 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 const raw = this._enumChangeString(e, `speech provider (${block})`);
                 const trimmed = raw.trim();
                 commit(block, 'provider', trimmed === '' ? null : trimmed);
-                commit(block, 'model', null);
-                if (block === 'tts') {
-                    commit(block, 'voice', null);
-                    commit(block, 'sample_rate', null);
-                }
             },
             modelSelect: (block: SpeechBlockName) => (e: CustomEvent) => {
                 const raw = this._enumChangeString(e, `speech model (${block})`);
                 const trimmed = raw.trim();
                 commit(block, 'model', trimmed === '' ? null : trimmed);
-                if (block === 'tts') {
-                    commit(block, 'voice', null);
-                }
             },
             enumSelect: (block: SpeechBlockName, field: string) => (e: CustomEvent) => {
                 const raw = this._enumChangeString(e, `speech ${block}.${field}`);
@@ -537,20 +430,24 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
         };
     }
 
-    _renderProfile(catalog: Record<string, unknown>, speech: Record<string, unknown>, branchKey?: string) {
+    _renderProfile(catalog: Record<string, unknown>, speech: Record<string, unknown>, branchKey?: string, inherited: Record<string, unknown> = {}) {
         const stt = isPlainObject(speech.stt) ? speech.stt : {};
         const tts = isPlainObject(speech.tts) ? speech.tts : {};
         const vad = isPlainObject(speech.vad) ? speech.vad : {};
-        const provOpts = optionalStringIds(catalog.stt_tts_provider_ids, 'stt_tts_provider_ids');
-        const rfOpts = optionalStringIds(catalog.response_format_ids, 'response_format_ids');
+        const provOpts = speechProviders(catalog);
+        const parentStt = isPlainObject(inherited.stt) ? inherited.stt : {};
+        const parentTts = isPlainObject(inherited.tts) ? inherited.tts : {};
         const langOpts = this._speechLanguageIds(catalog);
         const sttProv = typeof stt.provider === 'string' ? stt.provider : '';
         const ttsProv = typeof tts.provider === 'string' ? tts.provider : '';
         const vadProv = typeof vad.provider === 'string' ? vad.provider : '';
         const sttModel = typeof stt.model === 'string' ? stt.model : '';
         const ttsModel = typeof tts.model === 'string' ? tts.model : '';
-        const voiceOpts = this._ttsVoiceIds(ttsProv, ttsModel, catalog);
-        const ttsSrOpts = this._ttsSampleRateInts(ttsProv, catalog);
+        const sttSource = sttProv || (typeof parentStt.provider === 'string' ? parentStt.provider : '');
+        const ttsSource = ttsProv || (typeof parentTts.provider === 'string' ? parentTts.provider : '');
+        const rfOpts = synthesisFormats(catalog, ttsSource);
+        const voiceOpts = synthesisVoices(catalog, ttsSource, ttsModel || (ttsSource === parentTts.provider ? parentTts.model : ''));
+        const ttsSrOpts = synthesisRates(catalog);
         const vadSrOpts = this._vadSampleRateInts(catalog);
         const vadProvOpts = this._vadProviderIds(catalog);
         const h = branchKey === undefined ? this._speechHandlers('flow') : this._speechHandlers('branch', branchKey);
@@ -574,10 +471,10 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 .config=${{ values: providers }}
                 @change=${h.provider('stt')}
             ></platform-field>
-            ${_needsSttTtsModel(sttProv)
+            ${sttSource || sttModel
                 ? this._renderModelSelect(
                       'stt',
-                      sttProv,
+                      sttSource,
                       catalog,
                       sttModel,
                       h.modelSelect('stt'),
@@ -604,10 +501,10 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 .config=${{ values: providers }}
                 @change=${h.provider('tts')}
             ></platform-field>
-            ${_needsSttTtsModel(ttsProv)
+            ${ttsSource || ttsModel
                 ? this._renderModelSelect(
                       'tts',
-                      ttsProv,
+                      ttsSource,
                       catalog,
                       ttsModel,
                       h.modelSelect('tts'),
@@ -615,7 +512,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                       'property_panel.speech_tts_model_hint',
                   )
                 : nothing}
-            ${voiceOpts.length > 0
+            ${voiceOpts.length > 0 || tts.voice
                 ? this._renderSpeechStringSelect(
                       'property_panel.speech_field_voice',
                       voiceOpts,
@@ -624,6 +521,9 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                       h.enumSelect('tts', 'voice'),
                       'property_panel.speech_tts_voice_hint',
                   )
+                : nothing}
+            ${ttsSource && typeof tts.voice === 'string' && tts.voice && !voiceOpts.includes(tts.voice)
+                ? html`<p role="alert">${this.t('property_panel.speech_missing_voice')}</p>`
                 : nothing}
             ${this._renderSpeechStringSelect(
                 'property_panel.speech_field_language',
@@ -705,7 +605,7 @@ export class FlowsFlowPropertyPanel extends PlatformElement {
                 <section>
                     <h3>${this.t('property_panel.speech_branch_title')}</h3>
                     <p>${this.t('property_panel.speech_branch_hint')}</p>
-                    ${this._renderProfile(catalog, branchSpeech, branchKey)}
+                    ${this._renderProfile(catalog, branchSpeech, branchKey, flowSpeech)}
                 </section>` : nothing}
         `;
     }

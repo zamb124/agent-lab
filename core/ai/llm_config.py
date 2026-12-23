@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
-from typing import Literal
+import hmac
+from typing import Annotated, Literal, Self
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, PrivateAttr, StringConstraints, field_validator
 
-from core.ai.providers import split_provider_prefixed_model
 from core.models import StrictBaseModel
 from core.types import JsonObject, JsonValue, require_json_object
 
+# Identifiers must survive round trips unchanged, including model IDs containing colons.
+LLMIdentifier = Annotated[str, StringConstraints(strip_whitespace=False, min_length=1, pattern=r"^\S(.*\S)?$")]
 ReasoningEffort = Literal["none", "minimal", "low", "medium", "high", "xhigh"]
+
+
+def router_connection_id(provider: str, credential: str) -> str:
+    """Bind a configured provider to its credential generation without exposing the key."""
+    if not provider or not credential:
+        raise ValueError("Incomplete Router connection")
+    return hmac.digest(credential.encode(), f"router-connection-key-v1/{provider}".encode(), "sha256").hex()
 
 
 class LLMCallConfig(StrictBaseModel):
@@ -21,13 +30,10 @@ class LLMCallConfig(StrictBaseModel):
     them before execution.
     """
 
-    provider: str | None = Field(default=None)
-    model: str | None = Field(default=None)
+    provider: LLMIdentifier | None = Field(default=None)
+    model: LLMIdentifier | None = Field(default=None)
     temperature: float | None = Field(default=None)
     max_tokens: int | None = Field(default=None)
-    api_key: str | None = Field(default=None)
-    folder_id: str | None = Field(default=None)
-    base_url: str | None = Field(default=None)
     top_p: float | None = Field(default=None)
     top_k: int | None = Field(default=None)
     frequency_penalty: float | None = Field(default=None)
@@ -35,9 +41,7 @@ class LLMCallConfig(StrictBaseModel):
     seed: int | None = Field(default=None)
     reasoning_effort: ReasoningEffort | None = Field(default=None)
     extra_request_body: JsonObject | None = Field(default=None)
-    extra_request_headers: dict[str, str] | None = Field(default=None)
 
-    default_headers: dict[str, str] = Field(default_factory=dict, exclude=True)
     source: str = Field(default="explicit", exclude=True)
     supported_parameters: frozenset[str] = Field(default_factory=frozenset, exclude=True)
     input_modalities: frozenset[str] = Field(default_factory=frozenset, exclude=True)
@@ -45,15 +49,36 @@ class LLMCallConfig(StrictBaseModel):
     context_length: int | None = Field(default=None, exclude=True)
     capability_metadata_verified: bool = Field(default=False, exclude=True)
 
-    @field_validator("provider", "model", "api_key", "folder_id", "base_url", mode="before")
-    @classmethod
-    def _strip_optional_strings(cls, value: JsonValue) -> JsonValue:
-        if value is None:
-            return None
-        if isinstance(value, str):
-            stripped = value.strip()
-            return stripped if stripped else None
-        return value
+    _connection_id: str | None = PrivateAttr(default=None)
+
+    @property
+    def connection_id(self) -> str | None:
+        return self._connection_id
+
+    _base_url: str | None = PrivateAttr(default=None)
+    _folder_id: str | None = PrivateAttr(default=None)
+
+    @property
+    def base_url(self) -> str | None:
+        return self._base_url
+
+    @property
+    def folder_id(self) -> str | None:
+        return self._folder_id
+
+    def with_connection(
+        self, reference: str | None, *, base_url: str | None = None, folder_id: str | None = None,
+    ) -> Self:
+        """Attach runtime transport after selection. Never read it from a graph or include it in a draft."""
+        bound = self.model_copy()
+        bound._connection_id = reference
+        bound._base_url = base_url
+        bound._folder_id = folder_id
+        return bound
+
+    @property
+    def has_connection_overrides(self) -> bool:
+        return bool(self.connection_id or self.base_url or self.folder_id or self.extra_request_body)
 
     @field_validator("extra_request_body", mode="before")
     @classmethod
@@ -62,53 +87,6 @@ class LLMCallConfig(StrictBaseModel):
             return None
         return require_json_object(value, "extra_request_body")
 
-    @field_validator("extra_request_headers", mode="before")
-    @classmethod
-    def _extra_headers_must_be_object(cls, value: JsonValue) -> dict[str, str] | None:
-        if value is None:
-            return None
-        headers = require_json_object(value, "extra_request_headers")
-        out: dict[str, str] = {}
-        for key, header_value in headers.items():
-            if not key.strip():
-                raise ValueError('extra_request_headers: keys must be non-empty strings')
-            if not isinstance(header_value, str):
-                raise ValueError('extra_request_headers: values must be strings')
-            out[key] = header_value
-        return out
-
-    @model_validator(mode="before")
-    @classmethod
-    def _split_provider_prefixed_model(
-        cls, raw_config: JsonValue | LLMCallConfig
-    ) -> JsonValue | LLMCallConfig:
-        if isinstance(raw_config, LLMCallConfig):
-            return raw_config
-        if not isinstance(raw_config, dict):
-            return raw_config
-        config = dict(raw_config)
-        raw_provider = config.get("provider")
-        provider_is_set = (
-            raw_provider is not None
-            and isinstance(raw_provider, str)
-            and raw_provider.strip() != ""
-        )
-        if provider_is_set:
-            return config
-        raw_model = config.get("model")
-        if isinstance(raw_model, str):
-            raw_model = raw_model.strip()
-        split_provider, split_model = split_provider_prefixed_model(
-            None,
-            raw_model if isinstance(raw_model, str) else None,
-        )
-        if split_provider is None:
-            return config
-        normalized_config = dict(config)
-        normalized_config["provider"] = split_provider
-        normalized_config["model"] = split_model
-        return normalized_config
-
 
 def validate_fallback_model_configs(
     configs: list[LLMCallConfig] | None,
@@ -116,9 +94,11 @@ def validate_fallback_model_configs(
     if configs is None:
         return None
     for fallback_index, fallback_config in enumerate(configs):
-        if fallback_config.model is None or not str(fallback_config.model).strip():
+        if not fallback_config.provider:
+            raise ValueError(f"fallback_models[{fallback_index}].provider is required")
+        if not fallback_config.model:
             raise ValueError(f"fallback_models[{fallback_index}].model is required")
     return configs
 
 
-__all__ = ["LLMCallConfig", "ReasoningEffort", "validate_fallback_model_configs"]
+__all__ = ["router_connection_id", "LLMCallConfig", "LLMIdentifier", "ReasoningEffort", "validate_fallback_model_configs"]

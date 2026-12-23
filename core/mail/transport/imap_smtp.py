@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import ssl
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
+from contextlib import asynccontextmanager
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from typing import Final, Protocol, final
@@ -56,7 +57,7 @@ class _ImapCommandResponse(Protocol):
 
 
 class _ImapProtocol(Protocol):
-    transport: asyncio.BaseTransport
+    transport: asyncio.BaseTransport | None
     conn_lost_cb: Callable[[Exception | None], None] | None
     capabilities: set[str] | frozenset[str] | list[str] | tuple[str, ...]
 
@@ -107,7 +108,8 @@ async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
     операции. Любая другая ошибка протокола всплывает.
     """
     protocol = _imap_sdk(client).protocol
-    if protocol.transport.is_closing():
+    transport = protocol.transport
+    if transport is None or transport.is_closing():
         return
     previous = protocol.conn_lost_cb
     deadline = asyncio.timeout(_LOGOUT_TIMEOUT_SECONDS)
@@ -136,7 +138,7 @@ async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
         )
     finally:
         protocol.conn_lost_cb = previous
-        protocol.transport.close()
+        transport.close()
 
 
 def _io_error_detail(exc: Exception) -> str:
@@ -261,6 +263,21 @@ def _build_uid_search_criteria(criteria: MailUidSearchCriteria) -> str:
     if not parts:
         raise ValueError("MailUidSearchCriteria requires at least one criterion")
     return " ".join(parts)
+
+
+def _fetch_search_criteria(query: MailFetchQuery) -> str:
+    # Only put printable ASCII in quoted IMAP arguments. Apply the original
+    # case-sensitive predicates to decoded headers, including Unicode subjects.
+    subject = query.subject_contains
+    message_id = query.message_id
+    if not (subject and subject.strip() and subject.isascii() and subject.isprintable()):
+        subject = None
+    if not (message_id and message_id.isascii() and message_id.isprintable()):
+        message_id = None
+    return _build_uid_search_criteria(MailUidSearchCriteria(
+        all_messages=subject is None and message_id is None,
+        subject=subject, header_name="Message-ID" if message_id else None, header_value=message_id,
+    ))
 
 
 def _parse_copyuid_destination(response_text: str) -> str | None:
@@ -435,6 +452,28 @@ def _extract_rfc822_bytes(fetch_lines: Sequence[ImapResponseLine]) -> bytes | No
     return raw_bytes
 
 
+async def _connect_with_retry[T](protocol: str, connect: Callable[[], Awaitable[T]], *, timeout: float) -> T:
+    """Share one connection deadline across attempts and backoff. Never replay a send."""
+    try:
+        async with asyncio.timeout(timeout):
+            for delay in (0.0, 1.5, 3.0):
+                if delay:
+                    await asyncio.sleep(delay)
+                try:
+                    return await connect()
+                except (OSError, aiosmtplib.SMTPException) as exc:
+                    last_error = exc
+    except TimeoutError as exc:
+        last_error = exc
+    raise MailTransportError(f"{protocol} connect failed: {_io_error_detail(last_error)}") from last_error
+
+
+def _abort_imap(client: aioimaplib.IMAP4_SSL) -> None:
+    transport = _imap_sdk(client).protocol.transport
+    if transport is not None:
+        transport.close()
+
+
 @final
 class ImapSmtpTransport:
     def __init__(
@@ -455,42 +494,33 @@ class ImapSmtpTransport:
         self._imap_ssl_context: Final[ssl.SSLContext | None] = imap_ssl_context
 
     async def _connect_smtp(self, *, timeout: float = 30.0) -> aiosmtplib.SMTP:
-        last_error: Exception | None = None
-        for attempt in range(3):
+        async def connect() -> aiosmtplib.SMTP:
             smtp = aiosmtplib.SMTP(
-                hostname=self._smtp_host,
-                port=self._smtp_port,
-                use_tls=self._use_ssl,
-                timeout=timeout,
+                hostname=self._smtp_host, port=self._smtp_port, use_tls=self._use_ssl, timeout=timeout,
             )
             try:
                 _ = await smtp.connect()
-                return smtp
-            except (TimeoutError, OSError, aiosmtplib.SMTPException) as exc:
-                last_error = exc
-                await asyncio.sleep(1.5 * float(attempt + 1))
-        if last_error is None:
-            raise MailTransportError("SMTP connect failed without error")
-        raise MailTransportError(f"SMTP connect failed: {_io_error_detail(last_error)}") from last_error
+            except (OSError, aiosmtplib.SMTPException, asyncio.CancelledError):
+                smtp.close()
+                raise
+            return smtp
+
+        return await _connect_with_retry("SMTP", connect, timeout=timeout)
 
     async def _connect_imap(self, *, timeout: float = 30.0) -> aioimaplib.IMAP4_SSL:
-        last_error: Exception | None = None
-        for attempt in range(3):
+        async def connect() -> aioimaplib.IMAP4_SSL:
             client = aioimaplib.IMAP4_SSL(
-                host=self._imap_host,
-                port=self._imap_port,
-                ssl_context=self._imap_ssl_context,
+                host=self._imap_host, port=self._imap_port, ssl_context=self._imap_ssl_context,
             )
             _imap_sdk(client).timeout = timeout
             try:
                 await client.wait_hello_from_server()
-                return client
-            except (TimeoutError, OSError) as exc:
-                last_error = exc
-                await asyncio.sleep(1.5 * float(attempt + 1))
-        if last_error is None:
-            raise MailTransportError("IMAP connect failed without error")
-        raise MailTransportError(f"IMAP connect failed: {_io_error_detail(last_error)}") from last_error
+            except (OSError, asyncio.CancelledError):
+                _abort_imap(client)
+                raise
+            return client
+
+        return await _connect_with_retry("IMAP", connect, timeout=timeout)
 
     async def _login_imap(self, binding_secret: MailboxSecret) -> aioimaplib.IMAP4_SSL:
         client = await self._connect_imap()
@@ -499,6 +529,9 @@ class ImapSmtpTransport:
                 binding_secret.email_address,
                 binding_secret.password,
             )
+        except asyncio.CancelledError:
+            _abort_imap(client)
+            raise
         except (TimeoutError, OSError) as exc:
             raise MailTransportError(
                 f"IMAP login failed for {binding_secret.email_address}: {_io_error_detail(exc)}"
@@ -514,20 +547,30 @@ class ImapSmtpTransport:
         client = await self._connect_imap(timeout=15.0)
         await close_imap(client)
 
+    @asynccontextmanager
+    async def _smtp_session(self, secret: MailboxSecret | None = None) -> AsyncGenerator[aiosmtplib.SMTP]:
+        smtp = await self._connect_smtp(timeout=15.0 if secret is None else 30.0)
+        try:
+            if secret is not None:
+                _ = await smtp.login(secret.email_address, secret.password)
+            yield smtp
+            _ = await smtp.quit()
+        finally:
+            # Never wait for another command on a failed or cancelled connection.
+            smtp.close()
+
     async def check_smtp_connect(self) -> None:
-        smtp = await self._connect_smtp(timeout=15.0)
-        _ = await smtp.quit()
+        async with self._smtp_session():
+            pass
 
     async def check_imap_login(self, secret: MailboxSecret) -> None:
         client = await self._login_imap(secret)
         await close_imap(client)
 
     async def check_smtp(self, secret: MailboxSecret) -> None:
-        smtp = await self._connect_smtp()
-        try:
-            _ = await smtp.login(secret.email_address, secret.password)
-        finally:
-            _ = await smtp.quit()
+        async with self._smtp_session(secret):
+            pass
+
     async def send_message(
         self,
         binding_secret: MailboxSecret,
@@ -571,16 +614,12 @@ class ImapSmtpTransport:
                 filename=attachment.filename,
             )
 
-        smtp = await self._connect_smtp()
-        try:
-            _ = await smtp.login(binding_secret.email_address, binding_secret.password)
+        async with self._smtp_session(binding_secret) as smtp:
             errors, response = await smtp.send_message(mime)
             if errors:
                 raise MailTransportError(
                     f"SMTP recipients refused for {from_address}: {errors!r} response={response!r}"
                 )
-        finally:
-            _ = await smtp.quit()
 
         await self._append_sent_copy(binding_secret, mime.as_bytes())
         return MailSendResult(message_id=message_id, accepted=list(message.to_addresses))
@@ -782,16 +821,25 @@ class ImapSmtpTransport:
         try:
             _ = await self._select_exact(client, query.mailbox)
 
-            search_response = await client.uid_search("ALL")
+            criteria = _fetch_search_criteria(query)
+            search_response = await client.uid_search(criteria)
             if search_response.result != "OK":
                 raise RuntimeError(f"IMAP UID SEARCH failed: {search_response}")
             uids = _parse_uid_list(list(search_response.lines))
-            uids = uids[-max(query.limit * 5, query.limit) :]
             messages: list[InboundMailMessage] = []
             fetch_item = _BODY_FETCH if query.include_bodies else _HEADER_FETCH
-            for uid in uids:
+            filtered = query.subject_contains is not None or query.message_id is not None
+            if filtered and criteria == "ALL":
+                # Preserve the recent-message window for headers that cannot be
+                # sent as quoted IMAP strings. Never fetch the entire mailbox.
+                uids = uids[-5 * query.limit:]
+            for uid in reversed(uids):
+                if len(messages) == query.limit:
+                    break
                 fetch_response = await client.uid("fetch", uid, fetch_item)
                 if fetch_response.result != "OK":
+                    if filtered:
+                        continue
                     messages.append(
                         InboundMailMessage(
                             uid=uid,
@@ -810,6 +858,8 @@ class ImapSmtpTransport:
                     else _extract_header_bytes(fetch_lines)
                 )
                 if raw_bytes is None:
+                    if filtered:
+                        continue
                     messages.append(
                         InboundMailMessage(
                             uid=uid,
@@ -837,9 +887,7 @@ class ImapSmtpTransport:
                     if inbound.message_id is None or query.message_id not in inbound.message_id:
                         continue
                 messages.append(inbound)
-            # IMAP UID ascending → UI newest first
-            newest_first = list(reversed(messages[-query.limit :]))
-            return newest_first
+            return messages
         finally:
             await close_imap(client)
 

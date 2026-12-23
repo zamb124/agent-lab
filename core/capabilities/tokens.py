@@ -24,15 +24,21 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from core.capabilities.models import CapabilityExecutionContext
 from core.config import get_settings
+from core.models.flow_speech_settings import FlowSpeechSettings
 
 _ED25519_DERIVATION_CONTEXT = b"platform.capability.execution_token.ed25519.v1"
 SANDBOX_CAPABILITY_TOKEN_AUDIENCE = "sandbox.capability"
 
 
-class CapabilityExecutionTokenClaims(BaseModel):
-    """Claims, которые подписывает flows перед запуском в sandbox."""
+class SignedClaims(BaseModel):
+    """Strict, expiring envelope. Each caller verifies its own audience and schema."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+    exp: int = Field(..., gt=0)
+
+
+class CapabilityExecutionTokenClaims(SignedClaims):
+    """Claims, которые подписывает flows перед запуском в sandbox."""
 
     company_id: str = Field(..., min_length=1)
     user_id: str | None = None
@@ -49,13 +55,13 @@ class CapabilityExecutionTokenClaims(BaseModel):
     source_node_id: str | None = Field(default=None, min_length=1)
     source_tool_call_id: str | None = Field(default=None, min_length=1)
     namespace: str | None = Field(default=None, min_length=1)
+    speech: FlowSpeechSettings | None = None
     allowed_capabilities: list[str] = Field(default_factory=list)
     restrict_capabilities: bool = False
     max_calls: int = Field(default=0, ge=0)
     approved_argument_hash: str | None = Field(default=None, min_length=1)
     audience: str = Field(default=SANDBOX_CAPABILITY_TOKEN_AUDIENCE, min_length=1)
     test_scope: str | None = Field(default=None, min_length=1)
-    exp: int = Field(..., gt=0)
 
 
 def derive_execution_token_keypair_from_secret(secret: str) -> tuple[str, str]:
@@ -92,18 +98,17 @@ def sign_sandbox_request(scope: str, payload: str) -> dict[str, str]:
     return {"message": message, "signature": _b64url_encode(_signing_key().sign(message.encode()))}
 
 
-def issue_execution_token(
-    claims: CapabilityExecutionTokenClaims,
-) -> str:
+def issue_execution_token(claims: SignedClaims) -> str:
     payload = claims.model_dump(mode="json", exclude_none=True)
-    if not claims.restrict_capabilities:
-        payload.pop("restrict_capabilities", None)
-    if not claims.restrict_capabilities and not claims.allowed_capabilities:
-        payload.pop("allowed_capabilities", None)
-    if payload.get("max_calls", 0) == 0:
-        payload.pop("max_calls", None)
-    if payload.get("audience") == SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
-        payload.pop("audience", None)
+    if isinstance(claims, CapabilityExecutionTokenClaims):
+        if not claims.restrict_capabilities:
+            payload.pop("restrict_capabilities", None)
+            if not claims.allowed_capabilities:
+                payload.pop("allowed_capabilities", None)
+        if not claims.max_calls:
+            payload.pop("max_calls", None)
+        if claims.audience == SANDBOX_CAPABILITY_TOKEN_AUDIENCE:
+            payload.pop("audience", None)
     payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     payload_part = _b64url_encode(payload_bytes)
     signature_bytes = _signing_key().sign(payload_part.encode("ascii"))
@@ -115,7 +120,7 @@ def verify_execution_token(token: str) -> CapabilityExecutionTokenClaims:
     return verify_execution_claims(token, CapabilityExecutionTokenClaims)
 
 
-def verify_execution_claims[T: CapabilityExecutionTokenClaims](token: str, schema: type[T]) -> T:
+def verify_execution_claims[T: SignedClaims](token: str, schema: type[T]) -> T:
     """Verify the envelope before decoding the audience-specific payload."""
     parts = token.split(".")
     if len(parts) != 2:

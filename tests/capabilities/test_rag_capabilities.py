@@ -13,6 +13,7 @@ from core.clients.rag_client import RagClient
 from core.context.capability import capability_context
 from tests.capabilities.capability_language_helpers import assert_domain_methods
 from tests.capabilities.requests_factory import namespace_execution
+from tests.flows.fixtures.editor import EditorCode
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("rag_service")]
@@ -66,10 +67,10 @@ async def test_rag_capability_create_namespace_and_ingest_text(
     assert isinstance(document_id, str) and document_id.strip()
 
 
+@pytest.mark.parametrize("language", ["python"])
 async def test_python_code_node_rag_create_namespace(
     rag_service,
-    flows_client_http,
-    auth_headers_system,
+    editor_code: EditorCode,
     unique_id: str,
 ) -> None:
     _ = rag_service
@@ -88,19 +89,6 @@ async def test_python_code_node_rag_create_namespace(
         "    )\n"
         "    return {'name': created['name'], 'status': ingested['status']}\n"
     )
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {"node_type": "code", "language": "python", "code": code},
-            "state": {},
-            "args": {"name": namespace},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    assert body["output_state"]["name"] == namespace
-    assert body["output_state"]["status"] == "completed"
+    output = await editor_code.run(code, args={"name": namespace})
+    assert output["name"] == namespace
+    assert output["status"] == "completed"

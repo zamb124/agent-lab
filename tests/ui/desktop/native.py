@@ -16,7 +16,7 @@ import subprocess
 from pathlib import Path
 from typing import final
 
-import httpx
+import httpx2
 
 from tests.ui.desktop.binaries import desktop_binary
 from tests.ui.desktop.webdriver import WebDriver, WebDriverError
@@ -138,7 +138,7 @@ async def start_native_app(
                 raise RuntimeError(f"native app умерла сразу, код {process.returncode}")
             try:
                 driver = await WebDriver.connect(port=port)
-            except (OSError, httpx.HTTPError, RuntimeError, AssertionError) as error:
+            except (OSError, httpx2.HTTPError, RuntimeError, AssertionError) as error:
                 last_error = error
                 await asyncio.sleep(1)
                 continue

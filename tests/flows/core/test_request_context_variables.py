@@ -1,5 +1,7 @@
 """Переменные flow из Context (JWT → user / company)."""
 
+import pytest
+
 from apps.flows.src.channels.request_context_variables import (
     flow_identity_variables,
     flow_variables_from_request_context,
@@ -7,6 +9,7 @@ from apps.flows.src.channels.request_context_variables import (
 from core.models.context_models import Context
 from core.models.i18n_models import Language
 from core.models.identity_models import Company, User, UserStatus
+from tests.flows.fixtures.state import workflow_state
 
 
 def test_none_context() -> None:
@@ -66,3 +69,11 @@ def test_employee_profile_has_only_template_fields() -> None:
         "employee_first_name": "AI",
         "employee_last_name": "",
     }
+
+
+def test_workflow_state_uses_request_identity(test_context: Context) -> None:
+    state = workflow_state(request_context=test_context, variables={"user_id": "stale", "ticket": "A"})
+    assert state.user_id == test_context.user.user_id
+    assert state.variables == {"ticket": "A", **flow_variables_from_request_context(test_context)}
+    with pytest.raises(ValueError, match="user_id is derived"):
+        workflow_state(request_context=test_context, user_id="conflict")

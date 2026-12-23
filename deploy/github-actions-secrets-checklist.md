@@ -43,7 +43,7 @@ Job деплоя пушит образы в `linnex.cr.cloud.ru` и создаё
 | Push после локальной сборки | `TEST_IMAGES_PUSH=1 make test-up` |
 | Принудительная локальная сборка code images | `TEST_IMAGES_FORCE_BUILD=1 make test-up` |
 
-Образ: `linnex.cr.cloud.ru/agent-lab-test-a2a:<content-hash>`. Его предсборка идёт в workflow **Build Test Images** на GitVerse runner `linnex-mac`. Контейнерные `agent-lab-test` и `agent-lab-test-base` удалены: pytest, workers и provider_litserve запускаются host-local.
+Образ: `linnex.cr.cloud.ru/agent-lab-test-a2a:<content-hash>`. Его предсборка идёт в workflow **Build Test Images** на GitVerse runner `linnex-mac`. Контейнерные `agent-lab-test` и `agent-lab-test-base` удалены: pytest, workers и inference запускаются host-local.
 
 Если exact image уже есть локально, `make test-up` вообще не обращается к registry auth. Offline runner или registry не блокирует разработчика: missing exact image собирается локально.
 
@@ -67,6 +67,8 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 | `POSTGRES_PASSWORD` |
 | `OPENFGA_API_TOKEN` |
 | `AUTH_JWT_SECRET` |
+| `ROUTER_CONTROL_TOKEN` |
+| `ROUTER_INFERENCE_TOKEN` при включённом Inference |
 | `SECRETS_ENCRYPTION_KEY` |
 | `S3_ACCESS_KEY` |
 | `S3_SECRET_KEY` |
@@ -119,16 +121,12 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 | `PUSH__APNS_PRIVATE_KEY` |
 | `PUSH__FCM_CREDENTIALS_JSON` / `PUSH__FCM_PROJECT_ID` |
 | `LLM__OPENROUTER__API_KEY` / `LLM__BOTHUB__API_KEY` |
-| `LLM__GROQ__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__GITHUB__API_KEY` / `LLM__CEREBRAS__API_KEY` |
+| `LLM__GROQ__API_KEY` / `LLM__GOOGLE__API_KEY` / `LLM__CEREBRAS__API_KEY` |
 | `LLM__HUGGINGFACE__API_KEY` / `LLM__NVIDIA__API_KEY` / `LLM__MISTRAL__API_KEY` / `LLM__ZAI__API_KEY` / `LLM__SAMBANOVA__API_KEY` / `LLM__DEEPINFRA__API_KEY` / `LLM__CAILA__API_KEY` / `LLM__YANDEX__API_KEY` / `LLM__YANDEX__FOLDER_ID` |
-| `LLM__OPENROUTER__API_KEYS` / `LLM__BOTHUB__API_KEYS` / `LLM__GROQ__API_KEYS` / `LLM__CEREBRAS__API_KEYS` / `LLM__GOOGLE__API_KEYS` / `LLM__GITHUB__API_KEYS` / `LLM__HUGGINGFACE__API_KEYS` / `LLM__NVIDIA__API_KEYS` / `LLM__MISTRAL__API_KEYS` / `LLM__ZAI__API_KEYS` / `LLM__SAMBANOVA__API_KEYS` / `LLM__DEEPINFRA__API_KEYS` / `LLM__CAILA__API_KEYS` / `LLM__YANDEX__API_KEYS` | (опционально) дополнительные API ключи для ротации внутри одного провайдера. JSON-массив: `'["sk-1","sk-2","sk-3"]'`. Каждый ключ создаёт отдельного кандидата в free-pool; cooldown одного ключа не блокирует другие ключи того же провайдера. |
-| `STT__CLOUD_RU__API_KEY` |
-| `VOICE__STT__YANDEX__API_KEY` / `VOICE__STT__YANDEX__FOLDER_ID` |
-| `VOICE__STT__SBER__CLIENT_ID` / `VOICE__STT__SBER__CLIENT_SECRET` |
+| `LLM__OPENROUTER__API_KEYS` / `LLM__BOTHUB__API_KEYS` / `LLM__GROQ__API_KEYS` / `LLM__CEREBRAS__API_KEYS` / `LLM__GOOGLE__API_KEYS` / `LLM__HUGGINGFACE__API_KEYS` / `LLM__NVIDIA__API_KEYS` / `LLM__MISTRAL__API_KEYS` / `LLM__ZAI__API_KEYS` / `LLM__SAMBANOVA__API_KEYS` / `LLM__DEEPINFRA__API_KEYS` / `LLM__CAILA__API_KEYS` / `LLM__YANDEX__API_KEYS` | (опционально) дополнительные API ключи для ротации внутри одного провайдера. JSON-массив: `'["sk-1","sk-2","sk-3"]'`. Каждый ключ создаёт отдельного кандидата в free-pool; cooldown одного ключа не блокирует другие ключи того же провайдера. |
+| `STT_CLOUD_RU_API_KEY` |
 | `MAIL__SYSTEM__ISPMANAGER__AUTHINFO_PASSWORD` |
-| `VOICE__TTS__CLOUD_RU__API_KEY` |
-| `VOICE__TTS__YANDEX__API_KEY` / `VOICE__TTS__YANDEX__FOLDER_ID` |
-| `VOICE__TTS__SBER__CLIENT_ID` / `VOICE__TTS__SBER__CLIENT_SECRET` |
+| `TTS_CLOUD_RU_API_KEY` |
 | `RAG_EMBEDDING_API_KEY` |
 | `TINKOFF_TERMINAL_KEY` / `TINKOFF_TERMINAL_PASSWORD` | (опционально) интернет-эквайринг Т-Банка: TerminalKey и пароль терминала. Helm `tinkoff-terminal-key` / `tinkoff-terminal-password` → Pod env `PAYMENT_PROVIDERS__PROVIDERS__TINKOFF_MAIN__TERMINAL_KEY` / `__PASSWORD`. |
 | `PROXY__ENABLED` / `PROXY__PROXIES` | (опционально) исходящий HTTP(S) прокси платформы: `PROXY__ENABLED` — `true` / `false`; `PROXY__PROXIES` — **одна строка**, JSON-массив URL, например `["http://user:pass@host:3128"]`. Попадает в Kubernetes `platform-secrets` и в Pod env как `PROXY__ENABLED` / `PROXY__PROXIES` (см. `settings.proxy`). |
@@ -143,7 +141,10 @@ Reg.ru API принимает запросы **только с whitelist IP**. �
 
 **Customer-auth:** значения попадают в `platform-secrets` (`customer-auth-*` ключи) → Pod env `CUSTOMER_AUTH__BRANDS__LINNEX.IO__<PROVIDER>__<FIELD>` → `settings.customer_auth.brands["linnex.io"]`. Пока креды — плейсхолдер `YOUR_*` из conf.json, провайдер не показывается пользователю (`credential_configured`); реальные значения включают метод автоматически, дополнительных флагов не нужно. Callback URL для регистрации у провайдеров: `https://linnex.io/shop/api/v1/public/customer-auth/oauth/{yandex|vk|sber}/callback`; webhooks: `https://linnex.io/shop/api/v1/public/customer-auth/webhooks/{telegram|max}`.
 
-**Voice/Speech:** `STT__CLOUD_RU__API_KEY` попадает в Kubernetes Secret `platform-secrets` как `stt-cloud-ru-api-key`; в Pod env проброшен как **`VOICE__STT__CLOUD_RU__API_KEY`** (`settings.voice.stt.cloud_ru.api_key`). Остальные ключи `VOICE__STT__*` / `VOICE__TTS__*` маппятся через `helm_platform_secrets_json.sh` в `platformSecrets.{stt,tts}{Yandex,Sber,CloudRu}{ApiKey,FolderId,ClientId,ClientSecret}`, оттуда в `platform-secrets` (ключи `stt-yandex-api-key` и т.п.).
+
+Для допуска Router использует `ROUTER_CONTROL_TOKEN` вместе с Frontend. У Router и Inference отдельный `ROUTER_INFERENCE_TOKEN` для исполнения. Значения должны различаться.
+
+Платформенные ключи Cloud.ru для речи и отдельный ключ эмбеддингов получает только Frontend. В `helm_platform_secrets_json.sh` переменные `STT_CLOUD_RU_API_KEY` и `TTS_CLOUD_RU_API_KEY` задают `stt-cloud-ru-api-key` и `tts-cloud-ru-api-key`. Frontend читает их как `VOICE__STT__CLOUD_RU__API_KEY` и `VOICE__TTS__CLOUD_RU__API_KEY` при допуске запроса Router.
 
 В **`helm_platform_secrets_json.sh`** ключ embedding в платформенный Secret попадает только из **`RAG_EMBEDDING_API_KEY`**; подстановки из **`LLM__OPENROUTER__API_KEY`** нет.
 

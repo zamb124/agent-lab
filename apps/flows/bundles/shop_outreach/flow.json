@@ -21,8 +21,6 @@
     "plan_queries": {
       "prompt": "prompts/plan_queries.md",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.4
       },
       "tools": [],
@@ -49,8 +47,6 @@
     "validate_leads": {
       "prompt": "prompts/validate_leads.md",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.1
       },
       "tools": [],
@@ -82,8 +78,6 @@
     "final_report": {
       "prompt": "prompts/final_report.md",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.3
       },
       "tools": [],

@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from core.types import parse_json_object, require_json_array, require_json_object
+from tests.fixtures.tcp_proxy import TcpProxy
 from tests.ui.desktop.native_chat import FIND
-from tests.ui.desktop.proxy import TcpProxy
 from tests.ui.e2e.flows_e2e_helpers import (
     flows_doc_flow_id,
     write_policy_document,

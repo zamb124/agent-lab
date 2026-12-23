@@ -25,9 +25,11 @@ CUSTOM = "/frontend/api/settings/ai-providers/custom"
 
 async def attach_chat_provider(
     frontend_client: AsyncClient, auth_headers: dict[str, str], target: RouterTarget, *, capability: str = "llm_chat",
+    key: str = "client-key",
 ) -> None:
+    slug = target.provider.removeprefix("custom:") if target.provider.startswith("custom:") else "lab"
     saved = await frontend_client.post(CUSTOM, headers=auth_headers, json={
-        "id": "lab", "label": "Lab", "base_url": target.endpoint, "api_key": "client-key",
+        "id": slug, "label": slug.title(), "base_url": target.endpoint, "api_key": key,
         "capabilities": [capability], "model_by_capability": {capability: "upstream"},
     })
     assert saved.status_code == 200

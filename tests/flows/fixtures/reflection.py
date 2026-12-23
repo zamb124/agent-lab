@@ -95,7 +95,7 @@ def reflection_node_config(
 ) -> JsonObject:
     return {
         "node_type": "reflection",
-        "llm": {"model": model, "temperature": 0.0},
+        "llm": {"provider": "openrouter", "model": model, "temperature": 0.0},
         "critic_policy": (policy or reflection_policy()).model_dump(mode="json"),
     }
 

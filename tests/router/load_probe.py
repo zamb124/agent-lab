@@ -77,21 +77,33 @@ async def main() -> None:
     report: list[dict[str, object]] = []
     scenarios = [(0, True), (25, True), (0, False)]
     async with httpx2.AsyncClient(trust_env=False) as metrics:
+        metrics_url = url.removesuffix("/v1") + "/metrics"
+        baseline = await metrics.get(metrics_url)
+        _ = baseline.raise_for_status()
         for offset in range(len(scenarios)):
             for index, (rate, reuse) in enumerate(scenarios[offset:] + scenarios[:offset]):
                 first_router = (offset + index) % 2 == 1
                 for via_router in (first_router, not first_router):
+                    # The parent can time out before stdout has a complete report.
+                    # Keep enough progress on stderr to locate the stalled stage.
+                    series = f"round={offset + 1} router={via_router} rate={rate} keepalive={reuse}"
+                    print(f"probe start {series}", file=sys.stderr, flush=True)
                     sample = await run(
                         url if via_router else provider, key if via_router else "client-key",
                         "test/chat" if via_router else "upstream", rate=rate, reuse=reuse,
                     )
+                    print(
+                        f"probe responses {series} elapsed_ms={sample['duration_ms']} statuses={sample['statuses']}",
+                        file=sys.stderr, flush=True,
+                    )
                     if via_router:
-                        snapshot = await metrics.get(url.removesuffix("/v1") + "/metrics")
+                        snapshot = await metrics.get(metrics_url)
                         assert snapshot.status_code == 200
                         sample["cumulative_metrics"] = snapshot.text
                     report.append({"round": offset + 1, "router": via_router, **sample})
     print(json.dumps({
-        "python": python_version(), "httpx2": version("httpx2"), "payload_bytes": 1024, "runs": report,
+        "python": python_version(), "httpx2": version("httpx2"), "payload_bytes": 1024,
+        "initial_metrics": baseline.text, "runs": report,
     }))
 
 

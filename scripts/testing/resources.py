@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
-from typing import Literal
+from typing import Literal, Never
 from uuid import uuid4
 
 from pydantic import BaseModel
 
 RESOURCE_DIR = "LINNEX_TEST_RESOURCE_DIR"
 _SOCKET = "ui.sock"
+_EMPTY: frozenset[Never] = frozenset()
 FlowSeedStage = Literal[
     "flows-tools", "flows-bundles", "flows-mcp-defaults", "flows-mcp-sync",
     "flows-hitl", "flows-variables", "flows-skills",
@@ -107,7 +108,7 @@ def stack_stage(name: str, *, owner: str | None = None) -> Generator[None]:
 
 
 def report_startups(
-    directory: Path, report: Path, *, required: frozenset[str] = frozenset(),
+    directory: Path, report: Path, *, required: frozenset[str] = _EMPTY,
 ) -> list[str]:
     records: dict[str, Startup] = {}
     for path in sorted(directory.rglob("*.startup.json")):
@@ -123,8 +124,8 @@ async def ui_resource(name: BrowserProfile | Literal["centrifugo"]) -> str:
     async with asyncio.timeout(130):
         reader, writer = await asyncio.open_unix_connection(Path(os.environ[RESOURCE_DIR]) / _SOCKET)
         try:
-            writer.write(name.encode())
-            writer.write_eof()
+            writer.write(f"{name}\n".encode())
+            await writer.drain()
             result = (await reader.read()).decode()
         finally:
             writer.close()
@@ -196,7 +197,7 @@ async def _serve(directory: Path, listener: socket.socket, stop: socket.socket, 
 
     async def respond(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
-            name = (await reader.read(64)).decode()
+            name = (await reader.readuntil(b"\n"))[:-1].decode()
             response = await asyncio.shield(request(name))
         except Exception as exc:
             response = str(exc)
@@ -207,7 +208,7 @@ async def _serve(directory: Path, listener: socket.socket, stop: socket.socket, 
         writer.close()
 
     try:
-        async with await asyncio.start_unix_server(respond, sock=listener) as server:
+        async with await asyncio.start_unix_server(respond, sock=listener, limit=64) as server:
             try:
                 for profile in warm:
                     _ = request(profile)
@@ -238,7 +239,7 @@ class RunResources:
 
 
 @contextmanager
-def run_resources(*, warm: frozenset[BrowserProfile] = frozenset()) -> Generator[RunResources]:
+def run_resources(*, warm: frozenset[BrowserProfile] = _EMPTY) -> Generator[RunResources]:
     """Bind before starting workers. The controller stays responsive during synchronous pytest hooks."""
     # Keep the Unix socket name below macOS sockaddr_un limits regardless of checkout path.
     with TemporaryDirectory(prefix="linnex-", dir="/tmp") as socket_dir, socket.socket(socket.AF_UNIX) as listener:

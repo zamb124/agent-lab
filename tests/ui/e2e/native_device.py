@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 from pathlib import Path
 from typing import Protocol
+
+from tests.fixtures.process import spawn_tool
 
 
 class PageView(Protocol):
@@ -33,15 +36,26 @@ class Device(Protocol):
     async def choose(self, name: str) -> None: ...
 
 
-async def execute(*args: str) -> str:
-    process = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+async def execute(*args: str, timeout: float = 45) -> str:
+    process = await spawn_tool(*args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
     try:
-        stdout, stderr = await process.communicate()
-    except asyncio.CancelledError:
+        async with asyncio.timeout(timeout):
+            stdout, stderr = await process.communicate()
+    except (TimeoutError, asyncio.CancelledError) as error:
         if process.returncode is None:
-            process.kill()
-            _ = await process.wait()
+            try:
+                process.kill()
+            except ProcessLookupError:
+                pass
+            _ = await process.communicate()
+        if isinstance(error, TimeoutError):
+            raise TimeoutError(f"{args[0]} did not respond within {timeout:g}s") from error
         raise
     if process.returncode:
         raise RuntimeError(f"{args[0]}: {stderr.decode()}")
     return stdout.decode().strip()
+
+
+if __name__ == "__main__":
+    # The provisioning shell and native scenarios use the same bounded device calls.
+    print(asyncio.run(execute(*sys.argv[2:], timeout=float(sys.argv[1]))))

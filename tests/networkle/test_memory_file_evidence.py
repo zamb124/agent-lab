@@ -7,13 +7,11 @@ import asyncio
 import pytest
 
 from apps.flows.src.runtime.llm_context_memory import NetworkleContextMemorySource
-from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.networkle.models.networkle_entity import NetworkleEntity
 from apps.networkle.models.relationship import Relationship
 from core.capabilities.networkle_capabilities import NETWORKLE
 from core.clients.networkle_client import NetworkleClient
 from core.clients.networkle_models import NetworkleMemoryReflectArgs
-from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
 from core.files.reader.extract_cache import extract_cache_key
@@ -23,6 +21,7 @@ from core.llm_context.sources import LLMContextSourceRequest
 from core.types import JsonObject, require_json_array, require_json_object
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
 from tests.networkle.memory_prompt import (
     CaptureModel,
@@ -264,6 +263,7 @@ async def test_source_version_requires_review(networkle_client, office_client, f
 
 @pytest.mark.usefixtures("app")
 async def test_import_tool_sdk_and_read_only_policy(
+    builtin_tool: BuiltinTool,
     networkle_client, office_client, auth_headers_system, auth_headers_system_user2, unique_id,
 ):
     headers = auth_headers_system
@@ -276,12 +276,11 @@ async def test_import_tool_sdk_and_read_only_policy(
     assert denied.status_code in (403, 404), denied.text
     with service_client_asgi_auth_context(headers):
         client = NetworkleClient(ServiceClient())
-        gateway = SandboxClient(ServiceClient())
         state = workflow_state(
             flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
         )
         preview = require_json_object(
-            await builtin_tools()["networkle_memory_import"].with_dependencies([gateway]).run(args, state)
+            await builtin_tool("networkle_memory_import").run(args, state)
         )
         assert not preview["committed"], preview
         confirm = {**args, "preview_digest": preview["preview_digest"]}
@@ -290,7 +289,7 @@ async def test_import_tool_sdk_and_read_only_policy(
         assert saved["committed"] and item["excerpt"] == FIRST
         query: JsonObject = {"namespace": ns, "read_scope": "bank", "query": SUBJECT, "include_source": True}
         recalled = require_json_object(
-            await builtin_tools()["networkle_memory_recall"].with_dependencies([gateway]).run(query, state)
+            await builtin_tool("networkle_memory_recall").run(query, state)
         )
         fact = require_json_object(require_json_array(recalled["items"])[0])
         assert fact["file_evidence"] == [item["evidence"]]

@@ -111,7 +111,7 @@ class FlowWriteService:
         branches: dict[str, BranchConfig],
     ) -> FlowConfig:
         existing = await self.load_base(payload.flow_id, payload.base_version)
-        speech_merged = payload.speech if payload.speech is not None else existing.speech
+        speech_merged = payload.speech if "speech" in payload.model_fields_set else existing.speech
         interface_merged = payload.interface if payload.interface is not None else existing.interface
         self._assert_publishable(interface_merged, branches)
         description = payload.description if payload.description is not None else ""

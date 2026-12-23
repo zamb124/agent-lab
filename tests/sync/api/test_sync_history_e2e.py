@@ -1,20 +1,18 @@
 """E2E-сценарии «открываешь чат — история на месте, скролл вверх работает».
 
-Все запросы идут к реальному `sync_service` (uvicorn 127.0.0.1:9005). Между
+Все запросы идут к реальному `sync_service` (Granian 127.0.0.1:9005). Между
 отправкой и чтением создаём НОВЫЙ `httpx2.AsyncClient` — это имитирует
 перезагрузку UI/F5: cookies/токен сохраняются, но соединение свежее.
 """
 
 from __future__ import annotations
 
-import asyncio
-from itertools import batched
-
 import pytest
 from httpx2 import AsyncClient
 
 from apps.sync.models.messages import MessageRead
 from core.types import JsonObject, require_json_object
+from core.utils.chunked_async import run_bounded_map
 from tests.fixtures.auth import Principal
 from tests.fixtures.json_fields import object_rows, required_string
 from tests.sync.api._helpers import create_topic_channel_via_http
@@ -38,11 +36,9 @@ async def _send_page(client: AsyncClient, channel_id: str, numbers: range) -> li
         return MessageRead.model_validate(receipt), text
 
     sent = [await send(numbers[0])]
-    for batch in batched(numbers[1:-1], 4):
-        async with asyncio.TaskGroup() as group:
-            tasks = [group.create_task(send(number)) for number in batch]
-        sent.extend(task.result() for task in tasks)
-    sent.append(await send(numbers[-1]))
+    sent.extend(await run_bounded_map(numbers[1:-1], send, max_concurrent=4))
+    if len(numbers) > 1:
+        sent.append(await send(numbers[-1]))
     sent.sort(key=lambda item: (item[0].sent_at, item[0].message_id))
     return [(message.message_id, text) for message, text in sent]
 

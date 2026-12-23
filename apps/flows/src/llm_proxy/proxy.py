@@ -15,10 +15,13 @@ from collections.abc import AsyncIterator
 from typing import ClassVar, Literal
 from urllib.parse import urlparse
 
+import httpx2
 from fastapi import HTTPException, Request
-from fastapi.exception_handlers import http_exception_handler
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic_core import ErrorDetails
 from starlette.responses import Response as StarletteResponse
 from starlette.types import ExceptionHandler
 
@@ -42,7 +45,7 @@ from apps.flows.src.llm_proxy.lara_bridge import (
 )
 from apps.flows.src.services.flow_ingress_service import FlowIngressService
 from core.ai.llm_models_service import LLMModelsService
-from core.ai.models import ResolvedAIModel
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.clients.image_gen import ImageGenClient, ImageGenSpec, require_image_gen_enabled
@@ -81,8 +84,11 @@ logger = get_logger(__name__)
 _LLM_PROXY_PATH_PREFIX = "/flows/api/v1/llm/"
 
 
-class OpenAIChatMessage(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+class _ProxyRequest(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", strict=True, hide_input_in_errors=True)
+
+
+class OpenAIChatMessage(_ProxyRequest):
 
     role: str
     content: str | JsonArray | None = None
@@ -91,10 +97,8 @@ class OpenAIChatMessage(BaseModel):
     name: str | None = None
 
 
-class OpenAIChatCompletionsRequest(BaseModel):
-    """Подмножество OpenRouter/OpenAI ChatRequest; unknown OR fields игнорируются."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
+class OpenAIChatCompletionsRequest(_ProxyRequest):
+    """Explicit subset supported by the signed Flows adapter."""
 
     model: str
     messages: list[OpenAIChatMessage]
@@ -127,9 +131,7 @@ class OpenAIModelsResponse(BaseModel):
     data: list[OpenAIModelItem]
 
 
-class OpenAIImagesGenerationsRequest(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
-
+class OpenAIImagesGenerationsRequest(_ProxyRequest):
     model: str = IMAGE_AUTO_MODEL_ID
     prompt: str = Field(min_length=1)
     n: int | None = 1
@@ -137,15 +139,51 @@ class OpenAIImagesGenerationsRequest(BaseModel):
     response_format: Literal["url", "b64_json"] | None = "b64_json"
 
 
-class OnlyOfficeLlmProxyEnvelope(BaseModel):
+class OnlyOfficeLlmProxyEnvelope(_ProxyRequest):
     """Тело OnlyOffice AI plugin proxy: unwrap → target OpenAI path."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
 
     target: str = Field(min_length=1)
     method: str = Field(min_length=1)
     headers: dict[str, str] | None = None
     data: str | JsonObject | None = None
+
+
+def parse_proxy_data[T: _ProxyRequest](schema: type[T], payload: JsonObject) -> T:
+    """Apply the direct route's validation contract to an unwrapped Office request."""
+    try:
+        return schema.model_validate(payload)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors(include_input=False, include_context=False, include_url=False)) from None
+
+
+async def _llm_proxy_validation_handler(request: Request, exc: Exception) -> StarletteResponse:
+    if not isinstance(exc, RequestValidationError):
+        raise exc
+    if not request.url.path.startswith(_LLM_PROXY_PATH_PREFIX):
+        return await request_validation_exception_handler(request, exc)
+    # Locations can contain attacker-controlled keys. Only echo known field names and array positions.
+    fields = {
+        *OpenAIChatCompletionsRequest.model_fields, *OpenAIChatMessage.model_fields,
+        *OpenAIImagesGenerationsRequest.model_fields, *OnlyOfficeLlmProxyEnvelope.model_fields,
+        "models", "provider", "plugins", "fallback_models", "routing", "stream_options",
+    }
+    errors = exc.errors()
+    error: ErrorDetails | None = errors[0] if errors else None
+    location = error["loc"] if error else ()
+    path = ".".join(str(part) for part in location if isinstance(part, int) or part in fields)
+    if error and error["type"] == "extra_forbidden":
+        detail = "Unsupported field. Flows accepts only documented fields and does not apply routing extensions."
+    elif error and error["type"] == "missing":
+        detail = "Required field is missing."
+    else:
+        detail = "Invalid request. Check JSON syntax and field types."
+    return JSONResponse(
+        status_code=400,
+        content=openai_error_body(
+            message=f"{path}: {detail}" if path else detail,
+            error_type=error_type_for_status(400), code="llm_proxy_invalid_request",
+        ),
+    )
 
 
 def _http_exception_message(detail: JsonValue) -> str:
@@ -192,36 +230,10 @@ async def _llm_proxy_ws_command_error_handler(
 # OpenAI/OR error envelope ``{"error":{message,type,code}}`` для LLM proxy surface —
 # внешняя wire-спека, подключается через `create_service_app(extra_exception_handlers=...)`.
 LLM_PROXY_EXCEPTION_HANDLERS: tuple[tuple[type[Exception], ExceptionHandler], ...] = (
+    (RequestValidationError, _llm_proxy_validation_handler),
     (WsCommandError, _llm_proxy_ws_command_error_handler),
     (HTTPException, _llm_proxy_http_exception_handler),
 )
-
-
-async def _prepare_llm_proxy_client(
-    *,
-    body: OpenAIChatCompletionsRequest,
-    resolved: ResolvedAIModel,
-    llm_runtime: LLMRuntime,
-) -> LLMClient | MockLLM:
-    llm = llm_runtime.client_from_ai_model(
-        resolved,
-        max_tokens=body.max_tokens,
-        temperature=body.temperature,
-        top_p=body.top_p,
-        frequency_penalty=body.frequency_penalty,
-        presence_penalty=body.presence_penalty,
-        seed=body.seed,
-    )
-    if isinstance(llm, LLMClient):
-        try:
-            _ = await llm.prepare_billing()
-        except BillingBalanceBlockedError as exc:
-            raise WsCommandError(
-                "forbidden",
-                str(exc),
-                error_code="billing_balance_blocked",
-            ) from exc
-    return llm
 
 
 def _messages_to_openai_json(messages: list[OpenAIChatMessage]) -> list[JsonObject]:
@@ -261,6 +273,7 @@ async def _iter_llm_proxy_content_deltas(
     *,
     body: OpenAIChatCompletionsRequest,
     llm: LLMClient | MockLLM,
+    turn: ProxyTurn,
 ) -> AsyncIterator[str | ProxyCallState]:
     """
     Единый путь LLMClient.stream: yield content deltas, финальный yield — состояние вызова.
@@ -276,6 +289,7 @@ async def _iter_llm_proxy_content_deltas(
     try:
         async for event in llm.stream(
             a2a_messages,
+            flow_turn=turn,
             tools=tools_schema,
             max_tokens=body.max_tokens,
             temperature=body.temperature,
@@ -307,11 +321,12 @@ async def _run_llm_proxy_call(
     *,
     body: OpenAIChatCompletionsRequest,
     llm: LLMClient | MockLLM,
+    turn: ProxyTurn,
 ) -> ProxyCallState:
     state: ProxyCallState | None = None
     async for item in _iter_llm_proxy_content_deltas(
         body=body,
-        llm=llm,
+        llm=llm, turn=turn,
     ):
         if isinstance(item, ProxyCallState):
             state = item
@@ -326,6 +341,7 @@ async def _stream_llm_proxy_sse(
     *,
     body: OpenAIChatCompletionsRequest,
     llm: LLMClient | MockLLM,
+    turn: ProxyTurn,
     response_model_id: str,
 ) -> AsyncIterator[bytes]:
     completion_id = generate_chat_completion_id()
@@ -340,7 +356,7 @@ async def _stream_llm_proxy_sse(
     state: ProxyCallState | None = None
     async for item in _iter_llm_proxy_content_deltas(
         body=body,
-        llm=llm,
+        llm=llm, turn=turn,
     ):
         if isinstance(item, str):
             yield sse_data_line(
@@ -448,6 +464,7 @@ async def dispatch_chat_completions(
     *,
     body: OpenAIChatCompletionsRequest,
     auth: LlmProxyAuthResult,
+    request: Request,
     llm_models_service: LLMModelsService,
     flow_ingress_service: FlowIngressService,
     llm_runtime: LLMRuntime,
@@ -460,14 +477,14 @@ async def dispatch_chat_completions(
         )
     _validate_chat_request_n(body)
 
-    model_ids = await read_llm_proxy_model_ids(llm_models_service)
+    model_ids = await read_llm_proxy_model_ids(llm_models_service, requested=body.model)
     requested_model = validate_requested_model(body.model, set(model_ids))
     logger.info(
         "llm_proxy.request",
         requested_model=body.model,
         stream=bool(body.stream),
         messages_count=len(body.messages),
-        auth_kind=auth.kind,
+        auth_kind=auth.scope.kind,
     )
 
     lara_branch = parse_lara_branch_model_id(requested_model)
@@ -506,10 +523,15 @@ async def dispatch_chat_completions(
     resolved = resolve_chat_model(
         requested_model, use_mock_auto=get_settings().llm_proxy_use_mock_auto,
     )
-    llm = await _prepare_llm_proxy_client(
-        body=body,
-        resolved=resolved,
-        llm_runtime=llm_runtime,
+    turn = auth.chat_turn(request)
+    llm = llm_runtime.client_from_ai_model(
+        resolved,
+        max_tokens=body.max_tokens,
+        temperature=body.temperature,
+        top_p=body.top_p,
+        frequency_penalty=body.frequency_penalty,
+        presence_penalty=body.presence_penalty,
+        seed=body.seed,
     )
 
     response_model_id = requested_model
@@ -517,7 +539,7 @@ async def dispatch_chat_completions(
         return StreamingResponse(
             _stream_llm_proxy_sse(
                 body=body,
-                llm=llm,
+                llm=llm, turn=turn,
                 response_model_id=response_model_id,
             ),
             media_type="text/event-stream",
@@ -526,7 +548,7 @@ async def dispatch_chat_completions(
     try:
         state = await _run_llm_proxy_call(
             body=body,
-            llm=llm,
+            llm=llm, turn=turn,
         )
     except Exception as exc:
         logger.warning(
@@ -554,12 +576,12 @@ async def dispatch_chat_completions(
 async def dispatch_images_generations(
     *,
     body: OpenAIImagesGenerationsRequest,
+    turn: ProxyTurn,
     files_service: FilesService,
     llm_runtime: LLMRuntime,
     image_gen: ImageGenConfig,
 ) -> JSONResponse:
-    _ = body.size
-    model_id = body.model.strip() if body.model.strip() else IMAGE_AUTO_MODEL_ID
+    model_id = body.model
     if model_id != IMAGE_AUTO_MODEL_ID:
         raise WsCommandError(
             "ws_invalid_payload",
@@ -577,7 +599,7 @@ async def dispatch_images_generations(
     try:
         require_image_gen_enabled(image_gen, usage="images.generations")
         image_result = await ImageGenClient(llm_runtime, image_gen).generate(
-            ImageGenSpec(prompt=body.prompt, count=num_images)
+            ImageGenSpec(prompt=body.prompt, count=num_images, size=body.size), turn=turn
         )
         file_ids = image_result.file_ids
     except BillingBalanceBlockedError as exc:
@@ -592,6 +614,8 @@ async def dispatch_images_generations(
             str(exc),
             error_code="image_gen_unavailable",
         ) from exc
+    except (RuntimeError, OSError, httpx2.HTTPError) as exc:
+        raise call_error(exc, model_id, provider="router") from exc
     if not file_ids:
         raise WsCommandError(
             "upstream",

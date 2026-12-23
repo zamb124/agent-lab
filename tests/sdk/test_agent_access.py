@@ -125,7 +125,7 @@ def test_new_method_needs_no_independent_registration() -> None:
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
 async def test_method_lifecycle_across_live_catalog_and_artifacts(
-    client, auth_token_system, sync_service
+    client, auth_token_system, sync_service, unused_tcp_port: int,
 ):
     """The extra operation exists only for the lifetime of a separate Flows process."""
     before = catalog_snapshot()
@@ -138,6 +138,7 @@ async def test_method_lifecycle_across_live_catalog_and_artifacts(
         sys.executable,
         "-m",
         "tests.sdk.catalog_process",
+        str(unused_tcp_port),
         env={**os.environ, "NO_PROXY": "*", "no_proxy": "*"},
         stdin=asyncio.subprocess.PIPE,
     )

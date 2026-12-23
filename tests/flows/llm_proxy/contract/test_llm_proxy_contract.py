@@ -24,13 +24,13 @@ from tests.flows.llm_proxy._helpers import (
     LLM_MODELS_PATH,
     LLM_ONLYOFFICE_PROXY_PATH,
     company_id_from_auth_token,
+    office_editor_bearer,
     public_flow_context,
     user_id_from_auth_token,
 )
-from tests.flows.llm_proxy.contract.conftest import office_editor_bearer
 from tests.flows.llm_proxy.contract.openrouter_schemas import validate_against_openrouter_schema
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("seed_public_flows")]
+pytestmark = pytest.mark.asyncio
 
 
 def _openai_error_type(status_code: int) -> str:
@@ -74,14 +74,11 @@ def _parse_sse_chunks(text: str) -> list[JsonObject]:
 
 async def test_contract_models_openai_list_shape(
     flows_client_http: AsyncClient,
-    auth_token: str,
-    flows_service: None,
+    office_catalog_bearer: str,
 ) -> None:
-    _ = flows_service
-    bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.get(
         LLM_MODELS_PATH,
-        headers={"Authorization": f"Bearer {bearer}"},
+        headers={"Authorization": f"Bearer {office_catalog_bearer}"},
     )
     assert response.status_code == 200, response.text
     body = response.json()
@@ -104,9 +101,7 @@ async def test_contract_chat_completions_validates_chat_result(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "Contract hello"}])
     bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -120,10 +115,6 @@ async def test_contract_chat_completions_validates_chat_result(
             "top_p": 0.9,
             "max_tokens": 128,
             "seed": 42,
-            # OR-only routing fields — must be ignored, not 422/500
-            "provider": {"order": ["openai"]},
-            "plugins": [{"id": "web"}],
-            "models": ["ignored"],
         },
     )
     assert response.status_code == 200, response.text
@@ -133,14 +124,35 @@ async def test_contract_chat_completions_validates_chat_result(
     assert body["choices"][0]["message"]["content"] == "Contract hello"
 
 
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("field", ["provider", "plugins", "models", "fallback_models", "stream", "unknown-secret-field"])
+async def test_contract_rejects_unsupported_routing_before_execution(
+    flows_client_http: AsyncClient, auth_token: str, wrapped: bool, field: str,
+) -> None:
+    payload: JsonObject = {
+        "model": "auto", "messages": [{"role": "user", "content": "private-message"}],
+        field: "private-value",
+    }
+    response = await flows_client_http.post(
+        LLM_ONLYOFFICE_PROXY_PATH if wrapped else LLM_CHAT_COMPLETIONS_PATH,
+        headers={"Authorization": f"Bearer {office_editor_bearer(auth_token=auth_token)}"},
+        json={"target": f"http://localhost{LLM_CHAT_COMPLETIONS_PATH}", "method": "POST", "data": payload}
+        if wrapped else payload,
+    )
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "llm_proxy_invalid_request" and error["type"] == "invalid_request_error"
+    assert "private-" not in response.text and "unknown-secret-field" not in response.text
+    if field != "unknown-secret-field":
+        assert field in error["message"]
+
+
 @pytest.mark.real_taskiq
 async def test_contract_chat_request_multimodal_and_tools_accepted(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "tools ok"}])
     bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -186,9 +198,7 @@ async def test_contract_sse_chunks_validate_chat_stream_chunk(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "Streamed contract"}])
     bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -211,10 +221,8 @@ async def test_contract_sse_chunks_validate_chat_stream_chunk(
 
 async def test_contract_auth_matrix_invalid_token_and_office_jwt(
     flows_client_http: AsyncClient,
-    auth_token: str,
-    flows_service: None,
+    office_catalog_bearer: str,
 ) -> None:
-    _ = flows_service
 
     invalid = await flows_client_http.get(
         LLM_MODELS_PATH,
@@ -227,22 +235,18 @@ async def test_contract_auth_matrix_invalid_token_and_office_jwt(
         code="llm_proxy_token_invalid",
     )
 
-    oo_bearer = office_editor_bearer(auth_token=auth_token)
     oo_ok = await flows_client_http.get(
         LLM_MODELS_PATH,
-        headers={"Authorization": f"Bearer {oo_bearer}"},
+        headers={"Authorization": f"Bearer {office_catalog_bearer}"},
     )
     assert oo_ok.status_code == 200
 
 
 async def test_contract_routing_unknown_lara_and_image_auto_on_chat(
     flows_client_http: AsyncClient,
-    auth_token: str,
-    flows_service: None,
+    office_catalog_bearer: str,
 ) -> None:
-    _ = flows_service
-    bearer = office_editor_bearer(auth_token=auth_token)
-    headers = {"Authorization": f"Bearer {bearer}"}
+    headers = {"Authorization": f"Bearer {office_catalog_bearer}"}
 
     unknown_lara = await flows_client_http.post(
         LLM_CHAT_COMPLETIONS_PATH,
@@ -291,14 +295,11 @@ async def test_contract_routing_unknown_lara_and_image_auto_on_chat(
 
 async def test_contract_onlyoffice_proxy_unwrap_models(
     flows_client_http: AsyncClient,
-    auth_token: str,
-    flows_service: None,
+    office_catalog_bearer: str,
 ) -> None:
-    _ = flows_service
-    oo_bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
         LLM_ONLYOFFICE_PROXY_PATH,
-        headers={"Authorization": f"Bearer {oo_bearer}"},
+        headers={"Authorization": f"Bearer {office_catalog_bearer}"},
         json={
             "target": "http://localhost/flows/api/v1/llm/v1/models",
             "method": "GET",
@@ -319,9 +320,7 @@ async def test_contract_office_jwt_chat_completions(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
-    flows_service: None,
 ) -> None:
-    _ = flows_service
     await mock_llm_redis([{"type": "text", "content": "OO chat ok"}])
     oo_bearer = office_editor_bearer(auth_token=auth_token)
     response = await flows_client_http.post(
@@ -338,11 +337,11 @@ async def test_contract_office_jwt_chat_completions(
 
 
 @pytest.mark.real_taskiq
+@pytest.mark.usefixtures("seed_public_flows")
 async def test_office_lara_creates_one_a2a_task(
     flows_client_http: AsyncClient,
     auth_token: str,
     mock_llm_redis,
-    flows_service: None,
     unique_id: str,
     di,
 ) -> None:

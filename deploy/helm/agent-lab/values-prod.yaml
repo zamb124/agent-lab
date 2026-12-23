@@ -20,11 +20,11 @@ observability:
   tempo:
     storage: 50Gi
 
-# PVC litserve-model-cache: текущий размер зафиксирован на 50Gi.
-# Целевой размер — 100Gi (GigaAM v3 + Silero TTS/VAD + Qwen3 embedding/reranker + запас).
+# PVC inference-model-cache: текущий размер зафиксирован на 50Gi.
+# Целевой размер — 100Gi (GigaAM v3 + Qwen3-TTS + Silero VAD + Qwen3 embedding/reranker + запас).
 # microk8s-hostpath не поддерживает allowVolumeExpansion, поэтому resize в-месте невозможен.
 # Для увеличения до 100Gi выполнить:
-#   bash deploy/scripts/migrate-pvc.sh provider-litserve master
+#   bash deploy/scripts/migrate-pvc.sh inference master
 # После успешной миграции обновить значение до 100Gi и закоммитить.
-litserve:
+inference:
   modelCacheSize: 50Gi

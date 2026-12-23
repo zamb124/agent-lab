@@ -4,6 +4,8 @@ import { Counter, Trend } from "k6/metrics";
 import exec from "k6/execution";
 import { htmlSummary, markdownSummary, type K6Summary } from "../lib/report.js";
 
+const startedTasks = new Counter("stress_a2a_started");
+const completedTasks = new Counter("stress_a2a_completed");
 const submitMs = new Trend("stress_a2a_submit_ms", true);
 const pollMs = new Trend("stress_a2a_poll_ms", true);
 const taskTotalMs = new Trend("stress_a2a_task_total_ms", true);
@@ -34,6 +36,8 @@ export const options = {
     },
   },
   thresholds: {
+    stress_a2a_completed: ["count>0"],
+    dropped_iterations: ["count==0"],
     http_req_failed: ["rate<0.05"],
     stress_a2a_submit_failed: ["count==0"],
     stress_a2a_task_failed: ["count==0"],
@@ -60,7 +64,7 @@ interface StressCase {
 // Mock задаётся per-node (по node_id графа), потому что в одном run могут
 // исполняться разные llm-ноды и каждой нужны свои ответы. Значение для любой
 // сущности — список (FIFO), даже если ответ один. Code-ноды (classifier,
-// formatter, greeting_node) не мокаются — исполняются реально, они дёшевы.
+// formatter, greeting_node) не мокаются — исполняются в изолированных гостях Kata.
 const CASES: StressCase[] = [
   {
     flowId: "example_graph",
@@ -86,7 +90,7 @@ const CASES: StressCase[] = [
     text: "жалоба на доставку",
     mock: {
       nodes: {
-        complaint_processor: [{ type: "text", content: "Жалоба зарегистрирована" }],
+        general_processor: [{ type: "text", content: "Жалоба зарегистрирована" }],
       },
     },
     expectedStates: ["TASK_STATE_COMPLETED"],
@@ -127,11 +131,26 @@ function headers(): Record<string, string> {
 }
 
 function uuid(prefix: string): string {
-  return `${prefix}-${Date.now()}-${exec.vu.idInTest}-${exec.scenario.iterationInTest}`;
+  return `${prefix}-${PROFILE}-${Date.now()}-${exec.vu.idInTest}-${exec.scenario.iterationInTest}`;
 }
 
-function caseForIteration(): StressCase {
-  const testCase = CASES[exec.scenario.iterationInTest % CASES.length];
+// Interrupted VUs never reach the end of an iteration. Count both edges,
+// using only fixed case ids, so an unfinished task remains visible by branch.
+const cases = CASES.map((scenario) => {
+  const key = scenario.flowId + "__" + scenario.branch;
+  return {
+    ...scenario,
+    key,
+    started: new Counter("stress_started__" + key),
+    completed: new Counter("stress_completed__" + key),
+    submitError: new Counter("stress_submit_error__" + key),
+    unexpectedState: new Counter("stress_unexpected_state__" + key),
+    timeout: new Counter("stress_timeout__" + key),
+  };
+});
+
+function caseForIteration() {
+  const testCase = cases[exec.scenario.iterationInTest % cases.length];
   if (!testCase) throw new Error("stress case index out of range");
   return testCase;
 }
@@ -202,9 +221,9 @@ function submitTask(testCase: StressCase, taskId: string, contextId: string): K6
   submitMs.add(res.timings.duration, { flow_id: testCase.flowId, branch: testCase.branch });
   const ok = check(res, {
     "SendMessage HTTP 200": (r) => r.status === 200,
-    "SendMessage JSON-RPC result": (r) => Boolean(r.json("result.task.id")),
+    "SendMessage JSON-RPC result": (r) => r.status === 200 && Boolean(r.json("result.task.id")),
     "SendMessage async state": (r) =>
-      ["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"].includes(r.json("result.task.status.state")),
+      r.status === 200 && ["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING"].includes(r.json("result.task.status.state")),
   });
   if (!ok) submitFailed.add(1, { flow_id: testCase.flowId, branch: testCase.branch });
   return res;
@@ -251,26 +270,39 @@ function getTask(testCase: StressCase, taskId: string, started: number): TaskRes
 
 export default function runFlowsStress(): void {
   const testCase = caseForIteration();
+  startedTasks.add(1);
+  testCase.started.add(1);
   const taskId = uuid("task");
   const contextId = uuid("ctx");
   const started = Date.now();
   const submitted = submitTask(testCase, taskId, contextId);
-  if (submitted.status !== 200 || !submitted.json("result.task.id")) return;
+  if (submitted.status !== 200 || !submitted.json("result.task.id")) {
+    testCase.submitError.add(1);
+    return;
+  }
 
   const result = getTask(testCase, taskId, started);
   const ok = testCase.expectedStates.includes(result.state);
   check(result, {
     "task reached expected terminal state": () => ok,
   });
-  if (!ok) taskFailed.add(1, { flow_id: testCase.flowId, branch: testCase.branch, final_state: result.state });
+  if (ok) {
+    completedTasks.add(1);
+    testCase.completed.add(1);
+  } else {
+    (result.state === "timeout" ? testCase.timeout : testCase.unexpectedState).add(1);
+    taskFailed.add(1, { flow_id: testCase.flowId, branch: testCase.branch, final_state: result.state });
+  }
 }
 
 export function handleSummary(data: K6Summary): Record<string, string> {
   const dir = __ENV.STRESS_RESULTS_DIR || "scripts/stress/results";
+  const summary = { ...data, stress_cases: cases.map(({ key }) => key) };
+  const markdown = markdownSummary(data);
   return {
-    stdout: markdownSummary(data),
-    [`${dir}/summary.json`]: JSON.stringify(data, null, 2),
-    [`${dir}/report.md`]: markdownSummary(data),
+    stdout: markdown,
+    [`${dir}/summary.json`]: JSON.stringify(summary, null, 2),
+    [`${dir}/report.md`]: markdown,
     [`${dir}/report.html`]: htmlSummary(data),
   };
 }

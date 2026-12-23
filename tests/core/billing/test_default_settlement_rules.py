@@ -27,7 +27,7 @@ def _span(operation_name: str, attrs: JsonObject | None = None) -> Span:
 def test_default_document_first_win_single_rule_per_family() -> None:
     doc = default_settlement_rules_document()
     assert doc.application_mode.value == "first_win"
-    assert len(doc.rules) == 18
+    assert len({rule.rule_id for rule in doc.rules}) == len(doc.rules) == 15
 
 
 def test_matches_llm_tracer_with_total_tokens() -> None:
@@ -43,12 +43,14 @@ def test_matches_llm_tracer_with_total_tokens() -> None:
 
 def test_router_receipt_excludes_even_requeued_spans() -> None:
     span = _span("llm.model", {
+        trace_attr.ATTR_LLM_PROVIDER: "openrouter",
         trace_attr.ATTR_LLM_TOTAL_TOKENS: 99,
         trace_attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB: "2.51",
         trace_attr.ATTR_BILLING_PENDING_SETTLEMENT: True,
     })
     doc = default_settlement_rules_document()
-    assert resolve_matched_rules_by_priority_asc(doc, span)
+    matched = resolve_matched_rules_by_priority_asc(doc, span)
+    assert [rule.rule_id for rule in matched] == ["llm_openrouter_usd_to_rub"]
     span.attributes[trace_attr.ATTR_ROUTER_OPERATION_ID] = "already-settled"
     assert not resolve_matched_rules_by_priority_asc(doc, span)
 
@@ -69,26 +71,14 @@ def test_provider_reported_cost_does_not_override_model_tariff() -> None:
     assert matched[0].resource_name == "llm:*"
 
 
-def test_matches_flows_llm_resource() -> None:
+def test_evaluation_observation_cannot_settle_a_second_time() -> None:
     doc = default_settlement_rules_document()
-    span = _span(
-        "flows.llm_resource.chat",
-        {trace_attr.ATTR_BILLING_QUANTITY: 1},
-    )
-    matched = resolve_matched_rules_by_priority_asc(doc, span)
-    assert len(matched) == 1
-    assert matched[0].rule_id == "flows_llm_resource_qty"
-
-
-def test_matches_flows_llm_invoke() -> None:
-    doc = default_settlement_rules_document()
-    span = _span(
-        "flows.llm.invoke_task",
-        {trace_attr.ATTR_BILLING_QUANTITY: 50},
-    )
-    matched = resolve_matched_rules_by_priority_asc(doc, span)
-    assert len(matched) == 1
-    assert matched[0].rule_id == "flows_llm_invoke_qty"
+    for operation in ("flows.evaluation_lab.llm", "flows.evaluation_lab.llm_tool"):
+        span = _span(operation, {
+            trace_attr.ATTR_BILLING_QUANTITY: 50,
+            trace_attr.ATTR_BILLING_RESOURCE_NAME: "llm:example",
+        })
+        assert not resolve_matched_rules_by_priority_asc(doc, span)
 
 
 def test_matches_rag_embed() -> None:

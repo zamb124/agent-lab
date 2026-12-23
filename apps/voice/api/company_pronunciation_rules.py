@@ -18,7 +18,8 @@ from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
 from apps.voice.di import Di
-from core.ai.runtime import invalidate_voice_company_overrides_cache
+from core.ai.providers import PROVIDER_INFERENCE
+from core.ai.runtime import invalidate_voice_company_pronunciation_cache
 from core.authz.models import AuthzObject
 from core.clients.tts_pronunciation.models import (
     CompiledPronunciation,
@@ -48,7 +49,7 @@ class PronunciationRuleTestRequest(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, description="Текст для dry-run.")
-    provider: str = Field(default="litserve", description="Имя TTS-провайдера.")
+    provider: str = Field(default=PROVIDER_INFERENCE, description="Имя TTS-провайдера.")
     voice: str | None = Field(default=None)
     language: str | None = Field(default=None)
 
@@ -120,7 +121,7 @@ async def create_company_pronunciation_rule(
     except ValueError as exc:
         raise_invalid(exc)
 
-    invalidate_voice_company_overrides_cache(company_id=company_id)
+    invalidate_voice_company_pronunciation_cache(company_id=company_id)
     logger.info(
         "frontend.company_pronunciation_rule_created",
         company_id=company_id,
@@ -150,7 +151,7 @@ async def update_company_pronunciation_rule(
     if row is None:
         raise WsCommandError("not_found", "Rule not found", error_code="not_found")
 
-    invalidate_voice_company_overrides_cache(company_id=company_id)
+    invalidate_voice_company_pronunciation_cache(company_id=company_id)
     logger.info(
         "frontend.company_pronunciation_rule_updated",
         company_id=company_id,
@@ -174,7 +175,7 @@ async def delete_company_pronunciation_rule(
         company_id=company_id,
         rule_id=rule_id,
     )
-    invalidate_voice_company_overrides_cache(company_id=company_id)
+    invalidate_voice_company_pronunciation_cache(company_id=company_id)
     logger.info(
         "frontend.company_pronunciation_rule_deleted",
         company_id=company_id,

@@ -19,7 +19,7 @@ from core.ai.providers import (
     split_provider_prefixed_model,
 )
 from core.clients.llm.candidates import candidate_supports_request
-from core.config.models import PlatformFreePoolConfig, PlatformFreePoolPaidFallbackConfig
+from core.config.models import PlatformFreePoolConfig
 from core.types import parse_json_object, require_json_object
 
 
@@ -34,24 +34,20 @@ def test_split_openrouter_vendor_model():
     )
 
 
-def test_split_openai_short_id():
-    assert split_provider_prefixed_model("", "openai:gpt-4o") == ("openai", "gpt-4o")
+@pytest.mark.parametrize(("provider", "model"), [
+    ("", "openai:gpt-4o"), (None, "openai/gpt-4o"), (None, "foo:bar"),
+    (None, "openrouter:"), (None, ":"), (None, ""), ("openai", None),
+    (" openai", "gpt-4o"), ("openai", "gpt-4o "), (None, "openai: gpt-4o"),
+])
+def test_incomplete_model_references_never_inherit(provider: str | None, model: str | None) -> None:
+    with pytest.raises(ValueError):
+        _ = split_provider_prefixed_model(provider, model)
 
 
-def test_no_split_vendor_slash_only():
-    assert split_provider_prefixed_model(None, "openai/gpt-4o") == (None, "openai/gpt-4o")
-
-
-def test_no_split_unknown_head():
-    assert split_provider_prefixed_model(None, "foo:bar") == (None, "foo:bar")
-
-
-def test_no_split_empty_tail():
-    assert split_provider_prefixed_model(None, "openrouter:") == (None, "openrouter:")
-
-
-def test_no_split_only_colon():
-    assert split_provider_prefixed_model(None, ":") == (None, ":")
+def test_inheritance_and_opaque_model_ids() -> None:
+    assert split_provider_prefixed_model(None, None) == (None, None)
+    assert split_provider_prefixed_model(None, "openrouter:vendor/model:free") == ("openrouter", "vendor/model:free")
+    assert split_provider_prefixed_model("custom:corp", "openai:x:y") == ("custom:corp", "openai:x:y")
 
 
 def test_linnex_llms_model_ref_is_provider_prefixed_free_pool_model():
@@ -90,10 +86,9 @@ def test_platform_free_pool_candidate_order_is_canonical():
     )
 
 
-@pytest.mark.parametrize("slug", OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
-def test_platform_paid_fallback_accepts_all_platform_provider_slugs(slug: str):
-    cfg = PlatformFreePoolPaidFallbackConfig(provider=slug, model="x/y")
-    assert cfg.provider == slug
+def test_free_pool_rejects_unknown_reserve() -> None:
+    with pytest.raises(ValueError, match="Extra inputs are not permitted"):
+        _ = PlatformFreePoolConfig.model_validate({"paid_fallback": {"provider": "openrouter", "model": "paid"}})
 
 
 def test_user_platform_provider_order_is_canonical():
@@ -119,35 +114,19 @@ def test_free_model_policy_is_explicit_for_every_provider():
     )
 
 
-def test_candidate_key_includes_api_key_hash():
+def test_candidate_key_requires_resolved_connection():
+    from core.ai.llm_config import router_connection_id
     from core.clients.llm.candidates import candidate_key
 
-    c1 = LLMCallConfig(
-        provider="openrouter",
-        model="model-a",
-        base_url="https://example.com/v1",
-        api_key="sk-key-a",
-    )
-    c2 = LLMCallConfig(
-        provider="openrouter",
-        model="model-a",
-        base_url="https://example.com/v1",
-        api_key="sk-key-b",
-    )
-    c3 = LLMCallConfig(
-        provider="openrouter",
-        model="model-a",
-        base_url="https://example.com/v1",
-    )
-
-    key1 = candidate_key(c1)
-    key2 = candidate_key(c2)
-    key3 = candidate_key(c3)
-
-    assert key1 != key2
-    assert "nokey" in key3
-    assert "openrouter:https://example.com/v1:model-a:" in key1
-    assert "openrouter:https://example.com/v1:model-a:" in key2
+    draft = LLMCallConfig(provider="openrouter", model="model-a")
+    first = draft.with_connection(router_connection_id("openrouter", "sk-key-a"), base_url="https://example.com/v1")
+    second = draft.with_connection(router_connection_id("openrouter", "sk-key-b"), base_url="https://example.com/v1")
+    assert candidate_key(first) != candidate_key(second)
+    assert candidate_key(first) == candidate_key(first.model_copy())
+    assert "sk-key" not in candidate_key(first)
+    assert "openrouter:https://example.com/v1:model-a:" in candidate_key(first)
+    with pytest.raises(ValueError, match="connection"):
+        candidate_key(draft)
 
 
 def test_resolve_provider_api_keys_collects_main_and_extra_keys():
@@ -322,7 +301,7 @@ def test_zai_openai_compat_root_keeps_v4_suffix():
 
 
 def test_candidate_supports_request_vision_and_json():
-    from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
+    from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
 
     text_only = LLMCallConfig(
         provider="groq",
@@ -341,10 +320,10 @@ def test_candidate_supports_request_vision_and_json():
     structured = text_only.model_copy(
         update={"supported_parameters": frozenset({"structured_outputs"})}
     )
-    paid_fallback_text = LLMCallConfig(
+    unknown_input = LLMCallConfig(
         provider="openrouter",
         model="qwen/qwen-2.5-7b-instruct",
-        source=PLATFORM_PAID_FALLBACK_SOURCE,
+        source=PLATFORM_FREE_MODEL_SOURCE,
     )
     assert (
         candidate_supports_request(
@@ -368,7 +347,7 @@ def test_candidate_supports_request_vision_and_json():
     )
     assert (
         candidate_supports_request(
-            paid_fallback_text,
+            unknown_input,
             has_files=True,
             has_tools=False,
             response_format=None,
@@ -378,7 +357,7 @@ def test_candidate_supports_request_vision_and_json():
     )
     assert (
         candidate_supports_request(
-            paid_fallback_text,
+            unknown_input,
             has_files=False,
             has_tools=False,
             response_format=None,
@@ -429,7 +408,7 @@ def test_json_mode_does_not_imply_schema_validation() -> None:
 
 
 def test_candidate_image_output_keeps_image_models() -> None:
-    from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE, PLATFORM_PAID_FALLBACK_SOURCE
+    from core.ai.free_pool import PLATFORM_FREE_MODEL_SOURCE
     from core.clients.llm.candidates import request_requires_image_output
 
     text_only = LLMCallConfig(
@@ -442,10 +421,10 @@ def test_candidate_image_output_keeps_image_models() -> None:
     image_model = text_only.model_copy(
         update={"output_modalities": frozenset({"text", "image"})}
     )
-    paid_fallback = LLMCallConfig(
+    unknown_output = LLMCallConfig(
         provider="openrouter",
         model="qwen/qwen-2.5-7b-instruct",
-        source=PLATFORM_PAID_FALLBACK_SOURCE,
+        source=PLATFORM_FREE_MODEL_SOURCE,
     )
     explicit = LLMCallConfig(provider="openrouter", model="vendor/image")
     assert request_requires_image_output(None) is False
@@ -477,7 +456,7 @@ def test_candidate_image_output_keeps_image_models() -> None:
     )
     assert (
         candidate_supports_request(
-            paid_fallback,
+            unknown_output,
             has_files=False,
             has_tools=False,
             response_format=None,
@@ -527,3 +506,14 @@ def test_retry_after_ttl_seconds_empty_header_raises():
     )
     with pytest.raises(ValueError, match="Retry-After header is empty"):
         _ = retry_after_ttl_seconds(response)
+
+
+def test_provider_root_preserves_versions_and_enforces_explicit_v1_contract() -> None:
+    from core.config.llm_openai_compat import normalize_openai_v1_base_url, openai_compat_http_root
+
+    assert normalize_openai_v1_base_url(" https://provider.example/api/v1/ ") == "https://provider.example/api/v1"
+    assert openai_compat_http_root(" https://provider.example/v4/ ") == "https://provider.example/v4"
+    with pytest.raises(ValueError, match="must end with /v1"):
+        normalize_openai_v1_base_url("https://provider.example/v4")
+    with pytest.raises(ValueError, match="Non-empty"):
+        openai_compat_http_root("  ")

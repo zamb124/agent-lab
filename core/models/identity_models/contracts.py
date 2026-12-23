@@ -33,6 +33,7 @@ class AuthProvider(str, Enum):
 ANONYMOUS_USER_ID = "anonymous"
 GUEST_USER_ID_PREFIX = "guest:"
 SYSTEM_COMPANY_ID = "system"
+AI_PROVIDERS_METADATA_KEY = "ai_providers"
 """Компания платформы: системный tenant админов и событий вне контекста компании."""
 
 

@@ -5,8 +5,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol
 
-import pytest
-
 from core.clients.llm.mock import MockLLM
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef
@@ -25,7 +23,7 @@ from core.files.reader.universal import page_layout_kind_for_result, read_lane_f
 from core.files.service import FilesService
 from core.files.types import ext_to_mime
 from core.types import JsonObject, JsonValue
-from tests.core.files.corpus.helpers import corpus_stt_company_id, require_heic_entry_supported
+from tests.core.files.corpus.helpers import corpus_stt_company_id
 from tests.core.files.corpus.manifest import CorpusFile
 
 
@@ -34,7 +32,7 @@ class _FilesDi(Protocol):
     def files_service(self) -> FilesService: ...
 
 
-_MockLlmQueue = Callable[[list[JsonValue | str]], MockLLM]
+MockLlmQueue = Callable[[list[JsonValue | str]], MockLLM]
 
 _MOCK_VISION_TEXT = "MOCK_VISION"
 
@@ -84,12 +82,8 @@ async def read_corpus_extract(
     entry: CorpusFile,
     *,
     unique_id: str,
-    mock_llm_with_queue: _MockLlmQueue,
-    vision_prompt: str | None = None,
+    mock_llm_with_queue: MockLlmQueue,
 ) -> FileExtract:
-    if entry.skip_reason:
-        pytest.skip(entry.skip_reason)
-    require_heic_entry_supported(entry.relative_path)
     raw = require_corpus_bytes(entry)
     if entry.uses_vision_llm or entry.expected_kind == FileReadKind.VIDEO:
         _ = mock_llm_with_queue([_MOCK_VISION_TEXT])
@@ -98,7 +92,7 @@ async def read_corpus_extract(
         transcription_company_id = corpus_stt_company_id(unique_id)
     read_args = ReadFileArgs(
         page_end=-1,
-        vision_prompt=vision_prompt or "",
+        vision_prompt="",
         image_mode="ocr",
         transcription_company_id=transcription_company_id,
     )
@@ -117,21 +111,6 @@ async def read_corpus_raw(entry: CorpusFile, *, unique_id: str) -> FileReadResul
     return await FileReader().read_raw_bytes(require_corpus_bytes(entry), entry.path.name, opts)
 
 
-async def build_corpus_extract(
-    entry: CorpusFile,
-    *,
-    unique_id: str,
-    mock_llm_with_queue: _MockLlmQueue,
-    file_id: str = "test-file-id",
-) -> FileExtract:
-    extract = await read_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
-    if file_id != "test-file-id" and extract.file_id != file_id:
-        return extract.model_copy(update={"file_id": file_id})
-    return extract
-
-
 def read_args_for(entry: CorpusFile, **overrides: JsonValue) -> ReadFileArgs:
     base: JsonObject = {
         "names": [entry.path.name],
@@ -144,8 +123,6 @@ def read_args_for(entry: CorpusFile, **overrides: JsonValue) -> ReadFileArgs:
 async def store_corpus_in_files_service(
     di: _FilesDi,
     entry: CorpusFile,
-    *,
-    unique_id: str,
 ) -> FileRef:
     from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
     from core.files.registry import default_retention_for_source
@@ -164,7 +141,6 @@ async def store_corpus_in_files_service(
         original_name=entry.path.name,
         content_type=ext_to_mime(entry.path.suffix),
     )
-    _ = unique_id
     if entry.expected_kind == FileReadKind.VIDEO:
         assert record.original_name == entry.path.name
         assert record.checksum == compute_content_checksum_sha256(raw)

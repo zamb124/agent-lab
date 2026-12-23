@@ -23,7 +23,6 @@ SERVICE_HEALTH_TARGETS: tuple[str, ...] = (
     "worktracker",
     "secrets",
     "office",
-    "provider_litserve",
 )
 _NETWORK_ERRORS = (
     httpx2.ConnectError,
@@ -36,19 +35,13 @@ _NETWORK_ERRORS = (
 )
 
 
-def _service_status_display_url(name: str) -> str:
-    if name == "provider_litserve":
-        return "/litserve"
-    return f"/{name}"
-
-
 async def _check_service(service_client: ServiceClient, name: str) -> ServiceStatus:
     started = time.time()
     _ = await service_client.get(name, f"/{name}/health")
     return ServiceStatus(
         name=name,
         status="healthy",
-        url=_service_status_display_url(name),
+        url=f"/{name}",
         response_time=round((time.time() - started) * 1000, 2),
     )
 
@@ -68,7 +61,7 @@ async def collect_services_status(service_client: ServiceClient, *, limit: int, 
                 ServiceStatus(
                     name=name,
                     status="unhealthy",
-                    url=_service_status_display_url(name),
+                    url=f"/{name}",
                     response_time=None,
                 )
             )

@@ -4,73 +4,41 @@ STT работает через MockSTTClient (провайдер mock из ко
 но весь пайплайн — реальный: ffmpeg, чанкование, извлечение дорожки.
 
 company_id для tier-резолва — синтетический с суффиксом ``unique_id``: у компании
-``system`` в БД часто есть override ``company_voice_providers`` (litserve и т.д.),
+``system`` в БД часто есть override ``ai_providers.voice_stt`` (inference и т.д.),
 он сильнее ``VOICE__STT__PROVIDER`` из окружения и даёт реальный HTTP без сервера.
 """
 
 from __future__ import annotations
 
-import subprocess
-import tempfile
-from pathlib import Path
-
 import pytest
 
+from core.ai.inference import MAX_AUDIO_BYTES, MAX_BODY_BYTES
+from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
+from core.config import get_settings
 from core.files.media.audio_extract import extract_audio_from_video
 from core.files.media.chunked_stt import (
     audio_needs_mp3_upload_for_stt,
     is_stt_format_not_recognized_error,
     normalize_audio_to_mp3_for_stt,
     split_audio_for_stt_chunks,
+    transcribe_audio_with_chunking,
     validate_stt_result_text,
 )
-from core.files.media.transcriber import MediaTranscriber, TranscriptionResult
-from core.files.media.youtube import is_youtube_url
+from core.files.media.transcriber import MediaTranscriber
+from core.files.models import AudioTranscriptionStatus
 from core.files.reader import FileReader
 from core.files.reader.models import FileReadKind, ReadFileArgs
-from tests.fixtures.audio_bytes import minimal_wav_silence
+from tests.fixtures.audio_bytes import minimal_wav_silence, mp4_with_audio
 
 
 def _mock_stt_tier_company_id(unique_id: str) -> str:
-    """Нет строки в ``company_voice_providers`` — STT из deployment (в тестах mock)."""
+    """Нет профиля ``ai_providers.voice_stt`` — STT из deployment (в тестах mock)."""
     return f"media_transcriber_tier_{unique_id}"
-
-
-def _generate_test_mp4(duration_sec: float = 1.0) -> bytes:
-    """Генерирует минимальный MP4 с видео (цветные полосы) и аудио (тишина) через ffmpeg."""
-    with tempfile.TemporaryDirectory(prefix="test-mp4-") as work_dir:
-        out_path = Path(work_dir) / "test.mp4"
-        ffmpeg_cmd = [
-            "ffmpeg",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-y",
-            "-f",
-            "lavfi",
-            "-i",
-            f"testsrc=duration={duration_sec}:size=160x120:rate=10",
-            "-f",
-            "lavfi",
-            "-i",
-            f"anullsrc=r=16000:cl=mono:d={duration_sec}",
-            "-c:v",
-            "libx264",
-            "-preset",
-            "ultrafast",
-            "-c:a",
-            "aac",
-            "-shortest",
-            str(out_path),
-        ]
-        result = subprocess.run(ffmpeg_cmd, check=False, capture_output=True, text=True)
-        assert result.returncode == 0, f"ffmpeg не смог создать тестовый mp4: {result.stderr}"
-        return out_path.read_bytes()
 
 
 class TestExtractAudioFromVideo:
     def test_extracts_audio_from_valid_mp4(self) -> None:
-        video_bytes = _generate_test_mp4(duration_sec=1.0)
+        video_bytes = mp4_with_audio(minimal_wav_silence())
         audio_bytes, audio_name = extract_audio_from_video(
             video_bytes=video_bytes, base_name="meeting.mp4"
         )
@@ -121,9 +89,6 @@ class TestSplitAudioForSttChunks:
 
 class TestValidateSttResultText:
     def test_valid_result(self) -> None:
-        from core.clients.stt_client import STTTranscriptionResult
-        from core.files.models import AudioTranscriptionStatus
-
         result = STTTranscriptionResult(
             provider="mock",
             status=AudioTranscriptionStatus.DONE,
@@ -135,9 +100,6 @@ class TestValidateSttResultText:
         assert text == "Привет мир"
 
     def test_empty_text_means_no_speech(self) -> None:
-        from core.clients.stt_client import STTTranscriptionResult
-        from core.files.models import AudioTranscriptionStatus
-
         result = STTTranscriptionResult(
             provider="mock",
             status=AudioTranscriptionStatus.DONE,
@@ -149,9 +111,6 @@ class TestValidateSttResultText:
         assert text == ""
 
     def test_raises_on_failed_status(self) -> None:
-        from core.clients.stt_client import STTTranscriptionResult
-        from core.files.models import AudioTranscriptionStatus
-
         result = STTTranscriptionResult(
             provider="mock",
             status=AudioTranscriptionStatus.FAILED,
@@ -201,20 +160,6 @@ class TestIsSttFormatNotRecognizedError:
         assert is_stt_format_not_recognized_error(err) is False
 
 
-class TestIsYouTubeUrl:
-    def test_standard_watch(self) -> None:
-        assert is_youtube_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is True
-
-    def test_short(self) -> None:
-        assert is_youtube_url("https://youtu.be/dQw4w9WgXcQ") is True
-
-    def test_not_youtube(self) -> None:
-        assert is_youtube_url("https://example.com/video.mp4") is False
-
-    def test_music_youtube(self) -> None:
-        assert is_youtube_url("https://music.youtube.com/watch?v=abc123") is True
-
-
 @pytest.mark.asyncio
 class TestMediaTranscriberAudio:
     async def test_transcribe_wav_with_mock_stt(self, unique_id: str) -> None:
@@ -225,7 +170,7 @@ class TestMediaTranscriberAudio:
             file_name="voice.wav",
             content_type="audio/wav",
         )
-        assert isinstance(result, TranscriptionResult)
+        assert isinstance(result, STTTranscriptionResult)
         assert len(result.text) > 0
 
     async def test_raises_on_empty_audio(self, unique_id: str) -> None:
@@ -250,13 +195,13 @@ class TestMediaTranscriberAudio:
 @pytest.mark.asyncio
 class TestMediaTranscriberVideo:
     async def test_transcribe_mp4_with_mock_stt(self, unique_id: str) -> None:
-        video_bytes = _generate_test_mp4(duration_sec=1.0)
+        video_bytes = mp4_with_audio(minimal_wav_silence())
         transcriber = MediaTranscriber(company_id=_mock_stt_tier_company_id(unique_id))
         result = await transcriber.transcribe_video(
             video_bytes=video_bytes,
             file_name="call.mp4",
         )
-        assert isinstance(result, TranscriptionResult)
+        assert isinstance(result, STTTranscriptionResult)
         assert len(result.text) > 0
 
     async def test_raises_on_empty_video(self, unique_id: str) -> None:
@@ -316,7 +261,7 @@ class TestFileReaderAudioVideo:
         assert len(result.pages[0].text) > 0
 
     async def test_read_mp4_returns_transcription(self, unique_id: str) -> None:
-        video_bytes = _generate_test_mp4(duration_sec=1.0)
+        video_bytes = mp4_with_audio(minimal_wav_silence())
         reader = FileReader()
         result = await reader.read(
             video_bytes,
@@ -330,3 +275,37 @@ class TestFileReaderAudioVideo:
         assert result.page_layout.pages_total == 1
         assert len(result.pages) == 1
         assert len(result.pages[0].text) > 0
+
+
+@pytest.mark.parametrize("fail_at", [None, 2])
+async def test_large_recording_splits_before_first_dispatch(monkeypatch: pytest.MonkeyPatch, fail_at: int | None) -> None:
+    wav = minimal_wav_silence(duration_sec=22, sample_rate=192000)
+    assert len(wav) > MAX_BODY_BYTES
+    monkeypatch.setattr(get_settings().media_transcriber, "chunk_duration_seconds", 8)
+    parts: list[str] = []
+
+    class Recorder(BaseSTTClient):
+        async def transcribe_audio(
+            self, *, audio_bytes: bytes, file_name: str, content_type: str, language: str | None = None,
+        ) -> STTTranscriptionResult:
+            assert 0 < len(audio_bytes) <= MAX_AUDIO_BYTES
+            assert content_type == "audio/mpeg" and language == "ru"
+            parts.append(file_name)
+            if fail_at == len(parts):
+                raise TimeoutError("no receipt")
+            return STTTranscriptionResult(
+                provider="inference", status=AudioTranscriptionStatus.DONE,
+                text=" " if len(parts) == 2 else f"фраза {len(parts)}", language=language,
+            )
+
+    job = transcribe_audio_with_chunking(
+        stt_client=Recorder(), audio_bytes=wav, file_name="speech.wav", content_type="audio/wav", language="ru",
+    )
+    if fail_at is None:
+        result = await job
+        assert result.text == "фраза 1\nфраза 3"
+        assert result.provider == "inference" and result.language == "ru"
+    else:
+        with pytest.raises(TimeoutError, match="no receipt"):
+            await job
+    assert parts == [f"speech-part-{index:04d}.mp3" for index in range(1, (fail_at or 3) + 1)]

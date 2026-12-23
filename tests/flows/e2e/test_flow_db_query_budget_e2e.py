@@ -16,11 +16,9 @@ import uuid
 from typing import Any
 
 import pytest
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
-from apps.flows.config import get_settings
 from apps.flows.src.durable_execution import WorkflowEventType
+from apps.flows.src.durable_execution.models.workflow_event import WorkflowEvent
 from tests.flows._flow_ui_session import task_from_json_rpc
 
 pytestmark = [pytest.mark.e2e, pytest.mark.real_taskiq, pytest.mark.timeout(120, func_only=True)]
@@ -33,21 +31,6 @@ def _msg(text_value: str, context_id: str) -> dict[str, Any]:
         "role": "ROLE_USER",
         "parts": [{"text": text_value}],
     }
-
-
-async def _count_session_workflow_events(db_url: str, session_id: str) -> int:
-    engine = create_async_engine(db_url)
-    try:
-        async with engine.connect() as conn:
-            row = await conn.execute(
-                text("SELECT COUNT(*) FROM workflow_events WHERE session_id = :session_id"),
-                {"session_id": session_id},
-            )
-            first = row.first()
-            assert first is not None
-            return int(first[0])
-    finally:
-        await engine.dispose()
 
 
 async def _create_parallel_llm_flow(client, flow_id: str) -> None:
@@ -108,8 +91,6 @@ async def test_parallel_llm_flow_db_query_budget(client, di, mock_llm_redis, uni
     Redis остаётся только cache projection, история восстановима через
     workflow runtime, а число событий на один прогон ограничено сверху.
     """
-    settings = get_settings()
-    flows_db_url = str(settings.database.flows_url)
     flow_id = f"e2e_db_budget_{unique_id}"
     context_id = f"ctx-{unique_id}"
     session_id = f"{flow_id}:{context_id}"
@@ -133,7 +114,7 @@ async def test_parallel_llm_flow_db_query_budget(client, di, mock_llm_redis, uni
         assert history.total >= 1
         assert history.items[-1].event_type is WorkflowEventType.run_terminal
 
-        session_event_count = await _count_session_workflow_events(flows_db_url, session_id)
+        session_event_count = await WorkflowEvent.objects.filter(session_id=session_id).count()
         assert session_event_count >= 1, (
             "Flow execution должен писать durable workflow_events для своего session_id"
         )

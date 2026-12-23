@@ -20,7 +20,7 @@ import {
 describe('flows reflection defaults', () => {
     it('builds blank reflection node with critic_policy and llm', () => {
         const cfg = getBlankReflectionNodeConfig();
-        expect(cfg.llm.provider).toBe('linnex_llm');
+        expect(cfg.llm).toEqual({});
         expect(cfg.critic_policy.gate).toBe('final_answer');
         expect(cfg.critic_policy.criteria.length).toBeGreaterThanOrEqual(1);
         expect(cfg.critic_policy.exits.map((item: { exit_id: string }) => item.exit_id)).toEqual([

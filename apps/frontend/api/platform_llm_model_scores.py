@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter
 
 from apps.frontend.di import Di
@@ -42,7 +44,7 @@ async def upsert_llm_model_score(
 
 @router.delete("/{capability}/{provider}/{model_id:path}", response_model=LLMModelScoreDeleteResponse)
 async def delete_llm_model_score(
-    capability: AICapability, provider: str, model_id: str, di: Di
+    capability: Literal[AICapability.LLM_CHAT], provider: str, model_id: str, di: Di
 ) -> LLMModelScoreDeleteResponse:
     return await op_llm_model_scores_delete(
         LLMModelScoreDeletePayload(capability=capability, provider=provider, model_id=model_id),

@@ -26,7 +26,7 @@ from tests.ui.e2e.sync_employee_call import employee_call
 @pytest.mark.no_test_doubles(allow_mock_llm=True)
 @pytest.mark.timeout(360, func_only=True)
 @pytest.mark.usefixtures(
-    "flows_service", "worktracker_di", "worktracker_http_service", "provider_litserve_service"
+    "flows_service", "worktracker_di", "worktracker_http_service", "live_speech_ready"
 )
 async def test_employee_worktracker_receipt_before_audio(
     sync_ui,

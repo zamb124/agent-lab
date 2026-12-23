@@ -1,40 +1,8 @@
-"""Единственная точка входа для получения STT/TTS/VAD клиентов.
+"""Речь для core.ai.runtime. Приоритет — вызов, профиль ИИ компании, настройки процесса.
 
-Любой сервис платформы (apps/voice, apps/flows, apps/sync, apps/networkle, eval-
-sandbox внутри flows tools и т.д.) **обязан** получать клиента речи через
-функции этого модуля. Прямой импорт классов из `core.clients.stt_client`,
-`core.clients.tts_client`, `core.clients.vad_client` в `apps/**` запрещён
-CI (`scripts/gates/voice/resolver_usage.py`).
-
-## Tier-резолв (Zero-Guess)
-
-Для каждого поля проверяем источники в строгом порядке (первый не-None
-побеждает):
-
-1. **Per-call/per-process** — поле из `SpeechOverride`, переданного в вызов.
-2. **Per-company** — запись в таблице `company_voice_providers` (только `stt` / `tts`).
-3. **Deployment-default** — `VoiceResolver.voice.<kind>` (`STTProvidersConfig`,
-   `TTSProvidersConfig`, `VADProvidersConfig`). Секцию собирает DI процесса.
-
-4. **LitServe api id по каталогу** — если итоговый провайдер `litserve`, а поле
-   `model` после шагов 1–3 пустое, подставляется `api_model_id` самой старой
-   ready-записи PG-каталога `provider_litserve_models` (порядок seed).
-
-5. **TTS LitServe + язык сессии** — если задан `SpeechOverride.language` (query
-   `language` на WebSocket voice или поле company для `tts`) и в PG-каталоге
-   `provider_litserve_models` (`litserve_catalog_entries`, TTL-кэш) есть
-   ready-запись TTS с тем же `synthesis_locale` (ISO 639-1), её `api_model_id`
-   подменяет результат шагов 1–4 для выбора локальной TTS-модели по локали.
-
-Если итоговое значение обязательного поля после всех шагов отсутствует —
-`raise ValueError` без маскировки.
-
-## Кэш per-company записей
-
-Записи `company_voice_providers` кэшируются в памяти процесса с TTL
-(``_COMPANY_CACHE_TTL_S``). Вручную сбросить кэш для конкретной компании
-— `invalidate_company_overrides_cache(company_id)`. В тестах:
-``reset_voice_resolver_for_tests()``.
+Профиль загружается на каждый новый клиент. Локальный кэш используется только
+для скомпилированных правил произношения. Явное назначение модели имеет
+приоритет перед подбором по языку.
 """
 
 from __future__ import annotations
@@ -44,13 +12,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride
+from core.ai.providers import PROVIDER_INFERENCE
 from core.clients.process_store import ProcessStore
 from core.clients.speech_override import SpeechOverride, speech_provider_changed
+from core.clients.speech_provider_catalog import TTS_MIME_BY_FORMAT, validate_synthesis_output
 from core.clients.stt_client import (
     BaseSTTClient,
     STTClientFactory,
 )
-from core.clients.stt_streaming import BaseSTTStreamer, BufferedSTTStreamer
 from core.clients.tts_client import (
     BaseTTSClient,
     PronunciationAwareTTSClient,
@@ -68,13 +38,13 @@ from core.clients.vad_client import (
     VADClientFactory,
 )
 from core.clients.voice_observability import ObservedSTTClient, ObservedTTSClient
-from core.config.models import DatabaseConfig, ProviderLitserveTTSModelEntry, SpeechProvidersConfig
+from core.config.models import DatabaseConfig, InferenceTTSModelEntry, SpeechProvidersConfig
 from core.logging import get_logger
-from core.models.provider_litserve_model import (
-    LitserveCatalogEntry,
-    litserve_catalog_entries,
+from core.models.identity_models import Company
+from core.models.inference_model import (
+    InferenceCatalogEntry,
+    inference_catalog_entries,
 )
-from core.models.voice_models import CompanyVoiceProvider, VoiceKind
 
 logger = get_logger(__name__)
 
@@ -106,11 +76,6 @@ def require_voice_resolver() -> VoiceResolver:
     return _voice_resolver_store.require()
 
 
-_COMPANY_CACHE_TTL_S: float = 60.0
-_company_cache: dict[
-    tuple[str, VoiceKind], tuple[float, CompanyVoiceProvider | None]
-] = {}
-
 _PRONUNCIATION_CACHE_TTL_S: float = 300.0
 _pronunciation_platform_cache: tuple[float, CompiledPronunciation] | None = None
 _pronunciation_company_cache: dict[str, tuple[float, CompiledPronunciation]] = {}
@@ -120,8 +85,6 @@ _pronunciation_company_cache: dict[str, tuple[float, CompiledPronunciation]] = {
 class ResolvedSttSettings:
     """Финальный результат tier-резолва STT (`override → company → settings`).
 
-    Используется одновременно для создания `BaseSTTClient` (`get_stt_client`)
-    и для синхронизации `language` в `StreamingSTTProvider` (apps/voice).
     """
 
     provider: str
@@ -143,34 +106,34 @@ def _value_source(
     return "settings"
 
 
-
-
 async def _load_company_override(
-    *, company_id: str, kind: Literal["stt", "tts"], provider: str | None
-) -> CompanyVoiceProvider | None:
-    """Прочитать запись `company_voice_providers` с TTL-кэшем."""
-    cache_key = (company_id, kind)
-    now = time.monotonic()
-    cached = _company_cache.get(cache_key)
-    if cached is not None and (now - cached[0]) < _COMPANY_CACHE_TTL_S:
-        record = cached[1]
-    else:
-        record = await CompanyVoiceProvider.by_kind(company_id=company_id, kind=kind)
-        _company_cache[cache_key] = (now, record)
-    # Filter after the cache lookup. The next employee may use the company provider.
-    # Credentials and provider-specific model/voice IDs must never cross backends.
-    if record and speech_provider_changed(record.provider, provider):
+    *, company_id: str, kind: Literal["stt", "tts", "vad"], provider: str | None
+) -> CompanyVoiceOverride | None:
+    company = await Company.get(company_id)
+    if company is None:
         return None
+    providers = CompanyAIProviders.from_metadata(company.metadata)
+    record = providers.speech_profile(kind)
+    if record is None or speech_provider_changed(record.provider, provider):
+        return None
+    if record.provider.startswith("custom:") and not record.model:
+        connection = providers.find_custom(record.provider.removeprefix("custom:"))
+        model = connection.model_by_capability.get(f"voice_{kind}")
+        if not model:
+            raise ValueError("Select a speech model for the custom connection")
+        return record.model_copy(update={"model": model})
     return record
 
 
-def invalidate_company_overrides_cache(company_id: str) -> None:
-    """Снять in-memory-кэш для stt/tts одной компании (VAD — только deployment)."""
-    if company_id == "":
-        raise ValueError("company_id cannot be empty.")
-    cached_kinds: tuple[VoiceKind, VoiceKind] = ("stt", "tts")
-    for kind in cached_kinds:
-        _ = _company_cache.pop((company_id, kind), None)
+async def company_speech_language(company_id: str, override: SpeechOverride) -> str | None:
+    if override.language:
+        return override.language
+    profile = await _load_company_override(company_id=company_id, kind="tts", provider=override.provider)
+    return profile.language if profile else None
+
+
+def invalidate_company_pronunciation_cache(company_id: str) -> None:
+    _validate_company_id(company_id)
     _ = _pronunciation_company_cache.pop(company_id, None)
 
 
@@ -182,7 +145,9 @@ def invalidate_platform_pronunciation_cache() -> None:
 
 def reset_voice_resolver_for_tests() -> None:
     """Полная очистка in-memory кэша и singleton-репозиториев. Только для тестов."""
-    global _pronunciation_platform_cache
+    _pronunciation_company_cache.clear()
+    invalidate_platform_pronunciation_cache()
+
 
 def _validate_company_id(company_id: str) -> None:
     if company_id == "":
@@ -195,14 +160,16 @@ def _validate_override(override: SpeechOverride | None) -> SpeechOverride:
     return override
 
 
-def _fallback_litserve_api_model_id(
+def _fallback_inference_api_model_id(
     *,
     resolved: str | None,
-    entries: Sequence[LitserveCatalogEntry],
+    entries: Sequence[InferenceCatalogEntry],
 ) -> str | None:
-    """Если ``voice.<kind>.default_model`` и override/company пусты — самая старая ready-запись каталога."""
+    """Если ``voice.<kind>.default_model`` и override/company пусты — единственная доступная модель."""
     if resolved is not None and resolved != "":
         return resolved
+    if len(entries) > 1:
+        raise ValueError("Select an explicit speech model")
     return entries[0].api_model_id if entries else None
 
 
@@ -227,19 +194,19 @@ def _normalize_iso639_1_session_locale(value: str | None) -> str | None:
 
 def _pick_tts_api_model_for_synthesis_locale(
     *,
-    tts_models: list[ProviderLitserveTTSModelEntry],
+    tts_models: Sequence[InferenceTTSModelEntry],
     session_locale: str,
     tier_model: str,
 ) -> str:
     norm = _normalize_iso639_1_session_locale(session_locale)
     if norm is None:
         return tier_model
-    for e in tts_models:
-        if e.synthesis_locale is None:
-            continue
-        if e.synthesis_locale == norm:
-            return e.api_model_id
-    return tier_model
+    matches = [entry.api_model_id for entry in tts_models if entry.synthesis_locale == norm]
+    if not matches or tier_model in matches:
+        return tier_model
+    if len(matches) > 1:
+        raise ValueError("Select an explicit speech model")
+    return matches[0]
 
 
 def _resolve_str(
@@ -294,17 +261,19 @@ def _resolve_float(
     return default_value
 
 
-def _tts_voice(override: SpeechOverride, company: CompanyVoiceProvider | None) -> str | None:
+def _tts_voice(override: SpeechOverride, company: CompanyVoiceOverride | None) -> str | None:
     cfg = require_voice_resolver().voice.tts
     provider = override.provider or (company.provider if company else None) or cfg.provider
-    default = cfg.default_voice
+    if override.voice and override.voice.strip():
+        return override.voice.strip()
+    if company and company.voice and (not override.model or override.model == company.model):
+        return company.voice
+    model = override.model or (company.model if company else None)
+    if provider == PROVIDER_INFERENCE and model and model != cfg.default_model:
+        return None
     if speech_provider_changed(cfg.provider, provider):
-        default = cfg.cloud_ru.voice if provider == "cloud_ru" else None
-    return _resolve_optional_str(
-        override_value=override.voice.strip() if override.voice else None,
-        company_value=company.voice if company else None,
-        default_value=default,
-    )
+        return cfg.cloud_ru.voice if provider == "cloud_ru" else None
+    return cfg.default_voice
 
 
 async def resolve_effective_tts_voice_for_ws(
@@ -315,7 +284,7 @@ async def resolve_effective_tts_voice_for_ws(
     """Итоговый ``voice`` для URL WebSocket (те же шаги 1–3, что в ``get_tts_client``).
 
     Сначала нормализованное ``flow_tts.voice`` (профиль flow/ветки), затем запись
-    ``company_voice_providers`` (kind=tts), затем ``settings.voice.tts.default_voice``.
+    ``ai_providers.voice_tts``, затем ``settings.voice.tts.default_voice``.
     Пустая строка в профиле трактуется как отсутствие override (как на WS после
     нормализации query).
     """
@@ -335,18 +304,15 @@ async def resolve_stt_settings(
 ) -> ResolvedSttSettings:
     """Tier-резолв STT (`override → company → settings`) без создания клиента.
 
-    Используется в `apps/voice` для синхронизации `language` между
-    батч-клиентом (`get_stt_client`) и стриминговым адаптером
-    (`StreamingSTTProvider`), чтобы не было рассинхрона из-за
-    `cfg.default_language`.
     """
     _validate_company_id(company_id)
-    override = _validate_override(override)
-    settings_voice_stt = require_voice_resolver().voice.stt
-    company_row = await _load_company_override(
-        company_id=company_id, kind="stt", provider=override.provider
-    )
+    selected = _validate_override(override)
+    row = await _load_company_override(company_id=company_id, kind="stt", provider=selected.provider)
+    return await _stt_settings(selected, row)
 
+
+async def _stt_settings(override: SpeechOverride, company_row: CompanyVoiceOverride | None) -> ResolvedSttSettings:
+    settings_voice_stt = require_voice_resolver().voice.stt
     company_provider = company_row.provider if company_row else None
     company_model = company_row.model if company_row else None
     company_language = company_row.language if company_row else None
@@ -356,14 +322,17 @@ async def resolve_stt_settings(
         company_value=company_provider,
         default_value=settings_voice_stt.provider,
     )
+    default_model = settings_voice_stt.default_model
+    if speech_provider_changed(settings_voice_stt.provider, provider_name):
+        default_model = settings_voice_stt.cloud_ru.model if provider_name == "cloud_ru" else None
     model = _resolve_optional_str(
         override_value=override.model,
         company_value=company_model,
-        default_value=settings_voice_stt.default_model,
+        default_value=default_model,
     )
-    if provider_name == "litserve":
-        entries = await litserve_catalog_entries()
-        model = _fallback_litserve_api_model_id(resolved=model, entries=entries.stt)
+    if provider_name == PROVIDER_INFERENCE and not model:
+        entries = await inference_catalog_entries()
+        model = _fallback_inference_api_model_id(resolved=model, entries=entries.stt)
     language = _resolve_str(
         override_value=override.language,
         company_value=company_language,
@@ -389,19 +358,19 @@ async def get_stt_client(
 ) -> BaseSTTClient:
     """Получить STT-клиента с применённым tier-резолвом.
 
-    Для `litserve` допускается финальный api id модели из каталога LitServe
+    Для `inference` допускается финальный api id модели из каталога Inference
     (см. модульный докстринг), если `voice.stt.default_model` и override/company
     пусты. Если итоговый провайдер не реализован или ключи отсутствуют —
-    `raise ValueError`/`NotImplementedError`.
+    `raise ValueError`.
     """
-    resolved = await resolve_stt_settings(company_id=company_id, override=override)
+    _validate_company_id(company_id)
     settings_voice_stt = require_voice_resolver().voice.stt
     override_obj = _validate_override(override)
     company_row = await _load_company_override(
-        company_id=company_id, kind="stt", provider=resolved.provider
+        company_id=company_id, kind="stt", provider=override_obj.provider
     )
+    resolved = await _stt_settings(override_obj, company_row)
     timeout_s = override_obj.timeout_s
-    sec = company_row.secrets if company_row else None
 
     logger.info(
         "voice_resolver.stt_resolved",
@@ -420,7 +389,7 @@ async def get_stt_client(
             model=resolved.model,
             default_language=resolved.language,
             timeout_s=timeout_s,
-            secrets=sec,
+            byok=company_row.uses_company_key if company_row else False,
         ),
         provider=resolved.provider,
         model=resolved.model,
@@ -506,11 +475,23 @@ async def resolve_tts_pronunciation(
     return base
 
 
-async def get_tts_client(
+@dataclass(frozen=True, slots=True)
+class _Synthesis:
+    client: BaseTTSClient
+    provider: str
+    sample_rate: int
+    content_type: str
+
+
+async def get_tts_client(*, company_id: str, override: SpeechOverride | None = None) -> BaseTTSClient:
+    return (await _resolve_synthesis(company_id=company_id, override=override)).client
+
+
+async def _resolve_synthesis(
     *,
     company_id: str,
     override: SpeechOverride | None = None,
-) -> BaseTTSClient:
+) -> _Synthesis:
     """Получить TTS-клиента с применённым tier-резолвом."""
     _validate_company_id(company_id)
     override = _validate_override(override)
@@ -537,29 +518,36 @@ async def get_tts_client(
         company_value=company_row.language if company_row else None,
         default_value=None,
     )
-    if provider_name == "litserve":
-        entries = await litserve_catalog_entries()
-        model = _fallback_litserve_api_model_id(resolved=model, entries=entries.tts)
+    pinned_model = override.model or (company_row.model if company_row else None)
+    if provider_name == PROVIDER_INFERENCE and not pinned_model and (locale_for_tts or not model):
+        entries = await inference_catalog_entries()
         if locale_for_tts:
             model = _pick_tts_api_model_for_synthesis_locale(
-                tts_models=list(entries.tts),
+                tts_models=entries.tts,
                 session_locale=locale_for_tts,
                 tier_model=model or "",
             )
-            model = _fallback_litserve_api_model_id(resolved=model, entries=entries.tts)
+        model = _fallback_inference_api_model_id(resolved=model, entries=entries.tts)
     voice = _tts_voice(override, company_row)
-    response_format = _resolve_optional_str(
+    default_format, default_rate = cfg.default_response_format, cfg.default_sample_rate
+    if speech_provider_changed(cfg.provider, provider_name):
+        if provider_name == "cloud_ru":
+            default_format, default_rate = cfg.cloud_ru.response_format, cfg.cloud_ru.sample_rate
+        elif provider_name == PROVIDER_INFERENCE:
+            default_format = "wav"
+    response_format = _resolve_str(
         override_value=override.response_format,
         company_value=company_row.response_format if company_row else None,
-        default_value=cfg.default_response_format,
+        default_value=default_format,
     )
     sample_rate = _resolve_int(
         override_value=override.sample_rate,
         company_value=company_row.sample_rate if company_row else None,
-        default_value=cfg.default_sample_rate,
+        default_value=default_rate,
     )
     timeout_s = override.timeout_s
-    sec = company_row.secrets if company_row else None
+
+    validate_synthesis_output(provider_name, response_format, sample_rate)
 
     logger.info(
         "voice_resolver.tts_resolved",
@@ -586,7 +574,7 @@ async def get_tts_client(
         default_response_format=response_format,
         default_sample_rate=sample_rate,
         timeout_s=timeout_s,
-        secrets=sec,
+        byok=company_row.uses_company_key if company_row else False,
     )
 
     pronunciation = await resolve_tts_pronunciation(
@@ -594,7 +582,7 @@ async def get_tts_client(
         override=override,
     )
 
-    return ObservedTTSClient(
+    client = ObservedTTSClient(
         PronunciationAwareTTSClient(
             base_client,
             pronunciation,
@@ -606,6 +594,7 @@ async def get_tts_client(
         voice=voice,
         language=locale_for_tts,
     )
+    return _Synthesis(client, provider_name, sample_rate, TTS_MIME_BY_FORMAT[response_format])
 
 
 async def get_vad_client(
@@ -613,29 +602,28 @@ async def get_vad_client(
     company_id: str,
     override: SpeechOverride | None = None,
 ) -> BaseVADClient:
-    """Получить VAD-клиента. Per-company override для VAD не используется — только
-    `SpeechOverride` (per-call) и `settings.voice.vad`.
-    """
+    """Модель и частота VAD принадлежат профилю, порог — сеансу."""
     _validate_company_id(company_id)
     override = _validate_override(override)
     cfg = require_voice_resolver().voice.vad
+    profile = await _load_company_override(company_id=company_id, kind="vad", provider=override.provider)
 
     provider_name = _resolve_str(
         override_value=override.provider,
-        company_value=None,
+        company_value=profile.provider if profile else None,
         default_value=cfg.provider,
     )
     model = _resolve_optional_str(
         override_value=override.model,
-        company_value=None,
+        company_value=profile.model if profile else None,
         default_value=cfg.default_model,
     )
-    if provider_name == "litserve":
-        entries = await litserve_catalog_entries()
-        model = _fallback_litserve_api_model_id(resolved=model, entries=entries.vad)
+    if provider_name == PROVIDER_INFERENCE and not model:
+        entries = await inference_catalog_entries()
+        model = _fallback_inference_api_model_id(resolved=model, entries=entries.vad)
     sample_rate = _resolve_int(
         override_value=override.sample_rate,
-        company_value=None,
+        company_value=profile.sample_rate if profile else None,
         default_value=cfg.default_sample_rate,
     )
     threshold = _resolve_float(
@@ -654,7 +642,7 @@ async def get_vad_client(
         threshold=threshold,
         source_provider=_value_source(
             override_value=override.provider,
-            company_value=None,
+            company_value=profile.provider if profile else None,
         ),
     )
 
@@ -662,49 +650,8 @@ async def get_vad_client(
         cfg=cfg,
         provider_name=provider_name,
         model=model,
-        sample_rate=sample_rate,
         threshold=threshold,
         timeout_s=timeout_s,
-        secrets=None,
-    )
-
-
-_TTS_MIME_BY_FORMAT: dict[str, str] = {
-    "wav": "audio/wav",
-    "mp3": "audio/mpeg",
-    "ogg": "audio/ogg",
-    "pcm": "audio/L16",
-    "lpcm": "audio/L16",
-}
-
-
-async def get_stt_streamer(
-    *,
-    company_id: str,
-    override: SpeechOverride | None = None,
-    sample_rate: int = 16000,
-) -> BaseSTTStreamer:
-    """Получить streaming STT-клиента (tier-резолв как у ``get_stt_client``).
-
-    Возвращает ``BaseSTTStreamer``. Для провайдеров без native streaming
-    под капотом — ``BufferedSTTStreamer`` поверх batch-клиента.
-
-    ``sample_rate`` обязателен: PCM от источника должен быть на известной
-    частоте дискретизации (обычно 16000 для voice-сессии).
-    """
-    if sample_rate <= 0:
-        raise ValueError("voice_resolver.get_stt_streamer: sample_rate must be > 0.")
-
-    stt_client = await get_stt_client(company_id=company_id, override=override)
-    language = None
-    if override is not None and override.language:
-        language = override.language
-    else:
-        language = require_voice_resolver().voice.stt.default_language
-    return BufferedSTTStreamer(
-        stt_client=stt_client,
-        sample_rate=sample_rate,
-        language=language,
     )
 
 
@@ -718,40 +665,13 @@ async def get_tts_streamer(
     Возвращает ``BaseTTSStreamer``. Для провайдеров без native streaming
     — ``BatchBackedTTSStreamer`` поверх batch-клиента + ``VoiceChunker``.
     """
-    _validate_company_id(company_id)
-    override = _validate_override(override)
-    cfg = require_voice_resolver().voice.tts
-    company_row = await _load_company_override(
-        company_id=company_id, kind="tts", provider=override.provider
-    )
-
-    provider_name = _resolve_str(
-        override_value=override.provider,
-        company_value=company_row.provider if company_row else None,
-        default_value=cfg.provider,
-    )
-    response_format = _resolve_str(
-        override_value=override.response_format,
-        company_value=company_row.response_format if company_row else None,
-        default_value=cfg.default_response_format,
-    )
-    sample_rate = _resolve_int(
-        override_value=override.sample_rate,
-        company_value=company_row.sample_rate if company_row else None,
-        default_value=cfg.default_sample_rate,
-    )
-    if response_format not in _TTS_MIME_BY_FORMAT:
-        raise ValueError(
-            f"voice_resolver.get_tts_streamer: unknown response_format={response_format!r} (allowed: {sorted(_TTS_MIME_BY_FORMAT)})"
-        )
-    content_type = _TTS_MIME_BY_FORMAT[response_format]
-
-    tts_client = await get_tts_client(company_id=company_id, override=override)
+    synthesis = await _resolve_synthesis(company_id=company_id, override=override)
     return BatchBackedTTSStreamer(
-        tts_client=tts_client,
-        sample_rate=sample_rate,
-        provider_name=provider_name,
-        content_type=content_type,
+        tts_client=synthesis.client,
+        sample_rate=synthesis.sample_rate,
+        provider_name=synthesis.provider,
+        content_type=synthesis.content_type,
+        chunk_max_chars=require_voice_resolver().voice.tts.chunk_max_chars,
     )
 
 
@@ -760,12 +680,12 @@ __all__ = [
     "resolve_effective_tts_voice_for_ws",
     "resolve_stt_settings",
     "resolve_tts_pronunciation",
+    "company_speech_language",
     "get_stt_client",
     "get_tts_client",
     "get_vad_client",
-    "get_stt_streamer",
     "get_tts_streamer",
-    "invalidate_company_overrides_cache",
+    "invalidate_company_pronunciation_cache",
     "invalidate_platform_pronunciation_cache",
     "reset_voice_resolver_for_tests",
 ]

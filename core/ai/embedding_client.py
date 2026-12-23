@@ -1,88 +1,34 @@
 """
 Canonical embeddings client for OpenAI-compatible POST .../embeddings providers.
 
-Биллинг: span'ы с billing_pending_settlement — фоновая джоба settlement.
+Подтверждение и расчёт каждой партии выполняет Router.
 """
 
 from __future__ import annotations
 
-import hashlib
 import math
-import re
-from typing import ClassVar, override
+from typing import ClassVar, final
 
-import httpx2
-import tiktoken
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from httpx2 import HTTPError
+from pydantic import ValidationError
 
 import core.tracing.attributes as trace_attributes
+from core.ai.inference import count_input_tokens, invoke
 from core.ai.models.contracts import AICostOrigin
+from core.ai.providers import PROVIDER_INFERENCE
+from core.ai.retrieval_contracts import EmbeddingResponsePayload
+from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.service import BALANCE_BLOCK_OPERATION_EMBEDDING, BillingService
 from core.context import get_context
-from core.http import ProxyStrategy, get_httpx_client
 from core.logging import get_logger
 from core.models.billing_models import UsageType
-from core.platform_brand.resolver import (
-    UnknownPlatformDomainError,
-    require_brand_resolver,
-    resolve_brand,
-    resolve_context_host,
-    resolve_public_base_url,
-)
 from core.tracing.operation_span import traced_operation
 from core.types import JsonObject
 
 logger = get_logger(__name__)
 
 
-def _embedding_openrouter_attribution_headers() -> dict[str, str]:
-    host = resolve_context_host()
-    brand_resolver = require_brand_resolver()
-    primary_domain = brand_resolver.primary_platform_domain
-    brand = brand_resolver.platform_brands[primary_domain]
-    referer = f"https://{primary_domain}"
-    if host is not None and host.strip() != "":
-        normalized = host.strip()
-        try:
-            brand = resolve_brand(normalized)
-            referer = resolve_public_base_url(normalized)
-        except UnknownPlatformDomainError as exc:
-            logger.info(
-                "platform_brand_unknown_host",
-                host=normalized,
-                error=str(exc),
-            )
-    return {
-        "HTTP-Referer": referer,
-        "X-Title": f"{brand.platform_name} RAG",
-    }
-
-
-class EmbeddingResponseItem(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", allow_inf_nan=False)
-
-    index: int = Field(ge=0, strict=True)
-    embedding: list[float] = Field(min_length=1)
-
-
-class EmbeddingResponsePayload(BaseModel):
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore")
-
-    data: list[EmbeddingResponseItem] = Field(min_length=1)
-
-    def ordered_vectors(self, expected_count: int) -> list[list[float]]:
-        """Привязка к исходным текстам определяется индексом, а не порядком ответа."""
-        if len(self.data) != expected_count:
-            raise ValueError("Embedding response count does not match input count")
-        items = sorted(self.data, key=lambda item: item.index)
-        if any(item.index != position for position, item in enumerate(items)):
-            raise ValueError("Embedding response indices do not match input positions")
-        dimension = len(items[0].embedding)
-        if any(len(item.embedding) != dimension for item in items):
-            raise ValueError("Embedding response contains inconsistent dimensions")
-        return [item.embedding for item in items]
-
-
+@final
 class AIEmbeddingClient:
     """
     Canonical OpenAI-compatible embeddings transport.
@@ -92,23 +38,21 @@ class AIEmbeddingClient:
 
     def __init__(
         self,
-        api_key: str,
+        provider: str,
         *,
         billing_service: BillingService,
         cost_origin: AICostOrigin,
         model: str,
-        base_url: str,
         timeout: int = 15,
         dimension: int | None = None,
         mrl_output_dimension: int | None = None,
-        extra_headers: dict[str, str] | None = None,
     ) -> None:
-        if not api_key:
-            raise ValueError('API key is required for AIEmbeddingClient')
+        if not provider.strip():
+            raise ValueError('Embedding provider is required')
         if not model.strip():
             raise ValueError('Embedding model is required for AIEmbeddingClient')
 
-        self.api_key: str = api_key
+        self.provider: str = provider
         self.billing_service: BillingService = billing_service
         self.cost_origin: AICostOrigin = cost_origin
         self.model_name: str = model.strip()
@@ -124,16 +68,7 @@ class AIEmbeddingClient:
                 )
                 raise ValueError(message)
 
-        self._tokenizer: tiktoken.Encoding = tiktoken.get_encoding("cl100k_base")
-        self._extra_headers: dict[str, str] = dict(extra_headers) if extra_headers else {}
         self._response_dimension: int | None = None
-
-        if not base_url.strip():
-            raise ValueError("Embedding endpoint is required")
-        self.api_url: str = base_url.strip().rstrip("/")
-        if not self.api_url.endswith("/embeddings"):
-            self.api_url = f"{self.api_url}/embeddings"
-
         logger.info("embedding.service_initialized", model=self.model_name)
 
     def _embedding_lengths_ok(self, model: str, actual_dim: int) -> bool:
@@ -168,37 +103,19 @@ class AIEmbeddingClient:
         return self.model_name
 
     def count_tokens(self, texts: list[str]) -> int:
-        total = 0
-        for text in texts:
-            total += len(self._tokenizer.encode(text))
-        return total
+        return count_input_tokens(texts)
 
     async def _request_embeddings(self, texts: list[str]) -> list[list[float]]:
-        """Запрашивает embeddings у единственного настроенного model."""
-        headers = {
-            "Authorization": f"Bearer {self.api_key}",
-            "Content-Type": "application/json",
-            **_embedding_openrouter_attribution_headers(),
-        }
-        if self._extra_headers:
-            headers = {**headers, **self._extra_headers}
-
         try:
-            async with get_httpx_client(
-                timeout=self.timeout,
-                strategy=ProxyStrategy.SMART,
-            ) as client:
-                response = await client.post(
-                    self.api_url,
-                    headers=headers,
-                    json={
-                        "model": self.model_name,
-                        "input": texts,
-                    },
-                )
-        except (httpx2.HTTPError, OSError) as exc:
+            response = await invoke(
+                "embeddings", {"model": self.model_name, "input": texts}, timeout=self.timeout,
+                provider=self.provider, byok=self.cost_origin == "company",
+            )
+        except (HTTPError, OSError) as exc:
             raise ValueError(f"Embedding request failed for model {self.model_name!r}: {exc}") from exc
 
+        if response.status_code == 402 and self.cost_origin == "platform":
+            raise BillingBalanceBlockedError("Router declined the platform embedding charge")
         if response.status_code != 200:
             raise ValueError(
                 f"Embedding model {self.model_name!r} returned status {response.status_code}"
@@ -260,13 +177,14 @@ class AIEmbeddingClient:
         for offset in range(0, len(texts), self.BATCH_SIZE):
             batch = texts[offset : offset + self.BATCH_SIZE]
             token_count = self.count_tokens(batch)
-            await self.billing_service.require_balance_for_billable_operation(
-                company_id,
-                user_id,
-                operation_code=BALANCE_BLOCK_OPERATION_EMBEDDING,
-                notification_service="rag",
-                cost_origin=self.cost_origin,
-            )
+            if self.provider != PROVIDER_INFERENCE:
+                await self.billing_service.require_balance_for_billable_operation(
+                    company_id,
+                    user_id,
+                    operation_code=BALANCE_BLOCK_OPERATION_EMBEDDING,
+                    notification_service="rag",
+                    cost_origin=self.cost_origin,
+                )
             async with traced_operation(
                 "rag.embed.batch",
                 event_type="rag.embeddings",
@@ -274,7 +192,7 @@ class AIEmbeddingClient:
                 billing_usage_type=UsageType.EMBEDDING_REQUEST.value,
                 billing_resource_name=f"embedding:{resource_hint}",
                 billing_quantity=token_count,
-                billing_pending_settlement=True,
+                billing_pending_settlement=False,
                 billing_on_success_only=True,
                 billing_cost_origin=self.cost_origin,
                 extra_attributes={
@@ -320,7 +238,9 @@ class AIEmbeddingClient:
                     f"Vector length {len(vec)} is shorter than mrl_output_dimension ({n})"
                 )
             tail: list[float] = vec[:n]
-            norm = math.sqrt(sum(value * value for value in tail))
+            norm = math.hypot(*tail)
+            if not math.isfinite(norm):
+                raise ValueError("Embedding prefix norm exceeds floating-point range")
             if norm > 0.0:
                 tail = [v / norm for v in tail]
             if dense_storage:
@@ -348,31 +268,10 @@ class AIEmbeddingClient:
             'embedding dimension is not set: set dimension in config or persist verified metadata in the model catalog'
         )
 
-    def get_active_model(self) -> str | None:
-        """Возвращает настроенную модель."""
-        return self.model_name
-
     def runtime_snapshot(self, *, embedding_tokens: int) -> JsonObject:
-        """Текущее состояние runtime для записи в indexing_runtime.
-
-        Provider определяется по api_url, чтобы не лгать в логах при LitServe.
-        """
-        url = self.api_url.lower()
-        if "openrouter.ai" in url:
-            provider = "openrouter"
-        elif "8014" in url or "provider_litserve" in url or "provider-litserve" in url:
-            provider = "provider_litserve"
-        elif "api.openai.com" in url:
-            provider = "openai"
-        elif "bothub.chat" in url:
-            provider = "bothub"
-        elif "yandex" in url:
-            provider = "yandex"
-        else:
-            provider = "custom_openai_compatible"
+        """Хранить идентификатор провайдера и модель без адреса и ключа."""
         snap: JsonObject = {
-            "provider": provider,
-            "api_url": self.api_url,
+            "provider": self.provider,
             "model_used": self.model,
             "dimension": self.get_embedding_dimension(),
             "embedding_tokens": embedding_tokens,
@@ -380,32 +279,3 @@ class AIEmbeddingClient:
         if self.mrl_output_dimension is not None:
             snap["mrl_output_dimension"] = self.mrl_output_dimension
         return snap
-
-
-class DeterministicAIEmbeddingClient(AIEmbeddingClient):
-    """Deterministic embeddings client for tests and local mock mode."""
-
-    @override
-    async def generate_embeddings(self, texts: list[str]) -> list[list[float]]:
-        dim = self.get_embedding_dimension()
-        embeddings: list[list[float]] = []
-        for source_text in texts:
-            vector = [0.0] * dim
-            tokens = re.findall(r"[\w]+", source_text.lower(), flags=re.UNICODE)
-            if not tokens:
-                tokens = ["__empty__"]
-
-            def add_feature(feature: str, weight: float = 1.0) -> None:
-                digest = hashlib.sha256(feature.encode("utf-8")).digest()
-                idx = int.from_bytes(digest[:4], "big") % dim
-                sign = 1.0 if digest[4] % 2 == 0 else -1.0
-                vector[idx] += sign * weight
-
-            for token in tokens:
-                add_feature(token)
-            add_feature(f"__document__:{source_text}", weight=0.125)
-            norm = math.sqrt(sum(value * value for value in vector))
-            if norm == 0.0:
-                raise ValueError("Mock embedding norm is zero")
-            embeddings.append([value / norm for value in vector])
-        return embeddings

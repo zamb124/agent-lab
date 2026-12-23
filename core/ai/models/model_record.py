@@ -10,6 +10,7 @@ from typing import ClassVar, Self, override
 from oxyde import Field as DbField
 from pydantic import BaseModel, Field, model_validator
 
+from core.ai.llm_config import LLMCallConfig
 from core.ai.models.contracts import (
     AIAvailabilityStatus,
     AICostOrigin,
@@ -20,11 +21,36 @@ from core.ai.providers import AICapability
 from core.models.platform_model import PlatformModel, instant_field
 from core.types import JsonObject
 
+_BLOCKED_STATUSES: tuple[AIAvailabilityStatus, ...] = ("disabled", "unavailable")
 
-class _CatalogEntry(BaseModel):
+
+def model_is_blocked(status: AIAvailabilityStatus) -> bool:
+    """Unknown health alone must not exclude a newly discovered model."""
+    return status in _BLOCKED_STATUSES
+
+
+class CatalogEntry(BaseModel):
+    availability_status: AIAvailabilityStatus
     provider: str
     model_id: str
     capabilities: tuple[AICapability, ...]
+    context_length: int | None = None
+    storage_dimension: int | None = None
+    native_dimension: int | None = None
+    mrl_output_dimension: int | None = None
+    metadata_status: AIModelMetadataStatus = "discovered"
+    is_free: bool | None = None
+
+    payload: JsonObject = Field(default_factory=dict, exclude=True)
+
+    def usable_for(self, capability: str) -> bool:
+        return not model_is_blocked(self.availability_status) and capability in self.capabilities
+
+    def choice(self) -> JsonObject:
+        option: JsonObject = {"value": self.model_id, "label": self.model_id}
+        if model_is_blocked(self.availability_status):
+            option["unavailable_reason"] = self.availability_status
+        return option
 
 
 class AIModelRecord(PlatformModel):
@@ -95,24 +121,46 @@ class AIModelRecord(PlatformModel):
         return await cls.objects.filter(provider=provider).all()
 
     @classmethod
-    async def model_ids_by_providers_asc(
-        cls, providers: list[str], capability: AICapability,
-    ) -> dict[str, list[str | JsonObject]]:
-        """One projection for the requested providers, excluding model payloads and pricing."""
-        groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
+    async def catalog_entries_by_id_unordered(
+        cls, ids: set[str], *, image_parameters: bool = False,
+    ) -> dict[str, CatalogEntry]:
+        """Project only routing metadata for the requested deployment entries."""
+        if not ids:
+            return {}
+        fields = ["provider", "model_id", "capabilities", "availability_status", "is_free", "context_length"]
+        if image_parameters:
+            fields.append("payload")
+        rows = await cls.objects.filter(ai_model_id__in=list(ids)).values(*fields).all()
+        return {f"{entry.provider}:{entry.model_id}": entry for entry in map(CatalogEntry.model_validate, rows)}
+
+    @classmethod
+    async def catalog_entries_asc(
+        cls, providers: list[str], *, dimensions: bool = False,
+    ) -> list[CatalogEntry]:
+        """One ordered projection, without provider payloads or pricing."""
         if not providers:
-            return groups
-        # Keep the editor and chat in the same order even when their query plans differ.
+            return []
+        fields = ["provider", "model_id", "capabilities", "availability_status"]
+        if dimensions:
+            fields.extend(("storage_dimension", "native_dimension", "mrl_output_dimension", "metadata_status"))
         rows = await (
             cls.objects.filter(provider__in=providers)
             .order_by("provider", "model_id")
-            .values("provider", "model_id", "capabilities")
+            .values(*fields)
             .all()
         )
-        for row in rows:
-            entry = _CatalogEntry.model_validate(row)
+        return [CatalogEntry.model_validate(row) for row in rows]
+
+    @classmethod
+    async def model_ids_by_providers_asc(
+        cls, providers: list[str], capability: AICapability,
+    ) -> dict[str, list[str | JsonObject]]:
+        groups: dict[str, list[str | JsonObject]] = {provider: [] for provider in providers}
+        for entry in await cls.catalog_entries_asc(providers):
             if capability in entry.capabilities:
-                groups[entry.provider].append(entry.model_id)
+                groups[entry.provider].append(
+                    entry.choice() if model_is_blocked(entry.availability_status) else entry.model_id
+                )
         return groups
 
     @classmethod
@@ -135,6 +183,13 @@ class AIModelRecord(PlatformModel):
             previous = incoming.get(key) or stored.get(key)
             if previous is not None and previous.artificial_analysis is not None and row.artificial_analysis is None:
                 row = row.model_copy(update={"artificial_analysis": previous.artificial_analysis})
+            # Discovery cannot undo a policy block. Recovery from an outage
+            # requires an explicit status, not a provider omitting this field.
+            if previous is not None and (
+                previous.availability_status == "disabled"
+                or (previous.availability_status == "unavailable" and row.availability_status == "unknown")
+            ):
+                row = row.model_copy(update={"availability_status": previous.availability_status})
             incoming[key] = row
 
         # Providers already sync concurrently. Bound writes per provider and keep
@@ -143,7 +198,18 @@ class AIModelRecord(PlatformModel):
         for batch in batched(changes, 4):
             async with asyncio.TaskGroup() as group:
                 for row in batch:
-                    _ = group.create_task(cls.set(row))
+                    existing = stored.get(row.ai_model_id)
+                    if existing is None:
+                        _ = group.create_task(cls.set(row))
+                        continue
+                    # Don't overwrite an independent status or score update
+                    # committed between the projection and this metadata write.
+                    fields = set(cls.model_fields) - {"ai_model_id", "provider", "model_id"}
+                    if existing.availability_status == row.availability_status:
+                        fields.discard("availability_status")
+                    if existing.artificial_analysis == row.artificial_analysis:
+                        fields.discard("artificial_analysis")
+                    _ = group.create_task(row.save(update_fields=fields))
         return len(incoming)
 
     @classmethod
@@ -202,7 +268,8 @@ class ResolvedAIModel(BaseModel):
     dimension: int | None = None
     mrl_output_dimension: int | None = None
     cost_origin: AICostOrigin = "platform"
-    fallback_models: tuple[JsonObject, ...] = Field(default_factory=tuple)
+    connection_id: str | None = Field(default=None, exclude=True, repr=False)
+    fallback_models: tuple[LLMCallConfig, ...] = Field(default_factory=tuple)
     model_record: AIModelRecord | None = None
     metadata: JsonObject = Field(default_factory=dict)
 
@@ -217,9 +284,6 @@ class ResolvedAIModel(BaseModel):
         if self.capability == AICapability.EMBEDDING:
             return f"embedding:{self.model or 'embedding'}"
         if self.capability == AICapability.RERANK:
-            resource = self.metadata.get("billing_resource_id")
-            if isinstance(resource, str) and resource.strip():
-                return f"rerank:{resource.strip()}"
             return f"rerank:{self.model or 'rerank'}"
         return f"llm:{self.model or 'unknown'}"
 

@@ -3,12 +3,13 @@
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import ClassVar, Literal, Self
+from uuid import UUID
 
 from oxyde import Field as DbField
 from oxyde import Index, execute_raw
 
 from core.models.platform_model import PlatformModel, instant_field, numeric_field
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject, SqlParameterValue, require_json_object
 from core.utils.time import utcnow
 
 
@@ -17,6 +18,9 @@ class RouterOperation(PlatformModel):
     __global_model__: ClassVar[bool] = True
 
     operation_id: str = DbField(db_pk=True)
+    parent_id: str | None = DbField(default=None)
+    selection_digest: str | None = DbField(default=None)
+    model_attempt: int | None = DbField(default=None)
     company_id: str = DbField(db_index=True)
     project_id: str = DbField()
     user_id: str = DbField()
@@ -44,6 +48,7 @@ class RouterOperation(PlatformModel):
         indexes: list[Index] = [
             Index(["company_id", "principal_id", "created_at"]),
             Index(["company_id", "project_id", "created_at"]),
+            Index(["parent_id"], where="parent_id IS NOT NULL"),
             Index(["company_id", "state"], where="held_rub > 0"),
         ]
 
@@ -81,16 +86,25 @@ class RouterOperation(PlatformModel):
 
     @classmethod
     async def held_for_company(cls, company_id: str) -> Decimal:
+        held, _ = await cls.admission_snapshot(company_id, None)
+        return held
+
+    @classmethod
+    async def admission_snapshot(cls, company_id: str, scope: str | None) -> tuple[Decimal, Self | None]:
+        """Read outstanding holds and a possible replay together, after acquiring the company lock."""
         rows = await execute_raw(
-            "SELECT COALESCE(SUM(held_rub),0)::text AS held FROM router_operations "
-            + "WHERE company_id=$1 AND held_rub > 0",
-            [company_id],
+            "SELECT COALESCE(SUM(held_rub),0)::text AS held, "
+            + "(SELECT row_to_json(r)::text FROM router_operations r "
+            + "WHERE r.company_id=$1 AND r.scope_digest=$2::text) AS prior "
+            + "FROM router_operations WHERE company_id=$1 AND held_rub > 0",
+            [company_id, scope],
             using="shared",
         )
-        held = require_json_object(rows[0], "router holds")["held"]
-        if not isinstance(held, str):
-            raise TypeError("Invalid Router hold total")
-        return Decimal(held)
+        row = require_json_object(rows[0], "router admission")
+        held, prior = row["held"], row["prior"]
+        if not isinstance(held, str) or (prior is not None and not isinstance(prior, str)):
+            raise TypeError("Invalid Router admission snapshot")
+        return Decimal(held), cls.model_validate_json(prior) if prior is not None else None
 
     @classmethod
     async def daily_totals(
@@ -118,6 +132,37 @@ class RouterOperation(PlatformModel):
                 raise TypeError("Invalid Router daily total")
             result[subject] = Decimal(charged), Decimal(held), byok
         return result
+
+    @classmethod
+    async def project_by_created_at_desc(
+        cls, company_id: str, project_id: str, *, limit: int, operation_id: UUID | None, before: tuple[datetime, str] | None,
+    ) -> list[Self]:
+        """Bounded read of one company's project, independent of key rotation."""
+        if not 1 <= limit <= 100:
+            raise ValueError("Invalid Router activity limit")
+        # Oxyde does not support __lt on text. Compare the exact ORDER BY pair
+        # in PostgreSQL so equal timestamps cannot skip or repeat operations.
+        params: list[SqlParameterValue] = [company_id, project_id, limit]
+        where = "company_id = $1 AND project_id = $2"
+        if before is not None:
+            params.extend(before)
+            where += " AND (created_at, operation_id) < ($4::timestamptz, $5::text)"
+        if operation_id is not None:
+            params.append(str(operation_id))
+            where += f" AND (operation_id = ${len(params)} OR parent_id = ${len(params)})"
+        rows = await execute_raw(
+            f"SELECT row_to_json(r)::text AS item FROM router_operations r WHERE {where} "
+            + "ORDER BY created_at DESC, operation_id DESC LIMIT $3",
+            params,
+            using="shared",
+        )
+        operations: list[Self] = []
+        for row in rows:
+            item = require_json_object(row, "router activity")["item"]
+            if not isinstance(item, str):
+                raise TypeError("Invalid Router activity row")
+            operations.append(cls.model_validate_json(item))
+        return operations
 
     @classmethod
     async def pending_by_created_at_asc(cls, company_id: str, before: datetime, *, limit: int) -> list[Self]:

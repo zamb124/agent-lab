@@ -56,6 +56,10 @@ class BaseTTSStreamer(ABC):
     def sample_rate(self) -> int:
         """Частота дискретизации (Гц)."""
 
+    def create_chunker(self) -> VoiceChunker:
+        """Независимый буфер для одной последовательности синтеза."""
+        return VoiceChunker()
+
     @abstractmethod
     async def synthesize_chunk(self, text: str) -> bytes:
         """Синтезировать один готовый кусок текста → аудиобайты."""
@@ -130,32 +134,21 @@ class BatchBackedTTSStreamer(BaseTTSStreamer):
         return result.audio_bytes
 
     @override
+    def create_chunker(self) -> VoiceChunker:
+        return VoiceChunker(chunk_max_chars=self._chunk_max_chars, min_words=self._min_words)
+
+    @override
     async def astream(
         self,
         text_stream: AsyncIterator[str],
     ) -> AsyncIterator[bytes]:
-        chunker = VoiceChunker(
-            chunk_max_chars=self._chunk_max_chars,
-            min_words=self._min_words,
-        )
-
+        chunker = self.create_chunker()
         async for text_piece in text_stream:
-            if not text_piece:
-                continue
-            chunks = chunker.feed(text_piece)
-            for speakable in chunks:
-                if not sanitize_text_for_speech_backend(speakable).strip():
-                    continue
-                audio = await self.synthesize_chunk(speakable)
-                if audio:
+            for speakable in chunker.feed(text_piece):
+                if audio := await self.synthesize_chunk(speakable):
                     yield audio
-
-        tails = chunker.flush()
-        for tail in tails:
-            if not sanitize_text_for_speech_backend(tail).strip():
-                continue
-            audio = await self.synthesize_chunk(tail)
-            if audio:
+        for tail in chunker.flush():
+            if audio := await self.synthesize_chunk(tail):
                 yield audio
 
 

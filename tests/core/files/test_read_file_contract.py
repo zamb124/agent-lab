@@ -23,35 +23,31 @@ from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import (
     assert_checksum_stable,
     assert_extract_read_lane,
-    build_corpus_extract,
     expected_layout_kind,
     read_args_for,
     read_corpus_raw,
     require_corpus_bytes,
 )
+from tests.fixtures.file_reader import CorpusReader
 
 _BIG_TEXT = "book-war-and-peace-1225p.txt"
 _SMALL_TEXT = "book-war-and-peace-1p.txt"
 _CSV = "csv-with-escaped-commas.csv"
 _XLSX = "2023-half-year-analyses-by-segment.xlsx"
 
-_PIPELINE_POSITIVE = POSITIVE
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry", _PIPELINE_POSITIVE, ids=lambda e: e.relative_path)
+@pytest.mark.parametrize("entry", POSITIVE, ids=lambda e: e.relative_path)
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_corpus_extract_pipeline_invariants(
+    corpus_reader: CorpusReader,
     entry: CorpusFile,
     unique_id: str,
-    mock_llm_with_queue,
 ) -> None:
     """Universal Pages + read_lane + checksum для каждого текстового файла корпуса."""
     raw = require_corpus_bytes(entry)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    _, extract = await corpus_reader(entry)
     raw_result = None
     if extract.kind not in (FileReadKind.PDF, FileReadKind.SPREADSHEET, FileReadKind.IMAGE, FileReadKind.ARCHIVE):
         raw_result = await read_corpus_raw(entry, unique_id=unique_id)
@@ -65,28 +61,26 @@ async def test_corpus_extract_pipeline_invariants(
     assert_extract_read_lane(entry, extract)
     assert extract.page_layout.kind == expected_layout_kind(extract, raw_result)
     assert extract.page_layout.pages_total == len(extract.pages)
+    assert extract.page_layout.pages_total is not None
     assert extract.page_layout.pages_total >= entry.expected_min_pages
     assert_checksum_stable(raw, extract)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("entry", _PIPELINE_POSITIVE, ids=lambda e: e.relative_path)
+@pytest.mark.parametrize("entry", POSITIVE, ids=lambda e: e.relative_path)
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_corpus_first_page_render_completes(
+    corpus_reader: CorpusReader,
     entry: CorpusFile,
-    unique_id: str,
-    mock_llm_with_queue,
 ) -> None:
     """Первая страница: COMPLETE, если влезает в budget; иначе честный BUDGET_EXHAUSTED."""
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    _, extract = await corpus_reader(entry)
     args = read_args_for(entry, page_start=0, page_end=0, budget=MAX_READ_BUDGET)
     rendered = await render_file_result(extract, args, tool_name="read_file", budget=MAX_READ_BUDGET)
 
     assert rendered.success is True
     assert rendered.pages_processed >= 1
+    assert extract.page_layout.pages_total is not None
     if extract.page_layout.pages_total <= 1:
         if rendered.stop_reason == StopReason.BUDGET_EXHAUSTED:
             assert rendered.truncated is True
@@ -108,32 +102,23 @@ async def test_corpus_first_page_render_completes(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_big_text_splits_into_virtual_pages(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _BIG_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    _, extract = await corpus_reader(_BIG_TEXT)
     assert extract.read_lane == ReadLane.TEXT
     assert extract.page_layout.kind == PageLayoutKind.VIRTUAL
     assert extract.page_layout.page_size > 0
+    assert extract.page_layout.pages_total is not None
     assert extract.page_layout.pages_total > 1
 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_budget_truncates_and_offers_continuation(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _BIG_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_BIG_TEXT)
     args = read_args_for(entry, budget=2_000)
     result = await render_file_result(extract, args, tool_name="read_file", budget=2_000)
 
@@ -151,15 +136,10 @@ async def test_budget_truncates_and_offers_continuation(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_drilldown_reads_next_window_from_same_extract(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _BIG_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_BIG_TEXT)
     first = await render_file_result(
         extract, read_args_for(entry, budget=2_000), tool_name="read_file", budget=2_000
     )
@@ -178,15 +158,10 @@ async def test_drilldown_reads_next_window_from_same_extract(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_small_text_completes_within_budget(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _SMALL_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_SMALL_TEXT)
     result = await render_file_result(
         extract, read_args_for(entry), tool_name="read_file", budget=MAX_READ_BUDGET
     )
@@ -197,15 +172,10 @@ async def test_small_text_completes_within_budget(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_csv_virtual_pages_respect_row_boundaries(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _CSV)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    _, extract = await corpus_reader(_CSV)
     assert extract.page_layout.kind == PageLayoutKind.VIRTUAL
     for page in extract.pages:
         if page.text and "\n" in page.text:
@@ -214,15 +184,10 @@ async def test_csv_virtual_pages_respect_row_boundaries(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_xlsx_uses_native_page_layout(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _XLSX)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_XLSX)
     assert extract.page_layout.kind == PageLayoutKind.NATIVE
     result = await render_file_result(
         extract, read_args_for(entry), tool_name="read_file", budget=MAX_READ_BUDGET
@@ -232,15 +197,11 @@ async def test_xlsx_uses_native_page_layout(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_page_start_out_of_range_reports_stop_reason(
-    unique_id: str,
-    mock_llm_with_queue,
+    corpus_reader: CorpusReader,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _SMALL_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_SMALL_TEXT)
+    assert extract.page_layout.pages_total is not None
     huge = extract.page_layout.pages_total + 5
     result = await render_file_result(
         extract,

@@ -1,0 +1,11 @@
+FROM rust:1.100.1-bookworm AS build
+WORKDIR /build
+COPY apps/router/Cargo.toml apps/router/Cargo.lock ./
+COPY apps/router/src ./src
+RUN cargo build --locked --release
+
+FROM debian:bookworm-slim
+COPY --from=build /build/target/release/linnex-router /usr/local/bin/linnex-router
+USER 65532:65532
+EXPOSE 8030
+ENTRYPOINT ["/usr/local/bin/linnex-router"]

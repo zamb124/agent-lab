@@ -19,7 +19,14 @@ from tests.ui.e2e.networkle_activity_tasks_helpers import (
 )
 from tests.ui.e2e.office_e2e_helpers import office_api_create_catalog
 from tests.ui.e2e.sync_e2e_helpers import sync_api_create_group_channel
-from tests.ui.e2e.ui_gallery import CO, VIEWPORTS, capture_dialog
+from tests.ui.e2e.ui_gallery import (
+    CO,
+    CRAWL_PAGE,
+    CRAWL_PATH,
+    SYSTEM_FRONTEND,
+    VIEWPORTS,
+    capture_dialog,
+)
 from tests.ui.e2e.wiki_e2e_helpers import wiki_api_create_page
 from tests.ui.e2e.worktracker_e2e_helpers import (
     worktracker_api_create_board,
@@ -86,6 +93,14 @@ _PROPS: dict[str, dict[str, object]] = {
 }
 
 # Привязка к настоящему тегу ловит случай, когда по kind открылось другое окно.
+_CRAWL_DIALOGS = {
+    "frontend.crawl_domain_add": "frontend-crawl-domain-add-modal",
+    "frontend.crawl_domain_edit": "frontend-crawl-domain-edit-modal",
+    "frontend.crawl_profile_settings": "frontend-crawl-profile-settings-modal",
+    "frontend.crawl_url_add": "frontend-crawl-url-add-modal",
+    "frontend.crawl_url_detail": "frontend-crawl-url-detail-modal",
+}
+
 _DIALOGS = {
     "networkle.access_request": "networkle-access-request-modal",
     "networkle.activity_task_create": "networkle-activity-task-create-modal",
@@ -142,11 +157,6 @@ _DIALOGS = {
     "frontend.api_key_edit": "frontend-edit-api-key-modal",
     "frontend.balance_grant": "frontend-balance-grant-modal",
     "frontend.billing_topup": "frontend-topup-modal",
-    "frontend.crawl_domain_add": "frontend-crawl-domain-add-modal",
-    "frontend.crawl_domain_edit": "frontend-crawl-domain-edit-modal",
-    "frontend.crawl_profile_settings": "frontend-crawl-profile-settings-modal",
-    "frontend.crawl_url_add": "frontend-crawl-url-add-modal",
-    "frontend.crawl_url_detail": "frontend-crawl-url-detail-modal",
     "frontend.embed_create": "frontend-create-embed-modal",
     "frontend.lead_form": "frontend-lead-form-modal",
     "frontend.namespace_create": "frontend-namespace-create-modal",
@@ -314,26 +324,43 @@ async def _examples(page: Page, kind: str, origin: str, auth_token: str, uid: st
 @pytest.mark.usefixtures("sync_ui", "shop_ui")
 @pytest.mark.parametrize("kind", _DIALOGS)
 async def test_dialog(ui_page_system: Page, kind: str, auth_token_system: str, unique_id: str) -> None:
-    page = ui_page_system
     service = kind.split(".")[0]
     if service == "platform":
         service = "shop" if kind in {"platform.catalog_product_picker", "platform.zone_editor"} else "frontend"
-    tag = _DIALOGS[kind]
+    await _inspect_dialog(
+        ui_page_system, service, f"{CO}:{_HOSTS[service]}", kind, _DIALOGS[kind], auth_token_system, unique_id,
+        route_tag="flow-editor-page" if service == "flows" else None,
+    )
+
+
+@pytest.mark.parametrize("kind", _CRAWL_DIALOGS)
+async def test_crawl_dialog(
+    ui_page_system_admin: Page, kind: str, system_admin_page_token: str, unique_id: str,
+) -> None:
+    await _inspect_dialog(
+        ui_page_system_admin, "frontend", f"{SYSTEM_FRONTEND}/{CRAWL_PATH}", kind, _CRAWL_DIALOGS[kind],
+        system_admin_page_token, unique_id, route_tag=CRAWL_PAGE,
+    )
+
+
+async def _inspect_dialog(
+    page: Page, service: str, url: str, kind: str, tag: str, token: str, unique_id: str, *, route_tag: str | None,
+) -> None:
     sheet = tag.endswith("-sheet")
     incoming = kind == "sync.call_incoming"
     errors: list[str] = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     await page.emulate_media(reduced_motion="reduce")
     await page.set_viewport_size(VIEWPORTS["mobile" if sheet else "desktop"])
-    response = await page.goto(f"{CO}:{_HOSTS[service]}", wait_until="domcontentloaded")
+    response = await page.goto(url, wait_until="domcontentloaded")
     assert response and response.ok
     app = page.locator(f"{service}-app")
     await app.locator("platform-modal-stack").first.wait_for(state="attached", timeout=20_000)
-    if service == "flows":
+    if route_tag:
         # The route module registers its modals after the application shell has mounted.
-        await app.locator("flow-editor-page").first.wait_for(state="visible", timeout=20_000)
+        await app.locator(route_tag).first.wait_for(state="visible", timeout=20_000)
     await page.wait_for_load_state("networkidle", timeout=20_000)
-    props = await _examples(page, kind, await page.evaluate("location.origin"), auth_token_system, unique_id)
+    props = await _examples(page, kind, await page.evaluate("location.origin"), token, unique_id)
     await app.evaluate(
         """(app, {kind, props, sheet}) => {
             if (kind === 'platform.catalog_product_picker') props.onPick = () => {};

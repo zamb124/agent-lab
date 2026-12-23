@@ -14,6 +14,7 @@ from pathlib import Path
 
 from opentelemetry.trace import Span
 
+from core.ai.router_flow import ProxyTurn
 from core.config import get_settings
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.file_ref import FileRef, FileRefSource, file_id_from_download_url
@@ -85,11 +86,11 @@ from core.files.reader.service import (
     SourceInput,
     guess_mime,
     is_file_ref_source,
-    iter_pdf_read_pages,
     media_layout,
     page_text_for_merge,
     page_text_usable,
     pdf_page_count,
+    read_pdf_pages,
     run_vision_on_image_bytes,
 )
 from core.files.reader.universal import (
@@ -349,7 +350,6 @@ async def _vision_ocr_image_bytes(
             vision_model=options.vision_model,
             compression=options.compression,
             ocr=options.image_mode == "ocr",
-            trace_name="core.files.reader.page_vision",
         )
         if image_checksum is not None:
             await store_vision_image(
@@ -615,14 +615,12 @@ async def _rehydrate_nested_from_raw(
 
     warnings: list[str] = []
     indices = {page.index for page in extract.pages}
-    source_pages = list(
-        iter_pdf_read_pages(
-            raw,
-            resolved_name,
-            page_indices=indices,
-            force_raster=False,
-            warnings=warnings,
-        )
+    source_pages = await asyncio.to_thread(
+        read_pdf_pages,
+        raw,
+        page_indices=indices,
+        force_raster=False,
+        warnings=warnings,
     )
     by_index = {page.index: page for page in source_pages}
     pages = []
@@ -910,15 +908,12 @@ async def _extract_document_inner(
             },
         ):
             source_pages = await asyncio.to_thread(
-                list,
-                iter_pdf_read_pages(
-                    resolved_raw,
-                    resolved_name,
-                    page_indices=target_indices,
-                    force_raster=force_vision,
-                    allow_raster=analyze,
-                    warnings=warnings,
-                ),
+                read_pdf_pages,
+                resolved_raw,
+                page_indices=target_indices,
+                force_raster=force_vision,
+                allow_raster=analyze,
+                warnings=warnings,
             )
         kind = FileReadKind.PDF
         mime_type = "application/pdf"
@@ -1382,6 +1377,7 @@ async def read_files_to_envelope(
     args: ReadFileArgs,
     *,
     tool_name: str,
+    summary_turn: ProxyTurn | None = None,
     archive_budget: ArchiveBudget | None = None,
 ) -> ReadFileEnvelope:
     total_files = len(file_refs)
@@ -1484,6 +1480,7 @@ async def read_files_to_envelope(
                     file_result = await render_file_result(
                         extract,
                         args,
+                        summary_turn=summary_turn.part(index) if summary_turn else None,
                         tool_name=tool_name,
                         budget=file_budget,
                         source=current_ref,

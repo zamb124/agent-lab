@@ -19,20 +19,20 @@
  *   - 'clear-override'  {} — родитель шлёт DELETE для capability.
  */
 
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, TemplateResult } from 'lit';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
 import '@platform/lib/components/fields/platform-field.js';
-import '@platform/lib/components/glass-button.js';
-import '@platform/lib/components/platform-icon.js';
+import '@platform/lib/components/platform-button.js';
 
-import { catalogOption, LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER, modelEnumConfig } from './model-choice.js';
-
-const _CUSTOM_REF_PREFIX = 'custom:';
+import { availableFirst, catalogChoice, catalogChoices, flowUIText } from '../../flow-ui/utils/text.js';
+import {
+    catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER,
+    matchesFallbackPayer, modelEnumConfig, usesCompanyConnection, type FallbackDraft,
+} from './model-choice.js';
 
 interface ProviderModelOption {
     value?: unknown;
-    id?: unknown;
     label?: unknown;
     dimension?: unknown;
     mrl_output_dimension?: unknown;
@@ -46,11 +46,6 @@ interface ProviderCatalogItem {
     models?: Array<string | ProviderModelOption>;
     tooltip_key?: string;
     byok_allowed?: boolean;
-}
-
-interface FallbackModel {
-    provider: string;
-    model: string;
 }
 
 type FieldChangeDetail = { value?: unknown };
@@ -71,13 +66,6 @@ function isProviderModelOption(item: unknown): item is ProviderModelOption {
     return isRecord(item);
 }
 
-function unknownItems(value: unknown): unknown[] {
-    if (!Array.isArray(value)) return [];
-    const items: unknown[] = [];
-    for (const item of value) items.push(item);
-    return items;
-}
-
 export class PlatformLlmConfigEditor extends PlatformElement {
     static i18nNamespace = 'frontend';
 
@@ -85,6 +73,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         config: { type: Object },
         capability: { type: String },
         providerCatalog: { type: Array },
+        providerFixed: { type: Boolean },
         platformModel: { type: String },
         costOrigin: { type: String },
         keyMasked: { type: String },
@@ -94,6 +83,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     declare config: Record<string, unknown>;
     declare capability: string;
     declare providerCatalog: ProviderCatalogItem[];
+    declare providerFixed: boolean;
     declare platformModel: string | null;
     declare costOrigin: string | null;
     declare keyMasked: string | null;
@@ -185,15 +175,12 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         this.config = {};
         this.capability = '';
         this.providerCatalog = [];
+        this.providerFixed = false;
         this.platformModel = '';
         this.costOrigin = null;
         this.keyMasked = null;
         this.clearable = false;
         this.readOnly = false;
-    }
-
-    _isCustomProvider(value: unknown): boolean {
-        return typeof value === 'string' && value.startsWith(_CUSTOM_REF_PREFIX);
     }
 
     _isLinnexLlmProvider(value: unknown): boolean {
@@ -232,23 +219,19 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         const value = e.detail.value;
         const currentProvider = textOrEmpty(this.config?.provider);
         const patch: Record<string, unknown> = { provider: value };
-        if (this._isCustomProvider(value)) {
-            patch.api_key = null;
-            patch.base_url = null;
-            patch.extra_request_headers = null;
-        }
-        if (this._isLinnexLlmProvider(value)) {
-            patch.api_key = null;
-            patch.base_url = null;
-            patch.folder_id = null;
-            patch.extra_request_headers = null;
-            patch.model = LINNEX_LLM_AUTO_MODEL;
-        }
-        if (!this._isLinnexLlmProvider(value) && value !== currentProvider) {
-            patch.model = null;
-            patch.dimension = null;
-            patch.mrl_output_dimension = null;
-        }
+        if (this.providerFixed || value === currentProvider || !this._catalog().some(item => item.value === value)) return;
+        // Provider-specific settings and credentials must never follow a new destination.
+        patch.api_key = null;
+        patch.base_url = null;
+        patch.folder_id = null;
+        patch.extra_request_headers = null;
+        patch.fallback_models = [];
+        patch.voice = null;
+        patch.language = null;
+        patch.sample_rate = null;
+        patch.model = null;
+        patch.dimension = null;
+        patch.mrl_output_dimension = null;
         this._emitChange(patch);
     }
 
@@ -271,6 +254,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             throw new Error('platform-llm-config-editor: model change expects detail.value string');
         }
         const value = blankToNull(e.detail.value);
+        const provider = textOrEmpty(this.config?.provider);
+        if (value !== null && !this._modelOptionsForProvider(provider).some(item => item.value === value && !item.disabledReason)) return;
         const patch: Record<string, unknown> = { model: value };
         if (this._isEmbeddingCapability()) {
             const selected = this._selectedProviderModels()
@@ -329,85 +314,30 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         return Array.isArray(selected?.models) ? selected.models : [];
     }
 
-    _modelOptionsForProvider(provider: string): Array<{ value: string; label: string }> {
-        return this._providerModelsFor(provider).map(catalogOption);
+    _modelOptionsForProvider(provider: string) {
+        return catalogChoices(this._providerModelsFor(provider).map(catalogOption), this.platformLocale);
     }
 
-    _fallbackModels(): FallbackModel[] {
-        const raw = unknownItems(this.config?.fallback_models);
-        return raw
-            .filter((item): item is Record<string, unknown> => isRecord(item))
-            .map((item) => ({
-                provider: typeof item.provider === 'string' ? item.provider : '',
-                model: typeof item.model === 'string' ? item.model : '',
-            }))
-            .filter((item) => item.provider || item.model);
+    _fallbackModels(): FallbackDraft[] {
+        return fallbackDrafts(this.config?.fallback_models);
     }
 
-    _updateFallbackModels(items: FallbackModel[]): void {
-        const next = items
-            .filter((item) => item && typeof item === 'object')
-            .map((item) => ({
-                provider: typeof item.provider === 'string' ? item.provider.trim() : '',
-                model: typeof item.model === 'string' ? item.model.trim() : '',
-            }))
-            .filter((item) => item.provider || item.model);
-        this._emitChange({ fallback_models: next.length > 0 ? next : null });
+    _updateFallbackModels(items: FallbackDraft[]): void {
+        this._emitChange({ fallback_models: items.length ? items : null });
     }
 
-    _fallbackProviderCatalog(): ProviderCatalogItem[] {
-        const providers = this._catalog().filter((p) => {
-            if (!p || typeof p.value !== 'string' || p.value.length === 0) {
-                return false;
-            }
-            if (this.costOrigin === 'company') {
-                return p.kind === 'custom';
-            }
-            return true;
-        });
-        return providers;
-    }
-
-    _fallbackProviderEnumConfig(): { values: Array<{ value: string; label: string }> } {
-        return {
-            values: this._fallbackProviderCatalog().map(catalogOption),
-        };
-    }
-
-    _fallbackDefaultProvider(): string {
-        const providers = this._fallbackProviderCatalog();
-        if (providers.length === 0) {
-            return '';
-        }
-        const currentProvider = typeof this.config?.provider === 'string' ? this.config.provider : '';
-        if (providers.some((p) => p.value === currentProvider)) {
-            return currentProvider;
-        }
-        const first = providers[0];
-        return first === undefined ? '' : textOrEmpty(first.value);
-    }
-
-    _fallbackDefaultModel(provider: string): string {
-        if (this._isLinnexLlmProvider(provider)) {
-            return LINNEX_LLM_AUTO_MODEL;
-        }
-        const first = this._modelOptionsForProvider(provider)[0];
-        return first ? first.value : '';
+    private _fallbackProviders() {
+        return this._catalog().map(item => {
+            const option = catalogChoice(catalogOption(item), this.platformLocale);
+            if (option.disabledReason || matchesFallbackPayer(option.value, this.costOrigin === 'company')) return option;
+            return { ...option, disabledReason: flowUIText(this.platformLocale, 'model_same_payer') };
+        }).sort(availableFirst);
     }
 
     _addFallbackModel(): void {
-        const provider = this._fallbackDefaultProvider();
-        if (!provider) {
-            return;
-        }
-        const next = [
-            ...this._fallbackModels(),
-            {
-                provider,
-                model: this._fallbackDefaultModel(provider),
-            },
-        ];
-        this._updateFallbackModels(next);
+        const entries = this._fallbackModels();
+        if (!this._fallbackProviders().some(item => !item.disabledReason) || !completeFallbacks(entries)) return;
+        this._updateFallbackModels([...entries, {}]);
     }
 
     _removeFallbackModel(index: number): void {
@@ -435,13 +365,9 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         }
         const provider = e.detail.value;
         const next = this._fallbackModels();
-        if (!next[index]) {
-            return;
-        }
-        next[index] = {
-            provider,
-            model: this._fallbackDefaultModel(provider),
-        };
+        if (!next[index] || next[index].provider === provider) return;
+        if (!this._fallbackProviders().some(item => item.value === provider && !item.disabledReason)) return;
+        next[index] = { provider };
         this._updateFallbackModels(next);
     }
 
@@ -450,13 +376,10 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             throw new Error('platform-llm-config-editor: fallback model change expects detail.value string');
         }
         const next = this._fallbackModels();
-        if (!next[index]) {
-            return;
-        }
-        next[index] = {
-            ...next[index],
-            model: e.detail.value,
-        };
+        const provider = next[index]?.provider;
+        if (!provider || !this._fallbackProviders().some(item => item.value === provider && !item.disabledReason)
+            || !this._modelOptionsForProvider(provider).some(item => item.value === e.detail.value && !item.disabledReason)) return;
+        next[index] = { ...next[index], model: e.detail.value };
         this._updateFallbackModels(next);
     }
 
@@ -468,13 +391,13 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _modelHint(provider: string, model: unknown): string {
-        if (this._isLinnexLlmProvider(provider) && (!model || model === LINNEX_LLM_AUTO_MODEL)) {
+        if (this._isLinnexLlmProvider(provider) && model === LINNEX_LLM_AUTO_MODEL) {
             return this.t('settings_page.ai_providers.linnex_llms_auto_tooltip');
         }
         if (this.capability === 'voice_stt' || this.capability === 'voice_tts' || this.capability === 'voice_vad') {
             return this.t('settings_page.ai_providers.voice_model_help');
         }
-        if (!this._isLinnexLlmProvider(provider) && !this._isCustomProvider(provider)) {
+        if (!this._isLinnexLlmProvider(provider) && !usesCompanyConnection(provider)) {
             return this.t('settings_page.ai_providers.model_required_help');
         }
         return this.t('settings_page.ai_providers.model_override_help');
@@ -492,18 +415,17 @@ export class PlatformLlmConfigEditor extends PlatformElement {
 
     override render(): TemplateResult {
         const provider = typeof this.config?.provider === 'string' ? this.config.provider : '';
-        const isCustom = this._isCustomProvider(provider);
+        const isCustom = usesCompanyConnection(provider);
         const isLinnexLlm = this._isLinnexLlmProvider(provider);
         const selectedProvider = this._selectedProviderCatalogItem();
         const byokAllowed = selectedProvider ? selectedProvider.byok_allowed !== false : true;
         const showByok = byokAllowed && !isCustom && !isLinnexLlm;
         const showFallbackPolicy = this._supportsFallbackPolicy();
-        const rawModelValue = typeof this.config?.model === 'string' ? this.config.model : '';
-        const modelValue = isLinnexLlm && !rawModelValue ? LINNEX_LLM_AUTO_MODEL : rawModelValue;
+        const modelValue = typeof this.config?.model === 'string' ? this.config.model : '';
         const modelOptions = this._modelOptionsForProvider(provider);
         const hasModels = modelOptions.length > 0;
         const fallbackModels = this._fallbackModels();
-        const fallbackProviderOptions = this._fallbackProviderEnumConfig().values;
+        const fallbackProviderOptions = this._fallbackProviders();
         const embeddingModelOption = this._selectedEmbeddingModelOption(modelValue);
         const embeddingDimension = this.config && Number.isFinite(this.config.dimension)
             ? this.config.dimension
@@ -524,21 +446,20 @@ export class PlatformLlmConfigEditor extends PlatformElement {
             : null;
 
         return html`
-            <div class="row">
+            <div class="row" @change=${(event: Event) => event.stopPropagation()}>
                 <div class="header">
                     <div>${costOriginBadge}</div>
                     <div class="actions">
                         ${this.clearable
-                            ? html`<glass-button
+                            ? html`<platform-button
                                   variant="ghost"
-                                  size="sm"
                                   ?disabled=${this.readOnly}
                                   @click=${this._onClear}
-                              >${this.t('settings_page.ai_providers.clear_override')}</glass-button>`
+                              >${this.t('settings_page.ai_providers.clear_override')}</platform-button>`
                             : ''}
                     </div>
                 </div>
-                <platform-field
+                ${this.providerFixed ? html`<strong>${selectedProvider?.label || provider}</strong>` : html`<platform-field
                     type="enum"
                     mode="edit"
                     label=${this.t('settings_page.ai_providers.provider_label')}
@@ -547,7 +468,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                     .value=${provider}
                     .config=${this._providerEnumConfig()}
                     @change=${this._onProviderChange}
-                ></platform-field>
+                ></platform-field>`}
                 ${this.platformModel
                     ? html`
                           <platform-field
@@ -563,7 +484,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                     type="enum"
                     mode="edit"
                     label=${this.t('settings_page.ai_providers.model_override_label')}
-                    .hint=${this._modelHint(provider, modelValue)}
+                    .hint=${modelOptions.find(item => item.value === modelValue)?.disabledReason ?? this._modelHint(provider, modelValue)}
                     .value=${modelValue}
                     .config=${modelEnumConfig(provider, modelOptions)}
                     ?disabled=${this.readOnly || !hasModels}
@@ -605,8 +526,10 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                               ?disabled=${this.readOnly}
                               @change=${this._onApiKeyChange}
                           ></platform-field>
-                          <small class="help">${this.t('settings_page.ai_providers.api_key_help')}</small>
-                          <platform-field
+                          <small class="help">${this.t(this.keyMasked
+                              ? 'settings_page.ai_providers.api_key_help'
+                              : 'settings_page.ai_providers.api_key_new_help')}</small>
+                          ${this.capability.startsWith('voice_') ? nothing : html`<platform-field
                               type="string"
                               input-type="url"
                               mode="edit"
@@ -614,7 +537,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                               .value=${textOrEmpty(this.config?.base_url)}
                               ?disabled=${this.readOnly}
                               @change=${this._onBaseUrlChange}
-                          ></platform-field>
+                          ></platform-field>`}
                       `
                     : ''}
                 ${showFallbackPolicy
@@ -624,15 +547,13 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                   <div class="fallback-title">
                                       ${this.t('settings_page.ai_providers.fallback_models_label')}
                                   </div>
-                                  <glass-button
-                                      variant="ghost"
-                                      size="sm"
-                                      ?disabled=${this.readOnly || fallbackProviderOptions.length === 0}
+                                  <platform-button icon="plus" aria-label=${this.t('settings_page.ai_providers.fallback_add')}
+                                      variant="secondary"
+                                      ?disabled=${this.readOnly || !fallbackProviderOptions.some(item => !item.disabledReason) || !completeFallbacks(fallbackModels)}
                                       @click=${this._addFallbackModel}
                                   >
-                                      <platform-icon name="plus" size="14"></platform-icon>
                                       ${this.t('settings_page.ai_providers.fallback_add')}
-                                  </glass-button>
+                                  </platform-button>
                               </div>
                               ${fallbackModels.length === 0
                                   ? html`
@@ -643,7 +564,9 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                   : html`
                                         <div class="fallback-list">
                                             ${fallbackModels.map((item, index) => {
-                                                const fallbackOptions = this._modelOptionsForProvider(item.provider);
+                                                const selected = fallbackProviderOptions.find(option => option.value === item.provider);
+                                                const fallbackOptions = item.provider && selected && !selected.disabledReason
+                                                    ? this._modelOptionsForProvider(item.provider) : [];
                                                 return html`
                                                     <div class="fallback-item">
                                                         <div class="fallback-grid">
@@ -651,8 +574,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                                                 type="enum"
                                                                 mode="edit"
                                                                 label=${this.t('settings_page.ai_providers.fallback_provider_label')}
-                                                                .value=${item.provider}
-                                                                .config=${this._fallbackProviderEnumConfig()}
+                                                                .value=${item.provider ?? ''}
+                                                                .config=${{ values: fallbackProviderOptions, allowBlank: false }}
                                                                 ?disabled=${this.readOnly}
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackProviderChange(index, e)}
                                                             ></platform-field>
@@ -660,41 +583,33 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                                                 type="enum"
                                                                 mode="edit"
                                                                 label=${this.t('settings_page.ai_providers.fallback_model_label')}
-                                                                .value=${item.model}
-                                                                .config=${modelEnumConfig(item.provider, fallbackOptions)}
+                                                                .value=${item.model ?? ''}
+                                                                .config=${{ values: fallbackOptions, allowBlank: false }}
                                                                 ?disabled=${this.readOnly || !fallbackOptions.length}
-                                                                .hint=${fallbackOptions.length ? '' : this.t('settings_page.ai_providers.no_models')}
+                                                                .hint=${!item.provider || selected?.disabledReason || fallbackOptions.length ? '' : this.t('settings_page.ai_providers.no_models')}
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackModelChange(index, e)}
                                                             ></platform-field>
                                                         </div>
+                                                        ${selected?.disabledReason ? html`<small role="status">${selected.disabledReason}</small>` : ''}
                                                         <div class="fallback-actions">
-                                                            <glass-button
+                                                            <platform-button
                                                                 variant="ghost"
-                                                                size="sm"
-                                                                title=${this.t('settings_page.ai_providers.fallback_move_up')}
+                                                                icon-only icon="chevron-up" aria-label=${this.t('settings_page.ai_providers.fallback_move_up')}
                                                                 ?disabled=${this.readOnly || index === 0}
                                                                 @click=${() => this._moveFallbackModel(index, index - 1)}
-                                                            >
-                                                                <platform-icon name="chevron-up" size="14"></platform-icon>
-                                                            </glass-button>
-                                                            <glass-button
+                                                            ></platform-button>
+                                                            <platform-button
                                                                 variant="ghost"
-                                                                size="sm"
-                                                                title=${this.t('settings_page.ai_providers.fallback_move_down')}
+                                                                icon-only icon="chevron-down" aria-label=${this.t('settings_page.ai_providers.fallback_move_down')}
                                                                 ?disabled=${this.readOnly || index === fallbackModels.length - 1}
                                                                 @click=${() => this._moveFallbackModel(index, index + 1)}
-                                                            >
-                                                                <platform-icon name="chevron-down" size="14"></platform-icon>
-                                                            </glass-button>
-                                                            <glass-button
+                                                            ></platform-button>
+                                                            <platform-button
                                                                 variant="ghost"
-                                                                size="sm"
-                                                                title=${this.t('settings_page.ai_providers.fallback_remove')}
+                                                                icon-only icon="trash" aria-label=${this.t('settings_page.ai_providers.fallback_remove')}
                                                                 ?disabled=${this.readOnly}
                                                                 @click=${() => this._removeFallbackModel(index)}
-                                                            >
-                                                                <platform-icon name="trash" size="14"></platform-icon>
-                                                            </glass-button>
+                                                            ></platform-button>
                                                         </div>
                                                     </div>
                                                 `;

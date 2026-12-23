@@ -9,7 +9,7 @@ modules ``core.ai.resolver`` and ``core.ai.runtime``.
 from core.ai.providers import (
     EMBEDDING_PROVIDER_ORDER,
     LLM_CAPABILITIES,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
     RERANK_PROVIDER_ORDER,
     VOICE_CAPABILITIES,
     AICapability,
@@ -23,7 +23,7 @@ __all__ = [
     "AICapability",
     "EMBEDDING_PROVIDER_ORDER",
     "LLM_CAPABILITIES",
-    "PROVIDER_LITSERVE",
+    "PROVIDER_INFERENCE",
     "PlatformProviderSpec",
     "RERANK_PROVIDER_ORDER",
     "VOICE_CAPABILITIES",

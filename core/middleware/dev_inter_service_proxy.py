@@ -68,7 +68,6 @@ _SERVICE_PREFIXES: tuple[str, ...] = (
     "voice",
     "documents",
     "frontend",
-    "litserve",
     "sandbox",
     "worktracker",
     "secrets",
@@ -81,7 +80,6 @@ _SERVICE_PREFIXES: tuple[str, ...] = (
 # Где публичный первый сегмент пути не совпадает с ключом get_service_url / SERVER__*_SERVICE_URL.
 _PREFIX_TO_SERVICE_URL_KEY: dict[str, str] = {
     "documents": "office",
-    "litserve": "provider_litserve",
 }
 
 _ONLYOFFICE_STATIC_SEGMENTS: frozenset[str] = frozenset(
@@ -298,8 +296,6 @@ class DevInterServiceProxyMiddleware(BaseHTTPMiddleware):
             )
             hint = (
                 f"Inter-service dev proxy: нет HTTP-ответа от {base}.\n"
-                f"Проверьте, что целевой сервис запущен (для /litserve — provider_litserve на 8014: "
-                f'"uv run python -m scripts.dev.run provider_litserve" или `make app`).\n'
             )
             return Response(
                 content=hint.encode("utf-8"),

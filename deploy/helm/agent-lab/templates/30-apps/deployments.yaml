@@ -88,6 +88,26 @@ spec:
           imagePullPolicy: {{ $.Values.image.pullPolicy }}
           command: {{ $app.command | toJson }}
           env:
+            {{- if eq $name "frontend" }}
+            {{- range $variable, $secret := dict
+                  "VOICE__STT__CLOUD_RU__API_KEY" "stt-cloud-ru-api-key"
+                  "VOICE__TTS__CLOUD_RU__API_KEY" "tts-cloud-ru-api-key"
+                  "RAG__PROVIDERS__PGVECTOR__EMBEDDING_API_KEY" "rag-embedding-api-key" }}
+            - name: {{ $variable }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.platformSecretName }}
+                  key: {{ $secret }}
+                  optional: true
+            {{- end }}
+            - name: ROUTER_CONTROL__SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.platformSecretName }}
+                  key: router-control-token
+            - name: ROUTER_CONTROL
+              value: {{ dict "inference_project" "inference" "network" $.Values.namespace | toJson | quote }}
+            {{- end }}
             - name: SERVER__HOST
               value: 0.0.0.0
             - name: SERVER__PORT
@@ -117,11 +137,7 @@ spec:
             {{- end }}
             {{- if eq $name "sandbox" }}
             {{- $keys := list "POSTGRES_PASSWORD" "DATABASE__SHARED_URL" "DATABASE__TRACING_URL" "DATABASE__REDIS_URL" "SERVER__FLOWS_SERVICE_URL" "SERVER__FRONTEND_SERVICE_URL" "SERVER__OFFICE_SERVICE_URL" "SERVER__WORKTRACKER_SERVICE_URL" "SERVER__SEARCH_SERVICE_URL" "SERVER__WIKI_SERVICE_URL" "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY" }}
-            {{- range $variable := (include "agentlab.appEnv" $ | fromYamlArray) }}
-            {{- if has $variable.name $keys }}
-            {{- list $variable | toYaml | nindent 12 }}
-            {{- end }}
-            {{- end }}
+            {{- include "agentlab.selectedAppEnv" (list $ $keys) | nindent 12 }}
             {{- include "agentlab.sandboxExecEnv" $ | nindent 12 }}
             {{- else }}
             {{- include "agentlab.appEnv" $ | nindent 12 }}

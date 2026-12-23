@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from core.ai.router_flow import ProxyTurn
 from core.text_transforms import TextTransformService
 from core.types import JsonObject
 
@@ -9,6 +10,7 @@ from core.types import JsonObject
 async def invoke_text_summarize(
     service: TextTransformService,
     *,
+    turn: ProxyTurn,
     text: str,
     instruction: str | None = None,
     provider: str | None = None,
@@ -16,7 +18,7 @@ async def invoke_text_summarize(
     max_output_tokens: int | None = None,
 ) -> JsonObject:
     summary = await service.summarize(
-        text,
+        text, turn=turn,
         instruction=instruction,
         provider=provider,
         model=model,
@@ -28,6 +30,7 @@ async def invoke_text_summarize(
 async def invoke_llm_complete(
     service: TextTransformService,
     *,
+    turn: ProxyTurn,
     prompt: str,
     system: str | None = None,
     provider: str | None = None,
@@ -35,7 +38,7 @@ async def invoke_llm_complete(
     max_output_tokens: int | None = None,
 ) -> JsonObject:
     text = await service.complete(
-        prompt,
+        prompt, turn=turn,
         system=system,
         provider=provider,
         model=model,
@@ -47,7 +50,8 @@ async def invoke_llm_complete(
 async def invoke_text_format_markdown(
     service: TextTransformService,
     *,
+    turn: ProxyTurn,
     text: str,
 ) -> JsonObject:
-    markdown = await service.format_markdown(text)
+    markdown = await service.format_markdown(text, turn=turn)
     return {"markdown": markdown}

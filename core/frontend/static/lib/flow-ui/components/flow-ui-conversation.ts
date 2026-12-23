@@ -16,17 +16,17 @@ import { frameRecord } from '../runtime/frame-readers.js';
 import type { A2aFileSource } from '../../a2a/a2a-codec.js';
 import { A2aRejection } from '../../a2a/a2a-stream.js';
 import type { LLMSelection } from '../../a2a/contract.gen.js';
-import type { FlowUiModelOption } from '../runtime/model-registry.js';
+import { parseLlmSelection, type ChatPreference } from '../../components/llm/llm-selection.js';
+import { selectedModelOption, type ChatModelOption } from '../../components/llm/model-registry.js';
 import type { FlowUiRecord, FlowUiRenderContext } from '../runtime/flow-ui-store.js';
-import type { FlowUIStore } from '../runtime/flow-ui-store.js';
 import type { ConversationDraft, ConversationTurn, ConversationTurnDialogueItem, FlowUiSettings } from '../runtime/conversation.js';
 import { conversationTurns, reasoningActivity } from '../runtime/conversation.js';
-import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
+import { hostIdentityImageSrc, type AgentIdentityHost } from '../runtime/agent-identity-image.js';
 import { isPlainRecord } from '../../events/payload.js';
 import { resolvedText } from '../runtime/templating.js';
 import { flowUIGlyph } from '../utils/glyph.js';
 import { markdownToHtml } from '../../utils/markdown.js';
-import { flowUIText, hitlComposerSendLabel } from '../utils/text.js';
+import { catalogChoice, flowUIText, hitlComposerSendLabel } from '../utils/text.js';
 import { conversationStyles } from './flow-ui-conversation.styles.js';
 import './flow-ui-model-picker.js';
 
@@ -52,12 +52,9 @@ function modelPickerSelection(event: Event): LLMSelection | null {
     if (!(event instanceof CustomEvent) || !isPlainRecord(event.detail)) {
         throw new Error('flow-ui conversation: model-select detail must be an object');
     }
-    const selection = event.detail.selection;
-    if (selection === null) return null;
-    if (!isPlainRecord(selection) || typeof selection.provider !== 'string' || typeof selection.model !== 'string') {
-        throw new Error('flow-ui conversation: model selection must be {provider, model} or null');
-    }
-    return { provider: selection.provider, model: selection.model };
+    const selection = parseLlmSelection(event.detail.selection);
+    if (!selection && event.detail.selection !== null) throw new Error('flow-ui conversation: invalid model selection');
+    return selection;
 }
 
 export interface ConversationDrafts {
@@ -66,14 +63,11 @@ export interface ConversationDrafts {
     delete(context: string): void;
 }
 
-export interface FlowUiConversationHost {
+export interface FlowUiConversationHost extends AgentIdentityHost {
     conversationDrafts?: ConversationDrafts | undefined;
-    store: FlowUIStore;
     locale: string;
     /** Разрешённая локаль рендера: 'ru' | 'en' — НЕ сырое 'auto' атрибута. */
     readonly resolvedLocale: string;
-    interface: FlowUiRecord | null;
-    platformUiOrigin: string;
     assistantTitle: unknown;
     readonly sessionNavigation?: boolean;
     contextId: string | null;
@@ -85,9 +79,11 @@ export interface FlowUiConversationHost {
     voiceSessionActive: boolean;
     voiceSessionReady(): boolean;
     toggleVoiceSession(): void;
-    /** Каталог моделей для пикера; пустой — пикер не показывается. */
-    modelOptions: FlowUiModelOption[];
-    llmSelection: LLMSelection | null;
+    readonly modelPicker: boolean;
+    readonly client: { readonly canSelectChatModel: boolean } | null;
+    modelOptions: ChatModelOption[];
+    llmSelection: ChatPreference;
+    refreshChatModels(): Promise<void>;
     selectLlm(selection: LLMSelection | null): void;
     requestTaskCancellation(): void;
     sendText(text: string, files: File[] | FlowUiRecord[], onFilesReady?: () => void): Promise<void>;
@@ -278,16 +274,6 @@ export class FlowUIConversation extends LitElement {
         return text === null ? '' : text;
     }
 
-    private _identitySrc(): string {
-        const host = this.host;
-        if (!host) return '';
-        return resolveAgentIdentityImageSrc({
-            document: host.store.document,
-            flowIdentity: isPlainRecord(host.interface?.flow_identity) ? host.interface.flow_identity : null,
-            platformUiOrigin: host.platformUiOrigin,
-        });
-    }
-
     private _heroTitle(): string {
         const host = this.host;
         if (!host) return '';
@@ -301,9 +287,15 @@ export class FlowUIConversation extends LitElement {
         return '';
     }
 
+    private get _blockedModel() {
+        const host = this.host;
+        if (!host?.llmSelection || host.hitlMode !== null || host.editing) return undefined;
+        return selectedModelOption(host.modelOptions, host.llmSelection)?.unavailableReason;
+    }
+
     private get _canSend() {
         const host = this.host;
-        return host && !host.editing && !host.effectiveReadonly && !host.store.offline && !this._sending
+        return host && !host.editing && !host.effectiveReadonly && !host.store.offline && !this._sending && !this._blockedModel
             && !host.store.turnActive && !host.store.streaming && !this._missingFiles
             && (this._text.trim() !== '' || this._files.length > 0);
     }
@@ -582,7 +574,7 @@ export class FlowUIConversation extends LitElement {
         const canSuggest = !this._text && !this._missingFiles && !this._sending && !this.host?.store.turnActive && !this.host?.store.streaming
             && !this.host?.userHandoff && !this.host?.hitlMode;
         return html`<div class="greeting" ?data-start=${start} ?data-personal=${this.host?.sessionNavigation}>
-            <img class="greeting-mark" src=${this._identitySrc()} alt="">
+            <img class="greeting-mark" src=${hostIdentityImageSrc(this.host)} alt="">
             ${start || title !== '' ? html`<h2 class="greeting-title">${start ? flowUIText(this._locale, heading) : title}</h2>` : nothing}
             ${greeting !== '' ? html`<p>${greeting}</p>` : nothing}
             ${canSuggest && (prompts.length || start) ? html`<div class="fu-prompts" role="group"
@@ -601,6 +593,7 @@ export class FlowUIConversation extends LitElement {
     private _modelPicker(host: FlowUiConversationHost, busy: boolean) {
         return html`<flow-ui-model-picker class="composer-model" locale=${this._locale}
             .platformUiOrigin=${host.platformUiOrigin} .options=${host.modelOptions} .selected=${host.llmSelection}
+            @provider-settings-return=${() => host.refreshChatModels()} @model-catalog-refresh=${() => host.refreshChatModels()}
             ?disabled=${busy} @model-select=${(event: Event) => host.selectLlm(modelPickerSelection(event))}></flow-ui-model-picker>`;
     }
 
@@ -609,6 +602,7 @@ export class FlowUIConversation extends LitElement {
         const host = this.host;
         if (!host) return nothing;
         const editing = host.editing === true;
+        const showModels = !editing && host.hitlMode === null && host.modelPicker && host.client?.canSelectChatModel;
         const waitingOperator = !editing && host.userHandoff?.mode === 'single_reply';
         if (host.effectiveReadonly && !editing && !waitingOperator) return nothing;
         const locale = this._locale;
@@ -625,10 +619,11 @@ export class FlowUIConversation extends LitElement {
             && (editing || (host.capabilities.voice === true && host.hitlMode === null && host.voiceSessionReady()));
         const hasDraft = this._text.trim() !== '' || this._files.length > 0;
         const delivery = host.store.checkingDelivery;
+        const unavailableReason = this._blockedModel;
         const remind = this._missingFiles > 0 && !waitingOperator && !editing;
         const voiceLabel = flowUIText(locale, host.voiceSessionActive ? 'voice_stop' : 'voice_start');
         return html`<div class="composer" data-editing=${editing ? 'true' : nothing}
-            ?data-inline-actions=${!waitingOperator && !placeholderLabel && !host.modelOptions.length && host.hitlMode === null}
+            ?data-inline-actions=${!waitingOperator && !placeholderLabel && !showModels && host.hitlMode === null}
             ?data-drop-active=${filesAllowed && this._dropActive}
             @dragenter=${(event: DragEvent) => this._onComposerDragEnter(event, filesAllowed)}
             @dragover=${(event: DragEvent) => this._onComposerDragOver(event, filesAllowed)}
@@ -642,6 +637,11 @@ export class FlowUIConversation extends LitElement {
                 <button type="button" aria-label=${flowUIText(locale, 'remove_file', { name: file.name })}
                     @click=${() => { this._files = this._files.filter((_: File, i: number) => i !== index); }}>${flowUIGlyph('close', 16, host.platformUiOrigin)}</button>
             </span>`)}</div>` : ''}
+            ${unavailableReason ? html`<div class="attachment-note" role="status">
+                <span>${unavailableReason === 'incomplete'
+                    ? flowUIText(locale, 'model_incomplete')
+                    : `${catalogChoice({ unavailableReason }, locale).disabledReason}. ${flowUIText(locale, 'model_choose_another')}`}</span>
+            </div>` : nothing}
             ${this._sendFailed ? html`<div class="bubble error" role="alert">${flowUIText(locale,
                 host.store.error instanceof A2aRejection ? 'composer_rejected' : 'composer_failed')}</div>` : nothing}
             ${remind ? html`<div class="attachment-note">
@@ -677,7 +677,7 @@ export class FlowUIConversation extends LitElement {
                 ${voiceAllowed ? html`<button type="button" class="icon-btn composer-voice-session" aria-pressed=${host.voiceSessionActive ? 'true' : 'false'}
                     aria-label=${voiceLabel} title=${voiceLabel}
                     @click=${() => host.toggleVoiceSession()}>${flowUIGlyph(host.voiceSessionActive ? 'mic-off' : 'mic', 18, host.platformUiOrigin)}</button>` : ''}
-                ${!editing && host.modelOptions.length > 0 ? this._modelPicker(host, turnActive || streaming) : ''}
+                ${showModels ? this._modelPicker(host, turnActive || streaming) : ''}
                 <span class="spacer"></span>
                 ${canStop
                     ? html`<button type="button" class="icon-btn stop" ?disabled=${host.store.cancelling} aria-label=${flowUIText(locale, 'composer_stop')} title=${flowUIText(locale, 'composer_stop')}

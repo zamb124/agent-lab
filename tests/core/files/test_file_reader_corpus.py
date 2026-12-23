@@ -4,7 +4,7 @@
 Единственные внешние замены:
   - LLM/Vision: core.ai.runtime возвращает MockLLM в TESTING.
     Для vision-файлов тест настраивает очередь MockLLM на "MOCK_VISION".
-  - STT: передаётся transcription_company_id без записи в company_voice_providers
+  - STT: передаётся transcription_company_id без записи в ai_providers.voice_stt
     → tier резолвится в mock STT-провайдер из конфигурации тестового окружения.
 """
 
@@ -28,7 +28,7 @@ _MOCK_VISION_TEXT = "MOCK_VISION"
     ids=lambda e: e.relative_path,
 )
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_corpus_file_reads_correctly(
     entry: CorpusFile,
     unique_id: str,

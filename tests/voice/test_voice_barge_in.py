@@ -6,10 +6,11 @@ import time
 from unittest.mock import AsyncMock, MagicMock
 
 from apps.voice.services.voice_barge_in import BargeInController
+from core.config.models import VoiceBargeInSettings
 
 
 def test_barge_in_disabled_never_triggers(unique_id: str) -> None:
-    controller = BargeInController(enabled=False)
+    controller = BargeInController(VoiceBargeInSettings(enabled=False))
     result = controller.is_barge_in(
         vad_speech_seconds=2.0,
         stt_preview_text="стоп",
@@ -19,7 +20,7 @@ def test_barge_in_disabled_never_triggers(unique_id: str) -> None:
 
 
 def test_barge_in_not_triggered_when_tts_not_active(unique_id: str) -> None:
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     result = controller.is_barge_in(
         vad_speech_seconds=2.0,
         stt_preview_text="стоп",
@@ -29,7 +30,7 @@ def test_barge_in_not_triggered_when_tts_not_active(unique_id: str) -> None:
 
 
 def test_barge_in_not_triggered_on_short_vad(unique_id: str) -> None:
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     result = controller.is_barge_in(
         vad_speech_seconds=0.1,
         stt_preview_text="стоп",
@@ -39,10 +40,10 @@ def test_barge_in_not_triggered_on_short_vad(unique_id: str) -> None:
 
 
 def test_barge_in_triggered_by_command_word(unique_id: str) -> None:
-    controller = BargeInController(
+    controller = BargeInController(VoiceBargeInSettings(
         enabled=True,
-        command_words=["стоп", "хватит"],
-    )
+        smart_turn_command_words=["стоп", "хватит"],
+    ))
     result = controller.is_barge_in(
         vad_speech_seconds=0.5,
         stt_preview_text="пожалуйста стоп",
@@ -52,11 +53,11 @@ def test_barge_in_triggered_by_command_word(unique_id: str) -> None:
 
 
 def test_barge_in_triggered_by_long_speech(unique_id: str) -> None:
-    controller = BargeInController(
+    controller = BargeInController(VoiceBargeInSettings(
         enabled=True,
         smart_turn_buffer_ms=200,
-        command_words=[],
-    )
+        smart_turn_command_words=[],
+    ))
     result = controller.is_barge_in(
         vad_speech_seconds=0.5,
         stt_preview_text="какой-то нейтральный текст без команд",
@@ -66,11 +67,11 @@ def test_barge_in_triggered_by_long_speech(unique_id: str) -> None:
 
 
 def test_barge_in_respects_cooldown(unique_id: str) -> None:
-    controller = BargeInController(
+    controller = BargeInController(VoiceBargeInSettings(
         enabled=True,
         cooldown_ms=5000,
-        command_words=["стоп"],
-    )
+        smart_turn_command_words=["стоп"],
+    ))
     controller._last_barge_in_ts = time.monotonic()
 
     result = controller.is_barge_in(
@@ -82,7 +83,7 @@ def test_barge_in_respects_cooldown(unique_id: str) -> None:
 
 
 async def test_barge_in_execute_marks_tts_inactive(unique_id: str) -> None:
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     session = MagicMock()
     session.session_id = f"sess-{unique_id}"
     session.mark_tts_active = MagicMock()
@@ -93,7 +94,7 @@ async def test_barge_in_execute_marks_tts_inactive(unique_id: str) -> None:
 
 
 async def test_barge_in_execute_updates_timestamp(unique_id: str) -> None:
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     session = MagicMock()
     session.session_id = f"sess-{unique_id}"
 
@@ -107,11 +108,11 @@ async def test_barge_in_execute_updates_timestamp(unique_id: str) -> None:
 async def test_barge_in_execute_resets_stt_and_vad(unique_id: str) -> None:
     """При прерывании сбрасываем STT-буфер и VAD-историю — иначе финальный
     ``flush_buffer`` транскрибирует аудио ответа TTS как пользовательский запрос."""
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     session = MagicMock()
     session.session_id = f"sess-{unique_id}"
     session.mark_tts_active = MagicMock()
-    session.clear_synthesis_and_audio_out = MagicMock(return_value=3)
+    session.interrupt_synthesis = MagicMock(return_value=3)
 
     stt_provider = MagicMock()
     stt_provider.reset = MagicMock()
@@ -120,6 +121,7 @@ async def test_barge_in_execute_resets_stt_and_vad(unique_id: str) -> None:
     vad_provider.reset_state = MagicMock()
     channel = MagicMock()
     channel.send_transcript = AsyncMock()
+    channel.send_tts_state = AsyncMock()
 
     await controller.execute_barge_in(
         session,
@@ -129,6 +131,8 @@ async def test_barge_in_execute_resets_stt_and_vad(unique_id: str) -> None:
         peek_min_buffer_bytes=32_000,
     )
 
+    session.interrupt_synthesis.assert_called_once_with()
+    channel.send_tts_state.assert_awaited_once_with("stopped")
     stt_provider.reset.assert_called_once_with()
     vad_provider.reset_state.assert_called_once_with()
 
@@ -136,7 +140,7 @@ async def test_barge_in_execute_resets_stt_and_vad(unique_id: str) -> None:
 async def test_barge_in_execute_without_providers_does_not_call_reset(
     unique_id: str,
 ) -> None:
-    controller = BargeInController(enabled=True)
+    controller = BargeInController(VoiceBargeInSettings(enabled=True))
     session = MagicMock()
     session.session_id = f"sess-{unique_id}"
     await controller.execute_barge_in(session)

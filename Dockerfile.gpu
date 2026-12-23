@@ -1,78 +1,20 @@
-# GPU/ML image для provider-litserve (и других сервисов, требующих GIL-build
-# torchaudio / pyannote / silero). FROM agent-lab-base-gpu (Python 3.14 GIL).
-#
-# Главный платформенный образ платформы (linnex.cr.cloud.ru/agent-lab) — на 3.14t
-# free-threaded. Этот GPU-образ существует ТОЛЬКО потому, что torchaudio пока
-# не публикует cp314t wheels (PEP 703 stable-ABI). После того как pytorch/audio
-# выпустят cp314t wheels — этот файл и базу можно удалить, вернув provider-litserve
-# на общий image.
-
+# Сборка Inference поверх GPU-образа платформы.
 ARG BASE_GPU_IMAGE=linnex.cr.cloud.ru/agent-lab-base-gpu:latest
 
-# UI собирается так же, как в основном Dockerfile: браузер получает только ui-dist и embed-dist.
-FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
-ARG NPM_REGISTRY=https://registry.npmjs.org
-WORKDIR /app
-COPY package.json package-lock.json ./
-RUN --mount=type=cache,id=linnex-ui-npm,target=/root/.npm,sharing=locked \
-    --mount=type=bind,source=scripts/build/install-ui-deps.sh,target=/tmp/install-ui-deps.sh \
-    sh /tmp/install-ui-deps.sh
-COPY tsconfig.json tsconfig.base.json ./
-COPY scripts/build/*.ts ./scripts/build/
-COPY mobile/config/products.json ./mobile/config/products.json
-COPY core/frontend/static ./core/frontend/static
-COPY core/i18n/translations ./core/i18n/translations
-COPY core/billing/memory_allowance.json ./core/billing/
-COPY core/identity/mcp_clients.json ./core/identity/
-COPY tests/ ./tests/
-COPY apps/ ./apps/
-RUN npm run typecheck:ui \
-    && npm run build:ui \
-    && for d in apps/*/ui-dist; do mkdir -p "/out/$d" && cp -a "$d/." "/out/$d/"; done \
-    && mkdir -p /out/core/frontend && cp -a core/frontend/embed-dist /out/core/frontend/embed-dist
-
 FROM ${BASE_GPU_IMAGE} AS base-with-core
-ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 
-# Базовый image иногда оставляет torchvision 0.28+ при torch 2.12 →
-# RuntimeError: operator torchvision::nms does not exist.
-# --no-deps: uv resolver иначе требует torch==2.12.1 для torchvision==0.27.1.
-RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --force-reinstall --no-deps \
-        "torchvision==0.27.1"; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done
-
-# CLI-бинарь для python-обёртки ``sox`` (транзитивная зависимость qwen-tts-compat;
-# при импорте проверяет наличие бинаря, 12Hz-токенизатор вызовов не делает).
-COPY deploy/scripts/apt_rf_mirrors.sh /tmp/apt_rf_mirrors.sh
-RUN bash /tmp/apt_rf_mirrors.sh \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends sox \
-    && rm -rf /var/lib/apt/lists/* /tmp/apt_rf_mirrors.sh
-
-# qwen-tts-compat добавлен в pyproject позже последней сборки agent-lab-base-gpu.
-# --no-deps: resolver тянет другой torch и сносит CUDA-сборку базы.
-# torchvision закрепляем повторно: qwen-слой не должен оставлять 0.28+ рядом с torch 2.12.
-RUN n=0; until uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --no-deps "qwen-tts-compat==0.1.1.post1"; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done \
-    && uv pip install --python /opt/venv/bin/python --index-url "${PIP_INDEX_URL}" --force-reinstall --no-deps "torchvision==0.27.1"
-
 COPY core/ ./core/
 COPY mobile/config/products.json ./mobile/config/products.json
-COPY apps/ ./apps/
-COPY --from=ui-builder /out/apps/ ./apps/
-COPY --from=ui-builder /out/core/frontend/embed-dist ./core/frontend/embed-dist
-COPY scripts/ ./scripts/
-COPY migrations/ ./migrations/
+COPY apps/__init__.py ./apps/__init__.py
+COPY apps/inference/ ./apps/inference/
+COPY migrations/services.json ./migrations/services.json
+
+# Exercise the actual entrypoint with its packaged dependencies, offline and without weights.
+RUN --network=none python -B -c 'import sys, silero_vad, torch, torchaudio, onnxruntime, qwen_tts; from apps.inference.main import app; assert not sys._is_gil_enabled() and app.openapi_url is None'
 
 EXPOSE 8014
-CMD ["granian", "--interface", "asgi", "apps.provider_litserve.main:app", "--host", "0.0.0.0", "--port", "8014", "--http", "auto", "--ws"]
+CMD ["granian", "--interface", "asgi", "apps.inference.main:app", "--host", "0.0.0.0", "--port", "8014", "--http", "auto", "--ws"]

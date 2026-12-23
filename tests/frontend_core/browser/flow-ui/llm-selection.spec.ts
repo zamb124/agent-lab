@@ -6,9 +6,11 @@ import { storageGet, storageRemove, storageSet } from '@platform/lib/utils/platf
 import {
     chatProfileKey,
     persistLlmSelection,
-    resolveLlmCatalogSelection,
     storedLlmSelection,
-} from '@platform/lib/flow-ui/runtime/llm-selection.js';
+} from '@platform/lib/components/llm/llm-selection.js';
+
+import { modelChoice } from '@platform/lib/components/llm/model-choice.js';
+import { selectedModelOption } from '@platform/lib/components/llm/model-registry.js';
 
 const KEY = 'platform:core:flow_ui.llm_selection';
 const GPT = { provider: 'openai', model: 'gpt-5.2' };
@@ -22,13 +24,46 @@ describe('llm-selection per conversation', () => {
     beforeEach(() => storageRemove(KEY));
     afterEach(() => storageRemove(KEY));
 
+    it('отличает наследование от неполной пары и закреплённой модели', () => {
+        expect(modelChoice({})).to.equal('inherit');
+        expect(modelChoice({ provider: '', model: '' })).to.equal('incomplete');
+        expect(modelChoice({ provider: 'linnex_llm', model: ' free' })).to.equal('incomplete');
+        expect(modelChoice({ provider: 'linnex_llm', model: 'auto' })).to.equal('fixed');
+        expect(modelChoice({ provider: 'linnex_llm' })).to.equal('incomplete');
+        expect(modelChoice({ model: 'auto' })).to.equal('incomplete');
+        expect(modelChoice({ provider: 'openai', model: 'auto' })).to.equal('fixed');
+    });
+
+    it('восстанавливает Free и не заменяет неполное закрепление настройками агента', () => {
+        const free = { provider: 'linnex_llm', model: 'free' };
+        storageSet(KEY, JSON.stringify({
+            previous: { provider: 'linnex_llm', model: 'auto' },
+            chat: free, partial: { provider: 'openai' }, custom: { provider: 'openai', model: 'free' },
+        }));
+        expect(selectedModelOption(OPTIONS, storedLlmSelection('previous'))?.unavailableReason).to.equal('unavailable');
+        expect(modelChoice(free)).to.equal('free');
+        expect(storedLlmSelection('custom')).to.deep.equal({ provider: 'openai', model: 'free' });
+        expect(selectedModelOption(OPTIONS, storedLlmSelection('partial'))?.unavailableReason).to.equal('incomplete');
+        persistLlmSelection('previous', GPT);
+        expect(storedLlmSelection('chat')).to.deep.equal(free);
+        expect(selectedModelOption(OPTIONS, storedLlmSelection('partial'))?.unavailableReason).to.equal('incomplete');
+    });
+
+    it('сохраняет известную отключённую модель до решения пользователя', () => {
+        persistLlmSelection('chat', GPT);
+        expect(selectedModelOption([
+            ...OPTIONS.slice(1), { selection: GPT, label: 'GPT', unavailableReason: 'disabled' },
+        ], storedLlmSelection('chat'))?.unavailableReason).to.equal('disabled');
+        expect(storedLlmSelection('chat')).to.deep.equal(GPT);
+    });
+
     it('изолирует выбор одного агента по серверу, пользователю и компании', () => {
         persistLlmSelection(chatProfileKey('a/', 'co', 'me', 'lara'), GPT);
-        expect(resolveLlmCatalogSelection(chatProfileKey('a', 'co', 'me', 'lara'), OPTIONS)).to.deep.equal(GPT);
+        expect(storedLlmSelection(chatProfileKey('a', 'co', 'me', 'lara'))).to.deep.equal(GPT);
         for (const key of [
             chatProfileKey('b', 'co', 'me', 'lara'), chatProfileKey('a', 'other', 'me', 'lara'),
             chatProfileKey('a', 'co', 'other', 'lara'), chatProfileKey('a', 'co', '', 'lara'),
-        ]) expect(resolveLlmCatalogSelection(key, OPTIONS)).to.equal(null);
+        ]) expect(storedLlmSelection(key)).to.equal(null);
         expect(chatProfileKey('a', 'co', '', 'lara')).to.equal('');
     });
 
@@ -36,13 +71,13 @@ describe('llm-selection per conversation', () => {
         const profile = chatProfileKey('a', 'co', 'me', 'lara');
         const current = chatProfileKey('a', 'co', 'me', 'lara', 'default', 'c1');
         persistLlmSelection(profile, GPT);
-        expect(resolveLlmCatalogSelection(current, OPTIONS)).to.equal(null);
+        expect(storedLlmSelection(current)).to.equal(null);
         persistLlmSelection(current, CLAUDE);
         for (const key of [
             chatProfileKey('a', 'co', 'me', 'lara', 'default', 'c2'),
             chatProfileKey('a', 'co', 'me', 'lara', 'sales', 'c1'),
-        ]) expect(resolveLlmCatalogSelection(key, OPTIONS)).to.equal(null);
-        expect(resolveLlmCatalogSelection(current, OPTIONS)).to.deep.equal(CLAUDE);
+        ]) expect(storedLlmSelection(key)).to.equal(null);
+        expect(storedLlmSelection(current)).to.deep.equal(CLAUDE);
     });
 
     it('выбор независим между агентами: смена одного не трогает другого', () => {
@@ -63,21 +98,26 @@ describe('llm-selection per conversation', () => {
         expect(parsed['workspace-agent']).to.deep.equal(GPT);
     });
 
-    it('выбор вне каталога забывается при резолве', () => {
+    it('исчезнувшая модель блокируется без переключения на Авто', () => {
         persistLlmSelection('lara', { provider: 'x', model: 'y' });
-        expect(resolveLlmCatalogSelection('lara', OPTIONS)).to.equal(null);
-        expect(storedLlmSelection('lara')).to.equal(null);
+        expect(selectedModelOption(OPTIONS, storedLlmSelection('lara'))?.unavailableReason).to.equal('unavailable');
+        expect(storedLlmSelection('lara')).to.deep.equal({ provider: 'x', model: 'y' });
     });
 
-    it('пустая карта удаляется, если ни одна запись не содержит выбор модели', () => {
+    it('чтение чужой структуры не меняет сохранённые данные', () => {
         storageSet(KEY, JSON.stringify(GPT));
         expect(storedLlmSelection('lara')).to.equal(null);
-        expect(storageGet(KEY)).to.equal(null);
+        expect(storageGet(KEY)).to.equal(JSON.stringify(GPT));
     });
 
     it('некорректные записи не стирают выбор для других агентов', () => {
-        storageSet(KEY, JSON.stringify({ broken: null, model: GPT, provider: CLAUDE }));
-        expect(storedLlmSelection('broken')).to.equal(null);
+        storageSet(KEY, JSON.stringify({
+            broken: null, model: GPT, provider: CLAUDE, alias: { ...GPT, model_id: GPT.model },
+            padded: { provider: 'linnex_llm', model: 'free ' },
+        }));
+        expect(storedLlmSelection('alias')).to.equal('invalid');
+        expect(storedLlmSelection('padded')).to.equal('invalid');
+        expect(storedLlmSelection('broken')).to.equal('invalid');
         expect(storedLlmSelection('model')).to.deep.equal(GPT);
         expect(storedLlmSelection('provider')).to.deep.equal(CLAUDE);
     });

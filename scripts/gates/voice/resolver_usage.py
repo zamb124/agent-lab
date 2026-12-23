@@ -1,83 +1,51 @@
 #!/usr/bin/env python3
-"""CI-проверка: использование `voice_resolver` как единственной точки входа.
+"""Создавать STT, TTS и VAD можно только через `core.ai.runtime`.
 
-В `apps/**` и в `core/**` (кроме каталога `core/clients/**`) запрещён прямой
-импорт конкретных классов STT/TTS/VAD-клиентов из
-`core.clients.{stt,tts,vad}_client`. Получать клиента можно **только**
-через `core.clients.voice_resolver.get_*_client(*, company_id, override)`.
-
-Допустимые импорты вне `core/clients/**`:
-
-* базы — `BaseSTTClient`, `BaseTTSClient`, `BaseVADClient`;
-* DTO — `STTTranscriptionResult`, `TTSResult`, `VADSegment`,
-  `AudioTranscriptionStatus`;
-* контракт — `core.clients.speech_override.SpeechOverride` и его типы.
-
-Запрещено: `LitserveSTTClient`, `CloudRuSTTClient`, `YandexSTTClient`,
-`SberSTTClient`, `MockSTTClient`, `STTClientFactory`, и аналогичные для
-TTS и VAD (`Litserve/CloudRu/Yandex/Sber/Mock/LocalSilero` + `*ClientFactory`).
-
-Запускать: ``uv run python -m scripts.gates.voice.resolver_usage``.
-Интегрируется в ``make check-events-canon`` / ``make check-voice-resolver``.
+Фабрики вызывает `voice_resolver`. DI устанавливает конфигурацию, каталог
+читает её. Остальные потребители импортируют только контракты и ошибки.
 """
 
 from __future__ import annotations
 
 import ast
 import sys
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
+from typing import override
 
 from scripts.gates.kit import REPO_ROOT
 
 APPS_ROOT = REPO_ROOT / "apps"
 CORE_ROOT = REPO_ROOT / "core"
 
-FORBIDDEN_NAMES: frozenset[str] = frozenset(
-    {
-        "LitserveSTTClient",
-        "CloudRuSTTClient",
-        "YandexSTTClient",
-        "SberSTTClient",
-        "MockSTTClient",
-        "STTClientFactory",
-        "LitserveTTSClient",
-        "CloudRuTTSClient",
-        "YandexTTSClient",
-        "SberTTSClient",
-        "MockTTSClient",
-        "TTSClientFactory",
-        "LitserveVADClient",
-        "LocalSileroVADClient",
-        "MockVADClient",
-        "VADClientFactory",
-    }
-)
-
-WATCHED_MODULES: frozenset[str] = frozenset(
-    {
-        "core.clients.stt_client",
-        "core.clients.tts_client",
-        "core.clients.vad_client",
-    }
-)
+_CONTRACTS = {
+    "core.clients.stt_client": {"BaseSTTClient", "STTTranscriptionResult", "AudioTranscriptionStatus"},
+    "core.clients.tts_client": {"BaseTTSClient", "TTSResult", "TTSInferenceHttpError"},
+    "core.clients.vad_client": {"BaseVADClient", "VADSegment"},
+}
+_RESOLVER = "core.clients.voice_resolver"
+_RESOLVER_IMPORTS = {
+    "core/di/platform_voice.py": {"VoiceResolver", "install_voice_resolver", "reset_voice_resolver"},
+    "core/ai/company_settings/platform_defaults.py": {"require_voice_resolver"},
+}
+_WATCHED = {*_CONTRACTS, _RESOLVER}
 
 
+@dataclass(frozen=True, slots=True)
 class Violation:
-    __slots__ = ("path", "lineno", "name", "module")
+    path: Path
+    lineno: int
+    name: str
+    module: str
 
-    def __init__(self, *, path: Path, lineno: int, name: str, module: str) -> None:
-        self.path = path
-        self.lineno = lineno
-        self.name = name
-        self.module = module
-
+    @override
     def __str__(self) -> str:
         rel = self.path.relative_to(REPO_ROOT)
         return (
             f"{rel}:{self.lineno}: forbidden direct import "
             f"`{self.name}` from `{self.module}` — use "
-            f"`core.clients.voice_resolver.get_*_client(*, company_id, override)`"
+            f"`core.ai.runtime`"
         )
 
 
@@ -90,45 +58,31 @@ def _iter_python_files(root: Path) -> Iterable[Path]:
         yield path
 
 
-def _is_whitelisted_core_clients(rel: Path) -> bool:
-    parts = rel.parts
-    return len(parts) >= 2 and parts[0] == "core" and parts[1] == "clients"
-
-
-def _check_file(path: Path) -> list[Violation]:
-    text = path.read_text(encoding="utf-8")
-    try:
-        tree = ast.parse(text, filename=str(path))
-    except SyntaxError:
+def check_voice_imports(path: Path, source: str) -> list[Violation]:
+    rel = path.relative_to(REPO_ROOT).as_posix()
+    if not any(name.rsplit(".", 1)[-1] in source for name in _WATCHED):
         return []
-
     violations: list[Violation] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom):
-            module = node.module or ""
-            if module not in WATCHED_MODULES:
+    for node in ast.walk(ast.parse(source, filename=str(path))):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        for alias in node.names:
+            if isinstance(node, ast.Import):
+                module = alias.name
+            else:
+                module = node.module or ""
+                if node.level == 1 and path.parent == CORE_ROOT / "clients":
+                    module = f"core.clients.{module}" if module else "core.clients"
+                if module == "core.clients":
+                    module = f"{module}.{alias.name}"
+            if module not in _WATCHED:
                 continue
-            for alias in node.names:
-                if alias.name in FORBIDDEN_NAMES:
-                    violations.append(
-                        Violation(
-                            path=path,
-                            lineno=node.lineno,
-                            name=alias.name,
-                            module=module,
-                        )
-                    )
-        elif isinstance(node, ast.Import):
-            for alias in node.names:
-                if alias.name in WATCHED_MODULES:
-                    violations.append(
-                        Violation(
-                            path=path,
-                            lineno=node.lineno,
-                            name=alias.name,
-                            module=alias.name,
-                        )
-                    )
+            if module == _RESOLVER:
+                if rel == "core/ai/runtime.py" or alias.name in _RESOLVER_IMPORTS.get(rel, set()):
+                    continue
+            elif rel == "core/clients/voice_resolver.py" or alias.name in _CONTRACTS[module]:
+                continue
+            violations.append(Violation(path=path, lineno=node.lineno, name=alias.name, module=module))
     return violations
 
 
@@ -145,31 +99,17 @@ def main() -> int:
 
     all_violations: list[Violation] = []
 
-    for path in _iter_python_files(APPS_ROOT):
-        all_violations.extend(_check_file(path))
-
-    for path in _iter_python_files(CORE_ROOT):
-        rel = path.relative_to(REPO_ROOT)
-        if _is_whitelisted_core_clients(rel):
-            continue
-        all_violations.extend(_check_file(path))
+    for root in (APPS_ROOT, CORE_ROOT):
+        for path in _iter_python_files(root):
+            all_violations.extend(check_voice_imports(path, path.read_text(encoding="utf-8")))
 
     if not all_violations:
-        print(
-            "check_voice_resolver_usage: OK (no forbidden STT/TTS/VAD client "
-            "factory imports in apps/** or core/** outside core/clients/**)"
-        )
+        print("check_voice_resolver_usage: OK")
         return 0
 
     print("check_voice_resolver_usage: FAIL", file=sys.stderr)
     for v in all_violations:
         print(str(v), file=sys.stderr)
-    print(
-        "\nResolution: import `BaseSTTClient`/`BaseTTSClient`/`BaseVADClient` only "
-        "(outside core/clients), and obtain instances via "
-        "`core.clients.voice_resolver.get_*_client`.",
-        file=sys.stderr,
-    )
     return 1
 
 

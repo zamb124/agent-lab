@@ -1,4 +1,4 @@
-"""Тонкий W3C WebDriver клиент поверх httpx — драйвер настоящего окна Tauri.
+"""Тонкий W3C WebDriver клиент поверх httpx2 — драйвер настоящего окна Tauri.
 
 Embedded-сервер `tauri-plugin-wdio-webdriver` говорит стандартный W3C WebDriver
 (47 эндпоинтов, HTTP+JSON), поэтому WebdriverIO и selenium не нужны: хватает
@@ -12,7 +12,7 @@ from __future__ import annotations
 import base64
 from typing import Self, final
 
-import httpx
+import httpx2
 
 from core.types import JsonObject, JsonValue, parse_json_value
 
@@ -48,13 +48,13 @@ class WebDriverElement:
 class WebDriver:
     """Сессия W3C WebDriver к embedded-серверу настоящего окна."""
 
-    def __init__(self, client: httpx.AsyncClient, session_id: str) -> None:
+    def __init__(self, client: httpx2.AsyncClient, session_id: str) -> None:
         self._client = client
         self._session_id = session_id
 
     @classmethod
     async def connect(cls, port: int = 4445, timeout: float = 30.0) -> Self:
-        client = httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=timeout, trust_env=False)
+        client = httpx2.AsyncClient(base_url=f"http://127.0.0.1:{port}", timeout=timeout, trust_env=False)
         capabilities: JsonObject = {
             "capabilities": {"alwaysMatch": {"browserName": "tauri", "tauri:options": {}}}
         }

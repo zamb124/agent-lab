@@ -15,7 +15,6 @@ from tests.flows.e2e.evaluation.helpers import (
     assert_score_keys,
     contains_check,
     create_case,
-    create_echo_flow,
     create_suite,
     ensure_judge_and_tester_nodes,
     first_case_run,
@@ -29,113 +28,94 @@ from tests.flows.e2e.evaluation.helpers import (
 
 
 @pytest.mark.asyncio
-async def test_a1_text_input_contains_pass(client: AsyncClient, unique_id: str) -> None:
-    flow_id = f"eval_a1_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"A1 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A1 case {unique_id}",
-            turns=[text_turn("hello-matrix", [contains_check("Echo: hello-matrix")])],
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        assert payload.run.state == EvaluationRunState.PASSED
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert case_run.dialog[0].content == "hello-matrix"
-        assert_score_keys(case_run, {"turn_1.check_1.result": 10.0})
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+async def test_a1_text_input_contains_pass(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
+    suite = await create_suite(client, evaluation_flow, f"A1 suite {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"A1 case {unique_id}",
+        turns=[text_turn("hello-matrix", [contains_check("Echo: hello-matrix")])],
+    )
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    assert payload.run.state == EvaluationRunState.PASSED
+    case_run = first_case_run(payload)
+    assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
+    assert case_run.dialog[0].content == "hello-matrix"
+    assert_score_keys(case_run, {"turn_1.check_1.result": 10.0})
 
 
 @pytest.mark.asyncio
-async def test_a2_inline_code_python(client: AsyncClient, unique_id: str) -> None:
-    flow_id = f"eval_a2_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"A2 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A2 case {unique_id}",
-            turns=[
-                inline_code_turn(
-                    "async def run(args, state):\n    return 'inline-python-42'\n",
-                    [contains_check("inline-python-42")],
-                    language="python",
-                )
-            ],
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert "inline-python-42" in case_run.dialog[0].content
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+async def test_a2_inline_code_python(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
+    suite = await create_suite(client, evaluation_flow, f"A2 suite {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"A2 case {unique_id}",
+        turns=[
+            inline_code_turn(
+                "async def run(args, state):\n    return 'inline-python-42'\n",
+                [contains_check("inline-python-42")],
+                language="python",
+            )
+        ],
+    )
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    case_run = first_case_run(payload)
+    assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
+    assert "inline-python-42" in case_run.dialog[0].content
 
 
 @pytest.mark.asyncio
-async def test_a3_inline_code_javascript(client: AsyncClient, unique_id: str) -> None:
-    flow_id = f"eval_a3_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"A3 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A3 case {unique_id}",
-            turns=[
-                inline_code_turn(
-                    "async function run(args, state) {\n  return 'inline-js-99';\n}\n",
-                    [contains_check("inline-js-99")],
-                    language="javascript",
-                )
-            ],
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert "inline-js-99" in case_run.dialog[0].content
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+async def test_a3_inline_code_javascript(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
+    suite = await create_suite(client, evaluation_flow, f"A3 suite {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"A3 case {unique_id}",
+        turns=[
+            inline_code_turn(
+                "async function run(args, state) {\n  return 'inline-js-99';\n}\n",
+                [contains_check("inline-js-99")],
+                language="javascript",
+            )
+        ],
+    )
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    case_run = first_case_run(payload)
+    assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
+    assert "inline-js-99" in case_run.dialog[0].content
 
 
 @pytest.mark.asyncio
 async def test_a4_node_tester_persists_id_only(
     client: AsyncClient,
+    evaluation_flow: str,
     unique_id: str,
     mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
 ) -> None:
-    flow_id = f"eval_a4_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        await ensure_judge_and_tester_nodes(client, flow_id)
-        suite = await create_suite(client, flow_id, f"A4 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A4 case {unique_id}",
-            turns=[
-                node_input_turn(
-                    [contains_check("Echo")],
-                    node_id="eval_tester",
-                )
-            ],
-        )
-        assert_case_stores_ids_only(case)
-        await mock_llm_redis([{"type": "text", "content": "tester says ping"}])
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert case_run.dialog[0].content == "tester says ping"
-        loaded = await get_case(client, suite.suite_id, case.case_id)
-        assert loaded.turns[0].input.type == "node"
-        assert loaded.turns[0].input.node_id == "eval_tester"
-        assert "node" not in loaded.turns[0].input.model_dump()
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+    await ensure_judge_and_tester_nodes(client, evaluation_flow)
+    suite = await create_suite(client, evaluation_flow, f"A4 suite {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"A4 case {unique_id}",
+        turns=[
+            node_input_turn(
+                [contains_check("Echo")],
+                node_id="eval_tester",
+            )
+        ],
+    )
+    assert_case_stores_ids_only(case)
+    await mock_llm_redis([{"type": "text", "content": "tester says ping"}])
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    case_run = first_case_run(payload)
+    assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
+    assert case_run.dialog[0].content == "tester says ping"
+    loaded = await get_case(client, suite.suite_id, case.case_id)
+    assert loaded.turns[0].input.type == "node"
+    assert loaded.turns[0].input.node_id == "eval_tester"
+    assert "node" not in loaded.turns[0].input.model_dump()
 
 
 @pytest.mark.asyncio
@@ -145,60 +125,51 @@ async def test_a4_node_tester_persists_id_only(
     {"type": "node", "node_id": "eval_tester", "node": {"node_type": "llm_node"}},
 ])
 async def test_reject_invalid_tester_on_create(
-    client: AsyncClient, unique_id: str, node_input: dict[str, object],
+    client: AsyncClient, evaluation_flow: str, unique_id: str, node_input: dict[str, object],
 ) -> None:
-    flow_id = f"eval_invalid_input_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"Invalid tester {unique_id}")
-        response = await client.post(
-            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-            json={"name": "Invalid tester", "branch_ids": "*", "turns": [{"input": node_input}]},
-        )
-        assert response.status_code in (400, 422), response.text
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+    suite = await create_suite(client, evaluation_flow, f"Invalid tester {unique_id}")
+    response = await client.post(
+        f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+        json={"name": "Invalid tester", "branch_ids": "*", "turns": [{"input": node_input}]},
+    )
+    assert response.status_code in (400, 422), response.text
 
 
 @pytest.mark.asyncio
 async def test_a7_tester_node_with_llm_records_billing(
     client: AsyncClient,
+    evaluation_flow: str,
     unique_id: str,
     mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
 ) -> None:
-    flow_id = f"eval_a7_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        await put_flow_nodes(
-            client,
-            flow_id,
-            extra_nodes={
-                "eval_tester": {
-                    "node_type": "llm_node",
-                    "name": "Billed Tester",
-                    "prompt": "Generate one short user message.",
-                    "store": {"evaluation_role": "tester"},
-                    "llm": {"temperature": 0.0},
-                }
-            },
-        )
-        suite = await create_suite(client, flow_id, f"A7 suite {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"A7 case {unique_id}",
-            turns=[
-                node_input_turn(
-                    [contains_check("Echo")],
-                    node_id="eval_tester",
-                )
-            ],
-        )
-        await mock_llm_redis([{"type": "text", "content": "billed ping"}])
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        case_run = first_case_run(payload)
-        assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
-        assert case_run.billing_quantity >= 1
-        assert payload.run.billing_quantity >= 1
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+    await put_flow_nodes(
+        client,
+        evaluation_flow,
+        extra_nodes={
+            "eval_tester": {
+                "node_type": "llm_node",
+                "name": "Billed Tester",
+                "prompt": "Generate one short user message.",
+                "store": {"evaluation_role": "tester"},
+                "llm": {"temperature": 0.0},
+            }
+        },
+    )
+    suite = await create_suite(client, evaluation_flow, f"A7 suite {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"A7 case {unique_id}",
+        turns=[
+            node_input_turn(
+                [contains_check("Echo")],
+                node_id="eval_tester",
+            )
+        ],
+    )
+    await mock_llm_redis([{"type": "text", "content": "billed ping"}])
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    case_run = first_case_run(payload)
+    assert_case_run_state(case_run, EvaluationCaseRunState.PASSED)
+    assert case_run.billing_quantity >= 1
+    assert payload.run.billing_quantity >= 1

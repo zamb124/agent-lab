@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from httpx2 import AsyncClient
 
 from core.capabilities import CapabilityManifest
 from core.types import require_json_object
 from tests.fixtures.datasources import CustomerDatasource
+from tests.flows.fixtures.editor import EditorCode
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
 
@@ -22,10 +22,10 @@ async def test_db_capabilities_in_manifest(sdk_manifest: CapabilityManifest) -> 
     assert schema.sdk_method == "schema"
 
 
+@pytest.mark.parametrize("language", ["python"])
 async def test_python_code_node_db_schema_query_execute(
     sandbox_services: dict[str, str],
-    flows_client_http: AsyncClient,
-    auth_headers_system: dict[str, str],
+    editor_code: EditorCode,
     customer_datasource: CustomerDatasource,
     unique_id: str,
 ) -> None:
@@ -52,31 +52,14 @@ async def test_python_code_node_db_schema_query_execute(
         "        'rowcount': executed['rowcount'],\n"
         "    }\n"
     )
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": "python",
-                "code": code,
-            },
-            "state": {
-                "datasource_id": customer_datasource.datasource_id,
-                "query_sql": customer_datasource.query_by_id_sql,
-                "insert_sql": customer_datasource.insert_sql,
-                "seed_id": customer_datasource.seed_id,
-                "insert_id": inserted_id,
-                "insert_name": inserted_name,
-            },
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    output = body["output_state"]
+    output = await editor_code.run(code, state={
+        "datasource_id": customer_datasource.datasource_id,
+        "query_sql": customer_datasource.query_by_id_sql,
+        "insert_sql": customer_datasource.insert_sql,
+        "seed_id": customer_datasource.seed_id,
+        "insert_id": inserted_id,
+        "insert_name": inserted_name,
+    })
     tables = output["tables"]
     if not isinstance(tables, list):
         raise AssertionError("db.schema tables must be a list")

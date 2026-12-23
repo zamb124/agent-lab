@@ -11,6 +11,7 @@ interface LayerHost extends HTMLElement, ReactiveControllerHost {
     open: boolean;
     closing?: boolean;
     capturesModalInput?: boolean;
+    restoreFocus?: boolean;
 }
 
 interface Layer {
@@ -132,7 +133,7 @@ class DocumentLayers {
             this.doc.defaultView?.removeEventListener('linnex-back', this.dismissTop);
             for (const notify of this.observers) notify(false);
         }
-        if (index !== this.layers.length) return;
+        if (index !== this.layers.length || layer.host.restoreFocus === false) return;
         const active = deepActiveElement(this.doc);
         if (active && active !== this.doc.body && !containsFocus(layer.host, active)) return;
         const trigger = layer.trigger;

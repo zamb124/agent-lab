@@ -4,6 +4,8 @@ Playwright-реализация BrowserInteractor (§17).
 
 from __future__ import annotations
 
+from typing import Literal
+
 from apps.browser.models.types import (
     SELECTOR_PREFIX,
     BrowserAcquireRequest,
@@ -144,34 +146,23 @@ class PlaywrightBrowserInteractor:
     async def fetch(self, page: BrowserPage, req: BrowserFetchRequest) -> BrowserFetchResult:
         wait_policy = req.wait_policy
         timeout = req.navigation_timeout_ms
+        state: Literal["domcontentloaded", "networkidle"] = "domcontentloaded"
+        css = None
         if wait_policy.startswith(SELECTOR_PREFIX):
             css = wait_policy[len(SELECTOR_PREFIX) :]
             if not css:
                 raise ValueError("wait_policy selector: non-empty CSS is required")
-            response = await page.goto(
-                req.url,
-                wait_until="domcontentloaded",
-                timeout=timeout,
-            )
-            _ = await page.wait_for_selector(css, timeout=timeout)
-        elif wait_policy == "domcontentloaded":
-            response = await page.goto(
-                req.url,
-                wait_until="domcontentloaded",
-                timeout=timeout,
-            )
         elif wait_policy == "networkidle":
-            response = await page.goto(
-                req.url,
-                wait_until="networkidle",
-                timeout=timeout,
-            )
-        else:
+            state = "networkidle"
+        elif wait_policy != "domcontentloaded":
             raise ValueError(
                 f"Unknown wait_policy: {wait_policy} "
                 + "(expected domcontentloaded, networkidle, selector:...)"
             )
 
+        response = await page.goto(req.url, wait_until=state, timeout=timeout)
+        if css is not None:
+            _ = await page.wait_for_selector(css, timeout=timeout)
         final_url = page.url
         status_code: int | None = None
         response_headers: dict[str, str] = {}
@@ -183,6 +174,7 @@ class PlaywrightBrowserInteractor:
             page,
             capture=page.content,
             navigation_timeout_ms=timeout,
+            state=state,
         )
 
         shot_ref: str | None = None

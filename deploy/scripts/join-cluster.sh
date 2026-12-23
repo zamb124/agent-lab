@@ -82,7 +82,7 @@ wait_for \
   "$JOIN_TIMEOUT" 5 \
   || exit 1
 
-# 5. Лейбл accelerator=nvidia-gpu для nodeSelector provider-litserve и device-plugin DaemonSet.
+# 5. Лейбл accelerator=nvidia-gpu выбирает ноды DaemonSet NVIDIA. Размещение моделей задаёт inference.nodeName.
 log_do "label node $GPU_NODE_NAME $GPU_NODE_LABEL_KEY=$GPU_NODE_LABEL_VALUE"
 microk8s kubectl label node "$GPU_NODE_NAME" "${GPU_NODE_LABEL_KEY}=${GPU_NODE_LABEL_VALUE}" --overwrite
 

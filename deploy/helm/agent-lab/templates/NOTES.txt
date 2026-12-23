@@ -9,7 +9,7 @@
 
 Применённый образ: {{ include "agentlab.image" . }}
 GPU ноды:          {{ .Values.gpuNodeNames | join ", " }}
-LitServe нода:     {{ .Values.litserve.nodeName }}
+{{ if .Values.inference.enabled }}Inference нода:     {{ .Values.inference.nodeName }}{{ end }}
 
 Платформа:    https://{{ .Values.ingress.apexHost }}
 LiveKit:      https://{{ .Values.ingress.livekitHost }}

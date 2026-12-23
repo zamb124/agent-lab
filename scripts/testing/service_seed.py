@@ -1,18 +1,21 @@
-"""Изолированные фазы стека. Networkle до спауна, Flows и reconcile параллельно после readiness."""
+"""Networkle indexes through Router before Flows and reconciliation start."""
 
 import asyncio
 import os
 import sys
 from pathlib import Path
 
+from core.ai.providers import PROVIDER_INFERENCE
 from core.app.factory import prepare_service_settings
 from core.authz.service import AuthzService
+from core.config import get_settings
 from core.di import recipe
 from core.di.kit import ProcessIdentity, Recipe
 from core.di.platform_lifecycle import PLATFORM_LIFECYCLE
 from core.di.process import open_di
 from core.identity.company_membership import ensure_system_actor_membership
 from core.models.identity_models import SYSTEM_COMPANY_ID
+from core.models.inference_model import InferenceModel
 from scripts.testing.resources import RESOURCE_DIR, startup
 
 
@@ -70,17 +73,42 @@ async def _seed_system_actor(authz_service: AuthzService) -> None:
             await prepare_platform(authz_service)
 
 
+def index_ready(models: list[InferenceModel], model: str) -> bool:
+    """All seeded engines use one CPU queue. Wait before Router issues a short-lived permit."""
+    index = next((row for row in models if row.api_model_id == model), None)
+    if index is None:
+        return False
+    if index.kind != "embedding" or index.status in ("failed", "deleted"):
+        raise RuntimeError(f"Index model {model} is {index.kind}/{index.status}")
+    return index.routable and not any(
+        row.status in ("pending", "downloading", "warming") for row in models
+    )
+
+
+async def _wait_for_index_model() -> None:
+    """HTTP readiness precedes model warmup. Never retry the indexing operation."""
+    rag = get_settings().rag
+    if not rag.enabled:
+        return
+    if rag.embedding.provider != PROVIDER_INFERENCE:
+        raise ValueError("Test index requires local inference")
+    model = rag.embedding.api.model
+    async with asyncio.timeout(240):
+        while not index_ready(await InferenceModel.list_by_created_at_desc(), model):
+            await asyncio.sleep(0.25)
+
+
 async def _main(phase: str) -> None:
     if phase == "flows":
         await _seed_flows_bundle()
         return
 
-    from apps.networkle.main import networkle_test_stack_reconcile, networkle_test_stack_seed
+    from apps.networkle.main import networkle_test_stack_reconcile, seed_system_company
 
     if phase == "reconcile":
         await _run_networkle((recipe(networkle_test_stack_reconcile),))
     elif phase == "networkle":
-        await _run_networkle((recipe(_seed_system_actor), recipe(networkle_test_stack_seed)))
+        await _run_networkle((recipe(_seed_system_actor), recipe(_wait_for_index_model), recipe(seed_system_company)))
     else:
         raise ValueError(f"Unknown seed phase: {phase}")
 

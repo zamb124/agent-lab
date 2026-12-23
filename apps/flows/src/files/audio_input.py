@@ -11,7 +11,7 @@ takeover), потому что embed/chat ходят через те же `/flow
   `content_type`, `file_size`, опционально `file_id`).
 - Для каждого item с категорией AUDIO достаются байты (через `files_service`
   + S3, по `file_id`; URI без `file_id` пропускаются как «внешний ресурс,
-  который скачивать не наша работа»), вызывается `core.ai.runtime.transcribe_audio_bytes(...)`
+  который скачивать не наша работа»), вызывается `MediaTranscriber` с профилем речи Flow
   и формируется блок текста для добавления в content.
 - Возвращается строка, готовая к конкатенации с пользовательским text-content
   (пустая, если транскрибировать нечего).
@@ -24,19 +24,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from apps.flows.src.services.flow_speech_resolve import (
-    load_flow_speech_layers_from_context_metadata,
-    merge_explicit_over_flow_speech_layer,
-)
-from core.ai.runtime import transcribe_audio_bytes
-from core.clients.speech_override import SpeechOverride
 from core.context import get_context
 from core.files.file_ref import FileRef
+from core.files.media.transcriber import MediaTranscriber
 from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
 from core.files.service import FilesService
 from core.files.types import FileCategory, ext_to_category, mime_to_category
 from core.logging import get_logger
+from core.models.flow_speech_settings import FlowSpeechSettings
 
 logger = get_logger(__name__)
 
@@ -98,14 +94,9 @@ async def transcribe_incoming_audio_files(
         return ""
 
     ctx = get_context()
-    stt_flow, _, _ = load_flow_speech_layers_from_context_metadata(
-        ctx.metadata if ctx else None
-    )
-    merged = merge_explicit_over_flow_speech_layer(SpeechOverride(), stt_flow)
-    if language:
-        merged = merged.model_copy(update={"language": language})
-    elif ctx is not None and merged.language is None:
-        merged = merged.model_copy(update={"language": ctx.language.value})
+    stt_flow, _, _ = FlowSpeechSettings.from_metadata(ctx.metadata if ctx else None).overrides()
+    selected_language = language or stt_flow.language or (ctx.language.value if ctx else None)
+    transcriber = MediaTranscriber(company_id=company_id, speech_override=stt_flow)
     parts: list[str] = []
     for item in audio_items:
         if item.file_id is None:
@@ -119,15 +110,13 @@ async def transcribe_incoming_audio_files(
             files_service=files_service,
             file_id=item.file_id,
         )
-        result = await transcribe_audio_bytes(
-            company_id=company_id,
+        result = await transcriber.transcribe_audio(
             audio_bytes=audio_bytes,
             file_name=original_name,
             content_type=content_type,
-            override=merged,
-            language=merged.language,
+            language=selected_language,
         )
-        text = (result.text or "").strip()
+        text = result.text.strip()
         if text == "":
             logger.info(
                 "audio_input.empty_transcript",

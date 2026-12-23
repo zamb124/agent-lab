@@ -15,6 +15,8 @@ from core.types import JsonObject
 class InvalidOperationArguments(ValueError):
     """Ошибки ввода с безопасным для клиента сообщением без значений аргументов."""
 
+    error_code: ClassVar[str] = "invalid_operation_arguments"
+
 
 class PlatformBoundaryError(Exception):
     """Общие поля машинного кода для UI `platform:errors.*`."""

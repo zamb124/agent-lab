@@ -11,7 +11,7 @@ import pytest
 from playwright.async_api import Page, Request, expect
 
 from core.types import parse_json_object, require_json_array, require_json_object
-from tests.ui.desktop.proxy import TcpProxy
+from tests.fixtures.tcp_proxy import TcpProxy
 from tests.ui.e2e.flows_e2e_helpers import flows_api_delete_flow
 from tests.ui.e2e.hitl_e2e_bridge import (
     HITL_COMPOSER_SELECTOR,

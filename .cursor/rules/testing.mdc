@@ -15,10 +15,14 @@ alwaysApply: false
 
 ## Канон
 
+БД — штатные модели и пулы сервиса. Запрещено создавать отдельный SQLAlchemy engine для чтения или подготовки данных. Уведомления проверяй по сохранённому событию и точному списку адресатов. Для браузера используй `browsers` и отдельный контекст на тест.
+
+Бюджет всех функциональных тестов и UI — 300 с от готовности стека. Проверяй `within_300s_functional` и отдельно `full_passed` в `summary.json`. Все три профиля k6 обязательны. Не запускай их одновременно на одной очереди Flows. Потеря воркера проваливает запуск.
+
 1. **Реальная инфраструктура.** Тест работает на PostgreSQL, Redis, SeaweedFS, TaskIQ, OpenFGA, Centrifugo и HTTP-сервисах стека. Внутренние компоненты (runtime flows, фабрики, реестры, каналы, S3-клиент, модели Oxyde, сервисы, `op_*`) — реальные экземпляры из DI процесса. Гейт: ratchet `tests_monkeypatch_internal`.
 2. **Единственный мок — `MockLLM`** (`core/clients/llm/mock.py`) → § MockLLM и задачи. Гейт: ratchet `tests_asyncmock`.
 3. **Внешний API — эмулятор.** Внешний сервис заменяет локальный сервер того же протокола, адрес которого задают settings: Google Workspace — `tests/fixtures/google_api_emulator/` через `google_workspace.api_bases`; OpenAI-compatible чат — `openai_api` (`tests/fixtures/openai_emulator.py`); MCP — `tests/fixtures/mcp_modes_stub.py`; A2A — контейнер `test-a2a-agent`; речь — провайдер `mock` (`VOICE__STT__PROVIDER`). Патч клиента, тула или резолвера запрещён. `[без гейта]`
-4. **Изоляция.** Для собственных ключей, каналов и файлов используй `unique_id` (`tests/conftest.py`). Не переопределяй вычисляемые фабрикой идентификаторы. Порт эмулятора выделяет `unused_tcp_port_factory` (`tests/fixtures/emulators.py`). Фиксированные общие ключи тестовых данных запрещены. `[без гейта]`
+4. **Изоляция.** Для собственных ключей, каналов и файлов используй `unique_id` (`tests/conftest.py`). Первые 12 hex-символов UUIDv7 содержат только время. Для ключей Redis используй `platform_redis_client` и `unique_id`. Не переопределяй вычисляемые фабрикой идентификаторы. Порт эмулятора выделяет `unused_tcp_port_factory` (`tests/fixtures/emulators.py`). Фиксированные общие ключи тестовых данных запрещены. `[без гейта]`
 5. **Свои данные.** Изменяй только свои записи. Для теста изменения компании или ролей используй отдельную компанию из `seed_principal` (`tests/fixtures/auth.py`). Одиночный и параллельный запуск дают одинаковый результат. `[без гейта]`
 6. **Один стенд для backend и UI.** Сервисами, TaskIQ и Sandbox владеет `scripts/testing/stack.py`. Топология очередей → taskiq.mdc § Канон. Бери адреса и подтверждение готовности через `live_stack`. Повторный старт и собственный опрос из фикстуры запрещены. Планировщик запускается по запросу `taskiq_scheduler` (`tests/fixtures/workers.py`). Подготовкой SDK Kata владеет `scripts/testing/kata_sdk.py`. `[без гейта]`
 7. **Миграции — только стек.** Схему накатывает `scripts/testing/migrate.py`. Проверка миграций, S3 и системных ролей принадлежит `prepare_platform` (`tests/fixtures/platform_setup.py`). В Make она завершена до выдачи тестов, в IDE — через `shared_setup.once`. Не дублируй её в фикстурах. → database.mdc.
@@ -27,7 +31,7 @@ alwaysApply: false
 10. **Уровень — от потребителя.** Сила сигнала: HTTP/ASGI-клиент (маршрут, JSON, статус, ошибка) → компонент `<svc>_di` → чистая функция с переиспользуемым контрактом. Изменение домена покрывают сценарии «запрос → ответ» и «задача воркера → эффект в БД или очереди»; команда — тождество WS ≡ REST → `architecture.mdc` § Новая команда. `[без гейта]`
 11. **Запись — ответ и состояние.** После записи (в том числе воркером) тест проверяет ответ и состояние: повторный GET/list того же контракта и/или строки через методы модели Oxyde; сырой SQL — только для агрегата или индекса без метода модели, с пояснением в кейсе. Сценарий A2A или Flow UI сверяет streaming frames, blocking `Task`, `GetTask` после rehydrate и durable projection: порядок Artifacts, Parts и metadata совпадают, snapshot и patches артефакта `state` дают state `GetTask`. `[без гейта]`
 12. **Ассерты и имена.** Ассерт сравнивает структуру целиком или явный фрагмент, статус и тело — рядом; truthy-проверка (`assert body.get("x")`) запрещена; порядок без контракта — `sorted(..., key=...)` или множества. Имя — `test_<сценарий>_<ожидание>` или `test_<действие>_when_<условие>_then_<результат>`, не `test_*_works`; кейс — в docstring; Arrange → Act → Assert; длинная подготовка — в фикстурах и хелперах `tests/`. `[без гейта]`
-13. **Таймаут — потолок зависания.** Глобальный лимит — `pytest.ini` (`timeout=60`, `timeout_method=thread`, `timeout_func_only=true`); лимиты пакетов ставит только `pytest_collection_modifyitems` (`tests/conftest.py`, `tests/ui/e2e/conftest.py`, `tests/realtime/conftest.py`); зависший xdist-воркер снимает `tests/hang_guard.py`, весь прогон — `scripts/testing/run.py`. `[без гейта]`
+13. **Таймаут — потолок зависания.** Глобальный лимит — `pytest.ini` (`timeout=60`, `timeout_method=thread`, `timeout_func_only=true`); лимиты пакетов ставит только `pytest_collection_modifyitems` (`tests/conftest.py`, `tests/ui/e2e/conftest.py`, `tests/realtime/conftest.py`); зависший xdist-воркер снимает `tests/hang_guard.py`, весь прогон — `scripts/testing/run.py`. Отмену корутины перед жёстким сроком выполняет общий `hang_guard`. Пробрасывай `CancelledError` после очистки. `[без гейта]`
 14. **Skip — только внешнее окружение.** `pytest.skip` и `pytest.mark.skip` — только при отсутствии окружения вне стека (сеть, системная библиотека, ключ провайдера) с причиной в сообщении; недоступный стек — `pytest.fail`. Гейт: ratchet `tests_skip_markers`.
 15. **Property-based — дополнительный слой.** Hypothesis-тесты (`test_*_fuzz.py`, `deadline=None`) и JS `*.fuzz.spec.ts` дополняют детерминированные кейсы и не заменяют их. `[без гейта]`
 
@@ -37,6 +41,10 @@ alwaysApply: false
 
 | Фикстура или фабрика | Назначение |
 |---|---|
+| `mail_live_mailbox`, `mail_live_pair`, `mail_live_recipient` | Для live ISPmanager бери один ящик, пару или получателя с реальной привязкой к компании. Удаление принадлежит `mail_quota_sweeper`. |
+| `ensureTokensLoaded()`, `ensureTokensLoaded('flow')` | Перед измерением геометрии в WTR дождись токенов и шрифта через `browser/helpers/dom.ts`. |
+| `corpus_reader(entry)` | Полное чтение одного документа OCR один раз за прогон. Для вызова инструмента используй `read_corpus_file`. |
+| `auth_principal` | Сессия `auth_token` с проверенными заголовками и идентификаторами. Не разбирай токен в тесте. |
 | `unique_id` | суффикс изоляции (function) |
 | `accounts`, `seed_principal`, `Principal.context()` | персоны, отдельная компания и восстановление контекста после `async with` (`tests/fixtures/auth.py`) |
 | `networkle_workspace`, `networkle_client` | UI и API используют компанию из `Accounts`. Общие компании API готовит `shared_setup.once(SharedFixture.networkle_companies_initialized, …)`. Пространство `g_{unique_id}` принадлежит тесту (`tests/fixtures/networkle_test_setup.py`) |
@@ -47,19 +55,30 @@ alwaysApply: false
 | `greenmail_owner`, `bind_greenmail_user` | уникальный ящик на общем MTA. Для API и UI только `imap_uids` и `imap_fetch_raw` из `tests/core/mail/greenmail.py`. Повторные подключения в цикле запрещены |
 | `search_di`, `search_worker_prerequisites`, `ingest_runet_document` | Используй DI приложения и общий индекс. Публикуй документы с уникальным URL и маркером |
 | `lara_as_owner`, `lara_employee`, `lara_channel` | Вызывай `LaraTurn` в изолированной компании. Сессию каждого шага создаёт фабрика. Системный каталог готовит только стенд |
+| `builtin_tool(name)` | Получи готовый инструмент из реестра Flows. Не создавай `SandboxClient` и наборы клиентов в тесте. Для кода в VM обязателен `sandbox_vm`. |
+| `read_corpus_file(path, **options)` | Реальный файл, подписанный пользователь, Office и `read_file`. Для проверки ошибок используй инструмент напрямую. |
+| `signed_workflow` | Вызов подписанного инструмента из Flows. Передай именованные `flow_id` и `content`. Контекст и состояние получают одного пользователя из `signed_tool_actor`. |
 | `workflow_state`, `capability_state`, `lara_state` | состояние Flows для новой сессии, готового контекста или Lara (`tests/flows/fixtures/state.py`). Ручная сборка `ExecutionState` и `session_id` запрещена |
+| `runtime_node`, `configured_node` | Класс ноды определяет тип. Для готового `NodeConfig` используй `configured_node`. Прямой `di.node_constructor.build` разрешён только в `tests/flows/fixtures/nodes.py` |
 | `skill_execution`, `lara_skill_session` | Навыки запускай от участника компании через `tests/flows/agent_skills_harness.py`. Не конструируй `user_id` по шаблону |
 | `share_flow`, `share_session` | Сценарий Flows для выдачи ссылки до первого хода или после него. Sandbox учитывает планировщик (`tests/flows/conftest.py`, `tests/scheduling.py`). |
-| `CodeFlow`, `make_llm_runner` | граф кода (`tests/flows/fixtures/code_flow.py`) и раннер LLM (`tests/flows/fixtures/llm_runner.py`) |
+| `discover_live_catalog(provider)` | один снимок Router на провайдера за прогон, отдельные объекты на чтение |
+| `CodeFlow`, `runtime_code_node`, `make_llm_runner` | граф и узел кода (`tests/flows/fixtures/code_flow.py`) и раннер LLM (`tests/flows/fixtures/llm_runner.py`) |
+| `echo_flow`, `share_flow`, `share_session` | Изолированный граф A2A, контекст, активная сессия. Для отправки на исполнение через первые две фикстуры ставь `sandbox_vm`. |
 | `editor_templates`, `editor_examples.run`, `editor_code.run` | Каталог Flows, запуск примера по имени и запуск исходника (`tests/flows/fixtures/editor.py`). Каждый пример исполняется на всех языках. |
 | `sdk`, `tool_sources`, `vm` | Публикация, исходники инструментов и запуск в госте (`tests/sandbox/conftest.py`). |
 | `cross_language_tools` | Общий набор инструментов в отдельной компании, свой пользователь на тест. Не меняй каталог `system` для проверки вызовов между языками (`tests/capabilities/conftest.py`). |
 | `sdk_actor`, `sdk_manifest`, `sdk_documentation` | Изолированный участник, общий манифест и документация языка (`tests/fixtures/sandbox.py`). Прямой HTTP оставь проверкам контракта самого маршрута. |
 | `SandboxActor`, `publish_function` | подпись при отправке и публикация (`tests/sandbox/publication.py`) |
+| `file_caller`, `create_text_files` | Операции Files и массовое создание через тот же API с ограничением параллелизма и сохранением порядка результатов (`tests/core/files/corpus/e2e_helpers.py`) |
 | `emulator_server` | HTTP-сервер воркера с отдельным маршрутом сценария (`tests/fixtures/emulators.py`) |
 | `platform_test_scope` | autouse: scope `test_<hex>` → лог-контекст, `X-Test-Scope`, label TaskIQ `test_scope` (`core/test_scope.py`) |
 | `<svc>_client` / `<svc>_client_http` | ASGI-клиент одного сервиса без межсервисных вызовов / HTTP к стеку для межсервисных вызовов, WS и воркеров (`tests/fixtures/clients.py`) |
 | `<svc>_service` / `<svc>_worker` | Проверяют процесс через `live_stack`. Наборы URL дают `sandbox_services` и `all_services`. |
+| `evaluation_flow` | Один граф Evaluation на тест, автоматическое удаление и резерв VM. Для каждого набора создавай отдельную suite. |
+| `usd_rub_rate` | Единый курс Router и LLM на прогон. В тестах не создавай и не удаляй глобальные котировки. Проверяй сохранённый `rate_id`. |
+| `js_page_url` | Локальная страница с JS для Search и циклов CDP. В нагрузочных циклах запрещены внешние запросы, если сеть сама не предмет проверки. |
+| `browser_runtime`, `browser_client_http` | Адаптеры через DI, HTTP и MCP через общий Browser стенда. Запрещены локальный Docker, reload приложения и переключатели CDP в тестах. Для каждой сессии уникальный ID и очистка в `finally`. |
 | `queued_flows` в Flows integration | Обязателен `real_taskiq`. Для инструмента бери `.tool(...)`, для графа `.session(flow_id)`. Повторный `send` разрешён только после `input-required`. Один слот VM уже учтён. |
 | `<svc>_di` | DI процесса; flows — `di` |
 | `service_processes` | session: приложения сервисов с lifespan и DI воркеров внутри процесса тестов (`tests/fixtures/service_processes.py`) |
@@ -68,7 +87,7 @@ alwaysApply: false
 | `test_context`, `reset_mock_llm`, `sync_tools` | autouse: `Context` компании `system`; сброс `MockLLM`; `enqueue` in-process |
 | `platform_events_listener` | единственный листенер шины `platform:events` (`tests/fixtures/platform_events.py`) |
 | `embed_flow`, `embeds` для проверок без VM, `embed_stream`, `stream_embeds` для отправки | [Фабрика Embed](../../tests/fixtures/embed_e2e.py) владеет графом, авторизацией и очисткой. В UI передавай граф целиком в `EmbedSite.open`. Один чистый гость на отправку. |
-| `page`, `ui_page_*`, `ui_authenticated_page_factory` | анонимная страница, готовая персона или отдельная сессия по токену (`tests/ui/conftest.py`) |
+| `page`, `ui_page_*`, `ui_authenticated_page_factory` | `ui_page_system` для компании воркера, `ui_page_system_admin` для системных маршрутов. Диалог открывай на странице, которая его регистрирует. Для другой сессии используй фабрику по токену. |
 | `browsers.local_page`, `no_media_browser`, `ui_gateway` | Локальный HTML, звонок без разрешений, адрес WebSocket. Хост выбирает `AppUI`. Для защищённого контекста укажи `secure_context=True` в `ServiceUiSpec`. Менять хост через окружение теста запрещено. |
 | `frontend_shell`, `frontend_ui`, `flows_shell`, `flows_ui` | Вход, рабочее пространство, собственный граф, каталог Flows соответственно. Не подключай каталог к базовым фикстурам. `flows_open_editor` открывает нужный режим. Переключай его только при проверке смены режима. |
 | `desktop_shell`, `desktop` | окно до входа или с данными компании (`tests/ui/desktop/conftest.py`) |
@@ -83,9 +102,13 @@ alwaysApply: false
 
 ### MockLLM и задачи
 
+- Для локального маршрута проверяй несовпадение поколения, истечение готовности, перегрузку и отмену внутри пакета. При выключенном Router число новых вызовов исполнителя равно нулю. Для живого потока проверь прерывание без продолжения на другой модели и единственное завершение учёта → `inference.mdc` § Инварианты. [без гейта]
+
+- Не переопределяй `platform_test_scope` и фикстуры MockLLM в домене. У каждого сценария своя очередь. Защита в `test_fixture_bodies_have_one_owner`.
+
 - Приёмка Router требует отдельной сквозной проверки через SDK и платформу с фактическим допуском Billing и наблюдением отправок на тестовом поставщике. Проверяются оба режима, изоляция компаний, отзыв, обрыв, отмена, повтор, сверка и отказ без обхода шлюза → `billing.mdc` § Канон. [без гейта]
 
-Для сетевого UI пометь только сетевой вариант `network`. Контроллер создаёт одноразовый `TEST_LIVE_SCOPE=test_e2e_live<uuid.hex>`. Только точное совпадение в TESTING разрешает `TEST_LIVE_MODEL=auto` (бесплатный пул без платного резерва) или явный `provider:model`. Данные синтетические, ключи из конфигурации стека. Для Crawl используй `make test ONLY=crawl`. Флаги pytest в настройки сервисов не передавай.
+Для сетевого UI пометь только сетевой вариант `network`. Полный прогон по умолчанию выбирает бесплатный `auto` и принудительно использует `PUSH_PROFILE=test`. Для выборочного сетевого UI явно задай модель. Контроллер создаёт одноразовый `TEST_LIVE_SCOPE=test_e2e_live<uuid.hex>`. Только точное совпадение в TESTING разрешает `TEST_LIVE_MODEL=auto` (бесплатный пул без платного резерва) или явный `provider:model`. Данные синтетические, ключи из конфигурации стека. Для Crawl используй `make test ONLY=crawl`. Флаги pytest в настройки сервисов не передавай.
 
 - `mock_llm_with_queue([...])` — очередь ответов в процессе теста (текст или `{"type": "tool_call", ...}`); `mock_llm_redis([...])` — очередь `mock_llm:responses:<test_scope>` для granian и воркеров; `mock_llm_capture` — журнал вызовов `mock_llm:capture:<test_scope>`. `MockLLM` любого процесса снимает ответы только из очереди своего scope (`resolve_test_scope`, `core/test_scope.py`). `[без гейта]`
 - Фоновая side-effect задача (NetWorkle daily/period summary, note markdown format) получает scope `{parent}:{kind}` (`side_effect_test_scope`, `core/test_scope.py`) и не снимает FIFO породившего теста. `[без гейта]`
@@ -96,12 +119,14 @@ alwaysApply: false
 
 ### Параллельный прогон
 
+Дочерние CLI в асинхронном воркере запускай через `tests/fixtures/process.py::spawn_tool`. Владелец ограничивает время, завершает и дожидается процесса при отмене. На macOS проверяй конкретное устройство или PID, исключи глобальный `ps` из ожидания готовности.
+
 При импорте и сборе тестов запрещены обращения к стенду и запуск сервисов. Сбор идёт во время проверки готовности. Работу со стендом начинай в фикстуре после допуска xdist (`tests/scheduling.py`). [без гейта]
 
 Независимые случаи выноси в отдельные тесты или `pytest.mark.parametrize`. Последовательный перебор независимых случаев, группировка по воркеру, собственные блокировки и сериализация набора запрещены. xdist распределяет случаи через `--dist=load` (`scripts/testing/run.py`). `[без гейта]`
 
 - Rust запускай через `Run.rust` (`scripts/testing/run.py`). Состав цели и имена тестов из `--list` должны совпасть с результатом. Пропуск, повтор и незавершённая цель проваливают проверку (`tests/scripts/test_run_evidence.py`).
-- Если вызов Sandbox скрыт за API, TaskIQ или UI, укажи `pytest.mark.sandbox_vm`. Для двух одновременных VM (ветки или дочерний инструмент) укажи `slots=2`. Фикстура `cross_language_tools` уже резервирует оба места. При общей сборке укажи один `build` для семьи программ и параметр `language`. Разные программы должны иметь разные ключи. Для фабрики, которая всегда занимает VM, задай слот один раз в `tests/scheduling.py`. Весь пул запрашивай только для проверки параллельных запусков внутри одного теста. `[без гейта]`
+- Если вызов Sandbox скрыт за API, TaskIQ или UI, укажи `pytest.mark.sandbox_vm`. Для смешанного набора назначай маркер каждому параметру с кодом из конфигурации до распределения воркеров. Для двух одновременных VM (ветки или дочерний инструмент) укажи `slots=2`. `editor_code`, `share_session` и `sdk_actor` резервируют по одному месту, `cross_language_tools` — два. Не дублируй их бронь маркером. При общей сборке укажи один `build` для семьи программ и параметр `language`. Разные программы должны иметь разные ключи. Для фабрики, которая всегда занимает VM, задай слот один раз в `tests/scheduling.py`. Весь пул запрашивай только для проверки параллельных запусков внутри одного теста. `[без гейта]`
 - Изменение общего реестра Geo помечай `pytest.mark.geo_import`. В `tests/geo/test_geo_bootstrap.py` слот уже запрашивает `clean_geo_import`. Для карты, подсказок и адресов доставки бери `geo_directory_ready` из `tests/fixtures/geo_directory.py`. Планировщик (`tests/scheduling.py`) сначала завершает публикации, затем допускает параллельное чтение. Для частных поколений слот не нужен. [без гейта]
 - Для ресурса с единственным потребителем используй только `exclusive_slot` (`tests/fixtures/shared_setup.py`) на время работы с ним и его очистки. Независимую подготовку и проверки вынеси за пределы захвата. `[без гейта]`
 - Жди событие или проверяй условие до общего предельного срока. В UI жди состояние локатора через Playwright. Паузы для синхронизации (`sleep`, `wait_for_timeout`), бесконечный опрос и блокирующий ввод-вывод в цикле событий запрещены. `[без гейта]`
@@ -111,7 +136,7 @@ alwaysApply: false
 - Членство в компании меняют только `set_test_company_member_roles` (`tests/fixtures/auth.py`) и `sync_company_member_roles` (`core/authz/company_sync.py`); прямая запись `company.members` и удаление чужих членов `system` запрещены; сравнение множеств членов — на выделенной компании теста → `authorization.mdc`. `[без гейта]`
 - Namespace тест создаёт только через `NamespaceService` (`core/namespace/service.py`): запись в обход сервиса не пишет tuples OpenFGA → `namespace.mdc`. `[без гейта]`
 - Seed-данные компании `system` (переменные, шаблоны, roster) тест не перезаписывает и не ассертит целиком; мутирует только свои ключи с `unique_id`. `[без гейта]`
-- `BaseTool.run` (`apps/flows/src/tools/base.py`) вне HTTP-контекста исполняется под authz-контекстом фикстуры `bind_flow_tool_authz_context` (`tests/flows/_tool_authz_context.py`); обход authz-гейта тулов запрещён. `[без гейта]`
+- `BaseTool.run` (`apps/flows/src/tools/base.py`) вне HTTP-контекста исполняется под authz-контекстом фикстуры `flow_tool_authz_context` (`tests/flows/_tool_authz_context.py`); обход authz-гейта тулов запрещён. `[без гейта]`
 - Контроллер pytest и управление стендом используют одну системную блокировку `acquire_stack`. Очистка, подготовка инфраструктуры и запуск выполняются под одной блокировкой.
 - Процессы зачищаются только по точным сигнатурам и портам стека (`scripts/testing/process_preflight_cleanup.py`); широкие шаблоны (`taskiq.*worker`) запрещены. `[без гейта]`
 

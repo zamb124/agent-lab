@@ -1,5 +1,6 @@
 """Port collisions depend on the actual test service bind address."""
 
+import os
 import socket
 import subprocess
 import sys
@@ -12,8 +13,10 @@ from scripts.dev.sandbox_cargo import SANDBOX_BINARY
 from scripts.testing.process_preflight_cleanup import (
     ProcessCatalog,
     busy_ports_for_catalog,
+    collect_candidates,
     conflicts_with_http_bind,
     owns_sandbox,
+    stack_sessions,
 )
 from scripts.testing.processes import is_live
 
@@ -71,3 +74,18 @@ def test_only_the_test_sandbox_from_this_checkout_can_be_reaped() -> None:
     assert not owns_sandbox(command, env, 9030)
     assert not owns_sandbox(["/other/sandbox", "serve"], env, 9029)
     assert not owns_sandbox([str(SANDBOX_BINARY), "check"], env, 9029)
+
+def test_only_matching_service_sessions_are_cleanup_candidates() -> None:
+    """An independent command mentioning a test service is not that service."""
+    catalog = ProcessCatalog(ports=set(), granian=("example.test:app",), taskiq=())
+    with subprocess.Popen(
+        [sys.executable, "-c", "input()", "granian", *catalog.granian],
+        stdin=subprocess.PIPE, start_new_session=True, env={**os.environ, "TESTING": "true"},
+    ) as child:
+        try:
+            sessions = stack_sessions()
+            assert os.getsid(0) not in sessions
+            assert child.pid in sessions[child.pid]
+            assert child.pid not in collect_candidates(catalog)
+        finally:
+            _ = child.communicate(b"done\n", timeout=5)

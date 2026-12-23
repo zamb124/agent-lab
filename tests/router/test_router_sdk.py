@@ -236,6 +236,7 @@ async def test_partial_tool_stream_does_not_report_success(
     async with sdk(url, "managed") as client:
         async with await client.chat.completions.create(
             model="test/chat", messages=[{"role": "user", "content": "partial-tool"}], stream=True,
+            extra_body={"fallback_models": ["test/backup"]},
         ) as stream:
             first = await anext(stream)
             assert first.choices[0].delta.tool_calls
@@ -353,3 +354,18 @@ async def test_sdk_edit_reference_images(router_url: Router, count: int) -> None
             result = await edit
             assert result.data and len(result.data) == 1
             assert sends == ["Bearer provider-key"] and len(receipts) == 1
+
+
+@pytest.mark.parametrize("quality, outcome", [("high", "completed"), ("medium", "unknown")])
+async def test_openrouter_image_cost_without_token_counts(router_url: Router, quality: str, outcome: str) -> None:
+    url, sends, receipts = router_url
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("images/generations", headers={"Authorization": "Bearer managed-openrouter"}, json={
+            "model": "test/image", "prompt": "landscape", "n": 2, "size": "1024x1024",
+            "quality": quality, "response_format": "b64_json",
+        })
+    assert response.status_code == 200
+    assert response.json()["data"] == [{"b64_json": "YQ=="}, {"b64_json": "Yg=="}]
+    assert sends == ["Bearer provider-key"]
+    assert len(receipts) == 1 and receipts[0]["outcome"] == outcome
+    assert receipts[0]["usage"] == ({"cost": 0.0123} if outcome == "completed" else None)

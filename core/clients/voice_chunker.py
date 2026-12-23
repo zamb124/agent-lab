@@ -34,6 +34,10 @@ class VoiceChunker:
         self._min_words: int = min_words
         self._buffer: str = ""
 
+    def reset(self) -> None:
+        """Отбросить незавершённую фразу при прерывании."""
+        self._buffer = ""
+
     def feed(self, text: str) -> list[str]:
         """Добавить текст и вернуть готовые чанки."""
         self._buffer += text
@@ -43,7 +47,8 @@ class VoiceChunker:
             chunk, remainder = self._extract_chunk()
             if chunk is None:
                 break
-            chunks.append(chunk)
+            if chunk:
+                chunks.append(chunk)
             self._buffer = remainder or ""
 
         return chunks
@@ -54,7 +59,7 @@ class VoiceChunker:
 
         best_pos = -1
         for sep in (".", "?", "!", ";"):
-            pos = buf.find(sep)
+            pos = buf.find(sep, 0, self._chunk_max_chars)
             if pos > 0 and (best_pos == -1 or pos < best_pos):
                 best_pos = pos
 
@@ -64,47 +69,22 @@ class VoiceChunker:
             if self._words_in(chunk) >= self._min_words or len(self._buffer) > self._chunk_max_chars:
                 return chunk, remainder
 
-        if len(buf) >= self._chunk_max_chars:
-            comma_pos = buf.rfind(",", 0, self._chunk_max_chars)
-            if comma_pos > 0:
-                chunk = buf[: comma_pos + 1].strip()
-                remainder = buf[comma_pos + 1:]
-                if self._words_in(chunk) >= self._min_words:
-                    return chunk, remainder
+        if len(buf) > self._chunk_max_chars:
+            end = self._chunk_max_chars
+            comma = buf.rfind(",", 0, end)
+            if comma > 0 and self._words_in(buf[:comma + 1]) >= self._min_words:
+                end = comma + 1
+            elif (space := buf.rfind(" ", 0, end)) > end // 2:
+                end = space + 1
+            return buf[:end].strip(), buf[end:].lstrip()
 
         return None, buf
 
     def flush(self) -> list[str]:
-        """Забрать остаток буфера (список сегментов, каждый ≤ ``chunk_max_chars``)."""
-        raw = self._buffer
-        self._buffer = ""
-        buf = raw.strip()
-        if not buf:
-            return []
-
-        max_c = self._chunk_max_chars
-        if len(buf) <= max_c:
-            return [buf]
-
-        parts: list[str] = []
-        rest = buf
-        while rest:
-            if len(rest) <= max_c:
-                if rest.strip():
-                    parts.append(rest)
-                break
-            cut = max_c
-            sp = rest.rfind(" ", 0, cut)
-            if sp > max_c // 2:
-                cut = sp + 1
-            piece = rest[:cut].strip()
-            if not piece:
-                piece = rest[:max_c].strip()
-                cut = max_c
-            parts.append(piece)
-            rest = rest[cut:].lstrip()
-
-        return [p for p in parts if p]
+        """После feed остаётся не более одного неполного сегмента."""
+        tail = self._buffer.strip()
+        self.reset()
+        return [tail] if tail else []
 
     @staticmethod
     def _words_in(text: str) -> int:

@@ -34,8 +34,8 @@ Playbook устраняет класс находок целиком, а не о
 | tsc в Docker | `npm run typecheck:ui` в стадии `ui-builder` (`Dockerfile`) до `npm run build:ui` |
 | сборка в make app, test-up, doc | `ui-build` — предпосылка целей `app` (`mk/app.mk`), `test-up` (`mk/test.mk`) и `doc` (`Makefile`: `extract_openapi.py` импортирует приложения) |
 | watch в make app | процесс `ui_watch` (`npm run watch:ui`) в `mprocs.yaml` и `scripts/dev/run.py`; watch-режим `ui.ts` не удаляет `ui-dist` и `embed-dist` — сервисы уже раздают их |
-| сборка в GPU-образе | стадия `ui-builder` в `Dockerfile.gpu`, как в `Dockerfile` |
-| granian на исходниках | маунты на `apps/<svc>/ui-dist`; `/static/core/lib` → `core/frontend/embed-dist` до `/static/core` в `scripts/dev/run.py`, `deploy/helm/agent-lab/values.yaml`, `templates/50-gpu/litserve.yaml`; отсутствующий маунт в `run.py` — ошибка |
+| сборка и раздача UI | стадия `ui-builder` в `Dockerfile` собирает консоль с управлением моделями. GPU-исполнитель обслуживает только внутренний API |
+| granian на исходниках | маунты на `apps/<svc>/ui-dist`; `/static/core/lib` → `core/frontend/embed-dist` до `/static/core` в `scripts/dev/run.py`, `deploy/helm/agent-lab/values.yaml`; отсутствующий маунт в `run.py` — ошибка |
 | `make lint <file>.ts` | ветка `*.ts)` в `lint-file` и `%.ts` в `LINT_PATH_GOALS` (`mk/lint.mk`) |
 | раздача без ui-dist | `resolve_ui_static_dir` и `mount_core_frontend` (`core/app/spa.py`) бросают с подсказкой `make ui-build`; ветки возврата исходников нет |
 

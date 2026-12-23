@@ -23,6 +23,7 @@ from core.mail.models import (
     MailUidSearchCriteria,
     OutboundMailMessage,
 )
+from core.mail.providers.health import mail_health
 from core.mail.transport.idle_session import MailIdleSession
 from core.mail.transport.imap_smtp import ImapSmtpTransport
 
@@ -33,51 +34,10 @@ class GenericImapSmtpMailServerPort:
         self._transport: Final[ImapSmtpTransport] = transport
 
     async def healthcheck(self) -> MailServerHealth:
-        imap_ok = False
-        smtp_ok = False
-        detail_parts: list[str] = ["provision unsupported"]
-        try:
-            await self._transport.check_imap_hello()
-            imap_ok = True
-        except Exception as exc:
-            detail_parts.append(f"imap: {exc}")
-        try:
-            await self._transport.check_smtp_connect()
-            smtp_ok = True
-        except Exception as exc:
-            detail_parts.append(f"smtp: {exc}")
-        return MailServerHealth(
-            provider=MailProvider.GENERIC_IMAP_SMTP,
-            provision_ok=False,
-            imap_ok=imap_ok,
-            smtp_ok=smtp_ok,
-            detail="; ".join(detail_parts),
-        )
+        return await mail_health(self._transport)
 
     async def healthcheck_with_credentials(self, secret: MailboxSecret) -> MailServerHealth:
-        base = await self.healthcheck()
-        imap_ok = False
-        smtp_ok = False
-        detail_parts: list[str] = []
-        if base.detail is not None:
-            detail_parts.append(base.detail)
-        try:
-            await self._transport.check_imap_login(secret)
-            imap_ok = True
-        except Exception as exc:
-            detail_parts.append(f"imap_login: {exc}")
-        try:
-            await self._transport.check_smtp(secret)
-            smtp_ok = True
-        except Exception as exc:
-            detail_parts.append(f"smtp_login: {exc}")
-        return MailServerHealth(
-            provider=MailProvider.GENERIC_IMAP_SMTP,
-            provision_ok=False,
-            imap_ok=imap_ok,
-            smtp_ok=smtp_ok,
-            detail="; ".join(detail_parts) if detail_parts else None,
-        )
+        return await mail_health(self._transport, secret)
 
     async def list_mailboxes(self, mail_domain: str) -> list[MailboxInfo]:
         _ = mail_domain

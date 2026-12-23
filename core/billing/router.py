@@ -9,15 +9,19 @@ from uuid import UUID
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, TypeAdapter, model_validator
 
+from core.ai.providers import PROVIDER_INFERENCE, InferenceProvider, InferenceUnitProvider
 from core.billing.model_pricing import (
     MissingCacheEvidence,
     ModelTariff,
     PromptCacheCounts,
+    TokenCharge,
+    TokenChargeLine,
     TokenTariff,
 )
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
 from core.models.router_key import RouterDailyLimit, RouterProjectId
+from core.pagination import CursorPage
 from core.types import JsonObject, parse_json_object
 from core.utils.time import Instant
 
@@ -75,6 +79,96 @@ class RouterProjectBudget(RouterProjectLimits):
     byok_remaining: Counter | None
 
 
+class RouterCacheComparison(StrictBaseModel):
+    """Same usage at the original ordinary input rate. Never a second charge."""
+
+    without_cache_rub: Money
+    difference_rub: Money
+    effect: Literal["saving", "premium", "unchanged"]
+
+
+class RouterCacheWrite(StrictBaseModel):
+    lifetime: Literal["5m", "30m", "1h", "12h"]
+    tokens: Counter
+
+    @classmethod
+    def breakdown(cls, details: PromptCacheCounts | None) -> list[Self]:
+        if details is None:
+            return []
+        writes = details.cache_write_tokens_details
+        if writes is not None:
+            return [
+                cls(lifetime="30m", tokens=writes.ttl_30m_tokens),
+                cls(lifetime="12h", tokens=writes.ttl_12h_tokens),
+            ]
+        result: list[Self] = []
+        if details.cache_write_5m_tokens is not None:
+            result.append(cls(lifetime="5m", tokens=details.cache_write_5m_tokens))
+        if details.cache_write_1h_tokens is not None:
+            result.append(cls(lifetime="1h", tokens=details.cache_write_1h_tokens))
+        return result
+
+
+class RouterUsdPrice(StrictBaseModel):
+    source: Literal["usd"]
+    cost_usd: Money
+    rate_date: str
+    rub_per_usd: Money
+    multiplier: Money
+
+
+class RouterTokenPrice(StrictBaseModel):
+    source: Literal["tokens"]
+    lines: list[TokenChargeLine]
+    comparison: RouterCacheComparison | None
+
+
+class RouterUnitPrice(StrictBaseModel):
+    source: InferenceProvider
+    units: Counter
+    unit_rub: Money
+
+    @property
+    def total(self) -> Decimal:
+        return self.units * self.unit_rub
+
+    @classmethod
+    def from_snapshot(cls, data: JsonObject, units: int | None) -> Self | None:
+        if units is None or data.get("source") != PROVIDER_INFERENCE or data.get("units") != units:
+            return None
+        return cls.model_validate({name: data[name] for name in cls.model_fields})
+
+
+class RouterActivityItem(StrictBaseModel):
+    """Only display fields. No tariff internals, route, credential, caller or content."""
+
+    operation_id: str
+    created_at: Instant
+    model_id: str
+    endpoint: str
+    billing_mode: Literal["byok", "managed"]
+    state: Literal["admitted", "settled", "rejected", "reconciliation"]
+    charged_rub: Money | None
+    held_rub: Money
+    prompt_tokens: Counter | None
+    completion_tokens: Counter | None
+    reasoning_tokens: Counter | None
+    search_units: Counter | None
+    inference_units: Counter | None
+    reconciled: bool
+    cached_tokens: Counter | None
+    cache_write_tokens: Counter | None
+    cache_writes: list[RouterCacheWrite]
+    uncached_tokens: Counter | None
+    pricing: RouterUsdPrice | RouterTokenPrice | RouterUnitPrice | None
+    proxy_replaced: bool
+    request_id: str
+
+
+class RouterProjectActivity(CursorPage[RouterActivityItem]):
+    project_id: RouterProjectId
+
+
 class RouterProjectQuotaExceeded(Exception):
     def __init__(self) -> None:
         super().__init__("project_byok_quota_exceeded")
@@ -87,6 +181,8 @@ class RouterBinding(StrictBaseModel):
     principal_id: Identifier
     connection_revision: Identifier
     cost_origin: BillingCostOrigin
+    inference_units: Counter | None = None
+    unit_provider: InferenceUnitProvider = PROVIDER_INFERENCE
     free_pool: bool = False
     maximum_usd: Money | None = None
     maximum_token_rub: Money | None = None
@@ -94,7 +190,12 @@ class RouterBinding(StrictBaseModel):
 
     @model_validator(mode="after")
     def check_pricing(self) -> Self:
-        if self.free_pool:
+        if self.inference_units is not None:
+            if self.free_pool or (self.cost_origin != "platform" and self.unit_provider == PROVIDER_INFERENCE) or any(
+                v is not None for v in (self.maximum_usd, self.maximum_token_rub, self.daily_limit_rub)
+            ):
+                raise ValueError("Unit pricing cannot be combined with a different tariff")
+        elif self.free_pool:
             if self.cost_origin != "platform" or any(
                 v is not None for v in (self.maximum_usd, self.maximum_token_rub, self.daily_limit_rub)
             ):
@@ -115,10 +216,16 @@ class RouterAdmission(RouterBinding):
     model_id: Identifier
 
     previous_scope: Digest | None = None
+    selection_digest: Digest | None = None
+    parent_id: UUID | None = None
+    model_attempt: Annotated[StrictInt, Field(ge=0, le=3)] = 0
 
-    def scope_digest(self) -> str:
-        key = self.idempotency_digest or str(self.operation_id)
+    def scope_digest(self, attempt: int | None = None) -> str:
+        key = self.idempotency_digest or str(self.parent_id or self.operation_id)
         scope = [self.company_id, self.project_id, self.principal_id, key]
+        ordinal = self.model_attempt if attempt is None else attempt
+        if ordinal:
+            scope.append(f"model:{ordinal}")
         return hashlib.sha256(json.dumps(scope, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -137,6 +244,13 @@ class RouterUsage(StrictBaseModel):
     search_units: Counter | None = None
     cost: Annotated[StrictFloat, Field(ge=0, allow_inf_nan=False)] | None = None
 
+    @property
+    def uncached_tokens(self) -> int | None:
+        details = self.prompt_tokens_details
+        if details is None or details.cached_tokens is None or details.cache_write_tokens is None:
+            return None
+        return self.prompt_tokens - details.cached_tokens - details.cache_write_tokens
+
     @model_validator(mode="after")
     def validate_totals(self) -> Self:
         total = self.prompt_tokens + (self.completion_tokens or 0)
@@ -151,10 +265,20 @@ class RouterUsage(StrictBaseModel):
         return self
 
 
+class RouterImageUsage(StrictBaseModel):
+    """Verified per-image USD receipt without token counters."""
+
+    cost: Annotated[StrictFloat, Field(ge=0, allow_inf_nan=False)]
+
+
+type ProviderUsage = RouterUsage | RouterImageUsage
+
+
 class RouterReceipt(StrictBaseModel):
     operation_id: UUID
     outcome: Literal["completed", "rejected", "unknown"]
-    usage: RouterUsage | None
+    usage: ProviderUsage | None = None
+    inference_units: Counter | None = None
     proxy_connect_us: Counter | None = None
     proxy_connect_failed: StrictBool | None = None
     proxy_attempt: Literal["replacement"] | None = None
@@ -163,7 +287,12 @@ class RouterReceipt(StrictBaseModel):
     def check_evidence(self) -> Self:
         if self.proxy_connect_failed is False or (self.proxy_connect_failed and self.proxy_connect_us is not None):
             raise ValueError("Conflicting proxy observations")
-        if self.outcome == "completed" and (self.usage is None or self.proxy_connect_failed):
+        if self.inference_units is not None and (
+            self.outcome != "completed" or self.usage is not None
+            or self.proxy_attempt or self.proxy_connect_failed
+        ):
+            raise ValueError("Invalid inference receipt")
+        if self.outcome == "completed" and self.inference_units is None and (self.usage is None or self.proxy_connect_failed):
             raise ValueError("Completion requires usage and a working route")
         if self.outcome == "rejected" and self.usage is not None:
             raise ValueError("Rejected operation cannot have usage")
@@ -191,20 +320,66 @@ def snapshot(tariff: ModelTariff | TokenTariff) -> JsonObject:
     return parse_json_object(_TARIFF.dump_json(tariff), "router tariff")
 
 
-def captured_charge(snapshot_data: JsonObject, usage: RouterUsage) -> Decimal | None:
-    tariff = _TARIFF.validate_python(snapshot_data)
+def captured_tariff(snapshot_data: JsonObject) -> ModelTariff | TokenTariff:
+    return _TARIFF.validate_python(snapshot_data)
+
+
+def captured_charge(snapshot_data: JsonObject, usage: ProviderUsage) -> Decimal | None:
+    tariff = captured_tariff(snapshot_data)
     if isinstance(tariff, ModelTariff):
         return tariff.charge(usage.cost) if usage.cost is not None else None
+    if not isinstance(usage, RouterUsage):
+        return None
+    quote = _token_charge(tariff, usage)
+    return quote.total if quote is not None else None
+
+
+def _token_charge(tariff: TokenTariff, usage: RouterUsage) -> TokenCharge | None:
     # A new source of charges needs reconciliation, never an implicit pricing switch.
     if usage.cost is not None or usage.search_units or usage.completion_tokens is None:
         return None
     details = usage.prompt_tokens_details or PromptCacheCounts()
     writes = details.cache_write_tokens_details
     try:
-        return tariff.charge(
+        return tariff.quote(
             usage.prompt_tokens, usage.completion_tokens, details.cached_tokens, details.cache_write_tokens,
             write_5m=details.cache_write_5m_tokens, write_1h=details.cache_write_1h_tokens,
             write_30m=writes.ttl_30m_tokens if writes else None, write_12h=writes.ttl_12h_tokens if writes else None,
         )
     except MissingCacheEvidence:
         return None
+
+
+def settled_pricing(
+    snapshot_data: JsonObject | None, usage: ProviderUsage | None, charged: Decimal | None, *, inference_units: int | None = None,
+) -> RouterUsdPrice | RouterTokenPrice | RouterUnitPrice | None:
+    """Only explain an amount reproduced exactly from the original billing evidence."""
+    if not snapshot_data or snapshot_data == {"source": "platform_free"} or charged is None:
+        return None
+    if inference_units is not None:
+        price = RouterUnitPrice.from_snapshot(snapshot_data, inference_units)
+        return price if price is not None and usage is None and price.total == charged else None
+    if usage is None:
+        return None
+    tariff = captured_tariff(snapshot_data)
+    if isinstance(tariff, ModelTariff):
+        if usage.cost is None or tariff.charge(usage.cost) != charged:
+            return None
+        return RouterUsdPrice(
+            source="usd", cost_usd=Decimal(str(usage.cost)), rate_date=tariff.rate_date,
+            rub_per_usd=tariff.rub_per_usd, multiplier=tariff.multiplier,
+        )
+    if not isinstance(usage, RouterUsage):
+        return None
+    quote = _token_charge(tariff, usage)
+    if quote is None or quote.total != charged or usage.completion_tokens is None:
+        return None
+    comparison = None
+    if usage.uncached_tokens is not None:
+        baseline = tariff.quote(usage.prompt_tokens, usage.completion_tokens, 0, 0).total
+        comparison = RouterCacheComparison(
+            without_cache_rub=baseline,
+            difference_rub=abs(baseline - charged),
+            effect="saving" if baseline > charged else "premium" if baseline < charged else "unchanged",
+        )
+    return RouterTokenPrice(source="tokens", lines=quote.lines, comparison=comparison)

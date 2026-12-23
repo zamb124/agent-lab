@@ -21,6 +21,7 @@ from a2a.types import (
 from pydantic import BaseModel
 
 from core.a2a.codec import mapping_from_struct, part_has_raw, part_has_text, struct_from_mapping
+from core.ai.router_flow import RouterTurn
 from core.clients.llm.citations import resolve_source_links
 from core.clients.llm.context_layer import (
     LLMContextInput,
@@ -552,11 +553,11 @@ class MockLLM:
         seed: int | None = None,
         reasoning_effort: str | None = None,
         extra_body: JsonObject | None = None,
-        extra_headers: dict[str, str] | None = None,
         llm_context: LLMContextInput | None = None,
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
         stream_cancel_poll: Callable[[], Awaitable[bool]] | None = None,
+        flow_turn: RouterTurn | None = None,
     ) -> AsyncGenerator[StreamEvent, None]:
         """
         Stream метод — заранее известный mock-текст чанками (не 2–5 символов).
@@ -576,8 +577,8 @@ class MockLLM:
             seed,
             reasoning_effort,
             extra_body,
-            extra_headers,
             stream_cancel_poll,
+            flow_turn,
         )
 
         task_id = task_id or str(uuid.uuid4())
@@ -710,50 +711,6 @@ class MockLLM:
                 ),
             )
 
-    async def invoke(
-        self,
-        messages: list[Message],
-        json_output: bool = False,
-        max_tokens: int | None = None,
-        extra_body: JsonObject | None = None,
-        extra_headers: dict[str, str] | None = None,
-        llm_context: LLMContextInput | None = None,
-        llm_context_blocks: list[LLMContextBlock] | None = None,
-        llm_context_source_registry: LLMContextSourceRegistry | None = None,
-    ) -> str | JsonObject:
-        """Нестreaming-вызов (vision/OCR и др.), совместим с ``LLMClient.invoke``."""
-        del max_tokens, extra_body, extra_headers
-        normalized_messages = _normalize_messages(messages)
-        prepared_context = await prepare_messages_for_context_layer(
-            normalized_messages,
-            tools=None,
-            llm_context=llm_context,
-            llm_context_blocks=llm_context_blocks,
-            llm_context_source_registry=llm_context_source_registry,
-        )
-        normalized_messages = prepared_context.messages
-        context_metadata = llm_context_trace_metadata(prepared_context.compiled_context)
-        response_format: JsonObject | None = None
-        if json_output:
-            response_format = {"type": "json_object"}
-        await self._capture_call_to_redis(
-            messages=normalized_messages,
-            tools=None,
-            response_format=response_format,
-            llm_context=context_metadata,
-        )
-        mock_response = await self._get_response_async(normalized_messages)
-        content_raw = mock_response.get("content", "")
-        content = content_raw if isinstance(content_raw, str) else ""
-        if json_output:
-            stripped = content.strip()
-            if not stripped:
-                raise ValueError("MockLLM json_output requested but response content is empty")
-            return parse_json_object(stripped, "mock_llm.invoke.response")
-        if prepared_context.source_links is not None:
-            return resolve_source_links(content, prepared_context.source_links)
-        return content
-
     @overload
     async def chat(
         self,
@@ -771,10 +728,10 @@ class MockLLM:
         seed: int | None = None,
         reasoning_effort: str | None = None,
         extra_body: JsonObject | None = None,
-        extra_headers: dict[str, str] | None = None,
         llm_context: LLMContextInput | None = None,
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
+        flow_turn: RouterTurn | None = None,
     ) -> T: ...
 
     @overload
@@ -794,10 +751,10 @@ class MockLLM:
         seed: int | None = None,
         reasoning_effort: str | None = None,
         extra_body: JsonObject | None = None,
-        extra_headers: dict[str, str] | None = None,
         llm_context: LLMContextInput | None = None,
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
+        flow_turn: RouterTurn | None = None,
     ) -> Message: ...
 
     async def chat(
@@ -816,10 +773,10 @@ class MockLLM:
         seed: int | None = None,
         reasoning_effort: str | None = None,
         extra_body: JsonObject | None = None,
-        extra_headers: dict[str, str] | None = None,
         llm_context: LLMContextInput | None = None,
         llm_context_blocks: list[LLMContextBlock] | None = None,
         llm_context_source_registry: LLMContextSourceRegistry | None = None,
+        flow_turn: RouterTurn | None = None,
     ) -> Message | T:
         """
         Единый метод вызова MockLLM (совместим с LLMClient.chat).
@@ -834,7 +791,6 @@ class MockLLM:
             seed,
             reasoning_effort,
             extra_body,
-            extra_headers,
         )
         normalized_messages = _normalize_messages(messages)
 
@@ -866,6 +822,7 @@ class MockLLM:
             llm_context=llm_context,
             llm_context_blocks=llm_context_blocks,
             llm_context_source_registry=llm_context_source_registry,
+            flow_turn=flow_turn,
         ):
             if isinstance(event, TaskArtifactUpdateEvent):
                 if event.artifact and event.artifact.parts:

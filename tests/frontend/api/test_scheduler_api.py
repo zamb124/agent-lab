@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
+from typing import override
+from unittest.mock import Mock
+
 import pytest
 
-from apps.networkle.tasks.task_names import (
-    NETWORKLE_RECONCILE_DAILY_SUMMARY,
-    NETWORKLE_REEMBED_STALE_DOCUMENTS,
-)
 from apps.idle.tasks.task_names import (
     TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK,
     TASK_CALENDAR_SYNC_TICK,
     TASK_FILE_RETENTION_PURGE_TICK,
     TASK_SPAN_BILLING_SETTLEMENT_TICK,
 )
+from apps.networkle.tasks.task_names import (
+    NETWORKLE_RECONCILE_DAILY_SUMMARY,
+)
 from apps.rag.tasks.task_names import (
     RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK,
     RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK,
     RAG_REEMBED_STALE_DOCUMENTS_TICK,
 )
+from apps.scheduler.config import SchedulerSettings
 from apps.scheduler.main import (
     NETWORKLE_RECONCILE_DAILY_SUMMARY_CRON,
     SYSTEM_SCHEDULER_COMPANY_ID,
@@ -37,69 +40,87 @@ from core.config.models import (
 )
 from core.scheduler.models import (
     PlatformRedisScheduleSnapshot,
+    PlatformScheduleCreateRequest,
+    PlatformScheduledTask,
+    PlatformScheduleFilter,
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
+from core.scheduler.service import SchedulerService
 
 
-class _RecordingScheduler:
-    def __init__(self) -> None:
-        self.created_requests: list = []
+def _settings() -> SchedulerSettings:
+    return SchedulerSettings.model_construct(
+        calendar_sync=CalendarSyncConfig(enabled=True, cron="*/15 * * * *"),
+        mail_sync=MailSyncConfig(enabled=False),
+        billing=BillingConfig(),
+        llm=LLMConfig(),
+        payment_providers=PaymentProvidersConfig(),
+        rag=RAGConfig(),
+        files=FilesConfig(),
+        mcp_catalog=MCPCatalogConfig(),
+    )
 
-    async def create(self, company_id, user_id, request):
-        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-        assert user_id is None
+
+class _RecordingScheduler(SchedulerService):
+    def __init__(self, *, paused_calendar: bool = False) -> None:
+        super().__init__(redis_url="", broker_for_queue=Mock(side_effect=AssertionError("Unexpected broker call")))
+        self.created_requests: list[PlatformScheduleCreateRequest] = []
+        self.resumed_schedule_task_id: str | None = None
+        self.paused_calendar = paused_calendar
+
+    @override
+    async def create(
+        self, company_id: str, user_id: str | None, request: PlatformScheduleCreateRequest,
+    ) -> PlatformScheduledTask:
+        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID and user_id is None
         self.created_requests.append(request)
         n = len(self.created_requests)
-        return type(
-            "CreatedTask",
-            (),
-            {"schedule_task_id": f"task-{n}", "schedule_id": f"schedule-{n}"},
-        )()
+        return PlatformScheduledTask(
+            schedule_task_id=f"task-{n}", schedule_id=f"schedule-{n}", company_id=company_id,
+            target_service=request.target_service, task_name=request.task_name,
+            schedule_type=request.schedule_type, cron=request.cron,
+        )
+
+    @override
+    async def list(self, company_id: str, filters: PlatformScheduleFilter) -> list[PlatformScheduledTask]:
+        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        if not self.paused_calendar or filters.task_name != TASK_CALENDAR_SYNC_TICK.name:
+            return []
+        return [self._calendar(ScheduledTaskStatus.PAUSED)]
+
+    @staticmethod
+    def _calendar(status: ScheduledTaskStatus) -> PlatformScheduledTask:
+        return PlatformScheduledTask(
+            schedule_task_id="paused-1", company_id=SYSTEM_SCHEDULER_COMPANY_ID, target_service="flows",
+            schedule_id="schedule-2" if status == ScheduledTaskStatus.PENDING else None,
+            task_name=TASK_CALENDAR_SYNC_TICK.name, status=status,
+            schedule_type=PlatformScheduleType.CRON, cron="*/15 * * * *",
+            payload={"schedule_task_id": "paused-1", "company_id": SYSTEM_SCHEDULER_COMPANY_ID},
+        )
+
+    @override
+    async def resume(self, company_id: str, schedule_task_id: str) -> PlatformScheduledTask:
+        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        self.resumed_schedule_task_id = schedule_task_id
+        return self._calendar(ScheduledTaskStatus.PENDING)
+
+    @override
+    async def get_redis_snapshot(self, company_id: str, schedule_task_id: str) -> PlatformRedisScheduleSnapshot:
+        assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
+        return PlatformRedisScheduleSnapshot(
+            schedule_task_id=schedule_task_id, company_id=company_id, schedule_id="schedule-2",
+            exists_in_redis=True, status=ScheduledTaskStatus.PENDING, task_name=TASK_CALENDAR_SYNC_TICK.name,
+            cron="*/15 * * * *", kwargs={"schedule_task_id": schedule_task_id, "company_id": company_id},
+        )
 
 
 @pytest.mark.asyncio
 async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -> None:
-    class _FakeSettings:
-        calendar_sync = CalendarSyncConfig(
-            enabled=True,
-            cron="*/15 * * * *",
-        )
-        mail_sync = MailSyncConfig(enabled=False)
-        billing = BillingConfig()
-        llm = LLMConfig()
-        payment_providers = PaymentProvidersConfig()
-        rag = RAGConfig()
-        files = FilesConfig()
-        mcp_catalog = MCPCatalogConfig()
+    fake_service = _RecordingScheduler()
+    await ensure_platform_schedules(fake_service, _settings())
 
-    class _FakeSchedulerService(_RecordingScheduler):
-        async def list(self, company_id, filters):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            if filters.task_name == TASK_CALENDAR_SYNC_TICK.name:
-                return []
-            if filters.task_name == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name:
-                return []
-            if filters.task_name == TASK_SPAN_BILLING_SETTLEMENT_TICK.name:
-                return []
-            if filters.task_name == RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name:
-                return []
-            if filters.task_name == RAG_REEMBED_STALE_DOCUMENTS_TICK.name:
-                return []
-            if filters.task_name == RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name:
-                return []
-            if filters.task_name == NETWORKLE_REEMBED_STALE_DOCUMENTS.name:
-                return []
-            if filters.task_name == NETWORKLE_RECONCILE_DAILY_SUMMARY.name:
-                return []
-            if filters.task_name == TASK_FILE_RETENTION_PURGE_TICK.name:
-                return []
-            raise AssertionError(f"unexpected task_name={filters.task_name!r}")
-
-    fake_service = _FakeSchedulerService()
-    await ensure_platform_schedules(fake_service, _FakeSettings())
-
-    assert len(fake_service.created_requests) == 8
+    assert len(fake_service.created_requests) == 7
     names = {r.task_name for r in fake_service.created_requests}
     assert names == {
         TASK_CALENDAR_SYNC_TICK.name,
@@ -108,10 +129,11 @@ async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -
         RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name,
         RAG_REEMBED_STALE_DOCUMENTS_TICK.name,
         RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name,
-        NETWORKLE_REEMBED_STALE_DOCUMENTS.name,
         NETWORKLE_RECONCILE_DAILY_SUMMARY.name,
     }
     by_name = {r.task_name: r for r in fake_service.created_requests}
+    assert by_name[RAG_REEMBED_STALE_DOCUMENTS_TICK.name].queue_name == "rag"
+    assert by_name[RAG_REEMBED_STALE_DOCUMENTS_TICK.name].target_service == "rag"
     assert by_name[TASK_CALENDAR_SYNC_TICK.name].schedule_type == PlatformScheduleType.CRON
     assert by_name[TASK_CALENDAR_SYNC_TICK.name].cron == "*/15 * * * *"
     assert (
@@ -128,159 +150,24 @@ async def test_scheduler_startup_creates_calendar_sync_schedule_when_missing() -
 
 @pytest.mark.asyncio
 async def test_scheduler_startup_resumes_paused_calendar_sync_schedule() -> None:
-    paused_task = type(
-        "PausedTask",
-        (),
-        {"schedule_task_id": "paused-1", "status": ScheduledTaskStatus.PAUSED},
-    )()
-
-    class _FakeSettings:
-        calendar_sync = CalendarSyncConfig(
-            enabled=True,
-            cron="*/15 * * * *",
-        )
-        mail_sync = MailSyncConfig(enabled=False)
-        billing = BillingConfig()
-        llm = LLMConfig()
-        payment_providers = PaymentProvidersConfig()
-        rag = RAGConfig()
-        files = FilesConfig()
-        mcp_catalog = MCPCatalogConfig()
-
-    class _FakeSchedulerService:
-        def __init__(self) -> None:
-            self.resumed_schedule_task_id = None
-            self.meeting_reminder_create = None
-
-        async def list(self, company_id, filters):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            if filters.task_name == TASK_CALENDAR_SYNC_TICK.name:
-                return [paused_task]
-            if filters.task_name == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name:
-                return []
-            if filters.task_name == TASK_SPAN_BILLING_SETTLEMENT_TICK.name:
-                return []
-            if filters.task_name == RAG_CLEANUP_EXPIRED_DOCUMENTS_TICK.name:
-                return []
-            if filters.task_name == RAG_REEMBED_STALE_DOCUMENTS_TICK.name:
-                return []
-            if filters.task_name == RAG_CLEANUP_ORPHAN_COMPANY_CHUNKS_TICK.name:
-                return []
-            if filters.task_name == NETWORKLE_REEMBED_STALE_DOCUMENTS.name:
-                return []
-            if filters.task_name == NETWORKLE_RECONCILE_DAILY_SUMMARY.name:
-                return []
-            if filters.task_name == TASK_FILE_RETENTION_PURGE_TICK.name:
-                return []
-            raise AssertionError(f"unexpected task_name={filters.task_name!r}")
-
-        async def resume(self, company_id, schedule_task_id):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            self.resumed_schedule_task_id = schedule_task_id
-            return type(
-                "ResumedTask",
-                (),
-                {
-                    "schedule_task_id": schedule_task_id,
-                    "schedule_id": "schedule-2",
-                    "status": ScheduledTaskStatus.PENDING,
-                    "cron": "*/15 * * * *",
-                    "payload": {
-                        "schedule_task_id": schedule_task_id,
-                        "company_id": SYSTEM_SCHEDULER_COMPANY_ID,
-                    },
-                },
-            )()
-
-        async def get_redis_snapshot(self, company_id, schedule_task_id):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            return PlatformRedisScheduleSnapshot(
-                schedule_task_id=schedule_task_id,
-                company_id=company_id,
-                schedule_id="schedule-2",
-                exists_in_redis=True,
-                status=ScheduledTaskStatus.PENDING,
-                task_name=TASK_CALENDAR_SYNC_TICK.name,
-                cron="*/15 * * * *",
-                kwargs={
-                    "schedule_task_id": schedule_task_id,
-                    "company_id": company_id,
-                },
-            )
-
-        async def reconcile_cron(
-            self,
-            company_id,
-            schedule_task_id,
-            cron,
-            payload,
-            recreate_schedule=False,
-        ):
-            return type(
-                "ReconciledTask",
-                (),
-                {
-                    "schedule_task_id": schedule_task_id,
-                    "schedule_id": "schedule-2",
-                    "status": ScheduledTaskStatus.PENDING,
-                    "cron": cron,
-                    "payload": {
-                        "schedule_task_id": schedule_task_id,
-                        "company_id": company_id,
-                        **payload,
-                    },
-                },
-            )()
-
-        async def create(self, company_id, user_id, request):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            assert user_id is None
-            if request.task_name == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name:
-                self.meeting_reminder_create = request
-            return type(
-                "CreatedTask",
-                (),
-                {
-                    "schedule_task_id": f"created-{request.task_name}",
-                    "schedule_id": "schedule-rem-1",
-                },
-            )()
-
-    fake_service = _FakeSchedulerService()
-    await ensure_platform_schedules(fake_service, _FakeSettings())
+    fake_service = _RecordingScheduler(paused_calendar=True)
+    await ensure_platform_schedules(fake_service, _settings())
 
     assert fake_service.resumed_schedule_task_id == "paused-1"
-    assert fake_service.meeting_reminder_create is not None
-    assert (
-        fake_service.meeting_reminder_create.task_name
-        == TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name
-    )
+    names = [request.task_name for request in fake_service.created_requests]
+    assert TASK_CALENDAR_SYNC_TICK.name not in names
+    assert names.count(TASK_CALENDAR_SYNC_MEETING_REMINDER_TICK.name) == 1
 
 
 @pytest.mark.asyncio
 async def test_scheduler_startup_creates_span_billing_schedule_when_enabled() -> None:
-    class _FakeSettings:
-        calendar_sync = CalendarSyncConfig(enabled=False, sync_meeting_reminder_enabled=False)
-        mail_sync = MailSyncConfig(enabled=False)
-        billing = BillingConfig(
-            span_settlement=BillingSpanSettlementConfig(
-                enabled=True,
-                cron="*/5 * * * *",
-            )
-        )
-        llm = LLMConfig()
-        payment_providers = PaymentProvidersConfig()
-        rag = RAGConfig()
-        files = FilesConfig()
-        mcp_catalog = MCPCatalogConfig()
-
-    class _FakeSchedulerService(_RecordingScheduler):
-        async def list(self, company_id, filters):
-            assert company_id == SYSTEM_SCHEDULER_COMPANY_ID
-            return []
-
-    fake_service = _FakeSchedulerService()
-    await ensure_platform_schedules(fake_service, _FakeSettings())
+    settings = _settings()
+    settings.calendar_sync = CalendarSyncConfig(enabled=False, sync_meeting_reminder_enabled=False)
+    settings.billing = BillingConfig(
+        span_settlement=BillingSpanSettlementConfig(enabled=True, cron="*/5 * * * *"),
+    )
+    fake_service = _RecordingScheduler()
+    await ensure_platform_schedules(fake_service, settings)
 
     span_reqs = [
         r

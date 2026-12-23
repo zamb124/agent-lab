@@ -553,6 +553,8 @@ class OfficeCatalogRagIndexService:
             workspace_namespace=workspace_namespace,
         )
         if not searchable_catalog_ids:
+            if request.refs is not None:
+                raise ValueError("rag_index_disabled: selected content requires an indexed catalog")
             raise ValueError("No indexed catalogs to search")
 
         selected = request.refs

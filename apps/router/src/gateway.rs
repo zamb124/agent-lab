@@ -3,6 +3,8 @@ mod attempts;
 mod catalog;
 mod control;
 mod errors;
+mod fallback;
+mod inference;
 mod response;
 
 use crate::{
@@ -44,7 +46,8 @@ impl Config {
         };
         let control = env::var("ROUTER_CONTROL_URL")?;
         let service_key = env::var("ROUTER_CONTROL_TOKEN")?;
-        if !trusted_url(&control)
+        if (!trusted_url(&control)
+            && control != "http://frontend:8002/frontend/api/internal/router")
             || service_key.len() < 32
             || !service_key.bytes().all(|b| b.is_ascii_graphic())
         {
@@ -59,6 +62,7 @@ impl Config {
 }
 
 struct Gateway {
+    replica: Option<inference::Replica>,
     metrics: Metrics,
     transport: Transport,
     control: String,
@@ -78,6 +82,11 @@ const UNAUTHORIZED: Failure = Failure(StatusCode::UNAUTHORIZED, "invalid_api_key
 pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
     let telemetry = Metrics::new()?;
     Ok(Router::new()
+        .route(
+            "/internal/inference/v1/audio/vad/stream",
+            get(inference::vad_stream),
+        )
+        .route("/internal/inference/v1/{*method}", post(inference::execute))
         .route("/health", get(|| async { StatusCode::OK }))
         .route("/ready", get(ready))
         .route("/metrics", get(metrics))
@@ -96,6 +105,7 @@ pub fn router(config: &Config) -> Result<Router, Box<dyn std::error::Error>> {
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .layer(axum::middleware::from_fn(errors::boundary))
         .with_state(Arc::new(Gateway {
+            replica: inference::Replica::configured()?,
             transport: Transport::new(telemetry.proxy_connect.clone())?,
             metrics: telemetry,
             control: config.control.clone(),
@@ -190,12 +200,13 @@ async fn dispatch(
     upload: Option<Upload>,
     wire_digest: Option<String>,
 ) -> Result<Response, Failure> {
-    let op = &context.id;
     let model = data["model"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .ok_or(Failure(StatusCode::BAD_REQUEST, "missing_model"))?
         .to_owned();
+    let signed = wire_digest.is_some();
+    let chain = fallback::ModelChain::take(&mut data, &model, path, signed)?;
     let streaming = match data.get("stream") {
         None => false,
         Some(v) => v.as_bool().ok_or(INVALID)?,
@@ -211,12 +222,24 @@ async fn dispatch(
     fingerprint.add(path.as_bytes());
     fingerprint.add(&serde_json::to_vec(&shape.version()).map_err(|_| INVALID)?);
     fingerprint.add(&normalized);
+    if let Some(chain) = &chain {
+        fingerprint.add(&serde_json::to_vec(&chain.models).map_err(|_| INVALID)?);
+    }
     if let Some(file) = &upload {
         fingerprint.add(file.digest.as_bytes());
     }
     let deadline = tokio::time::Instant::now() + crate::transport::REQUEST_TIMEOUT;
+    let mut dimensions = shape.pricing_dimensions(&data, signed).ok_or(INVALID)?;
+    if path == "images/edits" {
+        let (edge, pixels) = upload
+            .as_ref()
+            .and_then(Upload::reference_bounds)
+            .ok_or(Failure(StatusCode::BAD_REQUEST, "invalid_image"))?;
+        dimensions["smallest_input_edge"] = json!(edge);
+        dimensions["largest_input_pixels"] = json!(pixels);
+    }
     let mut call = json!({
-        "operation_id": op,
+        "operation_id": context.id,
         "request_digest": fingerprint.finish(),
         "idempotency_digest": retry_key,
         "endpoint": path,
@@ -224,45 +247,90 @@ async fn dispatch(
         "model": model,
         "fields": fields,
         "stream": streaming,
-        "pricing_dimensions": shape.pricing_dimensions(&data),
+        "pricing_dimensions": dimensions,
         "body_bytes": normalized.len() + upload.as_ref().map_or(0, Upload::len),
         "max_tokens": max_tokens,
     });
     if let Some(digest) = wire_digest {
         call["wire_digest"] = Value::String(digest);
     }
-    drop(normalized);
-    let admission_timer = g.metrics.admissions.start_timer();
-    let mut admission = g.control("admit", Some(&headers), &call).await?;
-    admission_timer.observe_duration();
-    if admission
-        .as_object_mut()
-        .and_then(|v| v.remove("operation_id"))
-        .as_ref()
-        .and_then(Value::as_str)
-        != Some(op.as_str())
-    {
-        return Err(UNAVAILABLE);
+    // Reuse the fingerprint buffer. Even with a list, the first attempt never
+    // clones the JSON tree. Only a confirmed refusal needs the pristine input.
+    let original = chain.as_ref().map(|_| normalized);
+    if let Some(plan) = &chain {
+        call["chain"] = json!({"request_id": context.id, "models": plan.models});
     }
-    let mut receipt = Receipt::new(g.clone(), context, &shape);
-    let Some(route) = Route::bind(admission, &shape, path, &mut data) else {
-        receipt.finish(Outcome::Rejected).await?;
-        return Err(UNAVAILABLE);
-    };
-    receipt.needs_usd = route.needs_usd;
-    let (result, receipt) = attempts::Delivery {
-        route: &route,
-        data: &data,
-        upload: upload.as_ref(),
-        deadline,
+    let mut index = 0;
+    let mut proxy_replaced = false;
+    loop {
+        let next = chain.as_ref().and_then(|plan| plan.models.get(index + 1));
+        let admission_timer = g.metrics.admissions.start_timer();
+        let mut admission =
+            tokio::time::timeout_at(deadline, g.control("admit", Some(&headers), &call))
+                .await
+                .map_err(|_| UNAVAILABLE)??;
+        admission_timer.observe_duration();
+        let op = call["operation_id"].as_str().ok_or(UNAVAILABLE)?;
+        if admission
+            .as_object_mut()
+            .and_then(|v| v.remove("operation_id"))
+            .as_ref()
+            .and_then(Value::as_str)
+            != Some(op)
+        {
+            return Err(UNAVAILABLE);
+        }
+        let mut receipt = Receipt::new(g.clone(), context.clone(), op.to_owned(), &shape);
+        let Some(route) = Route::bind(admission, &shape, path, &mut data) else {
+            receipt.finish(Outcome::Rejected).await?;
+            return Err(UNAVAILABLE);
+        };
+        if index > 0 {
+            g.metrics.model_fallbacks.inc();
+        }
+        receipt.needs_usd = route.needs_usd;
+        let delivery = attempts::Delivery {
+            route: &route,
+            data: &data,
+            upload: upload.as_ref(),
+            deadline,
+        }
+        .send(&g, &headers, &call, receipt, &mut proxy_replaced)
+        .await;
+        match delivery {
+            Err(attempts::DeliveryFailure::Refused(error)) => {
+                let Some(alias) = next else {
+                    if !signed {
+                        return Err(error);
+                    }
+                    let mut response = error.into_response();
+                    response.extensions_mut().insert(errors::ModelRefused);
+                    return Ok(response);
+                };
+                index += 1;
+                // Discard provider-specific transformations and scoped cache keys.
+                drop(data);
+                data = serde_json::from_slice(original.as_deref().ok_or(INVALID)?)
+                    .map_err(|_| INVALID)?;
+                data["model"] = Value::String(alias.clone());
+                call["model"] = data["model"].clone();
+                call["operation_id"] = Value::String(uuid::Uuid::new_v4().to_string());
+            }
+            Err(attempts::DeliveryFailure::Final(error)) => return Err(error),
+            Ok((result, receipt)) => {
+                let adapter = route.adapter;
+                let alias = call["model"].as_str().ok_or(UNAVAILABLE)?.to_owned();
+                drop((route, upload, original, data, headers, call));
+                let mut response = receipt
+                    .respond(result, alias, &shape, adapter, streaming)
+                    .await?;
+                if chain.is_some() {
+                    response
+                        .headers_mut()
+                        .insert("x-linnex-fallbacks", index.into());
+                }
+                return Ok(response);
+            }
+        }
     }
-    .send(&g, &headers, &call, receipt)
-    .await?;
-    let adapter = route.adapter;
-    // No further delivery can occur once a response arrives. Release the file,
-    // request buffers and credentials before buffering a potentially large reply.
-    drop((route, upload, data, headers, call));
-    receipt
-        .respond(result, model, &shape, adapter, streaming)
-        .await
 }

@@ -1,11 +1,12 @@
 """Клиент реального процесса Sandbox из тестового стека."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 import pytest
 
 from apps.flows.di import FlowsDi
+from apps.flows.src.tools.base import BaseTool
 from core.capabilities import (
     CapabilityDocumentation,
     CapabilityLanguage,
@@ -16,6 +17,14 @@ from core.capabilities.models import SANDBOX_CAPABILITIES_PREFIX, CapabilityMani
 from core.clients.sandbox_client import SandboxClient
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 from tests.sandbox.publication import SandboxActor
+
+type BuiltinTool = Callable[[str], BaseTool]
+
+
+@pytest.fixture(scope="session")
+def builtin_tool(di: FlowsDi) -> BuiltinTool:
+    """Use the tools already wired to the running Flows services."""
+    return di.tool_registry.require_builtin
 
 
 @pytest.fixture

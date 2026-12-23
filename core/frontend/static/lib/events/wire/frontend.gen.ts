@@ -6,14 +6,9 @@
 
 
 /**
- * Capability is the functional AI role, not the transport provider.
- */
-export type AICapability = "llm_chat" | "llm_summarize" | "llm_format_markdown" | "llm_codegen" | "llm_vision" | "embedding" | "rerank" | "image_gen" | "image_edit" | "voice_stt" | "voice_tts" | "voice_vad";
-
-/**
  * AIProviderErrorClass
  */
-export type AIProviderErrorClass = "rate_limited" | "payment_required" | "auth_rejected" | "timeout" | "transient" | "http_error" | "transport" | "content_filter" | "unspecified";
+export type AIProviderErrorClass = "rate_limited" | "payment_required" | "auth_rejected" | "probe_denied" | "timeout" | "transient" | "http_error" | "transport" | "content_filter" | "unspecified";
 
 /**
  * AIProvidersCapabilityIdPayload
@@ -40,6 +35,7 @@ export interface AIProvidersCapabilityPayload {
     "voice"?: string | null | undefined;
     "language"?: string | null | undefined;
     "sample_rate"?: number | null | undefined;
+    "response_format"?: "wav" | "mp3" | "ogg" | "pcm" | "lpcm" | null | undefined;
     "capability": string;
     [key: string]: unknown;
 }
@@ -878,10 +874,6 @@ export interface DashboardStats {
     "namespaces_total": number;
     "rag_namespaces_total": number;
     "documents_files_total": number;
-    /**
-     * Только для компании system
-     */
-    "litserve_models_total"?: number | null | undefined;
     [key: string]: unknown;
 }
 
@@ -1226,9 +1218,6 @@ export interface LLMCallConfig {
     "model"?: string | null | undefined;
     "temperature"?: number | null | undefined;
     "max_tokens"?: number | null | undefined;
-    "api_key"?: string | null | undefined;
-    "folder_id"?: string | null | undefined;
-    "base_url"?: string | null | undefined;
     "top_p"?: number | null | undefined;
     "top_k"?: number | null | undefined;
     "frequency_penalty"?: number | null | undefined;
@@ -1236,8 +1225,6 @@ export interface LLMCallConfig {
     "seed"?: number | null | undefined;
     "reasoning_effort"?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | null | undefined;
     "extra_request_body"?: Record<string, JsonValue> | null | undefined;
-    "extra_request_headers"?: Record<string, string> | null | undefined;
-    "default_headers"?: Record<string, string> | undefined;
     "source"?: string | undefined;
     "supported_parameters"?: string[] | undefined;
     "input_modalities"?: string[] | undefined;
@@ -1301,7 +1288,7 @@ export type LLMModelAvailability = "available" | "cooldown" | "disabled" | "not_
  * LLMModelScoreDeletePayload
  */
 export interface LLMModelScoreDeletePayload {
-    "capability": AICapability;
+    "capability": "llm_chat";
     "provider": string;
     "model_id": string;
     [key: string]: unknown;
@@ -1323,11 +1310,15 @@ export interface LLMModelScoreItem {
     "provider": string;
     "model_id": string;
     "availability": LLMModelAvailability;
+    "chat_health"?: "insufficient" | "measured" | "degraded" | null | undefined;
+    "chat_samples"?: number | null | undefined;
+    "chat_failures"?: number | null | undefined;
+    "chat_p90_ms"?: number | null | undefined;
     "cooldown_seconds"?: number | null | undefined;
     "error_class"?: AIProviderErrorClass | null | undefined;
     "error_text"?: string | null | undefined;
     "http_status"?: number | null | undefined;
-    "capability": AICapability;
+    "capability": "llm_chat";
     "score": number;
     "enabled": boolean;
     "editorial_prior"?: number | undefined;
@@ -1367,7 +1358,7 @@ export interface LLMModelScoreMutationResponse {
 export interface LLMModelScoreUpsertRequest {
     "provider": string;
     "model_id": string;
-    "capability": AICapability;
+    "capability": "llm_chat";
     "enabled"?: boolean | undefined;
     "editorial_prior"?: number | undefined;
     "note"?: string | null | undefined;
@@ -1443,6 +1434,83 @@ export interface LeadRequestsListPayload {
  */
 export interface ListResponse_TransactionResponse_ {
     "items": TransactionResponse[];
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelCancelPayload
+ */
+export interface LocalModelCancelPayload {
+    "model_id": string;
+    "candidate_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelCreateRequest
+ */
+export interface LocalModelCreateRequest {
+    "expected_generation"?: string | null | undefined;
+    "rollback"?: boolean | undefined;
+    /**
+     * embedding | rerank | stt | tts | vad
+     */
+    "kind": "embedding" | "rerank" | "stt" | "tts" | "vad";
+    "hf_model_id": string;
+    "api_model_id": string;
+    /**
+     * Поля записи каталога сверх api/hf id (backend, revision, voice, synthesis_locale, instruct, sample_rate, threshold, dimension, …). Валидируются entry-моделью kind.
+     */
+    "params"?: Record<string, JsonValue> | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelDeleteResponse
+ */
+export interface LocalModelDeleteResponse {
+    "model_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelIdPayload
+ */
+export interface LocalModelIdPayload {
+    "model_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelItem
+ */
+export interface LocalModelItem {
+    "model_id": string;
+    "kind": string;
+    "hf_model_id": string;
+    "api_model_id": string;
+    "status": string;
+    "artifact_revision": string | null;
+    "generation": string | null;
+    "routable": boolean;
+    "candidate_id": string | null;
+    "candidate_status": string;
+    "candidate_error": string | null;
+    "candidate_source": string | null;
+    "previous_source": string | null;
+    "previous_revision": string | null;
+    "error": string | null;
+    "params": Record<string, JsonValue>;
+    "created_at": string;
+    "updated_at": string;
+    [key: string]: unknown;
+}
+
+/**
+ * LocalModelListResponse
+ */
+export interface LocalModelListResponse {
+    "items": LocalModelItem[];
     [key: string]: unknown;
 }
 
@@ -1951,6 +2019,63 @@ export interface PlatformTracingSpanItem {
 }
 
 /**
+ * Only display fields. No tariff internals, route, credential, caller or content.
+ */
+export interface RouterActivityItem {
+    "operation_id": string;
+    "created_at": string;
+    "model_id": string;
+    "endpoint": string;
+    "billing_mode": "byok" | "managed";
+    "state": "admitted" | "settled" | "rejected" | "reconciliation";
+    "charged_rub": Money | null;
+    "held_rub": Money;
+    "prompt_tokens": Counter | null;
+    "completion_tokens": Counter | null;
+    "reasoning_tokens": Counter | null;
+    "search_units": Counter | null;
+    "inference_units": Counter | null;
+    "reconciled": boolean;
+    "cached_tokens": Counter | null;
+    "cache_write_tokens": Counter | null;
+    "cache_writes": RouterCacheWrite[];
+    "uncached_tokens": Counter | null;
+    "pricing": RouterUsdPrice | RouterTokenPrice | RouterUnitPrice | null;
+    "proxy_replaced": boolean;
+    "request_id": string;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterActivityPayload
+ */
+export interface RouterActivityPayload {
+    "project_id": RouterProjectId;
+    "operation_id"?: string | null | undefined;
+    "cursor"?: string | null | undefined;
+    [key: string]: unknown;
+}
+
+/**
+ * Same usage at the original ordinary input rate. Never a second charge.
+ */
+export interface RouterCacheComparison {
+    "without_cache_rub": Money;
+    "difference_rub": Money;
+    "effect": "saving" | "premium" | "unchanged";
+    [key: string]: unknown;
+}
+
+/**
+ * RouterCacheWrite
+ */
+export interface RouterCacheWrite {
+    "lifetime": "5m" | "30m" | "1h" | "12h";
+    "tokens": Counter;
+    [key: string]: unknown;
+}
+
+/**
  * RouterDailyBudget
  */
 export interface RouterDailyBudget {
@@ -1962,6 +2087,19 @@ export interface RouterDailyBudget {
 }
 
 export type RouterDailyLimit = number | string;
+
+/**
+ * RouterImageParameter
+ */
+export interface RouterImageParameter {
+    "type": "boolean" | "range" | "enum";
+    "min"?: number | null | undefined;
+    "max"?: number | null | undefined;
+    "min_edge"?: number | null | undefined;
+    "max_pixels"?: number | null | undefined;
+    "values"?: string[] | null | undefined;
+    [key: string]: unknown;
+}
 
 /**
  * RouterKeyPolicy
@@ -1976,7 +2114,22 @@ export interface RouterKeyPolicy {
     [key: string]: unknown;
 }
 
-export type RouterMethod = "chat/completions" | "responses" | "messages" | "generateContent" | "streamGenerateContent" | "embeddings" | "rerank" | "images/generations" | "images/edits" | "audio/speech" | "audio/transcriptions";
+export const RouterMethodValues = ["chat/completions", "responses", "messages", "generateContent", "streamGenerateContent", "embeddings", "rerank", "images/generations", "images/edits", "audio/speech", "audio/transcriptions"] as const;
+export type RouterMethod = typeof RouterMethodValues[number];
+
+export const RouterMethodGroups = { "chat/completions": "llm_chat", "responses": "llm_chat", "messages": "llm_chat", "generateContent": "llm_chat", "streamGenerateContent": "llm_chat", "embeddings": "embedding", "rerank": "rerank", "images/generations": "image_gen", "images/edits": "image_edit", "audio/speech": "voice_tts", "audio/transcriptions": "voice_stt" } as const;
+
+/**
+ * RouterProjectActivity
+ */
+export interface RouterProjectActivity {
+    "items": RouterActivityItem[];
+    "next_cursor"?: string | null | undefined;
+    "prev_cursor"?: string | null | undefined;
+    "has_more": boolean;
+    "project_id": RouterProjectId;
+    [key: string]: unknown;
+}
 
 /**
  * RouterProjectBudget
@@ -1993,12 +2146,12 @@ export interface RouterProjectBudget {
 }
 
 /**
- * Public model IDs and methods only. A preview cannot grant access.
+ * One model alias may use different connections for different methods.
  */
 export interface RouterProjectCatalog {
     "project_id": RouterProjectId;
-    "byok": Record<string, RouterMethod[]>;
-    "managed": Record<string, RouterMethod[]>;
+    "byok": Record<string, RouterProjectMethod[]>;
+    "managed": Record<string, RouterProjectMethod[]>;
     [key: string]: unknown;
 }
 
@@ -2012,6 +2165,51 @@ export interface RouterProjectLimits {
     "revision": number;
     "managed_daily_limit_rub": RouterDailyLimit | null;
     "byok_daily_requests": number | null;
+    [key: string]: unknown;
+}
+
+/**
+ * Admin preview. Public invocation keys never receive connection identifiers.
+ */
+export interface RouterProjectMethod {
+    "method": RouterMethod;
+    "context_length"?: number | null | undefined;
+    "provider_label": string;
+    "byok_task"?: string | null | undefined;
+    "image_parameters"?: Record<string, RouterImageParameter> | null | undefined;
+    "provider": string;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterTokenPrice
+ */
+export interface RouterTokenPrice {
+    "source": "tokens";
+    "lines": TokenChargeLine[];
+    "comparison": RouterCacheComparison | null;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterUnitPrice
+ */
+export interface RouterUnitPrice {
+    "source": "inference";
+    "units": Counter;
+    "unit_rub": Money;
+    [key: string]: unknown;
+}
+
+/**
+ * RouterUsdPrice
+ */
+export interface RouterUsdPrice {
+    "source": "usd";
+    "cost_usd": Money;
+    "rate_date": string;
+    "rub_per_usd": Money;
+    "multiplier": Money;
     [key: string]: unknown;
 }
 
@@ -2301,6 +2499,19 @@ export interface TeamMembersListPayload {
     [key: string]: unknown;
 }
 
+export type TokenCategory = "input" | "output" | "read" | "write" | "5m" | "1h" | "30m" | "12h";
+
+/**
+ * TokenChargeLine
+ */
+export interface TokenChargeLine {
+    "category": TokenCategory;
+    "tokens": number;
+    "rate_rub": number | string;
+    "subtotal_rub": number | string;
+    [key: string]: unknown;
+}
+
 /**
  * OpenTelemetry event внутри сохраненного span.
  */
@@ -2450,6 +2661,11 @@ export interface FrontendCommandMap {
     "frontend/llm_model_scores/probe_providers_requested": { payload: EmptyPayload; result: LLMModelScoreListResponse },
     "frontend/llm_model_scores/refresh_cache_requested": { payload: EmptyPayload; result: Record<string, JsonValue> },
     "frontend/llm_model_scores/upsert_requested": { payload: LLMModelScoreUpsertRequest; result: LLMModelScoreMutationResponse },
+    "frontend/local_models/cancel_requested": { payload: LocalModelCancelPayload; result: LocalModelItem },
+    "frontend/local_models/create_requested": { payload: LocalModelCreateRequest; result: LocalModelItem },
+    "frontend/local_models/list_requested": { payload: EmptyPayload; result: LocalModelListResponse },
+    "frontend/local_models/remove_requested": { payload: LocalModelIdPayload; result: LocalModelDeleteResponse },
+    "frontend/local_models/retry_requested": { payload: LocalModelIdPayload; result: LocalModelItem },
     "frontend/namespaces/create_requested": { payload: ConsoleNamespaceCreatePayload; result: Namespace },
     "frontend/namespaces/list_requested": { payload: ConsoleNamespacesListPayload; result: OffsetPage_Namespace_ },
     "frontend/namespaces/personal_requested": { payload: EmptyPayload; result: Namespace },
@@ -2475,6 +2691,7 @@ export interface FrontendCommandMap {
     "frontend/platform_tracing/facet_users_requested": { payload: TracingFacetPayload; result: PlatformTracingFacetItemsResponse },
     "frontend/platform_tracing/spans_requested": { payload: TracingSpansPayload; result: CursorPage_PlatformTracingSpanItem_ },
     "frontend/platform_tracing/trace_tree_requested": { payload: TracingTraceIdPayload; result: TracingTraceTree },
+    "frontend/router_project_activity/load_requested": { payload: RouterActivityPayload; result: RouterProjectActivity },
     "frontend/router_project_limits/list_requested": { payload: OffsetPayload; result: OffsetPage_RouterProjectBudget_ },
     "frontend/router_project_limits/update_requested": { payload: RouterProjectLimits; result: RouterProjectBudget },
     "frontend/router_project_models/list_requested": { payload: OffsetPayload; result: OffsetPage_RouterProjectCatalog_ },
@@ -2662,6 +2879,21 @@ export interface FrontendEventMap {
     "frontend/llm_model_scores/upsert_failed": PlatformCommandEventPayload,
     "frontend/llm_model_scores/upsert_requested": PlatformCommandEventPayload,
     "frontend/llm_model_scores/upsert_succeeded": PlatformCommandEventPayload,
+    "frontend/local_models/cancel_failed": PlatformCommandEventPayload,
+    "frontend/local_models/cancel_requested": PlatformCommandEventPayload,
+    "frontend/local_models/cancel_succeeded": PlatformCommandEventPayload,
+    "frontend/local_models/create_failed": PlatformCommandEventPayload,
+    "frontend/local_models/create_requested": PlatformCommandEventPayload,
+    "frontend/local_models/create_succeeded": PlatformCommandEventPayload,
+    "frontend/local_models/list_failed": PlatformCommandEventPayload,
+    "frontend/local_models/list_requested": PlatformCommandEventPayload,
+    "frontend/local_models/list_succeeded": PlatformCommandEventPayload,
+    "frontend/local_models/remove_failed": PlatformCommandEventPayload,
+    "frontend/local_models/remove_requested": PlatformCommandEventPayload,
+    "frontend/local_models/remove_succeeded": PlatformCommandEventPayload,
+    "frontend/local_models/retry_failed": PlatformCommandEventPayload,
+    "frontend/local_models/retry_requested": PlatformCommandEventPayload,
+    "frontend/local_models/retry_succeeded": PlatformCommandEventPayload,
     "frontend/namespaces/create_failed": PlatformCommandEventPayload,
     "frontend/namespaces/create_requested": PlatformCommandEventPayload,
     "frontend/namespaces/create_succeeded": PlatformCommandEventPayload,
@@ -2737,6 +2969,9 @@ export interface FrontendEventMap {
     "frontend/platform_tracing/trace_tree_failed": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_requested": PlatformCommandEventPayload,
     "frontend/platform_tracing/trace_tree_succeeded": PlatformCommandEventPayload,
+    "frontend/router_project_activity/load_failed": PlatformCommandEventPayload,
+    "frontend/router_project_activity/load_requested": PlatformCommandEventPayload,
+    "frontend/router_project_activity/load_succeeded": PlatformCommandEventPayload,
     "frontend/router_project_limits/list_failed": PlatformCommandEventPayload,
     "frontend/router_project_limits/list_requested": PlatformCommandEventPayload,
     "frontend/router_project_limits/list_succeeded": PlatformCommandEventPayload,

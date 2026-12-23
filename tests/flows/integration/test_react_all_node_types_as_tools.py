@@ -22,6 +22,8 @@ from core.a2a import mapping_from_struct
 from core.context import require_context
 from core.types import JsonObject, require_json_object
 from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.code_flow import code_branch
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.sandbox_vm
@@ -102,25 +104,19 @@ class TestReactToolsModifyState:
                 {"type": "text", "content": "All steps completed"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="pipeline",
-            config={
-                "node_type": "llm_node",
+        llm_node = runtime_node(di, LlmNode, "pipeline", {
                 "prompt": "Execute steps in order.",
                 "tools": [tool1, tool2, tool3],
-            },
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+            })
         state = workflow_state(content="Run pipeline", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
-        assert result.step1_done is True, "step1 должен был выполниться"
-        assert result.step1_value == 10, "step1: 5*2=10"
-        assert result.step2_done is True, "step2 должен был выполниться"
-        assert result.step2_value == 30, "step2: 10*3=30"
-        assert result.step3_done is True, "step3 должен был выполниться"
-        assert result.final_result == "Result: 30!", f"step3: got {result.final_result}"
+        fields = result.json_extra()
+        assert fields["step1_done"] is True, "step1 должен был выполниться"
+        assert fields["step1_value"] == 10, "step1: 5*2=10"
+        assert fields["step2_done"] is True, "step2 должен был выполниться"
+        assert fields["step2_value"] == 30, "step2: 10*3=30"
+        assert fields["step3_done"] is True, "step3 должен был выполниться"
+        assert fields["final_result"] == "Result: 30!", f"step3: got {fields['final_result']}"
         assert "step1_tool" in result.tool_results
         assert "step2_tool" in result.tool_results
         assert "step3_tool" in result.tool_results
@@ -165,24 +161,18 @@ class TestReactToolsModifyState:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="list_processor",
-            config={
-                "node_type": "llm_node",
+        llm_node = runtime_node(di, LlmNode, "list_processor", {
                 "prompt": "Process list.",
                 "tools": [init_tool, append_tool, sum_tool],
-            },
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+            })
         state = workflow_state(content="Process list", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
-        assert result.list_created is True
-        assert result.my_list == [1, 2, 3, 4], f"Список должен быть [1,2,3,4], got {result.my_list}"
-        assert result.item_added is True
-        assert result.sum_done is True
-        assert result.total == 10, f"Сумма 1+2+3+4=10, got {result.total}"
+        fields = result.json_extra()
+        assert fields["list_created"] is True
+        assert fields["my_list"] == [1, 2, 3, 4], f"Список должен быть [1,2,3,4], got {fields['my_list']}"
+        assert fields["item_added"] is True
+        assert fields["sum_done"] is True
+        assert fields["total"] == 10, f"Сумма 1+2+3+4=10, got {fields['total']}"
 
 
 class TestCodeNodeWithNamedParams:
@@ -232,22 +222,17 @@ class TestCodeNodeWithNamedParams:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="param_tester",
-            config={"node_type": "llm_node", "prompt": "Test.", "tools": [tool]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        llm_node = runtime_node(di, LlmNode, "param_tester", {"prompt": "Test.", "tools": [tool]})
         state = workflow_state(content="Test params", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
-        assert result.all_received is True
-        assert result.received_str == "hello"
-        assert result.received_int == 42
-        assert result.received_float == 3.14
-        assert result.received_bool is True
-        assert result.received_list == [1, 2, 3]
-        assert result.received_dict == {"key": "value"}
+        fields = result.json_extra()
+        assert fields["all_received"] is True
+        assert fields["received_str"] == "hello"
+        assert fields["received_int"] == 42
+        assert fields["received_float"] == 3.14
+        assert fields["received_bool"] is True
+        assert fields["received_list"] == [1, 2, 3]
+        assert fields["received_dict"] == {"key": "value"}
 
 
 class TestAgentSkillsAsTools:
@@ -268,30 +253,14 @@ class TestAgentSkillsAsTools:
             },
             edges=[Edge(from_node="default", to_node=None)],
             branches={
-                "math_skill": {
-                    "name": "Math Skill",
-                    "entry": "calc",
-                    "nodes": {
-                        "calc": {
-                            "node_type": "code",
-                            "input_mapping": {"x": "@state:x", "y": "@state:y"},
-                            "code": "\nasync def run(args, state):\n    state['math_executed'] = True\n    state['math_result'] = args['x'] + args['y']\n    state['response'] = f\"Math: {state['math_result']}\"\n    return state\n",
-                        }
-                    },
-                    "edges": [{"from_node": "calc", "to_node": None}],
-                },
-                "text_skill": {
-                    "name": "Text Skill",
-                    "entry": "process",
-                    "nodes": {
-                        "process": {
-                            "node_type": "code",
-                            "input_mapping": {"text": "@state:text"},
-                            "code": "\nasync def run(args, state):\n    state['text_executed'] = True\n    state['text_result'] = args['text'].upper()\n    state['response'] = f\"Text: {state['text_result']}\"\n    return state\n",
-                        }
-                    },
-                    "edges": [{"from_node": "process", "to_node": None}],
-                },
+                "math_skill": code_branch(
+                    "Math Skill", "calc", "x", "y",
+                    code="\nasync def run(args, state):\n    state['math_executed'] = True\n    state['math_result'] = args['x'] + args['y']\n    state['response'] = f\"Math: {state['math_result']}\"\n    return state\n",
+                ),
+                "text_skill": code_branch(
+                    "Text Skill", "process", "text",
+                    code="\nasync def run(args, state):\n    state['text_executed'] = True\n    state['text_result'] = args['text'].upper()\n    state['response'] = f\"Text: {state['text_result']}\"\n    return state\n",
+                ),
             },
         )
         await FlowConfig.create_version(flow_config)
@@ -326,23 +295,17 @@ class TestAgentSkillsAsTools:
                 {"type": "text", "content": "Skills executed"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="skill_coordinator",
-            config={
-                "node_type": "llm_node",
+        llm_node = runtime_node(di, LlmNode, "skill_coordinator", {
                 "prompt": "Use skills.",
                 "tools": [math_tool, text_tool],
-            },
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+            })
         state = workflow_state(content="Use skills", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
-        assert result.math_executed is True, "math skill должен был выполниться"
-        assert result.math_result == 30, "math: 10+20=30"
-        assert result.text_executed is True, "text skill должен был выполниться"
-        assert result.text_result == "HELLO", "text: hello -> HELLO"
+        fields = result.json_extra()
+        assert fields["math_executed"] is True, "math skill должен был выполниться"
+        assert fields["math_result"] == 30, "math: 10+20=30"
+        assert fields["text_executed"] is True, "text skill должен был выполниться"
+        assert fields["text_result"] == "HELLO", "text: hello -> HELLO"
         await FlowConfig.delete_by_flow_id("skills_agent")
 
 
@@ -371,19 +334,14 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "Done"},
             ]
         )
-        react = di.node_constructor.build(
-            LlmNode,
-            "test",
-            config={"node_type": "llm_node", "prompt": "Use tool.", "tools": [tool]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        react = runtime_node(di, LlmNode, "test", {"prompt": "Use tool.", "tools": [tool]})
         result = await run_node(di=di, node=react, state=workflow_state(
             content="test",
             user_id=require_context().user.user_id,
         ))
-        assert result.code_executed is True, "CODE должен изменить state"
-        assert result.code_result == 500, "CODE: 5*100=500"
+        fields = result.json_extra()
+        assert fields["code_executed"] is True, "CODE должен изменить state"
+        assert fields["code_result"] == 500, "CODE: 5*100=500"
 
     @pytest.mark.asyncio
     async def test_llm_node_as_tool_modifies_state(self, mock_llm_with_queue, di):
@@ -411,19 +369,14 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "All done"},
             ]
         )
-        react = di.node_constructor.build(
-            LlmNode,
-            "main",
-            config={"node_type": "llm_node", "prompt": "Use subagent.", "tools": [subagent_tool]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        react = runtime_node(di, LlmNode, "main", {"prompt": "Use subagent.", "tools": [subagent_tool]})
         result = await run_node(di=di, node=react, state=workflow_state(
             content="test",
             user_id=require_context().user.user_id,
         ))
-        assert result.helper_flag is True, "LLM_NODE subagent должен изменить state"
-        assert result.helper_value == 42, "LLM_NODE: helper_value=42"
+        fields = result.json_extra()
+        assert fields["helper_flag"] is True, "LLM_NODE subagent должен изменить state"
+        assert fields["helper_value"] == 42, "LLM_NODE: helper_value=42"
 
     @pytest.mark.asyncio
     async def test_agent_node_as_tool_modifies_state(self, mock_llm_with_queue, app, di):
@@ -437,18 +390,10 @@ class TestAllNodeTypesAsToolsWithStateChange:
             },
             edges=[Edge(from_node="main", to_node=None)],
             branches={
-                "my_skill": {
-                    "name": "My Skill",
-                    "entry": "do_work",
-                    "nodes": {
-                        "do_work": {
-                            "node_type": "code",
-                            "input_mapping": {"param": "@state:param"},
-                            "code": "\nasync def run(args, state):\n    state['skill_executed'] = True\n    state['skill_result'] = f\"skill:{args['param']}\"\n    state['response'] = state['skill_result']\n    return state\n",
-                        }
-                    },
-                    "edges": [{"from_node": "do_work", "to_node": None}],
-                }
+                "my_skill": code_branch(
+                    "My Skill", "do_work", "param",
+                    code="\nasync def run(args, state):\n    state['skill_executed'] = True\n    state['skill_result'] = f\"skill:{args['param']}\"\n    state['response'] = state['skill_result']\n    return state\n",
+                ),
             },
         )
         await FlowConfig.create_version(flow_config)
@@ -470,19 +415,14 @@ class TestAllNodeTypesAsToolsWithStateChange:
                 {"type": "text", "content": "Done"},
             ]
         )
-        react = di.node_constructor.build(
-            LlmNode,
-            "main",
-            config={"node_type": "llm_node", "prompt": "Use skill.", "tools": [tool]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        react = runtime_node(di, LlmNode, "main", {"prompt": "Use skill.", "tools": [tool]})
         result = await run_node(di=di, node=react, state=workflow_state(
             content="test",
             user_id=require_context().user.user_id,
         ))
-        assert result.skill_executed is True, "AGENT skill должен изменить state"
-        assert result.skill_result == "skill:test_value", "AGENT: skill_result"
+        fields = result.json_extra()
+        assert fields["skill_executed"] is True, "AGENT skill должен изменить state"
+        assert fields["skill_result"] == "skill:test_value", "AGENT: skill_result"
         await FlowConfig.delete_by_flow_id("skill_test_agent")
 
     async def _invoke_tool(self, di, mock_llm_with_queue, tool: JsonObject, argument: str):
@@ -497,12 +437,7 @@ class TestAllNodeTypesAsToolsWithStateChange:
             {"type": "tool_call", "tool": tool_id, "args": {argument: "hello"}},
             {"type": "text", "content": "Done"},
         ])
-        node = di.node_constructor.build(
-            LlmNode, "main",
-            config={"node_type": "llm_node", "prompt": "Call the tool.", "tools": [tool]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        node = runtime_node(di, LlmNode, "main", {"prompt": "Call the tool.", "tools": [tool]})
         result = await run_node(di=di, node=node, state=workflow_state(
             content="start",
             user_id=require_context().user.user_id,
@@ -610,30 +545,14 @@ class TestAgentCallsOwnSkillsAsTools:
             },
             edges=[Edge(from_node="main_react", to_node=None)],
             branches={
-                "skill_a": {
-                    "name": "Skill A - Math",
-                    "entry": "calc",
-                    "nodes": {
-                        "calc": {
-                            "node_type": "code",
-                            "input_mapping": {"number": "@state:number"},
-                            "code": "\nasync def run(args, state):\n    state['skill_a_executed'] = True\n    state['skill_a_result'] = args['number'] ** 2\n    state['response'] = f\"Skill A: {state['skill_a_result']}\"\n    return state\n",
-                        }
-                    },
-                    "edges": [Edge(from_node="calc", to_node=None)],
-                },
-                "skill_b": {
-                    "name": "Skill B - Text",
-                    "entry": "process",
-                    "nodes": {
-                        "process": {
-                            "node_type": "code",
-                            "input_mapping": {"text": "@state:text"},
-                            "code": "\nasync def run(args, state):\n    state['skill_b_executed'] = True\n    state['skill_b_result'] = args['text'].upper() + '!!!'\n    state['response'] = f\"Skill B: {state['skill_b_result']}\"\n    return state\n",
-                        }
-                    },
-                    "edges": [Edge(from_node="process", to_node=None)],
-                },
+                "skill_a": code_branch(
+                    "Skill A - Math", "calc", "number",
+                    code="\nasync def run(args, state):\n    state['skill_a_executed'] = True\n    state['skill_a_result'] = args['number'] ** 2\n    state['response'] = f\"Skill A: {state['skill_a_result']}\"\n    return state\n",
+                ),
+                "skill_b": code_branch(
+                    "Skill B - Text", "process", "text",
+                    code="\nasync def run(args, state):\n    state['skill_b_executed'] = True\n    state['skill_b_result'] = args['text'].upper() + '!!!'\n    state['response'] = f\"Skill B: {state['skill_b_result']}\"\n    return state\n",
+                ),
             },
         )
         await FlowConfig.create_version(flow_config)
@@ -652,10 +571,11 @@ class TestAgentCallsOwnSkillsAsTools:
             user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=agent, state=state)
-        assert result.skill_a_executed is True, "Skill A должен выполниться"
-        assert result.skill_a_result == 25, "Skill A: 5^2 = 25"
-        assert result.skill_b_executed is True, "Skill B должен выполниться"
-        assert result.skill_b_result == "HELLO!!!", "Skill B: hello -> HELLO!!!"
+        fields = result.json_extra()
+        assert fields["skill_a_executed"] is True, "Skill A должен выполниться"
+        assert fields["skill_a_result"] == 25, "Skill A: 5^2 = 25"
+        assert fields["skill_b_executed"] is True, "Skill B должен выполниться"
+        assert fields["skill_b_result"] == "HELLO!!!", "Skill B: hello -> HELLO!!!"
         await FlowConfig.delete_by_flow_id("self_skill_agent")
 
     @pytest.mark.asyncio
@@ -674,18 +594,10 @@ class TestAgentCallsOwnSkillsAsTools:
             },
             edges=[Edge(from_node="main", to_node=None)],
             branches={
-                "helper_skill": {
-                    "name": "Helper Skill",
-                    "entry": "help",
-                    "nodes": {
-                        "help": {
-                            "node_type": "code",
-                            "input_mapping": {"request": "@state:request"},
-                            "code": "\nasync def run(args, state):\n    state['helper_executed'] = True\n    state['helper_response'] = f\"Helper helped with: {args['request']}\"\n    state['response'] = state['helper_response']\n    return state\n",
-                        }
-                    },
-                    "edges": [Edge(from_node="help", to_node=None)],
-                }
+                "helper_skill": code_branch(
+                    "Helper Skill", "help", "request",
+                    code="\nasync def run(args, state):\n    state['helper_executed'] = True\n    state['helper_response'] = f\"Helper helped with: {args['request']}\"\n    state['response'] = state['helper_response']\n    return state\n",
+                ),
             },
         )
         await FlowConfig.create_version(helper_config)
@@ -727,18 +639,10 @@ class TestAgentCallsOwnSkillsAsTools:
             },
             edges=[Edge(from_node="main_react", to_node=None)],
             branches={
-                "own_skill": {
-                    "name": "Own Skill",
-                    "entry": "do_own",
-                    "nodes": {
-                        "do_own": {
-                            "node_type": "code",
-                            "input_mapping": {"value": "@state:value"},
-                            "code": "\nasync def run(args, state):\n    state['own_skill_executed'] = True\n    state['own_result'] = args['value'] * 10\n    state['response'] = f\"Own: {state['own_result']}\"\n    return state\n",
-                        }
-                    },
-                    "edges": [Edge(from_node="do_own", to_node=None)],
-                }
+                "own_skill": code_branch(
+                    "Own Skill", "do_own", "value",
+                    code="\nasync def run(args, state):\n    state['own_skill_executed'] = True\n    state['own_result'] = args['value'] * 10\n    state['response'] = f\"Own: {state['own_result']}\"\n    return state\n",
+                ),
             },
         )
         await FlowConfig.create_version(main_config)
@@ -757,10 +661,13 @@ class TestAgentCallsOwnSkillsAsTools:
             user_id=require_context().user.user_id,
         )
         result = await run_flow(di=di, flow=agent, state=state)
-        assert result.own_skill_executed is True, "Own skill должен выполниться"
-        assert result.own_result == 70, "Own skill: 7*10=70"
-        assert result.helper_executed is True, "Helper skill должен выполниться"
-        assert "help me" in result.helper_response, "Helper обработал запрос"
+        fields = result.json_extra()
+        assert fields["own_skill_executed"] is True, "Own skill должен выполниться"
+        assert fields["own_result"] == 70, "Own skill: 7*10=70"
+        assert fields["helper_executed"] is True, "Helper skill должен выполниться"
+        response = fields["helper_response"]
+        assert isinstance(response, str)
+        assert "help me" in response, "Helper обработал запрос"
         await FlowConfig.delete_by_flow_id("main_agent")
         await FlowConfig.delete_by_flow_id("helper_agent")
 
@@ -821,25 +728,19 @@ class TestParallelToolExecution:
                 {"type": "text", "content": "All tools completed in parallel!"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="parallel_test",
-            config={
-                "node_type": "llm_node",
+        llm_node = runtime_node(di, LlmNode, "parallel_test", {
                 "prompt": "Execute tools.",
                 "tools": [tool1, tool2, tool3],
-            },
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+            })
         state = workflow_state(content="Run parallel", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
-        assert result.slow_done is True, "slow_tool должен выполниться"
-        assert result.fast_done is True, "fast_tool должен выполниться"
-        assert result.medium_done is True, "medium_tool должен выполниться"
-        assert result.slow_result == 10, "slow: 1*10=10"
-        assert result.fast_result == 200, "fast: 2*100=200"
-        assert result.medium_result == 150, "medium: 3*50=150"
+        fields = result.json_extra()
+        assert fields["slow_done"] is True, "slow_tool должен выполниться"
+        assert fields["fast_done"] is True, "fast_tool должен выполниться"
+        assert fields["medium_done"] is True, "medium_tool должен выполниться"
+        assert fields["slow_result"] == 10, "slow: 1*10=10"
+        assert fields["fast_result"] == 200, "fast: 2*100=200"
+        assert fields["medium_result"] == 150, "medium: 3*50=150"
         assert "slow_tool" in result.tool_results, "slow_tool в tool_results"
         assert "fast_tool" in result.tool_results, "fast_tool в tool_results"
         assert "medium_tool" in result.tool_results, "medium_tool в tool_results"
@@ -866,45 +767,30 @@ class TestParallelToolExecution:
         свободного worker-а); окно должно быть заметно длиннее этого jitter-а,
         иначе тест меряет нагрузку стека, а не параллельность диспатча.
         """
-        tool0 = {
-            "tool_id": "sleep_tool_0",
-            "description": "Sleep tool 0",
-            "parameters_schema": {"type": "object", "properties": {}, "required": []},
-            "code": "\nimport asyncio\nimport time\nasync def run(args, state):\n    started_at = time.time()\n    await asyncio.sleep(1.5)\n    finished_at = time.time()\n    state['tool_0_done'] = True\n    return {'idx': 0, 'done': True, 'started_at': started_at, 'finished_at': finished_at}\n",
-        }
-        tool1 = {
-            "tool_id": "sleep_tool_1",
-            "description": "Sleep tool 1",
-            "parameters_schema": {"type": "object", "properties": {}, "required": []},
-            "code": "\nimport asyncio\nimport time\nasync def run(args, state):\n    started_at = time.time()\n    await asyncio.sleep(1.5)\n    finished_at = time.time()\n    state['tool_1_done'] = True\n    return {'idx': 1, 'done': True, 'started_at': started_at, 'finished_at': finished_at}\n",
-        }
-        tool2 = {
-            "tool_id": "sleep_tool_2",
-            "description": "Sleep tool 2",
-            "parameters_schema": {"type": "object", "properties": {}, "required": []},
-            "code": "\nimport asyncio\nimport time\nasync def run(args, state):\n    started_at = time.time()\n    await asyncio.sleep(1.5)\n    finished_at = time.time()\n    state['tool_2_done'] = True\n    return {'idx': 2, 'done': True, 'started_at': started_at, 'finished_at': finished_at}\n",
-        }
-        tools = [tool0, tool1, tool2]
-        mock_llm_with_queue(
-            [
-                {
-                    "type": "tool_calls",
-                    "calls": [
-                        {"tool": "sleep_tool_0", "args": {}},
-                        {"tool": "sleep_tool_1", "args": {}},
-                        {"tool": "sleep_tool_2", "args": {}},
-                    ],
-                },
-                {"type": "text", "content": "Done"},
-            ]
-        )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="timing_test",
-            config={"node_type": "llm_node", "prompt": "Run.", "tools": tools},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        tool_ids = [f"sleep_tool_{index}" for index in range(3)]
+        tools = [
+            {
+                "tool_id": tool_id,
+                "description": f"Sleep tool {index}",
+                "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
+                "code": f"""
+import asyncio
+import time
+async def run(args, state):
+    started_at = time.time()
+    await asyncio.sleep(1.5)
+    finished_at = time.time()
+    state['tool_{index}_done'] = True
+    return {{'idx': {index}, 'done': True, 'started_at': started_at, 'finished_at': finished_at}}
+""",
+            }
+            for index, tool_id in enumerate(tool_ids)
+        ]
+        mock_llm_with_queue([
+            {"type": "tool_calls", "calls": [{"tool": tool_id, "args": {}} for tool_id in tool_ids]},
+            {"type": "text", "content": "Done"},
+        ])
+        llm_node = runtime_node(di, LlmNode, "timing_test", {"prompt": "Run.", "tools": tools})
         state = workflow_state(content="test", user_id=require_context().user.user_id)
         result = await run_node(di=di, node=llm_node, state=state)
 
@@ -916,18 +802,15 @@ class TestParallelToolExecution:
             assert isinstance(finished_at, int | float)
             return float(started_at), float(finished_at)
 
-        windows = [
-            execution_window("sleep_tool_0"),
-            execution_window("sleep_tool_1"),
-            execution_window("sleep_tool_2"),
-        ]
+        windows = [execution_window(tool_id) for tool_id in tool_ids]
         latest_start = max(started_at for started_at, _ in windows)
         earliest_finish = min(finished_at for _, finished_at in windows)
 
         assert latest_start < earliest_finish, "tool executions должны пересекаться по времени"
-        assert result.tool_0_done is True
-        assert result.tool_1_done is True
-        assert result.tool_2_done is True
+        fields = result.json_extra()
+        assert fields["tool_0_done"] is True
+        assert fields["tool_1_done"] is True
+        assert fields["tool_2_done"] is True
 
     @pytest.mark.asyncio
     async def test_parallel_tools_state_merge_last_wins(self, mock_llm_with_queue, di):
@@ -959,20 +842,15 @@ class TestParallelToolExecution:
                 {"type": "text", "content": "Done"},
             ]
         )
-        llm_node = di.node_constructor.build(
-            LlmNode,
-            node_id="merge_test",
-            config={"node_type": "llm_node", "prompt": "Write.", "tools": [tool1, tool2]},
-            flow_factory=di.flow_factory,
-            tool_registry=di.tool_registry,
-        )
+        llm_node = runtime_node(di, LlmNode, "merge_test", {"prompt": "Write.", "tools": [tool1, tool2]})
         result = await run_node(di=di, node=llm_node, state=workflow_state(
             content="test",
             user_id=require_context().user.user_id,
         ))
-        assert result.first_wrote is True
-        assert result.second_wrote is True
-        assert result.shared_value == 999, "Последний (second_writer) должен победить"
+        fields = result.json_extra()
+        assert fields["first_wrote"] is True
+        assert fields["second_wrote"] is True
+        assert fields["shared_value"] == 999, "Последний (second_writer) должен победить"
 
 
 class TestNodeAsToolWrapperBasics:
@@ -981,7 +859,7 @@ class TestNodeAsToolWrapperBasics:
     def test_wrapper_supports_all_node_types(self):
         """NodeAsToolWrapper поддерживает все типы."""
         for node_type in NodeType:
-            config = {
+            config: JsonObject = {
                 "node_id": f"test_{node_type.value}",
                 "node_type": node_type.value,
                 "description": "Test",

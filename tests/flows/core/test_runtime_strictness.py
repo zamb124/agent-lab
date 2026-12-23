@@ -8,6 +8,7 @@ from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import BaseNode, CodeNode, NodeInputs, NodeRunResult, create_node
 from apps.flows.src.state import ExecutionState
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
 
@@ -82,12 +83,7 @@ def _flow(di, node: type[BaseNode]) -> Flow:
 
 @pytest.mark.asyncio
 async def test_side_effect_node_run_requires_existing_workflow_instance(di) -> None:
-    node = CodeNode(
-        "code",
-        config={"node_type": "code", "code": "def execute(args, state): return {}"},
-        execution=di.node_constructor.execution_context,
-        redis_client=di.redis_client,
-    )
+    node = runtime_code_node(di, "code", {"code": "def execute(args, state): return {}"})
 
     with pytest.raises(RuntimeError, match="requires durable workflow instance"):
         _ = await node.execute(workflow_state(flow_id="strict_flow"))

@@ -8,11 +8,11 @@ import pytest
 
 from apps.flows.src.runtime.nodes import LlmNode
 from core.clients.llm.mock import MockLLMQueuedResponse
-from core.config import get_settings
 from core.types import require_json_object
 from tests.fixtures.auth import service_client_asgi_auth_context
 from tests.fixtures.datasources import CustomerDatasource
 from tests.flows.durable_runtime_harness import run_node
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(120)]
@@ -42,10 +42,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
             {"type": "text", "content": "queried"},
         ]
     )
-    node = LlmNode(
-        node_id="agent",
-        config={
-            "node_type": "llm_node",
+    node = runtime_node(di, LlmNode, "agent", {
             "prompt": "Query the orders datasource.",
             "tools": [
                 {
@@ -64,22 +61,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
                     },
                 }
             ],
-        },
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-        flow_factory=di.flow_factory,
-        networkle_client=di.node_constructor.networkle_client,
-        rag_client=di.node_constructor.rag_client,
-        namespace_service=di.node_constructor.namespace_service,
-        authz_service=di.node_constructor.authz_service,
-        tool_registry=di.tool_registry,
-        workflow_runtime=di.workflow_runtime,
-        text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory,
-        llm_runtime=di.node_constructor.llm_runtime,
-        llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen,
-    )
+        })
     state = workflow_state(
         flow_id=f"ds_llm_tool_{unique_id}",
         unique_id=unique_id,
@@ -88,7 +70,7 @@ async def test_llm_node_datasource_as_tool_writes_state(
     )
     with service_client_asgi_auth_context(auth_headers_system):
         finished = await run_node(di=di, node=node, state=state)
-    result = finished.datasource_result
+    result = require_json_object(finished["datasource_result"])
     assert result["rows"] == [_seed_row(customer_datasource)]
     assert "orders_query" in finished.tool_results
 
@@ -131,32 +113,14 @@ async def test_llm_node_db_schema_query_execute_live_rows(
             {"type": "text", "content": "done"},
         ]
     )
-    node = LlmNode(
-        node_id="agent",
-        config={
-            "node_type": "llm_node",
+    node = runtime_node(di, LlmNode, "agent", {
             "prompt": "Inspect, query, then insert.",
             "tools": [
                 {"tool_id": "db_schema"},
                 {"tool_id": "db_query"},
                 {"tool_id": "db_execute"},
             ],
-        },
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-        flow_factory=di.flow_factory,
-        networkle_client=di.node_constructor.networkle_client,
-        rag_client=di.node_constructor.rag_client,
-        namespace_service=di.node_constructor.namespace_service,
-        authz_service=di.node_constructor.authz_service,
-        tool_registry=di.tool_registry,
-        workflow_runtime=di.workflow_runtime,
-        text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory,
-        llm_runtime=di.node_constructor.llm_runtime,
-        llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen,
-    )
+        })
     state = workflow_state(
         flow_id=f"ds_llm_db_{unique_id}",
         unique_id=unique_id,

@@ -8,8 +8,7 @@ from pathlib import Path
 
 import httpx2
 
-from core.ai.runtime import create_voice_stt_client
-from core.clients.speech_override import SpeechOverride
+from core.ai.inference import MAX_AUDIO_BYTES
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
 from core.clients.voice_logging import log_voice_stt_response
 from core.config import get_settings
@@ -252,183 +251,82 @@ def split_audio_for_stt_chunks(
                 raise ValueError(message)
             chunk_file_name = f"{file_stem}-part-{chunk_index:04d}.mp3"
             chunks.append((chunk_file_name, chunk_bytes, "audio/mpeg"))
-    if len(chunks) == 0:
-        raise ValueError("Failed to build STT chunks.")
     return chunks
 
 
 async def transcribe_audio_with_chunking(
     *,
-    job_id: str,
-    company_id: str,
+    stt_client: BaseSTTClient,
     audio_bytes: bytes,
     file_name: str,
     content_type: str,
-    language: str | None = None,
-    speech_override: SpeechOverride | None = None,
-    stt_client: BaseSTTClient | None = None,
-) -> tuple[str, str]:
-    """Транскрибирует аудио через STT с автоматическим чанкованием при необходимости.
-
-    Сначала пробует одним запросом. Если файл слишком большой (413) или формат
-    не распознан, разбивает на чанки через ffmpeg и транскрибирует каждый.
-
-    Аргументы:
-        job_id: идентификатор задачи для логирования
-        company_id: идентификатор компании для tier-резолва STT
-        audio_bytes: байты аудиофайла
-        file_name: имя файла
-        content_type: платформенный MIME-тип файла (``audio/wav`` и т.п.)
-        language: язык (если None — см. tier-резолв и media_transcriber.default_language)
-        speech_override: необязательный per-call override провайдера/модели
-        stt_client: инъекция клиента для тестов (если None — ``core.ai.runtime``)
-
-    Возвращает:
-        Кортеж (полный текст, идентификатор провайдера из последнего ответа STT).
-    """
-    if company_id == "":
-        raise ValueError("company_id is required for transcribe_audio_with_chunking.")
-
+    language: str | None,
+) -> STTTranscriptionResult:
+    """Keep one client for the recording and stop on the first unsuccessful part."""
     job_start = time.perf_counter()
-    settings = get_settings()
-    mt = settings.media_transcriber
-    max_upload_bytes = mt.chunk_max_upload_bytes
-    chunk_duration_seconds = mt.chunk_duration_seconds
-    chunk_bitrate_kbps = mt.chunk_bitrate_kbps
-    chunk_sample_rate_hz = mt.chunk_sample_rate_hz
-    chunk_channels = mt.chunk_channels
+    config = get_settings().media_transcriber
 
-    if stt_client is None:
-        stt_client = await create_voice_stt_client(company_id=company_id, override=speech_override)
-
-    last_provider = ""
-
-    should_chunk_first = len(audio_bytes) > max_upload_bytes
-
-    async def _single_shot(
-        payload_bytes: bytes,
-        payload_name: str,
-        payload_content_type: str,
-        *,
-        context: str,
-    ) -> str:
-        nonlocal last_provider
-        transcript_result = await stt_client.transcribe_audio(
-            audio_bytes=payload_bytes,
-            file_name=payload_name,
-            content_type=payload_content_type,
-            language=language,
+    async def transcribe(name: str, data: bytes, mime: str, context: str) -> STTTranscriptionResult:
+        result = await stt_client.transcribe_audio(
+            audio_bytes=data, file_name=name, content_type=mime, language=language,
         )
-        last_provider = transcript_result.provider
-        return validate_stt_result_text(
-            transcript_result=transcript_result,
-            job_id=job_id,
-            context=context,
-        )
+        _ = validate_stt_result_text(transcript_result=result, job_id=file_name, context=context)
+        return result
 
-    if not should_chunk_first:
+    if len(audio_bytes) <= MAX_AUDIO_BYTES:
+        data, name, mime = audio_bytes, file_name, content_type
         if audio_needs_mp3_upload_for_stt(file_name=file_name, content_type=content_type):
-            norm_bytes, norm_name = await asyncio.to_thread(
+            data, name = await asyncio.to_thread(
                 normalize_audio_to_mp3_for_stt,
                 audio_bytes=audio_bytes,
                 file_name=file_name,
                 content_type=content_type,
-                chunk_bitrate_kbps=chunk_bitrate_kbps,
-                chunk_sample_rate_hz=chunk_sample_rate_hz,
-                chunk_channels=chunk_channels,
+                chunk_bitrate_kbps=config.chunk_bitrate_kbps,
+                chunk_sample_rate_hz=config.chunk_sample_rate_hz,
+                chunk_channels=config.chunk_channels,
             )
-            if len(norm_bytes) <= max_upload_bytes:
-                try:
-                    text = await _single_shot(
-                        norm_bytes,
-                        norm_name,
-                        "audio/mpeg",
-                        context="single_request_mp3_normalized",
-                    )
-                    return text, last_provider
-                except httpx2.HTTPStatusError as exc:
-                    if exc.response.status_code != 413:
-                        raise
-                    logger.warning(
-                        "files.stt.normalized.single.request.returned",
-                        job_id=job_id,
-                        file=file_name,
-                        bytes=len(audio_bytes),
-                    )
-                except ValueError as exc:
-                    if not is_stt_format_not_recognized_error(exc):
-                        raise
-                    logger.warning(
-                        "files.stt.normalized.single.request.returned",
-                        job_id=job_id,
-                        file=file_name,
-                        error=str(exc),
-                    )
-        else:
+            mime = "audio/mpeg"
+        if len(data) <= MAX_AUDIO_BYTES:
             try:
-                text = await _single_shot(
-                    audio_bytes,
-                    file_name,
-                    content_type,
-                    context="single_request",
-                )
-                return text, last_provider
+                return await transcribe(name, data, mime, "single_request")
             except httpx2.HTTPStatusError as exc:
                 if exc.response.status_code != 413:
                     raise
-                logger.warning(
-                    "files.stt.single.request.returned.switching",
-                    job_id=job_id,
-                    file=file_name,
-                    bytes=len(audio_bytes),
-                )
             except ValueError as exc:
                 if not is_stt_format_not_recognized_error(exc):
                     raise
-                logger.warning(
-                    "files.stt.single.request.returned.format",
-                    job_id=job_id,
-                    file=file_name,
-                    content_type=content_type,
-                    error=str(exc),
-                )
+            logger.warning("files.stt.single.request.returned.switching", file=file_name, bytes=len(data))
 
     chunks = await asyncio.to_thread(
         split_audio_for_stt_chunks,
         audio_bytes=audio_bytes,
         file_name=file_name,
         content_type=content_type,
-        max_upload_bytes=max_upload_bytes,
-        chunk_duration_seconds=chunk_duration_seconds,
-        chunk_bitrate_kbps=chunk_bitrate_kbps,
-        chunk_sample_rate_hz=chunk_sample_rate_hz,
-        chunk_channels=chunk_channels,
+        max_upload_bytes=MAX_AUDIO_BYTES,
+        chunk_duration_seconds=config.chunk_duration_seconds,
+        chunk_bitrate_kbps=config.chunk_bitrate_kbps,
+        chunk_sample_rate_hz=config.chunk_sample_rate_hz,
+        chunk_channels=config.chunk_channels,
     )
-    chunk_texts: list[str] = []
-    for index, (chunk_file_name, chunk_bytes, chunk_content_type) in enumerate(chunks, start=1):
-        transcript_result = await stt_client.transcribe_audio(
-            audio_bytes=chunk_bytes,
-            file_name=chunk_file_name,
-            content_type=chunk_content_type,
-            language=language,
-        )
-        last_provider = transcript_result.provider
-        chunk_text = validate_stt_result_text(
-            transcript_result=transcript_result,
-            job_id=job_id,
-            context=f"chunk_{index}",
-        ).strip()
-        if chunk_text != "":
-            chunk_texts.append(chunk_text)
-    if last_provider == "":
-        raise ValueError("STT did not return a provider id (last_provider is empty).")
-    full_text = "\n".join(chunk_texts)
+    parts: list[str] = []
+    first: STTTranscriptionResult | None = None
+    for index, (name, data, mime) in enumerate(chunks, start=1):
+        result = await transcribe(name, data, mime, f"chunk_{index}")
+        if first is None:
+            first = result
+        elif first.provider != result.provider:
+            raise ValueError("STT provider changed within a recording")
+        if text := result.text.strip():
+            parts.append(text)
+    if first is None:
+        raise ValueError("No audio to transcribe")
+    full_text = "\n".join(parts)
     log_voice_stt_response(
-        provider=last_provider,
+        provider=first.provider,
         duration_ms=(time.perf_counter() - job_start) * 1000.0,
         audio_bytes=len(audio_bytes),
         text_length=len(full_text),
         mode="batch_chunked",
         chunk_count=len(chunks),
     )
-    return full_text, last_provider
+    return first.model_copy(update={"text": full_text})

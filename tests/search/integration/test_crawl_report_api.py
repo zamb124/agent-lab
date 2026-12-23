@@ -463,10 +463,10 @@ async def test_get_crawl_url_detail_with_rag_content(
     rag_client,
     auth_headers_system,
     unique_id,
-    provider_litserve_service,
+    inference_service,
     rag_worker,
 ):
-    _ = search_system_context, provider_litserve_service, rag_worker
+    _ = search_system_context, inference_service, rag_worker
     crawl_profile_id = await _create_profile(search_di, unique_id)
     profile = await CrawlProfile.require_with_index(crawl_profile_id)
     rag_namespace_id = profile.search_index.rag_namespace_id

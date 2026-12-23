@@ -5,7 +5,7 @@
 или досогласовывает (`[DO]`). Безопасно запускать заново при любом сбое.
 
 Кластер — **одна нода** `hostname=master`, IP `77.91.94.127`: control-plane, все поды и GPU
-(LitServe + NVIDIA device plugin). Taint `dedicated=gpu` не ставится.
+(Inference + NVIDIA device plugin). Taint `dedicated=gpu` не ставится.
 
 `ytai.tech` живёт на `84.38.184.105`, не namespace `platform`, этим гайдом не трогать.
 
@@ -72,6 +72,8 @@ gh secret set KUBECONFIG_B64 --body "$(bash deploy/scripts/kubeconfig-for-github
 
 ## 4. Первый деплой
 
+Выполните `make k8s-lint`. Проверка рендерит три варианта Helm — CUDA, CPU и отключённое локальное исполнение. Для CUDA укажите в `inference.nodeName` узел из `gpuNodeNames`. Состав моделей задаёт каталог. Один процесс Inference использует том `inference-model-cache` и сохраняет веса при перезапуске. При замене предусмотрите место одновременно для активной ревизии, её кандидата и версии для отката.
+
 ```bash
 make k8s-secrets-sync
 make k8s-deploy IMAGE_TAG=<immutable-sha>
@@ -85,6 +87,8 @@ make k8s-deploy IMAGE_TAG=<immutable-sha>
 make k8s-health
 # до cutover DNS: CHECK_PUBLIC=0 make k8s-health
 ```
+
+При включённом локальном исполнении проверьте в консоли `/ai-router/models` публикацию каждой выбранной модели после прогрева. Ответ `/health` подтверждает только работу процесса. Запросите синтез и распознавание из Flow, проверьте индексацию и поиск в RAG. Сверьте операции в Router. Сетевая политика `inference-router-only` допускает на порт 8014 только Router, на 9090 — Prometheus. Проверьте действие политики на стенде с тем же сетевым плагином.
 
 ## 6. Бэкап и восстановление Postgres
 

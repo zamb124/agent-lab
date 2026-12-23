@@ -29,20 +29,38 @@ def exclusive_slot(
 class SharedFixture(StrEnum):
     """Fixture name → receipt shared by pytest workers and the controller."""
 
+    flow_tool_authz_context = "flow-tool-authz"
     cross_language_tools = "cross-language-tools"
     editor_templates = "editor-templates"
     router_executable = "router-executable"
+    usd_rub_rate = "usd-rub"
     sdk_documentation = "sdk-documentation"
+    corpus_reader = "corpus-reader"
     sdk_manifest = "sdk-manifest"
+    discover_live_catalog = "provider-catalog"
+    artificial_analysis = "artificial-analysis"
     tool_sources = "tool-sources"
     embed_stream = "embed-program"
     geo_directory_ready = "geo"
+    overture_release = "overture-release"
     networkle_companies_initialized = "networkle-companies"
     search_worker_prerequisites = "runet"
     storefront_loopback = "storefront-loopback"
     zoned_shop = "zoned-shop"
 
-    def receipt(self, language: object = None) -> str:
+    def receipt(self, language: object = None, *, provider: object = None, entry: object = None) -> str:
+        if self is self.corpus_reader:
+            from tests.core.files.corpus.models import CorpusFile
+
+            if not isinstance(entry, CorpusFile) or not entry.share_extract:
+                raise ValueError("Corpus publication needs a shareable manifest entry")
+            return f"corpus/{entry.publication_id}/{self.value}"
+        if self is self.discover_live_catalog:
+            from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
+
+            if not isinstance(provider, str) or provider not in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER:
+                raise ValueError(f"Unknown catalog provider: {provider!r}")
+            return f"{provider}/{self.value}"
         if self not in (self.editor_templates, self.sdk_documentation, self.tool_sources):
             return self.value
         from core.capabilities import CAPABILITY_LANGUAGES
@@ -53,12 +71,13 @@ class SharedFixture(StrEnum):
 
 
 type CatalogStep = Literal[
-    SharedFixture.cross_language_tools,
+    SharedFixture.corpus_reader,
+    SharedFixture.cross_language_tools, SharedFixture.artificial_analysis, SharedFixture.discover_live_catalog,
     SharedFixture.editor_templates, SharedFixture.sdk_documentation, SharedFixture.tool_sources, SharedFixture.sdk_manifest,
 ]
 type ProgramStep = Literal[SharedFixture.embed_stream, "sandbox-program"]
 type SetupStep = SharedFixture | ProgramStep | Literal[
-    "platform", "sdk-build", "desktop-prepare", "desktop-binary", "desktop-updater",
+    "platform", "sdk-build", "native-registration", "desktop-prepare", "desktop-binary", "desktop-updater",
 ]
 
 
@@ -86,17 +105,21 @@ class SharedSetup:
             await wait_for_startup(self.directory, step, current, timeout=timeout)
 
     async def catalog(
-        self, step: CatalogStep, fetch: Callable[[], Awaitable[str]], *, language: str | None = None,
+        self, step: CatalogStep, fetch: Callable[[], Awaitable[str]], *,
+        language: str | None = None, provider: str | None = None, entry: object = None,
     ) -> str:
-        directory = (self.directory / step.receipt(language)).parent
+        directory = (self.directory / step.receipt(language, provider=provider, entry=entry)).parent
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         return await SharedSetup(directory)._artifact(step, "json", fetch)
 
     async def program_id(self, step: ProgramStep, publish: Callable[[], Awaitable[str]]) -> str:
         return await self._artifact(step, "id", publish)
 
+    async def native_registration(self, build: Callable[[], Awaitable[str]]) -> str:
+        return await self._artifact("native-registration", "js", build)
+
     async def _artifact(
-        self, step: ProgramStep | CatalogStep, extension: str, publish: Callable[[], Awaitable[str]],
+        self, step: ProgramStep | CatalogStep | Literal["native-registration"], extension: str, publish: Callable[[], Awaitable[str]],
     ) -> str:
         """Read only after the owner has closed the file and published a ready receipt."""
         path = self.directory / f"{step}.{extension}"

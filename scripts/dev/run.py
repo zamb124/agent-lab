@@ -9,7 +9,7 @@
     python -m scripts.dev.run rag         # Запуск rag сервиса
     python -m scripts.dev.run sync        # Запуск sync сервиса
     python -m scripts.dev.run office      # Запуск office (Documents / OnlyOffice BFF + UI)
-    python -m scripts.dev.run provider_litserve # Запуск provider_litserve (локальные эмбеддинги/реранк, через granian)
+    python -m scripts.dev.run router-stack  # Frontend, Router и Inference с общей настройкой доступа
     python -m scripts.dev.run flows_worker # Запуск TaskIQ flows_worker
     python -m scripts.dev.run scheduler   # Запуск TaskIQ scheduler
     python -m scripts.dev.run scheduler-api  # Запуск scheduler API
@@ -209,15 +209,10 @@ SERVICES = {
         "app": "apps.search.main:app",
         "port": "8010",
     },
-    "provider_litserve": {
+    "inference": {
         "type": "granian",
-        "app": "apps.provider_litserve.main:app",
+        "app": "apps.inference.main:app",
         "port": "8014",
-        "static": [
-            CORE_FRONTEND_EMBED,
-            CORE_FRONTEND_STATIC,
-            ("/litserve/ui/static", "apps/provider_litserve/ui-dist"),
-        ],
     },
 
     "voice": {
@@ -228,7 +223,6 @@ SERVICES = {
     "router": {
         "type": "native",
         "port": "8030",
-        "autostart": False,
     },
     "sandbox": {
         "type": "native",
@@ -252,9 +246,9 @@ SERVICES = {
 }
 
 # Granian --reload удобен для dev, но сервисы с multiprocessing + тяжёлым runtime
-# (LitServe/torch, Playwright) на reload часто не освобождают память: старые worker'ы
+# (Inference/torch, Playwright) на reload часто не освобождают память: старые worker'ы
 # остаются с PPID=1 и копят RSS до OOM. В тестах и prod reload нет.
-GRANIAN_RELOAD_DISABLED_SERVICES = frozenset({"provider_litserve", "browser"})
+GRANIAN_RELOAD_DISABLED_SERVICES = frozenset({"inference", "browser"})
 
 # watchfiles в granian следит за всеми файлами: UI-исходники и бандлы (esbuild watch пишет ui-dist)
 # не перезапускают Python-процессы.
@@ -438,6 +432,24 @@ def build_env(service: str) -> dict[str, str]:
     if not isinstance(extra, dict):
         raise ValueError(f"SERVICES[{service!r}].env must be dict[str,str]")
     out = dict(os.environ)
+    if service != "frontend":
+        for key in list(out):
+            if key == "ROUTER_CONTROL" or key.startswith("ROUTER_CONTROL__"):
+                del out[key]
+    if service != "router":
+        _ = out.pop("ROUTER_INFERENCE_URL", None)
+        _ = out.pop("ROUTER_CONTROL_URL", None)
+    control = out.pop("ROUTER_CONTROL_TOKEN", None)
+    replica = out.pop("ROUTER_INFERENCE_TOKEN", None)
+    if service in {"inference", "router"} and replica:
+        out["ROUTER_INFERENCE_TOKEN"] = replica
+    if service == "frontend" and control:
+        _ = out.setdefault("ROUTER_CONTROL", '{"network":"local","inference_project":"inference"}')
+        out["ROUTER_CONTROL__SERVICE_TOKEN"] = control
+    if service == "router" and control:
+        out["ROUTER_CONTROL_TOKEN"] = control
+        _ = out.setdefault("ROUTER_CONTROL_URL", f"http://127.0.0.1:{SERVICES['frontend']['port']}/frontend/api/internal/router")
+        _ = out.setdefault("ROUTER_INFERENCE_URL", f"http://127.0.0.1:{SERVICES['inference']['port']}")
     for k, v in extra.items():
         out[str(k)] = str(v)
     no_proxy = _merge_no_proxy(out.get("NO_PROXY") or out.get("no_proxy") or "")
@@ -519,7 +531,6 @@ _ORPHAN_CMD_PATTERNS = (
     r"taskiq (worker|scheduler) apps\.",
     r"scripts\.dev\.run ",
     r"scripts/build/ui\.ts --dev --watch",
-    r"litserve",
     r"deploy/centrifugo/docker-compose\.yml up",
 )
 
@@ -641,8 +652,6 @@ def render_mprocs_yaml(names: list[str]) -> str:
     ]
     for name in names:
         lines.append(f"  {_mprocs_proc_key(name)}:")
-        if SERVICES[name].get("autostart") is False:
-            lines.append("    autostart: false")
         lines.append(
             f'    shell: "exec .venv/bin/python -m scripts.dev.run {name}"'
         )
@@ -694,6 +703,10 @@ def run_all(exclude: set[str] | None = None) -> None:
         flush=True,
     )
     os.chdir(project_root)
+    import secrets
+
+    _ = os.environ.setdefault("ROUTER_CONTROL_TOKEN", secrets.token_urlsafe(32))
+    _ = os.environ.setdefault("ROUTER_INFERENCE_TOKEN", secrets.token_urlsafe(32))
     os.execvp(mprocs_bin, [mprocs_bin, "-c", str(config_path)])
 
 
@@ -701,7 +714,7 @@ def main() -> None:
     if len(sys.argv) < 2:
         print("Использование: python -m scripts.dev.run <service>")
         print(
-            f"Доступные сервисы: {', '.join(SERVICES.keys())}, all, from-make, kill-ports"
+            f"Доступные сервисы: {', '.join(SERVICES.keys())}, all, router-stack, from-make, kill-ports"
         )
         sys.exit(1)
 
@@ -712,13 +725,17 @@ def main() -> None:
         return
 
     # OpenFGA обязателен для локальных app-процессов (как Postgres).
-    if service in ("from-make", "all") or service in SERVICES:
+    if service in ("from-make", "all", "router-stack") or service in SERVICES:
         from scripts.dev.openfga_env_bootstrap import require_dev_openfga_env
 
         _ = require_dev_openfga_env()
 
     if service == "from-make":
         _run_from_make()
+        return
+
+    if service == "router-stack":
+        run_all(exclude=set(SERVICES) - {"frontend", "router", "inference"})
         return
 
     if service == "all":
@@ -731,7 +748,7 @@ def main() -> None:
 
     if service not in SERVICES:
         print(f"Неизвестный сервис: {service}")
-        print(f"Доступные: {', '.join(SERVICES.keys())}, all, from-make, kill-ports")
+        print(f"Доступные: {', '.join(SERVICES.keys())}, all, router-stack, from-make, kill-ports")
         sys.exit(1)
 
     port = str(SERVICES[service].get("port") or "")

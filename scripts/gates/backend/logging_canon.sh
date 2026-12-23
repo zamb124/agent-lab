@@ -88,7 +88,7 @@ fi
 
 # 7. Контроль asyncio.create_task: должен идти через
 #    core.utils.background.run_with_log_context(coro, name=...). Известная
-#    инфраструктура (WS proxy, Redis loops, LitServe internals, A2A collector,
+#    инфраструктура (WS proxy, Redis loops, A2A collector,
 #    polling triggers) пока вынесена из этого правила, чтобы миграция была
 #    инкрементальной — но новые случаи в продуктовом коде уже под запретом.
 CREATE_TASK_GLOBS=(
@@ -97,7 +97,6 @@ CREATE_TASK_GLOBS=(
     --glob '!core/tasks/**'
     --glob '!core/scheduler/**'
     --glob '!core/middleware/dev_inter_service_proxy.py'
-    --glob '!apps/provider_litserve/**'
     --glob '!apps/flows/src/channels/a2a.py'
     --glob '!apps/flows/src/triggers/dev_polling.py'
     --glob '!apps/sync/realtime/speech_to_chat_workflow.py'

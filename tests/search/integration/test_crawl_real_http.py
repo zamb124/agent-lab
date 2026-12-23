@@ -86,13 +86,13 @@ async def test_discover_sitemap_example_com_real_http(crawl_search_di, search_sy
 async def test_crawl_fetch_indexes_example_com_and_search_finds_content(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
 ):
     search_di = crawl_search_di
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(unique_id)
     crawl_profile_id = f"cr_{search_index_id}"[:64]
     rag_namespace_id = f"{search_index_id}:ns"

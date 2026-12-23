@@ -2,6 +2,12 @@
 # Document Server entrypoint: apply platform AI settings, then start DS.
 set -euo pipefail
 
+# Restarting a stopped container preserves /run. A recycled PID can prevent
+# start-stop-daemon from launching the document service and converter.
+if [[ -f /run/supervisord.pid ]] && ! pgrep -x supervisord >/dev/null; then
+  rm -f /run/supervisord.pid /run/supervisor.sock
+fi
+
 APPLY_SCRIPT="${ONLYOFFICE_APPLY_AI_SCRIPT:-/opt/platform/onlyoffice_apply_ai_settings.sh}"
 if [[ -x "${APPLY_SCRIPT}" ]]; then
   # local.json появляется после первого старта DS; merge запускаем в фоне после boot.

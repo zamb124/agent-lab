@@ -1,6 +1,5 @@
 """Isolated Router accounts with a known tariff in the test stack."""
 
-from collections.abc import AsyncIterator
 from datetime import timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -14,6 +13,7 @@ from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company
 from core.models.router_operation import RouterOperation
 from core.utils.time import utcnow
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 AGE = timedelta(hours=1)
 
@@ -31,15 +31,23 @@ def service(multiplier: float = 1.25) -> BillingService:
     )
 
 
-@pytest.fixture(name="rate")
-async def router_rate() -> AsyncIterator[ExchangeRate]:
-    rate = await ExchangeRate.record(
-        base_currency="USD", quote_currency="RUB", rate=80, effective_on=utcnow().date()
-    )
-    try:
-        yield rate
-    finally:
-        _ = await ExchangeRate.delete_by_id(rate.rate_id)
+@pytest.fixture(scope="session")
+async def usd_rub_rate(shared_setup: SharedSetup, setup_database_before_tests: None) -> ExchangeRate:
+    """All workers read the same global rate. Only the stack owner refreshes the test row."""
+    rate_id = "test-usd-rub"
+
+    async def publish() -> None:
+        now = utcnow()
+        _ = await ExchangeRate.set(ExchangeRate(
+            rate_id=rate_id, base_currency="USD", quote_currency="RUB", rate=80,
+            effective_on=now.date(), fetched_at=now,
+        ))
+
+    await shared_setup.once(SharedFixture.usd_rub_rate, publish)
+    rate = await ExchangeRate.get(rate_id)
+    if rate is None:
+        raise RuntimeError("Published USD/RUB rate is missing")
+    return rate
 
 
 async def admission(

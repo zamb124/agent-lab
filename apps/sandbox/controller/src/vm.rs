@@ -6,7 +6,11 @@ use containerd_client::{
 };
 use sandbox_protocol::{ARTIFACT, Event, Image, MESSAGE, bytes, send, send_bytes};
 use std::{ffi::CString, os::unix::ffi::OsStrExt};
-use std::{fs, path::PathBuf, time::Duration};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{UnixStream, unix::pipe},
@@ -77,7 +81,7 @@ fn spec(runtime: &Runtime, cgroup: &str) -> Result<prost_types::Any> {
 pub struct Vm {
     pub store: Store,
     pub id: String,
-    cgroup: String,
+    root: String,
     path: PathBuf,
 }
 
@@ -91,13 +95,16 @@ impl Vm {
     pub fn new(store: Store, root: &str) -> Self {
         let id = format!("attempt-{}", Uuid::new_v4().simple());
         let path = PathBuf::from(FIFOS).join(&id);
-        let cgroup = attempt_cgroup(root, &id).expect("generated attempt ID");
+
         Self {
             store,
             id,
             path,
-            cgroup,
+            root: root.to_owned(),
         }
+    }
+    fn cgroup(&self) -> Result<String> {
+        attempt_cgroup(&self.root, &self.id)
     }
     pub async fn create(&mut self, image: &Image, runtime: &Runtime) -> Result<Pipes> {
         self.store.hold(self.id.clone()).await?;
@@ -151,7 +158,7 @@ impl Vm {
                         name: KATA.into(),
                         options: None,
                     }),
-                    spec: Some(spec(runtime, &self.cgroup)?),
+                    spec: Some(spec(runtime, &self.cgroup()?)?),
                     ..Default::default()
                 }),
             })?)
@@ -187,8 +194,7 @@ impl Vm {
             status=observer.wait(wait)=>bail!("guest exited before readiness: {}",status?.into_inner().exit_status),
             result=async{
                 tasks.start(start).await?;
-                let events = fs::read_to_string(format!("/sys/fs/cgroup{}/cgroup.events", self.cgroup))?;
-                ensure!(events.lines().any(|line| line=="populated 1"), "empty VM cgroup");
+                ensure!(populated(&cgroup_path(&self.cgroup()?))?, "empty VM cgroup");
                 let stage=if build{"build"}else{"program"};
                 let frame=pipes.line(64).await?;
                 ensure!(frame==format!(r#"{{"ready":"{stage}"}}"#).as_bytes(),"invalid VM readiness");
@@ -198,17 +204,54 @@ impl Vm {
     }
 
     pub async fn cleanup(&mut self) -> Result<()> {
-        cleanup(&self.store, &self.id).await?;
+        cleanup(&self.store, &self.id, &self.root).await?;
         self.store.release().await
     }
 }
 
-pub async fn cleanup(store: &Store, id: &str) -> Result<()> {
-    let token = id.strip_prefix("attempt-").context("unknown VM owner")?;
-    ensure!(
-        token.len() == 32 && token.bytes().all(|c| c.is_ascii_hexdigit()),
-        "invalid attempt"
-    );
+fn cgroup_path(group: &str) -> PathBuf {
+    PathBuf::from(format!("/sys/fs/cgroup{group}"))
+}
+
+fn populated(group: &Path) -> Result<bool> {
+    let events = match fs::read_to_string(group.join("cgroup.events")) {
+        Ok(events) => events,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    };
+    match events
+        .lines()
+        .find_map(|line| line.strip_prefix("populated "))
+    {
+        Some("1") => Ok(true),
+        Some("0") => Ok(false),
+        _ => bail!("invalid cgroup events"),
+    }
+}
+
+// DeleteTask can return NotFound after a shim crash while the hypervisor
+// and virtiofsd still occupy the private attempt cgroup.
+async fn drain_attempt(group: &Path) -> Result<()> {
+    if !populated(group)? {
+        return Ok(());
+    }
+    if let Err(e) = fs::write(group.join("cgroup.kill"), "1")
+        && populated(group)?
+    {
+        return Err(e.into());
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while populated(group)? {
+            sleep(Duration::from_millis(25)).await;
+        }
+        Ok(())
+    })
+    .await
+    .context("VM cgroup still populated after task deletion")?
+}
+
+pub async fn cleanup(store: &Store, id: &str, root: &str) -> Result<()> {
+    let group = cgroup_path(&attempt_cgroup(root, id)?);
     let mut tasks = store.client.tasks();
     let kill = tasks
         .kill(store.req(rpc::KillRequest {
@@ -238,6 +281,7 @@ pub async fn cleanup(store: &Store, id: &str) -> Result<()> {
             Err(e) => return Err(e.into()),
         }
     }
+    drain_attempt(&group).await?;
     absent_ok(
         store
             .client
@@ -335,6 +379,30 @@ impl Pipes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn drain_only_a_populated_attempt_and_wait_for_exit() -> Result<()> {
+        let dir = std::env::temp_dir().join(Uuid::new_v4().simple().to_string());
+        drain_attempt(&dir).await?;
+        fs::create_dir(&dir)?;
+        let events = dir.join("cgroup.events");
+        let kill = dir.join("cgroup.kill");
+        fs::write(&events, "populated 0\nfrozen 0\n")?;
+        drain_attempt(&dir).await?;
+        assert!(!kill.exists());
+        fs::write(&events, "populated 1\nfrozen 0\n")?;
+        let mut drain = std::pin::pin!(drain_attempt(&dir));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1), &mut drain)
+                .await
+                .is_err()
+        );
+        assert_eq!(fs::read_to_string(&kill)?, "1");
+        fs::write(&events, "populated 0\nfrozen 0\n")?;
+        drain.await?;
+        fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
     #[test]
     fn each_attempt_gets_a_private_cgroup() {
         let root = service_cgroup("0::/system.slice/example.service/supervisor\n").unwrap();

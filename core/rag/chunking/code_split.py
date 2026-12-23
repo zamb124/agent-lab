@@ -6,7 +6,8 @@ from pathlib import Path
 
 import tiktoken
 from tree_sitter import Node, Parser, Tree
-from tree_sitter_language_pack import get_parser
+from tree_sitter_language_pack import Error as LanguagePackError
+from tree_sitter_language_pack import get_language
 
 from core.rag_indexing_schema import IndexProfileSplitConfig
 
@@ -69,27 +70,22 @@ def split_code_text(
         return []
     language = resolve_code_language(split_config, file_name)
     try:
-        parser: Parser = get_parser(language)
-    except RuntimeError as exc:
+        parser = Parser(get_language(language))
+    except LanguagePackError as exc:
         raise ValueError(
             f"split.strategy=code: tree-sitter language {language!r} is unavailable"
         ) from exc
     source_bytes = raw.encode("utf-8")
     tree: Tree = parser.parse(source_bytes)
     root: Node = tree.root_node
-    named_count = root.named_child_count
-    if named_count == 0:
+    children = root.named_children
+    if not children:
         return [raw]
     tokenizer = tiktoken.get_encoding(_ENCODING_NAME)
     units: list[str] = []
     current: list[str] = []
     current_tokens = 0
-    for index in range(named_count):
-        node = root.named_child(index)
-        if node is None:
-            raise ValueError(
-                f"split.strategy=code: named_child({index}) is empty for {language!r}"
-            )
+    for node in children:
         fragment = source_bytes[node.start_byte : node.end_byte].decode("utf-8")
         stripped = fragment.strip()
         if not stripped:

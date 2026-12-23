@@ -1,7 +1,7 @@
 import { PointerMoveFrame } from '../../utils/pointer-move-frame.js';
 import { MOBILE_MAX_WIDTH_PX } from '../../utils/viewport-breakpoints.js';
 import { LitElement, html, nothing, type PropertyValues } from 'lit';
-import '../components/platform-flow-ui.js';
+import { renderEmbed } from './platform-flow-ui-embed.js';
 import { trackEmbedViewport } from './embed-viewport.js';
 import { resolveAgentIdentityImageSrc } from '../runtime/agent-identity-image.js';
 import {
@@ -231,11 +231,6 @@ export class FlowUIDrawer extends LitElement {
         this._unbindToggleListener();
         this._boundToggleEventName = next;
         globalThis.addEventListener(next, this._toggle);
-    }
-
-    private _credentials(config: Record<string, unknown>): string {
-        if (typeof config.credentials !== 'string' || config.credentials.trim() === '') return 'include';
-        return config.credentials;
     }
 
     _launcherPosition() {
@@ -564,15 +559,11 @@ export class FlowUIDrawer extends LitElement {
     }
 
     override render() {
+        const { chat, platformUiOrigin } = renderEmbed(this, {
+            expanded: this.expanded,
+            onUnavailable: () => { this._unavailable = true; this.open = false; },
+        });
         const c = this.config;
-        if (!c || typeof c !== 'object') throw new Error('flow-ui-drawer: config is required');
-        if (typeof c.baseUrl !== 'string' || c.baseUrl.trim() === '') throw new Error('flow-ui-drawer: config.baseUrl is required');
-        const companyId = typeof c.companyId === 'string' ? c.companyId : '';
-        const voiceBaseUrl = typeof c.voiceBaseUrl === 'string' ? c.voiceBaseUrl : '';
-        const platformUiOrigin = typeof c.platformUiOrigin === 'string' ? c.platformUiOrigin.trim().replace(/\/+$/, '') : '';
-        if (platformUiOrigin !== '') {
-            this.setAttribute('platform-ui-origin', platformUiOrigin);
-        }
         const logoSrc = resolveAgentIdentityImageSrc({
             imageUrl: this._identityImageUrl,
             platformUiOrigin,
@@ -583,27 +574,7 @@ export class FlowUIDrawer extends LitElement {
         return html`<div
             class="panel"
             style=${gesturesOn && cluster !== null ? this._clusterStyle('panel') : ''}
-        ><platform-flow-ui
-            embed-id=${typeof c.embedId === 'string' ? c.embedId : ''}
-            flow-id=${typeof c.flowId === 'string' ? c.flowId : ''}
-            branch-id=${c.branchId || 'default'}
-            base-url=${c.baseUrl}
-            context-id=${typeof c.contextId === 'string' ? c.contextId : ''}
-            company-id=${companyId}
-            voice-base-url=${voiceBaseUrl}
-            platform-ui-origin=${platformUiOrigin}
-            display="drawer"
-            profile=${c.profile || 'embed_public'}
-            theme=${c.theme || 'auto'}
-            locale=${c.locale || 'ru'}
-            credentials=${this._credentials(c)}
-            assistant-title=${typeof c.assistantTitle === 'string' ? c.assistantTitle : ''}
-            ?drawer-expanded=${this.expanded === true}
-            .getRequestHeaders=${c.getRequestHeaders}
-            .getExtraMetadataVariables=${c.getExtraMetadataVariables}
-            .clientToolsHandler=${c.clientToolsHandler ?? null}
-            @flow-ui-unavailable=${() => { this._unavailable = true; this.open = false; }}
-        ></platform-flow-ui>${this.open === true && gesturesOn === true
+        >${chat}${this.open === true && gesturesOn === true
             ? html`<button
                 type="button"
                 class="resize-handle"

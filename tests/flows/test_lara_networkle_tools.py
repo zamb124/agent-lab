@@ -10,13 +10,7 @@ import pytest
 import pytest_asyncio
 from httpx2 import AsyncClient
 
-from apps.flows.di import FlowsDi
-from apps.flows.src.services.lara_client import LaraClient
-from apps.flows.src.tools.decorator import FunctionTool
-from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.networkle.networkle_tools import networkle_create_note
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.types import (
@@ -27,9 +21,10 @@ from core.types import (
     require_json_object,
 )
 from core.ui_document.document import FlowUIActionPreview, FlowUIButton
-from tests.networkle.analysis_helpers import note_analysis_responses
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows._flow_ui import conversation_blocks
 from tests.flows.fixtures.state import workflow_state
+from tests.networkle.analysis_helpers import note_analysis_responses
 
 pytestmark = [
     pytest.mark.timeout(120, func_only=True),
@@ -62,14 +57,6 @@ async def lara_networkle_tool_context(
         reset_context(token)
 
 
-def _networkle_note(di: FlowsDi):
-    return networkle_create_note.with_dependencies([di.sandbox_client, LaraClient(di.lara_facade)])
-
-
-def _networkle_http(tool: FunctionTool) -> FunctionTool:
-    return tool.with_dependencies((SandboxClient(ServiceClient()),))
-
-
 def _as_object(raw: JsonValue) -> JsonObject:
     if isinstance(raw, str):
         return parse_json_object(raw, "networkle.tool.result")
@@ -78,18 +65,18 @@ def _as_object(raw: JsonValue) -> JsonObject:
 
 @pytest.mark.asyncio
 async def test_networkle_create_note_tool_returns_blocks_for_chat(
+    builtin_tool: BuiltinTool,
     networkle_service: str,
     networkle_client: AsyncClient,
     lara_networkle_tool_context: Context,
     unique_id: str,
     system_user_id: str,
-    di: FlowsDi,
 ) -> None:
     _ = networkle_service
     _ = networkle_client
     _ = lara_networkle_tool_context
     state = workflow_state(flow_id="lara", unique_id=unique_id, user_id=system_user_id)
-    note_tool = _networkle_note(di)
+    note_tool = builtin_tool(networkle_create_note.name)
     propose_raw = await note_tool.run(
         {
             "name": f"Lara note {unique_id}",
@@ -108,6 +95,9 @@ async def test_networkle_create_note_tool_returns_blocks_for_chat(
     assert apply_button.action is not None
     assert apply_button.action.name == "apply_pending_action"
     assert apply_button.action.payload["capability"] == "networkle.note"
+    assert len({preview.block_id, apply_button.block_id, reject_button.block_id}) == 3
+    for action in (apply_button.action, reject_button.action):
+        assert action.payload["pending_action_id"] == proposed["pending_action_id"]
     raw = await note_tool.run(
         {
             "mode": "apply",
@@ -124,6 +114,7 @@ async def test_networkle_create_note_tool_returns_blocks_for_chat(
 
 @pytest.mark.asyncio
 async def test_networkle_search_entities_tool(
+    builtin_tool: BuiltinTool,
     networkle_service: str,
     networkle_client: AsyncClient,
     lara_networkle_tool_context: Context,
@@ -157,7 +148,7 @@ async def test_networkle_search_entities_tool(
     )
 
     state = workflow_state(flow_id="lara", unique_id=unique_id, user_id=system_user_id)
-    raw = await _networkle_http(builtin_tools()["networkle_search_entities"]).run(
+    raw = await builtin_tool("networkle_search_entities").run(
         {"query": marker, "entity_type": "organization", "namespace": "default", "limit": 5},
         state,
     )
@@ -175,6 +166,7 @@ async def test_networkle_search_entities_tool(
 @pytest.mark.real_taskiq
 @pytest.mark.asyncio
 async def test_networkle_analyze_note_text_tool_returns_blocks_for_chat(
+    builtin_tool: BuiltinTool,
     networkle_service: str,
     networkle_client: AsyncClient,
     lara_networkle_tool_context: Context,
@@ -182,7 +174,6 @@ async def test_networkle_analyze_note_text_tool_returns_blocks_for_chat(
     system_user_id: str,
     mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
     auth_headers_system: dict[str, str],
-    di: FlowsDi,
 ) -> None:
     _ = networkle_service
     _ = networkle_client
@@ -192,7 +183,7 @@ async def test_networkle_analyze_note_text_tool_returns_blocks_for_chat(
     await mock_llm_redis(note_analysis_responses(note_title, f"Контакт {unique_id}"))
 
     state = workflow_state(flow_id="lara", unique_id=unique_id, user_id=system_user_id)
-    note_tool = _networkle_note(di)
+    note_tool = builtin_tool(networkle_create_note.name)
     create_propose_raw = await note_tool.run(
         {
             "name": note_title,
@@ -213,7 +204,7 @@ async def test_networkle_analyze_note_text_tool_returns_blocks_for_chat(
     note_id = created["entity_id"]
     assert isinstance(note_id, str) and note_id
 
-    analyze_raw = await _networkle_http(builtin_tools()["networkle_analyze_note_text"]).run({"note_id": note_id}, state)
+    analyze_raw = await builtin_tool("networkle_analyze_note_text").run({"note_id": note_id}, state)
     analyzed = _as_object(analyze_raw)
     blocks_out = analyzed.get("blocks")
     assert isinstance(blocks_out, list) and len(blocks_out) >= 1
@@ -230,6 +221,7 @@ async def test_networkle_analyze_note_text_tool_returns_blocks_for_chat(
 @pytest.mark.real_taskiq
 @pytest.mark.asyncio
 async def test_networkle_create_note_and_analyze_tool_chains(
+    builtin_tool: BuiltinTool,
     networkle_service: str,
     networkle_client: AsyncClient,
     lara_networkle_tool_context: Context,
@@ -246,7 +238,7 @@ async def test_networkle_create_note_and_analyze_tool_chains(
     await mock_llm_redis(note_analysis_responses(note_title, f"Контакт {unique_id}"))
 
     state = workflow_state(flow_id="lara", unique_id=unique_id, user_id=system_user_id)
-    combo_raw = await _networkle_http(builtin_tools()["networkle_create_note_and_analyze"]).run(
+    combo_raw = await builtin_tool("networkle_create_note_and_analyze").run(
         {
             "name": note_title,
             "description": "Полный текст для создания и анализа.",

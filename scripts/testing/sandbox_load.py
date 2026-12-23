@@ -29,6 +29,7 @@ from core.capabilities.models import (
     CodeValidationResponse,
 )
 from scripts.testing.load_metrics import elapsed, timings
+from scripts.testing.sandbox_kata import guest_slots, local_guest_budget
 from scripts.testing.stack import TEST_SANDBOX_PORT, bootstrap_test_environment
 from scripts.testing.stack_lock import acquire_stack
 
@@ -193,17 +194,27 @@ async def main() -> None:
             parser.error("invalid count or concurrency")
         ok = True
         async with AsyncClient(base_url=f"http://127.0.0.1:{TEST_SANDBOX_PORT}", timeout=250, trust_env=False) as client:
-            prepared: list[tuple[CapabilityLanguage, str, CodeValidationResponse]] = []
-            for language, code in selected:
-                source = request(language, code)
-                response = await client.post(SANDBOX_VALIDATE_PATH, json=source.model_dump(mode="json"))
-                response.raise_for_status()
-                publication = CodeValidationResponse.model_validate_json(response.content)
-                if not publication.valid:
-                    raise RuntimeError(f"publication failed: {publication.error}")
-                prepared.append((language, code, publication))
+            # Only preparation uses the VM budget. The load series must exercise
+            # the requested concurrency, including oversubscription.
+            slots = asyncio.Semaphore(guest_slots(local_guest_budget()))
+
+            async def publish(language: CapabilityLanguage, code: str) -> CodeValidationResponse:
+                async with slots:
+                    start = time.monotonic()
+                    source = request(language, code)
+                    response = await client.post(SANDBOX_VALIDATE_PATH, json=source.model_dump(mode="json"))
+                    response.raise_for_status()
+                    publication = CodeValidationResponse.model_validate_json(response.content)
+                    if not publication.valid:
+                        raise RuntimeError(f"{language} publication failed: {publication.error}")
+                    print(json.dumps({"publication": language, "duration_ms": elapsed(start)}), flush=True)
+                    return publication
+
+            async with asyncio.TaskGroup() as jobs:
+                tasks = [jobs.create_task(publish(language, code)) for language, code in selected]
+            prepared = tuple((lang, code, task.result()) for (lang, code), task in zip(selected, tasks, strict=True))
             for size in args.clients:
-                passed = await series(client, count=args.count, parallel=size, programs=tuple(prepared))
+                passed = await series(client, count=args.count, parallel=size, programs=prepared)
                 ok = ok and passed
         if not ok:
             raise SystemExit(1)

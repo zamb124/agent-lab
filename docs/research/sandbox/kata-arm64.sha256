@@ -7,6 +7,6 @@ daa09cde28472ee6afad203a20c94a6ce1c96c9d8dffafdd4c0e87c59262d64a  /opt/kata/shar
 aacb04a5efb8ca8dd78cd07f81d233234e7af604bfbab01de102b50dda192d14  /opt/kata/share/kata-containers/kata-containers.img
 a9cdbd96827568bd7ca57a4105c37cebfaab1403c200f6990b302df2a3e63ffe  /etc/linnex/capacity.toml
 951265cc056c9d0fbc19903d79b5a55b1970c2dee728ce716b9351735720ea92  /etc/kata-containers/runtime-rs/configuration.toml
-2187b3d63d3ef837fc1d9df0aa5795661c64768a2482fff92f4e62f94a27b6af  /opt/linnex/bin/sandbox-controller
+e8f7ea9a950a02075bcee296c61f87d09e01743907ea3316a4389b9c042ce107  /opt/linnex/bin/sandbox-controller
 66488df06b1d03ee1c06981ef9c7f59fc3dbd3c594475b0797f7087d41fd3ab3  /etc/systemd/system/linnex-worker.service
 39c9dc2710849425f8a6e738c105fc243c1f1700e0b5843dc87108365a97202b  /etc/systemd/system/linnex-worker.socket

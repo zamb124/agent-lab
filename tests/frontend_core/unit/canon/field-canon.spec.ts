@@ -1,38 +1,13 @@
 /// <reference types="node" />
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { LIB, ROOT, sourceFiles } from './sources.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(here, '..', '..', '..', '..');
-const APPS = path.join(ROOT, 'apps');
-const CORE = path.join(ROOT, 'core');
-
-function _walk(dir: string, predicate?: (file: string) => boolean): string[] {
-    const out: string[] = [];
-    if (!existsSync(dir)) return out;
-    for (const name of readdirSync(dir)) {
-        if (name === 'node_modules' || name === '.git' || name === 'vendor') continue;
-        const full = path.join(dir, name);
-        let st;
-        try {
-            st = statSync(full);
-        } catch {
-            continue;
-        }
-        if (st.isDirectory()) {
-            out.push(..._walk(full, predicate));
-        } else if (/\.[cm]?[jt]s$/.test(name)) {
-            if (!predicate || predicate(full)) {
-                out.push(full);
-            }
-        }
-    }
-    return out;
-}
-
-const APPS_UI_FILES = _walk(APPS, (f: string) => f.includes('/ui/'));
+const skip = new Set(['node_modules', '.git', 'vendor']);
+const scripts = /\.[cm]?[jt]s$/;
+const appFiles = sourceFiles(path.join(ROOT, 'apps'), scripts, skip);
+const APPS_UI_FILES = appFiles.filter(file => file.includes('/ui/'));
 
 const PILL_CSS_RE = new RegExp(
     String.raw`\.(form-(input|textarea|select|group|label)|field-pill(-(input|textarea|select|label|empty|readonly-text|readonly-muted|readonly-inline)|--(textarea|tags))?)\s*[\{,]`,
@@ -66,13 +41,14 @@ describe('check_ui_canon p.17 — локальные .form-*/.field-pill* CSS в
 });
 
 describe('check_ui_canon p.18 — импорт удалённых glass-input/glass-textarea', () => {
-    const FILES = _walk(APPS).concat(_walk(path.join(CORE, 'frontend', 'static', 'lib')));
+    const FILES = appFiles.concat(sourceFiles(LIB, scripts, skip));
 
     it('ноль импортов после удаления компонентов', () => {
         const offenders: string[] = [];
         for (const f of FILES) {
-            const src = readFileSync(f, 'utf8');
-            if (GLASS_IMPORT_RE.test(src)) {
+            // Most bundles have no candidate. Decode only files containing the literal prefix.
+            const src = readFileSync(f);
+            if (src.includes('@platform/lib/components/glass-') && GLASS_IMPORT_RE.test(src.toString('utf8'))) {
                 offenders.push(path.relative(ROOT, f));
             }
         }

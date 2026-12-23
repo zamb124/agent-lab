@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
 from pydantic import BaseModel, Field
 
+from core.ai.llm_config import LLMIdentifier
 from core.ai.models import AIModelRecord
-from core.ai.providers import AICapability
+from core.ai.providers import AICapability, split_provider_prefixed_model
 from core.models import StrictBaseModel
 
 AILatencyPreference = Literal["lowest", "balanced", "quality"]
@@ -28,21 +29,22 @@ class AIRequestRequirements(BaseModel):
     required_supported_parameters: tuple[str, ...] = Field(default_factory=tuple)
 
 
-class AISelection(BaseModel):
-    provider: str | None = None
-    model: str | None = None
-    fallback_models: tuple[tuple[str, str], ...] = Field(default_factory=tuple)
-
-    @property
-    def is_explicit(self) -> bool:
-        return self.provider is not None or self.model is not None
-
-
 class LLMSelection(StrictBaseModel):
     """Модель, выбранная пользователем в чате: ``metadata.llm_selection`` A2A-сообщения."""
 
-    provider: str = Field(..., min_length=1)
-    model: str = Field(..., min_length=1)
+    provider: LLMIdentifier
+    model: LLMIdentifier
+
+
+class AISelection(LLMSelection):
+    """Absent selection inherits. An explicit selection always names the entire route."""
+
+    @classmethod
+    def from_fields(cls, provider: str | None, model: str | None) -> Self | None:
+        provider, model = split_provider_prefixed_model(provider, model)
+        if provider is None and model is None:
+            return None
+        return cls.model_validate({"provider": provider, "model": model})
 
 
 def requirement_rejection_reasons(

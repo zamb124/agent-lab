@@ -18,7 +18,6 @@ import { FlowsApp } from '../../../../apps/flows/ui/app/flows-app.js';
 import { GeoApp } from '../../../../apps/geo/ui/app/geo-app.js';
 import { FrontendApp } from '../../../../apps/frontend/ui/app/frontend-app.js';
 import { OfficeApp } from '../../../../apps/office/ui/app/office-app.js';
-import { LinnexLocalModelsApp } from '../../../../apps/provider_litserve/ui/app/litserve-app.js';
 import { RagApp } from '../../../../apps/rag/ui/app/rag-app.js';
 import { SyncApp } from '../../../../apps/sync/ui/app/sync-app.js';
 import { WorktrackerApp } from '../../../../apps/worktracker/ui/app/worktracker-app.js';
@@ -33,7 +32,6 @@ const PLATFORM_ASSISTANT_BRANCH_MATRIX = Object.freeze([
     { serviceId: 'rag', branchId: 'documents', app: RagApp },
     { serviceId: 'office', branchId: 'documents', app: OfficeApp },
     { serviceId: 'worktracker', branchId: 'worktracker', app: WorktrackerApp },
-    { serviceId: 'litserve', branchId: 'litserve', app: LinnexLocalModelsApp },
 ]);
 
 describe('PlatformApp: factories', () => {

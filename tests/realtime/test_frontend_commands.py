@@ -10,6 +10,7 @@ Hop как у SPA: SESSION JWT → Centrifugo :19000 `platform.event` → bus :9
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import re
@@ -33,11 +34,13 @@ from core.authz.types import AuthzRelation
 from core.files.company_storage_service import CompanyStorageService
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, UserBadge
+from core.models.inference_model import InferenceModel
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.utils.time import format_instant
 from tests.fixtures.ai_provider_defaults import make_test_company
 from tests.fixtures.auth import Principal, seed_principal
 from tests.fixtures.flow_graphs import dialog_graph
+from tests.fixtures.s3 import ensure_bucket
 from tests.realtime.contracts import (
     CommandResult,
     CommandSession,
@@ -49,6 +52,7 @@ from tests.realtime.contracts import (
 
 _API = "/frontend/api"
 _FLOWS_API = "/flows/api/v1"
+_LOCAL_MODELS = f"{_API}/ai-router/models"
 _PATH_PLACEHOLDER = re.compile(r"\{([a-z_]+)\}")
 _TRANSPORT_MARKER = re.compile(r"[\s\-_](?:ws|rest|WS|REST)[-_]")
 _VOLATILE_KEYS = frozenset(
@@ -486,12 +490,12 @@ async def _setup_score_delete(ctx: LiveCtx) -> JsonObject:
     return {"capability": payload["capability"], "provider": payload["provider"], "model_id": payload["model_id"]}
 
 
-_VOICE_CAPABILITY_PAYLOAD: JsonObject = {"capability": "voice_tts", "provider": "litserve"}
+_VOICE_CAPABILITY_PAYLOAD: JsonObject = {"capability": "voice_tts", "provider": "inference"}
 
 
 async def _setup_capability_remove(ctx: LiveCtx) -> JsonObject:
     response = await ctx.frontend.put(
-        f"{_API}/settings/ai-providers/voice_tts", headers=ctx.headers, json={"provider": "litserve"}
+        f"{_API}/settings/ai-providers/voice_tts", headers=ctx.headers, json={"provider": "inference"}
     )
     _ = expect_json(response, ok=(200,), label="capability_put")
     return {"capability": "voice_tts"}
@@ -570,23 +574,6 @@ _EXT_KEY = "extadmin"
 _EXT_SECRET = "extadminsecret"
 
 
-async def _ensure_ext_bucket(bucket: str) -> None:
-    import aioboto3
-
-    session = aioboto3.Session()
-    async with session.client(
-        "s3",
-        endpoint_url=_EXT_S3,
-        aws_access_key_id=_EXT_KEY,
-        aws_secret_access_key=_EXT_SECRET,
-        region_name="us-east-1",
-    ) as client:
-        try:
-            await client.head_bucket(Bucket=bucket)
-        except Exception:
-            await client.create_bucket(Bucket=bucket)
-
-
 def _storage_body(*, name: str, bucket: str) -> JsonObject:
     return {
         "name": name,
@@ -602,19 +589,19 @@ def _storage_body(*, name: str, bucket: str) -> JsonObject:
 
 async def _setup_storage_probe(ctx: LiveCtx) -> JsonObject:
     _ = ctx
-    await _ensure_ext_bucket("ext-a")
+    await ensure_bucket(_EXT_S3, _EXT_KEY, _EXT_SECRET, "ext-a")
     body = _storage_body(name="probe", bucket="ext-a")
     del body["name"]
     return body
 
 
 async def _setup_storage_create(ctx: LiveCtx) -> JsonObject:
-    await _ensure_ext_bucket("ext-a")
+    await ensure_bucket(_EXT_S3, _EXT_KEY, _EXT_SECRET, "ext-a")
     return _storage_body(name=f"live-{ctx.token()}", bucket="ext-a")
 
 
 async def _create_live_storage(ctx: LiveCtx, *, bucket: str, name: str) -> str:
-    await _ensure_ext_bucket(bucket)
+    await ensure_bucket(_EXT_S3, _EXT_KEY, _EXT_SECRET, bucket)
     row = await CompanyStorageService().create(
         ctx.principal.company_id,
         name=name,
@@ -665,7 +652,72 @@ async def _setup_storage_migration_get(ctx: LiveCtx) -> JsonObject:
     return {"storage_migration_id": migration.storage_migration_id}
 
 
+async def _release_local_model(api_id: str) -> None:
+    # Let the placement owner drop its runtime binding before removing the test row.
+    async with asyncio.timeout(45):
+        while row := await InferenceModel.by_api_model_id(api_id):
+            if row.status in {"failed", "deleted"}:
+                _ = await row.delete()
+                return
+            if row.status != "deleting":
+                try:
+                    _ = await row.request_status("deleting")
+                except ValueError:
+                    continue  # The worker advanced this generation.
+            await asyncio.sleep(0.25)
+
+
+def _local_model(action: Literal["list", "create", "remove", "retry", "cancel"]) -> SetupFn:
+    async def setup(ctx: LiveCtx) -> JsonObject:
+        api_id = f"test-rank-{ctx.token()}"
+        source = "fixture/rank"
+        if action in {"create", "retry"}:
+            _ = ctx.cleanup.push_async_callback(_release_local_model, api_id)
+        if action == "create":
+            return {"kind": "rerank", "api_model_id": api_id, "hf_model_id": source}
+        row = InferenceModel(
+            model_id=uuid.uuid4().hex, kind="rerank", api_model_id=api_id, hf_model_id=source,
+            status="failed", error="warmup_failed",
+        )
+        if action == "cancel":
+            row.status = "ready"
+            row.generation = "active"
+            row.error = None
+            row.candidate_id = uuid.uuid4().hex
+            row.candidate_status = "downloading"
+            row.candidate = {"hf_model_id": "fixture/next", "params": {}}
+        row = await InferenceModel.objects.create(instance=row)
+        if action != "retry":
+            _ = ctx.cleanup.push_async_callback(row.delete)
+        if action == "list":
+            ctx.marker = api_id
+            return {}
+        if action == "cancel":
+            return {"model_id": row.model_id, "candidate_id": row.candidate_id}
+        return {"model_id": row.model_id}
+
+    return setup
+
+
 _CASES: dict[str, OpCase] = {
+    "frontend/local_models/list_requested": OpCase(
+        RestMirror("GET", _LOCAL_MODELS, "none"), _local_model("list"), True, "marker_row", marker_key="api_model_id",
+    ),
+    "frontend/local_models/create_requested": OpCase(
+        RestMirror("POST", _LOCAL_MODELS, "body"), _local_model("create"), False, volatile=frozenset({"model_id"}),
+    ),
+    "frontend/local_models/remove_requested": OpCase(
+        RestMirror("DELETE", _LOCAL_MODELS + "/{model_id}", "none"), _local_model("remove"), False,
+        volatile=frozenset({"model_id"}),
+    ),
+    "frontend/local_models/retry_requested": OpCase(
+        RestMirror("POST", _LOCAL_MODELS + "/{model_id}/retry", "none"), _local_model("retry"), False,
+        volatile=frozenset({"model_id"}),
+    ),
+    "frontend/local_models/cancel_requested": OpCase(
+        RestMirror("POST", _LOCAL_MODELS + "/{model_id}/replacements/{candidate_id}/cancel", "none"),
+        _local_model("cancel"), False, volatile=frozenset({"model_id"}),
+    ),
     "frontend/dashboard/stats_requested": OpCase(
         RestMirror("GET", f"{_API}/dashboard/stats", "none"), empty_payload, True, "succeeded_only"
     ),
@@ -696,6 +748,10 @@ _CASES: dict[str, OpCase] = {
     ),
     "frontend/invites/generate_requested": OpCase(
         RestMirror("POST", f"{_API}/invites/generate", "body"), _payload(role="developer"), True, "succeeded_only"
+    ),
+    "frontend/router_project_activity/load_requested": OpCase(
+        RestMirror("GET", f"{_API}/api-keys/project-activity", "query"),
+        _payload(project_id="support"), True, principal="throwaway",
     ),
     "frontend/router_project_models/list_requested": OpCase(
         RestMirror("GET", f"{_API}/api-keys/project-models", "query"),
@@ -1164,7 +1220,9 @@ async def _rest_command(
         json_body = payload[rest.body_key]
     elif rest.strategy == "query":
         query = {k: _query_value(v) for k, v in payload.items() if k not in path_params and v is not None}
-    response = await client.request(rest.method, url, headers=principal.headers, json=json_body, params=query)
+    # REST derives public URLs from Host. WS receives the same origin in its payload.
+    headers = {**principal.headers, "Host": _PUBLIC_HOST}
+    response = await client.request(rest.method, url, headers=headers, json=json_body, params=query)
     if expect_error:
         assert response.status_code >= 400, f"REST {rest.method} {url} ожидал ошибку, получил {response.status_code}"
         return parse_json_object(response.content)
@@ -1238,6 +1296,22 @@ async def test_frontend_op_ws_rest_identical(
     rest_result = await _rest_command(
         client=frontend_client_http, principal=principal, rest=case.rest, payload=rest_payload
     )
+    if canonical_type.startswith("frontend/local_models/") and not case.same_resource:
+        for payload, result in ((ws_payload, ws_result), (rest_payload, rest_result)):
+            model_id = result["model_id"]
+            assert isinstance(model_id, str) and model_id
+            row = await InferenceModel.require(model_id)
+            if "model_id" in payload:
+                assert model_id == payload["model_id"]
+            else:
+                assert row.api_model_id == result["api_model_id"] == payload["api_model_id"]
+            if canonical_type == "frontend/local_models/remove_requested":
+                assert row.status in {"deleting", "deleted"}
+            elif canonical_type == "frontend/local_models/cancel_requested":
+                assert result["candidate_id"] is None and row.candidate is None
+                assert row.generation == result["generation"] == "active"
+            else:
+                assert result["status"] == "pending" and result["error"] is None
     if canonical_type == "frontend/deletion_requests/close_requested":
         for marker in (ws_ctx.marker, rest_marker):
             assert marker and await AccountDeletionRequest.get(marker) is None

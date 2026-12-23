@@ -7,12 +7,15 @@
  * Поле `lastSecret` живёт в том же slice (extraReducer ресурса) и показывается в
  * баннере до явного `dismissSecret()`.
  */
-import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
+import { PROVIDER_SETTINGS_PATH, providerSettingsPath } from '@platform/lib/components/llm/model-choice.js';
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
+import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-filter-bar.js';
 import { responsiveTableStyles } from '@platform/lib/styles/shared/records.styles.js';
-import { html, css } from 'lit';
+import { html, css, nothing } from 'lit';
 import { consumeMemoryEntry } from '@platform/lib/utils/memory-entry.js';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import '@platform/lib/components/layout/page-header.js';
@@ -23,16 +26,36 @@ import { FrontendCreateApiKeyModal } from '../../modals/create-api-key-modal.js'
 import { FrontendEditApiKeyModal } from '../../modals/edit-api-key-modal.js';
 import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
-import type { ApiKeyListItem, Money } from '@platform/lib/events/wire/frontend.gen.js';
+import { RouterMethodGroups, type ApiKeyListItem, type RouterActivityItem, type Money, type RouterMethod, type RouterProjectMethod } from '@platform/lib/events/wire/frontend.gen.js';
 
 const PROJECT_PAGE_SIZE = 6;
 
 export class FrontendApiKeysPage extends PlatformPage {
     static override properties = {
         routerOnly: { type: Boolean, attribute: 'router-only' },
+        _activityProject: { state: true },
+        _requestId: { state: true },
+        _lookupId: { state: true },
+        _activityCursors: { state: true },
+        _catalogQuery: { state: true },
+        _catalogTask: { state: true },
+        _catalogMode: { state: true },
+        _catalogContext: { state: true },
+        _catalogCount: { state: true },
         _projectQuery: { state: true },
         _projectCount: { state: true },
     };
+    declare _activityProject: string | null;
+    declare _requestId: string;
+    declare _lookupId: string;
+    declare _activityCursors: string[];
+    private readonly _activity = this.useOp('frontend/router_project_activity');
+    declare _catalogQuery: string;
+    declare _catalogTask: string;
+    declare _catalogMode: string;
+    declare _catalogContext: string;
+    declare _catalogCount: number;
+    private readonly _catalog = this.useResource('frontend/router_project_models');
     declare _projectQuery: string;
     declare _projectCount: number;
     declare routerOnly: boolean;
@@ -41,7 +64,7 @@ export class FrontendApiKeysPage extends PlatformPage {
         PlatformPage.styles,
         responsiveTableStyles,
         css`
-            :host { display: block; container-type: inline-size; }
+            :host { display: block; container-type: inline-size; color: var(--text-primary); }
 
             .key-modes {
                 display: grid;
@@ -57,6 +80,41 @@ export class FrontendApiKeysPage extends PlatformPage {
                 border-radius: var(--radius-lg);
             }
             .mode-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-4); }
+            .catalog { margin-block: var(--space-4); }
+            .catalog header, .catalog article, .catalog-actions, .methods { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+            .catalog header, .catalog article { justify-content: space-between; }
+            .catalog-actions { gap: var(--space-3); }
+            .catalog h2 { font-size: var(--text-lg); color: var(--text-primary); margin: 0; }
+            .catalog a { display: inline-flex; align-items: center; min-height: 48px; }
+            .catalog p, .catalog small { color: var(--text-secondary); line-height: 1.5; }
+            .catalog p { margin: 0 0 var(--space-3); }
+            .catalog article { padding-block: var(--space-3); border-bottom: 1px solid var(--glass-border-subtle); overflow-wrap: anywhere; }
+            .catalog .origin { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-bottom: var(--space-1); }
+            .origin .payer { font-weight: var(--font-medium); padding: 2px var(--space-2); border-radius: var(--radius-full);
+                color: var(--text-primary); background: var(--glass-solid-medium); }
+            .origin .payer[data-mode=byok] { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+            .catalog article a { font-size: var(--text-sm); min-height: 44px; gap: var(--space-1); overflow-wrap: anywhere; }
+            .catalog strong { display: block; font-family: var(--font-mono); color: var(--text-primary); }
+            .methods { min-width: 0; align-items: flex-end; }
+            .method { display: grid; gap: var(--space-1); min-width: 0; }
+            .method small { font-variant-numeric: tabular-nums; }
+            .method platform-button { width: 100%; }
+            .image-options { flex-basis: 100%; min-width: 0; font-size: var(--text-sm); }
+            .image-options summary { color: var(--accent); cursor: pointer; padding-block: var(--space-3); }
+            .image-options dl {
+                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+                padding: var(--space-3); margin: 0; border-radius: var(--radius-md);
+                gap: var(--space-2); background: var(--glass-solid-medium); line-height: 1.5;
+            }
+            .image-options dt { color: var(--text-secondary); }
+            .image-options dd { margin: 0; font-variant-numeric: tabular-nums; }
+            .catalog .task { display: block; margin-top: var(--space-1); color: var(--text-secondary); font-size: var(--text-sm); }
+            .catalog .empty-action {
+                display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-3);
+                margin-top: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-1);
+                border: 1px solid var(--glass-border-subtle); border-radius: var(--radius-md);
+            }
+            .catalog .empty-action p { margin: 0; width: 100%; }
             .projects { margin-block: var(--space-5); }
             .projects header { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; }
             .projects article {
@@ -66,14 +124,65 @@ export class FrontendApiKeysPage extends PlatformPage {
                 padding-block: var(--space-4); border-bottom: 1px solid var(--glass-border-medium);
                 overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
             }
+            .project-actions { display: flex; flex-direction: column; gap: var(--space-1); }
+            .activity { padding: var(--space-3); background: var(--glass-solid-subtle); border-radius: var(--radius-md); }
+            .lookup { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: end; margin-block: var(--space-2); }
+            .lookup platform-field { flex: 1 1 11rem; min-width: 0; }
+            .activity ul { padding: 0; list-style: none; margin: 0; }
+            .activity li {
+                display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                gap: var(--space-3) var(--space-5); align-items: start; padding: var(--space-4);
+                background: var(--bg-primary); border: 1px solid var(--glass-border-subtle);
+                border-radius: var(--radius-md); overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+            }
+            .activity li + li { margin-top: var(--space-2); }
+            .receipt-head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--space-2);
+                justify-content: space-between; align-items: baseline; }
+            .receipt-head strong { font-size: var(--text-base); }
+            .receipt-state { display: inline-flex; align-items: center; gap: var(--space-1);
+                font-weight: var(--font-medium); color: var(--text-secondary); }
+            .receipt-state::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+            .receipt-state[data-state=settled] { color: var(--success); }
+            .receipt-state[data-state=reconciliation] { color: var(--warning); }
+            .receipt-state[data-state=rejected] { color: var(--error); }
+            .receipt-usage { font-variant-numeric: tabular-nums; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+                background: var(--glass-solid-subtle); }
+            .activity .receipt-usage small:not(.cache-writes) { display: flex; justify-content: space-between; gap: var(--space-2); }
+            .receipt-usage b { flex-shrink: 0; max-width: 52%; text-align: end; color: var(--text-primary); font-weight: var(--font-medium); }
+            .price summary {
+                cursor: pointer; color: var(--text-primary); padding-block: var(--space-3);
+                font-size: var(--text-sm); font-weight: 600;
+            }
+            .price dl { margin: 0; display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+            .price dl > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-1) var(--space-2); }
+            .price dt { color: var(--text-secondary); }
+            .price dd { margin: 0; color: var(--text-primary); text-align: end; margin-inline-start: auto; }
+            .price dl > div:last-child { padding-block: var(--space-2); border-top: 1px solid var(--glass-border-medium); }
+            .price dl > div:last-child :is(dt, dd) { font-weight: 600; color: var(--text-primary); }
+            .receipt-id { display: flex; align-items: center; gap: var(--space-1); justify-content: space-between; }
+            .receipt-id small { min-width: 0; font-size: var(--text-xs); overflow-wrap: anywhere; }
+            .receipt-usage progress { display: block; width: 100%; height: var(--space-2);
+                margin-block: var(--space-1) var(--space-2); accent-color: var(--accent); }
+            .cache-writes span { display: inline-block; max-width: 100%; }
+            .cache-comparison { margin-top: var(--space-2); padding-inline-start: var(--space-2); border-inline-start: 2px solid var(--glass-border-subtle); }
+            .cache-comparison[data-effect=saving] { border-color: var(--accent); }
+            .activity h3 { margin: 0; font-size: var(--text-base); }
+            .activity p { font-size: var(--text-sm); line-height: var(--leading-normal); margin: var(--space-2) 0; color: var(--text-secondary); }
+            @container (max-width: 46rem) {
+                .activity li { grid-template-columns: minmax(0, 1fr); }
+                .projects article { grid-template-columns: 1fr; justify-items: start; }
+                .project-actions { flex-direction: row; flex-wrap: wrap; }
+            }
             .projects strong { color: var(--text-primary); }
             .projects small { display: block; color: var(--text-secondary); line-height: 1.6; }
-            @container (max-width: 46rem) {
-                .projects article { grid-template-columns: 1fr; justify-items: start; }
+            @container (max-width: 28rem) {
+                .catalog-actions { width: 100%; justify-content: space-between; }
+                .methods { flex-basis: 100%; }
+                .method { flex: 1 1 12rem; }
             }
             .projects h2, .key-modes h2 { color: var(--text-primary); margin: 0; font-size: var(--text-lg); }
             .key-modes p { margin: 0; flex: 1; color: var(--text-secondary); line-height: 1.5; }
-            .key-modes a { display: inline-flex; align-items: center; min-height: 44px; color: var(--text-primary); }
+            .key-modes a { display: inline-flex; align-items: center; min-height: 48px; color: var(--text-primary); }
             .info-banner {
                 display: flex; gap: var(--space-3);
                 padding: var(--space-3) var(--space-4);
@@ -139,7 +248,14 @@ export class FrontendApiKeysPage extends PlatformPage {
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
         const company = this.routerOnly && this._canAdmin.value ? this._company.value : null;
+        if (company !== this._loadedCompany) this._activityProject = null;
         if (company && company !== this._loadedCompany) {
+            this._catalogQuery = '';
+            this._catalogTask = '';
+            this._catalogMode = '';
+            this._catalogContext = '';
+            this._catalogCount = PROJECT_PAGE_SIZE;
+            this._catalog.load();
             this._projectQuery = '';
             this._projectCount = PROJECT_PAGE_SIZE;
             this._projects.load();
@@ -147,8 +263,17 @@ export class FrontendApiKeysPage extends PlatformPage {
         this._loadedCompany = company ?? null;
     }
 
+    private _visibleKey: string | null = null;
+
     override updated(changed: PropertyValues<this>): void {
         super.updated(changed);
+        const banner = this.renderRoot.querySelector<HTMLElement>('.secret-banner');
+        const key = banner ? this._keys.state.lastSecret?.key_id ?? null : null;
+        if (banner && key && key !== this._visibleKey) {
+            banner.scrollIntoView({ block: 'nearest' });
+            banner.querySelector<HTMLButtonElement>('.btn-primary')?.focus({ preventScroll: true });
+        }
+        this._visibleKey = key;
         if (!this.routerOnly && this._company.value && consumeMemoryEntry()) this.openModal(FrontendCreateApiKeyModal, { preset: 'memory' });
     }
 
@@ -244,6 +369,108 @@ export class FrontendApiKeysPage extends PlatformPage {
         return formatPlatformCurrencyRub(Number(value), this.platformLocale, { maximumFractionDigits: 12 });
     }
 
+    private _cacheLifetimes() {
+        return {
+            '5m': this.t('router_console.cache_5m'),
+            '30m': this.t('router_console.cache_30m'),
+            '1h': this.t('router_console.cache_1h'),
+            '12h': this.t('router_console.cache_12h'),
+        };
+    }
+
+    private _inferenceLabel(endpoint: string) {
+        switch (endpoint) {
+            case 'audio/speech': return this.t('router_console.speech_characters');
+            case 'audio/transcriptions': return this.t('router_console.audio_seconds');
+            case 'embeddings':
+            case 'rerank': return this.t('router_console.input_tokens');
+            default: return this.t('router_console.price_units');
+        }
+    }
+
+    private _usage(row: RouterActivityItem) {
+        if (row.inference_units !== null) {
+            return html`<div class="receipt-usage">
+                <small data-unit="inference">${this._inferenceLabel(row.endpoint)}
+                    <b>${formatPlatformNumber(row.inference_units, this.platformLocale)}</b>
+                </small>
+            </div>`;
+        }
+        if (row.prompt_tokens === null && row.completion_tokens === null && row.search_units === null
+            && row.reasoning_tokens === null && row.cached_tokens === null && row.cache_write_tokens === null
+            && row.uncached_tokens === null && !row.cache_writes.length) return nothing;
+        return html`<div class="receipt-usage">${this._cacheUsage(row)}</div>`;
+    }
+
+    private _cacheUsage(row: RouterActivityItem) {
+        const lifetimes = this._cacheLifetimes();
+        const { prompt_tokens: input, cached_tokens: read, cache_write_tokens: write, uncached_tokens: ordinary } = row;
+        const complete = input !== null && input > 0 && read !== null && write !== null && ordinary !== null
+            && read + write + ordinary === input;
+        const share = this.t('router_console.cached_share');
+        return html`
+            ${complete ? html`
+                <small data-unit="cache-share">${share}<b>${formatPlatformNumber(read / input, this.platformLocale,
+                    { style: 'percent', maximumFractionDigits: 1 })}</b></small>
+                <progress max=${input} value=${read} aria-label=${share}></progress>
+            ` : nothing}
+            <small>${this.t('router_console.tokens')} <b>${row.prompt_tokens ?? '—'} / ${row.completion_tokens ?? '—'}</b></small>
+            ${row.reasoning_tokens !== null ? html`<small data-unit="reasoning">${this.t('router_console.reasoning_in_output')} <b>${row.reasoning_tokens}</b></small>` : nothing}
+            ${row.search_units !== null ? html`<small data-unit="search">${this.t('router_console.search_units')} <b>${row.search_units}</b></small>` : nothing}
+            ${row.uncached_tokens === null ? '' : html`<small>${this.t('router_console.uncached')} <b>${row.uncached_tokens}</b></small>`}
+            <small data-unit="cache-read">${this.t('router_console.price_read')} <b>${read ?? '—'}</b></small>
+            <small data-unit="cache-write">${this.t('router_console.price_write')} <b>${write ?? '—'}</b></small>
+            ${row.cache_writes.length ? html`<small class="cache-writes">${this.t('router_console.cache_writes')} · ${row.cache_writes
+                .map((part, index) => html`${index ? ' · ' : ''}<span>${lifetimes[part.lifetime]} — ${part.tokens}</span>`)}</small>` : ''}
+        `;
+    }
+
+    private _cacheComparison(row: RouterActivityItem) {
+        const comparison = row.pricing?.source === 'tokens' ? row.pricing.comparison : null;
+        if (!comparison) return '';
+        const label = {
+            saving: this.t('router_console.cache_saving'),
+            premium: this.t('router_console.cache_premium'),
+            unchanged: this.t('router_console.cache_unchanged'),
+        }[comparison.effect];
+        return html`<div class="cache-comparison" data-effect=${comparison.effect}>
+            <strong>${label}${comparison.effect === 'unchanged' ? '' : ' · ' + this._amount(comparison.difference_rub)}</strong>
+            <small>${this.t('router_console.cache_baseline')} · ${this._amount(comparison.without_cache_rub)}</small>
+        </div>`;
+    }
+
+    private _calculation({ pricing, charged_rub, billing_mode, state, endpoint }: RouterActivityItem) {
+        if (billing_mode === 'byok') return html`<small>${this.t('router_console.paid_direct')}</small>`;
+        if (!pricing || charged_rub === null || state !== 'settled') return nothing;
+        const decimal = (value: Money) => formatPlatformNumber(Number(value), this.platformLocale, { maximumFractionDigits: 20 });
+        const labels = {
+            input: this.t('router_console.price_input'), output: this.t('router_console.price_output'),
+            read: this.t('router_console.price_read'), write: this.t('router_console.price_write'),
+        };
+        const lifetimes = this._cacheLifetimes();
+        return html`<details class="price" data-source=${pricing.source}>
+            <summary>${this.t('router_console.calculation')}</summary>
+            <dl>
+                ${pricing.source === 'usd' ? html`
+                    <div><dt>${this.t('router_console.price_usd')}</dt><dd>${decimal(pricing.cost_usd)} USD</dd></div>
+                    <div><dt>${this.t('router_console.fx_rate')} · ${formatPlatformDate(pricing.rate_date, this.platformLocale)}</dt>
+                        <dd>${this._amount(pricing.rub_per_usd)}</dd></div>
+                    <div><dt>${this.t('router_console.factor')}</dt><dd>× ${decimal(pricing.multiplier)}</dd></div>
+                ` : pricing.source === 'inference' ? html`
+                    <div><dt>${this._inferenceLabel(endpoint)}</dt><dd>${decimal(pricing.units)}</dd></div>
+                    <div><dt>${this.t('router_console.price_unit_rate')}</dt><dd>${this._amount(pricing.unit_rub)}</dd></div>
+                ` : pricing.lines.map(line => {
+                    const category = line.category;
+                    const title = category === 'input' || category === 'output' || category === 'read' || category === 'write'
+                        ? labels[category] : labels.write + ' · ' + lifetimes[category];
+                    return html`<div><dt>${title}<small>${decimal(line.tokens)} × ${this._amount(line.rate_rub)}</small></dt>
+                        <dd>${this._amount(line.subtotal_rub)}</dd></div>`;
+                })}
+                <div><dt>${this.t('router_console.price_total')}</dt><dd>${this._amount(charged_rub)}</dd></div>
+            </dl>
+        </details>`;
+    }
+
     private _budget({ router_policy: policy, router_budget: budget }: ApiKeyListItem) {
         if (policy?.billing_mode !== 'managed') return '';
         return html`
@@ -310,7 +537,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 data-mode=${preset} @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset })}>
                                 ${this.t('router_console.create_' + preset)}
                             </platform-button>
-                            <a href=${preset === 'byok' ? '/settings?tab=ai_providers' : '/billing'}>
+                            <a href=${preset === 'byok' ? PROVIDER_SETTINGS_PATH : '/billing'}>
                                 ${this.t(preset === 'byok' ? 'settings_page.tab_ai_providers' : 'console_sidebar.billing')}
                             </a>
                         </div>
@@ -318,6 +545,244 @@ export class FrontendApiKeysPage extends PlatformPage {
                 `)}
             </div>
         `;
+    }
+
+    private _imageOptions({ method, image_parameters: parameters }: RouterProjectMethod) {
+        if (!parameters || !Object.keys(parameters).length) return nothing;
+        return html`<details class="image-options">
+            <summary>${this.t(method === 'images/edits' ? 'router_console.edit_options' : 'router_console.image_options')}</summary>
+            <dl>${Object.entries(parameters).map(([name, rule]) => html`
+                <dt>${this.t('router_console.image_' + name)}</dt>
+                <dd>${rule.type === 'range' ? `${rule.min}–${rule.max}`
+                    : rule.type === 'enum' ? rule.values?.join(' · ') : this.t('router_console.image_supported')}</dd>
+                ${rule.min_edge == null ? nothing : html`
+                    <dt>${this.t('router_console.image_min_edge')}</dt>
+                    <dd>${rule.min_edge.toLocaleString(this.platformLocale)} px</dd>
+                `}
+                ${rule.max_pixels == null ? nothing : html`
+                    <dt>${this.t('router_console.image_max_pixels')}</dt>
+                    <dd>${rule.max_pixels.toLocaleString(this.platformLocale)}</dd>
+                `}
+            `)}</dl>
+        </details>`;
+    }
+
+    private _modelCatalog() {
+        const { items, loading, refreshing, error } = this._catalog;
+        const busy = loading || refreshing;
+        const terms = this._catalogQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        const task = (method: RouterMethod) => this.t('settings_page.ai_providers.cap_' + RouterMethodGroups[method]);
+        const models = items.flatMap(row => (['byok', 'managed'] as const).flatMap(preset =>
+            Object.entries(row[preset]).flatMap(([model, offers]) => {
+                const connections = new Map<string, { provider: string; label: string; methods: RouterProjectMethod[] }>();
+                for (const offer of offers) {
+                    const { provider, byok_task } = offer;
+                    const key = preset === 'byok' ? providerSettingsPath(byok_task ?? null, provider) : provider;
+                    const group = connections.get(key);
+                    if (group) group.methods.push(offer);
+                    else connections.set(key, { provider, label: offer.provider_label, methods: [offer] });
+                }
+                return Array.from(connections, ([connection, group]) => ({
+                    project: row.project_id, preset, model, connection, ...group,
+                }));
+            })));
+        const minimum = Number(this._catalogContext);
+        const contexts = new Set<number>();
+        if (minimum) contexts.add(minimum);
+        const matches = models.flatMap(({ project, preset, model, provider, label, connection, methods }) => {
+            if (this._catalogMode && preset !== this._catalogMode) return [];
+            const scope = [project, preset, model, provider, label].join(' ').toLowerCase();
+            const available = methods.filter(({ method, context_length }) => {
+                if (context_length) contexts.add(context_length);
+                if (minimum && (!context_length || context_length < minimum)) return false;
+                if (this._catalogTask && RouterMethodGroups[method] !== this._catalogTask) return false;
+                const text = [scope, method, task(method)].join(' ').toLowerCase();
+                return terms.every(term => text.includes(term));
+            });
+            return available.length ? [{ project, preset, model, provider, label, connection, methods: available }] : [];
+        });
+        const guide = resolveDocumentationHref('/documentation/ai-router/', { locale: this.platformLocale.slice(0, 2) });
+        return html`<section class="catalog">
+            <header>
+                <h2>${this.t('router_console.models')}</h2>
+                <div class="catalog-actions">
+                    ${this._company.value === 'system' && this._canAdmin.value
+                        ? html`<a href="/ai-router/models">${this.t('console_sidebar.inference_service')}</a>` : nothing}
+                    <a href=${guide}>${this.t('router_console.guide')}</a>
+                    <platform-button variant="ghost" ?disabled=${busy} @click=${() => this._catalog.load()}>
+                        ${this.t('router_limits.refresh')}
+                    </platform-button>
+                </div>
+            </header>
+            ${error ? html`<p role="alert">${this.t('api_key_modal.catalog_failed')}</p>`
+                : busy ? html`<p role="status">${this.t('api_key_modal.catalog_loading')}</p>`
+                : html`
+                    ${matches.length ? html`<p>${this.t('router_console.select_method')}</p>` : nothing}
+                    <platform-filter-bar pinned>
+                        <platform-field slot="search" type="string" mode="edit" data-field="model-search"
+                            .label=${this.t('router_console.find')} .value=${this._catalogQuery}
+                            @change=${(event: CustomEvent<{value: string}>) => {
+                                this._catalogQuery = event.detail.value;
+                                this._catalogCount = PROJECT_PAGE_SIZE;
+                            }}></platform-field>
+                        <platform-field type="enum" mode="edit" data-field="model-task"
+                            .label=${this.t('router_console.task')} .value=${this._catalogTask}
+                            .config=${{ values: [
+                                { value: '', label: this.t('router_console.all_tasks') },
+                                ...[...new Set(Object.values(RouterMethodGroups))].map(value => ({
+                                    value, label: this.t('settings_page.ai_providers.cap_' + value),
+                                })),
+                            ] }}
+                            @change=${(event: CustomEvent<{value: string}>) => {
+                                this._catalogTask = event.detail.value;
+                                if (this._catalogTask && this._catalogTask !== 'llm_chat') this._catalogContext = '';
+                                this._catalogCount = PROJECT_PAGE_SIZE;
+                            }}></platform-field>
+                        <platform-field type="enum" mode="edit" data-field="model-mode"
+                            .label=${this.t('router_console.payer')} .value=${this._catalogMode}
+                            .config=${{ values: [
+                                { value: '', label: this.t('router_console.all_modes') },
+                                { value: 'byok', label: this.t('router_console.byok_mode') },
+                                { value: 'managed', label: this.t('router_console.managed_mode') },
+                            ] }}
+                            @change=${(event: CustomEvent<{value: string}>) => {
+                                this._catalogMode = event.detail.value;
+                                this._catalogCount = PROJECT_PAGE_SIZE;
+                            }}></platform-field>
+                        ${contexts.size && (!this._catalogTask || this._catalogTask === 'llm_chat') ? html`
+                            <platform-field type="enum" mode="edit" data-field="model-context"
+                                .label=${this.t('router_console.context_min')} .value=${this._catalogContext}
+                                .config=${{ values: [
+                                    { value: '', label: this.t('router_console.context_any') },
+                                    ...[...contexts].sort((a, b) => a - b).map(size => ({
+                                        value: String(size), label: size.toLocaleString(this.platformLocale),
+                                    })),
+                                ] }}
+                                @change=${(event: CustomEvent<{value: string}>) => {
+                                    this._catalogContext = event.detail.value;
+                                    this._catalogCount = PROJECT_PAGE_SIZE;
+                                }}></platform-field>` : nothing}
+                    </platform-filter-bar>
+                    ${matches.length ? '' : html`<div class="empty-action">
+                        <p role="status">${this.t(!models.length ? 'router_console.activation'
+                            : terms.length || this._catalogMode || minimum ? 'router_console.no_models' : 'router_console.no_task_models')}</p>
+                        <a href=${providerSettingsPath(this._catalogTask)}>${this.t('router_console.view_connections')}</a>
+                        ${this._catalogTask || this._catalogQuery || this._catalogMode || minimum ? html`
+                            <platform-button variant="ghost" data-action="clear-model-search"
+                                @click=${() => { this._catalogQuery = ''; this._catalogTask = ''; this._catalogMode = ''; this._catalogContext = ''; this._catalogCount = PROJECT_PAGE_SIZE; }}>
+                                ${this.t('router_console.clear_search')}
+                            </platform-button>` : nothing}
+                    </div>`}
+                    ${matches.slice(0, this._catalogCount).map(({ project, preset, model, provider, label, connection, methods }) => html`
+                        <article>
+                            <div>
+                                <small class="origin">
+                                    <span class="payer" data-mode=${preset}>${this.t('router_console.' + preset + '_mode')}</span>
+                                    <span>${project}</span>
+                                </small>
+                                <strong>${model}</strong>
+                                ${preset === 'byok'
+                                    ? html`<a href=${connection} title=${provider}>${this.t('router_console.connection')} · ${label}</a>`
+                                    : html`<small title=${provider}>${label}</small>`}
+                                <span class="task">${[...new Set(methods.map(({ method }) => task(method)))].join(' · ')}</span>
+                            </div>
+                            <div class="methods">
+                                ${methods.map(({ method, context_length }) => html`<div class="method">
+                                    ${context_length ? html`<small data-context=${context_length}>${this.t('router_console.context')} · ${context_length.toLocaleString(this.platformLocale)}</small>` : nothing}
+                                    <platform-button variant="secondary" block data-method=${method}
+                                        aria-label=${[this.t('router_console.create_' + preset), project, model, task(method), method].join(' · ')}
+                                        @click=${() => this.openModal(FrontendCreateApiKeyModal, { preset, route: { project, model, method } })}>
+                                        ${method}
+                                    </platform-button>
+                                </div>`)}
+                            </div>
+                            ${methods.map(offer => this._imageOptions(offer))}
+                        </article>
+                    `)}
+                    ${matches.length > this._catalogCount ? html`
+                        <platform-button variant="ghost" @click=${() => { this._catalogCount += PROJECT_PAGE_SIZE; }}>
+                            ${this.t('router_console.more')} · ${this._catalogCount} / ${matches.length}
+                        </platform-button>` : ''}
+                `}
+        </section>`;
+    }
+
+    private _loadActivity(project: string, id = '', cursors: string[] = []) {
+        this._activityCursors = cursors;
+        const cursor = cursors.at(-1);
+        this._requestId = this._lookupId = id;
+        void this._activity.run({ project_id: project, ...(id ? { operation_id: id } : {}), ...(cursor ? { cursor } : {}) });
+    }
+
+    private _projectActivity(project: string) {
+        const { busy, error, lastResult } = this._activity;
+        const rows = lastResult?.project_id === project ? lastResult.items : null;
+        const history = this._activityCursors;
+        const next = rows && !error && !busy && lastResult?.has_more ? lastResult.next_cursor : null;
+        const id = this._requestId.trim();
+        const invalid = id !== '' && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
+        return html`<section class="activity" aria-busy=${busy}>
+            <header>
+                <h3>${this.t(this._lookupId ? 'router_console.lookup_result' : 'router_console.activity')}</h3>
+                <platform-button variant="ghost" .disabled=${busy}
+                    @click=${() => this._loadActivity(project, this._lookupId, history)}>${this.t('router_limits.refresh')}</platform-button>
+            </header>
+            <div class="lookup">
+                <platform-field type="string" mode="edit" data-field="request-id"
+                    .label=${this.t('router_console.lookup_label')} .value=${this._requestId}
+                    @change=${(event: CustomEvent<{value: string}>) => { this._requestId = event.detail.value; }}></platform-field>
+                <platform-button variant="secondary" data-action="lookup" .disabled=${busy || !id || invalid}
+                    @click=${() => this._loadActivity(project, id)}>${this.t('router_console.lookup')}</platform-button>
+                ${this._lookupId || history.length ? html`<platform-button variant="ghost" data-action="recent" .disabled=${busy}
+                    @click=${() => this._loadActivity(project)}>${this.t('router_console.recent')}</platform-button>` : ''}
+            </div>
+            ${!this._lookupId && (history.length || next) ? html`
+                <div class="mode-actions">
+                    <platform-button variant="secondary" data-action="newer" .disabled=${busy || !history.length}
+                        @click=${() => this._loadActivity(project, '', history.slice(0, -1))}>${this.t('router_console.newer')}</platform-button>
+                    <platform-button variant="secondary" data-action="older" .disabled=${!next}
+                        @click=${() => next && this._loadActivity(project, '', [...history, next])}>${this.t('router_console.older')}</platform-button>
+                </div>` : ''}
+            ${invalid ? html`<p role="status">${this.t('router_console.invalid_id')}</p>` : ''}
+            ${error ? html`<p role="alert">${this.t('router_console.activity_error')}</p>`
+                : busy || !rows ? html`<platform-empty-state loading></platform-empty-state>`
+                : !rows.length ? html`<p role="status">${this.t(this._lookupId ? 'router_console.no_request' : 'router_console.activity_empty')}</p>`
+                : html`<p>${this.t('router_console.activity_hint')}</p>
+                    <ul>${rows.map(row => html`<li>
+                        <div class="receipt-head">
+                            <strong>${row.model_id}</strong>
+                            <strong>${this.t('api_keys_page.charged')} · ${row.charged_rub === null ? '—' : this._amount(row.charged_rub)}</strong>
+                        </div>
+                        <div>
+                            <small><span class="receipt-state" data-state=${row.state}>${this.t('router_console.state_' + row.state)}</span>
+                                · ${formatPlatformDateTime(row.created_at, this.platformLocale)}</small>
+                            <small>${row.endpoint} · ${this.t('router_console.' + row.billing_mode)}</small>
+                            ${Number(row.held_rub) > 0 ? html`<small>${this.t('api_keys_page.held')} · ${this._amount(row.held_rub)}</small>` : nothing}
+                            ${row.reconciled ? html`<small class="reconciled">${this.t('router_console.reconciled')}</small>` : nothing}
+                            <div class="receipt-id">
+                                <small>X-Request-ID · ${row.request_id}</small>
+                                <platform-button variant="ghost" icon-only icon="copy" aria-label=${this.t('router_console.copy_request_id')}
+                                    title=${this.t('router_console.copy_request_id')}
+                                    @click=${() => this.copyToClipboard(row.request_id, {
+                                        success_i18n_key: 'embed_code_modal.toast_copied',
+                                        error_i18n_key: 'embed_code_modal.err_copy_failed',
+                                    })}></platform-button>
+                            </div>
+                            ${row.request_id !== row.operation_id ? html`<small>${this.t('router_console.model_retry')} · ${row.operation_id}</small>` : ''}
+                            ${row.proxy_replaced ? html`<small>${this.t('router_console.proxy_retry')}</small>` : ''}
+                            ${row.request_id !== row.operation_id && this._lookupId !== row.request_id ? html`
+                                <platform-button variant="ghost" density="compact" data-action="attempts"
+                                    @click=${() => this._loadActivity(project, row.request_id)}>
+                                    ${this.t('router_console.all_attempts')}
+                                </platform-button>` : ''}
+                        </div>
+                        <div>
+                            ${this._usage(row)}
+                            ${this._cacheComparison(row)}
+                            ${this._calculation(row)}
+                        </div>
+                    </li>`)}</ul>`}
+        </section>`;
     }
 
     private _projectList() {
@@ -364,11 +829,22 @@ export class FrontendApiKeysPage extends PlatformPage {
                             : this.t('router_limits.remaining') + ' · ' + this._amount(item.managed.remaining_rub)
                                 + ' / ' + this._amount(item.managed_daily_limit_rub)}</small>
                     </div>
-                    <platform-button density="compact" variant="secondary" .disabled=${busy}
-                        @click=${() => this.openModal(RouterProjectLimitsModal, { item })}>
-                        ${this.t('router_limits.edit')}
-                    </platform-button>
-                </article>`)}
+                    <div class="project-actions">
+                        <platform-button density="compact" variant="secondary" data-action="limits" .disabled=${busy}
+                            @click=${() => this.openModal(RouterProjectLimitsModal, { item })}>
+                            ${this.t('router_limits.edit')}
+                        </platform-button>
+                        <platform-button variant="ghost" data-action="activity"
+                            aria-expanded=${this._activityProject === item.project_id}
+                            @click=${() => {
+                                this._activityProject = this._activityProject === item.project_id ? null : item.project_id;
+                                if (this._activityProject) this._loadActivity(item.project_id);
+                            }}>
+                            ${this.t(this._activityProject === item.project_id ? 'router_console.hide' : 'router_console.activity')}
+                        </platform-button>
+                    </div>
+                </article>
+                ${this._activityProject === item.project_id ? this._projectActivity(item.project_id) : ''}`)}
             ${!error && matches.length > this._projectCount ? html`
                 <platform-button variant="secondary" data-action="more-projects"
                     @click=${() => { this._projectCount += PROJECT_PAGE_SIZE; }}>
@@ -400,7 +876,7 @@ export class FrontendApiKeysPage extends PlatformPage {
             </page-header>`}
             ${lastSecret && list.some(item => item.key_id === lastSecret.key_id)
                 ? this._renderSecretBanner(lastSecret) : this._renderInfoBanner()}
-            ${this.routerOnly ? this._projectList() : ''}
+            ${this.routerOnly ? html`${this._modelCatalog()}${this._projectList()}` : ''}
             ${loading && list.length === 0
                 ? html`<platform-empty-state loading></platform-empty-state>`
                 : list.length === 0

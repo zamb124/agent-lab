@@ -9,6 +9,47 @@ use axum::{
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+fn image_parameters(raw: &Value) -> Option<Value> {
+    let mut result = json!({});
+    for (name, rule) in raw.as_object()? {
+        result[name] = match (name.as_str(), rule["type"].as_str()) {
+            ("size" | "seed", Some("boolean")) => json!({"type":"boolean"}),
+            ("n" | "output_compression" | "image", Some("range")) => {
+                let lo = rule["min"].as_u64()?;
+                let hi = rule["max"].as_u64()?;
+                if lo > hi || hi > 100 {
+                    return None;
+                }
+                let mut range = json!({"type":"range","min":lo,"max":hi});
+                if name == "image" {
+                    for key in ["min_edge", "max_pixels"] {
+                        if let Some(value) = rule.get(key) {
+                            range[key] = json!(value.as_u64().filter(|n| *n > 0)?);
+                        }
+                    }
+                }
+                range
+            }
+            (
+                "quality" | "resolution" | "aspect_ratio" | "output_format" | "background",
+                Some("enum"),
+            ) => {
+                let options = rule["values"].as_array()?;
+                if !(1..=128).contains(&options.len())
+                    || !options
+                        .iter()
+                        .all(|v| v.as_str().is_some_and(|s| (1..=64).contains(&s.len())))
+                {
+                    return None;
+                }
+                json!({"type":"enum","values":options})
+            }
+            _ => continue,
+        };
+    }
+    Some(result)
+}
+
 async fn catalog(g: &Gateway, headers: &HeaderMap) -> Result<Vec<Value>, Failure> {
     let result = g.control("catalog", Some(headers), &json!({})).await?;
     let items = result["models"].as_array().ok_or(UNAVAILABLE)?;
@@ -57,6 +98,18 @@ async fn catalog(g: &Gateway, headers: &HeaderMap) -> Result<Vec<Value>, Failure
                 model[field] = json!(item[field].as_bool().ok_or(UNAVAILABLE)?);
             }
         }
+        for (method, field) in [
+            ("images/generations", "image_parameters"),
+            ("images/edits", "image_edit_parameters"),
+        ] {
+            if let Some(raw) = item.get(field)
+                && model["allowed_methods"]
+                    .as_array()
+                    .is_some_and(|methods| methods.iter().any(|m| m == method))
+            {
+                model[field] = image_parameters(raw).ok_or(UNAVAILABLE)?;
+            }
+        }
         public.push(model);
     }
     Ok(public)
@@ -85,4 +138,22 @@ pub(super) async fn model(
         .find(|item| item["id"] == id)
         .ok_or(Failure(StatusCode::NOT_FOUND, "model_not_found"))?;
     Ok(catalog_response(found))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_public_image_constraints_cross_the_boundary() {
+        let raw = json!({"n":{"type":"range","min":1,"max":2,"provider":"hidden"},
+                         "resolution":{"type":"enum","values":["1K"]},"input_references":{},
+                         "token":{"type":"boolean"}});
+        assert_eq!(
+            image_parameters(&raw),
+            Some(json!({"n":{"type":"range","min":1,"max":2},
+            "resolution":{"type":"enum","values":["1K"]}}))
+        );
+        assert!(image_parameters(&json!({"quality":{"type":"enum","values":[{}]}})).is_none());
+    }
 }

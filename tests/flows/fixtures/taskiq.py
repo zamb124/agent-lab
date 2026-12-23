@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 
 import pytest
 from taskiq import AsyncTaskiqTask
+from taskiq import Context as TaskiqContext
+from taskiq.message import TaskiqMessage
 
 from apps.flows.src.models.flow_dispatch import FlowRun
 from apps.flows.src.state import ExecutionState
@@ -13,9 +15,31 @@ from apps.flows.src.tasks.dispatch import enqueue_continuation
 from apps.flows.src.tasks.task_names import TASK_EXECUTE_TOOL
 from core.models.context_models import Context
 from core.tasks import enqueue
+from core.tasks.registry import queue_broker
 from core.types import JsonObject, JsonValue, require_json_object
 from tests.fixtures.taskiq_timeouts import TASKIQ_WAIT_RESULT_TIMEOUT_SECONDS
 from tests.flows.fixtures.state import workflow_state
+
+
+def worker_context(
+    *,
+    task_name: str,
+    task_id: str,
+    labels: dict[str, object],
+) -> TaskiqContext:
+    flows_worker_broker = queue_broker("flows_worker")
+    if flows_worker_broker is None:
+        raise RuntimeError("flows_worker broker is not registered")
+    return TaskiqContext(
+        message=TaskiqMessage(
+            task_id=task_id,
+            task_name=task_name,
+            labels=labels,
+            args=[],
+            kwargs={},
+        ),
+        broker=flows_worker_broker,
+    )
 
 
 async def _result(task: AsyncTaskiqTask[JsonValue], timeout: int) -> JsonObject:

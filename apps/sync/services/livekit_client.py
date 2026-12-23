@@ -7,8 +7,10 @@ from livekit.api import (
     LiveKitAPI,
     VideoGrants,
 )
+from livekit.api.twirp_client import TwirpError, TwirpErrorCode
 from livekit.protocol.egress import (
     EgressInfo,
+    EgressStatus,
     EncodedFileOutput,
     EncodedFileType,
     EncodingOptions,
@@ -346,10 +348,17 @@ class LiveKitClient:
                 span.set_attribute(trace_attributes.ATTR_LIVEKIT_EGRESS_ID, eid)
             return info
 
+    async def find_egress(
+        self, *, room_name: str, egress_id: str, api: LiveKitAPI | None = None,
+    ) -> EgressInfo | None:
+        items = await self.list_egress(room_name=room_name, api=api)
+        return next((item for item in items if item.egress_id == egress_id and item.room_name == room_name), None)
+
     async def stop_egress(
         self,
         *,
         egress_id: str,
+        room_name: str | None,
         company_id: str,
         user_id: str,
         api: LiveKitAPI | None = None,
@@ -368,10 +377,23 @@ class LiveKitClient:
                 base={trace_attributes.ATTR_LIVEKIT_EGRESS_ID: egress_id},
             ),
         ):
+            async def stop(client: LiveKitAPI) -> EgressInfo:
+                try:
+                    return await client.egress.stop_egress(request)
+                except TwirpError as exc:
+                    # A timed-out StopEgress may have committed. Do not repeat the
+                    # command or let an unconfirmed recording proceed to billing.
+                    if exc.code != TwirpErrorCode.DEADLINE_EXCEEDED or not room_name:
+                        raise
+                    info = await self.find_egress(room_name=room_name, egress_id=egress_id, api=client)
+                    if info is None or info.status not in (EgressStatus.EGRESS_ENDING, EgressStatus.EGRESS_COMPLETE):
+                        raise
+                    return info
+
             if api is not None:
-                return await api.egress.stop_egress(request)
+                return await stop(api)
             async with LiveKitAPI(self._api_url(), self._api_key, self._api_secret) as inner:
-                return await inner.egress.stop_egress(request)
+                return await stop(inner)
 
     def employee_token(self, *, room_name: str, employee: User, metadata: str) -> str:
         """Server-only credentials. Selective mic subscription and audio publishing."""

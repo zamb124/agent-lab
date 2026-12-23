@@ -74,6 +74,8 @@ jq -n \
   --arg executionTokenPrivateKey "${EXECUTION_TOKEN_PRIV:-}" \
   --arg executionTokenPublicKey "${EXECUTION_TOKEN_PUB:-}" \
   --arg secretsEncryptionKey "${SECRETS_ENCRYPTION_KEY:-}" \
+  --arg routerControlToken "${ROUTER_CONTROL_TOKEN:-}" \
+  --arg routerInferenceToken "${ROUTER_INFERENCE_TOKEN:-}" \
   --arg hfToken "${HF_TOKEN:-}" \
   --arg authYandexClientId "${AUTH_YANDEX_CLIENT_ID:-}" \
   --arg authYandexClientSecret "${AUTH_YANDEX_CLIENT_SECRET:-}" \
@@ -113,8 +115,6 @@ jq -n \
   --arg llmCerebrasApiKeys "${LLM__CEREBRAS__API_KEYS:-}" \
   --arg llmGoogleApiKey "${LLM__GOOGLE__API_KEY:-}" \
   --arg llmGoogleApiKeys "${LLM__GOOGLE__API_KEYS:-}" \
-  --arg llmGithubApiKey "${LLM__GITHUB__API_KEY:-}" \
-  --arg llmGithubApiKeys "${LLM__GITHUB__API_KEYS:-}" \
   --arg llmHuggingfaceApiKey "${LLM__HUGGINGFACE__API_KEY:-}" \
   --arg llmHuggingfaceApiKeys "${LLM__HUGGINGFACE__API_KEYS:-}" \
   --arg llmNvidiaApiKey "${LLM__NVIDIA__API_KEY:-}" \
@@ -133,15 +133,7 @@ jq -n \
   --arg llmYandexApiKeys "${LLM__YANDEX__API_KEYS:-}" \
   --arg llmYandexFolderId "${LLM__YANDEX__FOLDER_ID:-}" \
   --arg sttCloudRuApiKey "${STT_CLOUD_RU_API_KEY:-}" \
-  --arg sttYandexApiKey "${STT_YANDEX_API_KEY:-}" \
-  --arg sttYandexFolderId "${STT_YANDEX_FOLDER_ID:-}" \
-  --arg sttSberClientId "${STT_SBER_CLIENT_ID:-}" \
-  --arg sttSberClientSecret "${STT_SBER_CLIENT_SECRET:-}" \
   --arg ttsCloudRuApiKey "${TTS_CLOUD_RU_API_KEY:-}" \
-  --arg ttsYandexApiKey "${TTS_YANDEX_API_KEY:-}" \
-  --arg ttsYandexFolderId "${TTS_YANDEX_FOLDER_ID:-}" \
-  --arg ttsSberClientId "${TTS_SBER_CLIENT_ID:-}" \
-  --arg ttsSberClientSecret "${TTS_SBER_CLIENT_SECRET:-}" \
   --arg ragEmbeddingApiKey "${RAG_EMBEDDING_API_KEY:-}" \
   --arg tinkoffTerminalKey "${TINKOFF_TERMINAL_KEY:-}" \
   --arg tinkoffTerminalPassword "${TINKOFF_TERMINAL_PASSWORD:-}" \
@@ -175,6 +167,8 @@ jq -n \
     executionTokenPrivateKey: $executionTokenPrivateKey,
     executionTokenPublicKey: $executionTokenPublicKey,
     secretsEncryptionKey: $secretsEncryptionKey,
+    routerControlToken: $routerControlToken,
+    routerInferenceToken: $routerInferenceToken,
     hfToken: $hfToken,
     authYandexClientId: $authYandexClientId,
     authYandexClientSecret: $authYandexClientSecret,
@@ -214,8 +208,6 @@ jq -n \
     llmCerebrasApiKeys: $llmCerebrasApiKeys,
     llmGoogleApiKey: $llmGoogleApiKey,
     llmGoogleApiKeys: $llmGoogleApiKeys,
-    llmGithubApiKey: $llmGithubApiKey,
-    llmGithubApiKeys: $llmGithubApiKeys,
     llmHuggingfaceApiKey: $llmHuggingfaceApiKey,
     llmHuggingfaceApiKeys: $llmHuggingfaceApiKeys,
     llmNvidiaApiKey: $llmNvidiaApiKey,
@@ -234,15 +226,7 @@ jq -n \
     llmYandexApiKeys: $llmYandexApiKeys,
     llmYandexFolderId: $llmYandexFolderId,
     sttCloudRuApiKey: $sttCloudRuApiKey,
-    sttYandexApiKey: $sttYandexApiKey,
-    sttYandexFolderId: $sttYandexFolderId,
-    sttSberClientId: $sttSberClientId,
-    sttSberClientSecret: $sttSberClientSecret,
     ttsCloudRuApiKey: $ttsCloudRuApiKey,
-    ttsYandexApiKey: $ttsYandexApiKey,
-    ttsYandexFolderId: $ttsYandexFolderId,
-    ttsSberClientId: $ttsSberClientId,
-    ttsSberClientSecret: $ttsSberClientSecret,
     ragEmbeddingApiKey: $ragEmbeddingApiKey,
     tinkoffTerminalKey: $tinkoffTerminalKey,
     tinkoffTerminalPassword: $tinkoffTerminalPassword,

@@ -17,12 +17,12 @@ from apps.flows.src.models.flow_config import (
     FlowType,
     FlowVariableConfig,
 )
-from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings
 from apps.flows.src.models.node_config import GraphNodeConfig
 from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.models.trigger_config import TriggerConfig
 from core.clients.flows_models import AssistantRole
 from core.models.base import StrictBaseModel
+from core.models.flow_speech_settings import FlowSpeechSettings
 from core.types import JsonObject, JsonValue
 from core.ui_document.document import FlowUIDocument
 

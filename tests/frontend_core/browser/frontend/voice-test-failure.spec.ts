@@ -2,6 +2,8 @@
  * Проверка произношения: ожидание, отказ с причиной и подтверждённый результат.
  */
 
+import { speechConnection, speechProfiles } from '../../helpers/speech-profiles.js';
+import { voiceSettingsFetch } from './voice-settings-fixture.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -68,6 +70,7 @@ function seedCompany() {
 }
 
 function stubFetch() {
+    const settings = voiceSettingsFetch(realFetch);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.includes('/pronunciation-rules/test')) {
@@ -92,13 +95,7 @@ function stubFetch() {
                 headers: { 'Content-Type': 'application/json' },
             });
         }
-        if (url.includes('/pronunciation-rules')) {
-            return new Response(JSON.stringify({ items: [] }), {
-                status: 200,
-                headers: { 'Content-Type': 'application/json' },
-            });
-        }
-        return realFetch(input, init);
+        return settings(input, init);
     };
 }
 
@@ -145,7 +142,7 @@ async function shoot(path: string) {
     });
 }
 
-describe('voice pronunciation test failure', function () {
+describe('company voice settings', function () {
     this.timeout(30_000);
 
     beforeEach(async () => {
@@ -178,6 +175,71 @@ describe('voice pronunciation test failure', function () {
     afterEach(() => {
         window.fetch = realFetch;
         fixtureCleanup();
+    });
+
+    it('при смене модели очищает голос и не переносит ключ и формат на другого провайдера', async () => {
+        const writes: unknown[] = [];
+        const fallback = window.fetch;
+        window.fetch = async (input, init) => {
+            const url = input instanceof Request ? input.url : String(input);
+            const tts = {
+                kind: 'tts' as const, provider: 'cloud_ru', model: 'openai/tts-1',
+                response_format: 'mp3', voice: 'alloy', secrets_meta: { api_key_set: true },
+            };
+            if (url.endsWith('/voice-providers')) {
+                return Response.json(speechProfiles('co_1', [tts], [speechConnection()]));
+            }
+            if (url.endsWith('/voice-providers/tts') && init?.method === 'PUT') {
+                if (typeof init.body !== 'string') throw new Error('Expected JSON update');
+                writes.push(JSON.parse(init.body));
+                return Response.json(tts);
+            }
+            return fallback(input, init);
+        };
+        await fixture<TestEl>(html`<frontend-company-voice-providers-page></frontend-company-voice-providers-page>`);
+        const card = () => page().shadowRoot!.querySelectorAll('.card')[1];
+        const fields = () => card()?.querySelectorAll('platform-field');
+        const change = async (index: number, value: string) => {
+            const field = fields()?.[index];
+            if (!field) throw new Error(`TTS field ${index} missing`);
+            field.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+            await elementUpdated(page());
+        };
+        const save = () => {
+            const button = card()?.querySelector<HTMLElement>('glass-button[variant="primary"]');
+            if (!button) throw new Error('TTS save button missing');
+            button.click();
+        };
+        await waitUntil(() => fields()?.length === 7, 'Cloud.ru credentials');
+        await change(1, 'openai/tts-1-hd');
+        save();
+        await waitUntil(() => writes.length === 1 && fields()?.length === 7, 'Model saved');
+        expect(writes[0]).to.include({ provider: 'cloud_ru', model: 'openai/tts-1-hd', voice: null });
+        expect(writes[0]).not.to.have.property('secrets');
+        await change(6, 'test-only');
+        await change(0, 'inference');
+        expect(fields()?.length).to.equal(6);
+        await change(1, 'local-tts');
+        save();
+        await waitUntil(() => writes.length === 2, 'Local selection saved');
+        expect(writes[1]).to.include({
+            provider: 'inference', model: 'local-tts', response_format: null, voice: null,
+        });
+        expect(writes[1]).not.to.have.property('secrets');
+        await waitUntil(() => fields()?.length === 7, 'Page reload after save');
+        const selector = fields()?.[0] as HTMLElement & { config: { values: unknown[] } };
+        expect(selector.config.values).to.deep.include({ value: 'custom:lab', label: 'Lab' });
+        await change(0, 'custom:lab');
+        expect(fields()?.length).to.equal(6);
+        expect(fields()?.[1]).to.have.property('placeholder', 'voice-a');
+        expect(fields()?.[2]).to.have.property('type', 'string');
+        await change(1, 'voice-b');
+        await change(2, 'alice');
+        expect(card()?.querySelector('[role="alert"]')).to.equal(null);
+        save();
+        await waitUntil(() => writes.length === 3, 'Company connection saved');
+        expect(writes[2]).to.include({ provider: 'custom:lab', model: 'voice-b', voice: 'alice' });
+        expect(writes[2]).not.to.have.property('secrets');
     });
 
     it('отказ оставляет причину, успех возвращает результат', async () => {

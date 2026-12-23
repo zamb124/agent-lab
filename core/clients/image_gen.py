@@ -11,8 +11,9 @@ geometry, формат, seed/mask). Клиент резолвит модель �
 
 Транспорты:
 
+- ``images`` — подписанный запрос Router к Images API, ответ в Base64.
 - ``google_native`` — ``POST {model}:generateContent``:
-  ``generationConfig.imageConfig`` = aspectRatio/imageSize, refs — ``inline_data``.
+  ``generationConfig.imageConfig`` = aspectRatio/imageSize, refs — ``inlineData``. Ключом владеет Router.
 - ``openai_chat`` — ``LLMClient.chat`` с ``extra_body.modalities`` и
   ``extra_body.image_config`` (OpenRouter-совместимая проекция).
 """
@@ -24,41 +25,42 @@ import re
 from io import BytesIO
 from typing import ClassVar, Literal, Protocol
 
-import httpx
+import httpx2
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
 from PIL import Image
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from core.ai.llm_config import router_connection_id
 from core.ai.models import ResolvedAIModel
 from core.ai.platform_config import require_ai_platform
 from core.ai.providers import AICapability
+from core.ai.providers.specs import PROVIDER_OPENROUTER
 from core.ai.requirements import AIRequestRequirements, AISelection
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import RouterTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.messages import build_a2a_message
-from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
+from core.config.llm_openai_compat import (
+    collect_provider_api_keys,
+    llm_provider_block,
+    resolve_provider_openai_v1_base_url,
+)
 from core.config.models import ImageGenConfig, parse_image_gen_model
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.file_ref import stored_file_ref
-from core.files.models import FileRecord
-from core.files.object_store.gate import FileGate
 from core.files.object_store.principals import SystemPrincipal
 from core.files.reader import FileReader
 from core.files.registry import build_file_create_spec
 from core.logging import get_logger
 from core.models.base import StrictBaseModel
-from core.types import JsonObject, parse_json_object
+from core.types import JsonObject
 
 logger = get_logger(__name__)
 
-ImageGenTransport = Literal["google_native", "openai_chat"]
+ImageGenTransport = Literal["google_native", "openai_chat", "images"]
 
 _IMAGE_GEN_MAX_REFERENCES = 14
-
-_GOOGLE_NATIVE_GENERATE_URL = (
-    "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-)
 
 _FILE_ID_RE: re.Pattern[str] = re.compile(r"file_([a-f0-9]{12})")
 
@@ -71,6 +73,7 @@ _OUTPUT_FORMAT_CONTENT_TYPE: dict[str, str] = {
 # Set-параметры ImageGenSpec, которые транспорт умеет честно исполнить.
 # Параметр вне таблицы — unsupported_parameter, а не молчаливый дроп.
 _TRANSPORT_SUPPORTED_PARAMETERS: dict[ImageGenTransport, frozenset[str]] = {
+    "images": frozenset({"count", "aspect_ratio", "image_size", "output_format", "seed", "size"}),
     "google_native": frozenset({"count", "aspect_ratio", "image_size", "output_format"}),
     "openai_chat": frozenset({"aspect_ratio", "image_size"}),
 }
@@ -161,7 +164,8 @@ class ImageGenSpec(StrictBaseModel):
     mask_file_id: str | None = None
     seed: int | None = None
     negative_prompt: str | None = None
-    transport: Literal["auto", "google_native", "openai_chat"] = "auto"
+    size: str | None = None
+    transport: Literal["auto"] | ImageGenTransport = "auto"
 
     @model_validator(mode="after")
     def _check_references(self) -> ImageGenSpec:
@@ -182,6 +186,7 @@ class _ChatLLM(Protocol):
         self,
         messages: list[Message],
         *,
+        flow_turn: RouterTurn,
         extra_body: JsonObject | None = None,
     ) -> Message: ...
 
@@ -195,6 +200,8 @@ def _image_gen_requirements(*, editing: bool) -> AIRequestRequirements:
 
 def _set_spec_parameters(spec: ImageGenSpec) -> list[str]:
     params: list[str] = []
+    if spec.size is not None:
+        params.append("size")
     if spec.count != 1:
         params.append("count")
     if spec.aspect_ratio is not None:
@@ -216,7 +223,7 @@ def pick_image_gen_transport(
     resolved: ResolvedAIModel,
     spec: ImageGenSpec,
 ) -> ImageGenTransport:
-    """explicit spec.transport, иначе google → native, остальные → openai_chat."""
+    """Выбираем метод до отправки. Ошибка не запускает второй запрос."""
     if spec.transport != "auto":
         if spec.transport == "google_native" and resolved.provider != "google":
             raise ValueError(
@@ -224,6 +231,8 @@ def pick_image_gen_transport(
                 + f"resolved {resolved.provider}:{resolved.model}"
             )
         return spec.transport
+    if resolved.provider == PROVIDER_OPENROUTER and resolved.capability == AICapability.IMAGE_GEN:
+        return "images"
     if resolved.provider == "google":
         return "google_native"
     return "openai_chat"
@@ -231,6 +240,10 @@ def pick_image_gen_transport(
 
 def validate_image_gen_spec(spec: ImageGenSpec, transport: ImageGenTransport) -> None:
     """Set-параметры vs таблица поддержки транспорта; лимит references native."""
+    if transport == "images" and spec.references:
+        raise ValueError("images/generations requires a text-only prompt")
+    if spec.size is not None and (spec.image_size is not None or spec.aspect_ratio is not None):
+        raise ValueError("image_gen: size and image geometry are mutually exclusive")
     supported = _TRANSPORT_SUPPORTED_PARAMETERS[transport]
     unsupported = [p for p in _set_spec_parameters(spec) if p not in supported]
     if unsupported:
@@ -245,24 +258,24 @@ def validate_image_gen_spec(spec: ImageGenSpec, transport: ImageGenTransport) ->
         )
 
 
-def _google_api_key(resolved: ResolvedAIModel) -> str:
-    explicit = (resolved.api_key or "").strip()
-    if explicit != "":
-        return explicit
-    if resolved.provider != "google":
-        raise ValueError(f"image_gen: api key is required for provider {resolved.provider!r}")
-    return resolve_provider_api_key_for_openai_compatible_calls(
-        require_ai_platform().llm,
-        "google",
-    )
-
-
 def require_image_gen_enabled(image_gen: ImageGenConfig, *, usage: str) -> None:
     """Отклоняет вызов, если секция image gen выключена."""
     if usage == "":
         raise ValueError("usage is required.")
     if not image_gen.enabled:
         raise ValueError(f"{usage}: image_gen.enabled is required")
+
+
+def _image_connection(resolved: ResolvedAIModel, provider: str) -> str:
+    if resolved.cost_origin == "company":
+        if not resolved.connection_id:
+            raise ValueError("Images requires a bound company connection")
+        return resolved.connection_id
+    block = llm_provider_block(require_ai_platform().llm, provider)
+    keys = collect_provider_api_keys(block) if block is not None else []
+    if not keys or resolved.connection_id:
+        raise ValueError("Images requires a managed Router connection")
+    return router_connection_id(provider, keys[0])
 
 
 class ImageGenClient:
@@ -295,6 +308,7 @@ class ImageGenClient:
         self,
         spec: ImageGenSpec,
         *,
+        turn: RouterTurn,
         resolved: ResolvedAIModel | None = None,
     ) -> ImageGenResult:
         if spec.references:
@@ -302,7 +316,7 @@ class ImageGenClient:
         if spec.mask_file_id is not None:
             raise ValueError("image_gen.generate: mask requires images.edit")
         return await self._run(
-            spec,
+            spec, turn=turn,
             capability=AICapability.IMAGE_GEN,
             editing=False,
             resolved=resolved,
@@ -312,12 +326,13 @@ class ImageGenClient:
         self,
         spec: ImageGenSpec,
         *,
+        turn: RouterTurn,
         resolved: ResolvedAIModel | None = None,
     ) -> ImageGenResult:
         if not spec.references:
             raise ValueError("image_gen.edit: references are required")
         return await self._run(
-            spec,
+            spec, turn=turn,
             capability=AICapability.IMAGE_EDIT,
             editing=True,
             resolved=resolved,
@@ -341,15 +356,16 @@ class ImageGenClient:
         spec: ImageGenSpec,
         *,
         capability: AICapability,
+        turn: RouterTurn,
         editing: bool,
         resolved: ResolvedAIModel | None,
     ) -> ImageGenResult:
         if resolved is None:
             resolved = self._resolve_model(capability, editing=editing)
-        elif resolved.capability not in {AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT}:
+        elif resolved.capability != capability:
             raise ValueError(
                 "image_gen: resolved capability "
-                + f"{resolved.capability.value} is not an image capability"
+                + f"{resolved.capability.value} does not match {capability.value}"
             )
         transport = pick_image_gen_transport(resolved, spec)
         validate_image_gen_spec(spec, transport)
@@ -361,40 +377,69 @@ class ImageGenClient:
             references=len(spec.references),
             count=spec.count,
         )
+        if transport == "images":
+            return await self._run_images(spec, resolved, turn)
         if transport == "google_native":
-            return await self._run_google_native(spec, resolved)
-        return await self._run_openai_chat(spec, resolved)
+            return await self._run_google_native(spec, resolved, turn)
+        return await self._run_openai_chat(spec, resolved, turn)
 
     async def _load_reference_bytes(
         self,
-        reference_file_ids: tuple[str, ...],
+        reference_file_ids: tuple[str, ...], *, company_id: str,
     ) -> list[tuple[bytes, str]]:
         out: list[tuple[bytes, str]] = []
         for file_id in reference_file_ids:
-            file_record = await FileRecord.get(file_id)
-            if file_record is None:
+            files = FileReader.require_files_service()
+            file_record = await files.get_optional(file_id)
+            if file_record is None or file_record.company_id != company_id:
                 raise ValueError(f"ImageGenClient: reference file not found: {file_id}")
-            if file_record.company_id is None or file_record.company_id == "":
-                raise ValueError(f"ImageGenClient: reference file missing company_id: {file_id}")
-            handle = await FileGate().open_record(
-                file_record,
-                SystemPrincipal(company_id=file_record.company_id),
-            )
-            file_bytes = await handle.read_bytes()
+            file_bytes = await files.read_bytes(file_record, SystemPrincipal(company_id=company_id))
             if not file_bytes:
                 raise ValueError(f"ImageGenClient: reference file empty: {file_id}")
             out.append((file_bytes, file_record.content_type))
         return out
 
+    async def _run_images(self, spec: ImageGenSpec, resolved: ResolvedAIModel, turn: RouterTurn) -> ImageGenResult:
+        model, provider = resolved.model, resolved.provider
+        if not model or not provider or resolved.api_key:
+            raise ValueError("Images requires a Router connection and a model")
+        endpoint = resolved.base_url or resolve_provider_openai_v1_base_url(require_ai_platform().llm, provider)
+        body: JsonObject = {"model": model, "prompt": spec.prompt, "n": spec.count, "response_format": "b64_json"}
+        for name, value in (
+            ("size", spec.size), ("resolution", spec.image_size), ("aspect_ratio", spec.aspect_ratio),
+            ("output_format", spec.output_format), ("seed", spec.seed),
+        ):
+            if value is not None:
+                body[name] = value
+        encoded, headers = turn.authorize(
+            body, method="images/generations", provider=provider, model=model, endpoint=endpoint,
+            source="explicit", cost_origin=resolved.cost_origin, connection=_image_connection(resolved, provider), attempt=0,
+        )
+        async with httpx2.AsyncClient(trust_env=False, timeout=self._image_gen.timeout) as client:
+            response = await client.post(f"{turn.url}/images/generations", headers=headers, content=encoded)
+            _ = response.raise_for_status()
+        images = _ImagesResponse.model_validate_json(response.content)
+        if not images.data or len(images.data) > spec.count or (provider != PROVIDER_OPENROUTER and len(images.data) != spec.count):
+            raise ValueError("Images returned an unexpected number of results")
+        decoded = [_decode_image(item.b64_json) for item in images.data]
+        files = [
+            await self._persist_native_image(
+                raw, content_type=mime, output_format=None, source_file_id="", provider=provider, model=model,
+            )
+            for raw, mime in decoded
+        ]
+        return ImageGenResult(file_ids=files)
+
     async def _run_openai_chat(
         self,
         spec: ImageGenSpec,
         resolved: ResolvedAIModel,
+        turn: RouterTurn,
     ) -> ImageGenResult:
         parts: list[Part] = []
         if spec.references:
             logger.info("image_gen.references", count=len(spec.references))
-            for file_bytes, content_type in await self._load_reference_bytes(spec.references):
+            for file_bytes, content_type in await self._load_reference_bytes(spec.references, company_id=turn.company_id):
                 parts.append(Part(raw=file_bytes, media_type=content_type))
         parts.append(Part(text=spec.prompt))
 
@@ -410,7 +455,7 @@ class ImageGenClient:
         llm = self._image_llm(resolved)
         llm_response: Message = await llm.chat(
             [build_a2a_message(role=Role.ROLE_USER, parts=parts)],
-            extra_body=extra_body,
+            extra_body=extra_body, flow_turn=turn,
         )
 
         text = get_message_text(llm_response)
@@ -424,116 +469,51 @@ class ImageGenClient:
         return self._llm_runtime.client_from_ai_model(resolved)
 
     async def _run_google_native(
-        self,
-        spec: ImageGenSpec,
-        resolved: ResolvedAIModel,
+        self, spec: ImageGenSpec, resolved: ResolvedAIModel, turn: RouterTurn,
     ) -> ImageGenResult:
-        model = (resolved.model or "").strip()
-        if model == "":
-            raise ValueError("ImageGenClient: google image model is empty")
-
-        references = await self._load_reference_bytes(spec.references)
-        api_key = _google_api_key(resolved)
-        timeout_s = float(self._image_gen.timeout)
-        url = _GOOGLE_NATIVE_GENERATE_URL.format(model=model)
-
-        file_ids: list[str] = []
-        last_text: str | None = None
-        for _ in range(spec.count):
-            text, image_bytes, content_type = await self._google_native_call(
-                url=url,
-                api_key=api_key,
-                timeout_s=timeout_s,
-                spec=spec,
-                references=references,
-            )
-            if image_bytes is None:
-                raise RuntimeError(
-                    "ImageGenClient: generateContent returned no image " + f"(model={model!r})"
-                )
-            if text is not None:
-                last_text = text
-            file_ids.append(
-                await self._persist_native_image(
-                    image_bytes,
-                    content_type=content_type,
-                    output_format=spec.output_format,
-                    source_file_id=spec.references[0] if spec.references else "",
-                    model=model,
-                )
-            )
-        logger.info("image_gen.completed", file_ids=file_ids, count=len(file_ids))
-        return ImageGenResult(file_ids=file_ids, text=last_text)
-
-    async def _google_native_call(
-        self,
-        *,
-        url: str,
-        api_key: str,
-        timeout_s: float,
-        spec: ImageGenSpec,
-        references: list[tuple[bytes, str]],
-    ) -> tuple[str | None, bytes | None, str]:
-        parts_payload: list[JsonObject] = [{"text": spec.prompt.strip()}]
-        for file_bytes, content_type in references:
-            media_type = content_type.strip() or "image/png"
-            parts_payload.append(
-                {
-                    "inline_data": {
-                        "mime_type": media_type,
-                        "data": base64.b64encode(file_bytes).decode("ascii"),
-                    }
-                }
-            )
+        model = resolved.model
+        google = require_ai_platform().llm.google
+        endpoint = resolved.base_url if resolved.cost_origin == "company" else None
+        if not endpoint and google is not None:
+            endpoint = google.native_base_url
+        if (not endpoint or not model or not re.fullmatch(r"[a-zA-Z0-9_.-]+", model) or model in {".", ".."}
+                or resolved.provider != "google" or resolved.api_key or resolved.headers or resolved.folder_id
+                or not turn.url.endswith("/v1")):
+            raise ValueError("Google images require a Router connection and an exact model ID")
+        connection = _image_connection(resolved, "google")
+        parts: list[JsonObject] = [{"text": spec.prompt}]
+        for data, mime in await self._load_reference_bytes(spec.references, company_id=turn.company_id):
+            parts.append({"inlineData": {"mimeType": mime, "data": base64.b64encode(data).decode("ascii")}})
         image_config: JsonObject = {}
         if spec.aspect_ratio is not None:
             image_config["aspectRatio"] = spec.aspect_ratio
         if spec.image_size is not None:
             image_config["imageSize"] = spec.image_size
-        generation_config: JsonObject = {"responseModalities": ["TEXT", "IMAGE"]}
+        config: JsonObject = {"responseModalities": ["TEXT", "IMAGE"]}
         if image_config:
-            generation_config["imageConfig"] = image_config
-        body: JsonObject = {
-            "contents": [{"role": "user", "parts": parts_payload}],
-            "generationConfig": generation_config,
-        }
-        try:
-            async with httpx.AsyncClient(timeout=timeout_s) as client:
-                http_response = await client.post(
-                    url,
-                    headers={"x-goog-api-key": api_key},
-                    json=body,
-                )
-                _ = http_response.raise_for_status()
-                payload = parse_json_object(
-                    http_response.content,
-                    "image_gen.google.generateContent",
-                )
-        except httpx.HTTPError as exc:
-            raise RuntimeError(f"ImageGenClient google generateContent failed: {exc}") from exc
-
-        response = _GenerateContentResponse.model_validate(payload)
+            config["imageConfig"] = image_config
+        body: JsonObject = {"contents": [{"role": "user", "parts": parts}], "generationConfig": config}
+        url = f'{turn.url.removesuffix("/v1")}/v1beta/models/{model}:generateContent'
+        file_ids: list[str] = []
         text: str | None = None
-        image_bytes: bytes | None = None
-        content_type = "image/png"
-        for candidate in response.candidates:
-            if candidate.content is None:
-                continue
-            for part in candidate.content.parts:
-                if part.text is not None and part.text.strip():
-                    text = part.text
-                    continue
-                inline = part.inlineData or part.inline_data
-                if inline is None or not inline.data.strip():
-                    continue
-                image_bytes = base64.b64decode(inline.data)
-                mime = (inline.mimeType or inline.mime_type or "").strip()
-                if mime:
-                    content_type = mime
-                break
-            if image_bytes is not None:
-                break
-        return text, image_bytes, content_type
+        async with httpx2.AsyncClient(trust_env=False, timeout=self._image_gen.timeout) as client:
+            for index in range(spec.count):
+                encoded, headers = turn.authorize(
+                    body, method="generateContent", model=model, provider="google",
+                    endpoint=endpoint.rstrip("/"), source="explicit", cost_origin=resolved.cost_origin,
+                    connection=connection, attempt=0, image_index=index,
+                )
+                response = await client.post(url, headers=headers, content=encoded)
+                _ = response.raise_for_status()
+                result = _GenerateContentResponse.model_validate_json(response.content)
+                raw, mime, caption = result.image()
+                if caption:
+                    text = caption
+                file_ids.append(await self._persist_native_image(
+                    raw, content_type=mime, output_format=spec.output_format, provider="google",
+                    source_file_id=spec.references[0] if spec.references else "", model=model,
+                ))
+        return ImageGenResult(file_ids=file_ids, text=text)
 
     async def _persist_native_image(
         self,
@@ -542,6 +522,7 @@ class ImageGenClient:
         content_type: str,
         output_format: str | None,
         source_file_id: str,
+        provider: str,
         model: str,
     ) -> str:
         out_bytes = image_bytes
@@ -554,12 +535,12 @@ class ImageGenClient:
             "image/jpeg": "jpg",
             "image/webp": "webp",
         }.get(out_content_type, "png")
-        original_name = f"image-gen-edit.{suffix}"
+        original_name = f"image-gen-edit.{suffix}" if source_file_id else f"image-gen.{suffix}"
         spec = self._output_spec or build_file_create_spec(
             source_kind=FileSourceKind.GENERATED_EPHEMERAL,
             source_ref=FileSourceRef(entity_id=source_file_id or None),
         )
-        metadata: JsonObject = {**(spec.metadata or {}), "image_gen": True, "provider": "google", "model": model}
+        metadata: JsonObject = {**(spec.metadata or {}), "image_gen": True, "provider": provider, "model": model}
         if source_file_id:
             metadata["source_file_id"] = source_file_id
         spec = spec.model_copy(update={"metadata": metadata})
@@ -575,18 +556,31 @@ class ImageGenClient:
         return ref.file_id.strip()
 
 
-class _GenerateInlineData(BaseModel):
-    """``inlineData`` часть generateContent-ответа (wire: extras игнорируются)."""
+def _decode_image(encoded: str) -> tuple[bytes, str]:
+    raw = base64.b64decode(encoded, validate=True)
+    with Image.open(BytesIO(raw), formats=("PNG", "JPEG", "WEBP")) as image:
+        mime = _OUTPUT_FORMAT_CONTENT_TYPE[(image.format or "").lower()]
+        image.verify()
+    return raw, mime
 
-    data: str = ""
-    mimeType: str | None = None
-    mime_type: str | None = None
+
+class _GeneratedImage(BaseModel):
+    b64_json: str = Field(min_length=1)
+
+
+class _ImagesResponse(BaseModel):
+    data: list[_GeneratedImage]
+
+
+class _GenerateInlineData(BaseModel):
+    data: str = Field(min_length=1)
+    mimeType: Literal["image/png", "image/jpeg", "image/webp"]
 
 
 class _GeneratePart(BaseModel):
     text: str | None = None
+    thought: bool = False
     inlineData: _GenerateInlineData | None = None
-    inline_data: _GenerateInlineData | None = None
 
 
 class _GenerateCandidateContent(BaseModel):
@@ -598,7 +592,19 @@ class _GenerateCandidate(BaseModel):
 
 
 class _GenerateContentResponse(BaseModel):
-    candidates: list[_GenerateCandidate] = Field(default_factory=list)
+    candidates: list[_GenerateCandidate] = Field(min_length=1, max_length=1)
+
+    def image(self) -> tuple[bytes, str, str | None]:
+        content = self.candidates[0].content
+        parts = [part for part in content.parts if not part.thought] if content else []
+        images = [part.inlineData for part in parts if part.inlineData is not None]
+        if len(images) != 1:
+            raise ValueError("Expected one final Gemini image")
+        image = images[0]
+        raw, mime = _decode_image(image.data)
+        if mime != image.mimeType:
+            raise ValueError("Gemini image content type mismatch")
+        return raw, mime, "".join(part.text for part in parts if part.text) or None
 
 
 def _reencode_image(raw: bytes, output_format: str) -> tuple[bytes, str]:

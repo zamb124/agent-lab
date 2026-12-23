@@ -1,0 +1,133 @@
+"""Pin, verify and release exact model revisions for the placement worker."""
+
+import asyncio
+import hashlib
+import shutil
+from importlib.metadata import version
+from importlib.resources import files
+from pathlib import Path
+from typing import Literal, Protocol, overload
+
+import huggingface_hub
+from huggingface_hub.constants import HF_HUB_CACHE, HF_HUB_OFFLINE
+from huggingface_hub.file_download import DryRunFileInfo
+
+from core.config.models import InferenceInfraConfig, InferenceVADModelEntry
+from core.imports import module_sdk
+from core.models.inference_model import InferenceModel
+from core.types import JsonObject
+
+
+class SnapshotHub(Protocol):
+    @overload
+    def snapshot_download(
+        self, *, repo_id: str, revision: str | None, token: str | None, ignore_patterns: list[str],
+        dry_run: Literal[True],
+    ) -> list[DryRunFileInfo]: ...
+
+    @overload
+    def snapshot_download(
+        self, *, repo_id: str, revision: str | None, token: str | None, ignore_patterns: list[str],
+        local_files_only: bool,
+    ) -> str: ...
+
+
+# The planner, installer and offline loader must agree on the files needed for execution.
+SNAPSHOT_EXCLUSIONS = ["*.h5", "*.msgpack", "*.onnx", "*.gguf", ".gitattributes", "README.md"]
+snapshot_hub = module_sdk(huggingface_hub, SnapshotHub)
+
+
+def model_snapshot(repo_id: str, revision: str | None, *, offline: bool, token: str | None = None) -> str:
+    return snapshot_hub.snapshot_download(
+        repo_id=repo_id, revision=revision, token=token, ignore_patterns=SNAPSHOT_EXCLUSIONS, local_files_only=offline,
+    )
+
+
+class SnapshotSpaceError(MemoryError):
+    """The model would consume the disk reserve."""
+
+
+def _planned_revision(plan: list[DryRunFileInfo], free: int, reserve_mib: int) -> str:
+    commits = {item.commit_hash for item in plan}
+    if len(commits) != 1:
+        raise ValueError("Expected a single artifact revision")
+    remaining = free - reserve_mib * 1024**2
+    for item in plan:
+        if item.will_download:
+            if item.file_size is None or item.file_size < 0:
+                raise ValueError("Unknown download size")
+            remaining -= item.file_size
+    if remaining < 0:
+        raise SnapshotSpaceError("Insufficient disk space for snapshot")
+    return commits.pop()
+
+
+def install_snapshot(row: InferenceModel, cfg: InferenceInfraConfig) -> tuple[str, str]:
+    source = row.to_entry()
+    if isinstance(source, InferenceVADModelEntry):
+        if row.hf_model_id != "snakers4/silero-vad":
+            raise ValueError("Unknown VAD engine")
+        revision = version("silero-vad")
+        checksum = hashlib.sha256(files("silero_vad.data").joinpath("silero_vad.onnx").read_bytes()).hexdigest()
+        if (row.artifact_revision and row.artifact_revision != revision) or (
+            row.artifact_digest and row.artifact_digest != checksum
+        ):
+            raise ValueError("Silero artifact changed")
+        return revision, checksum
+    revision = row.artifact_revision or source.revision
+    if not HF_HUB_OFFLINE:
+        plan = snapshot_hub.snapshot_download(
+            repo_id=row.hf_model_id, revision=revision, token=cfg.hf_token, ignore_patterns=SNAPSHOT_EXCLUSIONS, dry_run=True,
+        )
+        cache = Path(HF_HUB_CACHE)
+        cache.mkdir(parents=True, exist_ok=True)
+        revision = _planned_revision(plan, shutil.disk_usage(cache).free, cfg.disk_reserve_mib)
+    path = Path(model_snapshot(row.hf_model_id, revision, offline=HF_HUB_OFFLINE, token=cfg.hf_token))
+    if (row.artifact_revision or not HF_HUB_OFFLINE) and path.name != revision:
+        raise ValueError("Snapshot revision changed")
+    digest = hashlib.sha256()
+    for file in sorted(path.rglob("*")):
+        if file.is_file():
+            digest.update(file.relative_to(path).as_posix().encode() + b"\0")
+            with file.open("rb") as stream:
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+    checksum = digest.hexdigest()
+    if row.artifact_digest and row.artifact_digest != checksum:
+        raise ValueError("Artifact changed")
+    return path.name, checksum
+
+
+def _purge(revisions: set[tuple[str, str]]) -> None:
+    cache = huggingface_hub.scan_cache_dir(cache_dir=HF_HUB_CACHE)
+    # Hub deletion selects by commit alone, even across repositories and types.
+    owners: dict[str, set[tuple[str, str]]] = {}
+    for repo in cache.repos:
+        for rev in repo.revisions:
+            owners.setdefault(rev.commit_hash, set()).add((repo.repo_type, repo.repo_id))
+    commits = [rev for source, rev in revisions if owners.get(rev) == {("model", source)}]
+    if commits:
+        cache.delete_revisions(*commits).execute()
+
+
+async def release_snapshots(*retired: JsonObject | None, removing: str | None = None) -> None:
+    """Recheck ownership after draining. Offline snapshots are the installation source."""
+    if HF_HUB_OFFLINE:
+        return
+    revisions = {
+        (source, revision)
+        for profile in retired
+        if profile and isinstance(source := profile.get("hf_model_id"), str)
+        and isinstance(revision := profile.get("artifact_revision"), str) and len(revision) == 40
+    }
+    if not revisions:
+        return
+    used = {
+        (profile.get("hf_model_id"), profile.get("artifact_revision"))
+        for row in await InferenceModel.list_by_created_at_desc()
+        if row.model_id != removing and row.status != "deleted"
+        for profile in (row.profile(), row.previous, row.candidate if row.candidate_status != "failed" else None)
+        if profile
+    }
+    unused = {pair for pair in revisions if pair not in used and (pair[0], None) not in used}
+    if unused:
+        await asyncio.to_thread(_purge, unused)

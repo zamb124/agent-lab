@@ -1,17 +1,24 @@
 """The financial boundary accepts only internally consistent, normalized evidence."""
 
 from decimal import Decimal
+from itertools import product
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 
-from core.billing.model_pricing import TokenTariff
+from core.billing.model_pricing import ModelTariff, TokenTariff
 from core.billing.router import (
+    RouterCacheWrite,
     RouterDecision,
+    RouterImageUsage,
     RouterReceipt,
+    RouterTokenPrice,
+    RouterUnitPrice,
     RouterUsage,
+    RouterUsdPrice,
     captured_charge,
+    settled_pricing,
     snapshot,
 )
 from core.models.billing_models import TariffPlan
@@ -85,6 +92,7 @@ def test_token_price_cannot_guess_discount_or_switch_units(changes: JsonObject) 
         **changes,
     })
     assert captured_charge(snapshot(prices), usage) is None
+    assert settled_pricing(snapshot(prices), usage, Decimal(0)) is None
 
 
 def test_no_double_counting_reasoning_or_ttl() -> None:
@@ -114,3 +122,93 @@ def test_cache_lifetime_tariffs(short: int | None, long: int | None, expected: i
         },
     })
     assert captured_charge(snapshot(prices), usage) == expected
+
+
+@pytest.mark.parametrize(("read", "write", "amount", "effect"), [
+    (80, 5, 70, "saving"), (0, 0, 140, "unchanged"), (0, 5, 150, "premium"),
+])
+def test_cache_comparison_requires_settled_token_price(read: int, write: int, amount: int, effect: str) -> None:
+    prices = snapshot(TokenTariff(TariffPlan.BASIC, Decimal(1), Decimal(2), Decimal(0), Decimal(3)))
+    usage = RouterUsage.model_validate({
+        "prompt_tokens": 100, "completion_tokens": 20,
+        "prompt_tokens_details": {"cached_tokens": read, "cache_write_tokens": write},
+    })
+    price = settled_pricing(prices, usage, Decimal(amount))
+    assert isinstance(price, RouterTokenPrice)
+    assert sum(line.subtotal_rub for line in price.lines) == amount
+    assert all(line.tokens * line.rate_rub == line.subtotal_rub for line in price.lines)
+    comparison = price.comparison
+    assert comparison and comparison.without_cache_rub == 140
+    assert comparison.effect == effect and comparison.difference_rub == abs(140 - amount)
+    assert settled_pricing(prices, usage, Decimal(amount + 1)) is None
+    assert settled_pricing(None, usage, Decimal(0)) is None
+    assert settled_pricing({"source": "platform_free"}, usage, Decimal(0)) is None
+
+
+@pytest.mark.parametrize("extended", [False, True])
+def test_settled_lines_match_capture_across_cache_lifetimes(extended: bool) -> None:
+    prices = snapshot(TokenTariff(
+        TariffPlan.BASIC, Decimal("0.001"), Decimal("0.01"), Decimal(0), Decimal("0.001"),
+        cache_write_5m_rub=Decimal("0.002"), cache_write_1h_rub=Decimal("0.003"),
+        cache_write_30m_rub=Decimal("0.004"), cache_write_12h_rub=Decimal("0.005"),
+    ))
+    for fresh, read, short, long, output in product(range(4), repeat=5):
+        details: JsonObject = {"cached_tokens": read, "cache_write_tokens": short + long}
+        if extended:
+            details["cache_write_tokens_details"] = {"ttl_30m_tokens": short, "ttl_12h_tokens": long}
+            write = 4 * short + 5 * long
+        else:
+            details.update(cache_write_5m_tokens=short, cache_write_1h_tokens=long)
+            write = 2 * short + 3 * long
+        prompt = fresh + read + short + long
+        usage = RouterUsage.model_validate({
+            "prompt_tokens": prompt, "completion_tokens": output, "prompt_tokens_details": details,
+        })
+        amount = Decimal(fresh + write + 10 * output) / 1000
+        price = settled_pricing(prices, usage, amount)
+        assert isinstance(price, RouterTokenPrice) and price.comparison is not None
+        assert sum(line.subtotal_rub for line in price.lines) == amount == captured_charge(prices, usage)
+        assert price.comparison.without_cache_rub == Decimal(prompt + 10 * output) / 1000
+        assert settled_pricing(prices, usage, amount + 1) is None
+
+
+def test_local_breakdown_requires_matching_quantity_and_amount() -> None:
+    tariff: JsonObject = {"source": "inference", "units": 4, "unit_rub": "0.25", "resource": "tts:inference"}
+    price = settled_pricing(tariff, None, Decimal(1), inference_units=4)
+    assert isinstance(price, RouterUnitPrice)
+    assert price.total == 1 and "resource" not in price.model_dump()
+    assert settled_pricing(tariff, None, Decimal(1), inference_units=3) is None
+    assert settled_pricing(tariff, None, Decimal(2), inference_units=4) is None
+    assert settled_pricing(tariff, None, Decimal(1)) is None
+
+
+def test_cache_activity_preserves_partial_evidence_and_mixed_writes() -> None:
+    for details in (None, {"cached_tokens": 7}, {"cache_write_tokens": 2}):
+        usage = RouterUsage.model_validate({"prompt_tokens": 10, "prompt_tokens_details": details})
+        assert usage.uncached_tokens is None
+        assert RouterCacheWrite.breakdown(usage.prompt_tokens_details) == []
+    usage = RouterUsage.model_validate({
+        "prompt_tokens": 10,
+        "prompt_tokens_details": {
+            "cached_tokens": 3, "cache_write_tokens": 6, "cache_write_5m_tokens": 2, "cache_write_1h_tokens": 4,
+        },
+    })
+    assert usage.uncached_tokens == 1
+    assert [(part.lifetime, part.tokens) for part in RouterCacheWrite.breakdown(usage.prompt_tokens_details)] == [
+        ("5m", 2), ("1h", 4),
+    ]
+
+
+def test_image_cost_only_uses_captured_usd_without_synthetic_tokens() -> None:
+    rate = snapshot(ModelTariff(TariffPlan.BASIC, Decimal("1.25"), "rate", "2026-12-21", Decimal("80")))
+    receipt = RouterReceipt.model_validate({
+        "operation_id": uuid4(), "outcome": "completed", "usage": {"cost": 0.0123},
+    })
+    assert isinstance(receipt.usage, RouterImageUsage)
+    charge = captured_charge(rate, receipt.usage)
+    assert charge == Decimal("1.23")
+    assert isinstance(settled_pricing(rate, receipt.usage, charge), RouterUsdPrice)
+    assert captured_charge(rate, RouterImageUsage(cost=0.0)) == 0
+    for invalid in [{"cost": -1}, {"cost": None}, {"cost": "0.1"}, {"cost": 1, "output_tokens": 3}]:
+        with pytest.raises(ValidationError):
+            _ = RouterReceipt.model_validate({"operation_id": uuid4(), "outcome": "completed", "usage": invalid})

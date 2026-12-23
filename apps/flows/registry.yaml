@@ -231,8 +231,6 @@ tools:
 # Общие настройки по умолчанию
 defaults:
   llm:
-    provider: linnex_llm
-    model: auto
     temperature: 0.2
   channels:
     - a2a

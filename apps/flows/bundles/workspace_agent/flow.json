@@ -19,9 +19,7 @@
       "name": "Workspace Agent",
       "prompt": "prompts/main.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "llm_context": {
         "profile": "standard"
@@ -50,7 +48,7 @@
         "documents-platform",
         "wiki-platform",
         "worktracker-platform",
-        "litserve-platform",
+        "inference-platform",
         "docs-knowledge",
         "platform-workspace"
       ],

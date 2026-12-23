@@ -19,7 +19,8 @@ from typing import Any
 import pytest
 from oxyde import execute_raw
 
-from core.rag.models import RAGSearchOptions, VectorDocument
+from core.models.embedding_space import EmbeddingSpace
+from core.rag.models import RAGSearchOptions, ReembedChunk, VectorDocument
 from core.rag_indexing_schema import SearchChannelsDefaults
 from core.types import require_json_object
 from tests.rag.helpers import upload_metadata, vector_chunk_count
@@ -829,7 +830,7 @@ async def test_provider_name(rag_provider_pgvector):
     assert rag_provider_pgvector.provider_name == "pgvector"
 
 
-# -- Reembed stale chunks: fetch_stale_chunks_for_reembed --
+# -- Reembed stale chunks: stale_chunks_by_company_rank_asc --
 
 
 async def _insert_vector_row(
@@ -838,25 +839,26 @@ async def _insert_vector_row(
     namespace_id: str,
     company_id: str | None,
     content: str,
-    embedding_model: str | None,
+    embedding_space: str | None,
 ) -> None:
-    """Прямая вставка строки в ``vector_documents`` (без embedding) для тестов reembed."""
+    """Строка с готовым вектором или без модели."""
     now = datetime.now(timezone.utc)
     _ = await execute_raw(
         """
         INSERT INTO vector_documents (
             vector_document_id, namespace_id, company_id, document_id, document_name, content,
-            embedding_model, chunk_index, total_chunks, metadata, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 1, '{}'::jsonb, $8, $8)
+            embedding_space, chunk_index, total_chunks, metadata, created_at, updated_at, embedding
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, 0, 1, '{}'::jsonb, $8, $8, $9::vector)
         """,
-        [id_, namespace_id, company_id, f"doc_{id_}", f"doc_{id_}.txt", content, embedding_model, now],
+        [id_, namespace_id, company_id, f"doc_{id_}", f"doc_{id_}.txt", content, embedding_space, now,
+         str([1.0] * 1024) if embedding_space else None],
         using="rag",
     )
 
 
 async def _stale_chunks_for_company(
-    provider, *, limit: int, target_embedding_model: str, company_id: str
-) -> list[tuple[str, str, str]]:
+    *, limit: int, target_space: str, company_id: str
+) -> list[ReembedChunk]:
     """
     Берёт страничный fetch и фильтрует на стороне теста по ``company_id``.
 
@@ -864,95 +866,95 @@ async def _stale_chunks_for_company(
     провайдера применяется ДО фильтра по компании, поэтому увеличиваем порог и
     проверяем только свою компанию.
     """
-    rows = await provider.fetch_stale_chunks_for_reembed(
-        limit=limit, target_embedding_model=target_embedding_model,
+    rows = await VectorDocument.stale_chunks_by_company_rank_asc(
+        limit=limit, target_space=target_space, company_spaces={},
     )
-    return [row for row in rows if row[2] == company_id]
+    return [row for row in rows if row.company_id == company_id]
 
 
 @pytest.mark.asyncio
 async def test_fetch_stale_chunks_includes_only_non_null_company(
-    rag_provider_pgvector, ns_name, rag_company_id
+    ns_name, rag_company_id
 ):
     """
-    ``fetch_stale_chunks_for_reembed`` пропускает строки с ``company_id IS NULL``
-    и пустую строку; берёт только stale (``embedding_model IS NULL`` или != target).
+    ``stale_chunks_by_company_rank_asc`` пропускает строки с ``company_id IS NULL``
+    и пустую строку; берёт только stale (``embedding_space IS NULL`` или != target).
     Доп. проверка: orphan-строки не появляются в общей выборке вообще.
     """
     target = "target/model-1"
 
     await _insert_vector_row(id_=f"r1_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="ok stale",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"r2_{rag_company_id}", namespace_id=ns_name,
                              company_id=None, content="orphan null",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"r3_{rag_company_id}", namespace_id=ns_name,
                              company_id="", content="orphan empty",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"r4_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="not stale",
-                             embedding_model=target)
+                             embedding_space=target)
 
     own = await _stale_chunks_for_company(
-        rag_provider_pgvector, limit=10000, target_embedding_model=target,
+        limit=10000, target_space=target,
         company_id=rag_company_id,
     )
-    own_ids = {row[0] for row in own}
+    own_ids = {row.vector_document_id for row in own}
     assert f"r1_{rag_company_id}" in own_ids
     assert f"r4_{rag_company_id}" not in own_ids
 
-    all_rows = await rag_provider_pgvector.fetch_stale_chunks_for_reembed(
-        limit=10000, target_embedding_model=target,
+    all_rows = await VectorDocument.stale_chunks_by_company_rank_asc(
+        limit=10000, target_space=target, company_spaces={},
     )
-    all_ids = {row[0] for row in all_rows}
+    all_ids = {row.vector_document_id for row in all_rows}
     assert f"r2_{rag_company_id}" not in all_ids
     assert f"r3_{rag_company_id}" not in all_ids
     for row in all_rows:
-        assert row[2] is not None and row[2] != ""
+        assert row.company_id is not None and row.company_id != ""
 
 
 @pytest.mark.asyncio
 async def test_fetch_stale_chunks_skips_empty_content(
-    rag_provider_pgvector, ns_name, rag_company_id
+    ns_name, rag_company_id
 ):
     target = "target/model-2"
     await _insert_vector_row(id_=f"r1_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"r2_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="kept",
-                             embedding_model=None)
+                             embedding_space=None)
     own = await _stale_chunks_for_company(
-        rag_provider_pgvector, limit=10000, target_embedding_model=target,
+        limit=10000, target_space=target,
         company_id=rag_company_id,
     )
-    own_ids = {row[0] for row in own}
+    own_ids = {row.vector_document_id for row in own}
     assert f"r1_{rag_company_id}" not in own_ids
     assert f"r2_{rag_company_id}" in own_ids
 
 
 @pytest.mark.asyncio
-async def test_fetch_stale_chunks_takes_rows_with_other_embedding_model(
-    rag_provider_pgvector, ns_name, rag_company_id
+async def test_fetch_stale_chunks_takes_rows_with_other_embedding_space(
+    ns_name, rag_company_id
 ):
     """Чанки с моделью != target тоже считаются stale."""
     target = "target/model-new"
     await _insert_vector_row(id_=f"r_old_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="legacy chunk",
-                             embedding_model="target/model-old")
+                             embedding_space="target/model-old")
     own = await _stale_chunks_for_company(
-        rag_provider_pgvector, limit=10000, target_embedding_model=target,
+        limit=10000, target_space=target,
         company_id=rag_company_id,
     )
-    assert any(row[0] == f"r_old_{rag_company_id}" for row in own)
+    assert any(row.vector_document_id == f"r_old_{rag_company_id}" for row in own)
 
 
 @pytest.mark.asyncio
-async def test_fetch_stale_chunks_rejects_zero_limit(rag_provider_pgvector):
+async def test_fetch_stale_chunks_rejects_zero_limit():
     with pytest.raises(ValueError, match="limit must be positive"):
-        await rag_provider_pgvector.fetch_stale_chunks_for_reembed(
-            limit=0, target_embedding_model="any",
+        await VectorDocument.stale_chunks_by_company_rank_asc(
+            limit=0, target_space="any", company_spaces={},
         )
 
 
@@ -995,13 +997,13 @@ async def test_delete_orphan_company_chunks_removes_null_and_empty(
     """Удаляет только строки с NULL или пустым ``company_id``, не трогает остальные."""
     await _insert_vector_row(id_=f"keep_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="keep me",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"orphan_null_{rag_company_id}", namespace_id=ns_name,
                              company_id=None, content="drop null",
-                             embedding_model=None)
+                             embedding_space=None)
     await _insert_vector_row(id_=f"orphan_empty_{rag_company_id}", namespace_id=ns_name,
                              company_id="", content="drop empty",
-                             embedding_model=None)
+                             embedding_space=None)
 
     await _delete_orphans_until_suffix_gone(rag_provider_pgvector, rag_company_id)
 
@@ -1027,7 +1029,7 @@ async def test_delete_orphan_company_chunks_respects_limit(
     for i in range(3):
         await _insert_vector_row(id_=f"orphan_{i}_{rag_company_id}", namespace_id=ns_name,
                                  company_id=None, content=f"c{i}",
-                                 embedding_model=None)
+                                 embedding_space=None)
     assert await _count_orphan_rows_for_suffix(rag_company_id) == 3
     deleted_first = await rag_provider_pgvector.delete_orphan_company_chunks(limit=2)
     assert 0 <= deleted_first <= 2
@@ -1042,7 +1044,7 @@ async def test_delete_orphan_company_chunks_keeps_owned_rows(
     """Строки с company_id не считаются orphan и переживают cleanup."""
     await _insert_vector_row(id_=f"only_keep_{rag_company_id}", namespace_id=ns_name,
                              company_id=rag_company_id, content="keep",
-                             embedding_model=None)
+                             embedding_space=None)
     _ = await rag_provider_pgvector.delete_orphan_company_chunks(limit=1000)
     kept = await execute_raw(
         "SELECT vector_document_id FROM vector_documents WHERE vector_document_id = $1",
@@ -1058,50 +1060,13 @@ async def test_delete_orphan_company_chunks_rejects_zero_limit(rag_provider_pgve
         await rag_provider_pgvector.delete_orphan_company_chunks(limit=0)
 
 
-# -- Write API для reembed: write_reembed_chunk_embeddings + embedding_model_name --
-
-
 @pytest.mark.asyncio
-async def test_write_reembed_chunk_embeddings_updates_vector_and_model(
-    rag_provider_pgvector, ns_name, rag_company_id
-):
-    chunk_id = f"writeback_{rag_company_id}"
-    await _insert_vector_row(id_=chunk_id, namespace_id=ns_name,
-                             company_id=rag_company_id, content="payload",
-                             embedding_model=None)
-
-    replacement_vector = [0.0] * 1024
-    replacement_vector[0] = 0.5
-    target = "writeback/model-1"
-    written = await rag_provider_pgvector.write_reembed_chunk_embeddings(
-        [(chunk_id, "payload", replacement_vector)], target, company_id=rag_company_id,
-    )
-    assert written == 1
-
-    stored = await execute_raw(
-        """
-        SELECT embedding_model, embedding IS NOT NULL AS has_embedding
-        FROM vector_documents
-        WHERE vector_document_id = $1
-        """,
-        [chunk_id],
-        using="rag",
-    )
-    stored_row = require_json_object(stored[0], "reembed_chunk")
-    assert stored_row["embedding_model"] == target
-    assert stored_row["has_embedding"] is True
-
-
-@pytest.mark.asyncio
-async def test_write_reembed_chunk_embeddings_empty_input_is_noop(rag_provider_pgvector):
-    written = await rag_provider_pgvector.write_reembed_chunk_embeddings([], "any", company_id="test")
-    assert written == 0
-
-
-@pytest.mark.asyncio
-async def test_embedding_model_name_matches_runtime_model(rag_provider_pgvector):
-    """Public ``embedding_model_name()`` совпадает с конфигом ``AIEmbeddingClient.model``."""
-    assert rag_provider_pgvector.embedding_model_name() == rag_provider_pgvector.embedding_client.model
+async def test_embedding_space_matches_runtime(rag_provider_pgvector):
+    client = rag_provider_pgvector.embedding_client
+    assert rag_provider_pgvector.embedding_space == EmbeddingSpace(
+        provider=client.provider, model=client.model, dimension=client.dimension,
+        mrl_output_dimension=client.mrl_output_dimension,
+    ).space_id
 
 
 # -- Freshness decay: единый контракт semantic-only и hybrid путей --

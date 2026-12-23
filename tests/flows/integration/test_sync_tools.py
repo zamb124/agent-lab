@@ -11,25 +11,20 @@ from contextlib import contextmanager
 import pytest
 from httpx2 import AsyncClient
 
-from apps.flows.src.tools.decorator import FunctionTool
-from apps.flows.tools.builtin_catalog import builtin_tools
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient, ServiceClientError
+from core.clients.service_client import ServiceClientError
 from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.identity.flow_employee import ensure_flow_employee, flow_employee_user_id
 from core.identity.runtime_users import ensure_persisted_runtime_user
 from core.models.identity_models import Company, User
+from core.types import require_json_object
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
 from tests.sync.api._helpers import seed_namespace_via_repo
 
 pytestmark = pytest.mark.asyncio
 
 _SYNC_BASE = "http://127.0.0.1:9005"
-
-
-def _sync(tool: FunctionTool) -> FunctionTool:
-    return tool.with_dependencies((SandboxClient(ServiceClient()),))
 
 
 @contextmanager
@@ -54,6 +49,7 @@ def _employee_context(employee_user: User, company):
 
 
 async def test_sync_send_and_list_as_member(
+    builtin_tool: BuiltinTool,
     app, flows_service, sync_service, frontend_di, auth_token_system, unique_id
 ):
     _ = flows_service, sync_service, auth_token_system
@@ -90,26 +86,28 @@ async def test_sync_send_and_list_as_member(
         assert mr.status_code in (200, 201), mr.text
 
     with _employee_context(employee, company):
-        sent = await _sync(builtin_tools()["sync_send_message"]).run(
+        sent = require_json_object(await builtin_tool("sync_send_message").run(
             {"channel_id": channel_id, "text": f"hello from employee {unique_id}"},
             workflow_state(
                 flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id=employee.user_id
             ),
-        )
+        ))
         assert sent["channel_id"] == channel_id
         assert sent["message_id"]
 
-        listed = await _sync(builtin_tools()["sync_list_messages"]).run(
+        listed = require_json_object(await builtin_tool("sync_list_messages").run(
             {"channel_id": channel_id, "limit": 20},
             workflow_state(
                 flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id=employee.user_id
             ),
-        )
+        ))
         assert listed["channel_id"] == channel_id
-        assert listed["count"] >= 1
+        count = listed["count"]
+        assert isinstance(count, int) and count >= 1
 
 
 async def test_sync_send_non_member_denied(
+    builtin_tool: BuiltinTool,
     app, flows_service, sync_service, auth_token_system, unique_id, frontend_di
 ):
     _ = flows_service, sync_service
@@ -138,7 +136,7 @@ async def test_sync_send_non_member_denied(
     )
     with _employee_context(outsider, company):
         with pytest.raises(ServiceClientError):
-            await _sync(builtin_tools()["sync_send_message"]).run(
+            await builtin_tool("sync_send_message").run(
                 {"channel_id": channel_id, "text": "should be denied"},
                 workflow_state(
                     flow_id=f"flow_{unique_id}", unique_id=unique_id, user_id=outsider.user_id

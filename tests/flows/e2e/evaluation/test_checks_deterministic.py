@@ -12,7 +12,6 @@ from tests.flows.e2e.evaluation.helpers import (
     code_check,
     contains_check,
     create_case,
-    create_echo_flow,
     create_suite,
     first_case_run,
     json_schema_check,
@@ -28,31 +27,28 @@ from tests.flows.e2e.evaluation.helpers import (
 
 async def _run_text_case(
     client: AsyncClient,
+    evaluation_flow: str,
     unique_id: str,
     *,
     suffix: str,
     content: str,
     checks: list[dict[str, object]],
 ) -> EvaluationRunWithCases:
-    flow_id = f"eval_det_{suffix}_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"Det {suffix} {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"Det {suffix} case {unique_id}",
-            turns=[text_turn(content, checks)],
-        )
-        return await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+    suite = await create_suite(client, evaluation_flow, f"Det {suffix} {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"Det {suffix} case {unique_id}",
+        turns=[text_turn(content, checks)],
+    )
+    return await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
 
 
 @pytest.mark.asyncio
-async def test_contains_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
+async def test_contains_pass_and_fail(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="contains_pass",
         content="ping",
@@ -62,6 +58,7 @@ async def test_contains_pass_and_fail(client: AsyncClient, unique_id: str) -> No
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="contains_fail",
         content="ping",
@@ -71,9 +68,10 @@ async def test_contains_pass_and_fail(client: AsyncClient, unique_id: str) -> No
 
 
 @pytest.mark.asyncio
-async def test_contains_case_sensitive(client: AsyncClient, unique_id: str) -> None:
+async def test_contains_case_sensitive(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="contains_cs",
         content="ping",
@@ -83,9 +81,10 @@ async def test_contains_case_sensitive(client: AsyncClient, unique_id: str) -> N
 
 
 @pytest.mark.asyncio
-async def test_not_contains_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
+async def test_not_contains_pass_and_fail(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="not_contains_pass",
         content="ping",
@@ -95,6 +94,7 @@ async def test_not_contains_pass_and_fail(client: AsyncClient, unique_id: str) -
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="not_contains_fail",
         content="ping",
@@ -104,9 +104,10 @@ async def test_not_contains_pass_and_fail(client: AsyncClient, unique_id: str) -
 
 
 @pytest.mark.asyncio
-async def test_regex_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
+async def test_regex_pass_and_fail(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="regex_pass",
         content="ping",
@@ -116,6 +117,7 @@ async def test_regex_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="regex_fail",
         content="ping",
@@ -125,9 +127,10 @@ async def test_regex_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_length_min_max_and_invalid(client: AsyncClient, unique_id: str) -> None:
+async def test_length_min_max_and_invalid(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed_min = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="len_min",
         content="ping",
@@ -137,6 +140,7 @@ async def test_length_min_max_and_invalid(client: AsyncClient, unique_id: str) -
 
     passed_max = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="len_max",
         content="ping",
@@ -146,6 +150,7 @@ async def test_length_min_max_and_invalid(client: AsyncClient, unique_id: str) -
 
     passed_both = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="len_both",
         content="ping",
@@ -155,6 +160,7 @@ async def test_length_min_max_and_invalid(client: AsyncClient, unique_id: str) -
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="len_fail",
         content="ping",
@@ -162,26 +168,22 @@ async def test_length_min_max_and_invalid(client: AsyncClient, unique_id: str) -
     )
     assert_case_run_state(first_case_run(failed), EvaluationCaseRunState.FAILED)
 
-    flow_id = f"eval_det_len_invalid_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    try:
-        suite = await create_suite(client, flow_id, f"Len invalid {unique_id}")
-        case = await create_case(
-            client,
-            suite.suite_id,
-            name=f"Len invalid case {unique_id}",
-            turns=[text_turn("ping", [length_check()])],
-        )
-        payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
-        assert_case_run_state(first_case_run(payload), EvaluationCaseRunState.ERROR)
-    finally:
-        _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+    suite = await create_suite(client, evaluation_flow, f"Len invalid {unique_id}")
+    case = await create_case(
+        client,
+        suite.suite_id,
+        name=f"Len invalid case {unique_id}",
+        turns=[text_turn("ping", [length_check()])],
+    )
+    payload = await run_case_and_wait(client, suite_id=suite.suite_id, case_id=case.case_id)
+    assert_case_run_state(first_case_run(payload), EvaluationCaseRunState.ERROR)
 
 
 @pytest.mark.asyncio
-async def test_state_path_operators(client: AsyncClient, unique_id: str) -> None:
+async def test_state_path_operators(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="state_pass",
         content="ping",
@@ -195,6 +197,7 @@ async def test_state_path_operators(client: AsyncClient, unique_id: str) -> None
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="state_fail",
         content="ping",
@@ -204,7 +207,7 @@ async def test_state_path_operators(client: AsyncClient, unique_id: str) -> None
 
 
 @pytest.mark.asyncio
-async def test_json_schema_valid_and_invalid(client: AsyncClient, unique_id: str) -> None:
+async def test_json_schema_valid_and_invalid(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     schema = {
         "type": "object",
         "properties": {"answer": {"const": "42"}, "ok": {"const": True}},
@@ -212,6 +215,7 @@ async def test_json_schema_valid_and_invalid(client: AsyncClient, unique_id: str
     }
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="schema_pass",
         content="ping",
@@ -225,6 +229,7 @@ async def test_json_schema_valid_and_invalid(client: AsyncClient, unique_id: str
     }
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="schema_fail",
         content="ping",
@@ -234,9 +239,10 @@ async def test_json_schema_valid_and_invalid(client: AsyncClient, unique_id: str
 
 
 @pytest.mark.asyncio
-async def test_trace_assertion_node_completed(client: AsyncClient, unique_id: str) -> None:
+async def test_trace_assertion_node_completed(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="trace_pass",
         content="ping",
@@ -246,6 +252,7 @@ async def test_trace_assertion_node_completed(client: AsyncClient, unique_id: st
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="trace_fail",
         content="ping",
@@ -255,7 +262,7 @@ async def test_trace_assertion_node_completed(client: AsyncClient, unique_id: st
 
 
 @pytest.mark.asyncio
-async def test_code_check_python_pass_and_fail(client: AsyncClient, unique_id: str) -> None:
+async def test_code_check_python_pass_and_fail(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     pass_source = (
         "async def run(args, state):\n"
         "    return {'semantic': 9.0, 'gate': 'Echo' in args['response']}\n"
@@ -266,6 +273,7 @@ async def test_code_check_python_pass_and_fail(client: AsyncClient, unique_id: s
     )
     passed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="code_pass",
         content="ping",
@@ -278,6 +286,7 @@ async def test_code_check_python_pass_and_fail(client: AsyncClient, unique_id: s
 
     failed = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="code_fail",
         content="ping",
@@ -287,9 +296,10 @@ async def test_code_check_python_pass_and_fail(client: AsyncClient, unique_id: s
 
 
 @pytest.mark.asyncio
-async def test_score_recorded_keys_for_contains(client: AsyncClient, unique_id: str) -> None:
+async def test_score_recorded_keys_for_contains(client: AsyncClient, evaluation_flow: str, unique_id: str) -> None:
     payload = await _run_text_case(
         client,
+        evaluation_flow,
         unique_id,
         suffix="score_keys",
         content="ping",

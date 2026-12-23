@@ -57,7 +57,7 @@ docs/video/*.mov
 /reports/openfga-test.env.bak
 /reports/openfga-dev.env
 /data/
-/apps/provider_litserve/data/
+/apps/inference/data/
 /.hypothesis/
 .DS_Store
 

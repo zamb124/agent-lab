@@ -2,6 +2,8 @@
 
 PYTHON_CHECK_PATHS ?= apps core
 RUFF_CHECK_ARGS ?= $(PYTHON_CHECK_PATHS)
+# Point the Node process at the project interpreter even when PATH contains another Python.
+BASEDPYRIGHT = uv run basedpyright --pythonpath "$(or $(UV_PROJECT_ENVIRONMENT),.venv)/bin/python"
 BASEDPYRIGHT_CHECK_ARGS ?= --level warning --warnings $(PYTHON_CHECK_PATHS)
 LINT_PATH_GOALS := $(filter %.py %.js %.ts %.rs %Cargo.toml %Cargo.lock %rust-toolchain.toml,$(MAKECMDGOALS))
 
@@ -37,7 +39,7 @@ _lint-python-gates:
 
 _lint-types:
 	@echo "=== lint: basedpyright ==="
-	uv run basedpyright $(BASEDPYRIGHT_CHECK_ARGS)
+	$(BASEDPYRIGHT) $(BASEDPYRIGHT_CHECK_ARGS)
 
 lint-file:
 	@test -n "$(FILE)" || (echo "usage: make lint FILE=<path>  или  make lint <path>" >&2; exit 1)
@@ -47,7 +49,7 @@ lint-file:
 			echo "=== lint-file: ruff ==="; \
 			uv run ruff check "$(FILE)"; \
 			echo "=== lint-file: basedpyright ==="; \
-			uv run basedpyright --level warning --warnings "$(FILE)"; \
+			$(BASEDPYRIGHT) --level warning --warnings "$(FILE)"; \
 			;; \
 		apps/router/*.rs|apps/router/Cargo.toml|apps/router/Cargo.lock|apps/router/rust-toolchain.toml|apps/sandbox/*.rs|apps/sandbox/*Cargo.toml|apps/sandbox/Cargo.lock) \
 			$(MAKE) --no-print-directory lint-$(word 2,$(subst /, ,$(FILE))); \

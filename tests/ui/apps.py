@@ -83,13 +83,6 @@ SERVICE_UI_REGISTRY: dict[str, ServiceUiSpec] = {
         title="Wiki",
         subdomain_prefix="system",
     ),
-    "litserve": ServiceUiSpec(
-        key="litserve",
-        port=9014,
-        spa_path="/litserve/",
-        shell_selector="litserve-app",
-        title=None,
-    ),
     "shop": ServiceUiSpec(
         key="shop",
         port=9027,

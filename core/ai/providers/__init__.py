@@ -7,19 +7,20 @@ and capability validation.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from typing import Literal
 
 from core.ai.providers.specs import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
+    HUGGINGFACE_HUB_MODELS_URL,
     LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     LINNEX_LLMS_DISPLAY_LABEL,
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
-    LLM_PROVIDER_DETECTION_HOSTS,
     LLM_PROVIDER_SMOKE_MODELS,
     LLM_ROUTING_PROVIDER_SLUGS,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
@@ -54,20 +55,24 @@ class AICapability(str, Enum):
 
 AIProviderKind = Literal["virtual", "platform"]
 
-PROVIDER_LITSERVE = "provider_litserve"
-VOICE_PROVIDER_LITSERVE = "litserve"
+InferenceProvider = Literal["inference"]
+InferenceUnitProvider = Literal[InferenceProvider, "cloud_ru", "external"]
+PROVIDER_INFERENCE: InferenceProvider = "inference"
 LINNEX_LOCAL_MODELS_DISPLAY_LABEL = "Linnex"
 LINNEX_VOICE_DISPLAY_LABEL = "Linnex Voice"
 
-LLM_CAPABILITIES: tuple[AICapability, ...] = (
+FREE_POOL_CAPABILITIES: tuple[AICapability, ...] = (
     AICapability.LLM_CHAT,
     AICapability.LLM_SUMMARIZE,
     AICapability.LLM_FORMAT_MARKDOWN,
     AICapability.LLM_CODEGEN,
     AICapability.LLM_VISION,
+)
+IMAGE_CAPABILITIES: tuple[AICapability, ...] = (
     AICapability.IMAGE_GEN,
     AICapability.IMAGE_EDIT,
 )
+LLM_CAPABILITIES = FREE_POOL_CAPABILITIES + IMAGE_CAPABILITIES
 LLM_CAPABILITY_VALUES: frozenset[str] = frozenset(cap.value for cap in LLM_CAPABILITIES)
 
 VOICE_CAPABILITIES: tuple[AICapability, ...] = (
@@ -102,11 +107,31 @@ class PlatformProviderSpec:
     byok_allowed: bool = True
 
 
-_OPENAI_COMPATIBLE_LLM_CAPABILITIES = frozenset(LLM_CAPABILITIES)
+_PROVIDER_LABELS = {
+    "bothub": "BotHub",
+    "caila": "Caila",
+    "cerebras": "Cerebras",
+    "deepinfra": "DeepInfra",
+    "google": "Google LLM",
+    "groq": "Groq",
+    "huggingface": "Hugging Face",
+    "nvidia": "NVIDIA NIM",
+    "mistral": "Mistral",
+    "zai": "Z.AI",
+    "sambanova": "SambaNova",
+    "openai": "OpenAI",
+    "openrouter": "OpenRouter",
+    "yandex": "Yandex LLM",
+    "cloud_ru": "Cloud.ru",
+}
+
+
+def provider_display_name(provider: str) -> str:
+    return _PROVIDER_LABELS.get(provider, provider)
 
 
 def _openai_compatible_provider_capabilities(provider: str) -> frozenset[AICapability]:
-    capabilities: set[AICapability] = set(_OPENAI_COMPATIBLE_LLM_CAPABILITIES)
+    capabilities: set[AICapability] = set(LLM_CAPABILITIES)
     if provider in EMBEDDING_PROVIDER_SLUGS:
         capabilities.add(AICapability.EMBEDDING)
     if provider in RERANK_PROVIDER_SLUGS:
@@ -119,47 +144,28 @@ PLATFORM_PROVIDER_SPECS: tuple[PlatformProviderSpec, ...] = (
         provider=LINNEX_LLM_PROVIDER,
         label=LINNEX_LLMS_DISPLAY_LABEL,
         kind="virtual",
-        capabilities=frozenset(LLM_CAPABILITIES),
+        capabilities=frozenset(FREE_POOL_CAPABILITIES),
         byok_allowed=False,
     ),
     *(
         PlatformProviderSpec(
             provider=provider,
-            label=provider,
+            label=provider_display_name(provider),
             kind="platform",
             capabilities=_openai_compatible_provider_capabilities(provider),
         )
         for provider in OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
     ),
     PlatformProviderSpec(
-        provider=PROVIDER_LITSERVE,
+        provider=PROVIDER_INFERENCE,
         label=LINNEX_LOCAL_MODELS_DISPLAY_LABEL,
         kind="platform",
-        capabilities=frozenset({AICapability.EMBEDDING, AICapability.RERANK}),
-        byok_allowed=False,
-    ),
-    PlatformProviderSpec(
-        provider=VOICE_PROVIDER_LITSERVE,
-        label=LINNEX_VOICE_DISPLAY_LABEL,
-        kind="platform",
-        capabilities=frozenset(VOICE_CAPABILITIES),
+        capabilities=frozenset({AICapability.EMBEDDING, AICapability.RERANK, *VOICE_CAPABILITIES}),
         byok_allowed=False,
     ),
     PlatformProviderSpec(
         provider="cloud_ru",
-        label="cloud_ru",
-        kind="platform",
-        capabilities=frozenset({AICapability.VOICE_STT, AICapability.VOICE_TTS}),
-    ),
-    PlatformProviderSpec(
-        provider="yandex",
-        label="yandex",
-        kind="platform",
-        capabilities=frozenset({AICapability.VOICE_STT, AICapability.VOICE_TTS}),
-    ),
-    PlatformProviderSpec(
-        provider="sber",
-        label="sber",
+        label=provider_display_name("cloud_ru"),
         kind="platform",
         capabilities=frozenset({AICapability.VOICE_STT, AICapability.VOICE_TTS}),
     ),
@@ -194,7 +200,11 @@ def platform_provider_specs_for_capability(
     capability: AICapability | str,
 ) -> list[PlatformProviderSpec]:
     cap = normalize_capability(capability)
-    return [spec for spec in PLATFORM_PROVIDER_SPECS if cap in spec.capabilities]
+    return [
+        replace(spec, label=LINNEX_VOICE_DISPLAY_LABEL)
+        if spec.provider == PROVIDER_INFERENCE and cap in VOICE_CAPABILITIES else spec
+        for spec in PLATFORM_PROVIDER_SPECS if cap in spec.capabilities
+    ]
 
 
 def validate_platform_provider_for_capability(provider: str, capability: AICapability | str) -> str:
@@ -209,22 +219,26 @@ def validate_platform_provider_for_capability(provider: str, capability: AICapab
 
 
 __all__ = [
+    "provider_display_name",
     "ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS",
     "AICapability",
     "AIProviderKind",
     "EMBEDDING_PROVIDER_ORDER",
     "EMBEDDING_PROVIDER_SLUGS",
     "LINNEX_LLM_AUTO_MODEL",
+    "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",
     "LINNEX_LOCAL_MODELS_DISPLAY_LABEL",
     "LINNEX_VOICE_DISPLAY_LABEL",
+    "FREE_POOL_CAPABILITIES",
+    "IMAGE_CAPABILITIES",
     "LLM_CAPABILITIES",
     "LLM_CAPABILITY_VALUES",
     "LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER",
     "LLM_PROVIDER_DEFAULT_BASE_URLS",
+    "HUGGINGFACE_HUB_MODELS_URL",
     "LLM_PROVIDER_DEFAULT_MODELS_URLS",
-    "LLM_PROVIDER_DETECTION_HOSTS",
     "LLM_PROVIDER_SMOKE_MODELS",
     "LLM_ROUTING_PROVIDER_SLUGS",
     "OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER",
@@ -236,13 +250,14 @@ __all__ = [
     "PLATFORM_LLM_PROVIDER_ORDER",
     "PLATFORM_LLM_PROVIDER_SLUGS",
     "PLATFORM_PROVIDER_SPECS",
-    "PROVIDER_LITSERVE",
+    "InferenceProvider",
+    "InferenceUnitProvider",
+    "PROVIDER_INFERENCE",
     "PlatformProviderSpec",
     "RERANK_PROVIDER_ORDER",
     "RERANK_PROVIDER_SLUGS",
     "VOICE_CAPABILITIES",
     "VOICE_CAPABILITY_VALUES",
-    "VOICE_PROVIDER_LITSERVE",
     "ZERO_PRICE_LLM_PROVIDER_SLUGS",
     "linnex_llms_model_ref",
     "normalize_capability",

@@ -3,6 +3,7 @@
  * выключенное правило, длинный шаблон и пустой список.
  */
 
+import { voiceSettingsFetch } from './voice-settings-fixture.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -94,6 +95,7 @@ function seedCompany() {
 }
 
 function stubRules(items: RuleItem[]) {
+    const settings = voiceSettingsFetch(realFetch);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         if (url.includes('/pronunciation-rules') && !url.includes('/test')) {
@@ -102,7 +104,7 @@ function stubRules(items: RuleItem[]) {
                 headers: { 'Content-Type': 'application/json' },
             });
         }
-        return realFetch(input, init);
+        return settings(input, init);
     };
 }
 

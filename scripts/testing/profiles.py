@@ -2,11 +2,38 @@
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 
 from scripts.testing.file_acceptance import ROOT
+
+
+def native_capacity(*, cpus: int, memory: int) -> int:
+    """Reserve the stack and browser budget before admitting native builds and disposable OS images."""
+    # On a 48 GiB host, two AVDs, Simulator and the updater together used
+    # 24 GiB of swap. Leave 24 GiB for services and 16 GiB per native job.
+    return max(1, min(3, (cpus - 4) // 4, (memory // (1 << 30) - 24) // 16))
+
+
+def native_pytest_paths(options: dict[str, str]) -> tuple[str, ...]:
+    """One selection for the device launcher and its independent result audit."""
+    if options.get("TIMER_REPLAY") == "1" or options.get("DELIVERY") == "1":
+        return ()
+    if options.get("CALENDAR") == "1":
+        return ("tests/ui/e2e/native_calendar.py",)
+    if options.get("COMPANY") != "1":
+        return ("tests/ui/e2e/native_resume.py",)
+    company = "tests/ui/e2e/native_company.py"
+    if options.get("SLOW") == "1" and not options.get("PUSH"):
+        return ("tests/ui/e2e/native_retry.py", company)
+    return (company,)
+
+
+def standalone_native_paths() -> tuple[str, ...]:
+    prefix = "LINNEX_SIM_"
+    return native_pytest_paths({key.removeprefix(prefix): value for key, value in os.environ.items() if key.startswith(prefix)})
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,14 +48,7 @@ class DeviceCase:
 
     @property
     def pytest_paths(self) -> tuple[str, ...]:
-        if self.name in ("delivery", "timer-replay"):
-            return ()
-        if self.name == "calendar":
-            return ("tests/ui/e2e/native_calendar.py",)
-        if self.name in ("resume", "files"):
-            return ("tests/ui/e2e/native_resume.py",)
-        company = "tests/ui/e2e/native_company.py"
-        return ("tests/ui/e2e/native_retry.py", company) if self.name == "retry" else (company,)
+        return native_pytest_paths(self.options)
 
     def environment(self, index: int) -> dict[str, str]:
         # Each platform enumerates its own queue from zero.
@@ -60,11 +80,26 @@ def device_cases(platform: str) -> Iterator[DeviceCase]:
     )
 
 
-def stress_environment(profile: str, directory: str, token: str) -> dict[str, str]:
-    if profile not in ("smoke", "local", "hard"):
+STRESS_PROFILES = ("smoke", "local", "hard")
+
+
+def stress_environment(profile: str, directory: str) -> dict[str, str]:
+    if profile not in STRESS_PROFILES:
         raise ValueError(profile)
+    # Only the test signing key, scoped to a seeded test account and loopback.
+    from core.config.models import AuthConfig
+    from core.utils.tokens import TokenService
+    from tests.fixtures.test_database_env import TEST_HS256_JWT_SECRET
+
+    token = TokenService(AuthConfig(jwt_secret_key=TEST_HS256_JWT_SECRET)).create_token(
+        "test_user", company_id="system", roles=["owner", "admin"], expires_in=900,
+    )
     return {
         "PROFILE": profile,
+        "STRESS_COMPANY_ID": "system",
+        "K6_NO_USAGE_REPORT": "true",
+        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "no_proxy": "localhost,127.0.0.1,::1",
         "SERVICE": "flows",
         "URL": "http://127.0.0.1:9001",
         "STRESS_NON_INTERACTIVE": "1",
@@ -87,6 +122,11 @@ _SANDBOX = (
     "tests/flows/tools/test_capability_routed_tools.py::test_sandbox_codegen_tool_via_gateway",
     "tests/sandbox",
 )
+LIVE_SPEECH = (
+    "tests/sync/live_employee_voice.py",
+    "tests/ui/e2e/live_sync_employee.py",
+)
+
 _SLICES = {
     "": ("tests",),
     "ui": ("tests/ui",),
@@ -115,9 +155,8 @@ _SLICES = {
     "voice": (
         "tests/sync/test_employee_call_actions.py",
         "tests/sync/test_employee_room.py",
-        "tests/sync/live_employee_voice.py",
+        *LIVE_SPEECH,
         "tests/sync/test_flow_employee_dispatch.py",
-        "tests/ui/e2e/live_sync_employee.py",
         "tests/ui/e2e/test_sync_calls.py::test_employee_picker_two_tiles_and_removal",
         "tests/core/llm_context/",
         "tests/flows/core/resources/test_llm_context_runtime.py",
@@ -150,6 +189,20 @@ def intersects(paths: tuple[str, ...], target: str) -> bool:
         return child == parent or child.startswith((parent + "/", parent + "::", parent + "["))
 
     return any(contains(path, target) or contains(target, path) for path in paths)
+
+
+def needs_live_catalog(paths: tuple[str, ...]) -> bool:
+    return any(intersects(paths, module) for module in (
+        "tests/core/ai/test_platform_model_scoring_live.py",
+        "tests/core/clients/test_llm_external_provider_live.py",
+        "tests/core/clients/test_llm_provider_live_report.py",
+        "tests/flows/core/clients/test_llm_providers.py::TestLLMModelsServiceRealAPI",
+        "tests/router/test_flow_auto.py",
+    ))
+
+
+def needs_live_speech(paths: tuple[str, ...]) -> bool:
+    return any(intersects(paths, module) for module in LIVE_SPEECH)
 
 
 def selection(only: str) -> tuple[str, ...]:

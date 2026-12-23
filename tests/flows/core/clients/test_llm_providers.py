@@ -2,8 +2,8 @@
 Тесты LLM провайдеров и конфигурации нод.
 
 Проверяем:
-- Резолюция api_key и base_url (прямая и через @var:)
-- Определение провайдера по base_url
+- Привязка разрешённого подключения и адреса в рантайме
+- Явный выбор провайдера независимо от base_url
 - Передача параметров из конфига ноды в LLMClient
 - Синхронизация моделей от провайдеров
 """
@@ -21,14 +21,13 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.llm_config import router_connection_id
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.task_names import TASK_SYNC_LLM_MODELS
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
 from core.clients.llm.provider_resolution import (
-    _detect_provider,
     _get_default_base_url,
-    _resolve_var,
 )
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
@@ -44,18 +43,13 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
-from core.types import JsonObject
-from core.variables import VariableResolutionError
-from tests.fixtures.billing import make_test_billing_service
 from tests.flows.fixtures.llm_runner import make_llm_runner
-from tests.flows.fixtures.state import workflow_state
 
 
 def _factory(llm: LLMConfig) -> LLMClientFactory:
     settings = get_settings()
     redis_client = RedisClient(settings.database.redis_url)
     return LLMClientFactory(
-        make_test_billing_service(),
         CandidateCooldownStore(redis_client),
         PlatformFreeModelsCache(redis_client, settings),
         llm,
@@ -75,189 +69,74 @@ def transport_mode() -> Generator[None]:
                 os.environ[key] = value
 
 
-class TestResolveVar:
-    """Тесты резолюции @var: переменных."""
-
-    def test_resolve_var_none_returns_none(self):
-        """None value возвращает None."""
-        result = _resolve_var(None, None)
-        assert result is None
-
-    def test_resolve_var_empty_returns_none(self):
-        """Пустая строка возвращает None."""
-        result = _resolve_var("", None)
-        assert result is None
-
-    def test_resolve_var_direct_value_returned_as_is(self):
-        """Прямое значение (без @var:) возвращается без изменений."""
-        result = _resolve_var("sk-test-key-123", None)
-        assert result == "sk-test-key-123"
-
-    def test_resolve_var_from_state_variables(self, unique_id: str) -> None:
-        """@var:key резолвится из state.variables."""
-        state = workflow_state(
-            flow_id="test",
-            unique_id=unique_id,
-            user_id="test-user",
-            variables={"my_api_key": "sk-resolved-key"},
-        )
-        result = _resolve_var("@var:my_api_key", state.variables)
-        assert result == "sk-resolved-key"
-
-    def test_resolve_var_missing_key_raises_error(self, unique_id: str) -> None:
-        """Отсутствующий ключ вызывает VariableResolutionError."""
-        state = workflow_state(
-            flow_id="test",
-            unique_id=unique_id,
-            user_id="test-user",
-            variables={"other_key": "value"},
-        )
-        with pytest.raises(VariableResolutionError):
-            _ = _resolve_var("@var:missing_key", state.variables)
-
-    def test_resolve_var_no_state_raises_error(self):
-        """@var: без state вызывает VariableResolutionError."""
-        with pytest.raises(VariableResolutionError):
-            _ = _resolve_var("@var:my_key", None)
-
-    def test_resolve_var_empty_variables_raises_error(self, unique_id: str) -> None:
-        """@var: с пустыми variables вызывает VariableResolutionError."""
-        state = workflow_state(
-            flow_id="test", unique_id=unique_id, user_id="test-user", variables={}
-        )
-        with pytest.raises(VariableResolutionError):
-            _ = _resolve_var("@var:my_key", state.variables)
-
-
-class TestDetectProvider:
-    """Тесты определения провайдера по base_url."""
-
-    def test_detect_provider_openrouter(self):
-        """Определяет openrouter по base_url."""
-        result = _detect_provider("https://openrouter.ai/api/v1")
-        assert result == "openrouter"
-
-    def test_detect_provider_bothub(self):
-        """Определяет bothub по base_url."""
-        result = _detect_provider("https://bothub.chat/api/v2/openai/v1")
-        assert result == "bothub"
-
-    def test_detect_provider_openai(self):
-        """Определяет openai по base_url."""
-        result = _detect_provider("https://api.openai.com/v1")
-        assert result == "openai"
-
-    def test_detect_provider_none_for_litserve_rag_url(self):
-        """LitServe больше не является LLM provider."""
-        result = _detect_provider("http://127.0.0.1:8014/v1")
-        assert result is None
-
-    def test_detect_provider_yandex(self):
-        result = _detect_provider("https://llm.api.cloud.yandex.net/v1")
-        assert result == "yandex"
-
-    @pytest.mark.parametrize(
-        ("url", "provider"),
-        [
-            ("https://api.groq.com/openai/v1", "groq"),
-            ("https://api.cerebras.ai/v1", "cerebras"),
-            ("https://generativelanguage.googleapis.com/v1beta/openai", "google"),
-            ("https://router.huggingface.co/v1", "huggingface"),
-            ("https://integrate.api.nvidia.com/v1", "nvidia"),
-            ("https://api.mistral.ai/v1", "mistral"),
-            ("https://api.z.ai/api/paas/v4", "zai"),
-            ("https://api.sambanova.ai/v1", "sambanova"),
-            ("https://api.deepinfra.com/v1/openai", "deepinfra"),
-        ],
-    )
-    def test_detect_provider_external_openai_compatible(self, url: str, provider: str):
-        result = _detect_provider(url)
-        assert result == provider
-
-    def test_detect_provider_none_for_unknown(self):
-        """None для неизвестного URL."""
-        result = _detect_provider("https://custom.llm.provider/v1")
-        assert result is None
-
-    def test_detect_provider_none_for_empty(self):
-        """None для пустого URL."""
-        result = _detect_provider(None)
-        assert result is None
-        result = _detect_provider("")
-        assert result is None
-
-
 class TestLLMTransportWithCustomCredentials:
-    @pytest.mark.parametrize(
-        ("provider", "url", "key", "variables", "expected_provider"),
-        [
-            (None, "https://api.openai.com/v1", "custom-key", {}, "openai"),
-            (None, "@var:endpoint", "@var:token", {"token": "custom-key", "endpoint": "https://bothub.chat/api/v2/openai/v1"}, "bothub"),
-            (None, "https://openrouter.ai/api/v1", "custom-key", {}, "openrouter"),
-            ("bothub", "https://proxy.example/v1", "custom-key", {}, "bothub"),
-        ],
-    )
-    def test_explicit_or_detected_provider(
-        self, provider: str | None, url: str, key: str, variables: JsonObject, expected_provider: str,
-    ) -> None:
-        config = LLMConfig(
-            provider="openai", default_model="gpt-4", default_strategy="configured",
-            openrouter=OpenRouterProviderConfig(site_url="https://example.com", site_name="Test"),
-        )
+    @pytest.mark.parametrize("url", [
+        "https://api.openai.com/v1", "https://openrouter.ai/api/v1", "https://bothub.chat/api/v2/openai/v1",
+        "https://llm.api.cloud.yandex.net/v1", "https://api.groq.com/openai/v1", "https://api.cerebras.ai/v1",
+        "https://generativelanguage.googleapis.com/v1beta/openai", "https://router.huggingface.co/v1",
+        "https://integrate.api.nvidia.com/v1", "https://api.mistral.ai/v1", "https://api.z.ai/api/paas/v4",
+        "https://api.sambanova.ai/v1", "https://api.deepinfra.com/v1/openai", "https://example.test/v1",
+        "https://example.test/api.openai.com/v1", "@var:endpoint",
+    ])
+    def test_url_cannot_choose_provider(self, url: str) -> None:
+        with transport_mode(), pytest.raises(ValueError, match="provider and model"):
+            _ = _factory(LLMConfig()).create(model_name="gpt-4", connection_id="a" * 64, base_url=url)
+
+    @pytest.mark.parametrize(("provider", "model"), [
+        (None, "openai:gpt-4"), ("openai", None), (None, "gpt-4"), (None, None),
+    ])
+    def test_incomplete_choice_does_not_inherit_transport(self, provider: str | None, model: str | None) -> None:
+        with transport_mode(), pytest.raises(ValueError, match="provider and model"):
+            _ = _factory(LLMConfig()).create(provider=provider, model_name=model, connection_id="a" * 64)
+
+    def test_model_id_is_opaque_and_cannot_redirect_a_candidate(self) -> None:
         with transport_mode():
-            client = _factory(config).create(
-                model_name="gpt-4", api_key=key, base_url=url, provider=provider, variables=variables,
+            client = _factory(LLMConfig()).create(
+                provider="openai", model_name="openrouter:gpt-4", connection_id="b" * 64,
+                base_url="https://example.test/v1",
             )
         assert isinstance(client, LLMClient)
-        assert client.api_key == "custom-key"
-        assert client.base_url == variables.get("endpoint", url)
-        assert client.model == "gpt-4"
-        assert client.llm_provider == expected_provider
-        assert ("HTTP-Referer" in client.default_headers) == (expected_provider == "openrouter")
+        assert (client.llm_provider, client.model) == ("openai", "openrouter:gpt-4")
+
+    @pytest.mark.parametrize("primary", ["openai", "linnex_llm"])
+    def test_fallback_requires_its_own_provider(self, primary: str) -> None:
+        with transport_mode(), pytest.raises(ValueError, match=r"fallback_models\[0\].provider"):
+            _ = _factory(LLMConfig()).create(
+                provider=primary, model_name="auto" if primary == "linnex_llm" else "gpt-4",
+                fallback_models=[{"model": "backup"}],
+            )
+
+    @pytest.mark.parametrize("provider", ["openai", "bothub", "openrouter", "custom_openai_compatible"])
+    def test_explicit_provider(self, provider: str) -> None:
+        url = "https://proxy.example/v1"
+        reference = router_connection_id("custom:team", "ciphertext")
+        with transport_mode():
+            client = _factory(LLMConfig()).create(
+                model_name="gpt-4", connection_id=reference, base_url=url, provider=provider,
+            )
+        assert isinstance(client, LLMClient)
+        assert client.connection_id == reference and client.base_url == url
+        assert client.model == "gpt-4" and client.llm_provider == provider
+        assert all("api_key" not in candidate.model_dump() for candidate in client.static_candidates)
 
 
 class TestLlmNodeLLMConfig:
-    @pytest.mark.parametrize("use_variables", [False, True], ids=["typed", "dict"])
-    async def test_runner_creates_configured_client(
-        self, di: FlowsDi, unique_id: str, use_variables: bool,
-    ) -> None:
-        supplied = NodeLLMConfig(
-            model="gpt-4-turbo", temperature=0.5, provider="bothub", api_key="node-key",
-            base_url="https://bothub.chat/api/v2/openai/v1", max_tokens=777,
-        )
-        node = NodeConfig(
-            node_id="test_node", node_type=NodeType.LLM_NODE, name="Test", prompt="Test", llm=supplied,
-        )
-        if use_variables:
-            node = NodeConfig.model_validate({
-                **node.model_dump(mode="json"),
-                "llm": {
-                    "model": "claude-3", "temperature": 0.7, "provider": "openrouter",
-                    "api_key": "@var:my_key", "base_url": "@var:my_url", "max_tokens": 555,
-                },
-            })
-        state = workflow_state(
-            flow_id="test",
-            unique_id=unique_id,
-            user_id="test-user",
-            variables={"my_key": "variable-key", "my_url": "https://openrouter.ai/api/v1"},
-        )
-        deps = di.node_constructor
+    @pytest.mark.parametrize("as_dict", [False, True], ids=["typed", "dict"])
+    async def test_runner_creates_configured_client(self, di: FlowsDi, as_dict: bool) -> None:
+        supplied = NodeLLMConfig(model="chat", temperature=0.5, provider="openrouter", max_tokens=777)
+        node = NodeConfig(node_id="test_node", node_type=NodeType.LLM_NODE, name="Test", prompt="Test", llm=supplied)
+        if as_dict:
+            node = NodeConfig.model_validate(node.model_dump(mode="json"))
         runner = make_llm_runner(di=di, node_config=node, prompt="Test")
         clear_context()
-        effective = await resolve_effective_llm_config_for_node(
-            node, state.llm_selection, llm_models_service=deps.llm_models_service,
-        )
+        effective = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
         with transport_mode():
-            client, limit = runner._resolve_llm_client(state, effective_llm=effective)
+            client, limit = runner._resolve_llm_client(effective_llm=effective)
         assert isinstance(client, LLMClient)
-        assert client.model == ("claude-3" if use_variables else "gpt-4-turbo")
-        assert client.temperature == (0.7 if use_variables else 0.5)
-        assert client.llm_provider == ("openrouter" if use_variables else "bothub")
-        assert client.api_key == ("variable-key" if use_variables else "node-key")
-        assert client.base_url == ("https://openrouter.ai/api/v1" if use_variables else supplied.base_url)
-        assert client.max_tokens == limit == (555 if use_variables else 777)
-        assert client.billing.cost_origin == effective.cost_origin
+        assert client.model == "chat" and client.temperature == 0.5
+        assert client.llm_provider == "openrouter" and client.connection_id
+        assert client.max_tokens == limit == 777
+        assert client.billing.cost_origin == effective.cost_origin == "platform"
 
 
 def _llm_sync_interval(unique_id: str) -> int:
@@ -653,7 +532,7 @@ class TestLLMTransportYandex:
             (False, "platform-folder", None, "platform-folder"),
             (False, "", None, None),
             (True, "platform-folder", "user-folder", "user-folder"),
-            (True, "platform-folder", None, "platform-folder"),
+            (True, "platform-folder", None, None),
             (True, None, None, None),
         ],
     )
@@ -673,8 +552,8 @@ class TestLLMTransportYandex:
             with transport_mode():
                 client = _factory(config).create(
                     model_name="gpt://other/yandexgpt-5.1/latest" if custom else "yandexgpt",
-                    provider="yandex" if custom else None, base_url=url if custom else None,
-                    api_key="user-key" if custom else None, folder_id=selected_folder,
+                    provider="yandex", base_url=url if custom else None,
+                    connection_id=router_connection_id("yandex", "user-key") if custom else None, folder_id=selected_folder,
                 )
             assert isinstance(client, LLMClient)
             return client
@@ -685,8 +564,8 @@ class TestLLMTransportYandex:
             return
         client = create()
         assert client.base_url == url
-        assert client.default_headers["x-folder-id"] == expected
-        assert client.default_headers["Authorization"] == ("Api-Key user-key" if custom else "Api-Key platform-key")
+        assert client.static_candidates[0].folder_id == expected
+        assert client.connection_id == router_connection_id("yandex", "user-key" if custom else "platform-key")
         if custom:
             assert client.model == f"gpt://{expected}/yandexgpt-5.1/latest"
 

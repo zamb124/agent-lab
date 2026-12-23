@@ -13,12 +13,7 @@ from core.ai.embedding_client import AIEmbeddingClient
 from core.ai.runtime import create_embedding_client_from_runtime
 from core.billing.service import BillingService
 from core.config import get_settings
-from core.config.llm_openai_compat import (
-    llm_provider_block,
-    yandex_provider_http_headers,
-)
-from core.config.models import RAGProviderConfig, YandexLLMProviderConfig
-from core.config.testing import is_testing
+from core.config.models import RAGProviderConfig
 from core.files.file_ref import FileRef
 from core.files.object_store.gate import FileHandle
 from core.files.reader import FileReader, ReadFileArgs
@@ -55,12 +50,6 @@ from core.utils.time import parse_instant, utcnow
 
 logger = get_logger(__name__)
 # Значения из шаблонного conf.json — не отправлять в OpenRouter как ключ
-_EMBEDDING_API_KEY_PLACEHOLDERS: frozenset[str] = frozenset(
-    {
-        "YOUR_EMBEDDING_API_KEY",
-        "YOUR_OPENROUTER_API_KEY",
-    }
-)
 
 # Конфигурация текстового поиска lexical-канала. Должна совпадать с конфигом
 # generated column ``vector_documents.content_tsv`` (миграция 0005_weighted_lexical_search):
@@ -381,20 +370,6 @@ def _freshness_score_and_provenance(
     return base_score * multiplier, freshness_provenance
 
 
-def _normalize_embedding_api_key(raw: str | None) -> str:
-    if raw is None:
-        return ""
-    s = str(raw).strip()
-    if not s or s in _EMBEDDING_API_KEY_PLACEHOLDERS:
-        return ""
-    return s
-
-
-def deterministic_embeddings_enabled() -> bool:
-    """Тестовый контур или rag.embedding.mock: клиент без внешнего embedding API."""
-    return is_testing() or get_settings().rag.embedding.mock
-
-
 class PgVectorProvider(BaseRAGProvider):
     """
     RAG провайдер на базе pgvector.
@@ -410,21 +385,17 @@ class PgVectorProvider(BaseRAGProvider):
     ) -> None:
         super().__init__(config)
 
-        rag_url = config.db_url
-        if rag_url is None or rag_url == "":
-            rag_url = get_settings().database.rag_url
-        if rag_url is None or rag_url == "":
+        if not get_settings().database.rag_url:
             raise ValueError("DATABASE__RAG_URL is not configured")
 
         if embedding_runtime is None:
             raise ValueError("embedding runtime is required for pgvector")
-        api_key = _normalize_embedding_api_key(config.embedding_api_key) or None
 
+        self.embedding_space: str = embedding_runtime.space_id
         timeout = config.timeout
 
         model = embedding_runtime.model
         dimension = embedding_runtime.dimension
-        embedding_base_url = embedding_runtime.base_url
         mrl_output_dimension = embedding_runtime.mrl_output_dimension
 
         if not model:
@@ -432,39 +403,15 @@ class PgVectorProvider(BaseRAGProvider):
         if not dimension:
             raise ValueError("embedding.dimension is required in configuration")
 
-        embedding_extra_headers = dict(embedding_runtime.extra_request_headers or {})
-        root_for_yandex_check = (embedding_base_url or "").strip()
-        if embedding_runtime.cost_origin == "platform" and (
-            embedding_runtime.provider == "yandex"
-            or "llm.api.cloud.yandex.net" in root_for_yandex_check
-        ):
-            yc_raw = llm_provider_block(get_settings().llm, "yandex")
-            if not isinstance(yc_raw, YandexLLMProviderConfig):
-                raise ValueError(
-                    "Embedding provider/base_url points to Yandex: set the llm.yandex block "
-                    + "(api_key, folder_id)."
-                )
-            embedding_extra_headers = {
-                **yandex_provider_http_headers(yc_raw),
-                **embedding_extra_headers,
-            }
-
-        use_deterministic_embeddings = deterministic_embeddings_enabled()
         self._embedding_client: AIEmbeddingClient = create_embedding_client_from_runtime(
             billing_service=billing_service,
             provider=embedding_runtime.provider,
             cost_origin=embedding_runtime.cost_origin,
             model=model,
-            base_url=embedding_base_url or None,
-            api_key=api_key,
             timeout=timeout,
             dimension=dimension,
             mrl_output_dimension=mrl_output_dimension,
-            extra_headers=embedding_extra_headers or None,
-            deterministic=use_deterministic_embeddings,
         )
-        if use_deterministic_embeddings:
-            logger.info("rag.pgvector.mock.embeddings")
 
         query_instruction = embedding_runtime.query_instruction
         self._query_instruction: str | None = (
@@ -490,10 +437,6 @@ class PgVectorProvider(BaseRAGProvider):
     def embedding_client(self) -> AIEmbeddingClient:
         """Embedding client pgvector for background orchestrators."""
         return self._embedding_client
-
-    def embedding_model_name(self) -> str:
-        """Идентификатор текущей модели эмбеддинга для записи в embedding_model."""
-        return self._embedding_client.model
 
     def _query_embedding_text(self, query: str) -> str:
         """
@@ -674,7 +617,7 @@ class PgVectorProvider(BaseRAGProvider):
                 f"embedding client returned {len(embeddings)} vectors for {len(chunks)} chunks"
             )
         embedding_tokens = self._embedding_client.count_tokens(chunks)
-        embedding_model = self.embedding_model_name()
+        embedding_space = self.embedding_space
         indexing_runtime["embedding"] = require_json_object(
             self._embedding_client.runtime_snapshot(embedding_tokens=embedding_tokens),
             "embedding runtime",
@@ -700,7 +643,7 @@ class PgVectorProvider(BaseRAGProvider):
                     document_name=document_name,
                     content=chunk.content,
                     embedding=emb,
-                    embedding_model=embedding_model,
+                    embedding_space=embedding_space,
                     chunk_index=chunk.chunk_index,
                     total_chunks=chunk.total_chunks,
                     metadata=_chunk_storage_metadata(
@@ -876,34 +819,6 @@ class PgVectorProvider(BaseRAGProvider):
                 out[key] = "ready"
         return out
 
-    async def fetch_stale_chunks_for_reembed(
-        self,
-        *,
-        limit: int,
-        target_embedding_model: str,
-        company_models: dict[str, str] | None = None,
-    ) -> list[tuple[str, str, str]]:
-        """Кандидаты на перевекторизацию: (id, content, company_id)."""
-        return await VectorDocument.stale_id_content_company_rows_by_company_rank_asc(
-            limit=limit,
-            target_embedding_model=target_embedding_model,
-            company_models=company_models or {},
-        )
-
-    async def write_reembed_chunk_embeddings(
-        self,
-        doc_embeddings: list[tuple[str, str, list[float]]],
-        target_embedding_model: str,
-        *,
-        company_id: str,
-    ) -> int:
-        """Обновляет векторы неизменённых фрагментов одной компании."""
-        return await VectorDocument.update_embedding_and_model(
-            doc_embeddings,
-            target_embedding_model,
-            company_id=company_id,
-        )
-
     @override
     async def delete_orphan_company_chunks(self, *, limit: int) -> int:
         """Удаляет чанки без company_id."""
@@ -920,7 +835,7 @@ class PgVectorProvider(BaseRAGProvider):
         filters: RAGMetadataFilter | None = None,
         search_options: RAGSearchOptions | None = None,
     ) -> list[RAGSearchResult]:
-        embedding_model = self.embedding_model_name()
+        embedding_space = self.embedding_space
         channels = search_options.channels if search_options is not None else None
         use_hybrid_rrf = channels is not None and channels.semantic and channels.lexical
 
@@ -932,7 +847,7 @@ class PgVectorProvider(BaseRAGProvider):
                 query=query,
                 limit=limit,
                 filters=filters,
-                embedding_model=embedding_model,
+                embedding_space=embedding_space,
                 rrf_k=search_options.rrf_k,
                 per_channel_top_k=search_options.per_channel_top_k,
                 freshness_weight=search_options.freshness_weight,
@@ -964,7 +879,7 @@ class PgVectorProvider(BaseRAGProvider):
         limit_placeholder = binder.next_index()
         rows = await VectorDocument.rows_with_similarity_by_distance_asc(
             namespace_id=namespace_id,
-            embedding_model=embedding_model,
+            embedding_space=embedding_space,
             query_embedding=query_embedding,
             filter_sql=filter_sql,
             filter_params=binder.params,
@@ -1004,7 +919,7 @@ class PgVectorProvider(BaseRAGProvider):
         query: str,
         limit: int,
         filters: RAGMetadataFilter | None,
-        embedding_model: str,
+        embedding_space: str,
         rrf_k: int | None = None,
         per_channel_top_k: int | None = None,
         freshness_weight: float | None = None,
@@ -1021,47 +936,31 @@ class PgVectorProvider(BaseRAGProvider):
             and freshness_weight > 0.0
             and freshness_half_life_days is not None
         )
-        binder = _Binder(3)
+        binder = _Binder(6)
         filter_sql = ""
         if filters is not None:
             validate_metadata_filters(filters)
             filter_sql = " AND " + _metadata_filter_sql(binder, filters)
-        limit_placeholder = binder.next_index()
-        lexical_binder = _Binder(3)
-        lexical_filter = ""
-        if filters is not None:
-            lexical_filter = " AND " + _metadata_filter_sql(lexical_binder, filters)
-        lexical_limit = lexical_binder.next_index()
-        (
-            semantic_ids,
-            lexical_ids,
-        ) = await VectorDocument.semantic_by_distance_and_lexical_by_ts_rank_desc_chunk_ids(
+        semantic_ids, lexical_ids, by_id, headline_by_id = await VectorDocument.hybrid_candidates_by_rank_asc(
             namespace_id=namespace_id,
-            embedding_model=embedding_model,
+            embedding_space=embedding_space,
             query_embedding=query_embedding,
             query=query,
             lexical_config=LEXICAL_TS_CONFIG,
-            semantic_filter_sql=filter_sql,
-            semantic_params=binder.params,
-            semantic_limit_placeholder=limit_placeholder,
-            lexical_filter_sql=lexical_filter,
-            lexical_params=lexical_binder.params,
-            lexical_limit_placeholder=lexical_limit,
+            headline_options=TS_HEADLINE_OPTIONS,
+            filter_sql=filter_sql,
+            filter_params=binder.params,
             per_channel=per_channel,
         )
         fused = reciprocal_rank_fusion([semantic_ids, lexical_ids], k=rrf_k_int)
         if not fused:
             return []
         candidate_pairs = fused if freshness_enabled else fused[:limit]
-        candidate_ids = [doc_id for doc_id, _score in candidate_pairs]
-        by_id = await VectorDocument.found_by_ids(candidate_ids)
         scored: list[tuple[str, float]] = []
         now = utcnow()
         freshness_provenance: dict[str, RAGMetadata] = {}
         for doc_id, rrf_score in candidate_pairs:
-            doc = by_id.get(doc_id)
-            if doc is None:
-                continue
+            doc = by_id[doc_id]
             final_score = float(rrf_score)
             if (
                 freshness_enabled
@@ -1078,20 +977,9 @@ class PgVectorProvider(BaseRAGProvider):
             scored.append((doc_id, final_score))
         scored = _pairs_by_score_desc(scored)
         top = scored[:limit]
-        top_ids = [doc_id for doc_id, _score in top]
-        if not top_ids:
-            return []
-        headline_by_id = await VectorDocument.stripped_headlines_by_id(
-            doc_ids=top_ids,
-            query=query,
-            lexical_config=LEXICAL_TS_CONFIG,
-            headline_options=TS_HEADLINE_OPTIONS,
-        )
         ordered: list[RAGSearchResult] = []
         for doc_id, final_score in top:
-            doc = by_id.get(doc_id)
-            if doc is None:
-                continue
+            doc = by_id[doc_id]
             provenance: RAGMetadata = {"channel": "hybrid_rrf", "rrf_k": rrf_k_int}
             if doc_id in freshness_provenance:
                 provenance.update(freshness_provenance[doc_id])

@@ -115,7 +115,7 @@ Experience — `fact` с `attributes.kind=experience` о собственных 
 - `attributes` в обновлении сущности — полный новый JSONB-документ: отсутствующий ключ удаляется. `[без гейта]`
 - Ответ — сама модель (`NetworkleSuggest`, `NetworkleTask`, `Relationship`); манифест интеграций — один `IntegrationManifestItem` и в списке интеграций, и в `NamespaceResponse.integration_badges`. `[без гейта]`
 - Push (`apps/networkle/events.py`): доменные `networkle/entity/created|updated|deleted` (`NetworkleEntityEventPayload`, вход триггеров `platform_event`); UI — `networkle/note/updated`, `networkle/task/updated`, `networkle/daily_summary/updated`, `networkle/period_summary/updated`. `networkle/note/updated` уходит компании (`publish_event_to_company`).
-- Задачи — `apps/networkle/tasks/task_names.py`: очередь `networkle` — анализ, починка черновика, Markdown, импорт знаний, интеграции, suggests, reembed; очередь `networkle_summary` — сводки.
+- Задачи — `apps/networkle/tasks/task_names.py`: очередь `networkle` — анализ, починка черновика, Markdown, импорт знаний, интеграции, suggests. Очередь `networkle_summary` — сводки. Переиндексацией векторов управляет очередь `rag` → `rag.mdc`.
 
 ## Интеграции
 

@@ -8,6 +8,9 @@ import pytest_asyncio
 
 from apps.flows.di import FlowsDi
 from core.billing.service import BillingService
+from tests.fixtures.router_gateway import catalog_router as catalog_router
+from tests.fixtures.router_gateway import control as control
+from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.service_processes import ServiceProcesses
 
 

@@ -2,7 +2,7 @@
  * GET /flows/api/v1/flows/{flow_id}/voice-session-query — готовые query-параметры Voice WS.
  *
  * Ответ `query` содержит все непустые поля из мержа профиля речи flow+ветки (STT/TTS/VAD,
- * `language`, частоты и т.д.), сериализованные как для `apps/voice/api/session.py`. На
+ * `stt_language`, `tts_language`, `tts_response_format`, частоты и т.д.), сериализованные как для `apps/voice/api/session.py`. На
  * бэкенде дополнительно tier-резолвится и подставляется в `tts_voice` то же значение, что
  * дал бы `voice_resolver` для WS (профиль → company → deployment). Параметры STT/TTS/VAD,
  * которых нет в профиле, в `query` не попадают — на шлюзе voice они по-прежнему резолвятся

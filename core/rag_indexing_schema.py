@@ -46,7 +46,7 @@ IndexProfileSplitStrategy = Literal[
 
 
 class IndexProfileSplitConfig(BaseModel):
-    """Параметры нарезки FileExtract на чанки (Chonkie + fixed-token tiktoken)."""
+    """Параметры нарезки FileExtract на чанки (tiktoken и tree-sitter)."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
@@ -88,7 +88,6 @@ class RerankerSearchDefaults(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = True
-    url: str | None = None
     max_candidates: int | None = Field(default=None, gt=0)
 
 

@@ -11,11 +11,9 @@ from httpx2 import AsyncClient
 
 from apps.voice.providers.streaming_adapters import (
     StreamingSTTProvider,
-    StreamingTTSProvider,
     StreamingVADProvider,
 )
 from core.clients.stt_client import MockSTTClient
-from core.clients.tts_client import MockTTSClient
 from core.clients.vad_client import MockVADClient
 from tests.voice.builders import VoiceSockets
 
@@ -88,18 +86,6 @@ def test_voice_ws_stt_pipeline_produces_no_error(
         # Тишина — должна триггернуть flush_buffer()
         for _ in range(10):
             ws.send_bytes(silence)
-
-
-@pytest.mark.asyncio
-@pytest.mark.timeout(10)
-async def test_mock_tts_provider_synthesizes_bytes() -> None:
-    """Mock TTS через StreamingTTSProvider и MockTTSClient синтезирует непустые байты."""
-    tts = StreamingTTSProvider(tts_client=MockTTSClient())
-    await tts.init()
-    audio = await tts.synthesize("Привет мир")
-
-    assert isinstance(audio, bytes)
-    assert len(audio) > 0
 
 
 @pytest.mark.asyncio

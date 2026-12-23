@@ -12,9 +12,7 @@
     "main": {
       "prompt": "prompts/main.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.3,
-        "provider": "linnex_llm"
+        "temperature": 0.3
       },
       "tools": [],
       "output_key": "response",
@@ -30,9 +28,7 @@
         "main": {
           "prompt": "prompts/describe.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.7,
-            "provider": "linnex_llm"
+            "temperature": 0.7
           },
           "tools": [],
           "output_key": "response",
@@ -48,9 +44,7 @@
         "main": {
           "prompt": "prompts/suggest_options.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.4,
-            "provider": "linnex_llm"
+            "temperature": 0.4
           },
           "tools": [],
           "structured_output": true,
@@ -69,9 +63,7 @@
           "prompt": "prompts/describe_photo.md",
           "llm_capability": "llm_vision",
           "llm": {
-            "model": "auto",
-            "temperature": 0.7,
-            "provider": "linnex_llm"
+            "temperature": 0.7
           },
           "tools": [],
           "output_key": "response",
@@ -87,10 +79,6 @@
         "main": {
           "prompt": "prompts/enhance_photo.md",
           "llm_capability": "image_edit",
-          "llm": {
-            "model": "auto",
-            "provider": "linnex_llm"
-          },
           "tools": [],
           "output_key": "response",
           "node_type": "llm_node"
@@ -105,10 +93,6 @@
         "main": {
           "prompt": "prompts/generate_photo.md",
           "llm_capability": "image_gen",
-          "llm": {
-            "model": "auto",
-            "provider": "linnex_llm"
-          },
           "tools": [],
           "output_key": "response",
           "node_type": "llm_node"
@@ -123,9 +107,7 @@
         "main": {
           "prompt": "prompts/parse_menu.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "tools": [],
           "structured_output": true,
@@ -143,9 +125,7 @@
         "main": {
           "prompt": "prompts/describe_shop.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.7,
-            "provider": "linnex_llm"
+            "temperature": 0.7
           },
           "tools": [],
           "output_key": "response",
@@ -161,10 +141,6 @@
         "main": {
           "prompt": "prompts/generate_cover.md",
           "llm_capability": "image_gen",
-          "llm": {
-            "model": "auto",
-            "provider": "linnex_llm"
-          },
           "tools": [],
           "output_key": "response",
           "node_type": "llm_node"
@@ -179,10 +155,6 @@
         "main": {
           "prompt": "prompts/generate_logo.md",
           "llm_capability": "image_gen",
-          "llm": {
-            "model": "auto",
-            "provider": "linnex_llm"
-          },
           "tools": [],
           "output_key": "response",
           "node_type": "llm_node"

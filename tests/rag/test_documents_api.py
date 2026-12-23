@@ -266,11 +266,11 @@ async def test_get_document_content(
     rag_client,
     unique_namespace_name,
     auth_headers_system,
-    provider_litserve_service,
+    inference_service,
     rag_worker,
 ):
     """GET /namespaces/{id}/documents/{doc_id}/content возвращает склеенный markdown."""
-    _ = provider_litserve_service, rag_worker
+    _ = inference_service, rag_worker
     ns_response = await rag_client.post(
         "/rag/api/v1/namespaces",
         json={"name": unique_namespace_name},

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable
+from contextlib import AsyncExitStack
 from typing import Annotated
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
@@ -27,24 +28,19 @@ from apps.voice.services.voice_session import VoiceSession
 from apps.voice.workers.stt_worker import VadCallbackState, run_stt_worker
 from apps.voice.workers.ws_receiver import run_ws_receiver
 from core.ai.runtime import create_voice_tts_streamer
-from core.authz.errors import AuthzDenied
-from core.authz.models import AuthzObject
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.service import BALANCE_BLOCK_OPERATION_SPEECH
 from core.billing.speech_usage import require_speech_billing_subjects
-from core.clients.speech_override import (
-    SpeechOverride,
-    SpeechOverrideProviderName,
-    SpeechProviderName,
-)
-from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VAD_PROVIDER_IDS
-from core.context import get_context, reset_context, set_context
+from core.clients.speech_override import VoiceSessionQuery
+from core.context import reset_context, set_context
 from core.di.boundary import require_di
 from core.logging import get_logger
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from core.request_scope import require_company_viewer
 from core.utils.background import run_with_log_context
 from core.utils.tokens import get_token_service
+from core.websocket import WsCommandError
 
 logger = get_logger(__name__)
 
@@ -54,35 +50,6 @@ router = APIRouter(
 )
 
 _HEARTBEAT_INTERVAL_S = 30.0
-
-
-async def _require_company_view_when_user_context(
-    di: Di,
-    *,
-    company_id: str,
-) -> None:
-    context = get_context()
-    if context is None or context.active_company is None:
-        return
-    await di.authz_service.require_can_view(AuthzObject.company(company_id))
-
-
-def _speech_provider_name(value: str | None) -> SpeechProviderName | None:
-    if value is None:
-        return None
-    for provider in STT_TTS_PROVIDER_IDS:
-        if provider == value:
-            return provider
-    raise ValueError(f"Unsupported speech provider: {value!r}")
-
-
-def _speech_override_provider_name(value: str | None) -> SpeechOverrideProviderName | None:
-    if value is None:
-        return None
-    for provider in VAD_PROVIDER_IDS:
-        if provider == value:
-            return provider
-    raise ValueError(f"Unsupported VAD provider: {value!r}")
 
 
 async def _open_voice_session_context(websocket: WebSocket, company_id: str) -> Context:
@@ -110,59 +77,15 @@ async def _open_voice_session_context(websocket: WebSocket, company_id: str) -> 
     )
 
 
+class VoiceSessionParams(VoiceSessionQuery):
+    company_id: str
+
+
 @router.websocket("/{session_id}")
 async def voice_session(
     websocket: WebSocket,
     session_id: str,
-    company_id: Annotated[
-        str,
-        Query(description="ID компании, в контексте которой работает сессия."),
-    ],
-    stt_provider_name: Annotated[
-        str | None,
-        Query(description="Override STT провайдера для сессии."),
-    ] = None,
-    stt_model: Annotated[
-        str | None,
-        Query(description="Override STT модели."),
-    ] = None,
-    tts_provider_name: Annotated[
-        str | None,
-        Query(description="Override TTS провайдера."),
-    ] = None,
-    tts_model: Annotated[
-        str | None,
-        Query(description="Override TTS модели."),
-    ] = None,
-    tts_voice: Annotated[
-        str | None,
-        Query(description="Override TTS голоса."),
-    ] = None,
-    tts_sample_rate: Annotated[
-        int | None,
-        Query(description="Override частоты дискретизации TTS (Гц)."),
-    ] = None,
-    vad_provider_name: Annotated[
-        str | None,
-        Query(description="Override VAD провайдера."),
-    ] = None,
-    vad_sample_rate: Annotated[
-        int | None,
-        Query(description="Override частоты дискретизации VAD (Гц)."),
-    ] = None,
-    vad_threshold: Annotated[
-        float | None,
-        Query(description="Override порога детекции VAD [0..1]."),
-    ] = None,
-    language: Annotated[
-        str | None,
-        Query(
-            description=(
-                "Язык сессии (ISO 639-1): STT и выбор TTS-модели платформенного voice-провайдера "
-                "по `synthesis_locale` в каталоге."
-            ),
-        ),
-    ] = None,
+    params: Annotated[VoiceSessionParams, Query()],
 ) -> None:
     """WebSocket сессия: PCM uplink + text/PCM downlink.
 
@@ -170,6 +93,7 @@ async def voice_session(
     ``SpeechOverride``); иначе берутся per-company overrides или
     deployment-default из ``settings.voice.<kind>``.
     """
+    company_id = params.company_id
     if company_id == "":
         await websocket.close(code=1008)
         return
@@ -187,19 +111,22 @@ async def voice_session(
         return
 
     context_token = set_context(session_context)
-    di = require_di(websocket, VoiceDi)
+    try:
+        async with AsyncExitStack() as resources:
+            await _serve_session(websocket, session_id, params, require_di(websocket, VoiceDi), resources)
+    finally:
+        reset_context(context_token)
 
-    tts_voice_q: str | None
-    if isinstance(tts_voice, str):
-        stripped = tts_voice.strip()
-        tts_voice_q = stripped if stripped != "" else None
-    else:
-        tts_voice_q = None
 
+async def _serve_session(
+    websocket: WebSocket, session_id: str, params: VoiceSessionParams, di: Di, resources: AsyncExitStack
+) -> None:
+    company_id = params.company_id
+    stt_override, tts_override, vad_override = params.overrides()
     await websocket.accept()
     try:
-        await _require_company_view_when_user_context(di, company_id=company_id)
-    except AuthzDenied:
+        _ = await require_company_viewer(di.authz_service)
+    except WsCommandError:
         await websocket.close(code=1008, reason="permission denied")
         return
 
@@ -224,45 +151,23 @@ async def voice_session(
         company_id=company_id,
     )
 
-    session = VoiceSession(session_id=session_id)
+    settings = di.session_providers.settings
+    session = VoiceSession(session_id=session_id, queue=settings.queue)
     channel = VoiceClientChannel(websocket, session_id=session_id)
-
-    try:
-        stt_provider = _speech_provider_name(stt_provider_name)
-        tts_provider = _speech_provider_name(tts_provider_name)
-        vad_provider_name_resolved = _speech_override_provider_name(vad_provider_name)
-    except ValueError:
-        await websocket.close(code=1008)
-        return
-
-    stt_override = SpeechOverride(
-        provider=stt_provider,
-        model=stt_model,
-        language=language,
-    )
-    tts_override = SpeechOverride(
-        provider=tts_provider,
-        model=tts_model,
-        voice=tts_voice_q,
-        language=language,
-        sample_rate=tts_sample_rate,
-    )
-    vad_override = SpeechOverride(
-        provider=vad_provider_name_resolved,
-        sample_rate=vad_sample_rate,
-        threshold=vad_threshold,
-    )
 
     try:
         vad_provider = await di.session_providers.create_vad_provider(
             company_id=company_id, override=vad_override
         )
+        _ = resources.push_async_callback(vad_provider.close)
         stt_provider = await di.session_providers.create_stt_provider(
             company_id=company_id, override=stt_override
         )
+        _ = resources.push_async_callback(stt_provider.close)
         tts_streamer = await create_voice_tts_streamer(
             company_id=company_id, override=tts_override
         )
+        _ = resources.push_async_callback(tts_streamer.close)
     except Exception as exc:
         logger.exception(
             "voice.session.provider_resolve_failed",
@@ -302,14 +207,7 @@ async def voice_session(
         await websocket.close(code=1011)
         return
 
-    settings = di.session_providers.settings
-    barge_in = BargeInController(
-        enabled=settings.barge_in.enabled,
-        smart_turn_buffer_ms=settings.barge_in.smart_turn_buffer_ms,
-        command_words=list(settings.barge_in.smart_turn_command_words),
-        flush_timeout_ms=settings.barge_in.flush_timeout_ms,
-        cooldown_ms=settings.barge_in.cooldown_ms,
-    )
+    barge_in = BargeInController(settings.barge_in)
 
     async def _on_final_transcription(
         sess: VoiceSession, text: str, lang: str | None
@@ -357,7 +255,7 @@ async def voice_session(
                 on_partial_transcription=_on_partial_transcription,
                 on_vad_state=_on_vad_state,
                 barge_in=barge_in,
-                language=language,
+                language=stt_override.language,
                 channel=channel,
             ),
             f"voice.stt_worker.{session_id}",
@@ -403,17 +301,8 @@ async def voice_session(
     except Exception:
         logger.exception("voice.session.error", session_id=session_id)
     finally:
-        reset_context(context_token)
         channel.mark_closed()
         await session.cancel()
-        try:
-            await tts_streamer.close()
-        except Exception:
-            logger.warning(
-                "voice.session.tts_streamer_close_failed",
-                session_id=session_id,
-            )
-        logger.info("voice.session.cleanup_done", session_id=session_id)
 
 
 async def _run_heartbeat(

@@ -17,16 +17,14 @@ from apps.frontend.di import FrontendDi
 from apps.networkle.di import NetworkleDi
 from scripts.testing.resources import ui_resource
 from tests.fixtures.auth import (
-    AccountCompany,
     Accounts,
+    Principal,
     issue_auth_token_company2,
     issue_auth_token_company2_user2,
     issue_auth_token_system_user2,
-    temporary_company_context,
 )
 from tests.fixtures.chromium import Browsers
 from tests.fixtures.networkle_test_setup import networkle_workspace
-from tests.fixtures.shared_setup import exclusive_slot
 from tests.ui.apps import SERVICE_UI_REGISTRY
 from tests.ui.auth_worker_fixtures import worker_accounts
 from tests.ui.doc_publication import PENDING_GUIDE, stage_guide
@@ -46,13 +44,6 @@ __all__ = [
 def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, None]:
     with bind_ui_scope(network=request.node.get_closest_marker("network") is not None) as scope:
         yield scope
-
-
-@pytest_asyncio.fixture
-async def native_window_slot() -> AsyncIterator[None]:
-    """Reserve focus before the scenario deadline, including application restarts."""
-    async with exclusive_slot("desktop-e2e"):
-        yield
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)
@@ -101,25 +92,26 @@ def pytest_runtest_teardown(item: pytest.Item) -> Generator[None, None, None]:
 @pytest_asyncio.fixture(scope="session")
 async def _primary_workspace(
     accounts: Accounts, auth_token_system: str, networkle_di: NetworkleDi, networkle_service: None,
-) -> AccountCompany:
-    _ = auth_token_system, networkle_service
-    return await networkle_workspace(accounts.primary.company, networkle_di)
+) -> Principal:
+    _ = networkle_service
+    return await networkle_workspace(accounts.primary.company.principal(auth_token_system), networkle_di)
 
 
 @pytest_asyncio.fixture(scope="session")
 async def _secondary_workspace(
     accounts: Accounts, auth_token_company2: str, networkle_di: NetworkleDi, networkle_service: None,
-) -> AccountCompany:
-    _ = auth_token_company2, networkle_service
-    return await networkle_workspace(accounts.secondary.company, networkle_di)
+) -> Principal:
+    _ = networkle_service
+    return await networkle_workspace(accounts.secondary.company.principal(auth_token_company2), networkle_di)
 
 
-async def _seed_flows(company: AccountCompany, di: FlowsDi) -> None:
+async def _seed_flows(actor: Principal, di: FlowsDi) -> None:
     from apps.flows.src.tasks.company_init_tasks import init_company_resources
 
-    if not company.subdomain:
-        raise ValueError("UI accounts require a subdomain")
-    with temporary_company_context(company.company_id, subdomain=company.subdomain):
+    async with actor.context() as context:
+        company = context.active_company
+        if company is None or not company.subdomain:
+            raise ValueError("UI accounts require a subdomain")
         result = await init_company_resources(
             company_id=company.company_id, company_name=company.name, subdomain=company.subdomain, di=di,
         )
@@ -128,13 +120,17 @@ async def _seed_flows(company: AccountCompany, di: FlowsDi) -> None:
 
 
 @pytest_asyncio.fixture(scope="session")
-async def _ui_e2e_company_resources(_primary_workspace: AccountCompany, taskiq_worker: None, di: FlowsDi) -> None:
+async def _ui_e2e_company_resources(
+    _primary_workspace: Principal, taskiq_worker: None, di: FlowsDi,
+) -> None:
     _ = taskiq_worker
     await _seed_flows(_primary_workspace, di)
 
 
 @pytest_asyncio.fixture(scope="session")
-async def _ui_secondary_resources(_secondary_workspace: AccountCompany, taskiq_worker: None, di: FlowsDi) -> None:
+async def _ui_secondary_resources(
+    _secondary_workspace: Principal, taskiq_worker: None, di: FlowsDi,
+) -> None:
     _ = taskiq_worker
     await _seed_flows(_secondary_workspace, di)
 
@@ -144,17 +140,17 @@ async def ui_gateway() -> str:
     return await ui_resource("centrifugo")
 
 
-@pytest_asyncio.fixture(scope="session")
+@pytest_asyncio.fixture
 async def no_media_browser(browsers: Browsers, ui_gateway: str) -> Browser:
     _ = ui_gateway
     return await browsers.get("chromium-no-media")
 
 
 @pytest_asyncio.fixture
-async def pages(_browser_session: Browser, ui_gateway: str) -> AsyncIterator[Pages]:
+async def pages(browsers: Browsers, ui_gateway: str) -> AsyncIterator[Pages]:
     _ = ui_gateway
     async with AsyncExitStack() as lifetime:
-        yield Pages(_browser_session, lifetime)
+        yield Pages(await browsers.get("chromium"), lifetime)
 
 
 @pytest_asyncio.fixture
@@ -186,6 +182,14 @@ async def ui_page_system(
 
 
 @pytest_asyncio.fixture
+async def ui_page_system_admin(
+    ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], system_admin_page_token: str,
+) -> Page:
+    """Администратор системной компании для маршрутов вне компании воркера."""
+    return await ui_authenticated_page_factory(system_admin_page_token)
+
+
+@pytest_asyncio.fixture
 async def ui_page_system_member(
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], auth_token_system_user2: str,
 ) -> Page:
@@ -194,7 +198,7 @@ async def ui_page_system_member(
 
 @pytest_asyncio.fixture
 async def ui_page_company2(
-    _secondary_workspace: AccountCompany,
+    _secondary_workspace: Principal,
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], auth_token_company2: str,
 ) -> Page:
     return await ui_authenticated_page_factory(auth_token_company2)
@@ -202,7 +206,7 @@ async def ui_page_company2(
 
 @pytest_asyncio.fixture
 async def ui_page_company2_member(
-    _secondary_workspace: AccountCompany,
+    _secondary_workspace: Principal,
     ui_authenticated_page_factory: Callable[[str], Awaitable[Page]], auth_token_company2_user2: str,
 ) -> Page:
     return await ui_authenticated_page_factory(auth_token_company2_user2)
@@ -234,19 +238,19 @@ async def ui_user_anonymous() -> UiTestUser:
 
 
 @pytest.fixture(scope="session")
-def sync_ui(sync_service: None, sync_worker: None, _primary_workspace: AccountCompany) -> AppUI:
+def sync_ui(sync_service: None, sync_worker: None, _primary_workspace: Principal) -> AppUI:
     _ = sync_service, sync_worker, _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["sync"])
 
 
 @pytest.fixture(scope="session")
-def networkle_ui(_primary_workspace: AccountCompany) -> AppUI:
+def networkle_ui(_primary_workspace: Principal) -> AppUI:
     _ = _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["networkle"])
 
 
 @pytest.fixture(scope="session")
-def rag_ui(rag_service: None, _primary_workspace: AccountCompany) -> AppUI:
+def rag_ui(rag_service: None, _primary_workspace: Principal) -> AppUI:
     _ = rag_service, _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["rag"])
 
@@ -270,33 +274,27 @@ def frontend_shell(frontend_service: None, auth_token_system: str) -> AppUI:
 
 
 @pytest.fixture(scope="session")
-def frontend_ui(frontend_shell: AppUI, _primary_workspace: AccountCompany) -> AppUI:
+def frontend_ui(frontend_shell: AppUI, _primary_workspace: Principal) -> AppUI:
     _ = _primary_workspace
     return frontend_shell
 
 
 @pytest.fixture(scope="session")
-def office_ui(office_service: None, _primary_workspace: AccountCompany) -> AppUI:
+def office_ui(office_service: None, _primary_workspace: Principal) -> AppUI:
     _ = office_service, _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["office"])
 
 
 @pytest.fixture(scope="session")
-def worktracker_ui(worktracker_http_service: None, _primary_workspace: AccountCompany) -> AppUI:
+def worktracker_ui(worktracker_http_service: None, _primary_workspace: Principal) -> AppUI:
     _ = worktracker_http_service, _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["worktracker"])
 
 
 @pytest.fixture(scope="session")
-def wiki_ui(wiki_service_http: None, _primary_workspace: AccountCompany) -> AppUI:
+def wiki_ui(wiki_service_http: None, _primary_workspace: Principal) -> AppUI:
     _ = wiki_service_http, _primary_workspace
     return AppUI(SERVICE_UI_REGISTRY["wiki"])
-
-
-@pytest.fixture(scope="session")
-def litserve_ui(provider_litserve_service: None) -> AppUI:
-    _ = provider_litserve_service
-    return AppUI(SERVICE_UI_REGISTRY["litserve"])
 
 
 @pytest.fixture(scope="session")
@@ -307,7 +305,7 @@ def shop_ui(shop_service: None, shop_worker: None, auth_token_system: str) -> Ap
 
 @pytest_asyncio.fixture(scope="session")
 async def stock_ui(
-    stock_service: None, _primary_workspace: AccountCompany, accounts: Accounts, networkle_di: NetworkleDi,
+    stock_service: None, _primary_workspace: Principal, accounts: Accounts, networkle_di: NetworkleDi,
 ) -> AppUI:
     from apps.idle.tasks.company_init_tasks import initialize_company_stock
 

@@ -1,127 +1,81 @@
-"""Покрытие dispatch scheduler."""
+"""Dispatch through Taskiq using a private in-memory queue."""
 
-from __future__ import annotations
-
-from typing import Any
+from typing import override
 
 import pytest
+from taskiq import Context, InMemoryBroker, TaskiqDepends, TaskiqMessage
+from taskiq.abc.schedule_source import ScheduleSource
 from taskiq.scheduler.scheduled_task import ScheduledTask
 
 from apps.scheduler import dispatch as scheduler_dispatch
 from core.ai.task_names import TASK_SYNC_LLM_MODELS
 
 
-class _FakeScheduleSource:
-    def __init__(self) -> None:
-        self.pre_sent: list[str] = []
-        self.post_sent: list[str] = []
+class _Schedule(ScheduleSource):
+    def __init__(self, task: ScheduledTask) -> None:
+        self.task: ScheduledTask = task
+        self.events: list[tuple[str, str]] = []
+        self.messages: list[TaskiqMessage] = []
 
-    async def pre_send(self, task: ScheduledTask) -> None:
-        self.pre_sent.append(task.schedule_id)
+    @override
+    async def get_schedules(self) -> list[ScheduledTask]:
+        return [self.task]
 
-    async def post_send(self, task: ScheduledTask) -> None:
-        self.post_sent.append(task.schedule_id)
+    @override
+    def pre_send(self, task: ScheduledTask) -> None:
+        self.events.append(("pre", task.schedule_id))
+
+    @override
+    def post_send(self, task: ScheduledTask) -> None:
+        self.events.append(("post", task.schedule_id))
 
 
-def _scheduled_task(kwargs: dict[str, Any]) -> ScheduledTask:
-    return ScheduledTask(
-        task_name=TASK_SYNC_LLM_MODELS.name,
+async def _dispatch(monkeypatch: pytest.MonkeyPatch, task_name: str, kwargs: dict[str, str]) -> _Schedule:
+    task = ScheduledTask(
+        task_name=task_name,
         labels={"queue_name": "idle"},
         args=[],
-        kwargs=kwargs,
+        kwargs=dict(kwargs),
         task_id="taskiq-message-1",
         schedule_id="redis-schedule-1",
-        cron=None,
-        cron_offset=None,
-        time=None,
         interval=60,
     )
+    source = _Schedule(task)
+    broker = InMemoryBroker(await_inplace=True)
+
+    task_context: Context = TaskiqDepends()
+
+    @broker.task(task_name=TASK_SYNC_LLM_MODELS.name)
+    async def receive(schedule_task_id: str, company_id: str, context: Context = task_context) -> None:
+        assert (schedule_task_id, company_id) == (kwargs["schedule_task_id"], kwargs["company_id"])
+        source.messages.append(context.message)
+
+    monkeypatch.setattr(scheduler_dispatch, "registered_queue_brokers", lambda: {TASK_SYNC_LLM_MODELS.queue: broker})
+    scheduler = scheduler_dispatch.QueueAwareTaskiqScheduler(broker=broker, sources=[source])
+    await scheduler.startup()
+    try:
+        await scheduler.on_ready(source, task)
+    finally:
+        await scheduler.shutdown()
+    return source
 
 
-@pytest.mark.asyncio
+@pytest.mark.parametrize("schedule_task_id", ["schedule-id", "canonical-schedule-id"])
 async def test_dispatch_forwards_canonical_schedule_task_kwargs(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, schedule_task_id: str,
 ) -> None:
-    captured: dict[str, Any] = {}
-
-    class _FakeKicker:
-        def __init__(self, task_name: str, broker: Any, labels: dict[str, Any]) -> None:
-            captured["task_name"] = task_name
-            captured["broker"] = broker
-            captured["labels"] = dict(labels)
-
-        def with_labels(self, **labels: Any) -> "_FakeKicker":
-            captured["with_labels"] = labels
-            return self
-
-        def with_task_id(self, task_id: str) -> "_FakeKicker":
-            captured["task_id"] = task_id
-            return self
-
-        async def kiq(self, *args: Any, **kwargs: Any) -> None:
-            captured["args"] = args
-            captured["kwargs"] = kwargs
-
-    monkeypatch.setattr(scheduler_dispatch, "AsyncKicker", _FakeKicker)
-
-    source = _FakeScheduleSource()
-    scheduler = object.__new__(scheduler_dispatch.QueueAwareTaskiqScheduler)
-    await scheduler.on_ready(
-        source,  # pyright: ignore[reportArgumentType]
-        _scheduled_task(
-            {
-                "schedule_task_id": "schedule-id",
-                "company_id": "system",
-            }
-        ),
-    )
-
-    assert captured["task_name"] == TASK_SYNC_LLM_MODELS.name
-    assert captured["task_id"] == "taskiq-message-1"
-    assert captured["args"] == ()
-    assert captured["kwargs"] == {
-        "schedule_task_id": "schedule-id",
-        "company_id": "system",
-    }
-    assert source.pre_sent == ["redis-schedule-1"]
-    assert source.post_sent == ["redis-schedule-1"]
+    kwargs = {"schedule_task_id": schedule_task_id, "company_id": "system"}
+    source = await _dispatch(monkeypatch, TASK_SYNC_LLM_MODELS.name, kwargs)
+    (message,) = source.messages
+    assert message.task_name == TASK_SYNC_LLM_MODELS.name
+    assert message.task_id == "taskiq-message-1"
+    assert message.args == []
+    assert message.kwargs == kwargs
+    assert message.labels["schedule_id"] == "redis-schedule-1"
+    assert source.events == [("pre", "redis-schedule-1"), ("post", "redis-schedule-1")]
 
 
-@pytest.mark.asyncio
-async def test_dispatch_does_not_rewrite_task_kwargs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    captured: dict[str, Any] = {}
-
-    class _FakeKicker:
-        def __init__(self, task_name: str, broker: Any, labels: dict[str, Any]) -> None:
-            del task_name, broker, labels
-
-        def with_labels(self, **labels: Any) -> "_FakeKicker":
-            return self
-
-        def with_task_id(self, task_id: str) -> "_FakeKicker":
-            return self
-
-        async def kiq(self, *args: Any, **kwargs: Any) -> None:
-            del args
-            captured["kwargs"] = kwargs
-
-    monkeypatch.setattr(scheduler_dispatch, "AsyncKicker", _FakeKicker)
-
-    source = _FakeScheduleSource()
-    scheduler = object.__new__(scheduler_dispatch.QueueAwareTaskiqScheduler)
-    await scheduler.on_ready(
-        source,  # pyright: ignore[reportArgumentType]
-        _scheduled_task(
-            {
-                "schedule_task_id": "canonical-schedule-id",
-                "company_id": "system",
-            }
-        ),
-    )
-
-    assert captured["kwargs"] == {
-        "schedule_task_id": "canonical-schedule-id",
-        "company_id": "system",
-    }
+async def test_removed_schedule_cannot_dispatch_from_redis_queue_label(monkeypatch: pytest.MonkeyPatch) -> None:
+    source = await _dispatch(monkeypatch, "removed_schedule", {})
+    assert source.events == []
+    assert source.messages == []

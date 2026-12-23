@@ -571,6 +571,8 @@ class CrawlOrchestratorService:
         try:
             enrich_started_at = time.monotonic()
             enriched_page = await self._page_enrichment_service.enrich_markdown(
+                crawl_job_id=crawl_job_id,
+                crawl_url_id=crawl_url_id,
                 markdown=extract_markdown,
                 url=url,
                 profile=profile,

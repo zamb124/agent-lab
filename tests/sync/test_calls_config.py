@@ -3,6 +3,16 @@
 from __future__ import annotations
 
 import pytest
+from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
+from livekit.api.twirp_client import TwirpError, TwirpErrorCode
+from livekit.protocol.egress import (
+    EgressInfo,
+    EgressStatus,
+    ListEgressRequest,
+    ListEgressResponse,
+    StopEgressRequest,
+)
 
 from apps.flows.di import FlowsDi
 from apps.sync.di import SyncDi
@@ -12,6 +22,7 @@ from apps.sync.services.livekit_client import livekit_client, livekit_public_url
 from apps.sync.services.recording_service import stop_and_finalize_recording
 from core.config.models import CallsConfig
 from core.di.kit import check_di
+from tests.fixtures.emulators import EmulatorServer
 
 
 def test_sync_di_accepts_call_recording_recipe() -> None:
@@ -141,3 +152,46 @@ async def test_stop_recording_rejects_missing_job_and_non_positive_duration(di: 
             calls=CallsConfig(),
             recording_max_duration_seconds=-1,
         )
+
+
+@pytest.mark.parametrize(
+    ("job", "room", "status", "accepted"),
+    [
+        ("record", "call", EgressStatus.EGRESS_COMPLETE, True),
+        ("record", "call", EgressStatus.EGRESS_ENDING, True),
+        ("record", "call", EgressStatus.EGRESS_ACTIVE, False),
+        ("record", "call", EgressStatus.EGRESS_FAILED, False),
+        ("another", "call", EgressStatus.EGRESS_COMPLETE, False),
+        ("record", "another", EgressStatus.EGRESS_COMPLETE, False),
+    ],
+)
+async def test_stop_timeout_requires_livekit_confirmation(
+    di: FlowsDi, emulator_server: EmulatorServer, job: str, room: str, status: EgressStatus, accepted: bool,
+) -> None:
+    app = FastAPI()
+    requests: list[str] = []
+
+    @app.post("/twirp/livekit.Egress/StopEgress")
+    async def stop(request: Request) -> Response:
+        requests.append(StopEgressRequest.FromString(await request.body()).egress_id)
+        return JSONResponse({"code": "deadline_exceeded", "msg": "request timed out"}, status_code=408)
+
+    @app.post("/twirp/livekit.Egress/ListEgress")
+    async def status_for_room(request: Request) -> Response:
+        requests.append(ListEgressRequest.FromString(await request.body()).room_name)
+        info = EgressInfo(egress_id=job, room_name=room, status=status)
+        return Response(ListEgressResponse(items=[info]).SerializeToString(), media_type="application/protobuf")
+
+    with emulator_server.serve(app) as origin:
+        client = livekit_client(
+            CallsConfig(livekit_url=origin, livekit_api_key="test", livekit_api_secret="x" * 32),
+            di.billing_service,
+        )
+        result = client.stop_egress(egress_id="record", room_name="call", company_id="system", user_id="owner")
+        if accepted:
+            assert (await result).status == status
+        else:
+            with pytest.raises(TwirpError) as failure:
+                _ = await result
+            assert failure.value.code == TwirpErrorCode.DEADLINE_EXCEEDED
+    assert requests == ["record", "call"]

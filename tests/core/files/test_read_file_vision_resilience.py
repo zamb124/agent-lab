@@ -1,4 +1,4 @@
-"""Vision resilience: транскод, compression, shrink_on_error."""
+"""Vision resilience: транскод, compression, повторное чтение OCR."""
 
 from __future__ import annotations
 
@@ -8,9 +8,8 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
+from apps.flows.tools.files.files import read_file
 from apps.frontend.di import FrontendDi
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode, ReadFileEnvelope, ReadLane
 from core.files.reader.vision import (
@@ -23,11 +22,10 @@ from core.types import require_json_object
 from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import CORPUS, POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
+from tests.fixtures.file_reader import ReadCorpusFile
 from tests.fixtures.s3 import require_s3_configured
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
 
 _MINIMAL_SVG = b"""<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">
@@ -91,8 +89,10 @@ def test_sparse_text_focus_is_ocr_only_and_keeps_all_ink() -> None:
         left, right = result.crop((0, 0, result.width // 2, result.height)), result.crop(
             (result.width // 2, 0, result.width, result.height),
         )
-        assert left.getchannel("G").getextrema()[0] < 175
-        assert right.getchannel("R").getextrema()[0] < 80
+        green = left.getchannel("G").getextrema()[0]
+        red = right.getchannel("R").getextrema()[0]
+        assert isinstance(green, (int, float)) and green < 175
+        assert isinstance(red, (int, float)) and red < 80
 
 
 def test_ocr_does_not_trim_a_mark_in_the_corner() -> None:
@@ -136,40 +136,14 @@ def test_prepare_visual_payload_compression_modes(compression: CompressionMode) 
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_read_image_vision_heic_from_corpus(
-    frontend_di: FrontendDi,
-    unique_id: str,
+    read_corpus_file: ReadCorpusFile,
     mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
-    require_s3_configured()
-
     entry = next(entry for entry in CORPUS if entry.relative_path == "img/DA-1p.heic")
     require_heic_entry_supported(entry.relative_path)
     await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    from apps.flows.tools.files.files import read_file
-
-    state = workflow_state(
-        flow_id="vision_flow",
-        task_id="vision_task",
-        context_id="vision_ctx",
-        user_id="test_user",
-        files=[file_ref],
-    )
-    payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
-            {
-                "names": [file_ref.original_name],
-                "image_mode": "ocr",
-                "compression": "before_llm",
-            },
-            state,
-        ),
-        "read_file.heic",
-    )
-    image = ReadFileEnvelope.model_validate(payload).files[0]
-    assert image.success
+    image = await read_corpus_file(entry, image_mode="ocr", compression="before_llm")
     assert image.read_lane == ReadLane.VISION
     assert not image.nested
     assert "MOCK_VISION" in image.results[0].result
@@ -177,35 +151,20 @@ async def test_read_image_vision_heic_from_corpus(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
-async def test_read_image_vision_shrink_on_error_flag_accepted(
+async def test_read_image_vision_reuses_extracted_text(
+    builtin_tool: BuiltinTool,
     frontend_di: FrontendDi,
-    unique_id: str,
+    signed_tool_actor: str,
     mock_llm_redis: Callable[[list[dict[str, str]]], Awaitable[None]],
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == "img/example.jpg")
-    await mock_llm_redis([{"type": "text", "content": "MOCK_VISION"}] * 8)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    from apps.flows.tools.files.files import read_file
-
-    state = workflow_state(
-        flow_id="vision_flow",
-        task_id="vision_task2",
-        context_id="vision_ctx2",
-        user_id="test_user",
-        files=[file_ref],
-    )
-    for shrink in (True, False):
-        payload = require_json_object(
-            await read_file.with_dependencies(_PEER_CLIENTS).run(
-                {
-                    "names": [file_ref.original_name],
-                    "image_mode": "ocr",
-                    "compression": "never",
-                },
-                state,
-            ),
-            f"read_file.shrink_{shrink}",
-        )
-        assert ReadFileEnvelope.model_validate(payload).files[0].success
+    ref = await store_corpus_in_files_service(frontend_di, entry)
+    tool = builtin_tool(read_file.name)
+    state = workflow_state(flow_id="vision_flow", user_id=signed_tool_actor, files=[ref])
+    for reply in ("FIRST_OCR", "UNEXPECTED_SECOND_CALL"):
+        await mock_llm_redis([{"type": "text", "content": reply}] * 8)
+        payload = await tool.run({"names": [ref.original_name], "image_mode": "ocr", "compression": "never"}, state)
+        result, = ReadFileEnvelope.model_validate(require_json_object(payload, "read_file.ocr")).files
+        assert result.success, result.error
+        assert "FIRST_OCR" in result.results[0].result

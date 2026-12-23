@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Строит строку аргументов `--set <path>.nodeName=<value>` для `helm upgrade`.
 #
-# Читает ENV-переменные, которые выставляет шаг Helm upgrade --install в deploy.yml:
-#   APPS_NODE      — нода для всех приложений (applications.*.nodeName)
+# Параметры окружения для ручного запуска Helm:
+#   APPS_NODE      — нода для приложений и Router
 #   WORKERS_NODE   — нода для всех воркеров (workers.*.nodeName)
 #   DATA_NODE      — нода для StatefulSets (postgres/redis/loki/tempo/grafana)
 #   PUBLIC_NODE    — нода для hostNetwork-сервисов (livekit/livekitEgress/coturn/onlyoffice)
-#   LITSERVE_NODE  — нода для litserve
+#   INFERENCE_NODE  — нода для inference
 #   SERVICE_OVERRIDES — CSV точечных override, например: flows=master,redis=master,rag=auto
 #
 # Значение "unchanged" или пустая строка → ключ не добавляется (берётся из values.yaml).
@@ -22,7 +22,7 @@ APPS_NODE="${APPS_NODE:-}"
 WORKERS_NODE="${WORKERS_NODE:-}"
 DATA_NODE="${DATA_NODE:-}"
 PUBLIC_NODE="${PUBLIC_NODE:-}"
-LITSERVE_NODE="${LITSERVE_NODE:-}"
+INFERENCE_NODE="${INFERENCE_NODE:-}"
 SERVICE_OVERRIDES="${SERVICE_OVERRIDES:-}"
 
 SETS=()
@@ -37,10 +37,12 @@ add_set() {
 }
 
 # ---------- apps ----------
-APPS=(flows frontend networkle rag sync worktracker wiki sandbox scheduler-api office voice browser search secrets)
+APPS=(flows frontend networkle rag sync worktracker wiki stock shop geo realtime sandbox scheduler-api office voice browser search secrets)
 for app in "${APPS[@]}"; do
   add_set "applications.${app}" "$APPS_NODE"
 done
+
+add_set "router" "$APPS_NODE"
 
 # ---------- workers ----------
 WORKERS=(flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker)
@@ -64,35 +66,21 @@ for svc in "${PUBLIC_SERVICES[@]}"; do
   add_set "$svc" "$PUBLIC_NODE"
 done
 
-# ---------- litserve ----------
-add_set "litserve" "$LITSERVE_NODE"
+# ---------- inference ----------
+add_set "inference" "$INFERENCE_NODE"
 
 # ---------- service_overrides (CSV: name=node,...) ----------
 # name → Helm path lookup через case (bash 3 совместимо).
 svc_to_helm_path() {
+  local service
+  for service in "${APPS[@]}"; do
+    if [ "$service" = "$1" ]; then echo "applications.$service"; return; fi
+  done
+  for service in "${WORKERS[@]}"; do
+    if [ "$service" = "$1" ]; then echo "workers.$service"; return; fi
+  done
   case "$1" in
-    flows)           echo "applications.flows" ;;
-    frontend)        echo "applications.frontend" ;;
-    networkle)             echo "applications.networkle" ;;
-    rag)             echo "applications.rag" ;;
-    sync)            echo "applications.sync" ;;
-    scheduler-api)   echo "applications.scheduler-api" ;;
-    office)          echo "applications.office" ;;
-    voice)           echo "applications.voice" ;;
-    browser)         echo "applications.browser" ;;
-    search)          echo "applications.search" ;;
-    secrets)         echo "applications.secrets" ;;
-    wiki)            echo "applications.wiki" ;;
-    worktracker)     echo "applications.worktracker" ;;
-    sandbox)         echo "applications.sandbox" ;;
-    flows-worker)    echo "workers.flows-worker" ;;
-    scheduler)       echo "workers.scheduler" ;;
-    rag-worker)      echo "workers.rag-worker" ;;
-    sync-worker)     echo "workers.sync-worker" ;;
-    networkle-worker)      echo "workers.networkle-worker" ;;
-    networkle-summary-worker) echo "workers.networkle-summary-worker" ;;
-    idle-worker)     echo "workers.idle-worker" ;;
-    search-worker)   echo "workers.search-worker" ;;
+    router)           echo "router" ;;
     postgres)        echo "postgres" ;;
     redis)           echo "redis" ;;
     loki)            echo "observability.loki" ;;
@@ -102,7 +90,7 @@ svc_to_helm_path() {
     livekit-egress)  echo "livekitEgress" ;;
     coturn)          echo "coturn" ;;
     onlyoffice)      echo "onlyoffice" ;;
-    litserve)        echo "litserve" ;;
+    inference)        echo "inference" ;;
     *)               echo "" ;;
   esac
 }

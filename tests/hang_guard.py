@@ -9,6 +9,7 @@ pytest-timeout ``thread`` убивает процесс на фазе call. Setu
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import os
 import signal
@@ -20,11 +21,13 @@ from pathlib import Path
 from typing import TypedDict
 
 import pytest
+from pytest_timeout import Settings
 
 from core.types import JsonObject, parse_json_object, parse_json_value
 from scripts.testing.paths import RUN_DIR, worker_label
 from scripts.testing.processes import is_live
 
+_CALL_DEADLINE = pytest.StashKey[float]()
 _HEARTBEAT_DIR = RUN_DIR
 _HUNG_WORKER_DUMP = RUN_DIR / "pytest-hung-worker.txt"
 _KILLS_LOG = RUN_DIR / "platform_test_hang_guard_kills.jsonl"
@@ -351,11 +354,28 @@ def pytest_runtest_setup(item: pytest.Item) -> Generator[None, object, object]:
     write_worker_heartbeat(item.nodeid, "idle", timeout_sec=_timeout_seconds_for_item(item))
 
 
-@pytest.hookimpl(tryfirst=True, hookwrapper=True)
+@pytest.hookimpl(tryfirst=True)
+def pytest_timeout_set_timer(item: pytest.Item, settings: Settings) -> None:
+    # Observe the actual hard deadline, including setup when func_only=False.
+    # Return None so pytest-timeout still installs its thread for blocking code.
+    seconds = float(settings.timeout)
+    item.stash[_CALL_DEADLINE] = time.monotonic() + seconds - min(0.5, seconds / 2)
+
+
+@pytest.hookimpl(trylast=True, hookwrapper=True)
 def pytest_runtest_call(item: pytest.Item) -> Generator[None, object, object]:
-    write_worker_heartbeat(item.nodeid, "call", timeout_sec=_timeout_seconds_for_item(item))
-    yield
-    write_worker_heartbeat(item.nodeid, "idle", timeout_sec=_timeout_seconds_for_item(item))
+    timeout = _timeout_seconds_for_item(item)
+    write_worker_heartbeat(item.nodeid, "call", timeout_sec=timeout)
+    deadline = item.stash.get(_CALL_DEADLINE, None)
+    try:
+        if deadline is not None and isinstance(item, pytest.Function) and inspect.iscoroutinefunction(item.obj):
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(item, "obj", bounded_call(item.obj, max(0.0, deadline - time.monotonic())))
+                yield
+        else:
+            yield
+    finally:
+        write_worker_heartbeat(item.nodeid, "idle", timeout_sec=timeout)
 
 
 @pytest.hookimpl(tryfirst=True, hookwrapper=True)

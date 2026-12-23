@@ -19,11 +19,11 @@ from core.models.identity_models.contracts import (
     AgentMemoryDisposition,
 )
 from core.models.identity_models.namespace import Namespace
-from core.types import JsonObject
 from tests.networkle.memory_prompt import (
     CaptureModel,
     QueueModel,
     queue_response,
+    reflect_response,
     reflect_variables,
 )
 
@@ -32,21 +32,6 @@ pytestmark = [
     pytest.mark.usefixtures("networkle_service"),
     pytest.mark.asyncio, pytest.mark.timeout(120), pytest.mark.real_taskiq,
 ]
-
-
-def _reflect_scripted(
-    answer: str,
-    citations: list[JsonObject],
-    *,
-    confidence: float = 0.8,
-    insufficient: bool = False,
-) -> JsonObject:
-    return {
-        "answer": answer,
-        "citations": citations,
-        "confidence": confidence,
-        "insufficient_evidence": insufficient,
-    }
 
 
 async def test_memory_reflect_validates_citations_and_layers(
@@ -92,7 +77,7 @@ async def test_memory_reflect_validates_citations_and_layers(
         namespace=namespace,
     )
 
-    scripted = _reflect_scripted(
+    scripted = reflect_response(
         answer=f"Иван ценит краткость: регламент отчётности должен быть коротким ({token}).",
         citations=[
             {"entity_id": mental.entity_id, "quote": "ценит краткость во всех артефактах"},
@@ -195,7 +180,7 @@ async def test_reflect_generic_namespace_no_memory_fanout(
         namespace=other_namespace,
     )
 
-    scripted = _reflect_scripted(
+    scripted = reflect_response(
         answer=f"Иван Петров — ключевой клиент, обсуждён контракт на поставку ({token}).",
         citations=[
             {"entity_id": client_entity.entity_id, "quote": "ключевой клиент"},
@@ -250,7 +235,7 @@ async def test_reflect_insufficient_evidence_honest_empty(
         namespace, None, "agent_memory"
     )
 
-    scripted = _reflect_scripted(
+    scripted = reflect_response(
         answer="Недостаточно данных: в памяти нет сведений по этому вопросу.",
         citations=[],
         confidence=0.0,

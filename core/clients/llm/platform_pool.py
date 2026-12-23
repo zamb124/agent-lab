@@ -4,25 +4,26 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 
+from pydantic import Field
+
 from core.ai.free_pool import (
-    PLATFORM_FREE_MODEL_SOURCE,
-    PLATFORM_PAID_FALLBACK_SOURCE,
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
 )
-from core.ai.llm_config import LLMCallConfig
+from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     split_linnex_llms_model_ref,
 )
+from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.deployment import LlmDeployment
-from core.clients.llm.provider_resolution import _resolve_headers_vars, _resolve_llm_call_config
+from core.clients.llm.provider_resolution import _resolve_llm_call_config
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
+    resolve_provider_openai_v1_base_url,
 )
-from core.types import JsonObject
 
 
 def _api_keys_for_free_pool_provider(settings: LlmDeployment, provider: str) -> list[str]:
@@ -39,55 +40,49 @@ def llm_call_configs_for_provider_model(
     model_id: str,
     settings: LlmDeployment,
 ) -> list[LLMCallConfig]:
-    """Те же candidate keys, что runtime free-pool: provider × model × каждый api_key."""
+    """Use the same connection identity as the signed turn and cooldown store."""
     return [
-        _resolve_llm_call_config(
-            LLMCallConfig(
-                provider=provider,
-                model=model_id,
-                api_key=api_key,
-                source=PLATFORM_FREE_MODEL_SOURCE,
-            ),
-            settings=settings,
-            source=PLATFORM_FREE_MODEL_SOURCE,
+        FreeCandidate(provider=provider, model=model_id).with_connection(
+            router_connection_id(provider, key), base_url=resolve_provider_openai_v1_base_url(settings.llm, provider),
         )
-        for api_key in _api_keys_for_free_pool_provider(settings, provider)
+        for key in _api_keys_for_free_pool_provider(settings, provider)
     ]
+
+
+class PoolCandidate(FreeCandidate):
+    """Runtime-only identity of an authored pool selection. Never part of the public config."""
+
+    pool_slot: int = Field(exclude=True)
+    record: PlatformFreeModelRecord = Field(exclude=True)
+    automatic: bool = Field(exclude=True)
+    profile: int = Field(default=0, exclude=True)
+
+    def fits_output(self, requested: int | None) -> bool:
+        limit = requested if requested is not None else self.max_tokens
+        return limit is None or all(
+            bound is None or limit <= bound for bound in (self.record.max_tokens, self.record.context_length)
+        )
 
 
 def _candidate_from_platform_free_record(
     record: PlatformFreeModelRecord,
     *,
     settings: LlmDeployment,
-    api_key: str | None = None,
+    api_key: str,
+    pool_slot: int,
+    automatic: bool,
 ) -> LLMCallConfig:
-    return _resolve_llm_call_config(
-        LLMCallConfig(
-            provider=record.provider,
-            model=record.id,
-            api_key=api_key,
-            source=PLATFORM_FREE_MODEL_SOURCE,
-            supported_parameters=frozenset(record.supported_parameters),
-            input_modalities=frozenset(record.input_modalities),
-            output_modalities=frozenset(record.output_modalities),
-            context_length=record.context_length,
-            capability_metadata_verified=True,
-        ),
-        settings=settings,
-        source=PLATFORM_FREE_MODEL_SOURCE,
-    )
-
-
-def _platform_paid_fallback_candidate(settings: LlmDeployment) -> LLMCallConfig:
-    paid_fallback = settings.llm.platform_free_pool.paid_fallback
-    return _resolve_llm_call_config(
-        LLMCallConfig(
-            provider=paid_fallback.provider,
-            model=paid_fallback.model,
-            source=PLATFORM_PAID_FALLBACK_SOURCE,
-        ),
-        settings=settings,
-        source=PLATFORM_PAID_FALLBACK_SOURCE,
+    return PoolCandidate(
+        pool_slot=pool_slot, record=record, automatic=automatic,
+        provider=record.provider, model=record.id,
+        supported_parameters=frozenset(record.supported_parameters),
+        input_modalities=frozenset(record.input_modalities),
+        output_modalities=frozenset(record.output_modalities),
+        context_length=record.context_length,
+        capability_metadata_verified=True,
+    ).with_connection(
+        router_connection_id(record.provider, api_key),
+        base_url=resolve_provider_openai_v1_base_url(settings.llm, record.provider),
     )
 
 
@@ -103,50 +98,19 @@ def _find_platform_free_record(
     return None
 
 
-def _authoring_overrides(
-    config: LLMCallConfig,
-    *,
-    variables: JsonObject | None,
-) -> dict[str, object]:
-    return {
-        field: value
-        for field, value in {
-            "temperature": config.temperature,
-            "max_tokens": config.max_tokens,
-            "top_p": config.top_p,
-            "top_k": config.top_k,
-            "frequency_penalty": config.frequency_penalty,
-            "presence_penalty": config.presence_penalty,
-            "seed": config.seed,
-            "reasoning_effort": config.reasoning_effort,
-            "extra_request_body": (
-                dict(config.extra_request_body) if config.extra_request_body else None
-            ),
-            "extra_request_headers": (
-                _resolve_headers_vars(config.extra_request_headers, variables)
-                if config.extra_request_headers
-                else None
-            ),
-        }.items()
-        if value is not None
-    }
+def _authoring_overrides(config: LLMCallConfig) -> dict[str, object]:
+    if config.connection_id or config.folder_id or config.base_url:
+        raise ValueError("Free routing does not accept connection overrides")
+    return config.model_dump(exclude_none=True, include={
+        "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty", "presence_penalty",
+        "seed", "reasoning_effort", "extra_request_body",
+    })
 
 
-def _with_authoring_overrides(
-    candidate: LLMCallConfig,
-    config: LLMCallConfig,
-    *,
-    variables: JsonObject | None,
-) -> LLMCallConfig:
-    overrides = _authoring_overrides(config, variables=variables)
-    if not overrides:
-        return candidate
-    return candidate.model_copy(update=overrides)
-
-
-def _linnex_llms_model(config: LLMCallConfig, settings: LlmDeployment) -> str:
-    model = config.model or settings.llm.default_model or LINNEX_LLM_AUTO_MODEL
-    return str(model).strip() or LINNEX_LLM_AUTO_MODEL
+def _linnex_llms_model(config: LLMCallConfig) -> str:
+    if not config.model:
+        raise ValueError("linnex_llm requires an explicit model")
+    return config.model
 
 
 def _linnex_llms_ref_or_raise(model: str) -> tuple[str, str]:
@@ -159,124 +123,55 @@ def _linnex_llms_ref_or_raise(model: str) -> tuple[str, str]:
     return parsed
 
 
-def _candidate_from_linnex_llms_ref(
-    model: str,
-    *,
-    settings: LlmDeployment,
-    variables: JsonObject | None,
-    source: str = PLATFORM_FREE_MODEL_SOURCE,
-) -> LLMCallConfig:
-    provider, model_id = _linnex_llms_ref_or_raise(model)
-    return _resolve_llm_call_config(
-        LLMCallConfig(provider=provider, model=model_id, source=source),
-        settings=settings,
-        variables=variables,
-        source=source,
-    )
-
-
-def bootstrap_linnex_llms_config(
-    config: LLMCallConfig,
-    *,
-    settings: LlmDeployment,
-    variables: JsonObject | None,
-) -> LLMCallConfig:
-    model = _linnex_llms_model(config, settings)
+def bootstrap_linnex_llms_config(config: LLMCallConfig, *, settings: LlmDeployment) -> LLMCallConfig:
+    model = _linnex_llms_model(config)
     if model == LINNEX_LLM_AUTO_MODEL:
-        if not _api_keys_for_free_pool_provider(settings, settings.llm.platform_free_pool.paid_fallback.provider):
-            return config
-        return _platform_paid_fallback_candidate(settings)
-    return _candidate_from_linnex_llms_ref(
-        model,
-        settings=settings,
-        variables=variables,
-        source=PLATFORM_FREE_MODEL_SOURCE,
+        return config
+    provider, model_id = _linnex_llms_ref_or_raise(model)
+    return config.model_copy(update={"provider": provider, "model": model_id}).with_connection(
+        None, base_url=resolve_provider_openai_v1_base_url(settings.llm, provider),
     )
-
-
-def _config_uses_linnex_llms(config: LLMCallConfig) -> bool:
-    return config.provider == LINNEX_LLM_PROVIDER
 
 
 def candidate_chain_uses_linnex_llms(
     primary_config: LLMCallConfig,
-    fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
+    fallback_models: Sequence[LLMCallConfig] | None,
 ) -> bool:
-    if _config_uses_linnex_llms(primary_config):
-        return True
-    for raw_fallback in fallback_models or ():
-        fallback = (
-            raw_fallback
-            if isinstance(raw_fallback, LLMCallConfig)
-            else LLMCallConfig.model_validate(raw_fallback)
-        )
-        if _config_uses_linnex_llms(fallback):
-            return True
-    return False
+    return any(item.provider == LINNEX_LLM_PROVIDER for item in (primary_config, *(fallback_models or ())))
 
 
-async def _expand_linnex_llms_config(
+def _expand_linnex_llms_config(
     config: LLMCallConfig,
+    slot: int,
     *,
     settings: LlmDeployment,
     records: Sequence[PlatformFreeModelRecord],
-    variables: JsonObject | None,
-    include_paid_fallback: bool,
 ) -> list[LLMCallConfig]:
-    model = _linnex_llms_model(config, settings)
-    candidates: list[LLMCallConfig] = []
-    if model == LINNEX_LLM_AUTO_MODEL:
-        for record in records:
-            if config.reasoning_effort == "none" and record.reasoning_mandatory:
-                continue
-            api_keys = _api_keys_for_free_pool_provider(settings, record.provider)
-            for api_key in api_keys:
-                candidates.append(
-                    _with_authoring_overrides(
-                        _candidate_from_platform_free_record(
-                            record,
-                            settings=settings,
-                            api_key=api_key,
-                        ),
-                        config,
-                        variables=variables,
-                    )
-                )
-        if include_paid_fallback and _api_keys_for_free_pool_provider(
-            settings, settings.llm.platform_free_pool.paid_fallback.provider,
-        ):
-            candidates.append(
-                _with_authoring_overrides(
-                    _platform_paid_fallback_candidate(settings),
-                    config,
-                    variables=variables,
-                )
-            )
-        return candidates
-
-    provider, model_id = _linnex_llms_ref_or_raise(model)
-    record = _find_platform_free_record(records, provider=provider, model_id=model_id)
-    if record is None:
+    overrides = _authoring_overrides(config)
+    if not settings.llm.platform_free_pool.enabled:
         return []
+    model = _linnex_llms_model(config)
+    automatic = model == LINNEX_LLM_AUTO_MODEL
+    if not automatic:
+        provider, model_id = _linnex_llms_ref_or_raise(model)
+        pinned = _find_platform_free_record(records, provider=provider, model_id=model_id)
+        if pinned is None:
+            return []
+        records = [pinned]
     return [
-        _with_authoring_overrides(
-            _candidate_from_platform_free_record(
-                record,
-                settings=settings,
-                api_key=api_key,
-            ),
-            config,
-            variables=variables,
-        )
-        for api_key in _api_keys_for_free_pool_provider(settings, provider)
+        _candidate_from_platform_free_record(
+            record, settings=settings, api_key=key, pool_slot=slot, automatic=automatic,
+        ).model_copy(update=overrides)
+        for record in records
+        if not (automatic and config.reasoning_effort == "none" and record.reasoning_mandatory)
+        for key in _api_keys_for_free_pool_provider(settings, record.provider)
     ]
 
 
 def _first_non_linnex_fallback(
-    fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
+    fallback_models: Sequence[LLMCallConfig] | None,
 ) -> LLMCallConfig | None:
-    for raw_fallback in fallback_models or ():
-        fallback = _fallback_to_config(raw_fallback)
+    for fallback in fallback_models or ():
         if fallback.provider != LINNEX_LLM_PROVIDER:
             return fallback
     return None
@@ -285,7 +180,6 @@ def _first_non_linnex_fallback(
 def _linnex_empty_chain_error(
     primary_config: LLMCallConfig,
     *,
-    settings: LlmDeployment,
     had_fallback_models: bool,
 ) -> RuntimeError:
     if had_fallback_models:
@@ -294,7 +188,7 @@ def _linnex_empty_chain_error(
             + "пустой free-pool cache и fallbacks не дали конфигов."
         )
     if primary_config.provider == LINNEX_LLM_PROVIDER:
-        model = _linnex_llms_model(primary_config, settings)
+        model = _linnex_llms_model(primary_config)
         if model != LINNEX_LLM_AUTO_MODEL:
             parsed = split_linnex_llms_model_ref(model)
             if parsed is not None:
@@ -309,71 +203,30 @@ def _linnex_empty_chain_error(
     )
 
 
-def _fallback_to_config(raw_fallback: LLMCallConfig | JsonObject) -> LLMCallConfig:
-    if isinstance(raw_fallback, LLMCallConfig):
-        return raw_fallback
-    return LLMCallConfig.model_validate(raw_fallback)
-
-
 def _make_linnex_llms_candidate_chain_resolver(
     primary_config: LLMCallConfig,
-    fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
+    fallback_models: Sequence[LLMCallConfig] | None,
     *,
     free_models: PlatformFreeModelsCache,
     settings: LlmDeployment,
-    variables: JsonObject | None,
-    include_paid_fallback: bool,
 ) -> Callable[[], Awaitable[list[LLMCallConfig]]]:
     async def _resolve() -> list[LLMCallConfig]:
-        records = await free_models.read_records()
+        records = await free_models.read_records(settings.llm)
         candidates: list[LLMCallConfig] = []
-        if primary_config.provider == LINNEX_LLM_PROVIDER:
-            candidates.extend(
-                await _expand_linnex_llms_config(
-                    primary_config,
-                    settings=settings,
-                    records=records,
-                    variables=variables,
-                    include_paid_fallback=include_paid_fallback,
-                )
-            )
-            inherit_transport_from = candidates[0] if candidates else None
-        else:
-            primary = _resolve_llm_call_config(
-                primary_config,
-                settings=settings,
-                variables=variables,
-                source=primary_config.source,
-            )
-            candidates.append(primary)
-            inherit_transport_from = primary
-
-        for raw_fallback in fallback_models or ():
-            fallback = _fallback_to_config(raw_fallback)
-            if fallback.provider == LINNEX_LLM_PROVIDER:
-                candidates.extend(
-                    await _expand_linnex_llms_config(
-                        fallback,
-                        settings=settings,
-                        records=records,
-                        variables=variables,
-                        include_paid_fallback=include_paid_fallback,
-                    )
-                )
-                continue
-            candidates.append(
-                _resolve_llm_call_config(
-                    fallback,
-                    settings=settings,
-                    variables=variables,
-                    inherit_transport_from=inherit_transport_from,
-                    source="fallback",
-                )
-            )
+        configs = [primary_config, *(fallback_models or ())]
+        for slot, config in enumerate(configs):
+            if config.provider == LINNEX_LLM_PROVIDER:
+                candidates.extend(_expand_linnex_llms_config(
+                    config, slot, settings=settings, records=records,
+                ))
+            else:
+                candidates.append(_resolve_llm_call_config(
+                    config, settings=settings,
+                    source="fallback" if slot else config.source,
+                ))
         if not candidates:
             raise _linnex_empty_chain_error(
                 primary_config,
-                settings=settings,
                 had_fallback_models=bool(fallback_models),
             )
         return candidates
@@ -381,7 +234,22 @@ def _make_linnex_llms_candidate_chain_resolver(
     return _resolve
 
 
+def select_flow_models(candidates: list[LLMCallConfig]) -> list[LLMCallConfig]:
+    """Bind one eligible connection per authored slot before signing the first POST."""
+    selected: set[int] = set()
+    result: list[LLMCallConfig] = []
+    for candidate in candidates:
+        if isinstance(candidate, PoolCandidate):
+            if candidate.pool_slot in selected:
+                continue
+            selected.add(candidate.pool_slot)
+        result.append(candidate)
+    return result
+
+
 __all__ = [
+    "PoolCandidate",
+    "select_flow_models",
     "_first_non_linnex_fallback",
     "_make_linnex_llms_candidate_chain_resolver",
     "bootstrap_linnex_llms_config",

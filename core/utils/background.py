@@ -49,8 +49,6 @@ BackgroundResultT = TypeVar("BackgroundResultT")
 
 # asyncio loop keeps only weak refs to tasks; without a strong ref GC can destroy
 # long-running background loops (platform:events consumer, refresh loops, …).
-# asyncio loop keeps only weak refs to tasks; without a strong ref GC can destroy
-# long-running background loops (platform:events consumer, refresh loops, …).
 class _RetainedTask(Protocol):
     def add_done_callback(self, fn: Callable[[_RetainedTask], None], /) -> None: ...
 

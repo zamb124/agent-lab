@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import final
+
 import pytest
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
@@ -17,15 +19,16 @@ _NAVIGATING = (
 )
 
 
+@final
 class _FakePage:
     def __init__(self, failures: int, *, settle_failures: int = 0) -> None:
         self.failures = failures
         self.settle_failures = settle_failures
-        self.load_state_waits = 0
+        self.states: list[str] = []
 
-    async def wait_for_load_state(self, _state: str, *, timeout: float) -> None:
+    async def wait_for_load_state(self, state: str, *, timeout: float) -> None:
         _ = timeout
-        self.load_state_waits += 1
+        self.states.append(state)
         if self.settle_failures > 0:
             self.settle_failures -= 1
             raise PlaywrightTimeoutError("Timeout 5000ms exceeded")
@@ -41,24 +44,24 @@ class _FakePage:
 async def test_capture_retries_navigating_race() -> None:
     page = _FakePage(failures=2)
     html = await capture_settled_value(
-        page,  # pyright: ignore[reportArgumentType] — фейк страницы
+        page,
         capture=page.content,
         navigation_timeout_ms=1000,
     )
     assert html == "<html/>"
-    assert page.load_state_waits == 3
+    assert page.states == ["load"] * 3
 
 
 @pytest.mark.asyncio
 async def test_capture_exhaustion_raises_navigating_error() -> None:
     page = _FakePage(failures=10)
     with pytest.raises(PageNavigatingError):
-        await capture_settled_value(
-            page,  # pyright: ignore[reportArgumentType]
+        _ = await capture_settled_value(
+            page,
             capture=page.content,
             navigation_timeout_ms=1000,
         )
-    assert page.load_state_waits == 3
+    assert page.states == ["load"] * 3
 
 
 @pytest.mark.asyncio
@@ -69,8 +72,8 @@ async def test_non_navigating_error_propagates() -> None:
         raise PlaywrightError("Execution context was destroyed")
 
     with pytest.raises(PlaywrightError, match="Execution context"):
-        await capture_settled_value(
-            page,  # pyright: ignore[reportArgumentType]
+        _ = await capture_settled_value(
+            page,
             capture=_broken,
             navigation_timeout_ms=1000,
         )
@@ -80,8 +83,21 @@ async def test_non_navigating_error_propagates() -> None:
 async def test_settle_timeout_propagates() -> None:
     page = _FakePage(failures=10, settle_failures=1)
     with pytest.raises(PlaywrightTimeoutError):
-        await capture_settled_value(
-            page,  # pyright: ignore[reportArgumentType]
+        _ = await capture_settled_value(
+            page,
             capture=page.content,
             navigation_timeout_ms=1000,
         )
+
+
+@pytest.mark.asyncio
+async def test_capture_respects_dom_ready_on_every_attempt() -> None:
+    page = _FakePage(failures=1)
+    result = await capture_settled_value(
+        page,
+        capture=page.content,
+        navigation_timeout_ms=1000,
+        state="domcontentloaded",
+    )
+    assert result == "<html/>"
+    assert page.states == ["domcontentloaded", "domcontentloaded"]

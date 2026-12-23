@@ -9,6 +9,7 @@ import json
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
+from playwright._impl._errors import TargetClosedError as TargetClosedError
 from playwright.async_api import Browser, BrowserContext, Locator, Page, StorageState
 
 from core.types import JsonObject

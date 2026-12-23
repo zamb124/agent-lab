@@ -29,7 +29,7 @@ from scripts.docs.scenario_taxonomy import (
 from scripts.seo.seo_config import platform_name, seo_base_url
 
 SCENARIOS_ROOT = "scenarios"
-ROOT_MARKDOWN_PAGES = ("quickstart.md",)
+ROOT_MARKDOWN_PAGES = ("quickstart.md", "ai-router.md")
 PLATFORM_LOGO_SVG = Path("core/frontend/static/assets/service_logos/frontend_logo.svg")
 SERVICE_LOGOS_SRC = Path("core/frontend/static/assets/service_logos")
 
@@ -828,6 +828,7 @@ def _render_zensical_configs(root: Path, menus: dict[str, list[str]]) -> None:
             '"start-here.md"',
             guides,
             _nav_section("Linnex Memory", ['"memory/index.md"', '"memory/api.md"', '"memory/mcp.md"']),
+            '"ai-router.md"',
             '"quickstart.md"',
             _nav_section("API", api),
             *components,

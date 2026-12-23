@@ -108,10 +108,7 @@ _process_tracing_service_name: str | None = None
 
 
 def _span_attribute(span: OtelSpan, key: str) -> AnyValue | None:
-    span_attrs = _sdk_span(span).attributes
-    if span_attrs is None:
-        return None
-    return span_attrs.get(key)
+    return _sdk_span(span).attributes.get(key)
 
 
 def _optional_json_string(attributes: JsonObject, key: str) -> str | None:

@@ -445,6 +445,7 @@ class SpeechToChatPoll:
                     info: EgressInfo | None = None
                     try:
                         info = await lk.stop_egress(
+                            room_name=room_name,
                             egress_id=row.egress_id,
                             company_id=company_id,
                             user_id=actor_user_id,
@@ -461,9 +462,7 @@ class SpeechToChatPoll:
                         else:
                             raise
                     if info is None:
-                        info = await _find_egress_info(
-                            lk, room_name=room_name, egress_id=row.egress_id, api=api
-                        )
+                        info = await lk.find_egress(room_name=room_name, egress_id=row.egress_id, api=api)
                     if info is not None:
                         await self.process_new_files_for_egress_row(
                             row=row,
@@ -628,20 +627,6 @@ async def _audio_segment_entries_from_s3_prefix(
         url = client.get_public_url(key)
         entries.append((url, name, obj.size, key))
     return entries
-
-
-async def _find_egress_info(
-    livekit_client: LiveKitClient,
-    *,
-    room_name: str,
-    egress_id: str,
-    api: LiveKitAPI | None = None,
-) -> EgressInfo | None:
-    items = await livekit_client.list_egress(room_name=room_name, active=None, api=api)
-    for it in items:
-        if it.egress_id == egress_id:
-            return it
-    return None
 
 
 async def _http_get_segment_bytes(url: str, *, timeout_seconds: float) -> bytes:

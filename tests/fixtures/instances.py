@@ -5,15 +5,17 @@ from collections.abc import Awaitable, Callable, Hashable
 
 
 class Instances[K, V]:
-    """One initialization per key. Every consumer observes the same success or failure."""
+    """One initialization per key. Only successfully created, stale resources can be replaced."""
 
     def __init__(
         self,
         start: Callable[[K], Awaitable[V]],
         *,
         identity: Callable[[K], Hashable] | None = None,
+        reusable: Callable[[V], bool] | None = None,
     ) -> None:
         self._identity = identity
+        self._reusable = reusable
         self._start = start
         self._entries: dict[Hashable, asyncio.Future[V]] = {}
 
@@ -26,7 +28,10 @@ class Instances[K, V]:
             current = self._entries[identity]
             if not current.done():
                 _ = await asyncio.wait((current,))
-            return current.result()
+                return current.result()
+            value = current.result()
+            if self._reusable is None or self._reusable(value):
+                return value
 
         # Register before yielding. Open the lifespan in the caller's context.
         entry = asyncio.get_running_loop().create_future()

@@ -3439,7 +3439,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "IndexProfileSplitConfig",
-        "description": "Параметры нарезки FileExtract на чанки (Chonkie + fixed-token tiktoken)."
+        "description": "Параметры нарезки FileExtract на чанки (tiktoken и tree-sitter)."
       },
       "IngestTextRequest": {
         "properties": {

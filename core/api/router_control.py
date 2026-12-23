@@ -6,17 +6,19 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from core.ai.inference_admission import admit_inference
 from core.ai.router_access import (
     AdmissionTiming,
     InvalidRouterKey,
     RouterAccessDenied,
     RouterApplicationAccess,
 )
-from core.ai.router_control import RouterCall
+from core.ai.router_control import RouterCall, UnsupportedImageParameter
 from core.api.router_protocol import (
     ROUTER_ADMISSION_ACTIONS,
     ROUTER_BEARER_ACTIONS,
     ROUTER_CONTROL_ACTIONS,
+    ROUTER_INFERENCE_ACTION,
 )
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.router import RouterConflictError, RouterProjectQuotaExceeded, RouterReceipt
@@ -74,6 +76,8 @@ class RouterControlHttp:
         access: RouterApplicationAccess, action: str, token: str, body: bytearray, timing: AdmissionTiming,
     ) -> JSONResponse:
         try:
+            if action == ROUTER_INFERENCE_ACTION:
+                return _response(200, await admit_inference(access, token, parse_json_object(bytes(body))))
             if action in {"ready", "catalog"}:
                 try:
                     empty = parse_json_object(bytes(body))
@@ -84,11 +88,7 @@ class RouterControlHttp:
                 if action == "ready":
                     await RouterOperation.check_storage()
                     return _response(200, {"ready": True})
-                models = await access.catalog(token)
-                return _response(200, {"models": [
-                    {"id": key, "owned_by": "router", "created": 0, "allowed_methods": list(methods)}
-                    for key, methods in models.items()
-                ]})
+                return _response(200, {"models": list(await access.catalog(token))})
             if action in ROUTER_ADMISSION_ACTIONS:
                 call = RouterCall.model_validate_json(body)
                 _, grant = await access.admit(token, call, timing, reconnect=action == "reconnect")
@@ -111,6 +111,8 @@ class RouterControlHttp:
             return _response(402, {"code": str(exc) if str(exc) in public else "insufficient_balance"})
         except NoRouterProxy:
             return _response(503, {"code": "egress_unavailable"})
+        except UnsupportedImageParameter as exc:
+            return _response(400, {"code": exc.code})
         except ValidationError:
             return _response(400, {})
         except ValueError:

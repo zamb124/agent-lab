@@ -2,16 +2,15 @@ import asyncio
 import json
 import os
 import shutil
-import socket
 from collections.abc import MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-import uvicorn
 from starlette.types import ASGIApp, Message, Receive, Send
 
 from core.identity.mcp_clients import OAUTH_PATH, RESOURCE_PATH
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from tests.fixtures.emulators import serve_http
 
 
 @asynccontextmanager
@@ -99,7 +98,7 @@ async def check_native_codex(home: Path) -> None:
 async def serve_platform(
     app: ASGIApp,
     frontend_app: ASGIApp,
-    sock: socket.socket,
+    port: int,
     *,
     consent_requests: asyncio.Queue[str] | None = None,
 ):
@@ -123,17 +122,5 @@ async def serve_platform(
         target = app if path.startswith("/flows/") else frontend_app
         await target(scope, receive, trace)
 
-    config = uvicorn.Config(
-        ingress, lifespan="off", access_log=False, log_config=None, proxy_headers=False, ws="none"
-    )
-    server = uvicorn.Server(config)
-    task = asyncio.create_task(server.serve(sockets=[sock]))
-    try:
-        while not server.started:
-            if task.done():
-                await task
-            await asyncio.sleep(0.05)
+    async with serve_http(ingress, port, lifespan=False):
         yield statuses
-    finally:
-        server.should_exit = True
-        await task

@@ -13,10 +13,10 @@ import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
-import type { RouterKeyPolicy, RouterMethod } from '@platform/lib/events/wire/frontend.gen.js';
+import { RouterMethodValues, type RouterKeyPolicy, type RouterMethod } from '@platform/lib/events/wire/frontend.gen.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
-import { ROUTER_METHODS, routerMethods, validDailyAmount } from '../_helpers/router-key.js';
+import { routerMethods, validDailyAmount } from '../_helpers/router-key.js';
 
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
 
@@ -46,6 +46,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     static override properties: PropertyDeclarations = {
         ...PlatformFormModal.properties,
         preset: { attribute: false },
+        route: { attribute: false },
         _name: { state: true },
         _mode: { state: true },
         _project: { state: true },
@@ -55,6 +56,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         _days: { state: true },
         _scopes: { state: true },
     };
+    declare route?: { project: string; model: string; method: RouterMethod };
     declare preset?: 'memory' | RouterKeyPolicy['billing_mode'];
     declare _name: string;
     declare _mode: KeyMode;
@@ -91,6 +93,11 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             this._scopes = new Set(['networkle:read']);
         } else if (this.preset) {
             this._mode = this.preset;
+            if (this.route) {
+                this._project = this.route.project;
+                this._models = this.route.model;
+                this._methods = [this.route.method];
+            }
             this._loadProjects();
         }
     }
@@ -103,6 +110,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     }
 
     private _modelIds(): string[] {
+        if (this.route && this._models === this.route.model) return [this.route.model];
         return [...new Set(this._models.split(/[,\s]+/).filter(Boolean))];
     }
 
@@ -158,7 +166,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
     private _available(): Record<string, RouterMethod[]> {
         if (this._mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return {};
-        return this._catalog.items.find(row => row.project_id === this._project.trim())?.[this._mode] ?? {};
+        const models = this._catalog.items.find(row => row.project_id === this._project.trim())?.[this._mode];
+        return Object.fromEntries(Object.entries(models ?? {}).map(([id, offers]) => [id, offers.map(offer => offer.method)]));
     }
 
     private _suggestions(field: string, value: string) {
@@ -192,9 +201,9 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_missing')}</div>`;
         }
         if (!ids.length) return nothing;
-        const methods = [...new Set(ids.flatMap(id => available[id] ?? []))];
         return html`<div class="form-hint" role="status" data-model-methods>
-            ${this.t('api_key_modal.catalog_methods')} · ${methods.join(' · ')}
+            ${this.t('api_key_modal.catalog_methods')}
+            ${ids.map(id => html`<div><strong>${id}</strong> · ${available[id]?.join(' · ')}</div>`)}
         </div>`;
     }
 
@@ -240,7 +249,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 <platform-field type="array" mode="edit" data-field="methods"
                     .label=${this.t('api_key_modal.methods')}
                     .placeholder=${this.t('api_key_modal.add_method')}
-                    .config=${{ allowed_values: ROUTER_METHODS }} .value=${this._methods}
+                    .config=${{ allowed_values: RouterMethodValues }} .value=${this._methods}
                     .error=${this.fieldError('methods')}
                     @change=${(e: CustomEvent<{ value: unknown }>) => {
                         this._methods = routerMethods(e.detail.value);

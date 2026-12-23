@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
@@ -14,15 +13,15 @@ from openpyxl import load_workbook
 
 from apps.flows.di import FlowsDi
 from core.files.file_ref import FileDocumentCapability
-from core.types import parse_json_object
 from tests.fixtures.office_files import (
     document_flow,
     docx_bytes,
     docx_text,
     download_flow_file,
+    wait_for_flow_file,
     xlsx_bytes,
 )
-from tests.flows._a2a_v1 import SEND_MESSAGE, a2a_rpc, a2a_wait_task_completed
+from tests.flows._a2a_v1 import a2a_send_and_wait
 
 pytestmark = [
     pytest.mark.real_taskiq,
@@ -43,55 +42,25 @@ async def _send_file_message(
     mime_type: str,
     file_bytes: bytes,
 ) -> None:
-    """Enqueue SendMessage without holding a flows granian worker for the graph."""
-    response = await flows_client_http.post(
-        f"/flows/api/v1/{flow_id}",
-        headers=headers,
-        json=a2a_rpc(
-            SEND_MESSAGE,
-            {
-                "message": {
-                    "messageId": str(uuid.uuid4()),
-                    "role": "ROLE_USER",
-                    "contextId": context_id,
-                    "parts": [
-                        {"text": "Edit the attached document."},
-                        {
-                            "raw": base64.b64encode(file_bytes).decode("ascii"),
-                            "filename": file_name,
-                            "mediaType": mime_type,
-                        },
-                    ],
-                },
-                "configuration": {"returnImmediately": True},
-            },
-        ),
-    )
-    assert response.status_code == 200, response.text
-    _ = await a2a_wait_task_completed(
-        flows_client_http,
-        headers,
-        flow_id=flow_id,
-        data=parse_json_object(response.text),
+    _ = await a2a_send_and_wait(
+        flows_client_http, headers, flow_id=flow_id, context_id=context_id,
+        text="Edit the attached document.",
+        attachment={"raw": base64.b64encode(file_bytes).decode("ascii"), "filename": file_name, "mediaType": mime_type},
     )
 
 
 async def _saved_document(
     di: FlowsDi, *, flow_id: str, context_id: str, file_name: str,
 ) -> FileDocumentCapability:
-    session_id = f"{flow_id}:{context_id}"
-    for _ in range(30):
-        state = await di.workflow_runtime.get_state(session_id)
-        if state is not None:
-            for item in reversed(state.files):
-                document = item.capabilities.document
-                if item.original_name == file_name and document is not None:
-                    assert document.file_id == item.file_id
-                    assert document.catalog_id
-                    assert document.editor_url.startswith("/documents/embed/edit/")
-                    return document
-        await asyncio.sleep(0.1)
-    raise AssertionError(f"Document {file_name!r} was not persisted in state {session_id!r}")
+    _, item = await wait_for_flow_file(
+        di, f"{flow_id}:{context_id}", lambda ref: ref.original_name == file_name and ref.capabilities.document is not None,
+    )
+    document = item.capabilities.document
+    assert document is not None
+    assert document.file_id == item.file_id
+    assert document.catalog_id
+    assert document.editor_url.startswith("/documents/embed/edit/")
+    return document
 
 
 @pytest.mark.asyncio

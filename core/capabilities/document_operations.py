@@ -13,6 +13,7 @@ from hashlib import sha256
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime, synthesize_speech_audio, transcribe_audio_bytes
 from core.authz.models import AuthzObject
 from core.authz.service import AuthzService
@@ -43,8 +44,6 @@ from core.clients.image_gen import (
     require_image_gen_enabled,
 )
 from core.clients.redis_client import RedisClient
-from core.clients.speech_override import SpeechOverride, SpeechProviderName, SpeechResponseFormat
-from core.clients.speech_provider_catalog import STT_TTS_PROVIDER_IDS, VOICE_RESPONSE_FORMAT_IDS
 from core.config.models import ImageGenConfig
 from core.context import require_active_company
 from core.context.capability import capability_context
@@ -120,6 +119,7 @@ from core.files.service import FilesService, GeneratedContent
 from core.files.writer import ContentMode, FileWriteError, FileWriter, WriteOptions
 from core.files.writer.md_parse import image_source, image_tokens
 from core.files.writer.service import DOCUMENT_IMAGE_TYPES
+from core.models.flow_speech_settings import FlowSpeechSettings
 from core.text_transforms import TextTransformService
 from core.types import (
     JsonArray,
@@ -144,26 +144,9 @@ def _position_key(request: CapabilityCallRequest, cursor: str) -> str:
 
 
 
-_SPEECH_PROVIDERS = STT_TTS_PROVIDER_IDS
-_SPEECH_RESPONSE_FORMATS = VOICE_RESPONSE_FORMAT_IDS
-
-
-def _speech_provider(value: str | None) -> SpeechProviderName | None:
-    if value is None:
-        return None
-    for provider in _SPEECH_PROVIDERS:
-        if value == provider:
-            return provider
-    raise ValueError(f"Unknown speech provider: {value}")
-
-
-def _speech_response_format(value: str | None) -> SpeechResponseFormat | None:
-    if value is None:
-        return None
-    for response_format in _SPEECH_RESPONSE_FORMATS:
-        if value == response_format:
-            return response_format
-    raise ValueError(f"Unknown speech response format: {value}")
+def _execution_speech(request: CapabilityCallRequest, selected: FlowSpeechSettings) -> FlowSpeechSettings:
+    profile = verify_execution_context(request.context).speech
+    return profile.overlay(selected) if profile else selected
 
 
 def _glob_literal(pattern: str) -> str:
@@ -669,9 +652,10 @@ class DocumentOperations(Operations):
                         "Объём изменений превышает лимит смыслового анализа. Сохранён полный точный отчёт."
                     )
                 else:
-                    for change in changes:
+                    turn = ProxyTurn.for_capability(request, kind="text_transform")
+                    for index, change in enumerate(changes):
                         text = await self._text_transform_service.complete(
-                            change.evidence,
+                            change.evidence, turn=turn.part(index),
                             system=analysis.instruction,
                             model=analysis.model,
                             max_output_tokens=analysis.max_output_tokens,
@@ -894,7 +878,11 @@ class DocumentOperations(Operations):
                 # counted per request so that listing a large archive can still be paginated.
                 with limits.window(position.remaining_archive_bytes) as window:
                     batch = await read_files_to_envelope(
-                        [stored_file_ref(record)], options, tool_name="read_file", archive_budget=window
+                        [stored_file_ref(record)], options, tool_name="read_file", archive_budget=window,
+                        summary_turn=(
+                            ProxyTurn.for_capability(request, kind="text_transform").part(index)
+                            if options.page_summarizations else None
+                        ),
                     )
                 file = batch.files[0]
                 if file.continuation.has_more and file.truncated and budget:
@@ -944,6 +932,7 @@ class DocumentOperations(Operations):
                 _ = await self._require_authorized_file(request, file_id)
             located = await locate_image_regions(
                 self._session_image_client(request, args.model),
+                turn=ProxyTurn.for_capability(request, kind="image_transform"),
                 sections=args.sections,
                 crop_prompt_template=args.crop_prompt_template,
                 files_service=self._files_service,
@@ -1028,6 +1017,7 @@ class DocumentOperations(Operations):
         self._require_image_gen_enabled()
         async with capability_context(request.context):
             client = self._session_image_client(request, args.model)
+            turn = ProxyTurn.for_capability(request, kind="image_transform")
             spec_kwargs = args.model_dump(exclude={"model", "include_bytes_b64", "references"})
             if isinstance(args, ImagesEditArgs):
                 if args.mask_file_id:
@@ -1035,9 +1025,9 @@ class DocumentOperations(Operations):
                 for ref in args.references:
                     _ = await self._require_authorized_file(request, ref.file_id)
                 spec_kwargs["references"] = tuple(await self._resolve_image_gen_reference_ids(args.references))
-                result = await client.edit(ImageGenSpec.model_validate(spec_kwargs))
+                result = await client.edit(ImageGenSpec.model_validate(spec_kwargs), turn=turn)
             else:
-                result = await client.generate(ImageGenSpec.model_validate(spec_kwargs))
+                result = await client.generate(ImageGenSpec.model_validate(spec_kwargs), turn=turn)
             files = await self._image_gen_result_files(
                 request, result.file_ids, include_bytes_b64=args.include_bytes_b64
             )
@@ -1092,17 +1082,17 @@ class DocumentOperations(Operations):
             )
             audio_bytes = await handle.read_bytes()
 
+            selected = FlowSpeechSettings.model_validate({"stt": {
+                "provider": provider, "model": model, "language": language,
+            }})
+            recognition, _, _ = _execution_speech(request, selected).overrides()
             result = await transcribe_audio_bytes(
                 company_id=company.company_id,
                 audio_bytes=audio_bytes,
                 file_name=record.original_name,
                 content_type=record.content_type,
-                override=SpeechOverride(
-                    provider=_speech_provider(provider),
-                    model=model,
-                    language=language,
-                ),
-                language=language,
+                override=recognition,
+                language=recognition.language,
             )
 
             try:
@@ -1138,16 +1128,15 @@ class DocumentOperations(Operations):
 
         async with capability_context(request.context) as context:
             company = require_active_company()
+            selected = FlowSpeechSettings.model_validate({"tts": {
+                "provider": provider, "model": model, "language": language,
+                "voice": voice, "response_format": response_format,
+            }})
+            _, synthesis, _ = _execution_speech(request, selected).overrides()
             result = await synthesize_speech_audio(
                 company_id=company.company_id,
                 text=text,
-                override=SpeechOverride(
-                    provider=_speech_provider(provider),
-                    model=model,
-                    voice=voice,
-                    language=language,
-                    response_format=_speech_response_format(response_format),
-                ),
+                override=synthesis,
             )
 
             ext = result.response_format or "wav"

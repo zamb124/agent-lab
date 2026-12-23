@@ -11531,12 +11531,6 @@
           "title": "Max Doc Chars",
           "type": "integer"
         },
-        "model": {
-          "default": "",
-          "description": "Explicit LLM model for code generation when company llm_codegen override is not set.",
-          "title": "Model",
-          "type": "string"
-        },
         "state": {
           "additionalProperties": {
             "$ref": "#/$defs/JsonValue"

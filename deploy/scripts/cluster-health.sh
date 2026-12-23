@@ -55,7 +55,7 @@ fi
 EXPECTED_DEPLOYMENTS=(
   flows frontend networkle rag sync worktracker office wiki sandbox realtime scheduler-api voice browser search secrets shop geo
   flows-worker scheduler rag-worker sync-worker networkle-worker networkle-summary-worker idle-worker search-worker shop-worker geo-worker
-  livekit livekit-egress onlyoffice grafana provider-litserve openfga centrifugo
+  livekit livekit-egress onlyoffice grafana router openfga centrifugo
   prometheus kube-state-metrics
 )
 EXPECTED_STATEFULSETS=(postgres redis redis-realtime loki tempo seaweedfs)
@@ -74,16 +74,34 @@ else
   sed 's/^/    /' <<<"$NODES"
 fi
 
-# 2. GPU на ноде LitServe
+# 2. GPU на ноде Inference
 log_section "2) GPU"
-LITSERVE_HOST=$($K get deploy provider-litserve -n "$PLATFORM_NS" \
-  -o jsonpath='{.spec.template.spec.nodeSelector.kubernetes\.io/hostname}' 2>/dev/null || true)
-if [ -n "$LITSERVE_HOST" ]; then
-  check_step \
-    "node $LITSERVE_HOST имеет nvidia.com/gpu в Allocatable" \
-    "$K get node $LITSERVE_HOST -o jsonpath='{.status.allocatable.nvidia\\.com/gpu}' | grep -qE '^[1-9]'"
+if ! INFERENCE_URL=$($K get deploy router -n "$PLATFORM_NS" \
+  -o jsonpath='{.spec.template.spec.containers[?(@.name=="router")].env[?(@.name=="ROUTER_INFERENCE_URL")].value}'); then
+  log_error "Не удалось прочитать конфигурацию Router"
+elif [ -z "$INFERENCE_URL" ]; then
+  log_info "Локальные модели отключены в Router"
 else
-  log_info "LitServe без nodeSelector — проверка GPU по hostname пропущена"
+  EXPECTED_DEPLOYMENTS+=(inference)
+  if ! INFERENCE_CONFIG=$($K get deploy inference -n "$PLATFORM_NS" \
+    -o jsonpath='{.spec.template.spec.containers[?(@.name=="inference")].env[?(@.name=="INFERENCE__INFRA__ACCELERATOR")].value}{" "}{.spec.template.spec.nodeSelector.kubernetes\.io/hostname}'); then
+    log_error "Не удалось прочитать конфигурацию Inference"
+  else
+    read -r ACCELERATOR INFERENCE_HOST <<<"$INFERENCE_CONFIG"
+    case "$ACCELERATOR" in
+      cpu) log_info "Inference использует CPU" ;;
+      cuda)
+        if [ -n "$INFERENCE_HOST" ]; then
+          check_step \
+            "node $INFERENCE_HOST имеет nvidia.com/gpu в Allocatable" \
+            "$K get node $INFERENCE_HOST -o jsonpath='{.status.allocatable.nvidia\\.com/gpu}' | grep -qE '^[1-9]'"
+        else
+          log_error "Для Inference с CUDA не задана нода"
+        fi
+        ;;
+      *) log_error "Неизвестный ускоритель Inference" ;;
+    esac
+  fi
 fi
 
 # 3. Поды Running / Completed / Terminating (старое поколение при rollout — не сбой)
@@ -303,23 +321,16 @@ check_container() {
   esac
 }
 
-log_section "16) Provider Litserve (runtime + embedding smoke)"
-if ! LITSERVE_PODS=$(running_pods provider-litserve); then
-  log_error "Нет доступных подов provider-litserve"
+log_section "16) Inference process"
+if [ -z "$INFERENCE_URL" ]; then
+  log_info "Проверка процесса Inference отключена вместе с локальными моделями"
+elif ! INFERENCE_PODS=$(running_pods inference); then
+  log_error "Нет доступных подов inference"
 else
-  for LITSERVE_POD in $LITSERVE_PODS; do
-    # GPU-образ provider-litserve кладёт runtime Python в venv, но не создаёт /usr/bin/python.
+  for INFERENCE_POD in $INFERENCE_PODS; do
     check_step_with_output \
-      "litserve GET /v1/health/inference is healthy (in-cluster)" \
-      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
-        curl -fsS --max-time 15 http://127.0.0.1:8014/v1/health/inference >/dev/null"
-    check_step_with_output \
-      "litserve GET /v1/models is healthy (in-cluster)" \
-      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- \
-        curl -fsS --max-time 15 http://127.0.0.1:8014/v1/models >/dev/null"
-    check_step_with_output \
-      "litserve POST /v1/embeddings returns an embedding (in-cluster)" \
-      "$K exec -n $PLATFORM_NS $LITSERVE_POD -- sh -lc 'PY=/opt/venv/bin/python; MODEL=\$(\"\$PY\" -c \"from apps.provider_litserve.config import get_provider_litserve_settings as g; print(g().provider_litserve.infra.embedding_openai_model_id)\"); curl -fsS --max-time 300 -H \"Content-Type: application/json\" -d \"{\\\"model\\\":\\\"\${MODEL}\\\",\\\"input\\\":\\\"litserve healthcheck\\\"}\" http://127.0.0.1:8014/v1/embeddings | \"\$PY\" -c \"import json, sys; body=json.load(sys.stdin); vec=body[\\\"data\\\"][0][\\\"embedding\\\"]; assert isinstance(vec, list) and len(vec) > 0\"'"
+      "inference process health" \
+      "$K exec -n $PLATFORM_NS $INFERENCE_POD -- curl -fsS --max-time 15 http://127.0.0.1:8014/health >/dev/null"
   done
 fi
 

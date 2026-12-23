@@ -10,7 +10,7 @@ from apps.rag.di import RagDi
 from core.context import clear_context, get_context, set_context
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
-from core.files.object_store.s3_client import S3ClientFactory
+from core.files.object_store.s3_client import S3Client
 from core.files.registry import default_retention_for_source
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -224,6 +224,7 @@ async def test_index_only_delete_preserves_file_record(
 
 @pytest.mark.asyncio
 async def test_index_file_reindex_replaces_chunks(
+    s3_client: S3Client,
     rag_client,
     rag_di,
     rag_worker,
@@ -264,16 +265,12 @@ async def test_index_file_reindex_replaces_chunks(
             "file_size": len(second_body),
         },
     )
-    s3_client = S3ClientFactory.create_platform_client()
-    try:
-        _ = await s3_client.upload_bytes(
-            data=second_body,
-            key=updated.s3_key,
-            content_type=updated.content_type or "text/plain",
-            public=updated.is_public,
-        )
-    finally:
-        await s3_client.close()
+    assert await s3_client.upload_bytes(
+        data=second_body,
+        key=updated.s3_key,
+        content_type=updated.content_type or "text/plain",
+        public=updated.is_public,
+    )
 
     persisted = updated.model_copy(update={"checksum": hashlib.sha256(second_body).hexdigest()})
     _ = await FileRecord.set(persisted)

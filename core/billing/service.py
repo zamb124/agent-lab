@@ -18,6 +18,7 @@ from oxyde import atomic
 from oxyde.exceptions import UniqueViolationError
 
 import core.tracing.attributes as trace_attr
+from core.ai.providers import PROVIDER_INFERENCE
 from core.billing.cbr_rate_provider import require_usd_to_rub_rate
 from core.billing.default_settlement_rules import (
     SANDBOX_COMPUTE_RULE,
@@ -26,15 +27,23 @@ from core.billing.default_settlement_rules import (
 from core.billing.exceptions import BillingBalanceBlockedError
 from core.billing.model_pricing import ModelTariff, TokenTariff
 from core.billing.router import (
+    RouterActivityItem,
     RouterAdmission,
+    RouterCacheWrite,
     RouterConflictError,
     RouterDailyBudget,
     RouterDecision,
+    RouterImageUsage,
+    RouterProjectActivity,
     RouterProjectBudget,
     RouterProjectLimits,
     RouterProjectQuotaExceeded,
     RouterReceipt,
+    RouterUnitPrice,
+    RouterUsage,
     captured_charge,
+    captured_tariff,
+    settled_pricing,
     snapshot,
 )
 from core.billing.settlement_rules import (
@@ -66,6 +75,7 @@ from core.models.router_operation import RouterOperation
 from core.models.router_project_limit import RouterProjectLimit
 from core.models.router_reconciliation import RouterReconciliation
 from core.models.sandbox_month import COMPUTE_RESOURCE, PRICE_PER_SECOND
+from core.pagination import encode_cursor
 from core.tracing.models import Span
 from core.types import JsonObject, model_json_object, require_json_object
 from core.utils.time import utcnow
@@ -318,6 +328,66 @@ class BillingService:
         return budgets
 
     @staticmethod
+    async def router_project_activity(
+        company_id: str, project_id: str, *, operation_id: uuid.UUID | None = None, before: tuple[datetime, str] | None = None,
+    ) -> RouterProjectActivity:
+        """Recent requests use recorded charges, including zero. Missing evidence stays unknown."""
+        items: list[RouterActivityItem] = []
+        page_size = 20
+        window = await RouterOperation.project_by_created_at_desc(
+            company_id, project_id, limit=page_size + 1, operation_id=operation_id, before=before,
+        )
+        operations = window[:page_size]
+        has_more = len(window) > page_size
+        # Reconciliation preserves the original (possibly lost) receipt. Match the
+        # counters to the evidence actually used for the final charge in one batch.
+        decisions = await RouterReconciliation.get_many([
+            op.operation_id for op in operations if op.state == "settled"
+        ])
+        for operation in operations:
+            if operation.state not in ("admitted", "settled", "rejected", "reconciliation"):
+                raise ValueError("Invalid Router operation state")
+            decision = decisions.get(operation.operation_id)
+            if decision is not None:
+                attestation = RouterDecision.model_validate(decision.decision)
+                if decision.company_id != company_id:
+                    raise ValueError("Router decision does not match operation")
+                receipt = attestation.receipt
+            else:
+                receipt = RouterReceipt.model_validate(operation.receipt) if operation.receipt else None
+            if receipt and str(receipt.operation_id) != operation.operation_id:
+                raise ValueError("Router receipt does not match operation")
+            usage = receipt.usage if receipt and isinstance(receipt.usage, RouterUsage) else None
+            details = usage.prompt_tokens_details if usage else None
+            if operation.cost_origin not in (COST_ORIGIN_COMPANY, COST_ORIGIN_PLATFORM):
+                raise ValueError("Invalid Router payer")
+            items.append(RouterActivityItem(
+                operation_id=operation.operation_id, created_at=operation.created_at,
+                model_id=operation.model_id, endpoint=operation.endpoint,
+                billing_mode="byok" if operation.cost_origin == COST_ORIGIN_COMPANY else "managed",
+                state=operation.state, charged_rub=operation.charged_rub, held_rub=operation.held_rub,
+                prompt_tokens=usage.prompt_tokens if usage else None,
+                completion_tokens=usage.completion_tokens if usage else None,
+                reasoning_tokens=usage.completion_tokens_details.reasoning_tokens if usage and usage.completion_tokens_details else None,
+                search_units=usage.search_units if usage else None,
+                inference_units=receipt.inference_units if receipt and operation.state == "settled" else None,
+                reconciled=decision is not None,
+                cached_tokens=details.cached_tokens if details else None,
+                cache_write_tokens=details.cache_write_tokens if details else None,
+                cache_writes=RouterCacheWrite.breakdown(details),
+                uncached_tokens=usage.uncached_tokens if usage else None,
+                pricing=settled_pricing(
+                    operation.tariff, receipt.usage, operation.charged_rub, inference_units=receipt.inference_units,
+                ) if operation.state == "settled" and operation.cost_origin == COST_ORIGIN_PLATFORM and receipt else None,
+                request_id=operation.parent_id or operation.operation_id,
+                proxy_replaced=bool(operation.receipt and operation.receipt.get("proxy_attempt") == "replacement"),
+            ))
+        return RouterProjectActivity(
+            project_id=project_id, items=items, has_more=has_more,
+            next_cursor=encode_cursor(operations[-1].created_at, operations[-1].operation_id) if has_more else None,
+        )
+
+    @staticmethod
     async def router_project_budgets(
         company_id: str, projects: list[str], *, at: datetime, limited_only: bool = False,
     ) -> dict[str, RouterProjectBudget]:
@@ -380,15 +450,19 @@ class BillingService:
             if request.company_id != company.company_id:
                 raise ValueError("Router admission company mismatch")
             scope = request.scope_digest()
-            if replacing is None:
-                prior = await RouterOperation.by_scope_digest(company.company_id, scope)
-            else:
+            held = None
+            if replacing is not None:
                 prior = await RouterOperation.for_settlement(company_id, str(request.operation_id))
                 if prior is None or not network_path:
                     raise ValueError("Missing original Router admission")
+            elif request.cost_origin == COST_ORIGIN_PLATFORM and not request.free_pool:
+                held, prior = await RouterOperation.admission_snapshot(company.company_id, scope)
+            else:
+                prior = await RouterOperation.by_scope_digest(company.company_id, scope)
             if prior is not None:
                 changed = (
                     prior.scope_digest != scope
+                    or prior.selection_digest != request.selection_digest
                     or prior.request_digest != request.request_digest
                     or prior.user_id != request.user_id
                     or prior.cost_origin != request.cost_origin
@@ -401,12 +475,30 @@ class BillingService:
                     await prior.replace_network_path(network_path)
                     return prior, route
                 raise RouterConflictError(prior.operation_id, changed=changed)
+            if bool(request.model_attempt) != bool(request.parent_id) or (request.parent_id and not request.previous_scope):
+                raise ValueError("Incomplete Router model attempt")
+            previous = None
             if request.previous_scope is not None:
                 previous = await RouterOperation.by_scope_digest(company.company_id, request.previous_scope)
                 if (previous is None or previous.state != "rejected" or previous.user_id != request.user_id
                         or previous.cost_origin != request.cost_origin):
                     raise ValueError("Router requires a confirmed rejection before the next candidate")
+                if previous.selection_digest != request.selection_digest or (
+                    request.free_pool != (previous.tariff == {"source": "platform_free"})
+                ):
+                    raise RouterConflictError(previous.operation_id, changed=True)
+                if request.parent_id is not None and (
+                    request.selection_digest is None or previous.model_attempt != request.model_attempt - 1
+                    or (previous.parent_id or previous.operation_id) != str(request.parent_id)
+                    or previous.request_digest != request.request_digest or previous.endpoint != request.endpoint
+                    or previous.principal_id != request.principal_id or previous.project_id != request.project_id
+                    or previous.model_id == request.model_id
+                ):
+                    raise ValueError("Invalid Router model attempt")
             operation = RouterOperation(
+                parent_id=str(request.parent_id) if request.parent_id else None,
+                selection_digest=request.selection_digest,
+                model_attempt=request.model_attempt if request.selection_digest else None,
                 operation_id=str(request.operation_id), company_id=company.company_id,
                 user_id=request.user_id, project_id=request.project_id, principal_id=request.principal_id,
                 endpoint=request.endpoint, model_id=request.model_id, connection_revision=request.connection_revision,
@@ -418,17 +510,39 @@ class BillingService:
                 operation.tariff = {"source": "platform_free"}
                 operation.reservation_id = str(uuid.uuid4())
             elif request.cost_origin == COST_ORIGIN_PLATFORM:
-                if request.maximum_usd is not None:
-                    tariff = await self.capture_model_tariff(company.tariff_plan, max_age=max_age)
+                # A new hold checks live funds against the original price. A
+                # rejection never authorizes a different currency or tariff.
+                tariff = None
+                frozen = None
+                if previous is not None:
+                    if not previous.tariff:
+                        raise RouterConflictError(previous.operation_id, changed=True)
+                    frozen = captured_tariff(previous.tariff)
+                    if isinstance(frozen, ModelTariff) != (request.maximum_usd is not None):
+                        raise RouterConflictError(previous.operation_id, changed=True)
+                if request.inference_units is not None:
+                    if previous is not None or replacing is not None:
+                        raise ValueError("Inference cannot replace an existing attempt")
+                    resource, unit = await self._inference_price(company, request)
+                    maximum = unit * request.inference_units
+                    operation.tariff = {
+                        "source": PROVIDER_INFERENCE, "resource": resource, "unit_rub": str(unit),
+                        "units": request.inference_units,
+                    }
+                elif request.maximum_usd is not None:
+                    tariff = frozen if isinstance(frozen, ModelTariff) else await self.capture_model_tariff(
+                        company.tariff_plan, max_age=max_age,
+                    )
                     maximum = tariff.charge(request.maximum_usd)
+                    operation.tariff = snapshot(tariff)
                 elif request.maximum_token_rub is not None and request.endpoint in {
                     "chat/completions", "messages", "responses", "generateContent", "streamGenerateContent"
                 }:
-                    tariff = None
                     maximum = request.maximum_token_rub
                 else:
                     raise ValueError("Missing applicable Managed tariff")
-                held = await RouterOperation.held_for_company(company.company_id)
+                if held is None:
+                    raise ValueError("Missing Managed admission snapshot")
                 if maximum + held > Decimal(str(company.balance)):
                     raise BillingBalanceBlockedError("insufficient_balance")
                 spent = Decimal(str(company.current_month_spent))
@@ -443,10 +557,16 @@ class BillingService:
                     remaining = budgets[request.principal_id].remaining_rub
                     if remaining is None or maximum > remaining:
                         raise BillingBalanceBlockedError("key_daily_limit_exceeded")
-                operation.tariff = snapshot(tariff if tariff is not None else await self._token_tariff(company))
+                if request.maximum_token_rub is not None:
+                    operation.tariff = snapshot(frozen if frozen is not None else await self._token_tariff(company))
                 operation.reservation_id = str(uuid.uuid4())
             else:
                 await self._check_router_project_limit(operation)
+                if request.inference_units is not None:
+                    operation.tariff = {
+                        "source": PROVIDER_INFERENCE, "resource": f"{request.unit_provider}:byok",
+                        "units": request.inference_units, "unit_rub": "0",
+                    }
             await operation.insert_admission()
             return operation, route
 
@@ -516,7 +636,22 @@ class BillingService:
             operation.state = "rejected"
             operation.held_rub = Decimal(0)
             return
-        if receipt.outcome != "completed" or receipt.usage is None:
+        if receipt.outcome != "completed":
+            return
+        if operation.tariff and operation.tariff.get("source") == PROVIDER_INFERENCE:
+            price = RouterUnitPrice.from_snapshot(operation.tariff, receipt.inference_units)
+            if price is None or price.total != operation.held_rub:
+                return
+            if operation.cost_origin == COST_ORIGIN_COMPANY:
+                if price.total == 0:
+                    await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
+                return
+            charge = price.total
+            await self._confirm_router_charge(company, operation, charge, decision)
+            return
+        if receipt.usage is None:
+            return
+        if isinstance(receipt.usage, RouterImageUsage) and operation.endpoint not in ("images/generations", "images/edits"):
             return
         if operation.cost_origin == COST_ORIGIN_COMPANY:
             await self._settle_router_charge(company, operation, Decimal(0), COST_ORIGIN_COMPANY, decision)
@@ -527,11 +662,34 @@ class BillingService:
             charge = captured_charge(operation.tariff, receipt.usage)
             if charge is None or charge > operation.held_rub:
                 return
-            within_budget = company.monthly_budget <= 0 or (
-                Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
-            )
-            if within_budget and await self.available_balance(company) >= 0:
-                await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
+            await self._confirm_router_charge(company, operation, charge, decision)
+
+    async def _confirm_router_charge(
+        self, company: Company, operation: RouterOperation, charge: Decimal, decision: RouterReconciliation | None,
+    ) -> None:
+        within_budget = company.monthly_budget <= 0 or (
+            Decimal(str(company.current_month_spent)) + charge <= Decimal(str(company.monthly_budget))
+        )
+        if within_budget and await self.available_balance(company) >= 0:
+            await self._settle_router_charge(company, operation, charge, COST_ORIGIN_PLATFORM, decision)
+
+    async def _inference_price(self, company: Company, request: RouterAdmission) -> tuple[str, Decimal]:
+        resource = {
+            "embeddings": "embedding:*", "rerank": f"rerank:{request.model_id}",
+            "audio/speech": f"tts:{request.unit_provider}", "audio/transcriptions": f"stt:{request.unit_provider}",
+            "audio/vad": "vad:inference", "audio/vad/stream": "vad:inference",
+        }.get(request.endpoint)
+        if not resource or request.model_id == "byok":
+            raise ValueError("Unsupported local resource")
+        category, name = resource.split(":", 1)
+        prices = (await self.get_effective_resource_base_prices_for_company(company.company_id)).get(category, {})
+        base = prices.get(name, prices.get("*"))
+        if base is None:
+            raise ValueError("Missing inference price")
+        unit = self._tariff_unit(company.tariff_plan, category, name, base)
+        if not unit.is_finite() or unit < 0:
+            raise ValueError("Invalid inference price")
+        return resource, unit
 
     async def _settle_router_charge(
         self, company: Company, operation: RouterOperation, charge: Decimal, origin: BillingCostOrigin,
@@ -544,8 +702,17 @@ class BillingService:
             "embeddings": UsageType.EMBEDDING_REQUEST,
             "rerank": UsageType.RERANK_REQUEST,
         }.get(operation.endpoint, UsageType.LLM_REQUEST)
+        resource, quantity = "router:inference", 1
+        if operation.tariff and operation.tariff.get("source") == PROVIDER_INFERENCE:
+            resource = str(operation.tariff["resource"])
+            units = operation.tariff["units"]
+            if not isinstance(units, int):
+                raise ValueError("Missing local quantity")
+            quantity = units
+            if operation.endpoint.startswith("audio/"):
+                usage_type = UsageType.TOOL_CALL
         operation.usage_id = await self.record_usage(
-            user=user, company=company, resource_name="router:inference", usage_type=usage_type,
+            user=user, company=company, resource_name=resource, usage_type=usage_type, quantity=quantity,
             cost=float(charge), cost_origin=origin, span_id=operation.operation_id, rule_id="router:inference",
             metadata={
                 "operation_id": operation.operation_id, "project_id": operation.project_id,
@@ -936,14 +1103,14 @@ class BillingService:
             return counter(key) if key in span.attributes else None
 
         tariff = await self._token_tariff(company)
-        return float(tariff.charge(
+        return float(tariff.quote(
             prompt, output, optional(trace_attr.ATTR_LLM_CACHE_READ_TOKENS),
             optional(trace_attr.ATTR_LLM_CACHE_WRITE_TOKENS),
             write_5m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_5M_TOKENS),
             write_1h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_1H_TOKENS),
             write_30m=optional(trace_attr.ATTR_LLM_CACHE_WRITE_30M_TOKENS),
             write_12h=optional(trace_attr.ATTR_LLM_CACHE_WRITE_12H_TOKENS),
-        ))
+        ).total)
 
     async def get_resource_cost_for_company(self, company: Company, resource_name: str) -> float:
         """Получает стоимость единицы ресурса с учётом базового прайса (global + company) и тарифа."""

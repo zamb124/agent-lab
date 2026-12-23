@@ -5,7 +5,7 @@ from pydantic import ValidationError
 
 from apps.flows.src.models import ResourceType
 from apps.flows.src.models.node_config import NodeLLMConfig
-from apps.flows.src.models.resource import LLMResourceConfig, LLMResourcePatch
+from apps.flows.src.models.resource import LLMResourceConfig, LLMResourcePatch, ResourceMapInput
 from apps.flows.src.resources.merge import (
     merge_flow_skill_node_resource_maps,
     merge_shared_definition_config_with_patch,
@@ -14,6 +14,7 @@ from apps.flows.src.resources.merge_llm import (
     merge_llm_resource_config_with_patch,
     merge_llm_resource_into_node_config,
 )
+from core.types import JsonObject
 
 
 @pytest.mark.parametrize(
@@ -43,14 +44,15 @@ from apps.flows.src.resources.merge_llm import (
     ],
 )
 def test_merge_flow_skill_node_resource_maps_last_layer_wins(
-    flow: dict,
-    skill: dict,
-    node: dict,
+    flow: ResourceMapInput,
+    skill: ResourceMapInput,
+    node: ResourceMapInput,
     key: str,
     expected_resource_id: str,
 ) -> None:
     merged = merge_flow_skill_node_resource_maps(flow, skill, node)
-    assert merged[key]["resource_id"] == expected_resource_id
+    item = merged[key]
+    assert isinstance(item, dict) and item["resource_id"] == expected_resource_id
 
 
 def test_merge_llm_patch_deep_merges_extra_request_body() -> None:
@@ -71,18 +73,10 @@ def test_merge_llm_patch_deep_merges_extra_request_body() -> None:
     }
 
 
-def test_merge_llm_patch_merges_extra_request_headers() -> None:
-    base = LLMResourceConfig(
-        provider="openrouter",
-        model="m",
-        temperature=0.1,
-        extra_request_headers={"X-A": "1", "X-B": "old"},
-    )
-    out = merge_llm_resource_config_with_patch(
-        base,
-        {"extra_request_headers": {"X-B": "new", "X-C": "3"}},
-    )
-    assert out.extra_request_headers == {"X-A": "1", "X-B": "new", "X-C": "3"}
+@pytest.mark.parametrize("field", ["extra_request_headers", "connection_id"])
+def test_resource_patch_rejects_transport_overrides(field: str) -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        LLMResourcePatch.model_validate({field: {"X-Test": "ignored"}})
 
 
 def test_llm_resource_patch_accepts_sampling_fields() -> None:
@@ -91,13 +85,13 @@ def test_llm_resource_patch_accepts_sampling_fields() -> None:
 
 
 def test_merge_shared_llm_rejects_unknown_patch_field() -> None:
-    base = {
+    base: JsonObject = {
         "provider": "openrouter",
         "model": "openai/gpt-4o-mini",
         "temperature": 0.2,
     }
     with pytest.raises(ValidationError):
-        merge_shared_definition_config_with_patch(
+        _ = merge_shared_definition_config_with_patch(
             ResourceType.LLM,
             base,
             {"unknown_sampling_field": 0.5},
@@ -105,7 +99,7 @@ def test_merge_shared_llm_rejects_unknown_patch_field() -> None:
 
 
 def test_merge_shared_llm_applies_typed_patch() -> None:
-    base = {
+    base: JsonObject = {
         "provider": "openrouter",
         "model": "openai/gpt-4o-mini",
         "temperature": 0.2,
@@ -126,26 +120,22 @@ def test_node_inherits_model_and_merges_request_without_changing_resource() -> N
         model="mock-gpt-4",
         temperature=0.1,
         extra_request_body={"k": {"a": 1, "b": 2}},
-        extra_request_headers={"X-A": "a", "X-B": "b"},
     )
     node = NodeLLMConfig(
         llm_resource_key="shared",
         temperature=0.0,
         extra_request_body={"k": {"b": None, "node_id": "id"}},
-        extra_request_headers={"X-B": "new"},
     )
     out = merge_llm_resource_into_node_config(base, node)
     assert (out.provider, out.model) == (base.provider, base.model)
     assert out.llm_resource_key is None
     assert out.temperature == 0.0
-    assert out.extra_request_headers == {"X-A": "a", "X-B": "new"}
     assert out.extra_request_body == {"k": {"a": 1, "b": None, "node_id": "id"}}
     assert base.extra_request_body == {"k": {"a": 1, "b": 2}}
-    assert base.extra_request_headers == {"X-A": "a", "X-B": "b"}
 
 
 def test_merge_shared_files_shallow_then_validates() -> None:
-    base = {
+    base: JsonObject = {
         "bucket": "my-bucket",
         "prefix": "p1",
         "region": "us-east-1",
@@ -217,3 +207,41 @@ def test_unrelated_patch_preserves_explicit_null_temperature() -> None:
     merged = merge_llm_resource_config_with_patch(base, {"max_tokens": 25})
     assert merged.temperature is None
     assert merged.max_tokens == 25
+
+
+@pytest.mark.parametrize("provider, model", [
+    ("linnex_llm", None), (None, "auto"), ("openrouter", None), (None, "incomplete"),
+])
+def test_partial_identity_cannot_borrow_the_missing_field_from_a_resource(
+    provider: str | None, model: str | None,
+) -> None:
+    base = LLMResourceConfig(provider="openrouter", model="approved")
+    node = NodeLLMConfig(provider=provider, model=model, allow_model_selection=True)
+    assert node.model_choice == "incomplete"
+    with pytest.raises(ValueError, match="requires both"):
+        _ = merge_llm_resource_into_node_config(base, node)
+    with pytest.raises(ValueError, match="requires both"):
+        _ = merge_llm_resource_config_with_patch(base, {"provider": provider, "model": model})
+
+
+def test_resource_connection_stays_bound_to_its_destination() -> None:
+    base = LLMResourceConfig(provider="openai", model="first", extra_request_body={"vendor_option": True})
+    with pytest.raises(ValueError, match="separate LLM resource"):
+        _ = merge_llm_resource_into_node_config(base, NodeLLMConfig(provider="openrouter", model="second"))
+    with pytest.raises(ValueError, match="extra_forbidden"):
+        _ = merge_llm_resource_config_with_patch(base, {"base_url": "https://another.example.test/v1"})
+    switched = merge_llm_resource_config_with_patch(base, {"provider": "openai", "model": "second"})
+    assert switched.extra_request_body == base.extra_request_body and switched.model == "second"
+    plain = LLMResourceConfig(provider="openai", model="first", temperature=0.25)
+    other = merge_llm_resource_into_node_config(plain, NodeLLMConfig(provider="openrouter", model="second"))
+    assert other.provider == "openrouter" and other.model == "second" and other.temperature == 0.25
+
+
+def test_only_unset_choice_delegates_to_the_pinned_resource() -> None:
+    base = LLMResourceConfig(provider="openrouter", model="approved")
+    node = NodeLLMConfig()
+    assert node.model_choice == "inherit"
+    merged = merge_llm_resource_into_node_config(base, node)
+    assert merged.model_choice == "fixed" and merged.model == "approved"
+    free = merge_llm_resource_into_node_config(base, NodeLLMConfig(provider="linnex_llm", model="free"))
+    assert free.model_choice == "free"

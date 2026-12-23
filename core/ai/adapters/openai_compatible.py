@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from typing import override
 
-from core.ai.adapters.catalog_base import BaseModelCatalogAdapter, ConfiguredLLMProvider
+from core.ai.adapters.catalog_base import BaseModelCatalogAdapter
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS
+from core.config.llm_openai_compat import ConfiguredLLMProvider
 from core.config.models import GoogleLLMProviderConfig
 from core.logging import get_logger
 
@@ -47,12 +48,10 @@ class OpenAICompatibleModelCatalogAdapter(BaseModelCatalogAdapter):
         if cfg is None:
             raise ValueError(f"{self.provider} provider config is not configured")
         payload = await self._fetch_provider_catalog_payload(
-            url=self._provider_models_url(cfg),
-            headers=self.provider_model_list_headers(),
             response_label=f"{self.provider}.models.response",
         )
         records = self._with_image_model_seed_records(
-            self._extract_provider_model_records(payload, self.provider),
+            self._extract_provider_model_records(payload),
             google_image_model_seeds(self.provider, cfg),
         )
         if probe_embeddings:

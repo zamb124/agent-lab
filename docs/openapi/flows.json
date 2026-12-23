@@ -18009,10 +18009,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "litserve",
+                  "inference",
                   "cloud_ru",
-                  "yandex",
-                  "sber",
                   "mock"
                 ]
               },
@@ -18025,7 +18023,9 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S+$"
               },
               {
                 "type": "null"
@@ -18056,10 +18056,8 @@
               {
                 "type": "string",
                 "enum": [
-                  "litserve",
+                  "inference",
                   "cloud_ru",
-                  "yandex",
-                  "sber",
                   "mock"
                 ]
               },
@@ -18072,7 +18070,9 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S+$"
               },
               {
                 "type": "null"
@@ -18144,8 +18144,7 @@
               {
                 "type": "string",
                 "enum": [
-                  "litserve",
-                  "silero_local",
+                  "inference",
                   "mock"
                 ]
               },
@@ -18159,7 +18158,10 @@
             "anyOf": [
               {
                 "type": "integer",
-                "exclusiveMinimum": 0.0
+                "enum": [
+                  8000,
+                  16000
+                ]
               },
               {
                 "type": "null"
@@ -28128,7 +28130,9 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -28139,7 +28143,9 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -28168,39 +28174,6 @@
               }
             ],
             "title": "Max Tokens"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
           },
           "top_p": {
             "anyOf": [
@@ -28289,27 +28262,6 @@
               }
             ],
             "title": "Extra Request Body"
-          },
-          "extra_request_headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Request Headers"
-          },
-          "default_headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Default Headers"
           },
           "source": {
             "type": "string",
@@ -28367,7 +28319,9 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -28378,7 +28332,9 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -28407,39 +28363,6 @@
               }
             ],
             "title": "Max Tokens"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
           },
           "top_p": {
             "anyOf": [
@@ -28528,20 +28451,6 @@
               }
             ],
             "title": "Extra Request Body"
-          },
-          "extra_request_headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Request Headers"
           }
         },
         "additionalProperties": false,
@@ -28914,11 +28823,13 @@
           "provider": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$",
             "title": "Provider"
           },
           "model": {
             "type": "string",
             "minLength": 1,
+            "pattern": "^\\S(.*\\S)?$",
             "title": "Model"
           }
         },
@@ -29613,14 +29524,11 @@
         ],
         "title": "ListResponse[TriggerResponse]"
       },
-      "ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__": {
+      "ListResponse_Union_RegistryProviderOption__RegistryProviderGroup__": {
         "properties": {
           "items": {
             "items": {
               "anyOf": [
-                {
-                  "type": "string"
-                },
                 {
                   "$ref": "#/components/schemas/RegistryProviderOption"
                 },
@@ -29637,7 +29545,7 @@
         "required": [
           "items"
         ],
-        "title": "ListResponse[Union[str, RegistryProviderOption, RegistryProviderGroup]]"
+        "title": "ListResponse[Union[RegistryProviderOption, RegistryProviderGroup]]"
       },
       "ListResponse_Union_str__dict_str__JsonValue___": {
         "properties": {
@@ -32817,7 +32725,7 @@
                 "type": "null"
               }
             ],
-            "description": "Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime подменяет provider/model/api_key перед вызовом LLM. См. core/ai/company_settings/resolver.py."
+            "description": "Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime разрешает provider/model и подключение перед вызовом LLM. См. core/ai/company_settings/resolver.py."
           },
           "react": {
             "anyOf": [
@@ -33712,7 +33620,7 @@
                 "type": "null"
               }
             ],
-            "description": "Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime подменяет provider/model/api_key перед вызовом LLM. См. core/ai/company_settings/resolver.py."
+            "description": "Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime разрешает provider/model и подключение перед вызовом LLM. См. core/ai/company_settings/resolver.py."
           },
           "react": {
             "anyOf": [
@@ -34527,7 +34435,9 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -34538,14 +34448,15 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Model",
-            "description": "Закреплённая модель шага или автоматический выбор"
+            "title": "Model"
           },
           "temperature": {
             "anyOf": [
@@ -34568,39 +34479,6 @@
               }
             ],
             "title": "Max Tokens"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
           },
           "top_p": {
             "anyOf": [
@@ -34689,27 +34567,6 @@
               }
             ],
             "title": "Extra Request Body"
-          },
-          "extra_request_headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Request Headers"
-          },
-          "default_headers": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "type": "object",
-            "title": "Default Headers"
           },
           "source": {
             "type": "string",
@@ -34756,18 +34613,6 @@
             "title": "Capability Metadata Verified",
             "default": false
           },
-          "allow_model_selection": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allow Model Selection",
-            "description": "Разрешить выбор модели диалога для этого шага"
-          },
           "fallback_models": {
             "anyOf": [
               {
@@ -34781,7 +34626,19 @@
               }
             ],
             "title": "Fallback Models",
-            "description": "Ordered список полноценных LLM-конфигов fallback-попыток. Каждый элемент имеет тот же контракт, что основная модель: provider/model/api_key/base_url/temperature/headers/body и параметры sampling."
+            "description": "Явный упорядоченный список резервных моделей с параметрами генерации."
+          },
+          "allow_model_selection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Model Selection",
+            "description": "Разрешить выбор модели диалога для этого шага"
           },
           "llm_resource_key": {
             "anyOf": [
@@ -34806,7 +34663,9 @@
           "provider": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
@@ -34817,14 +34676,15 @@
           "model": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^\\S(.*\\S)?$"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Model",
-            "description": "Закреплённая модель шага или автоматический выбор"
+            "title": "Model"
           },
           "temperature": {
             "anyOf": [
@@ -34847,39 +34707,6 @@
               }
             ],
             "title": "Max Tokens"
-          },
-          "api_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Key"
-          },
-          "folder_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Folder Id"
-          },
-          "base_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Base Url"
           },
           "top_p": {
             "anyOf": [
@@ -34969,32 +34796,6 @@
             ],
             "title": "Extra Request Body"
           },
-          "extra_request_headers": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Extra Request Headers"
-          },
-          "allow_model_selection": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Allow Model Selection",
-            "description": "Разрешить выбор модели диалога для этого шага"
-          },
           "fallback_models": {
             "anyOf": [
               {
@@ -35008,7 +34809,19 @@
               }
             ],
             "title": "Fallback Models",
-            "description": "Ordered список полноценных LLM-конфигов fallback-попыток. Каждый элемент имеет тот же контракт, что основная модель: provider/model/api_key/base_url/temperature/headers/body и параметры sampling."
+            "description": "Явный упорядоченный список резервных моделей с параметрами генерации."
+          },
+          "allow_model_selection": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Model Selection",
+            "description": "Разрешить выбор модели диалога для этого шага"
           },
           "llm_resource_key": {
             "anyOf": [
@@ -35786,6 +35599,7 @@
             "title": "Data"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "target",
@@ -35942,13 +35756,14 @@
             "title": "N"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "model",
           "messages"
         ],
         "title": "OpenAIChatCompletionsRequest",
-        "description": "Подмножество OpenRouter/OpenAI ChatRequest; unknown OR fields игнорируются."
+        "description": "Explicit subset supported by the signed Flows adapter."
       },
       "OpenAIChatMessage": {
         "properties": {
@@ -36010,6 +35825,7 @@
             "title": "Name"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "role"
@@ -36068,6 +35884,7 @@
             "default": "b64_json"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "prompt"
@@ -37708,15 +37525,7 @@
       "RegistryProviderGroup": {
         "properties": {
           "provider": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "$ref": "#/components/schemas/RegistryProviderOption"
-              }
-            ],
-            "title": "Provider"
+            "$ref": "#/components/schemas/RegistryProviderOption"
           },
           "models": {
             "items": {
@@ -37758,9 +37567,26 @@
             "type": "string",
             "enum": [
               "custom",
-              "virtual"
+              "virtual",
+              "platform"
             ],
             "title": "Kind"
+          },
+          "unavailable_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "not_connected",
+                  "no_models",
+                  "unavailable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable Reason"
           },
           "custom_id": {
             "anyOf": [
@@ -41000,7 +40826,7 @@
         ],
         "title": "TriggerVerifyResponse"
       },
-      "TtsLitserveVoiceHint": {
+      "TtsModelVoiceHint": {
         "properties": {
           "api_model_id": {
             "type": "string",
@@ -41030,8 +40856,8 @@
         "required": [
           "api_model_id"
         ],
-        "title": "TtsLitserveVoiceHint",
-        "description": "Подсказка по голосу для одной Litserve TTS-модели."
+        "title": "TtsModelVoiceHint",
+        "description": "Доступные голоса и голос по умолчанию для модели синтеза речи."
       },
       "UserInputAppliedPayload": {
         "properties": {
@@ -41535,39 +41361,26 @@
             "type": "array",
             "title": "Response Format Ids"
           },
-          "credential_field_groups": {
-            "additionalProperties": {
-              "items": {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "type": "array"
-            },
-            "type": "object",
-            "title": "Credential Field Groups"
-          },
-          "stt_litserve_models": {
+          "stt_inference_models": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Stt Litserve Models"
+            "title": "Stt Inference Models"
           },
-          "tts_litserve_models": {
+          "tts_inference_models": {
             "items": {
               "type": "string"
             },
             "type": "array",
-            "title": "Tts Litserve Models"
+            "title": "Tts Inference Models"
           },
-          "tts_litserve_voice_hints": {
+          "tts_inference_voice_hints": {
             "items": {
-              "$ref": "#/components/schemas/TtsLitserveVoiceHint"
+              "$ref": "#/components/schemas/TtsModelVoiceHint"
             },
             "type": "array",
-            "title": "Tts Litserve Voice Hints"
+            "title": "Tts Inference Voice Hints"
           },
           "cloud_ru_stt_models": {
             "items": {
@@ -41582,20 +41395,6 @@
             },
             "type": "array",
             "title": "Cloud Ru Tts Models"
-          },
-          "yandex_speech_models": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Yandex Speech Models"
-          },
-          "sber_speech_models": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sber Speech Models"
           },
           "speech_language_ids": {
             "items": {
@@ -41625,12 +41424,12 @@
             "type": "array",
             "title": "Vad Sample Rate Ids"
           },
-          "litserve_tts_sample_rate_ids": {
+          "inference_tts_format_ids": {
             "items": {
-              "type": "integer"
+              "type": "string"
             },
             "type": "array",
-            "title": "Litserve Tts Sample Rate Ids"
+            "title": "Inference Tts Format Ids"
           },
           "cloud_ru_tts_voice_ids": {
             "items": {
@@ -41638,20 +41437,6 @@
             },
             "type": "array",
             "title": "Cloud Ru Tts Voice Ids"
-          },
-          "yandex_tts_voice_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Yandex Tts Voice Ids"
-          },
-          "sber_tts_voice_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Sber Tts Voice Ids"
           }
         },
         "additionalProperties": false,

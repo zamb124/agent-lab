@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from a2a.types import TaskArtifactUpdateEvent, TaskStatusUpdateEvent
+from a2a.types import TaskArtifactUpdateEvent
 from google.protobuf.json_format import MessageToDict
 from jsonschema.exceptions import ValidationError as JsonSchemaValidationError
 from pydantic import Field
@@ -36,6 +36,7 @@ from apps.flows.src.durable_execution import (
 from apps.flows.src.models.evaluation_lab import (
     EvaluationAnnotation,
     EvaluationAnnotationCreateRequest,
+    EvaluationAnnotationType,
     EvaluationAnnotationUpdateRequest,
     EvaluationBaseline,
     EvaluationBaselineComparison,
@@ -146,6 +147,7 @@ from apps.flows.src.tools.json_schema_parameters import validate_json_schema_ins
 from apps.flows.src.tools.registry import ToolRegistry
 from core.a2a import coerce_usage_token_count, get_part_text, part_has_text
 from core.ai.llm_models_service import LLMModelsService
+from core.ai.router_flow import ProxyScope, ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.llm import LLMClient, MockLLM
 from core.context import get_context, require_active_company
@@ -254,14 +256,9 @@ class LlmInvocationUsage:
 
 
 @dataclass(frozen=True)
-class LlmTextInvocationResult:
+class LlmInvocationResult:
     content: str
-    usage: LlmInvocationUsage
-
-
-@dataclass(frozen=True)
-class LlmToolInvocationResult:
-    arguments: JsonObject
+    arguments: JsonObject | None
     usage: LlmInvocationUsage
 
 
@@ -279,6 +276,14 @@ class LlmUsageAccumulator:
     @property
     def total_tokens(self) -> int:
         return self.input_tokens + self.output_tokens
+
+
+def evaluation_step_id(
+    run_id: str, case_id: str, trial: int, turn: int, check: int | None = None,
+) -> str:
+    """Preserve the Router request ID on redelivery. None identifies the tester input before any checks."""
+    coordinates = json.dumps(["evaluation-step-v1", run_id, case_id, trial, turn, check], separators=(",", ":"))
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, coordinates))
 
 
 def _generate_uuid() -> str:
@@ -1264,7 +1269,7 @@ class EvaluationLabService:
         annotation = await self._require_annotation(annotation_id)
         updated = annotation.model_copy(
             update={
-                "annotation_type": request.annotation_type,
+                "annotation_type": EvaluationAnnotationType(request.annotation_type),
                 "comment": request.comment,
                 "payload": request.payload,
                 "updated_at": utcnow(),
@@ -1591,7 +1596,7 @@ class EvaluationLabService:
                 "branch_id": request.branch_id,
                 "name": request.name,
                 "description": request.description,
-                "state": request.state,
+                "state": EvaluationMonitorState(request.state),
                 "sampling_rate": request.sampling_rate,
                 "max_traces_per_sample": request.max_traces_per_sample,
                 "filter": request.filter,
@@ -1711,6 +1716,7 @@ class EvaluationLabService:
         self,
         request: EvaluationPairwiseJudgeRequest,
     ) -> EvaluationPairwiseJudgment:
+        judgment_id = _generate_uuid()
         left = await self._require_case_run(request.left_case_run_id)
         right = await self._require_case_run(request.right_case_run_id)
         self._validate_pairwise_case_runs(left, right)
@@ -1731,6 +1737,7 @@ class EvaluationLabService:
                 )
             rubric_version = await self._require_rubric_version(request.rubric_version_id)
             llm_result = await self._judge_pairwise_with_llm(
+                task_id=judgment_id,
                 request=request,
                 left=left,
                 right=right,
@@ -1743,7 +1750,7 @@ class EvaluationLabService:
             raise EvaluationLabValidationError(f"Unsupported pairwise mode: {request.mode}")
         now = utcnow()
         judgment = EvaluationPairwiseJudgment(
-            pairwise_judgment_id=_generate_uuid(),
+            pairwise_judgment_id=judgment_id,
             suite_id=left.suite_id,
             flow_id=left.flow_id,
             branch_id=left.branch_id,
@@ -1878,7 +1885,10 @@ class EvaluationLabService:
                         EvaluationEventType.TURN_STARTED,
                         {"turn_index": turn_index, "trial_index": trial_index},
                     )
-                    input_text = await self._input_to_text(turn.input, state, dialog, usage)
+                    input_text = await self._input_to_text(
+                        turn.input, state, dialog, usage,
+                        task_id=evaluation_step_id(run.run_id, case.case_id, trial_index, turn_index),
+                    )
                     dialog.append(EvaluationDialogMessage(role="user", content=input_text))
                     _ = await self._append_event(
                         run.run_id,
@@ -1952,6 +1962,7 @@ class EvaluationLabService:
                             },
                         )
                         outcome = await self._evaluate_check(
+                            task_id=evaluation_step_id(run.run_id, case.case_id, trial_index, turn_index, check_index),
                             check=check,
                             state=state,
                             state_json=state_json,
@@ -2333,6 +2344,7 @@ class EvaluationLabService:
         response: str,
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
+        task_id: str,
     ) -> CheckOutcome:
         if isinstance(check, EvaluationCheckContains):
             return self._check_contains(check, state_json, response)
@@ -2358,8 +2370,9 @@ class EvaluationLabService:
                 response,
                 dialog,
                 usage,
+                task_id=task_id,
             )
-        return await self._check_llm_judge(check, state, state_json, response, dialog, usage)
+        return await self._check_llm_judge(check, state, state_json, response, dialog, usage, task_id=task_id)
 
     def _check_contains(
         self,
@@ -2499,6 +2512,8 @@ class EvaluationLabService:
         response: str,
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
+        *,
+        task_id: str,
     ) -> CheckOutcome:
         target = self._source_text(check.source, check.state_path, state_json, response)
         threshold = self._builtin_metric_threshold(check)
@@ -2521,6 +2536,7 @@ class EvaluationLabService:
                 feedback=f"BLEU score {score:.3f} against threshold {threshold:.3f}",
             )
         return await self._check_llm_builtin_metric(
+            task_id=task_id,
             check=check,
             state=state,
             state_json=state_json,
@@ -2541,6 +2557,7 @@ class EvaluationLabService:
         target: str,
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
+        task_id: str,
         threshold: float,
     ) -> CheckOutcome:
         if check.evaluator_id not in LLM_BUILTIN_METRIC_IDS:
@@ -2573,12 +2590,11 @@ class EvaluationLabService:
             f"Dialog:\n{dialog_text}\n\n"
             f"Call the {EVALUATION_BUILTIN_METRIC_TOOL_NAME} tool exactly once."
         )
-        metric = await self._invoke_evaluation_llm_tool(
+        metric = await self._invoke_evaluation_llm(
             messages=[{"role": "user", "content": message}],
             tools=[self._builtin_metric_tool()],
             tool_name=EVALUATION_BUILTIN_METRIC_TOOL_NAME,
-            task_id=_generate_uuid(),
-            context_id=state.context_id,
+            task_id=task_id,
             node_config=judge_node,
             state=state,
         )
@@ -2598,6 +2614,8 @@ class EvaluationLabService:
         response: str,
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
+        *,
+        task_id: str,
     ) -> CheckOutcome:
         judge_node = await self._evaluation_node(check.judge_node_id, state, role="judge")
         prompt = self._prompt_from_node(
@@ -2620,12 +2638,11 @@ class EvaluationLabService:
             f"Dialog:\n{dialog_text}\n\n"
             f"Call the {EVALUATION_JUDGE_TOOL_NAME} tool exactly once with the judgment."
         )
-        judgment = await self._invoke_evaluation_llm_tool(
+        judgment = await self._invoke_evaluation_llm(
             messages=[{"role": "user", "content": message}],
             tools=[self._llm_judge_tool()],
             tool_name=EVALUATION_JUDGE_TOOL_NAME,
-            task_id=_generate_uuid(),
-            context_id=state.context_id,
+            task_id=task_id,
             node_config=judge_node,
             state=state,
         )
@@ -2651,6 +2668,8 @@ class EvaluationLabService:
         state: ExecutionState,
         dialog: list[EvaluationDialogMessage],
         usage: LlmUsageAccumulator,
+        *,
+        task_id: str,
     ) -> str:
         if isinstance(input_config, EvaluationInputText):
             return input_config.content
@@ -2678,8 +2697,7 @@ class EvaluationLabService:
                 {"role": "system", "content": prompt},
                 {"role": "user", "content": f"Dialog so far:\n{dialog_text}"},
             ],
-            task_id=_generate_uuid(),
-            context_id=state.context_id,
+            task_id=task_id,
             node_config=node_config,
             state=state,
         )
@@ -3730,8 +3748,6 @@ class EvaluationLabService:
     async def _bind_evaluation_llm(
         self,
         node_config: NodeConfig | None,
-        *,
-        state: ExecutionState | None,
     ) -> LLMClient | MockLLM:
         # Судья и тестировщик используют тот же порядок без выбора участника диалога.
         effective = await resolve_effective_llm_config_for_node(
@@ -3739,7 +3755,6 @@ class EvaluationLabService:
         )
         return self._llm_runtime.client_from_call_config(
             effective.config,
-            variables=state.variables if state is not None else None,
             fallback_models=effective.config.fallback_models,
             cost_origin=effective.cost_origin,
             billing_resource_name=effective.billing_resource_name,
@@ -3748,6 +3763,7 @@ class EvaluationLabService:
     async def _judge_pairwise_with_llm(
         self,
         *,
+        task_id: str,
         request: EvaluationPairwiseJudgeRequest,
         left: EvaluationCaseRun,
         right: EvaluationCaseRun,
@@ -3781,12 +3797,11 @@ class EvaluationLabService:
             f"Right case run:\n{json.dumps(right.model_dump(mode='json'), ensure_ascii=False, sort_keys=True)}\n\n"
             f"Call the {EVALUATION_PAIRWISE_TOOL_NAME} tool exactly once."
         )
-        result = await self._invoke_evaluation_llm_tool(
+        result = await self._invoke_evaluation_llm(
             messages=[{"role": "user", "content": message}],
             tools=[self._pairwise_judge_tool()],
             tool_name=EVALUATION_PAIRWISE_TOOL_NAME,
-            task_id=_generate_uuid(),
-            context_id=left.context_id,
+            task_id=task_id,
             node_config=judge_node,
             state=resolution_state,
         )
@@ -3860,98 +3875,85 @@ class EvaluationLabService:
             },
         }
 
-    async def _invoke_evaluation_llm_tool(
+    async def _invoke_evaluation_llm(
         self,
         *,
         messages: list[JsonObject],
-        tools: list[JsonObject],
-        tool_name: str,
         task_id: str,
-        context_id: str,
+        state: ExecutionState,
         node_config: NodeConfig | None = None,
-        state: ExecutionState | None = None,
         llm_context: LLMContextPatch | None = None,
-    ) -> LlmToolInvocationResult:
+        tools: list[JsonObject] | None = None,
+        tool_name: str | None = None,
+    ) -> LlmInvocationResult:
         actx = get_context()
         if actx is None or actx.active_company is None:
             raise EvaluationLabValidationError("active company context is required")
-        if not str(actx.user.user_id).strip():
-            raise EvaluationLabValidationError("user context is required")
-        uid = str(actx.user.user_id).strip()
-        llm = await self._bind_evaluation_llm(
-            node_config,
-            state=state,
+        uid = self._current_user_id()
+        if bool(tools) != bool(tool_name):
+            raise EvaluationLabValidationError("evaluation tool and name must be provided together")
+        turn = ProxyTurn.for_request(
+            company_id=actx.active_company.company_id, user_id=uid, request_id=task_id,
+            scope=ProxyScope(kind="evaluation", namespace=actx.active_namespace, resource_id=state.session_flow_id),
         )
-        resolved_llm_context = (
-            llm_context if llm_context is not None else self._llm_context_from_node(node_config)
-        )
-        trace_extra = {
-            trace_attributes.ATTR_USER_ID: uid,
-            trace_attributes.ATTR_TENANT_COMPANY_ID: actx.active_company.company_id,
-        }
+        llm = await self._bind_evaluation_llm(node_config)
+        body: JsonObject | None = None
+        if tool_name:
+            body = {"tool_choice": {"type": "function", "function": {"name": tool_name}}}
         async with traced_operation(
-            "flows.evaluation_lab.llm_tool",
+            "flows.evaluation_lab.llm_tool" if tool_name else "flows.evaluation_lab.llm",
             event_type="llm.invoke",
             operation_category="llm",
-            extra_attributes=trace_extra,
+            extra_attributes={
+                trace_attributes.ATTR_USER_ID: uid,
+                trace_attributes.ATTR_TENANT_COMPANY_ID: actx.active_company.company_id,
+            },
         ) as span:
             input_tokens = 0
             output_tokens = 0
-            tool_arguments: JsonObject | None = None
+            content_parts: list[str] = []
+            arguments: JsonObject | None = None
             async for event in llm.stream(
-                messages=messages,
-                tools=tools,
-                task_id=task_id,
-                context_id=context_id,
-                llm_context=resolved_llm_context,
-                extra_body={
-                    "tool_choice": {
-                        "type": "function",
-                        "function": {"name": tool_name},
-                    }
-                },
+                messages=messages, tools=tools or [], task_id=task_id, context_id=state.context_id,
+                llm_context=llm_context if llm_context is not None else self._llm_context_from_node(node_config),
+                extra_body=body, flow_turn=turn,
             ):
-                if not isinstance(event, TaskStatusUpdateEvent):
+                if isinstance(event, TaskArtifactUpdateEvent):
+                    if not tool_name and event.artifact.name != "reasoning":
+                        content_parts.extend(get_part_text(part) for part in event.artifact.parts if part_has_text(part))
                     continue
                 if not event.status.HasField("message"):
                     continue
-                status_message = event.status.message
-                if not status_message.HasField("metadata"):
+                if not event.status.message.HasField("metadata"):
                     continue
                 metadata = require_json_object(
-                    MessageToDict(status_message.metadata),
-                    "evaluation_lab.llm_tool_event.metadata",
+                    MessageToDict(event.status.message.metadata), "evaluation_lab.llm_event.metadata",
                 )
-                parsed_input_tokens, parsed_output_tokens = _llm_usage_tokens(metadata)
-                if parsed_input_tokens is not None:
-                    input_tokens = parsed_input_tokens
-                if parsed_output_tokens is not None:
-                    output_tokens = parsed_output_tokens
-                event_tool_arguments = self._tool_call_arguments_from_metadata(
-                    metadata,
-                    tool_name,
-                )
-                if event_tool_arguments is not None:
-                    if tool_arguments is not None:
-                        raise EvaluationLabValidationError(
-                            f"evaluation LLM judge called {tool_name} more than once"
-                        )
-                    tool_arguments = event_tool_arguments
-            total_tokens = input_tokens + output_tokens
-            billing_quantity = total_tokens if total_tokens > 0 else 1
-            span.set_attribute(trace_attributes.ATTR_BILLING_QUANTITY, billing_quantity)
+                reported_input, reported_output = _llm_usage_tokens(metadata)
+                if reported_input is not None:
+                    input_tokens = reported_input
+                if reported_output is not None:
+                    output_tokens = reported_output
+                if tool_name:
+                    parsed = self._tool_call_arguments_from_metadata(metadata, tool_name)
+                    if parsed is not None:
+                        if arguments is not None:
+                            raise EvaluationLabValidationError(f"evaluation LLM judge called {tool_name} more than once")
+                        arguments = parsed
+
             span.set_attribute(trace_attributes.ATTR_LLM_INPUT_TOKENS, input_tokens)
             span.set_attribute(trace_attributes.ATTR_LLM_OUTPUT_TOKENS, output_tokens)
-            if tool_arguments is None:
-                raise EvaluationLabValidationError(
-                    f"evaluation LLM judge must call {tool_name}"
-                )
-            return LlmToolInvocationResult(
-                arguments=tool_arguments,
+            content = "".join(content_parts).strip()
+            if tool_name and arguments is None:
+                raise EvaluationLabValidationError(f"evaluation LLM judge must call {tool_name}")
+            if not tool_name and not content:
+                raise EvaluationLabValidationError("evaluation LLM returned empty content")
+            # Evaluation reports count a call without usage as one. Only Router settles money.
+            return LlmInvocationResult(
+                content=content, arguments=arguments,
                 usage=LlmInvocationUsage(
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    billing_quantity=billing_quantity,
+                    input_tokens=input_tokens, output_tokens=output_tokens,
+                    billing_quantity=max(1, input_tokens + output_tokens),
                 ),
             )
 
@@ -4055,82 +4057,3 @@ class EvaluationLabService:
         if isinstance(raw_arguments, str):
             return parse_json_object(raw_arguments, field_name)
         return require_json_object(raw_arguments, field_name)
-
-    async def _invoke_evaluation_llm(
-        self,
-        *,
-        messages: list[JsonObject],
-        task_id: str,
-        context_id: str,
-        node_config: NodeConfig | None = None,
-        state: ExecutionState | None = None,
-        llm_context: LLMContextPatch | None = None,
-    ) -> LlmTextInvocationResult:
-        actx = get_context()
-        if actx is None or actx.active_company is None:
-            raise EvaluationLabValidationError("active company context is required")
-        if not str(actx.user.user_id).strip():
-            raise EvaluationLabValidationError("user context is required")
-        uid = str(actx.user.user_id).strip()
-        llm = await self._bind_evaluation_llm(
-            node_config,
-            state=state,
-        )
-        resolved_llm_context = (
-            llm_context if llm_context is not None else self._llm_context_from_node(node_config)
-        )
-        trace_extra = {
-            trace_attributes.ATTR_USER_ID: uid,
-            trace_attributes.ATTR_TENANT_COMPANY_ID: actx.active_company.company_id,
-        }
-        async with traced_operation(
-            "flows.evaluation_lab.llm",
-            event_type="llm.invoke",
-            operation_category="llm",
-            extra_attributes=trace_extra,
-        ) as span:
-            content_parts: list[str] = []
-            input_tokens = 0
-            output_tokens = 0
-            async for event in llm.stream(
-                messages=messages,
-                tools=[],
-                task_id=task_id,
-                context_id=context_id,
-                llm_context=resolved_llm_context,
-            ):
-                if isinstance(event, TaskArtifactUpdateEvent):
-                    if event.artifact.parts:
-                        for part in event.artifact.parts:
-                            if part_has_text(part) and event.artifact.name != "reasoning":
-                                content_parts.append(get_part_text(part))
-                    continue
-                if (
-                    event.status.HasField("message")
-                    and event.status.message.HasField("metadata")
-                ):
-                    metadata = require_json_object(
-                        MessageToDict(event.status.message.metadata),
-                        "evaluation_lab.llm_event.metadata",
-                    )
-                    parsed_input_tokens, parsed_output_tokens = _llm_usage_tokens(metadata)
-                    if parsed_input_tokens is not None:
-                        input_tokens = parsed_input_tokens
-                    if parsed_output_tokens is not None:
-                        output_tokens = parsed_output_tokens
-            total_tokens = input_tokens + output_tokens
-            billing_quantity = total_tokens if total_tokens > 0 else 1
-            span.set_attribute(trace_attributes.ATTR_BILLING_QUANTITY, billing_quantity)
-            span.set_attribute(trace_attributes.ATTR_LLM_INPUT_TOKENS, input_tokens)
-            span.set_attribute(trace_attributes.ATTR_LLM_OUTPUT_TOKENS, output_tokens)
-            content = "".join(content_parts)
-            if not content.strip():
-                raise EvaluationLabValidationError("evaluation LLM returned empty content")
-            return LlmTextInvocationResult(
-                content=content.strip(),
-                usage=LlmInvocationUsage(
-                    input_tokens=input_tokens,
-                    output_tokens=output_tokens,
-                    billing_quantity=billing_quantity,
-                ),
-            )

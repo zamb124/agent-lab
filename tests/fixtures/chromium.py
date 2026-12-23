@@ -22,7 +22,7 @@ class Browsers:
     def __init__(self, driver: Playwright, lifetime: AsyncExitStack) -> None:
         self._driver = driver
         self._lifetime = lifetime
-        self._instances = Instances(self._open)
+        self._instances = Instances(self._open, reusable=Browser.is_connected)
 
     async def get(self, profile: BrowserProfile) -> Browser:
         return await self._instances.get(profile)
@@ -55,8 +55,3 @@ class Browsers:
 async def browsers() -> AsyncIterator[Browsers]:
     async with async_playwright() as driver, AsyncExitStack() as lifetime:
         yield Browsers(driver, lifetime)
-
-
-@pytest_asyncio.fixture(scope="session")
-async def _browser_session(browsers: Browsers) -> Browser:
-    return await browsers.get("chromium")

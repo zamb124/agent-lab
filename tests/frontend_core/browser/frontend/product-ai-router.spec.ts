@@ -42,6 +42,8 @@ describe('AI Router product entry', function () {
             await waitUntil(() => Boolean(bus.getState().i18n.translations[locale]?.frontend_products));
             const page = await fixture<HTMLElement>(html`<product-ai-router-page></product-ai-router-page>`);
             const root = shadow(page);
+            expect(qs(root, 'a.guide').getAttribute('href')).to.equal(
+                locale === 'en' ? '/documentation/en/ai-router/' : '/documentation/ai-router/');
             expect(qs(root, 'h1').textContent).to.match(/Бесплатн|free/i);
             expect(qs(root, '.intro .switch [aria-pressed=true]').textContent).to.include('BYOK');
             const amount = (selector: string) => Number(qs(root, selector + ' strong').textContent
@@ -64,6 +66,7 @@ describe('AI Router product entry', function () {
                 const height = width > 390 ? 900 : 844;
                 await setViewport({ width, height });
                 await document.fonts.ready;
+                page.scrollIntoView({ block: 'start', behavior: 'instant' });
                 await aTimeout(350);
                 await executeServerCommand('review-screenshot', {
                     path: '/tmp/router-key-landing-' + locale + '-' + width + '.png', x: 0, y: 0, width, height,
@@ -73,7 +76,6 @@ describe('AI Router product entry', function () {
                 await executeServerCommand('review-screenshot', {
                     path: '/tmp/router-cache-' + locale + '-' + width + '.png', x: 0, y: 0, width, height,
                 });
-                qs(root, '.intro').scrollIntoView({ behavior: 'instant' });
                 for (const element of root.querySelectorAll('.router-block, .console, .actions')) {
                     expect(element.scrollWidth, element.className).to.be.at.most(element.clientWidth + 1);
                 }

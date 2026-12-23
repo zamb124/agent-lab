@@ -7,7 +7,9 @@ from base64 import b64decode, b64encode
 
 import pytest
 
+from core.ai.router_flow import ProxyTurn
 from core.clients.sandbox_client import SandboxClient
+from core.context.capability import capability_context
 from core.files.file_ref import FileRef
 from core.files.operations import GrepFilesArgs, GrepResult, MarkdownSearch
 from core.files.reader.engine import read_files_to_envelope
@@ -21,9 +23,6 @@ from core.files.reader.models import (
 )
 from core.files.selection import FileSelection
 from core.types import JsonObject
-from tests.core.clients.live_llm_provider_helpers import (
-    disable_testing_mode,
-)
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.corpus.manifest import CORPUS_DIR
 from tests.core.files.golden.bytes import pdf_printed_page, png_with_text
@@ -33,12 +32,13 @@ from tests.core.files.golden.store import (
     store_golden_file,
 )
 from tests.core.files.live.model import live_file_model
+from tests.fixtures.llm_runtime import production_llm_env
 
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.network,
     pytest.mark.timeout(120),
-    pytest.mark.usefixtures("file_reader_billing_service"),
+    pytest.mark.usefixtures("office_app"),
 ]
 
 
@@ -56,7 +56,7 @@ async def test_live_vision_png_prints_marker(
         raw=raw,
         original_name=f"live_ocr_{unique_id}.png",
     )
-    with disable_testing_mode():
+    with production_llm_env():
         extract = await read_stored_extract(file_ref, vision_model=live_file_model())
     assert extract.kind == FileReadKind.IMAGE
     assert extract.read_lane == ReadLane.VISION
@@ -75,7 +75,7 @@ async def test_live_vision_scanned_pdf_prints_marker(
         raw=raw,
         original_name=f"live_ocr_{unique_id}.pdf",
     )
-    with disable_testing_mode():
+    with production_llm_env():
         extract = await read_stored_extract(file_ref, vision_model=live_file_model())
     assert extract.kind == FileReadKind.PDF
     assert extract.read_lane == ReadLane.HYBRID
@@ -108,7 +108,7 @@ async def test_live_mixed_photo_print_scan_and_native_pdf(frontend_di, unique_id
             + "describe the main subject in English and clearly state that no text is visible."
         ),
     )
-    with disable_testing_mode():
+    with production_llm_env():
         result = await read_files_to_envelope(refs, args, tool_name="read_file")
     assert result.success and len(result.files) == len(refs)
     assert [item.read_lane for item in result.files] == [
@@ -125,7 +125,7 @@ async def test_live_mixed_photo_print_scan_and_native_pdf(frontend_di, unique_id
     assert all("platform-file:" in text for text in [receipt, photo, scan])
 
 
-async def test_live_page_summary_respects_instruction(frontend_di, unique_id: str) -> None:
+async def test_live_page_summary_respects_instruction(frontend_di, unique_id: str, system_user_id: str) -> None:
     invoice = f"AB{unique_id[:8].upper()}"
     source = await store_golden_file(
         frontend_di.files_service,
@@ -137,8 +137,12 @@ async def test_live_page_summary_respects_instruction(frontend_di, unique_id: st
         summarization_model=live_file_model(),
         summarization_prompt="Return only the exact invoice number. Omit the amount and payment terms.",
     )
-    with disable_testing_mode():
-        result = (await read_files_to_envelope([source], args, tool_name="read_file")).files[0]
+    assert source.file_id
+    request = capability_files_read_request(user_id=system_user_id, file_ids=[source.file_id], context_id=unique_id)
+    with production_llm_env():
+        async with capability_context(request.context):
+            turn = ProxyTurn.for_capability(request, kind="text_transform")
+            result = (await read_files_to_envelope([source], args, tool_name="read_file", summary_turn=turn)).files[0]
     assert result.success and result.page_summarizations_used, result.error
     assert invoice in result.results[0].result
     assert "7351" not in result.results[0].result
@@ -163,7 +167,7 @@ async def test_live_definition_change_references_dependent_clause(
             {"original_name": f"{unique_id}-{days}.txt", "content_mode": "raw", "content": content},
         )
         versions.append({"file_id": result["file_id"], "checksum": result["checksum"]})
-    with disable_testing_mode():
+    with production_llm_env():
         report = await call(
             "compare",
             {
@@ -192,6 +196,7 @@ async def test_live_search_across_scanned_lines(frontend_di, unique_id: str) -> 
         raw=pdf_printed_page("DELIVERY\nCOSTS", width=1200, height=400),
         original_name=f"terms_{unique_id}.pdf",
     )
+    assert root.file_id
     ref = FileSelection(file_id=root.file_id, checksum=root.checksum)
     search = MarkdownSearch(GrepFilesArgs(
         refs=[ref], pattern="DELIVERY COSTS", join_lines=True, output="occurrences",
@@ -200,7 +205,7 @@ async def test_live_search_across_scanned_lines(frontend_di, unique_id: str) -> 
             vision_prompt="Transcribe the two printed lines exactly. Preserve the line break. No commentary.",
         ),
     ))
-    with disable_testing_mode():
+    with production_llm_env():
         await search.scan(root, ref)
     assert search.result.complete, search.result
     hit, = search.result.matches
@@ -231,7 +236,7 @@ async def test_live_replaced_scan_invalidates_cursor_and_search(
 
     async def recognize(operation: str, arguments: JsonObject) -> JsonObject:
         async with asyncio.timeout(90):
-            with disable_testing_mode():
+            with production_llm_env():
                 return await call(operation, {"refs": [ref], **arguments})
 
     async def find(pattern: str) -> GrepResult:

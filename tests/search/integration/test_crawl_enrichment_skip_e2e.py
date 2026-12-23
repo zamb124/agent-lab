@@ -35,11 +35,11 @@ REAL_CRAWL_DOMAIN = "example.com"
 async def test_crawl_enrichment_second_fetch_skips_unchanged_url(
     search_client,
     search_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     unique_id,
 ):
-    _ = provider_litserve_service, search_worker
+    _ = inference_service, search_worker
     search_di = crawl_search_di
     search_index_id = make_search_index_slug(unique_id)
     crawl_profile_id = f"cr_{search_index_id}"[:64]

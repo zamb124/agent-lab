@@ -18,6 +18,9 @@ from tests.ui.harness import AppUI
 OUT = Path(os.getenv("UI_AUDIT_DIR", "/tmp/ui_audit_shots"))
 _FRONTEND = AppUI(SERVICE_UI_REGISTRY["frontend"])
 UI_HOST = _FRONTEND.domain
+SYSTEM_FRONTEND = _FRONTEND.company_origin("system")
+CRAWL_PATH = "crawl-report"
+CRAWL_PAGE = "frontend-crawl-report-page"
 APEX = _FRONTEND.apex_origin
 CO = f"http://{ui_e2e_subdomain()}.{UI_HOST}"
 
@@ -71,7 +74,7 @@ async def capture_page(page: Page, svc: str, url: str, shell: str, tag: str, the
     }.get(url)
     if entry:
         await app.locator(entry).wait_for(state="visible", timeout=20_000)
-    if svc == "litserve":
+    if url.endswith("/ai-router/models"):
         await page.locator("linnex-local-models-page").wait_for(state="visible", timeout=20_000)
     if shell == "stock-tsd-app":
         await app.locator("stock-tsd-home-page, stock-tsd-login-page").first.wait_for(state="visible")

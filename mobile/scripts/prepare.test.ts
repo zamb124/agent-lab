@@ -252,9 +252,14 @@ for (const [key, product] of Object.entries(products)) {
         assert.ok(desktop.includes('Exec=/usr/bin/' + id + ' %u'));
         assert.ok(desktop.includes('MimeType=x-scheme-handler/' + id + ';'));
         assert.ok(read('main.cpp').includes(id + '://login?ticket='));
-        assert.ok(read('rpm/' + id + '.spec').includes('Version: 1.1.2\nRelease: 42'));
-        assert.equal(read(id + '.pro').split('\n')[0], 'TARGET = ' + id);
-        for (const size of [86, 108, 128, 172]) {
+        const spec = read('rpm/' + id + '.spec');
+        assert.ok(spec.includes('Version: 1.1.2\nRelease: 42'));
+        assert.ok(spec.includes('%defattr(644,root,root,755)\n%{_datadir}/%{name}'));
+        const pro = read(id + '.pro');
+        assert.equal(pro.split('\n')[0], 'TARGET = ' + id);
+        const sizes = [86, 108, 128, 172];
+        assert.equal(pro.match(/^AURORAAPP_ICONS = (.+)$/m)?.[1], sizes.map(n => n + 'x' + n).join(' '));
+        for (const size of sizes) {
             const png = readFileSync(join(project, 'aurora/icons', size + 'x' + size, id + '.png'));
             assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [size, size]);
         }

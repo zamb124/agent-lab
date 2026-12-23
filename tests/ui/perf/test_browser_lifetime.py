@@ -7,8 +7,8 @@ from tests.fixtures.chromium import Browsers
 
 
 async def test_parallel_clients_share_browser_only(browsers: Browsers) -> None:
-    endpoints = await asyncio.gather(ui_resource("chromium"), ui_resource("chromium"))
-    assert endpoints[0] == endpoints[1]
+    endpoints = await asyncio.gather(*(ui_resource("chromium") for _ in range(32)))
+    assert len(set(endpoints)) == 1
     first, second = await asyncio.gather(browsers.get("chromium"), browsers.get("chromium"))
     assert first is second
     left = await first.new_context()
@@ -40,3 +40,17 @@ async def test_closing_one_worker_preserves_neighbour(browsers: Browsers) -> Non
         assert await page.title() == "original"
     finally:
         await context.close()
+
+
+async def test_disconnected_client_rejoins_same_browser_once(browsers: Browsers) -> None:
+    endpoint = await ui_resource("chromium")
+    client = await browsers.get("chromium")
+    await client.close()
+    assert not client.is_connected()
+    first, second = await asyncio.gather(browsers.get("chromium"), browsers.get("chromium"))
+    assert first is second and first is not client
+    assert await ui_resource("chromium") == endpoint
+    async with await first.new_context() as context:
+        page = await context.new_page()
+        await page.set_content("<title>reconnected</title>")
+        assert await page.title() == "reconnected"

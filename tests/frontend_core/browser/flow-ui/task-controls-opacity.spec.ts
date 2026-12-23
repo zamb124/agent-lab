@@ -12,7 +12,6 @@ import '@platform/lib/flow-ui/components/flow-ui-task-controls.js';
 
 const RUNNING_SHOT = '/tmp/task-controls-running.png';
 const STOP_SHOT = '/tmp/task-controls-stop.png';
-const FLOW_TOKENS_HREF = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
 
 type TaskControls = HTMLElement & {
     active: boolean;
@@ -45,19 +44,6 @@ function taskButton(root: TaskControls): HTMLButtonElement {
     return button;
 }
 
-function loadFlowTokens(): Promise<void> {
-    const existing = document.querySelector(`link[rel="stylesheet"][href="${FLOW_TOKENS_HREF}"]`);
-    if (existing instanceof HTMLLinkElement) return Promise.resolve();
-    return new Promise((resolve, reject) => {
-        const link = document.createElement('link');
-        link.rel = 'stylesheet';
-        link.href = FLOW_TOKENS_HREF;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`flow tokens: ${FLOW_TOKENS_HREF}`));
-        document.head.appendChild(link);
-    });
-}
-
 async function shoot(el: HTMLElement, path: string): Promise<void> {
     const box = el.getBoundingClientRect();
     if (box.width < 280 || box.height < 60 || box.top < 0 || box.bottom > window.innerHeight) {
@@ -78,8 +64,7 @@ describe('task controls opacity', function () {
     beforeEach(async () => {
         resetPlatformState();
         bootstrapTestBus();
-        await ensureTokensLoaded();
-        await loadFlowTokens();
+        await ensureTokensLoaded('flow');
         await setViewport({ width: 1100, height: 720 });
         document.body.style.margin = '0';
         document.body.style.background = 'var(--bg-primary)';

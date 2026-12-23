@@ -1,0 +1,164 @@
+{{- if .Values.inference.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    helm.sh/resource-policy: keep
+  name: inference-model-cache
+  namespace: {{ .Values.namespace }}
+spec:
+  accessModes: ["ReadWriteOnce"]
+  storageClassName: {{ .Values.storageClassName }}
+  resources:
+    requests:
+      storage: {{ .Values.inference.modelCacheSize }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: inference-router-only
+  namespace: {{ .Values.namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app: inference
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: router
+      ports:
+        - protocol: TCP
+          port: 8014
+    - from:
+        - podSelector:
+            matchLabels:
+              app: prometheus
+      ports:
+        - protocol: TCP
+          port: 9090
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inference
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: inference
+spec:
+  type: ClusterIP
+  selector:
+    app: inference
+  ports:
+    - name: http
+      port: 8014
+      targetPort: 8014
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inference
+  namespace: {{ .Values.namespace }}
+  labels:
+    app: inference
+    app.kubernetes.io/component: gpu-inference
+    app.kubernetes.io/part-of: agent-lab
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: inference
+  template:
+    metadata:
+      labels:
+        app: inference
+        app.kubernetes.io/component: gpu-inference
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+{{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
+{{- include "agentlab.nodeSchedule" (list . .Values.inference.nodeName) | nindent 6 }}
+{{- $isGpuNode := has .Values.inference.nodeName .Values.gpuNodeNames }}
+      automountServiceAccountToken: false
+      containers:
+        - name: inference
+          image: {{ default (printf "linnex.cr.cloud.ru/agent-lab-gpu:%s" (include "agentlab.imageTag" .)) .Values.inference.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          env:
+            - name: INFERENCE__INFRA__BACKEND
+              value: transformers
+            - name: INFERENCE__INFRA__ACCELERATOR
+              value: {{ if $isGpuNode }}cuda{{ else }}cpu{{ end }}
+            - name: ROUTER_INFERENCE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-inference-token
+            - name: INFERENCE__INFRA__EMBEDDING_USE_BF16
+              value: {{ .Values.inference.embeddingUseBf16 | quote }}
+            - name: HF_HOME
+              value: /root/.cache/huggingface
+            - name: HF_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: hf-token
+                  optional: true
+            {{- $keys := list "PYTHON_GIL" "GRANIAN_WORKERS" "GRANIAN_RUNTIME_THREADS" "GRANIAN_METRICS_ENABLED" "GRANIAN_METRICS_ADDRESS"
+                  "POSTGRES_PASSWORD" "DATABASE__SHARED_URL" "DATABASE__TRACING_URL" "DATABASE__REDIS_URL" "TASKS__BROKER_URL"
+                  "SERVER__DEBUG" "SERVER__DEPLOYMENT_VERSION" "SERVER__PLATFORM_PUBLIC_BASE_URL" "SERVER__ROUTER_SERVICE_URL"
+                  "SANDBOX_EXEC__EXECUTION_TOKEN_PRIVATE_KEY" "SANDBOX_EXEC__EXECUTION_TOKEN_PUBLIC_KEY"
+                  "TRACING__OTLP_ENDPOINT" "LOGGING__LOKI_QUERY_URL" "PROXY__ENABLED" "PROXY__PROXIES" }}
+            {{- include "agentlab.selectedAppEnv" (list . $keys) | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8014
+          volumeMounts:
+            {{- include "agentlab.confVolumeMount" . | nindent 12 }}
+            - name: model-cache
+              mountPath: /root/.cache/huggingface
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8014
+            initialDelaySeconds: 180
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8014
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+          startupProbe:
+            httpGet:
+              path: /health
+              port: 8014
+            failureThreshold: 60
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: {{ .Values.inference.resources.requests.cpu | quote }}
+              memory: {{ .Values.inference.resources.requests.memory | quote }}
+              {{- if $isGpuNode }}
+              nvidia.com/gpu: "1"
+              {{- end }}
+            limits:
+              cpu: {{ .Values.inference.resources.limits.cpu | quote }}
+              memory: {{ .Values.inference.resources.limits.memory | quote }}
+              {{- if $isGpuNode }}
+              nvidia.com/gpu: "1"
+              {{- end }}
+      volumes:
+        {{- include "agentlab.confVolume" . | nindent 8 }}
+        - name: model-cache
+          persistentVolumeClaim:
+            claimName: inference-model-cache
+{{- end }}

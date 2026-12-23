@@ -1,6 +1,7 @@
 /**
  * Публичная страница поддержки: email + форма, отправка через mailto (без backend).
  */
+import { resolveDocumentationHref } from '@platform/lib/utils/documentation-url.js';
 import { html } from 'lit';
 import { PlatformPage } from '@platform/lib/base/PlatformPage.js';
 import { marketingPublicContentPageStyles } from '@platform/lib/styles/shared/marketing-section.styles.js';
@@ -195,7 +196,7 @@ export class SupportPage extends PlatformPage {
                     </div>
 
                     <footer class="marketing-content-aside">
-                        <a class="marketing-content-aside-link" href=${this._localeSel.value === 'en' ? '/documentation/en/' : '/documentation/'}>
+                        <a class="marketing-content-aside-link" href=${resolveDocumentationHref('/documentation/', { locale: this._localeSel.value })}>
                             <platform-icon name="book-open" size="16"></platform-icon>
                             <span>${this.t('support_page.doc_link')}</span>
                         </a>

@@ -8,6 +8,7 @@ from apps.flows.realtime.registry_operations import (
     op_flows_registry_providers_list,
 )
 from apps.flows.src.models.registry_contracts import (
+    ProviderId,
     RegistryCatalogPayload,
     RegistryProviderGroup,
     RegistryProviderOption,
@@ -20,12 +21,12 @@ from core.types import JsonObject
 router = APIRouter(prefix="/registry", tags=["registry"])
 
 
-@router.get("/providers/values", response_model=ListResponse[str | RegistryProviderOption | RegistryProviderGroup])
+@router.get("/providers/values", response_model=ListResponse[RegistryProviderOption | RegistryProviderGroup])
 async def get_providers_values(
     di: Di,
     capability: str | None = None,
     include_models: bool = False,
-) -> ListResponse[str | RegistryProviderOption | RegistryProviderGroup]:
+) -> ListResponse[RegistryProviderOption | RegistryProviderGroup]:
     return await op_flows_registry_providers_list(
         RegistryProvidersPayload(capability=capability, include_models=include_models),
         user=require_context().user,
@@ -36,7 +37,7 @@ async def get_providers_values(
 @router.get("/models/values", response_model=ListResponse[str | JsonObject])
 async def get_models_values(
     di: Di,
-    provider: str | None = None,
+    provider: ProviderId,
     capability: str | None = None,
 ) -> ListResponse[str | JsonObject]:
     return await op_flows_registry_models_list(

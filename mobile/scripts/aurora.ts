@@ -12,8 +12,10 @@ type Settings = {
 export function prepareAurora(out: string, key: string, product: Product, version: string, build: string,
     config: Settings, start: URL) {
     const id = product.android;
+    const sizes = [86, 108, 128, 172];
     const source = join(import.meta.dirname, '../aurora');
     const fields = new Map(Object.entries({ id, name: product.name, version, build,
+        icons: sizes.map(size => size + 'x' + size).join(' '),
         org: id.slice(0, id.lastIndexOf('.')), app: id.slice(id.lastIndexOf('.') + 1), origin: start.origin }));
     const output = join(out, 'aurora');
     for (const folder of ['rpm', 'qml', 'icons']) mkdirSync(join(output, folder), { recursive: true });
@@ -32,7 +34,7 @@ export function prepareAurora(out: string, key: string, product: Product, versio
         hosts: config.server.allowNavigation, agent: ' Linnex/1 LinnexProduct/' + key + ' LinnexAurora/1' };
     writeFileSync(join(output, 'qml/Profile.js'), 'var shell = ' + JSON.stringify(shell) + ';\n');
     const icon = productIcon(key);
-    for (const size of [86, 108, 128, 172]) {
+    for (const size of sizes) {
         const folder = join(output, 'icons', size + 'x' + size);
         mkdirSync(folder);
         const dest = join(folder, id + '.png');

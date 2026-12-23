@@ -1,6 +1,6 @@
 """Единый lifecycle TaskIQ-воркера на Service Kit.
 
-``build_worker`` — единственный вход worker-процесса: recovery зависших задач, tracing,
+``build_worker`` — единственный вход worker-процесса: tracing,
 file processors, eager-сборка ``<Svc>Di`` через ``open_di`` в ``TaskiqState.di`` и
 закрытие на shutdown. Процессные действия воркера — ``lifecycle`` recipes.
 """
@@ -27,7 +27,7 @@ from core.events import store_registered_platform_events
 from core.files.processors import initialize_default_processors
 from core.files.urls import resolve_files_route_segment
 from core.logging import get_logger
-from core.tasks.broker import create_stale_tasks_recovery, register_worker_events
+from core.tasks.broker import register_worker_events
 from core.tracing import setup_tracing
 from core.types import MigrationDatabaseUrlKey
 
@@ -95,10 +95,9 @@ def build_worker(
 ) -> RedisStreamBroker:
     """Зарегистрировать lifecycle воркера и вернуть broker (worker_app).
 
-    Startup: recovery → tracing → file processors → ``open_di`` в ``TaskiqState.di``
+    Startup: tracing → file processors → ``open_di`` в ``TaskiqState.di``
     (включая ``lifecycle``) → каталог событий. Shutdown закрывает DI в обратном порядке.
     """
-    recovery_handler = create_stale_tasks_recovery(queue_name=queue)
     identity = ProcessIdentity(
         service_name=service_name,
         files_route_segment=resolve_files_route_segment(service_name),
@@ -106,7 +105,6 @@ def build_worker(
     stack = AsyncExitStack()
 
     async def _startup(state: TaskiqState) -> None:
-        await recovery_handler()
         init_worker_tracing(service_name)
         initialize_default_processors()
         worker_lifecycle = lifecycle

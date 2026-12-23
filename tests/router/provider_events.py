@@ -2,9 +2,10 @@
 
 import json
 
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object
 
 DETAILS: JsonObject = {
     "reasoning_details": [
@@ -148,6 +149,8 @@ def claude_events(body: JsonObject) -> Response:
         "usage": usage, "stop_reason": "end_turn", "stop_sequence": None,
     }
     case = body.get("system")
+    if case == "overloaded":
+        return Response(status_code=529)
     if case == "followup":
         history = body["messages"]
         assert isinstance(history, list) and isinstance(history[1], dict)
@@ -219,3 +222,12 @@ def gemini_events(body: JsonObject, *, stream: bool) -> Response:
     elif case != "safety":
         final["candidates"] = [{"index": 0, "finishReason": "STOP"}]
     return _sse([first] if case == "partial" else [first, final], named=False)
+
+
+def install_messages_provider(app: FastAPI, sends: list[str]) -> None:
+    @app.post("/v1/messages")
+    async def messages(request: Request) -> Response:
+        sends.append(request.headers["x-api-key"])
+        assert "authorization" not in request.headers and "x-linnex-service" not in request.headers
+        assert request.headers["anthropic-version"] in ("2023-06-01", "2026-10-21")
+        return claude_events(parse_json_object(await request.body(), "messages"))

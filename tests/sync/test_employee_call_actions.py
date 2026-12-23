@@ -7,7 +7,7 @@ from uuid import uuid4
 import pytest
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
-from apps.flows.src.models.flow_speech_settings import FlowSpeechTtsBlock
+from core.models.flow_speech_settings import FlowSpeechTtsBlock
 from apps.flows.src.services.employee_inbox_service import EmployeeInboxService
 from apps.sync.services.employee_speech import EmployeeAnswer, ask_employee
 from core.ai.runtime import resolve_voice_tts_ws_voice
@@ -606,7 +606,7 @@ async def test_voice_profiles_follow_flow_versions_in_one_meeting(
     """Exercise the speech handoff up to TTS. No cloud synthesis or credentials required."""
     first, second = f"voice_a_{unique_id}", f"voice_b_{unique_id}"
     local = FlowSpeechTtsBlock(
-        provider="litserve",
+        provider="inference",
         model="qwen3-tts-1.7b-customvoice-ru",
         voice="serena",
         language="ru",
@@ -647,7 +647,7 @@ async def test_voice_profiles_follow_flow_versions_in_one_meeting(
         )
         switched = SpeechOverride(provider="cloud_ru")
         await check(second, b, other, switched)
-        # Warm the same resolver cache in both directions. No outbound API calls.
+        # Switching back restores the company voice without an outbound synthesis request.
         for profile, voice in [
             (SpeechOverride(), "serena"),
             (switched, "alloy"),

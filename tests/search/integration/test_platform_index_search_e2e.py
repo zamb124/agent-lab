@@ -59,12 +59,12 @@ async def test_index_search_finds_rag_content_with_source_url(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     enable_serp_rerank,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service, enable_serp_rerank
+    _ = rag_worker, inference_service, enable_serp_rerank
     search_index_id = make_search_index_slug(unique_id)
     rag_namespace_id = f"{search_index_id}:ns"
     source_url = f"https://integration.test/{unique_id}/page"
@@ -154,11 +154,11 @@ async def test_meta_search_runet_alias_resolves_to_index_provider(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     marker = f"runet_alias_marker_{unique_id}"
     doc_text = f"Runet alias test document with marker {marker} for index provider resolution."
 
@@ -198,10 +198,10 @@ async def test_meta_search_runet_alias_resolves_to_index_provider(
 async def test_runet_only_does_not_fallback_to_serp(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     response = await search_client.post(
         "/search/api/v1/search",
         json={
@@ -228,11 +228,11 @@ async def test_auto_falls_back_when_index_empty(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(f"auto_{unique_id}")
     rag_namespace_id = f"{search_index_id}:ns"
 
@@ -285,11 +285,11 @@ async def test_empty_index_does_not_mark_index_unavailable_in_redis(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     unique_id,
 ):
-    _ = rag_worker, provider_litserve_service
+    _ = rag_worker, inference_service
     search_index_id = make_search_index_slug(f"empty_avail_{unique_id}")
     rag_namespace_id = f"{search_index_id}:ns"
 

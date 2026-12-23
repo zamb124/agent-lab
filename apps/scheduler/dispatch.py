@@ -59,7 +59,12 @@ class QueueAwareTaskiqScheduler(TaskiqScheduler):
         """
         Kick через брокер очереди из TaskSpec (не stale Redis label).
         """
-        queue_name = get_task_spec(task.task_name).queue
+        try:
+            queue_name = get_task_spec(task.task_name).queue
+        except ValueError:
+            # Redis может ещё содержать отменённое расписание до очередной сборки мусора.
+            logger.error("task.schedule_not_registered", task_name=task.task_name, schedule_id=task.schedule_id)
+            return
         task.labels["queue_name"] = queue_name
         brokers = registered_queue_brokers()
         target_broker = brokers.get(queue_name)

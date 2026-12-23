@@ -377,7 +377,8 @@ export class FlowsExecutionPanel extends PlatformElement {
     private _ui: ControllerFor<'flows/execution_ui'>;
     private _tracesBySession: OpController;
     private _tracesByTask: OpController;
-    private _livePollTimer: ReturnType<typeof setTimeout> | null;
+    private _livePollTimer: ReturnType<typeof setTimeout> | null = null;
+    private _livePollInFlight = false;
     private _localeSel: SelectController<string>;
     private _companyId: SelectController<string>;
     private _panelRect: PanelRect | null;
@@ -397,7 +398,6 @@ export class FlowsExecutionPanel extends PlatformElement {
         this._ui = this.useSlice('flows/execution_ui');
         this._tracesBySession = this.useOp('flows/traces_by_session');
         this._tracesByTask = this.useOp('flows/traces_by_task');
-        this._livePollTimer = null;
         this._layoutExpanded = false;
         this._collapsed = false;
         this._panelRect = null;
@@ -482,6 +482,7 @@ export class FlowsExecutionPanel extends PlatformElement {
 
     /** Live-поллинг OTEL-спанов: вкладка «Спаны» или активный запуск. */
     private _livePollWanted(): boolean {
+        if (!this.isConnected) return false;
         const isOpen = this._editor.state.executionPanelOpen === true;
         if (!isOpen || this._collapsed) {
             return false;
@@ -500,58 +501,39 @@ export class FlowsExecutionPanel extends PlatformElement {
     }
 
     private _syncLivePolling(): void {
-        if (!this._livePollWanted() || !this._hasLiveTarget()) {
+        if (!this._livePollWanted()) {
             this._clearLivePollTimer();
             return;
         }
-        if (this._livePollTimer === null && !this._tracesBySession.busy && !this._tracesByTask.busy) {
-            this._loadLiveSpans();
-            return;
-        }
-        if (this._livePollTimer === null) {
-            this._scheduleLivePoll();
-        }
-    }
+        if (this._livePollInFlight || this._livePollTimer !== null) return;
+        if (this._tracesByTask.busy || this._tracesBySession.busy) return;
 
-    private _scheduleLivePoll(): void {
-        this._livePollTimer = setTimeout(() => {
-            this._livePollTimer = null;
-            this._loadLiveSpans();
-        }, FlowsExecutionPanel.livePollIntervalMs);
-    }
-
-    private _hasLiveTarget(): boolean {
-        const session = this._runSession();
-        return (
-            this._buildSessionId().length > 0 ||
-            (typeof session.taskId === 'string' && session.taskId.length > 0)
-        );
-    }
-
-    private _loadLiveSpans(): void {
-        if (!this._livePollWanted() || !this._hasLiveTarget()) {
-            return;
-        }
-        const session = this._runSession();
+        const { taskId } = this._runSession();
         const sessionId = this._buildSessionId();
-        const runs: Array<Promise<unknown>> = [];
-        if (typeof session.taskId === 'string' && session.taskId.length > 0) {
-            runs.push(this._tracesByTask.run({ task_id: session.taskId }));
-        }
-        if (sessionId.length > 0) {
-            runs.push(this._tracesBySession.run({ session_id: sessionId }));
-        }
-        if (runs.length === 0) {
-            return;
-        }
-        void Promise.all(runs)
-            .catch(() => null)
-            .finally(() => {
-                if (this._livePollWanted()) {
-                    this._scheduleLivePoll();
-                }
+        const task = typeof taskId === 'string' ? taskId : '';
+        if (!task && !sessionId) return;
+
+        // Operation state changes trigger updated() before both replies arrive.
+        this._livePollInFlight = true;
+        void this._loadLiveSpans(task, sessionId);
+    }
+
+    private async _loadLiveSpans(taskId: string, sessionId: string): Promise<void> {
+        try {
+            const runs: Array<Promise<unknown>> = [];
+            if (taskId) runs.push(this._tracesByTask.run({ task_id: taskId }));
+            if (sessionId) runs.push(this._tracesBySession.run({ session_id: sessionId }));
+            await Promise.allSettled(runs);
+        } finally {
+            this._livePollInFlight = false;
+            if (this._livePollWanted()) {
+                this._livePollTimer = setTimeout(() => {
+                    this._livePollTimer = null;
+                    this._syncLivePolling();
+                }, FlowsExecutionPanel.livePollIntervalMs);
                 this.requestUpdate();
-            });
+            }
+        }
     }
 
     private _liveSpansRoots(): TraceSpanRaw[] {

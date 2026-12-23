@@ -3,10 +3,9 @@
 import asyncio
 import json
 import os
-import socket
 import sys
 
-import uvicorn
+from tests.fixtures.emulators import serve_http
 
 
 async def verify() -> None:
@@ -42,27 +41,9 @@ async def verify() -> None:
         if path.name in {"actions.py", "actions.ts", "capabilities.json"}:
             assert "calendar_pilot_window" in data
     token = sys.stdin.readline().strip()
-    with socket.socket() as endpoint:
-        endpoint.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{endpoint.getsockname()[1]}"
-        server = uvicorn.Server(
-            uvicorn.Config(
-                app,
-                lifespan="on",
-                access_log=False,
-                log_config=None,
-                proxy_headers=False,
-                ws="none",
-            )
-        )
-        task = asyncio.create_task(server.serve(sockets=[endpoint]))
+    async with serve_http(app, int(sys.argv[1])) as base:
         transport = PlatformClient(PlatformContext("pilot", base, token, "system"), timeout=45)
         try:
-            while not server.started:
-                if task.done():
-                    await task
-                    raise RuntimeError("Flows startup failed")
-                await asyncio.sleep(0.05)
             session = AgentSession(transport)
             assert "calendar_pilot_window" in {tool.name for tool in await session.tools()}
             help_page = await session.call("linnex_help", {"method": "calendar.pilot_window"})
@@ -103,8 +84,6 @@ async def verify() -> None:
             )
         finally:
             await transport.close()
-            server.should_exit = True
-            await task
 
 
 if __name__ == "__main__":

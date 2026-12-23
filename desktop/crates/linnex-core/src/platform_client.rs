@@ -622,25 +622,14 @@ impl PlatformApi {
         }
     }
 
-    /// Модели чата, доступные компании (`flows/registry/models_list_requested`).
-    pub async fn list_chat_models(&self, provider: &str) -> CoreResult<Vec<serde_json::Value>> {
+    /// Каталог чата одним снимком, включая причины недоступности.
+    pub async fn chat_model_groups(&self) -> CoreResult<Vec<serde_json::Value>> {
         let page: serde_json::Value = self
             .rest_get(&format!(
-                "{FLOWS_API}/registry/models/values?capability=llm_chat&provider={}",
-                urlencoding::encode(provider)
+                "{FLOWS_API}/registry/providers/values?capability=llm_chat&include_models=true"
             ))
             .await?;
-        items_of(&page, "models")
-    }
-
-    /// Провайдеры чата компании (`flows/registry/providers_list_requested`).
-    pub async fn list_chat_providers(&self) -> CoreResult<Vec<serde_json::Value>> {
-        let page: serde_json::Value = self
-            .rest_get(&format!(
-                "{FLOWS_API}/registry/providers/values?capability=llm_chat"
-            ))
-            .await?;
-        items_of(&page, "providers")
+        items_of(&page, "provider groups")
     }
 
     pub async fn heartbeat(&self, device: &str) -> CoreResult<()> {

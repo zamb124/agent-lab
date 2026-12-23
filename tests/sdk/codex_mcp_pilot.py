@@ -4,7 +4,6 @@ import asyncio
 import json
 import os
 import re
-import socket
 import sys
 import tomllib
 from contextlib import asynccontextmanager
@@ -27,6 +26,7 @@ from core.identity.mcp_clients import CLIENTS, OAUTH_PATH, RESOURCE_PATH
 from core.integrations.mcp import MCP_PROTOCOL_VERSION
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.fixtures.chromium import Browsers
+from tests.fixtures.process import spawn_tool
 from tests.fixtures.shared_setup import SharedSetup
 from tests.sdk.codex_client import (
     codex_catalog,
@@ -62,14 +62,11 @@ async def _register(root: Path, base: str) -> None:
 
 @asynccontextmanager
 async def _platform(root: Path, *args: str):
-    process = await asyncio.create_subprocess_exec(
+    process = await spawn_tool(
         sys.executable,
         "-m",
         "platform_sdk.cli",
         *args,
-        # The absolute config isolates the CLI. On macOS use posix_spawn:
-        # fork handlers in the parent's gRPC runtime otherwise write to CLI stderr.
-        close_fds=sys.platform != "darwin",
         env={
             "PATH": os.environ["PATH"],
             "NO_PROXY": "*",
@@ -333,6 +330,7 @@ async def typescript_sdk(shared_setup: SharedSetup) -> None:
 @pytest.mark.asyncio
 @pytest.mark.timeout(340)
 async def test_real_codex_oauth_and_tools(
+    unused_tcp_port: int,
     browsers: Browsers,
     app: ASGIApp,
     frontend_app: ASGIApp,
@@ -340,12 +338,11 @@ async def test_real_codex_oauth_and_tools(
     wiki_page: dict[str, str],
     wiki_namespace: str,
 ) -> None:
-    with TemporaryDirectory(prefix="mcp-pilot-") as folder, socket.socket() as sock:
+    with TemporaryDirectory(prefix="mcp-pilot-") as folder:
         root = Path(folder)
-        sock.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        base = f"http://127.0.0.1:{unused_tcp_port}"
         await _register(root, base)
-        async with asyncio.timeout(300), serve_platform(app, frontend_app, sock) as statuses:
+        async with asyncio.timeout(300), serve_platform(app, frontend_app, unused_tcp_port) as statuses:
             try:
                 await _check_cli(base, auth_token_system, root, await browsers.get("chromium-no-media"))
             except AssertionError as exc:

@@ -47,6 +47,7 @@ export class PlatformPopover extends PlatformElement {
         offset: { type: Number },
         trigger: { type: String },
         role: { type: String, reflect: true },
+        restoreFocus: { attribute: false },
         matchWidth: { type: Boolean, attribute: 'match-width' },
         flip: { type: Boolean },
         shift: { type: Boolean },
@@ -62,6 +63,7 @@ export class PlatformPopover extends PlatformElement {
     declare offset: number;
     declare trigger: string;
     declare role: string;
+    declare restoreFocus: boolean;
     declare matchWidth: boolean;
     declare flip: boolean;
     declare shift: boolean;
@@ -169,6 +171,7 @@ export class PlatformPopover extends PlatformElement {
         this.offset = DEFAULT_OFFSET;
         this.trigger = 'manual';
         this.role = 'dialog';
+        this.restoreFocus = true;
         this.matchWidth = false;
         this.flip = true;
         this.shift = true;

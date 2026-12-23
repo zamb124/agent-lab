@@ -1,8 +1,9 @@
 /** Searchable picker модели композера: strict catalog, поиск, клавиатура и геометria меню. */
 
-import { setViewport } from '@web/test-runner-commands';
-import { elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
-import { q, qs, shadow } from '../helpers/dom.js';
+import { executeServerCommand, setViewport } from '@web/test-runner-commands';
+import { chatModelOptions } from '@platform/lib/components/llm/model-registry.js';
+import { aTimeout, elementUpdated, expect, fixture, fixtureCleanup, html, waitUntil } from '../helpers/render.js';
+import { ensureTokensLoaded, q, qs, shadow } from '../helpers/dom.js';
 import '@platform/lib/flow-ui/components/flow-ui-model-picker.js';
 import type { FlowUiModelPicker } from '@platform/lib/flow-ui/components/flow-ui-model-picker.js';
 
@@ -33,16 +34,85 @@ function press(el: HTMLElement, key: string): void {
 describe('flow-ui-model-picker', () => {
     afterEach(() => fixtureCleanup());
 
-    it('Кнопка показывает Авто и открывает меню со всеми опциями', async () => {
+    it('Кнопка показывает источник выбора и открывает меню со всеми опциями', async () => {
         const el = await pickerFixture();
         const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
-        expect(trigger.textContent).to.contain('Авто');
+        expect(trigger.textContent).to.contain('По настройкам агента');
         trigger.click();
         await elementUpdated(el);
         expect(input(el).getAttribute('placeholder')).to.equal('Найти модель…');
         expect(options(el)).to.have.length(4);
         expect(options(el)[0]?.textContent).to.contain('Агент выбирает модель для каждого шага');
         expect(options(el).map((option) => option.textContent).join('\n')).to.contain('Claude Sonnet 4.5');
+    });
+
+    it('requires a new decision after a broken preference, even on Enter', async () => {
+        const el = await pickerFixture();
+        el.selected = 'invalid';
+        await elementUpdated(el);
+        const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+        expect(trigger.textContent).to.contain('Выберите другую модель');
+        const sent: unknown[] = [];
+        el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+        trigger.click();
+        await elementUpdated(el);
+        expect(options(el).every(row => row.getAttribute('aria-selected') === 'false')).to.equal(true);
+        press(input(el), 'Enter');
+        expect(sent).to.be.empty;
+        options(el)[0]?.click();
+        expect(sent).to.deep.equal([{ selection: null }]);
+    });
+
+    it('opens the current connection separately and refreshes once when the user returns', async () => {
+        const el = await pickerFixture();
+        el.platformUiOrigin = 'https://acme.example.org';
+        el.selected = { provider: 'custom:team', model: 'instruct' };
+        qs(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const link = qs<HTMLAnchorElement>(shadow(qs(shadow(el), 'provider-settings-link')), 'a');
+        expect(link.href).to.equal('https://acme.example.org/ai-router/providers?provider=team');
+        expect(link.target).to.equal('_blank');
+        expect(link.relList.contains('noopener')).to.equal(true);
+        let refreshes = 0;
+        el.addEventListener('provider-settings-return', () => refreshes++);
+        link.addEventListener('click', event => event.preventDefault(), { once: true });
+        link.click();
+        expect(refreshes).to.equal(0);
+        window.dispatchEvent(new Event('focus'));
+        window.dispatchEvent(new Event('focus'));
+        expect(refreshes).to.equal(1);
+        expect(el.selected.model).to.equal('instruct');
+    });
+
+    it('distinguishes Free from inheritance and keeps the selected profile locked when the pool empties', async () => {
+        const el = await pickerFixture();
+        const catalog = (empty: boolean) => chatModelOptions({ items: [{
+            provider: { value: 'linnex_llm', label: 'Linnex' },
+            models: [{ value: 'free', label: 'Auto · Free', unavailable_reason: empty ? 'no_models' : null }],
+        }] });
+        el.options = catalog(false);
+        const sent: unknown[] = [];
+        el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+        const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+        trigger.click();
+        await elementUpdated(el);
+        expect(options(el)).to.have.length(2);
+        expect(options(el)[1]?.textContent).to.contain('без платного резерва');
+        options(el)[1]?.click();
+        const selection = { provider: 'linnex_llm', model: 'free' };
+        expect(sent).to.deep.equal([{ selection }]);
+        el.selected = selection;
+        el.options = catalog(true);
+        await elementUpdated(el);
+        expect(trigger.textContent).to.contain('Авто · Бесплатно');
+        trigger.click();
+        await elementUpdated(el);
+        const issue = qs<HTMLElement>(shadow(el), '.selection-issue');
+        expect(issue.textContent).to.contain('нет доступных бесплатных моделей');
+        expect(options(el)).to.have.length(1);
+        issue.click();
+        press(input(el), 'Enter');
+        expect(sent).to.have.length(1);
     });
 
     it('shows the raw provider and model once when they already form the label', async () => {
@@ -98,7 +168,43 @@ describe('flow-ui-model-picker', () => {
         press(input(el), 'Escape');
         await elementUpdated(el);
         expect(q(shadow(el), '.menu')).to.equal(null);
+
+        el.options = chatModelOptions({ items: [
+            { provider: { value: 'anthropic', label: 'Anthropic', unavailable_reason: 'not_connected' }, models: [] },
+            { provider: { value: 'openai', label: 'OpenAI' }, models: ['GPT-5.2'] },
+        ] });
+        const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+        trigger.click();
+        await elementUpdated(el);
+        const filter = qs<HTMLButtonElement>(shadow(el), '.filters button');
+        filter.focus();
+        press(filter, 'Escape');
+        await elementUpdated(el);
+        expect(shadow(el).activeElement).to.equal(trigger);
+        await elementUpdated(el);
+        expect(q(shadow(el), '.menu')).to.equal(null);
         expect(selected).to.have.length(1);
+    });
+
+    it('does not clear a missing pin on Enter or commit a different row after a refresh', async () => {
+        const el = await pickerFixture();
+        el.selected = { provider: 'custom:lab', model: 'missing' };
+        qs<HTMLButtonElement>(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        const sent: unknown[] = [];
+        el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+        const search = input(el);
+        expect(search.hasAttribute('aria-activedescendant')).to.equal(false);
+        press(search, 'Enter');
+        press(search, 'End');
+        await elementUpdated(el);
+        el.options = [...OPTIONS].reverse();
+        await elementUpdated(el);
+        press(search, 'Enter');
+        expect(sent).to.have.length(0);
+        press(search, 'Home');
+        press(search, 'Enter');
+        expect(sent).to.deep.equal([{ selection: null }]);
     });
 
     it('пустой результат честно показывает empty-state', async () => {
@@ -110,8 +216,156 @@ describe('flow-ui-model-picker', () => {
         search.dispatchEvent(new InputEvent('input', { bubbles: true }));
         await elementUpdated(el);
         expect(options(el)).to.have.length(0);
-        expect(qs(shadow(el), '.empty').textContent).to.equal('Модели не найдены');
+        expect(qs(shadow(el), '.empty [role="status"]').textContent).to.equal('Модели не найдены');
+        expect(shadow(el).querySelector('.reveal')).to.equal(null);
+        const clear = qs<HTMLButtonElement>(shadow(el), '.clear-query');
+        expect(clear.getAttribute('aria-label')).to.equal('Очистить поиск');
+        expect(clear.offsetHeight).to.equal(search.offsetHeight);
+        clear.click();
+        await elementUpdated(el);
+        expect(search.value).to.equal('');
+        expect(shadow(el).activeElement).to.equal(search);
+        expect(search.hasAttribute('aria-activedescendant')).to.equal(false);
+        expect(options(el)).to.have.length(4);
     });
+
+    for (const [width, locale, theme] of [[390, 'ru', 'light'], [320, 'en', 'dark'], [960, 'ru', 'dark']] as const) {
+        it(`keeps locked models visible and skips them in search at ${width}px`, async function () {
+            this.timeout(20_000);
+            const initial = { width: innerWidth, height: innerHeight };
+            await ensureTokensLoaded();
+            const background = document.body.style.background;
+            document.body.style.background = 'var(--bg-primary)';
+            const tokens = document.createElement('link');
+            tokens.rel = 'stylesheet';
+            tokens.href = '/core/frontend/static/lib/flow-ui/shell/tokens.css';
+            const loaded = new Promise<void>(resolve => { tokens.onload = () => resolve(); });
+            document.head.append(tokens);
+            await loaded;
+            try {
+                await setViewport({ width, height: 640 });
+                document.documentElement.dataset.theme = theme;
+                if (width === 320) document.documentElement.style.fontSize = '125%';
+                const el = await pickerFixture();
+                el.style.cssText = 'position:fixed;left:24px;bottom:42px;font-family:var(--font-sans)';
+                el.locale = locale;
+                el.options = chatModelOptions({ items: [
+                    { provider: { value: 'linnex_llm', label: 'Linnex' }, models: ['free'] },
+                    { provider: { value: 'custom:team', label: 'Linnex Lab' }, models: [
+                        { value: 'team-chat', label: 'Team Chat' },
+                        { value: 'archive-chat', label: 'Archive Chat', unavailable_reason: 'disabled' },
+                    ] },
+                    { provider: { value: 'openai', label: 'OpenAI' }, models: ['GPT-5.2'] },
+                    { provider: { value: 'anthropic', label: 'Anthropic', unavailable_reason: 'not_connected' }, models: [] },
+                ] });
+                const sent: unknown[] = [];
+                el.addEventListener('model-select', e => sent.push((e as CustomEvent).detail));
+                const trigger = qs<HTMLButtonElement>(shadow(el), '.trigger');
+                trigger.click();
+                await elementUpdated(el);
+                const link = qs(shadow(qs(shadow(el), '.menu > provider-settings-link')), 'a');
+                const shortcut = qs<HTMLAnchorElement>(shadow(qs(shadow(el), '.locked-row provider-settings-link')), 'a');
+                expect(shortcut.getAttribute('href')).to.equal('/ai-router/providers?provider=team');
+                const locked = shadow(el).querySelectorAll('.locked-row provider-settings-link');
+                expect(locked).to.have.length(2);
+                expect(qs(shadow(locked[1]!), 'a').getAttribute('href')).to.equal('/ai-router/providers?capability=llm_chat&builtin=anthropic');
+                expect(shortcut.getAttribute('aria-label')).to.contain('Linnex Lab');
+                expect(shadow(el).querySelector('[role=listbox] provider-settings-link')).to.equal(null);
+                shortcut.focus();
+                expect(shortcut.matches(':focus')).to.equal(true);
+                shortcut.addEventListener('click', e => e.preventDefault());
+                shortcut.click();
+                expect(sent).to.have.length(0);
+                expect(link.getAttribute('href')).to.equal('/ai-router/providers?capability=llm_chat');
+                const rows = options(el);
+                expect(rows.map(row => row.disabled)).to.deep.equal([false, false, false, false, true, true]);
+                expect(rows[1]!.textContent).to.include(locale === 'ru' ? 'Авто · Бесплатно' : 'Auto · Free');
+                const hint = qs<HTMLElement>(rows[1]!, '.meta');
+                expect(hint.scrollWidth).to.be.at.most(hint.clientWidth);
+                expect(rows[4]!.getAttribute('aria-disabled')).to.equal('true');
+                expect(rows[5]!.textContent).to.include(locale === 'ru' ? 'не подключён' : 'not connected');
+                rows[4]!.click();
+                const search = input(el);
+                press(search, 'End');
+                await elementUpdated(el);
+                expect(search.getAttribute('aria-activedescendant')).to.equal(rows[3]!.id);
+                press(search, 'ArrowDown');
+                await elementUpdated(el);
+                expect(search.getAttribute('aria-activedescendant')).to.equal(rows[0]!.id);
+                await aTimeout(250);
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/lr8-chat-${width}.png`, x: 0, y: 0, width, height: 640,
+                });
+                search.value = 'archive';
+                search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+                await elementUpdated(el);
+                expect(options(el)).to.have.length(1);
+                const connection = qs(shadow(qs(shadow(el), 'provider-settings-link')), 'a');
+                expect(shadow(el).querySelectorAll('provider-settings-link')).to.have.length(1);
+                expect(connection.getAttribute('href')).to.equal('/ai-router/providers?provider=team');
+                const filters = shadow(el).querySelectorAll<HTMLButtonElement>('.filters button');
+                filters[1]!.click();
+                await elementUpdated(el);
+                expect(options(el)).to.have.length(0);
+                expect(search.value).to.equal('archive');
+                expect(shadow(el).activeElement).to.equal(search);
+                press(search, 'Enter');
+                expect(sent).to.have.length(0);
+                const reveal = qs<HTMLButtonElement>(shadow(el), '.reveal');
+                expect(reveal.offsetHeight).to.equal(search.offsetHeight);
+                expect(reveal.textContent.trim()).to.equal(locale === 'ru' ? 'Показать причины' : 'Show why');
+                await aTimeout(180);
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/lr10-filter-${width}.png`, x: 0, y: 0, width, height: 640,
+                });
+                reveal.click();
+                await elementUpdated(el);
+                expect(search.value).to.equal('archive');
+                expect(shadow(el).activeElement).to.equal(search);
+                expect(filters[0]!.getAttribute('aria-pressed')).to.equal('true');
+                await elementUpdated(el);
+                expect(options(el)[0]?.disabled).to.equal(true);
+                expect(search.hasAttribute('aria-activedescendant')).to.equal(false);
+                for (const key of ['Enter', 'ArrowDown', 'End', 'ArrowUp', 'Home', 'Enter']) press(search, key);
+                expect(sent).to.have.length(0);
+                search.value = 'lab chat';
+                search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+                press(search, 'Enter');
+                expect(sent).to.deep.equal([{ selection: { provider: 'custom:team', model: 'team-chat' } }]);
+                el.selected = { provider: 'custom:team', model: 'archive-chat' };
+                trigger.click();
+                await elementUpdated(el);
+                const issue = qs(shadow(el), '.selection-issue');
+                expect(issue.textContent).to.include('Linnex Lab · Archive Chat');
+                expect(issue.textContent).to.include(locale === 'ru' ? 'Модель отключена' : 'Model disabled');
+                const fix = qs<HTMLAnchorElement>(shadow(qs(issue, 'provider-settings-link')), 'a');
+                expect(fix.getAttribute('href')).to.equal('/ai-router/providers?provider=team');
+                expect(options(el).some(item => item.textContent.includes('Archive Chat'))).to.equal(false);
+                expect(issue.scrollWidth).to.equal(issue.clientWidth);
+                expect(fix.getBoundingClientRect().bottom).to.be.at.most(qs(shadow(el), '.list').getBoundingClientRect().bottom);
+                press(input(el), 'Enter');
+                expect(sent).to.have.length(1);
+                await aTimeout(180);
+                await executeServerCommand('review-screenshot', {
+                    path: `/tmp/lr11-locked-${width}.png`, x: 0, y: 0, width, height: 640,
+                });
+                el.options = [...OPTIONS];
+                await elementUpdated(el);
+                expect(qs(shadow(el), '.selection-issue').textContent).to.include('archive-chat');
+                el.options = [...OPTIONS, { selection: el.selected, label: 'Archive Chat' }];
+                await elementUpdated(el);
+                expect(shadow(el).querySelector('.selection-issue')).to.equal(null);
+                press(input(el), 'Enter');
+                expect(sent).to.have.length(1);
+            } finally {
+                tokens.remove();
+                document.body.style.background = background;
+                delete document.documentElement.dataset.theme;
+                document.documentElement.style.removeProperty('font-size');
+                await setViewport(initial);
+            }
+        });
+    }
 
     it('keeps the whole picker on screen beside attachment controls and after rotation', async () => {
         const initial = { width: innerWidth, height: innerHeight };

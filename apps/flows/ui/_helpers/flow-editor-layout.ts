@@ -152,6 +152,8 @@ export function applyEditorLayoutToState<T extends Record<string, unknown>>(stat
             multiSelection: [soleId],
         };
     }
+    // A canvas refresh already retained only inspectors for nodes still present.
+    if (state.editorLayout === EDITOR_LAYOUT_CANVAS) return state;
     return {
         ...state,
         editorLayout: EDITOR_LAYOUT_CANVAS,

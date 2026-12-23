@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from typing import Any
 
-from core.a2a.methods import SEND_MESSAGE, SEND_STREAMING_MESSAGE
+from core.a2a.methods import GET_TASK, SEND_MESSAGE, SEND_STREAMING_MESSAGE
+from core.a2a.task_states import is_interrupted_a2a_task_state, is_terminal_a2a_task_state
 from core.types import JsonObject, require_json_object
 from tests.flows._a2a_v1 import A2A_HEADERS, a2a_headers, a2a_rpc, a2a_text_message
 from tests.flows.a2a_conformance.helpers.schema import (
@@ -35,6 +37,21 @@ async def post_rpc(
     )
     assert response.status_code == 200, response.text
     return require_json_object(response.json(), "jsonrpc.response")
+
+
+async def wait_for_task(client: Any, flow_id: str, task_id: str, *, history_length: int) -> JsonObject:
+    """Validate every snapshot and stop as soon as the task can no longer progress on its own."""
+    for _ in range(40):
+        envelope = await post_rpc(client, flow_id, GET_TASK, {"id": task_id, "historyLength": history_length})
+        if "result" in envelope:
+            result = require_json_object(envelope["result"], "GetTask.result")
+            task = assert_valid_task(result)
+            assert task.id == task_id
+            state = task.status.state
+            if is_terminal_a2a_task_state(state) or is_interrupted_a2a_task_state(state):
+                return result
+        await asyncio.sleep(0.25)
+    raise AssertionError(f"task {task_id} did not complete")
 
 
 async def send_message(

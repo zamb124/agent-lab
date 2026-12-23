@@ -6,6 +6,7 @@
  */
 
 import fs from 'node:fs';
+import { vendorAssets } from './scripts/build/vendor-assets.ts';
 import { flowTheme } from './scripts/build/flow-theme.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -400,6 +401,14 @@ export const browserTestDevMiddleware: Middleware = async (context, next) => {
 
     if (pathname.startsWith('/static/frontend/assets/')) {
         context.url = `/apps/frontend/ui/${pathname.slice('/static/frontend/'.length)}${_search(context)}`;
+    }
+    if (pathname.startsWith('/static/core/lib/')) {
+        const asset = vendorAssets.get(pathname.slice('/static/core/lib/'.length));
+        if (asset) {
+            context.type = path.extname(asset);
+            context.body = fs.createReadStream(asset);
+            return;
+        }
     }
     if (pathname.startsWith('/static/core/')) {
         const rest = pathname.slice('/static/core/'.length);

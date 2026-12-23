@@ -6,13 +6,13 @@ import httpx2
 import pytest
 from pydantic import ValidationError
 
-from core.ai.llm_config import LLMCallConfig
+from core.ai.free_pool import PlatformFreeModelRecord
+from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.provider_error import (
     ERROR_TEXT_MAX_CHARS,
     AIProviderErrorClass,
     classify_ai_provider_error,
     classify_ai_provider_http,
-    model_request_refused,
 )
 from core.clients.llm.candidate_cooldown import (
     CandidateCooldownStore,
@@ -21,6 +21,7 @@ from core.clients.llm.candidate_cooldown import (
 )
 from core.clients.llm.candidates import candidate_key
 from core.clients.llm.errors import LLMStreamIdleTimeoutError
+from core.clients.llm.platform_pool import PoolCandidate, select_flow_models
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.types import parse_json_object
@@ -31,9 +32,7 @@ def _candidate(unique_id: str) -> LLMCallConfig:
     return LLMCallConfig(
         provider="openrouter",
         model=f"cooldown-json-{unique_id}",
-        api_key=f"key-{unique_id}",
-        base_url="https://openrouter.ai/api/v1",
-    )
+    ).with_connection(router_connection_id("openrouter", f"key-{unique_id}"), base_url="https://openrouter.ai/api/v1")
 
 
 def test_classify_429_is_rate_limited() -> None:
@@ -159,24 +158,6 @@ async def test_candidate_cooldown_broken_redis_json_raises(unique_id: str) -> No
         _ = await redis.delete(key)
 
 
-@pytest.mark.parametrize(("error", "safe"), [
-    (httpx2.ConnectTimeout("connect"), True), (httpx2.ConnectError("connect"), True),
-    (httpx2.PoolTimeout("pool"), True), (httpx2.ReadTimeout("read"), False),
-    (httpx2.WriteTimeout("write"), False), (httpx2.ReadError("read"), False),
-    (TimeoutError("waiting for first token"), False), (ValueError("invalid response"), False),
-])
-def test_model_fallback_requires_known_outcome(error: BaseException, safe: bool) -> None:
-    assert model_request_refused(error) is safe
-
-
-def test_no_retry_directive_and_content_filter_block_fallback() -> None:
-    failure = llm_http_error(429, "too many")
-    assert model_request_refused(failure)
-    failure.response.headers["x-should-retry"] = "false"
-    assert not model_request_refused(failure)
-    assert not model_request_refused(llm_http_error(403, "content_filter"))
-
-
 def test_redaction_precedes_clipping() -> None:
     secret = "synthetic-sensitive-marker"
     message = "a" * (ERROR_TEXT_MAX_CHARS - 20) + secret
@@ -184,3 +165,18 @@ def test_redaction_precedes_clipping() -> None:
         summary = classify_ai_provider_error("openai", error, api_key=secret)
         assert "synthetic" not in summary.error_text
         assert "***" in summary.error_text
+
+
+def test_flow_auto_binds_one_connection_per_slot_after_filtering() -> None:
+    first = PoolCandidate(
+        provider="openrouter", model="first", pool_slot=0, automatic=True,
+        record=PlatformFreeModelRecord("openrouter", "first", 1, None, (), (), ()),
+    ).with_connection("a" * 64)
+    second_key = first.with_connection("b" * 64)
+    other_model = first.model_copy(update={"model": "second"})
+    other_provider = first.model_copy(update={"provider": "another"})
+    explicit = _candidate("authored")
+    next_auto = other_model.model_copy(update={"pool_slot": 2})
+    assert select_flow_models([first, second_key, other_model, other_provider, explicit, next_auto]) == [
+        first, explicit, next_auto,
+    ]

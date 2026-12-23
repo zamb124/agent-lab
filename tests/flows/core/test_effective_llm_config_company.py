@@ -16,7 +16,9 @@ from core.ai.company_settings import (
     encrypt_secret,
 )
 from core.ai.llm_config import LLMCallConfig
+from core.ai.providers import AICapability
 from core.ai.requirements import LLMSelection
+from core.ai.resolver import resolve_ai_model
 from core.context import clear_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
@@ -70,7 +72,33 @@ def _company_with_override_and_custom_provider() -> JsonObject:
     }
 
 
-async def test_auto_uses_company_model_and_its_fallbacks(di: FlowsDi) -> None:
+async def test_explicit_free_precedes_paid_company_and_chat_without_changing_authored_choice(di: FlowsDi) -> None:
+    _set_company(_company_with_override_and_custom_provider())
+    authored = NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model="free", allow_model_selection=True, temperature=0.4)
+    node = _node(NodeLLMConfig.model_validate_json(authored.model_dump_json()))
+    effective = await resolve_effective_llm_config_for_node(
+        node, LLMSelection(provider="custom:corp", model="corp-chat"), llm_models_service=di.llm_models_service,
+    )
+    assert node.llm and node.llm.model_choice == "free" and node.llm.model == "free"
+    assert (effective.config.provider, effective.config.model) == (LINNEX_LLM_PROVIDER, "auto")
+    assert effective.config.temperature == 0.4 and not effective.config.fallback_models
+    assert not effective.config.has_connection_overrides and effective.billing_resource_name is None
+
+
+@pytest.mark.parametrize("options", [
+    {"extra_request_body": {"model": "charged"}},
+    {"fallback_models": [{"provider": "openrouter", "model": "paid"}]},
+    {"fallback_models": [{"provider": "linnex_llm", "model": "auto"}]},
+])
+@pytest.mark.parametrize("model", ["free", "openrouter:vendor/chat:free"])
+async def test_free_rejects_connection_or_paid_fallback(di: FlowsDi, options: JsonObject, model: str) -> None:
+    _set_company(_company_with_override_and_custom_provider())
+    cfg = NodeLLMConfig.model_validate({"provider": LINNEX_LLM_PROVIDER, "model": model, **options})
+    with pytest.raises(ValueError, match="Free"):
+        _ = await resolve_effective_llm_config_for_node(_node(cfg), None, llm_models_service=di.llm_models_service)
+
+
+async def test_inheritance_uses_company_primary_without_implicit_fallbacks(di: FlowsDi) -> None:
     _set_company(
         {
             METADATA_KEY: CompanyAIProviders(
@@ -86,8 +114,6 @@ async def test_auto_uses_company_model_and_its_fallbacks(di: FlowsDi) -> None:
     )
     node = _node(
         NodeLLMConfig(
-            provider=LINNEX_LLM_PROVIDER,
-            model="auto",
             allow_model_selection=True,
             temperature=0.4,
         )
@@ -101,11 +127,14 @@ async def test_auto_uses_company_model_and_its_fallbacks(di: FlowsDi) -> None:
     assert effective.config.provider == "openrouter"
     assert effective.config.model == "company/primary"
     assert effective.config.temperature == 0.4
-    assert effective.config.fallback_models is not None
-    assert effective.config.fallback_models[0].model == "company/fallback"
+    assert effective.config.fallback_models is None
+    assert effective.billing_resource_name is None
+    node.llm = NodeLLMConfig(fallback_models=[LLMCallConfig(provider="openrouter", model="author/backup")])
+    pinned = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
+    assert [item.model for item in pinned.config.fallback_models or []] == ["author/backup"]
 
 
-async def test_flow_node_fallback_models_are_rejected_without_company_policy(di: FlowsDi) -> None:
+async def test_only_authored_fallback_models_apply_to_a_pinned_node(di: FlowsDi) -> None:
     _set_company()
     node = _node(
         NodeLLMConfig(
@@ -115,10 +144,12 @@ async def test_flow_node_fallback_models_are_rejected_without_company_policy(di:
         )
     )
 
-    with pytest.raises(ValueError, match="fallback policy"):
-        _ = await resolve_effective_llm_config_for_node(
-            node, None, llm_models_service=di.llm_models_service
-        )
+    effective = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
+    assert [item.model for item in effective.config.fallback_models or []] == ["flow/fallback"]
+    node.llm = NodeLLMConfig(provider="openrouter", model="flow/primary",
+                             fallback_models=[LLMCallConfig(provider="custom:corp", model="corp-chat")])
+    with pytest.raises(ValueError, match="same payer"):
+        _ = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
 
 
 async def test_partial_pin_is_an_error_even_when_a_company_default_exists(di: FlowsDi) -> None:
@@ -176,12 +207,12 @@ async def test_company_fallback_cannot_switch_payer(
             ).to_metadata_dict()
         }
     )
-    node = _node(NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model="auto"))
+    node = _node(NodeLLMConfig())
 
     with pytest.raises(ValueError, match="mixes company-cost and platform-cost"):
-        _ = await resolve_effective_llm_config_for_node(
-            node, None, llm_models_service=di.llm_models_service
-        )
+        _ = resolve_ai_model(AICapability.LLM_CHAT)
+    effective = await resolve_effective_llm_config_for_node(node, None, llm_models_service=di.llm_models_service)
+    assert effective.config.fallback_models is None
 
 
 async def test_user_selection_wins_over_company_override_for_chat(
@@ -189,7 +220,7 @@ async def test_user_selection_wins_over_company_override_for_chat(
 ) -> None:
     """Разрешённый выбор чата важнее модели компании на автоматическом шаге."""
     _set_company(_company_with_override_and_custom_provider(), company_id=f"llm-sel-{unique_id}")
-    node = _node(NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model="auto", allow_model_selection=True, temperature=0.3))
+    node = _node(NodeLLMConfig(allow_model_selection=True, temperature=0.3))
 
     effective = await resolve_effective_llm_config_for_node(
         node,
@@ -202,7 +233,7 @@ async def test_user_selection_wins_over_company_override_for_chat(
         "provider": effective.config.provider,
         "model": effective.config.model,
         "base_url": effective.config.base_url,
-        "api_key": effective.config.api_key,
+        "bound": bool(effective.config.connection_id),
         "temperature": effective.config.temperature,
         "fallback_models": effective.config.fallback_models,
         "cost_origin": effective.cost_origin,
@@ -212,7 +243,7 @@ async def test_user_selection_wins_over_company_override_for_chat(
         "provider": "custom_openai_compatible",
         "model": "corp-chat",
         "base_url": "https://llm.example.test/v1",
-        "api_key": "sk-corp",
+        "bound": True,
         "temperature": 0.3,
         "fallback_models": None,
         "cost_origin": "company",
@@ -296,14 +327,25 @@ async def test_pin_wins_over_chat_and_company(
 async def test_custom_pin_resolves_its_own_transport_and_billing(di: FlowsDi) -> None:
     _set_company(_company_with_override_and_custom_provider())
     effective = await resolve_effective_llm_config_for_node(
-        _node(NodeLLMConfig(provider="custom:corp", model="corp-chat", allow_model_selection=True)),
+        _node(NodeLLMConfig(provider="custom:corp", model="corp-chat", allow_model_selection=True,
+                            extra_request_body={"metadata": {"step": "writer"}})),
         LLMSelection(provider="unknown", model="other"),
         llm_models_service=di.llm_models_service,
     )
     assert effective.source == "flow_custom_provider_ref"
+    assert effective.config.extra_request_body == {"metadata": {"step": "writer"}}
     assert effective.config.model == "corp-chat"
     assert effective.config.base_url == "https://llm.example.test/v1"
     assert effective.billing_resource_name == "llm:byok"
+
+
+async def test_unbound_extensions_do_not_follow_a_company_provider(di: FlowsDi) -> None:
+    _set_company(_company_with_override_and_custom_provider())
+    with pytest.raises(ValueError, match="Select a provider"):
+        _ = await resolve_effective_llm_config_for_node(
+            _node(NodeLLMConfig(extra_request_body={"metadata": {"step": "writer"}})), None,
+            llm_models_service=di.llm_models_service,
+        )
 
 
 async def test_missing_pinned_provider_cannot_fall_back_to_company(di: FlowsDi) -> None:
@@ -331,15 +373,19 @@ async def test_one_turn_can_use_fixed_chat_and_company_models(di: FlowsDi, uniqu
     assert [step.model for step in steps] == ["pinned", None, None]
 
 
-async def test_auto_in_chat_preserves_company_default(di: FlowsDi) -> None:
+async def test_unpublished_pool_id_is_not_an_alias_for_inheritance(di: FlowsDi) -> None:
     _set_company(_company_with_override_and_custom_provider())
-    effective = await resolve_effective_llm_config_for_node(
-        _node(NodeLLMConfig(allow_model_selection=True)),
-        LLMSelection(provider=LINNEX_LLM_PROVIDER, model="auto"),
-        llm_models_service=di.llm_models_service,
-    )
-    assert effective.source == "company_capability"
-    assert effective.config.model == "company/primary"
+    with pytest.raises(ValueError, match="catalog"):
+        _ = await resolve_effective_llm_config_for_node(
+            _node(NodeLLMConfig(allow_model_selection=True)),
+            LLMSelection(provider=LINNEX_LLM_PROVIDER, model="auto"),
+            llm_models_service=di.llm_models_service,
+        )
+    with pytest.raises(ValueError, match="verified"):
+        _ = await resolve_effective_llm_config_for_node(
+            _node(NodeLLMConfig(provider=LINNEX_LLM_PROVIDER, model="auto")), None,
+            llm_models_service=di.llm_models_service,
+        )
 
 
 async def test_image_capability_ignores_user_selection(di: FlowsDi, unique_id: str) -> None:

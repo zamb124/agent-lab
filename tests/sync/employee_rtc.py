@@ -13,11 +13,13 @@ from livekit import rtc
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
 from apps.sync.services.employee_speech import INPUT_RATE, ask_employee
+from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride
 from core.clients.speech_override import SpeechOverride
 from core.files.media.wav_merge import wav_s16le_mono_to_pcm
 from core.identity.employee_turn import EmployeeTurn, employee_admission_key
-from core.models.voice_models import CompanyVoiceProvider
+from core.models.identity_models import Company
 from core.test_scope import sync_session_test_scope
+from tests.fixtures.services import live_speech_entries
 from tests.flows.agent_skills_harness import text_response
 from tests.sync.api._helpers import create_topic_channel_via_http
 from tests.sync.api._realtime_helpers import add_member_via_http, http_owner
@@ -304,25 +306,18 @@ async def meeting_history(di, company, flow, uid, live, admission, mock_llm_redi
 
 @asynccontextmanager
 async def real_speech_models(company_id: str):
+    company = await Company.get(company_id)
+    assert company
+    original = CompanyAIProviders.from_metadata(company.metadata)
+    stt, tts = live_speech_entries()
+    selected = original.with_speech_profile("stt", CompanyVoiceOverride(
+        provider="inference", model=stt.api_model_id, language="ru",
+    )).with_speech_profile("tts", CompanyVoiceOverride(
+        provider="inference", model=tts.api_model_id, language=tts.synthesis_locale,
+        voice=tts.voice, sample_rate=tts.sample_rate, response_format="wav",
+    ))
+    await company.replace_ai_providers(selected.to_metadata_dict())
     try:
-        await CompanyVoiceProvider.upsert_by_kind(
-            company_id=company_id,
-            kind="stt",
-            provider="litserve",
-            model="gigaam-v3-rnnt-ru",
-            language="ru",
-        )
-        await CompanyVoiceProvider.upsert_by_kind(
-            company_id=company_id,
-            kind="tts",
-            provider="litserve",
-            model="qwen3-tts-1.7b-customvoice-ru",
-            language="ru",
-            voice="serena",
-            sample_rate=24000,
-            response_format="wav",
-        )
         yield
     finally:
-        for kind in ("stt", "tts"):
-            await CompanyVoiceProvider.delete_by_company_kind(company_id=company_id, kind=kind)
+        await company.replace_ai_providers(original.to_metadata_dict())

@@ -318,6 +318,27 @@ describe('platform-field-number', () => {
 });
 
 describe('platform-field-enum', () => {
+    it('drops a pending click and keyboard focus when the open catalog changes', async () => {
+        const el = await fixture<TestEl>(html`
+            <platform-field-enum mode="edit" .config=${{ values: ['one', 'two'], allowBlank: false }}></platform-field-enum>
+        `);
+        const input = qs<HTMLInputElement>(shadow(el), 'input');
+        let changed = false;
+        el.addEventListener('change', () => { changed = true; });
+        input.focus();
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+        await elementUpdated(el);
+        const row = qs(shadow(el), '[data-enum-value="two"]');
+        expect(input.getAttribute('aria-activedescendant')).to.equal(row.id);
+        el.config = { values: ['one', { value: 'two', label: 'Two', disabledReason: 'Offline' }], allowBlank: false };
+        row.click();
+        await elementUpdated(el);
+        expect(changed).to.equal(false);
+        expect(input.hasAttribute('aria-activedescendant')).to.equal(false);
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(changed).to.equal(false);
+    });
+
     it('view: empty', async () => {
         const el = await fixture<TestEl>(html`<platform-field-enum mode="view" value=""></platform-field-enum>`);
         expect(qs(shadow(el), '.field-pill-empty')).to.exist;

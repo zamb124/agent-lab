@@ -1,35 +1,33 @@
 # RAG — матрица покрытия документационными инструкциями
 
-Статусы: ✅ опубликовано · 🚧 в работе · 📝 запланировано · ⛔ не документируем.
+Опубликованные инструкции отмечены ✅. Знаком ⛔ отмечены сценарии без пользовательской инструкции.
 
-`rag-app`, `/rag/` на `system.<subdomain>:9002`, fixture `rag_ui`
-(зависит от `rag_service` → `provider_litserve_service`).
+Адрес `rag-app` для системной компании задаёт `SERVICE_UI_REGISTRY["rag"]`. Используйте `rag_ui` и путь `/rag/`. Фикстура `rag_service` проверяет доступность процесса через `inference_service`. Эмбеддинги и реранк RAG запрашивает через Router.
 
 ## UI-поверхности
 
 | Страница | Что видит пользователь |
 |---|---|
-| `namespaces-page` | Список пространств (namespace = Namespace.name) |
-| `namespace-page` | Документы/индекс пространства |
-| `search-page` | Семантический поиск |
-| `settings-page` | Настройки сервиса |
+| `rag-namespaces-page` | Список пространств (namespace = Namespace.name) |
+| `rag-namespace-page` | Документы/индекс пространства |
+| `rag-search-page` | Семантический поиск |
+| `rag-settings-page` | Настройки сервиса |
 
 ## Блоки и инструкции
 
-### general — Общее
+### getting-started — С чего начать
 
 | Уровень | doc_slug | Инструкция | Тест | Статус |
 |---|---|---|---|---|
-| 1 | `rag-shell` | Оболочка сервиса | готовый | ✅ |
 | 1 | `rag-first-namespace` | Пространство → загрузка → поиск (featured) | `test_rag_doc_getting_started.py` | ✅ |
 
-### search (новый тег)
+### search — Поиск
 
 | Уровень | doc_slug | Инструкция | Тест | Статус |
 |---|---|---|---|---|
 | 2 | `semantic-search-demo` | Найти документ по смыслу, не по словам | `test_rag_doc_search.py` | ✅ |
 
-### documents (новый тег)
+### documents — Документы
 
 | Уровень | doc_slug | Инструкция | Тест | Статус |
 |---|---|---|---|---|
@@ -42,9 +40,8 @@
 |---|---|---|---|---|
 | 2 | `rag-settings` | Провайдеры RAG и параметры сервиса | `test_rag_doc_settings.py` | ✅ |
 
-## Долг и заметки
+## Проверки
 
 - `index-status-and-reembed`: в UI нет контроля переиндексации (только статус в карточке документа) — документировать нечего.
-- Индексация может быть долгой — в сценарии ждать статус через UI (не sleep); embedding идёт через provider_litserve (уже в стеке).
-- Теги `search`/`documents` добавлены в taxonomy.
-- featured_slug: `rag-first-namespace` (после создания).
+- Индексация может быть долгой — в сценарии ждать статус через UI (не sleep); запросы эмбеддингов проходят через Router.
+- Основная инструкция в `docs/scenarios/taxonomy.yaml` — `rag-first-namespace`.

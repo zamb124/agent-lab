@@ -2575,7 +2575,7 @@ class TestFullWebhookToChannelE2E:
 
     Mock LLM через Redis (mock_llm_redis); process_flow_task выполняется через
     патч sync_tools (in-process), иначе отдельный worker не видит ту же привязку
-    MockLLM к Redis, что и uvicorn в тестах.
+    MockLLM к Redis, что и Granian в тестах.
     """
 
     @pytest.mark.asyncio

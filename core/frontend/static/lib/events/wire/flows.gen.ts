@@ -4156,7 +4156,7 @@ export interface FlowSpeechSettings {
  * FlowSpeechSttBlock
  */
 export interface FlowSpeechSttBlock {
-    "provider"?: "litserve" | "cloud_ru" | "yandex" | "sber" | "mock" | null | undefined;
+    "provider"?: "inference" | "cloud_ru" | "mock" | null | undefined;
     "model"?: string | null | undefined;
     "language"?: string | null | undefined;
     [key: string]: unknown;
@@ -4166,7 +4166,7 @@ export interface FlowSpeechSttBlock {
  * FlowSpeechTtsBlock
  */
 export interface FlowSpeechTtsBlock {
-    "provider"?: "litserve" | "cloud_ru" | "yandex" | "sber" | "mock" | null | undefined;
+    "provider"?: "inference" | "cloud_ru" | "mock" | null | undefined;
     "model"?: string | null | undefined;
     "voice"?: string | null | undefined;
     "language"?: string | null | undefined;
@@ -4179,8 +4179,8 @@ export interface FlowSpeechTtsBlock {
  * FlowSpeechVadBlock
  */
 export interface FlowSpeechVadBlock {
-    "provider"?: "litserve" | "silero_local" | "mock" | null | undefined;
-    "sample_rate"?: number | null | undefined;
+    "provider"?: "inference" | "mock" | null | undefined;
+    "sample_rate"?: 8000 | 16000 | null | undefined;
     "threshold"?: number | null | undefined;
     [key: string]: unknown;
 }
@@ -5878,9 +5878,6 @@ export interface LLMCallConfig {
     "model"?: string | null | undefined;
     "temperature"?: number | null | undefined;
     "max_tokens"?: number | null | undefined;
-    "api_key"?: string | null | undefined;
-    "folder_id"?: string | null | undefined;
-    "base_url"?: string | null | undefined;
     "top_p"?: number | null | undefined;
     "top_k"?: number | null | undefined;
     "frequency_penalty"?: number | null | undefined;
@@ -5888,8 +5885,6 @@ export interface LLMCallConfig {
     "seed"?: number | null | undefined;
     "reasoning_effort"?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | null | undefined;
     "extra_request_body"?: Record<string, JsonValue> | null | undefined;
-    "extra_request_headers"?: Record<string, string> | null | undefined;
-    "default_headers"?: Record<string, string> | undefined;
     "source"?: string | undefined;
     "supported_parameters"?: string[] | undefined;
     "input_modalities"?: string[] | undefined;
@@ -6171,10 +6166,10 @@ export interface ListResponse_TriggerResponse_ {
 }
 
 /**
- * ListResponse[Union[str, RegistryProviderOption, RegistryProviderGroup]]
+ * ListResponse[Union[RegistryProviderOption, RegistryProviderGroup]]
  */
-export interface ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__ {
-    "items": (string | RegistryProviderOption | RegistryProviderGroup)[];
+export interface ListResponse_Union_RegistryProviderOption__RegistryProviderGroup__ {
+    "items": (RegistryProviderOption | RegistryProviderGroup)[];
     [key: string]: unknown;
 }
 
@@ -6606,7 +6601,7 @@ export interface NodeConfig {
      */
     "llm_context_resource_key"?: string | null | undefined;
     /**
-     * Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime подменяет provider/model/api_key перед вызовом LLM. См. core/ai/company_settings/resolver.py.
+     * Декларативная capability ноды для company AI overlay. Если None — считается llm_chat. Если у компании в metadata.ai_providers задан override этой capability, runtime разрешает provider/model и подключение перед вызовом LLM. См. core/ai/company_settings/resolver.py.
      */
     "llm_capability"?: LLMCapability | null | undefined;
     /**
@@ -6912,15 +6907,9 @@ export type NodeInputMapping = Record<string, JsonValue>;
  */
 export interface NodeLLMConfig {
     "provider"?: string | null | undefined;
-    /**
-     * Закреплённая модель шага или автоматический выбор
-     */
     "model"?: string | null | undefined;
     "temperature"?: number | null | undefined;
     "max_tokens"?: number | null | undefined;
-    "api_key"?: string | null | undefined;
-    "folder_id"?: string | null | undefined;
-    "base_url"?: string | null | undefined;
     "top_p"?: number | null | undefined;
     "top_k"?: number | null | undefined;
     "frequency_penalty"?: number | null | undefined;
@@ -6928,8 +6917,6 @@ export interface NodeLLMConfig {
     "seed"?: number | null | undefined;
     "reasoning_effort"?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | null | undefined;
     "extra_request_body"?: Record<string, JsonValue> | null | undefined;
-    "extra_request_headers"?: Record<string, string> | null | undefined;
-    "default_headers"?: Record<string, string> | undefined;
     "source"?: string | undefined;
     "supported_parameters"?: string[] | undefined;
     "input_modalities"?: string[] | undefined;
@@ -6937,13 +6924,13 @@ export interface NodeLLMConfig {
     "context_length"?: number | null | undefined;
     "capability_metadata_verified"?: boolean | undefined;
     /**
+     * Явный упорядоченный список резервных моделей с параметрами генерации.
+     */
+    "fallback_models"?: LLMCallConfig[] | null | undefined;
+    /**
      * Разрешить выбор модели диалога для этого шага
      */
     "allow_model_selection"?: boolean | null | undefined;
-    /**
-     * Ordered список полноценных LLM-конфигов fallback-попыток. Каждый элемент имеет тот же контракт, что основная модель: provider/model/api_key/base_url/temperature/headers/body и параметры sampling.
-     */
-    "fallback_models"?: LLMCallConfig[] | null | undefined;
     /**
      * Ключ LLM-ресурса в flow/skill/node resources; база конфига, поля override не-None перекрывают
      */
@@ -7585,7 +7572,7 @@ export interface ReflectionTarget {
  */
 export interface RegistryCatalogPayload {
     "capability"?: string | null | undefined;
-    "provider"?: string | null | undefined;
+    "provider": string;
     [key: string]: unknown;
 }
 
@@ -7593,7 +7580,7 @@ export interface RegistryCatalogPayload {
  * RegistryProviderGroup
  */
 export interface RegistryProviderGroup {
-    "provider": string | RegistryProviderOption;
+    "provider": RegistryProviderOption;
     "models": (string | Record<string, JsonValue>)[];
     [key: string]: unknown;
 }
@@ -7604,7 +7591,8 @@ export interface RegistryProviderGroup {
 export interface RegistryProviderOption {
     "value": string;
     "label": string;
-    "kind": "custom" | "virtual";
+    "kind": "custom" | "virtual" | "platform";
+    "unavailable_reason"?: "not_connected" | "no_models" | "unavailable" | null | undefined;
     "custom_id"?: string | null | undefined;
     [key: string]: unknown;
 }
@@ -7614,7 +7602,6 @@ export interface RegistryProviderOption {
  */
 export interface RegistryProvidersPayload {
     "capability"?: string | null | undefined;
-    "provider"?: string | null | undefined;
     "include_models"?: boolean | undefined;
     [key: string]: unknown;
 }
@@ -8642,9 +8629,9 @@ export interface TriggerVerifyResponse {
 }
 
 /**
- * Подсказка по голосу для одной Litserve TTS-модели.
+ * Доступные голоса и голос по умолчанию для модели синтеза речи.
  */
-export interface TtsLitserveVoiceHint {
+export interface TtsModelVoiceHint {
     "api_model_id": string;
     "default_voice"?: string | null | undefined;
     "voice_ids"?: string[] | undefined;
@@ -8728,22 +8715,17 @@ export interface VariablesResolvedPayload {
 export interface VoiceProvidersCatalogDTO {
     "stt_tts_provider_ids"?: string[] | undefined;
     "response_format_ids"?: string[] | undefined;
-    "credential_field_groups"?: Record<string, string[][]> | undefined;
-    "stt_litserve_models"?: string[] | undefined;
-    "tts_litserve_models"?: string[] | undefined;
-    "tts_litserve_voice_hints"?: TtsLitserveVoiceHint[] | undefined;
+    "stt_inference_models"?: string[] | undefined;
+    "tts_inference_models"?: string[] | undefined;
+    "tts_inference_voice_hints"?: TtsModelVoiceHint[] | undefined;
     "cloud_ru_stt_models"?: string[] | undefined;
     "cloud_ru_tts_models"?: string[] | undefined;
-    "yandex_speech_models"?: string[] | undefined;
-    "sber_speech_models"?: string[] | undefined;
     "speech_language_ids"?: string[] | undefined;
     "vad_provider_ids"?: string[] | undefined;
     "tts_sample_rate_ids"?: number[] | undefined;
     "vad_sample_rate_ids"?: number[] | undefined;
-    "litserve_tts_sample_rate_ids"?: number[] | undefined;
+    "inference_tts_format_ids"?: string[] | undefined;
     "cloud_ru_tts_voice_ids"?: string[] | undefined;
-    "yandex_tts_voice_ids"?: string[] | undefined;
-    "sber_tts_voice_ids"?: string[] | undefined;
     [key: string]: unknown;
 }
 
@@ -9068,7 +9050,7 @@ export interface FlowsCommandMap {
     "flows/platform_events/catalog_requested": { payload: EmptyPayload; result: PlatformEventCatalogResponse },
     "flows/prompts/render_requested": { payload: RenderPromptRequest; result: RenderPromptResponse },
     "flows/registry/models_list_requested": { payload: RegistryCatalogPayload; result: ListResponse_Union_str__dict_str__JsonValue___ },
-    "flows/registry/providers_list_requested": { payload: RegistryProvidersPayload; result: ListResponse_Union_str__RegistryProviderOption__RegistryProviderGroup__ },
+    "flows/registry/providers_list_requested": { payload: RegistryProvidersPayload; result: ListResponse_Union_RegistryProviderOption__RegistryProviderGroup__ },
     "flows/resources/create_requested": { payload: ResourceDefinition; result: ResourceDefinition },
     "flows/resources/item_requested": { payload: ResourceIdPayload; result: ResourceDefinition },
     "flows/resources/list_requested": { payload: ResourceListPayload; result: OffsetPage_ResourceDefinition_ },

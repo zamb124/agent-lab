@@ -26,7 +26,6 @@ SPA_SHELLS = (
     ROOT / "apps/rag/ui/index.html",
     ROOT / "apps/office/ui/index.html",
     ROOT / "apps/worktracker/ui/index.html",
-    ROOT / "apps/provider_litserve/ui/index.html",
 )
 
 PLATFORM_HTML = (
@@ -147,8 +146,6 @@ def _rel(path: Path) -> str:
 
 def _is_scannable(path: Path) -> bool:
     if path.suffix not in SCAN_SUFFIXES:
-        return False
-    if any(part in SKIP_DIR_NAMES for part in path.parts):
         return False
     if path in ALLOWLIST_FILES:
         return False
@@ -399,10 +396,15 @@ def _scan_tree(errors: list[str]) -> None:
     for base in SCAN_DIRS:
         if not base.is_dir():
             continue
-        for path in base.rglob("*"):
-            if not path.is_file() or not _is_scannable(path):
-                continue
-            _scan_file(path, errors)
+        for directory, children, files in base.walk():
+            children[:] = [
+                child for child in children
+                if child not in SKIP_DIR_NAMES and not (child == "target" and "Cargo.toml" in files)
+            ]
+            for name in files:
+                path = directory / name
+                if _is_scannable(path) and path.is_file():
+                    _scan_file(path, errors)
 
 
 def main() -> int:

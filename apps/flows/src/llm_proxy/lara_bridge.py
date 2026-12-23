@@ -22,39 +22,13 @@ _LARA_FLOW_ID = "lara"
 
 def list_lara_branch_model_ids(branch_ids: list[str]) -> list[str]:
     """Стабильный список ``lara:<branch>`` model ids."""
-    models: list[str] = []
-    seen: set[str] = set()
-    ordered = list(branch_ids)
-    if "documents" in ordered:
-        ordered.remove("documents")
-        ordered.insert(0, "documents")
-    for branch_id in ordered:
-        model_id = f"lara:{branch_id}"
-        if model_id in seen:
-            continue
-        seen.add(model_id)
-        models.append(model_id)
-    if LARA_DOCUMENTS_MODEL_ID not in seen:
-        models.insert(0, LARA_DOCUMENTS_MODEL_ID)
-    return models
+    return sorted({f"lara:{branch_id}" for branch_id in branch_ids}, key=lambda name: (name != LARA_DOCUMENTS_MODEL_ID, name))
 
 
 async def load_lara_branch_ids() -> list[str]:
+    """A company without Lara still has access to its other models."""
     flow_config = await FlowConfig.current_for_flow(_LARA_FLOW_ID)
-    if flow_config is None:
-        raise WsCommandError(
-            "unavailable",
-            "lara flow not found",
-            error_code="lara_flow_not_found",
-        )
-    branches = flow_config.branches
-    if not branches:
-        raise WsCommandError(
-            "unavailable",
-            "lara flow has no branches",
-            error_code="lara_branches_missing",
-        )
-    return sorted(branches.keys())
+    return list(flow_config.branches) if flow_config and flow_config.branches else []
 
 
 def _user_text_from_openai_messages(messages: list[JsonObject]) -> str:

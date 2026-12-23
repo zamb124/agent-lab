@@ -9,7 +9,6 @@ from apps.flows.src.models import BranchConfig, ToolReference
 from apps.flows.src.models.mcp import MCPServerConfig
 from apps.flows.src.models.node_config import NodeLLMConfig
 from apps.flows.src.resources.merge import branch_nodes
-from apps.flows.src.runtime.llm_config_params import stream_kwargs_from_llm_config
 from apps.flows.src.services.mcp_sync import sync_mcp_server_tools
 from apps.flows.tools.builtin_specs import builtin_tool_ids
 from apps.flows.tools.web.index_search import web_search
@@ -211,7 +210,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     enable_serp_rerank,
     auth_headers_system,
     client,
@@ -222,7 +221,7 @@ async def test_public_search_flow_calls_search_mcp_without_monkeypatches(
 ) -> None:
     # rag_service (HTTP :9002) обязателен: search MCP index_search ходит в RAG по HTTP,
     # а rag_client — только in-process ASGI и сервер не поднимает.
-    _ = search_service, rag_service, rag_worker, provider_litserve_service, enable_serp_rerank
+    _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_runet_marker_{unique_id}"
     doc_text = await _ingest_runet_marker(
         rag_client,
@@ -314,7 +313,7 @@ async def test_public_search_resolves_followup_for_retrieval(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     enable_serp_rerank,
     auth_headers_system,
     client,
@@ -322,7 +321,7 @@ async def test_public_search_resolves_followup_for_retrieval(
     mock_llm_capture,
     unique_id,
 ) -> None:
-    _ = search_service, rag_service, rag_worker, provider_litserve_service, enable_serp_rerank
+    _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_followup_{unique_id}"
     query = await _ingest_runet_marker(rag_client, auth_headers_system, unique_id, marker)
     clarification = "Где опубликован этот документ?"
@@ -356,7 +355,7 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     enable_serp_rerank,
     auth_headers_system,
     client,
@@ -364,8 +363,8 @@ async def test_public_search_quick_streams_staged_preview_then_refined(
     unique_id,
 ) -> None:
     # rag_service (HTTP :9002) обязателен: search MCP index_search ходит в RAG по HTTP.
-    # provider_litserve_service нужен для reranker в refine-стадии.
-    _ = search_service, rag_service, rag_worker, provider_litserve_service, enable_serp_rerank
+    # inference_service нужен для reranker в refine-стадии.
+    _ = search_service, rag_service, rag_worker, inference_service, enable_serp_rerank
     marker = f"public_search_staged_marker_{unique_id}"
     query = await _ingest_runet_marker(
         rag_client,
@@ -442,7 +441,7 @@ def test_quick_disables_reasoning_for_every_llm_step() -> None:
     for name, node in quick.items():
         if node["node_type"] == "llm_node":
             config = NodeLLMConfig.model_validate(node["llm"])
-            assert stream_kwargs_from_llm_config(config).get("reasoning_effort") == "none", name
+            assert config.reasoning_effort == "none", name
             assert node["llm"] == {**base[name]["llm"], "reasoning_effort": "none"}
             assert deep[name]["llm"] == base[name]["llm"]
 
@@ -476,14 +475,14 @@ def test_public_search_bundle_contract() -> None:
 @pytest.mark.sandbox_vm
 async def test_public_search_with_file_reads_file_before_search(
     search_service,
-    provider_litserve_service,
+    inference_service,
     enable_serp_rerank,
     client,
     mock_llm_redis,
     mock_llm_capture,
     unique_id,
 ) -> None:
-    _ = search_service, provider_litserve_service, enable_serp_rerank
+    _ = search_service, inference_service, enable_serp_rerank
     query = f"Найди официальные условия договора {unique_id}"
     file_name = f"contract-search-{unique_id}.txt"
     file_text = (
@@ -621,7 +620,7 @@ async def test_public_search_runet_empty_index_honest(
     search_client,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     client,
     mock_llm_redis,
@@ -629,7 +628,7 @@ async def test_public_search_runet_empty_index_honest(
     unique_id,
 ) -> None:
     # rag_service (HTTP :9002) обязателен: search MCP index_search ходит в RAG по HTTP.
-    _ = search_service, rag_service, rag_worker, provider_litserve_service
+    _ = search_service, rag_service, rag_worker, inference_service
     search_index_id = make_search_index_slug(f"empty_{unique_id}")
     rag_namespace_id = f"{search_index_id}:ns"
 
@@ -690,7 +689,7 @@ async def test_public_search_research_branch_runs_agentic_loop(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     client,
     mock_llm_redis,
@@ -700,7 +699,7 @@ async def test_public_search_research_branch_runs_agentic_loop(
     # rag_service (HTTP :9002) обязателен: web_search index provider ходит в RAG по HTTP.
     # Браузер (browser_page_markdown) в тестовой среде недоступен, поэтому read-wave
     # переносит сбои чтения без падения графа — проверяем именно durable-цикл и контракт отчёта.
-    _ = search_service, rag_service, rag_worker, provider_litserve_service
+    _ = search_service, rag_service, rag_worker, inference_service
     assert "web_search" in builtin_tool_ids()
 
     marker = f"public_search_research_marker_{unique_id}"
@@ -774,12 +773,12 @@ async def test_web_search_builtin_returns_runet_results(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     search_system_context,
     unique_id,
 ) -> None:
-    _ = search_service, rag_service, rag_worker, provider_litserve_service, search_system_context
+    _ = search_service, rag_service, rag_worker, inference_service, search_system_context
     marker = f"public_search_web_search_marker_{unique_id}"
     query = await _ingest_runet_marker(
         rag_client,
@@ -823,13 +822,13 @@ async def test_public_search_research_branch_streams_ui_events(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     client,
     mock_llm_redis,
     unique_id,
 ) -> None:
-    _ = search_service, rag_service, rag_worker, provider_litserve_service
+    _ = search_service, rag_service, rag_worker, inference_service
     marker = f"public_search_research_stream_marker_{unique_id}"
     query = await _ingest_runet_marker(
         rag_client,
@@ -910,14 +909,14 @@ async def test_public_search_research_branch_runs_second_search_wave(
     rag_service,
     rag_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     auth_headers_system,
     client,
     mock_llm_redis,
     mock_llm_capture,
     unique_id,
 ) -> None:
-    _ = search_service, rag_service, rag_worker, provider_litserve_service
+    _ = search_service, rag_service, rag_worker, inference_service
     marker_a = f"public_search_research_wave_a_{unique_id}"
     marker_b = f"public_search_research_wave_b_{unique_id}"
     query_a = await _ingest_runet_marker(

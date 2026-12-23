@@ -14,6 +14,7 @@ import subprocess
 import tarfile
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 
 KATA_RUNTIME = "/opt/kata/bin/containerd-shim-kata"
@@ -44,6 +45,14 @@ def _verify(file: Path, expected: str) -> None:
     with file.open("rb") as data:
         if hashlib.file_digest(data, "sha256").hexdigest() != expected:
             raise ValueError(f"unexpected SHA-256: {file.name}")
+
+
+def _matches(file: Path, expected: str) -> bool:
+    try:
+        _verify(file, expected)
+    except FileNotFoundError, ValueError:
+        return False
+    return True
 
 
 def _vm(*args: str, timeout: int = 120) -> bytes:
@@ -169,6 +178,16 @@ def _start_node() -> None:
     )
 
 
+def guest_slots(budget: int | None = None) -> int:
+    """Bound task owners by physical capacity and the local nested-VM budget."""
+    capacity = _PROFILE / "capacity.toml"
+    with capacity.open("rb") as stream:
+        slots = tomllib.load(stream)["slots"]
+    if type(slots) is not int or slots < 1:
+        raise ValueError(f"Invalid Sandbox capacity in {capacity}")
+    return min(slots, budget) if budget is not None else slots
+
+
 def local_guest_budget(profile: Path = _LOCAL / "lima.yaml") -> int | None:
     """Budget for parallel test owners on nested KVM. Physical slots stay unchanged."""
     import yaml
@@ -186,6 +205,27 @@ def local_guest_budget(profile: Path = _LOCAL / "lima.yaml") -> int | None:
     # A cold boot uses both a guest vCPU and host kernel work. Keep room
     # for nested calls even on small nodes. The controller bounds the pool.
     return max(2, cpus // 2)
+
+
+def sync_test_clock() -> None:
+    """Correct suspend drift only on the dedicated Lima test node under the stack lease."""
+    from core.utils.time import utcnow
+
+    def skew() -> int:
+        before = int(utcnow().timestamp())
+        guest = int(_vm("date", "+%s"))
+        after = int(utcnow().timestamp())
+        # A slow SSH round trip is not evidence of clock drift.
+        return guest - min(max(guest, before), after)
+
+    offset = skew()
+    if abs(offset) <= 5:
+        return
+    print(f"{_VM}: correcting guest clock offset {offset:+d}s", flush=True)
+    _ = _vm("sudo", "date", "-u", f"--set=@{int(utcnow().timestamp())}")
+    remaining = skew()
+    if abs(remaining) > 5:
+        raise RuntimeError(f"{_VM}: guest clock still off by {remaining:+d}s")
 
 
 def ensure_local_node() -> None:
@@ -215,12 +255,11 @@ def _prepare_controller(kit: Path) -> None:
 
     expected = _node_digest(_CONTROLLER)
     local = kit / "sandbox-controller"
-    try:
-        _verify(local, expected)
-    except FileNotFoundError, ValueError:
-        cargo("build", "--release", "--target", TRIPLE, package="sandbox-controller")
+    if not _matches(local, expected):
         binary = TARGET / TRIPLE / "release/sandbox-controller"
-        _verify(binary, expected)
+        # Cargo takes the package cache lock even for a no-op build.
+        if not _matches(binary, expected):
+            cargo("build", "--release", "--target", TRIPLE, package="sandbox-controller")
         kit.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=kit) as staging:
             staged = Path(staging) / local.name

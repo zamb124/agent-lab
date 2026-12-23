@@ -50,9 +50,7 @@
       }
     ],
     "llm": {
-      "model": "auto",
-      "temperature": 0.2,
-      "provider": "linnex_llm"
+      "temperature": 0.2
     },
     "node_type": "llm_node"
   }

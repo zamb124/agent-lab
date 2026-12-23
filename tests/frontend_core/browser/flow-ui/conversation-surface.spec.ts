@@ -177,12 +177,21 @@ describe('flow-ui conversation surface', () => {
         element.store.setPending({ text: 'pending-hello', files: [], messageId: 'pending-1' });
         const conversation = conversationEl(element);
         await waitUntil(() => q(shadow(conversation!), '.bubble.user') !== null, 'user bubble did not appear');
-        const bubble = qs(shadow(conversation!), '.bubble.user');
-        expect(bubble!.textContent).to.equal('pending-hello');
-        expect(getComputedStyle(bubble).alignSelf).to.equal('flex-end')!;
-        expect(q(shadow(conversation!), '.greeting')).to.equal(null);
+        const root = shadow(conversation!);
+        const bubble = qs(root, '.bubble.user');
+        expect(bubble.textContent).to.equal('pending-hello');
+        const feed = qs<HTMLElement>(root, '.task-feed');
+        const padding = getComputedStyle(feed);
+        const innerLeft = feed.getBoundingClientRect().left + feed.clientLeft;
+        const contentLeft = innerLeft + parseFloat(padding.paddingLeft);
+        const contentRight = innerLeft + feed.clientWidth - parseFloat(padding.paddingRight);
+        const box = bubble.getBoundingClientRect();
+        expect(box.width).to.be.greaterThan(0);
+        expect(box.left).to.be.greaterThan(contentLeft + 1);
+        expect(box.right).to.be.closeTo(contentRight, 1);
+        expect(q(root, '.greeting')).to.equal(null);
         expect(conversation!.hasAttribute('data-empty')).to.equal(false);
-        expect(q(shadow(conversation!), '.typing')).to.not.equal(null);
+        expect(q(root, '.typing')).to.not.equal(null);
     });
 
     it('attaches a dropped file in the composer', async () => {

@@ -35,11 +35,9 @@
       "prompt": "prompts/main.md",
       "llm_context": { "profile": "standard", "source_links_only": true },
       "llm": {
-        "model": "auto",
         "temperature": 0.1,
         "reasoning_effort": "none",
-        "max_tokens": 1800,
-        "provider": "linnex_llm"
+        "max_tokens": 1800
       },
       "tools": [
         "read_file",

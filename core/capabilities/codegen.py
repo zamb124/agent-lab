@@ -19,6 +19,15 @@ from core.types import JsonObject, JsonValue, parse_json_object, require_json_ob
 CODEGEN_MAX_GATEWAY_CALLS = 129
 
 
+class CodegenAttemptsExhausted(Exception):
+    """The request was valid, but generation never produced a usable function."""
+
+    def __init__(self, attempts: int, language: CapabilityLanguage, feedback: str) -> None:
+        self.attempts: int = attempts
+        self.language: CapabilityLanguage = language
+        super().__init__(f"sandbox.codegen: max_iterations exhausted (attempts={attempts}, language={language}): {feedback}")
+
+
 class CodegenSnapshot(BaseModel):
     """Задание и справка строятся из одного ответа Sandbox."""
 
@@ -101,13 +110,6 @@ class CodegenParameters(BaseModel):
         le=500_000,
         description="Max characters of capability documentation injected into the codegen prompt.",
     )
-    model: str = Field(
-        default="",
-        description=(
-            "Explicit LLM model for code generation when company llm_codegen override is not set."
-        ),
-    )
-
     @model_validator(mode="before")
     @classmethod
     def _use_defaults_for_nulls(cls, value: JsonValue) -> JsonValue:

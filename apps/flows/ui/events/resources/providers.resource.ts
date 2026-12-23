@@ -3,6 +3,7 @@
  * REST: `apps/flows/src/api/v1/registry.py` (`/api/v1/registry/providers/values`).
  */
 
+import { catalogProvider } from '@platform/lib/components/llm/model-choice.js';
 import { createAsyncOp } from '@platform/lib/events/index.js';
 import { reduceCatalog } from '../llm-catalog.js';
 
@@ -10,7 +11,7 @@ export const providersListOp = createAsyncOp({
     name: 'flows/providers_list',
     silent: true,
     extraInitial: { byQuery: {} },
-    extraReducer: reduceCatalog,
+    extraReducer: reduceCatalog(catalogProvider),
     transport: 'ws',
     wsTimeoutMs: 15_000,
     commandType: 'flows/registry/providers_list_requested',

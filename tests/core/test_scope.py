@@ -86,7 +86,7 @@ def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyP
         unbind_log_context(LOG_TEST_SCOPE)
 
 
-def test_live_auto_never_uses_paid_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_live_auto_uses_only_dynamic_pool(monkeypatch: pytest.MonkeyPatch) -> None:
     from core.clients.llm.client import LLMClient
     from tests.fixtures.llm_runtime import make_test_llm_client_factory
 
@@ -103,7 +103,6 @@ def test_live_auto_never_uses_paid_fallback(monkeypatch: pytest.MonkeyPatch) -> 
         client = factory.create()
         assert isinstance(client, LLMClient)
         assert client.platform_default_free_pool and client.candidate_resolver is not None
-        assert not client.platform_paid_fallback_enabled
         assert client.static_candidates == ()
         monkeypatch.setattr(pool, "enabled", False)
         with pytest.raises(RuntimeError, match="configured platform free pool"):

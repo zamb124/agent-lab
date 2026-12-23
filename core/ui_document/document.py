@@ -15,7 +15,7 @@ structured output тулов ``llm_node`` и для code-node SDK.
 from __future__ import annotations
 
 from operator import not_
-from typing import Annotated, ClassVar, Literal
+from typing import Annotated, ClassVar, Literal, get_args
 
 from pydantic import ConfigDict, Field, GetJsonSchemaHandler, StringConstraints, model_validator
 from pydantic.json_schema import JsonSchemaValue
@@ -74,8 +74,9 @@ FlowUIStatePath = Annotated[
     str, StringConstraints(pattern=STATE_PATH_PATTERN), FlowUIStatePathMarker()
 ]
 FlowUIImageUrl = Annotated[str, StringConstraints(max_length=2000), FlowUIImageUrlMarker()]
+BLOCK_ID_MAX_LENGTH = 64
 FlowUIBlockId = Annotated[
-    str, StringConstraints(min_length=1, max_length=64, pattern=BLOCK_ID_PATTERN)
+    str, StringConstraints(min_length=1, max_length=BLOCK_ID_MAX_LENGTH, pattern=BLOCK_ID_PATTERN)
 ]
 FlowUIPageId = Annotated[
     str, StringConstraints(min_length=1, max_length=64, pattern=PAGE_ID_PATTERN)
@@ -672,60 +673,6 @@ FlowUIInputBlock = (
     | FlowUIVoiceInput
 )
 
-FlowUIBlock = Annotated[
-    FlowUISection
-    | FlowUIColumns
-    | FlowUITabs
-    | FlowUIHeading
-    | FlowUIMarkdownText
-    | FlowUIImage
-    | FlowUIVideo
-    | FlowUIAudio
-    | FlowUICode
-    | FlowUIBadge
-    | FlowUIAlert
-    | FlowUIMetric
-    | FlowUIProgress
-    | FlowUIStatus
-    | FlowUIEmptyState
-    | FlowUIDivider
-    | FlowUITextInput
-    | FlowUINumberInput
-    | FlowUISelect
-    | FlowUICheckbox
-    | FlowUISwitch
-    | FlowUISlider
-    | FlowUIDateInput
-    | FlowUIDateTimeInput
-    | FlowUIFileUpload
-    | FlowUIVoiceInput
-    | FlowUIButton
-    | FlowUILink
-    | FlowUIDataTable
-    | FlowUIChart
-    | FlowUIJsonView
-    | FlowUIFileCard
-    | FlowUIFileList
-    | FlowUIWorkItemCard
-    | FlowUIWorkItemPicker
-    | FlowUIConversation
-    | FlowUISlot
-    | FlowUIAgentIdentity
-    | FlowUIAvatar
-    | FlowUIRunTrace
-    | FlowUIToolActivity
-    | FlowUIBrowserPreview
-    | FlowUISkillActivity
-    | FlowUIActionPreview
-    | FlowUIActionResult
-    | FlowUIReflection
-    | FlowUIActivity
-    | FlowUISuggestedPrompts
-    | FlowUIAgentPlan
-    | FlowUIHtml,
-    Field(discriminator="type"),
-]
-
 FlowUIBlockModel = (
     FlowUISection
     | FlowUIColumns
@@ -770,22 +717,18 @@ FlowUIBlockModel = (
     | FlowUIHtml
 )
 
+FlowUIBlock = Annotated[FlowUIBlockModel, Field(discriminator="type")]
 FlowUIRenderTarget = FlowUISlot | FlowUIConversation
 
-INPUT_BLOCK_TYPES: frozenset[str] = frozenset(
-    {
-        "text_input",
-        "number_input",
-        "select",
-        "checkbox",
-        "switch",
-        "slider",
-        "date_input",
-        "datetime_input",
-        "file_upload",
-        "voice_input",
-    }
-)
+
+def _input_block_type(block: type[FlowUIInputBase]) -> str:
+    tags: tuple[JsonValue, ...] = get_args(block.model_fields["type"].annotation)
+    if len(tags) != 1 or not isinstance(tags[0], str) or not tags[0]:
+        raise TypeError(f"{block.__name__} requires a string type discriminator")
+    return tags[0]
+
+
+INPUT_BLOCK_TYPES = frozenset(_input_block_type(block) for block in FlowUIInputBase.__subclasses__())
 
 
 def iter_blocks(blocks: list[FlowUIBlockModel]) -> list[FlowUIBlockModel]:

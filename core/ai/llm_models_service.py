@@ -8,14 +8,17 @@ from core.ai.company_settings import (
     CompanyAIProviders,
     CompanyCustomOpenAICompatibleProvider,
 )
-from core.ai.free_pool import PlatformFreeModelsCache
+from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
+    FREE_POOL_CAPABILITIES,
+    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
     AICapability,
     platform_provider_specs_for_capability,
 )
@@ -52,6 +55,10 @@ def _catalog_model_value(entry: str | JsonObject) -> str:
     return value
 
 
+def selectable_model_ids(entries: list[str | JsonObject]) -> list[str]:
+    return [_catalog_model_value(entry) for entry in entries if isinstance(entry, str) or not entry.get("unavailable_reason")]
+
+
 class LLMModelsService:
     """Scheduler-facing orchestration for the shared ``core.ai`` model catalog."""
 
@@ -71,12 +78,6 @@ class LLMModelsService:
     def _registry(self):
         return create_model_catalog_adapter_registry(self._settings)
 
-    def _provider_is_configured(self, provider: str) -> bool:
-        registry = self._registry()
-        if not registry.has(provider):
-            return False
-        return registry.get(provider).is_configured()
-
     def _adapter(self, provider: str) -> AIProviderAdapter:
         normalized_provider = provider.strip()
         registry = self._registry()
@@ -86,16 +87,18 @@ class LLMModelsService:
 
     async def fetch_models_by_provider(self, provider: str) -> list[str]:
         """Fetch provider model ids from canonical ``core.ai`` model discovery."""
-        records = await self._adapter(provider).list_models(probe_embeddings=False)
-        return [record.model_id for record in records]
+        return [record.model_id for record in await self.discover_model_records_by_provider(provider)]
 
     async def fetch_model_records_by_provider(self, provider: str) -> list[AIModelRecord]:
         """Fetch full provider model records from dynamic discovery and probes."""
         return await self._adapter(provider).list_models(probe_embeddings=True)
 
     async def discover_model_records_by_provider(self, provider: str) -> list[AIModelRecord]:
-        """Fetch provider catalog without inference endpoint probes."""
-        return await self._adapter(provider).list_models(probe_embeddings=False)
+        """Discover models with at least one operation the platform can invoke."""
+        records = await self._adapter(provider).list_models(probe_embeddings=False)
+        # Batch-only and unsupported entries must still reach sync_catalog so
+        # previously advertised capabilities can be cleared from storage.
+        return [record for record in records if record.capabilities]
 
     async def probe_embedding_dimension(self, provider: str, model_id: str) -> int | None:
         """Public live probe for verified embedding model metadata."""
@@ -156,13 +159,6 @@ class LLMModelsService:
         logger.info("ai.event", total=total, results=results)
         return results
 
-    async def get_default_model_ids_by_capability(
-        self,
-        capability: AICapability,
-    ) -> list[str | JsonObject]:
-        """Read model ids for the configured default provider and capability."""
-        return await self.get_model_ids_by_provider_capability(self._settings.llm.provider, capability)
-
     async def get_model_ids_by_provider_capability(
         self,
         provider: str,
@@ -170,16 +166,10 @@ class LLMModelsService:
     ) -> list[str | JsonObject]:
         """Read model ids for one provider and one AI capability from storage."""
         if provider == LINNEX_LLM_PROVIDER:
-            if capability not in {
-                AICapability.LLM_CHAT,
-                AICapability.LLM_SUMMARIZE,
-                AICapability.LLM_FORMAT_MARKDOWN,
-                AICapability.LLM_CODEGEN,
-                AICapability.LLM_VISION,
-            }:
+            if capability not in FREE_POOL_CAPABILITIES:
                 return []
             options = await self._free_models.read_linnex_llms_model_options()
-            return list(options)
+            return list(free_options_for_capability(options, capability))
         return (await AIModelRecord.model_ids_by_providers_asc([provider], capability))[provider]
 
     def get_configured_providers(self) -> list[str]:
@@ -206,8 +196,8 @@ class LLMModelsService:
         ):
             providers.append(LINNEX_LLM_PROVIDER)
         providers.extend(configured_providers)
-        if registry.has(PROVIDER_LITSERVE) and registry.get(PROVIDER_LITSERVE).is_configured():
-            providers.append(PROVIDER_LITSERVE)
+        if registry.has(PROVIDER_INFERENCE) and registry.get(PROVIDER_INFERENCE).is_configured():
+            providers.append(PROVIDER_INFERENCE)
         return providers
 
     def get_configured_providers_by_capability(self, capability: AICapability) -> list[str]:
@@ -223,17 +213,7 @@ class LLMModelsService:
         for spec in platform_provider_specs_for_capability(capability):
             provider = spec.provider
             if provider == LINNEX_LLM_PROVIDER:
-                if (
-                    capability in {
-                        AICapability.LLM_CHAT,
-                        AICapability.LLM_SUMMARIZE,
-                        AICapability.LLM_FORMAT_MARKDOWN,
-                        AICapability.LLM_CODEGEN,
-                        AICapability.LLM_VISION,
-                    }
-                    and settings.llm.platform_free_pool.enabled
-                    and configured_free_candidates
-                ):
+                if settings.llm.platform_free_pool.enabled and configured_free_candidates:
                     providers.append(provider)
                 continue
             if registry.has(provider) and registry.get(provider).is_configured():
@@ -255,15 +235,11 @@ class LLMModelsService:
     async def get_company_model_ids_by_capability(
         self,
         capability: AICapability,
-        provider: str | None,
+        provider: str,
     ) -> list[str | JsonObject]:
-        """Модели каталога активной компании для capability.
-
-        ``custom:<id>`` — модель custom-провайдера компании, другой провайдер — каталог
-        платформы, без провайдера — провайдер платформы по умолчанию.
-        """
-        if not provider:
-            return await self.get_default_model_ids_by_capability(capability)
+        """Модели указанного провайдера, доступные для задачи активной компании."""
+        if not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX) and provider not in self.get_configured_providers_by_capability(capability):
+            return []
         return (await self.company_model_groups(capability, [provider]))[provider]
 
     async def company_model_groups(
@@ -272,12 +248,20 @@ class LLMModelsService:
         platform = [p for p in providers if p != LINNEX_LLM_PROVIDER and not p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
         groups = await AIModelRecord.model_ids_by_providers_asc(platform, capability)
         if LINNEX_LLM_PROVIDER in providers:
-            groups[LINNEX_LLM_PROVIDER] = await self.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, capability)
+            options = await self.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, capability)
+            # The execution pool identifier is not an authoring choice.
+            options = [option for option in options if _catalog_model_value(option) != LINNEX_LLM_AUTO_MODEL]
+            if capability == AICapability.LLM_CHAT:
+                free: JsonObject = {"value": LINNEX_LLM_FREE_MODEL, "label": "Auto · Free", "kind": "free"}
+                if not selectable_model_ids(options):
+                    free["unavailable_reason"] = "no_models"
+                options.insert(0, free)
+            groups[LINNEX_LLM_PROVIDER] = options
         custom_refs = [p for p in providers if p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
         if custom_refs:
             company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)
             for ref in custom_refs:
-                custom_id = ref.removeprefix(CUSTOM_PROVIDER_REF_PREFIX).strip()
+                custom_id = ref.removeprefix(CUSTOM_PROVIDER_REF_PREFIX)
                 try:
                     custom = company_ai.find_custom(custom_id)
                 except KeyError as exc:
@@ -309,10 +293,7 @@ class LLMModelsService:
                 f"LLM provider {provider!r} is not in the company catalog "
                 + f"for capability {capability.value}"
             )
-        model_ids = [
-            _catalog_model_value(entry)
-            for entry in await self.get_company_model_ids_by_capability(capability, provider)
-        ]
+        model_ids = selectable_model_ids((await self.company_model_groups(capability, [provider]))[provider])
         if model not in model_ids:
             raise ValueError(
                 f"LLM model {model!r} of provider {provider!r} is not in the company catalog "

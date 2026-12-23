@@ -7,22 +7,18 @@ from collections.abc import Sequence
 
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
-from opentelemetry import trace as otel_trace
-from tenacity import RetryCallState, retry, retry_if_exception_type, stop_after_attempt
 
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import ReasoningEffort
 from core.ai.models import ResolvedAIModel
-from core.ai.provider_error import AI_PROVIDER_IO_ERRORS
-from core.ai.providers import AICapability, split_provider_prefixed_model
+from core.ai.providers import AICapability
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime, resolve_vision_ai_model
 from core.clients.llm.client import LLMClient
 from core.clients.llm.messages import build_a2a_message
-from core.clients.llm.mock import MockLLM
 from core.config import get_settings
-from core.logging import get_logger
 from core.text_transforms.chunking import split_text_into_markdown_chunks
 from core.tracing import attributes as tattr
 from core.tracing.operation_span import traced_operation
@@ -48,41 +44,6 @@ _INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT: JsonObject = {"profile": "off", "budget": 
 _SUMMARIZATION_REASONING_EFFORT: ReasoningEffort = "none"
 _SUMMARIZE_FIRST_TOKEN_TIMEOUT_SECONDS: float = 30.0
 _SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS: float = 180.0
-_SUMMARIZE_MAX_ATTEMPTS: int = 3
-
-logger = get_logger(__name__)
-
-
-def _log_summarize_retry(retry_state: RetryCallState) -> None:
-    exc = retry_state.outcome.exception() if retry_state.outcome is not None else None
-    span = otel_trace.get_current_span()
-    if span.is_recording():
-        span.set_attribute(tattr.ATTR_LLM_ATTEMPTS, retry_state.attempt_number + 1)
-        if exc is not None:
-            span.set_attribute(tattr.ATTR_LLM_ATTEMPT_ERROR, type(exc).__name__)
-    logger.warning(
-        "text_transforms.summarize_attempt_failed",
-        attempt=retry_state.attempt_number,
-        max_attempts=_SUMMARIZE_MAX_ATTEMPTS,
-        error=str(exc),
-        error_type=type(exc).__name__ if exc is not None else "unknown",
-    )
-
-
-# Ретраи LLM-суммаризации: провайдерские флаки (таймаут первого токена,
-# обрыв/столл стрима, HTTP-ошибка, ответ без tool_calls или с пустым текстом) —
-# транзиентны; детерминированные ошибки валидации сюда не попадают.
-_summarize_retry = retry(
-    retry=retry_if_exception_type(AI_PROVIDER_IO_ERRORS),
-    stop=stop_after_attempt(_SUMMARIZE_MAX_ATTEMPTS),
-    before_sleep=_log_summarize_retry,
-    reraise=True,
-)
-
-
-def _summarize_first_token_bound(llm: LLMClient | MockLLM) -> None:
-    if isinstance(llm, LLMClient):
-        llm.first_token_timeout = _SUMMARIZE_FIRST_TOKEN_TIMEOUT_SECONDS
 
 SUBMIT_PAGE_SUMMARY_TOOL_NAME: str = "submit_page_summary"
 
@@ -103,16 +64,38 @@ class TextTransformService:
     ``AICapability.LLM_VISION``, чтобы модель видела Part(raw).
 
     Форматирование Markdown всегда идёт через ``AICapability.LLM_FORMAT_MARKDOWN``.
-    LitServe не является LLM-провайдером для markdown.
+    Inference не является LLM-провайдером для markdown.
     """
 
     def __init__(self, llm_runtime: LLMRuntime) -> None:
         self.llm_runtime: LLMRuntime = llm_runtime
 
+    async def _generate(
+        self, capability: AICapability, messages: list[Message], *, turn: ProxyTurn,
+        provider: str | None, model: str | None, max_output_tokens: int | None = None,
+        tools: list[JsonObject] | None = None, extra_body: JsonObject | None = None,
+    ) -> Message:
+        # An interrupted response may already have incurred a charge. Never replay a generation here.
+        if capability == AICapability.LLM_VISION:
+            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(model, provider=provider))
+        else:
+            resolved = self._resolve_company_llm_args(capability, provider=provider, model=model)
+            llm = self.llm_runtime.client_from_ai_model(
+                resolved, max_tokens=max_output_tokens,
+            )
+        if isinstance(llm, LLMClient):
+            llm.first_token_timeout = _SUMMARIZE_FIRST_TOKEN_TIMEOUT_SECONDS
+        async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
+            return await llm.chat(
+                messages, flow_turn=turn, tools=tools, extra_body=extra_body, llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
+                reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
+            )
+
     async def summarize(
         self,
         text: str,
         *,
+        turn: ProxyTurn,
         max_output_tokens: int | None = None,
         instruction: str | None = None,
         provider: str | None = None,
@@ -128,7 +111,7 @@ class TextTransformService:
             },
         ):
             return await self._summarize_inner(
-                text,
+                text, turn=turn,
                 max_output_tokens=max_output_tokens,
                 instruction=instruction,
                 provider=provider,
@@ -140,6 +123,7 @@ class TextTransformService:
         self,
         text: str,
         *,
+        turn: ProxyTurn,
         max_output_tokens: int | None,
         instruction: str | None,
         provider: str | None,
@@ -164,50 +148,27 @@ class TextTransformService:
                 parts=parts,
             ),
         ]
-        if media:
-            # Картинки — тот же vision-маршрут, что OCR страниц (в тестах → MockLLM).
-            if provider is not None and model is not None:
-                vision_model = f"{provider}:{model}"
-            elif model is not None:
-                vision_model = model
-            else:
-                vision_model = None
-            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(vision_model))
-        else:
-            resolved = self._resolve_company_llm_args(
-                AICapability.LLM_SUMMARIZE,
-                provider=provider,
-                model=model,
-            )
-            llm = self.llm_runtime.client_from_ai_model(resolved, max_tokens=max_output_tokens)
-        _summarize_first_token_bound(llm)
-
-        @_summarize_retry
-        async def _once() -> str:
-            async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
-                out = await llm.chat(
-                    messages,
-                    llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
-                    reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
-                )
-            summary = get_message_text(out).strip()
-            if not summary:
-                raise ValueError('summarize: empty model response')
-            return summary
-
-        return await _once()
+        out = await self._generate(
+            AICapability.LLM_VISION if media else AICapability.LLM_SUMMARIZE,
+            messages, turn=turn, provider=provider, model=model, max_output_tokens=max_output_tokens,
+        )
+        summary = get_message_text(out).strip()
+        if not summary:
+            raise ValueError('summarize: empty model response')
+        return summary
 
     async def complete(
         self,
         prompt: str,
         *,
+        turn: ProxyTurn,
         system: str | None = None,
         max_output_tokens: int | None = None,
         provider: str | None = None,
         model: str | None = None,
     ) -> str:
         """Свободное LLM-дополнение для capability llm.complete: prompt + опциональный
-        system-lead, platform routing LLM_CHAT с billing через llm_context."""
+        system-lead. Допуск и расчёт выполняет Router."""
         async with traced_operation(
             "core.text_transforms.complete",
             operation_category="llm",
@@ -229,33 +190,19 @@ class TextTransformService:
                     parts=[Part(text=lead)],
                 ),
             ]
-            resolved = self._resolve_company_llm_args(
-                AICapability.LLM_CHAT,
-                provider=provider,
-                model=model,
+            out = await self._generate(
+                AICapability.LLM_CHAT, messages, turn=turn, provider=provider, model=model, max_output_tokens=max_output_tokens,
             )
-            llm = self.llm_runtime.client_from_ai_model(resolved, max_tokens=max_output_tokens)
-            _summarize_first_token_bound(llm)
-
-            @_summarize_retry
-            async def _once() -> str:
-                async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
-                    out = await llm.chat(
-                        messages,
-                        llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
-                        reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
-                    )
-                text = get_message_text(out).strip()
-                if not text:
-                    raise ValueError('complete: empty model response')
-                return text
-
-            return await _once()
+            text = get_message_text(out).strip()
+            if not text:
+                raise ValueError('complete: empty model response')
+            return text
 
     async def summarize_structured(
         self,
         text: str,
         *,
+        turn: ProxyTurn,
         schema: JsonObject,
         instruction: str | None = None,
         provider: str | None = None,
@@ -275,7 +222,7 @@ class TextTransformService:
             },
         ):
             return await self._summarize_structured_inner(
-                text,
+                text, turn=turn,
                 schema=schema,
                 instruction=instruction,
                 provider=provider,
@@ -287,6 +234,7 @@ class TextTransformService:
         self,
         text: str,
         *,
+        turn: ProxyTurn,
         schema: JsonObject,
         instruction: str | None,
         provider: str | None,
@@ -332,49 +280,21 @@ class TextTransformService:
                 "function": {"name": SUBMIT_PAGE_SUMMARY_TOOL_NAME},
             }
         }
-        if media:
-            if provider is not None and model is not None:
-                vision_model = f"{provider}:{model}"
-            elif model is not None:
-                vision_model = model
-            else:
-                vision_model = None
-            llm = self.llm_runtime.vision_client(resolve_vision_ai_model(vision_model))
-        else:
-            resolved = self._resolve_company_llm_args(
-                AICapability.LLM_SUMMARIZE,
-                provider=provider,
-                model=model,
-            )
-            llm = self.llm_runtime.client_from_ai_model(resolved)
-        _summarize_first_token_bound(llm)
+        out = await self._generate(
+            AICapability.LLM_VISION if media else AICapability.LLM_SUMMARIZE,
+            messages, turn=turn, provider=provider, model=model, tools=tools, extra_body=extra_body,
+        )
+        return _submit_page_summary_arguments(out)
 
-        @_summarize_retry
-        async def _once() -> JsonObject:
-            async with asyncio.timeout(_SUMMARIZE_ATTEMPT_TIMEOUT_SECONDS):
-                out = await llm.chat(
-                    messages,
-                    tools=tools,
-                    extra_body=extra_body,
-                    llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT,
-                    reasoning_effort=_SUMMARIZATION_REASONING_EFFORT,
-                )
-            return _submit_page_summary_arguments(out)
-
-        return await _once()
-
-    async def format_markdown(
-        self,
-        text: str,
-    ) -> str:
+    async def format_markdown(self, text: str, *, turn: ProxyTurn) -> str:
         async with traced_operation(
             "core.text_transforms.format_markdown",
             operation_category="llm",
             extra_attributes={tattr.ATTR_FILES_CHARS: len(text)},
         ):
-            return await self._format_markdown_inner(text)
+            return await self._format_markdown_inner(text, turn=turn)
 
-    async def _format_markdown_inner(self, text: str) -> str:
+    async def _format_markdown_inner(self, text: str, *, turn: ProxyTurn) -> str:
         stripped = text.strip()
         if not stripped:
             raise ValueError('format_markdown: text is empty')
@@ -406,7 +326,7 @@ class TextTransformService:
                     Part(text=_MARKDOWN_TO_MD_SYSTEM + "\n\n" + user_prompt),
                 ],
             )
-            out = await llm.chat([msg], llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT)
+            out = await llm.chat([msg], flow_turn=turn.part(i), llm_context=_INTERNAL_TEXT_TRANSFORM_LLM_CONTEXT)
             piece = get_message_text(out).strip()
             formatted_parts.append(piece)
 
@@ -422,12 +342,7 @@ class TextTransformService:
         provider: str | None,
         model: str | None,
     ) -> ResolvedAIModel:
-        rp, rm = split_provider_prefixed_model(provider, model)
-        if rm and not rp:
-            raise ValueError(f"Use provider:model for {capability.value}")
-        if rp and not rm and not rp.startswith("custom:"):
-            raise ValueError(f"Missing model for {capability.value}")
-        selection = AISelection(provider=rp, model=rm) if rp else None
+        selection = AISelection.from_fields(provider, model)
         resolved = resolve_ai_model(capability, selection=selection)
         if resolved is None:
             raise ValueError(f"No model configured for {capability.value}")

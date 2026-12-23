@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import ClassVar
+from typing import ClassVar, Literal
+from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -21,6 +22,7 @@ from core.clients.llm.provider_runtime_status import (
     LLMProviderRuntimeStatus,
     LLMRuntimeStatusService,
 )
+from core.context import require_context
 from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.identity_models import User
@@ -33,7 +35,7 @@ logger = get_logger(__name__)
 
 
 class LLMModelScoreItem(LLMModelRuntimeStatus):
-    capability: AICapability
+    capability: Literal[AICapability.LLM_CHAT]
     score: float
     enabled: bool
     editorial_prior: float = 0.0
@@ -67,7 +69,7 @@ class LLMModelScoreUpsertRequest(BaseModel):
 
     provider: str = Field(min_length=1, max_length=64)
     model_id: str = Field(min_length=1, max_length=512)
-    capability: AICapability
+    capability: Literal[AICapability.LLM_CHAT]
     enabled: bool = True
     editorial_prior: float = Field(
         default=0.0,
@@ -92,7 +94,7 @@ class LLMModelScoreDeleteResponse(BaseModel):
 
 
 class LLMModelScoreDeletePayload(StrictBaseModel):
-    capability: AICapability
+    capability: Literal[AICapability.LLM_CHAT]
     provider: str = Field(min_length=1)
     model_id: str = Field(min_length=1)
 
@@ -119,6 +121,10 @@ def _item_from_catalog(
         error_class=runtime.error_class,
         error_text=runtime.error_text,
         http_status=runtime.http_status,
+        chat_health=runtime.chat_health,
+        chat_samples=runtime.chat_samples,
+        chat_failures=runtime.chat_failures,
+        chat_p90_ms=runtime.chat_p90_ms,
         capability=AICapability.LLM_CHAT,
         score=computed.score,
         enabled=enabled,
@@ -208,7 +214,6 @@ async def _score_list_response(
                 runtime=status,
             )
         )
-    items.sort(key=lambda item: item.score, reverse=True)
     return LLMModelScoreListResponse(items=items, providers=providers)
 
 
@@ -232,6 +237,8 @@ async def op_llm_model_scores_upsert(
     )
     if catalog_record is None:
         raise_invalid(ValueError("model not found in catalog"))
+    if payload.capability not in catalog_record.capabilities:
+        raise_invalid(ValueError("model does not support chat"))
     result = await LLMModelScore.upsert_result_by_provider_model_id_and_capability(
         provider=payload.provider,
         model_id=payload.model_id,
@@ -302,8 +309,11 @@ async def op_llm_model_scores_probe_providers(
     payload: EmptyPayload, *, user: User, di: Di
 ) -> LLMModelScoreListResponse:
     _ = payload
-    _ = await require_system_admin(di.authz_service)
-    snapshots = await di.llm_runtime_status_service.probe_providers()
+    admin = await require_system_admin(di.authz_service)
+    snapshots = await di.llm_runtime_status_service.probe_providers(
+        company_id=admin.company_id, user_id=admin.user_id, namespace=require_context().active_namespace,
+        request_id=str(uuid4()),
+    )
     logger.info("frontend.llm_model_score_providers_probed", actor_user_id=user.user_id, count=len(snapshots))
     return await _score_list_response(
         di.llm_runtime_status_service,

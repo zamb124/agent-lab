@@ -6,9 +6,7 @@
 нужен только для локальной разработки (`python -m apps.<svc>.main`) и
 embedded-сценариев в тестах.
 
-Логирует фактическое состояние Python runtime на старте: free-threaded
-билд (cp314t) даёт `gil_enabled=False` и реальный thread-параллелизм
-worker'ов; GIL-билд (cp314, локальная macOS-разработка) — `True`.
+Логирует состояние GIL после импорта приложения.
 """
 
 from __future__ import annotations
@@ -21,27 +19,25 @@ from granian.constants import HTTPModes, Interfaces, Loops, RuntimeModes
 
 from core.config import BaseSettings as PlatformBaseSettings
 from core.logging import get_logger
+from core.python_runtime import require_free_threading
 
 logger = get_logger(__name__)
 
-ML_GIL_RESURRECTION_SERVICES = frozenset({"provider_litserve", "rag_worker"})
-
 
 def _log_python_runtime(service_name: str) -> None:
-    is_gil_enabled = bool(sys._is_gil_enabled())  # pyright: ignore[reportPrivateUsage]
+    require_free_threading()
     logger.info(
         "service.python_runtime",
         service=service_name,
         python_version=sys.version,
-        gil_enabled=is_gil_enabled,
-        known_ml_resurrection=service_name in ML_GIL_RESURRECTION_SERVICES,
+        gil_enabled=False,
     )
 
 
 def serve(service_name: str, target: str, settings: PlatformBaseSettings) -> None:
     _log_python_runtime(service_name)
     # workers=1 для ASGI: каждый worker — отдельный event loop с отдельным ASGI
-    # lifespan; пулы asyncpg/sqlalchemy/httpx2/redis локальны к loop и не шарятся
+    # lifespan; пулы asyncpg/Oxyde/httpx2/redis локальны к loop и не шарятся
     # между workers. Масштабирование — replicas в k8s.
     workers = settings.server.granian_workers
     runtime_threads = settings.server.granian_runtime_threads

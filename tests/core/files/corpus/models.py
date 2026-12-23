@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -31,3 +32,12 @@ class CorpusFile:
     @property
     def path(self) -> Path:
         return self.directory / self.relative_path
+
+    @property
+    def publication_id(self) -> str:
+        """Manifest files are immutable for the lifetime of a test run."""
+        return hashlib.sha256(str(self.path).encode()).hexdigest()
+
+    @property
+    def share_extract(self) -> bool:
+        return not (self.uses_mock_stt_tier or self.uses_vision_llm or self.expected_kind == FileReadKind.VIDEO)

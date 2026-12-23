@@ -11,7 +11,11 @@ TEST_COVERAGE ?= 1
 DOCKER_COMPOSE_PULL ?= missing
 DOCKER_COMPOSE_ENV_FILE ?= .env.test-compose-images
 
-test-up:
+.PHONY: _test-browsers
+_test-browsers:
+	@uv run python -m playwright install chromium webkit
+
+test-up: _test-browsers
 	@TEST_COVERAGE=$(TEST_COVERAGE) uv run python -m scripts.testing.stack up --infra $(if $(filter 1,$(WAIT_FOR_STACK)),--wait-for-stack)
 
 _TEST_COMPOSE = docker-compose -f docker-compose-test.yaml --env-file $(DOCKER_COMPOSE_ENV_FILE)

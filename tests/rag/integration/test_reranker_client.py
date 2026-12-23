@@ -27,7 +27,21 @@ from core.tracing.tracer import set_tracing_service_name
 
 from .rerank_v1_rerank_stub import create_v1_rerank_stub_app, get_rerank_upstream
 
-GATEWAY_V1_RERANK = "http://test/v1/rerank"
+
+def test_platform_reranker_uses_explicit_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    from core.ai.company_settings import CompanyAIProviders
+    from core.ai.platform_config import require_ai_platform
+    from core.ai.providers import AICapability
+    from core.ai.resolver import resolve_ai_model
+    from core.config.models import RerankerApiRuntimeConfig, RerankerRuntimeConfig
+
+    rag = require_ai_platform().rag
+    monkeypatch.setattr(rag, "reranker", RerankerRuntimeConfig(
+        provider="openrouter", api=RerankerApiRuntimeConfig(model="vendor/rank-v2"),
+    ))
+    route = resolve_ai_model(AICapability.RERANK, providers=CompanyAIProviders())
+    assert route and route.provider == "openrouter" and route.model == "vendor/rank-v2"
+    assert route.billing_resource_name == "rerank:vendor/rank-v2"
 
 
 class _ASGIClientCM:
@@ -50,8 +64,9 @@ class _ASGIClientCM:
 
 
 def _install_gateway_client(monkeypatch: pytest.MonkeyPatch, app: FastAPI) -> None:
+    monkeypatch.setattr("core.ai.inference.router_root", lambda: "http://test/v1")
     monkeypatch.setattr(
-        "core.ai.rerank_client.get_httpx_client",
+        "core.ai.inference.get_httpx_client",
         lambda **kw: _ASGIClientCM(app),
     )
 
@@ -112,7 +127,7 @@ async def test_rerank_reorders_by_scores_gateway(monkeypatch: pytest.MonkeyPatch
         ),
     ]
     scores = await rerank_scores(
-        endpoint_url=GATEWAY_V1_RERANK,
+        provider="openrouter", model="bge-test",
         query="alpha beta",
         passages=[item.content for item in results],
         timeout_seconds=30.0,
@@ -142,7 +157,7 @@ async def test_rerank_reorders_by_scores(monkeypatch: pytest.MonkeyPatch) -> Non
     _install_gateway_client(monkeypatch, app)
 
     scores = await rerank_scores(
-        endpoint_url=GATEWAY_V1_RERANK,
+        provider="openrouter", model="bge-test",
         query="q",
         passages=[item.content for item in _sample_results()],
         timeout_seconds=5.0,
@@ -170,13 +185,28 @@ async def test_rerank_503_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
     with pytest.raises(AIRerankerClientError) as ei:
         await rerank_scores(
-            endpoint_url=GATEWAY_V1_RERANK,
+            provider="openrouter", model="bge-test",
             query="q",
             passages=[item.content for item in _sample_results()],
             timeout_seconds=5.0,
         )
     assert ei.value.status_code == 503
     assert ei.value.detail == {"reason": "overload"}
+
+
+@pytest.mark.parametrize("invalid", [b"true", b'"0.5"', b"NaN", b"1e999", b"null"])
+async def test_rerank_rejects_invalid_score_before_use(monkeypatch: pytest.MonkeyPatch, invalid: bytes) -> None:
+    class InvalidUpstream:
+        async def post_predict(self, body: bytes, content_type: str) -> httpx2.Response:
+            return httpx2.Response(200, content=b'{"scores":[0.25,' + invalid + b']}')
+
+    app = create_v1_rerank_stub_app()
+    app.dependency_overrides[get_rerank_upstream] = InvalidUpstream
+    _install_gateway_client(monkeypatch, app)
+    with pytest.raises(AIRerankerClientError) as error:
+        await rerank_scores(provider="openrouter", model="bge-test", query="q", passages=["a", "b"], timeout_seconds=5.0)
+    assert error.value.status_code == 422
+    assert error.value.detail == {"reason": "invalid_rerank_response"}
 
 
 @pytest.mark.asyncio
@@ -193,22 +223,20 @@ async def test_rerank_scores_length_mismatch(monkeypatch: pytest.MonkeyPatch) ->
 
     with pytest.raises(AIRerankerClientError) as ei:
         await rerank_scores(
-            endpoint_url=GATEWAY_V1_RERANK,
+            provider="openrouter", model="bge-test",
             query="q",
             passages=[item.content for item in _sample_results()],
             timeout_seconds=5.0,
         )
-    assert {"status_code": ei.value.status_code, "reason": ei.value.detail.get("reason")} == {
-        "status_code": 422,
-        "reason": "scores_length_mismatch",
-    }
+    assert ei.value.status_code == 422
+    assert ei.value.detail == {"reason": "scores_length_mismatch", "expected": 2, "got": 1}
 
 
 @pytest.mark.asyncio
-async def test_rerank_billing_span_pending_settlement(
+async def test_rerank_trace_does_not_duplicate_router_settlement(
     monkeypatch: pytest.MonkeyPatch, di, unique_id: str
 ) -> None:
-    """При контексте user/company реранк пишет span rerank.{model} с pending_settlement."""
+    """При контексте user/company реранк записывает расход в трассировку без повторного списания."""
     setup_tracing(
         TracingConfig(
             enabled=True,
@@ -242,11 +270,10 @@ async def test_rerank_billing_span_pending_settlement(
     )
     try:
         await rerank_scores(
-            endpoint_url=GATEWAY_V1_RERANK,
+            provider="openrouter", model="bge-test",
             query="query text",
             passages=[item.content for item in _sample_results()],
             timeout_seconds=5.0,
-            billing_resource_id="bge-test",
         )
     finally:
         clear_context()
@@ -255,7 +282,7 @@ async def test_rerank_billing_span_pending_settlement(
     rerank_spans = [span for span in spans if span.operation_name == "rerank.bge-test"]
     assert len(rerank_spans) == 1, [span.operation_name for span in spans]
     attributes = rerank_spans[0].attributes
-    assert attributes[trace_attributes.ATTR_BILLING_PENDING_SETTLEMENT] is True
+    assert not attributes.get(trace_attributes.ATTR_BILLING_PENDING_SETTLEMENT)
     assert attributes[trace_attributes.ATTR_BILLING_RESOURCE_NAME] == "rerank:bge-test"
     assert attributes[trace_attributes.ATTR_BILLING_USAGE_TYPE] == UsageType.RERANK_REQUEST.value
     quantity = attributes[trace_attributes.ATTR_BILLING_QUANTITY]

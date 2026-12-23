@@ -34,6 +34,7 @@ class TestQueryBuilders:
         assert "agents" in q
         assert "flows" in q
         assert "frontend" in q
+        assert {"router", "inference"} <= set(q.split("|"))
 
     def test_session_query_includes_agents_and_flows_services(self):
         q = _build_session_query("flow1:ctx1")

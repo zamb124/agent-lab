@@ -316,7 +316,9 @@ async def _tool_call(
 
     if tool_name == "browser_create_session":
         args = ToolCreateSessionArgs.model_validate(arguments)
-        sid = args.session_id if args.session_id else f"sess-{uuid.uuid4().hex}"
+        sid = args.session_id
+        if not sid:
+            raise ValueError("Missing browser session ID")
         run_id = args.run_id if args.run_id else f"run-{sid}"
         task_id = args.task_id if args.task_id else f"task-{sid}"
         endpoint_key = (
@@ -617,14 +619,19 @@ async def mcp_jsonrpc(
             err = _error(-32602, "tools/call: params.arguments must be object")
             return _jsonrpc_payload(MCPJsonRpcResponse(id=req_id, error=err))
         arguments_obj = require_json_object(arguments, "tools/call.params.arguments")
+        # Independent JSON-RPC requests can belong to the same browser session.
+        if name == "browser_create_session" and arguments_obj.get("session_id") in (None, ""):
+            arguments_obj["session_id"] = f"sess-{uuid.uuid4().hex}"
+        attributes = _mcp_tool_trace_attributes(tool_name=name, arguments=arguments_obj)
+        session_id = attributes.get("platform.mcp.session_id")
         try:
             async with traced_operation(
                 "browser.mcp.tool_call",
                 event_type="mcp.tool_call",
                 operation_category="mcp",
-                extra_attributes=_mcp_tool_trace_attributes(
-                    tool_name=name, arguments=arguments_obj
-                ),
+                resource_type="browser_session" if session_id else None,
+                resource_id=session_id,
+                extra_attributes=attributes,
             ) as span:
                 call_res = await _tool_call(
                     tool_name=name,

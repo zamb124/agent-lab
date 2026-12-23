@@ -112,7 +112,7 @@ describe('conversation send disabled opacity', function () {
                     document: CHAT_DOCUMENT,
                     viewer: { can_edit_flow: false, can_interact: true, can_share: false, auth_mode: 'platform' },
                     look: null,
-                    capabilities: { cancel: false, files: false, voice: false },
+                    capabilities: { cancel: false, files: false, voice: false, model_selection: true },
                     flow_identity: { title: 'Лара', image_url: null },
                 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
             }
@@ -247,6 +247,67 @@ describe('conversation send disabled opacity', function () {
         typeComposer(field, '');
         await elementUpdated(root);
         expect(card.offsetHeight).to.equal(initial);
+    });
+
+    it('offers setup with only Auto and refreshes the same draft on return', async () => {
+        const serve = window.fetch;
+        let requests = 0;
+        window.fetch = async (input, init) => {
+            if (!String(input).includes('/providers/values')) return serve(input, init);
+            const items = ++requests <= 2 ? [] : [{ provider: { value: 'custom:lab', label: 'Lab' }, models: ['nova'] }];
+            return Response.json({ items });
+        };
+        const host = await fixture<TestEl>(html`
+            <platform-flow-ui model-picker locale="ru" flow-id="flow-1" base-url="/flows" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>
+        `);
+        await waitUntil(() => host._status === 'ready' && !!blockElement(host, 'conversation')?.querySelector('flow-ui-conversation'));
+        const root = conversationOf(host);
+        typeComposer(composerField(root), 'текст до подключения');
+        const picker = qs(shadow(root), 'flow-ui-model-picker');
+        qs(shadow(picker), '.trigger').click();
+        await elementUpdated(picker);
+        const link = qs(shadow(qs(shadow(picker), 'provider-settings-link')), 'a');
+        link.addEventListener('click', event => event.preventDefault(), { once: true });
+        link.click();
+        window.dispatchEvent(new Event('focus'));
+        await waitUntil(() => shadow(picker).textContent?.includes('nova') === true);
+        expect(requests).to.equal(3);
+        expect(composerField(root).value).to.equal('текст до подключения');
+        expect(host.llmSelection).to.equal(null);
+    });
+
+    it('оставляет текст при блокировке модели и разрешает отправку после смены', async () => {
+        const host = await fixture<TestEl>(html`
+            <platform-flow-ui locale="ru" flow-id="flow-1" base-url="/flows" .initialDocument=${CHAT_DOCUMENT}></platform-flow-ui>
+        `);
+        await waitUntil(() => host._status === 'ready' && !!blockElement(host, 'conversation')?.querySelector('flow-ui-conversation'), 'composer');
+        const root = conversationOf(host);
+        const field = composerField(root);
+        const selection = { provider: 'openai', model: 'old' };
+        host.llmSelection = selection;
+        host.modelOptions = [{ selection, label: 'Archive', unavailableReason: 'disabled' }];
+        let sent = false;
+        host.sendText = async () => { sent = true; };
+        typeComposer(field, 'Мой вопрос');
+        await elementUpdated(root);
+        expect(qs(shadow(root), '.attachment-note').textContent).to.include('Модель отключена');
+        expect(sendButton(root).disabled).to.equal(true);
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(sent).to.equal(false);
+        expect(field.value).to.equal('Мой вопрос');
+        host.modelOptions = [];
+        host.store.emitChange();
+        await elementUpdated(root);
+        expect(sendButton(root).disabled).to.equal(true);
+        field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        expect(sent).to.equal(false);
+        expect(field.value).to.equal('Мой вопрос');
+        expect(host.llmSelection).to.deep.equal(selection);
+        host.llmSelection = null;
+        host.store.emitChange();
+        await waitUntil(() => !sendButton(root).disabled);
+        sendButton(root).click();
+        expect(sent).to.equal(true);
     });
 
     it('сохраняет неотправленный черновик и не затирает новую реплику', async () => {

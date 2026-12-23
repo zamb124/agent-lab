@@ -133,6 +133,20 @@ def _build_foreign_pre_chain(
     ]
 
 
+def create_loki_handler(
+    loki_url: str, service_name: str, foreign_pre_chain: list[Processor] | None = None,
+) -> LokiHandler:
+    """Send the same structured JSON from a service or a scoped logger."""
+    handler = LokiHandler(loki_url=loki_url, service_name=service_name)
+    handler.setFormatter(structlog.stdlib.ProcessorFormatter(
+        processor=structlog.processors.JSONRenderer(sort_keys=False, ensure_ascii=False),
+        foreign_pre_chain=foreign_pre_chain or _build_foreign_pre_chain(
+            service_name, _resolve_service_version(), _resolve_environment(),
+        ),
+    ))
+    return handler
+
+
 def setup_logging(service_name: str, logging_config: LoggingConfig | None = None) -> None:
     """
     Идемпотентно настраивает логирование процесса.
@@ -199,16 +213,7 @@ def setup_logging(service_name: str, logging_config: LoggingConfig | None = None
     loki_url = logging_config.loki_url
     loki_enabled = logging_config.loki_enabled
     if loki_url and loki_enabled:
-        loki_renderer = structlog.processors.JSONRenderer(
-            sort_keys=False,
-            ensure_ascii=False,
-        )
-        loki_formatter = structlog.stdlib.ProcessorFormatter(
-            processor=loki_renderer,
-            foreign_pre_chain=foreign_pre_chain,
-        )
-        loki_handler = LokiHandler(loki_url=loki_url, service_name=service_name)
-        loki_handler.setFormatter(loki_formatter)
+        loki_handler = create_loki_handler(loki_url, service_name, foreign_pre_chain)
         loki_handler.setLevel(level_value)
         root_logger.addHandler(loki_handler)
 

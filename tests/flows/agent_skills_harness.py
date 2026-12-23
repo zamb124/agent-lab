@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Generator, Iterator
 from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from itertools import count
@@ -50,7 +50,7 @@ def company_context(company_id: str, unique_id: str) -> Context:
 
 
 @asynccontextmanager
-async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIterator[User]:
+async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncGenerator[User]:
     ctx = company_context(company_id, unique_id)
     company = await Company.get(company_id)
     if company is None:
@@ -72,20 +72,20 @@ async def company_scope(company_id: str, unique_id: str, di: FlowsDi) -> AsyncIt
 
 @asynccontextmanager
 async def skill_execution(
-    di: FlowsDi, unique_id: str, *, flow_id: str | None = None,
-) -> AsyncIterator[ExecutionState]:
+    di: FlowsDi, unique_id: str, *, flow_id: str | None = None, content: str = "run",
+) -> AsyncGenerator[ExecutionState]:
     """Bind the execution to the user whose membership this scope owns."""
     async with company_scope(f"company_{unique_id}", unique_id, di=di) as actor:
         yield workflow_state(
             flow_id=flow_id if flow_id is not None else f"flow_{unique_id}",
-            unique_id=unique_id, user_id=actor.user_id, content="run",
+            unique_id=unique_id, user_id=actor.user_id, content=content,
         )
 
 
 @asynccontextmanager
 async def lara_skill_session(
     di: FlowsDi, unique_id: str,
-) -> AsyncIterator[tuple[ExecutionState, AgentSkillRuntimeHost]]:
+) -> AsyncGenerator[tuple[ExecutionState, AgentSkillRuntimeHost]]:
     async with skill_execution(di, unique_id, flow_id="lara") as state:
         await seed_lara_skills(di, require_active_company().company_id)
         roots = LARA_PLATFORM_SKILL_ROOTS
@@ -148,20 +148,12 @@ def mock_load_skill_then_calculator(
     ]
 
 
-def node_agent_skills(main_node: JsonObject | object) -> list[str]:
-    if isinstance(main_node, dict):
-        raw = main_node.get("agent_skills", [])
-        return [str(item) for item in require_json_array(raw, "main.agent_skills")]
-    skills = getattr(main_node, "agent_skills", [])
-    return [str(item) for item in skills]
+def node_agent_skills(main_node: JsonObject) -> list[str]:
+    return [str(item) for item in require_json_array(main_node.get("agent_skills", []), "main.agent_skills")]
 
 
-def node_tool_ids(main_node: JsonObject | object) -> list[str]:
-    if isinstance(main_node, dict):
-        tools_raw: JsonValue = main_node.get("tools", [])
-    else:
-        tools_raw = getattr(main_node, "tools", [])
-    tools = require_json_array(tools_raw, "main.tools")
+def node_tool_ids(main_node: JsonObject) -> list[str]:
+    tools = require_json_array(main_node.get("tools", []), "main.tools")
     ids: list[str] = []
     for tool in tools:
         if isinstance(tool, str):
@@ -233,7 +225,7 @@ def tool_call(tool: str, **args: JsonValue) -> MockLLMQueuedResponse:
 
 
 @contextmanager
-def employee_context(user: User, company: Company, *, namespace: str = "default") -> Iterator[None]:
+def employee_context(user: User, company: Company, *, namespace: str = "default") -> Generator[None]:
     context = build_job_context(
         company=company, user=user, host="", channel="a2a",
         trace_id=f"lara-{user.user_id}", session_id=f"skills-{user.user_id}",

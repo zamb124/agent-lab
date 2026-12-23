@@ -7,58 +7,49 @@ stale model catalogs, unsupported smoke models, or broken chat completions.
 
 from __future__ import annotations
 
-from typing import cast
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from decimal import Decimal
 
 import httpx2
 import pytest
 
-from core.ai.adapters import (
-    OpenRouterModelCatalogAdapter,
-    create_model_catalog_adapter_registry,
-)
+from core.ai.company_settings import METADATA_KEY
+from core.ai.inference import invoke
 from core.ai.provider_error import AIProviderErrorClass
 from core.ai.providers import (
     EMBEDDING_PROVIDER_ORDER,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
     AICapability,
 )
-from core.clients.llm.client import LLMClient
+from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody, RerankResponseBody
+from core.authz.company_sync import sync_company_member_roles
+from core.authz.service import AuthzService
 from core.config import get_settings
-from core.config.llm_openai_compat import resolve_provider_openai_v1_base_url
-from core.config.openai_v1_base_url import (
-    PROVIDER_LITSERVE_PLACEHOLDER_BEARER,
-    openai_v1_base_url,
-)
-from core.http import ProxyStrategy
-from core.http.client import request_with_strategy
-from core.http.egress_route_preference import (
-    egress_prefer_proxy_delete,
-    normalized_http_origin,
-)
-from core.rag.openai_http_contracts import provider_litserve_rerank_http_url
-from core.types import JsonValue, require_json_object
+from core.context import reset_context, set_context
+from core.models.billing_resource_price import BillingResourcePrice
+from core.models.context_models import Context
+from core.models.identity_models import Company, User
+from core.models.inference_model import InferenceModel
 from tests.core.clients.live_llm_provider_helpers import (
     EXPECTED_CHAT_MARKER,
     LIVE_LLM_PROVIDERS,
     SMOKE_MAX_TOKENS,
+    LiveCatalog,
     catalog_id_candidates_for_runtime_model,
     classify_http_status_error,
     configured_provider,
-    disable_testing_mode,
-    discover_live_catalog,
-    fetch_live_model_ids,
-    fetch_live_model_records,
+    live_catalog,
     live_chat_smoke_prompt,
-    live_model_service,
-    live_smoke_model,
+    live_router_chat,
     live_smoke_model_candidates,
-    skip_openrouter_post_route_issue,
     skip_provider_content_filter,
     skip_provider_rate_limit,
     skip_provider_transient_unavailable,
 )
-from tests.fixtures.llm_runtime import make_test_llm_client_factory
-from tests.fixtures.messages import text_message
+from tests.fixtures.llm_runtime import make_test_llm_models_service
+from tests.fixtures.router_billing import admission
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(120)]
 
@@ -66,17 +57,19 @@ _LIVE_EMBEDDING_PROVIDERS = EMBEDDING_PROVIDER_ORDER
 
 
 @pytest.mark.parametrize("provider", LIVE_LLM_PROVIDERS)
-async def test_live_provider_model_catalog_returns_configured_smoke_model(provider: str) -> None:
+async def test_live_provider_model_catalog_returns_configured_smoke_model(
+    provider: str, discover_live_catalog: LiveCatalog,
+) -> None:
     _ = configured_provider(provider)
-    service = await live_model_service()
+    service = make_test_llm_models_service()
 
-    models = await fetch_live_model_ids(provider)
+    models = await live_catalog(provider, service.fetch_models_by_provider)
 
     assert isinstance(models, list)
     assert models, f"{provider}: models catalog вернул пустой список"
     assert all(isinstance(model_id, str) and model_id.strip() for model_id in models)
 
-    runtime_model = await live_smoke_model(provider, service)
+    runtime_model = (await live_smoke_model_candidates(provider, discover_live_catalog))[0]
     catalog_candidates = catalog_id_candidates_for_runtime_model(provider, runtime_model)
     expected_model_id = next((candidate for candidate in catalog_candidates if candidate in models), None)
     if expected_model_id is None:
@@ -87,10 +80,9 @@ async def test_live_provider_model_catalog_returns_configured_smoke_model(provid
 
 
 @pytest.mark.parametrize("provider", LIVE_LLM_PROVIDERS)
-async def test_live_provider_catalog_records_normalize_algorithm(provider: str) -> None:
-    _ = configured_provider(provider)
-    service = await live_model_service()
-
+async def test_live_provider_catalog_records_normalize_algorithm(
+    provider: str, discover_live_catalog: LiveCatalog,
+) -> None:
     records = await discover_live_catalog(provider)
 
     assert records, f"{provider}: live catalog вернул пустой список"
@@ -98,7 +90,7 @@ async def test_live_provider_catalog_records_normalize_algorithm(provider: str) 
     assert all(record.model_id.strip() for record in records)
     assert all(record.capabilities for record in records)
 
-    runtime_model = await live_smoke_model(provider, service)
+    runtime_model = (await live_smoke_model_candidates(provider, discover_live_catalog, records=records))[0]
     model_ids = [record.model_id for record in records]
     catalog_candidates = catalog_id_candidates_for_runtime_model(provider, runtime_model)
     smoke_catalog_id = next((candidate for candidate in catalog_candidates if candidate in model_ids), None)
@@ -113,19 +105,13 @@ async def test_live_provider_catalog_records_normalize_algorithm(provider: str) 
     for record in records:
         pricing = record.payload.get("pricing")
         if isinstance(pricing, dict):
-            values = [
-                pricing.get(key)
-                for key in ("prompt", "completion", "input", "output", "request", "image")
-                if key in pricing
-            ]
-            comparable_values = [
-                value
-                for value in values
-                if isinstance(value, (str, int, float)) and not isinstance(value, bool)
-            ]
-            if comparable_values:
-                expected_free = all(float(value) == 0.0 for value in comparable_values)
-                assert record.is_free is expected_free
+            # A text rate is insufficient for image, cache, audio and tiered tariffs.
+            if not pricing or any(type(rate) not in (int, float, str) for rate in pricing.values()):
+                assert record.is_free is False
+            else:
+                assert all(Decimal(str(rate)).is_finite() for rate in pricing.values())
+                explicit = {"prompt", "completion", "input", "output", "request", "image"}.intersection(pricing)
+                assert record.is_free is (bool(explicit) and all(Decimal(str(rate)) == 0 for rate in pricing.values()))
         if "tools" in record.supported_parameters:
             assert record.supports_tools is True
         if "structured_outputs" in record.supported_parameters or "json_schema" in record.supported_parameters:
@@ -133,29 +119,18 @@ async def test_live_provider_catalog_records_normalize_algorithm(provider: str) 
 
 
 @pytest.mark.parametrize("provider", LIVE_LLM_PROVIDERS)
-async def test_live_provider_chat_completion_smoke(provider: str) -> None:
+async def test_live_provider_chat_completion_smoke(
+    provider: str, system_user_id: str, discover_live_catalog: LiveCatalog,
+) -> None:
     _ = configured_provider(provider)
-    service = await live_model_service()
     prompt = live_chat_smoke_prompt(EXPECTED_CHAT_MARKER)
-    candidate_models = await live_smoke_model_candidates(provider, service)
+    candidate_models = await live_smoke_model_candidates(provider, discover_live_catalog)
     last_rate_limit: httpx2.HTTPStatusError | None = None
     last_unavailable: httpx2.HTTPStatusError | None = None
 
     for model in candidate_models:
-        with disable_testing_mode():
-            llm = make_test_llm_client_factory().create(
-                model_name=model,
-                provider=provider,
-                temperature=0.0,
-                max_tokens=SMOKE_MAX_TOKENS
-    )
-
-        assert isinstance(llm, LLMClient)
-        assert llm.llm_provider == provider
-        await egress_prefer_proxy_delete(normalized_http_origin(llm.base_url))
-
         try:
-            result = await llm.invoke([text_message(prompt)], max_tokens=SMOKE_MAX_TOKENS)
+            result = await live_router_chat(provider, model, prompt, system_user_id, SMOKE_MAX_TOKENS)
         except httpx2.HTTPStatusError as exc:
             error_class = classify_http_status_error(provider, exc)
             if error_class == AIProviderErrorClass.RATE_LIMITED:
@@ -187,8 +162,8 @@ async def test_live_provider_chat_completion_smoke(provider: str) -> None:
 @pytest.mark.parametrize("provider", _LIVE_EMBEDDING_PROVIDERS)
 async def test_live_embedding_provider_probe_dimension_and_storage_policy(provider: str) -> None:
     _ = configured_provider(provider)
-    service = await live_model_service()
-    records = await fetch_live_model_records(provider)
+    service = make_test_llm_models_service()
+    records = await live_catalog(provider, service.fetch_model_records_by_provider)
 
     embedding_records = [
         record for record in records if AICapability.EMBEDDING in record.capabilities
@@ -198,27 +173,10 @@ async def test_live_embedding_provider_probe_dimension_and_storage_policy(provid
     verified_records = [
         record for record in embedding_records if isinstance(record.native_dimension, int)
     ]
-    if provider == "openrouter" and not verified_records:
-        probe_response = await request_with_strategy(
-            "POST",
-            "https://openrouter.ai/api/v1/embeddings",
-            headers=_openrouter_catalog_adapter().embedding_probe_headers(),
-            json={"model": embedding_records[0].model_id, "input": "dimension probe"},
-            timeout=60.0,
-            strategy=ProxyStrategy.DIRECT_FIRST,
-            direct_attempts=1,
-            proxy_attempts=1,
-        )
-        skip_openrouter_post_route_issue(probe_response)
     if not verified_records:
         pytest.skip(f"{provider}: sync не подтвердил размерность ни одной embedding-модели")
 
     candidate = verified_records[0]
-    if provider != "huggingface":
-        embedding_origin = normalized_http_origin(
-            resolve_provider_openai_v1_base_url(get_settings().llm, provider)
-        )
-        await egress_prefer_proxy_delete(embedding_origin)
     dimension = await service.probe_embedding_dimension(provider, candidate.model_id)
     assert dimension == candidate.native_dimension
 
@@ -236,9 +194,22 @@ async def test_live_embedding_provider_probe_dimension_and_storage_policy(provid
         assert verified.storage_dimension is None
 
 
-async def test_live_openrouter_rerank_catalog_and_request_work() -> None:
+@asynccontextmanager
+async def _model_requests(system_user_id: str, authz_service: AuthzService) -> AsyncIterator[Company]:
+    company = await Company.get((await admission(system_user_id)).company_id)
+    user = await User.get(system_user_id)
+    assert company and user
+    await sync_company_member_roles(authz_service, company_id=company.company_id, user_id=system_user_id, roles=["owner"])
+    token = set_context(Context(user=user, active_company=company, channel="test"))
+    try:
+        yield company
+    finally:
+        reset_context(token)
+
+
+async def test_live_openrouter_rerank_catalog_and_request_work(system_user_id, authz_service) -> None:
     cfg = configured_provider("openrouter")
-    service = await live_model_service()
+    service = make_test_llm_models_service()
 
     try:
         records = await service.discover_model_records_by_provider("openrouter")
@@ -253,52 +224,37 @@ async def test_live_openrouter_rerank_catalog_and_request_work() -> None:
 
     last_status: int | None = None
     _ = cfg
-    headers = _openrouter_catalog_adapter().provider_model_list_headers()
-    for record in rerank_records:
-        response = await request_with_strategy(
-            "POST",
-            "https://openrouter.ai/api/v1/rerank",
-            headers=headers,
-            json={
-                "model": record.model_id,
-                "query": "capital of France",
-                "documents": [
-                    "Paris is the capital of France.",
-                    "Berlin is the capital of Germany.",
-                ],
-                "top_n": 2,
-            },
-            timeout=60.0,
-            strategy=ProxyStrategy.DIRECT_FIRST,
-            direct_attempts=1,
-            proxy_attempts=1,
-        )
-        last_status = response.status_code
-        skip_openrouter_post_route_issue(response)
-        if response.status_code != 200:
-            continue
-        response_payload = cast(JsonValue, response.json())
-        body = require_json_object(response_payload, "openrouter.rerank.response")
-        results = body.get("results")
-        assert isinstance(results, list) and results
-        first = require_json_object(results[0], "openrouter.rerank.response.results[0]")
-        score = first.get("relevance_score")
-        assert isinstance(score, (int, float)) and not isinstance(score, bool)
-        return
+    async with _model_requests(system_user_id, authz_service) as company:
+        for record in rerank_records:
+            company.metadata[METADATA_KEY] = {"rerank": {"provider": "openrouter", "model": record.model_id}}
+            await Company.set(company)
+            response = await invoke(
+                "rerank", {"model": record.model_id, "query": "capital of France",
+                           "passages": ["Paris is the capital of France.", "Berlin is the capital of Germany."]},
+                provider="openrouter", timeout=60.0,
+            )
+            last_status = response.status_code
+            if response.status_code != 200:
+                continue
+            scores = response.json()["scores"]
+            assert len(scores) == 2 and scores[0] > scores[1]
+            return
 
     pytest.fail(f"openrouter: ни одна catalog rerank-модель не выполнила запрос; last_status={last_status}")
 
 
 @pytest.mark.timeout(180)
-async def test_live_provider_litserve_catalog_embeddings_and_rerank_work(
-    provider_litserve_service: object,
+async def test_live_inference_catalog_embeddings_and_rerank_work(
+    inference_service: None, frontend_service: None, system_user_id: str, authz_service: AuthzService,
 ) -> None:
-    _ = provider_litserve_service
-    _ = _provider_litserve_base_url()
-    service = await live_model_service()
+    _ = inference_service, frontend_service
+    async with asyncio.timeout(90):
+        while not {"embedding", "rerank"} <= {row.kind for row in await InferenceModel.list_ready_by_created_at_asc()}:
+            await asyncio.sleep(0.25)
+    service = make_test_llm_models_service()
 
-    records = await service.fetch_model_records_by_provider(PROVIDER_LITSERVE)
-    assert records, "provider_litserve: /v1/models вернул пустой каталог"
+    records = await service.fetch_model_records_by_provider(PROVIDER_INFERENCE)
+    assert records, "inference: /v1/models вернул пустой каталог"
 
     embedding_records = [
         record for record in records if AICapability.EMBEDDING in record.capabilities
@@ -306,64 +262,44 @@ async def test_live_provider_litserve_catalog_embeddings_and_rerank_work(
     rerank_records = [
         record for record in records if AICapability.RERANK in record.capabilities
     ]
-    assert embedding_records, "provider_litserve: в каталоге нет embedding моделей"
-    assert rerank_records, "provider_litserve: в каталоге нет rerank моделей"
+    assert embedding_records, "inference: в каталоге нет embedding моделей"
+    assert rerank_records, "inference: в каталоге нет rerank моделей"
 
     storage_dimension = get_settings().rag.embedding.api.dimension
     compatible_embeddings = [
         record for record in embedding_records if record.storage_dimension == storage_dimension
     ]
     assert compatible_embeddings, (
-        f"provider_litserve: нет embedding модели под storage dimension={storage_dimension}"
+        f"inference: нет embedding модели под storage dimension={storage_dimension}"
     )
     embedding_model = compatible_embeddings[0]
     assert embedding_model.native_dimension == storage_dimension
     assert embedding_model.metadata_status == "verified"
 
     probed_dimension = await service.probe_embedding_dimension(
-        PROVIDER_LITSERVE,
+        PROVIDER_INFERENCE,
         embedding_model.model_id,
     )
     assert probed_dimension == embedding_model.native_dimension
 
-    base_url = _provider_litserve_base_url()
-    rerank_url = provider_litserve_rerank_http_url(base_url)
-    rerank_response = await request_with_strategy(
-        "POST",
-        rerank_url,
-        headers={
-            "Authorization": f"Bearer {PROVIDER_LITSERVE_PLACEHOLDER_BEARER}",
-            "Content-Type": "application/json",
-        },
-        json={
-            "model": rerank_records[0].model_id,
-            "query": "alpha",
-            "passages": ["alpha beta", "gamma delta"],
-        },
-        timeout=60.0,
-        strategy=ProxyStrategy.DIRECT_FIRST,
-        direct_attempts=1,
-        proxy_attempts=1,
-    )
-    assert rerank_response.status_code == 200
-    rerank_payload = cast(JsonValue, rerank_response.json())
-    body = require_json_object(rerank_payload, "provider_litserve.rerank.response")
-    scores = body.get("scores")
-    assert isinstance(scores, list) and len(scores) == 2
-    assert all(isinstance(score, (int, float)) and not isinstance(score, bool) for score in scores)
-
-
-def _provider_litserve_base_url() -> str:
-    try:
-        return openai_v1_base_url(
-            get_settings().server.get_service_url("provider_litserve")
+    async with _model_requests(system_user_id, authz_service) as company:
+        await BillingResourcePrice.replace_catalog(company.company_id, {
+            "embedding": {"*": 0.0}, "rerank": {"*": 0.0},
+        })
+        texts = ["Paris is the capital of France.", "Berlin is the capital of Germany."]
+        embedding_response = await invoke(
+            "embeddings", {"model": embedding_model.model_id, "input": texts}, timeout=60.0,
         )
-    except ValueError as exc:
-        pytest.skip(f"server.provider_litserve_service_url не настроен: {exc}")
+        assert embedding_response.status_code == 200
+        result = OpenAIEmbeddingsResponseBody.model_validate_json(embedding_response.content)
+        vectors = result.local_vectors(embedding_model.model_id, len(texts))
+        assert all(len(vector) == storage_dimension for vector in vectors)
+        assert vectors[0] != vectors[1]
 
-
-def _openrouter_catalog_adapter() -> OpenRouterModelCatalogAdapter:
-    adapter = create_model_catalog_adapter_registry(get_settings()).get("openrouter")
-    if not isinstance(adapter, OpenRouterModelCatalogAdapter):
-        pytest.fail("openrouter catalog adapter has unexpected type")
-    return adapter
+        rerank_response = await invoke(
+            "rerank", {"model": rerank_records[0].model_id, "query": "capital of France.", "passages": texts},
+            timeout=60.0,
+        )
+        assert rerank_response.status_code == 200
+        relevant, unrelated = RerankResponseBody.model_validate_json(rerank_response.content).scores
+        assert relevant > unrelated

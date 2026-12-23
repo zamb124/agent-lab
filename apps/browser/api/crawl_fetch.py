@@ -8,7 +8,6 @@ import time
 import uuid
 
 from fastapi import APIRouter
-from playwright._impl._errors import is_target_closed_error
 from playwright.async_api import Route
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -18,6 +17,7 @@ from apps.browser.models.types import (
     BrowserFetchRequest,
     BrowserPage,
     ContextSignature,
+    TargetClosedError,
 )
 from apps.browser.services.human_interaction import HumanInteraction, InteractionRng
 from apps.browser.services.interaction_profiles import get_interaction_profile
@@ -252,25 +252,24 @@ async def crawl_fetch(
                     html=html,
                     anti_bot_signals=fetched.anti_bot_signals,
                 )
-            except Exception as exc:
-                if attempt == 0 and is_target_closed_error(exc):
-                    duration_ms = int((time.monotonic() - started_at) * 1000)
-                    logger.warning(
-                        EVENT_BROWSER_CRAWL_FETCH_FAILED,
-                        **{
-                            LOG_CRAWL_CANONICAL_URL: canonical_url[:256],
-                            LOG_CRAWL_FETCH_DURATION_MS: duration_ms,
-                            LOG_EXCEPTION_TYPE: type(exc).__name__,
-                            LOG_EXCEPTION_MESSAGE: f"TargetClosedError retrying, session={session_id}",
-                        },
-                    )
-                    await runtime.lease_manager.kill_session(
-                        session_id,
-                        warm_idle_sec=0,
-                    )
-                    runtime.observe_store.forget(session_id)
-                    continue
-                raise
+            except TargetClosedError as exc:
+                if attempt:
+                    raise
+                duration_ms = int((time.monotonic() - started_at) * 1000)
+                logger.warning(
+                    EVENT_BROWSER_CRAWL_FETCH_FAILED,
+                    **{
+                        LOG_CRAWL_CANONICAL_URL: canonical_url[:256],
+                        LOG_CRAWL_FETCH_DURATION_MS: duration_ms,
+                        LOG_EXCEPTION_TYPE: type(exc).__name__,
+                        LOG_EXCEPTION_MESSAGE: f"TargetClosedError retrying, session={session_id}",
+                    },
+                )
+                await runtime.lease_manager.kill_session(
+                    session_id,
+                    warm_idle_sec=0,
+                )
+                runtime.observe_store.forget(session_id)
         raise RuntimeError("crawl_fetch: exhausted retries")
     except WsCommandError as exc:
         duration_ms = int((time.monotonic() - started_at) * 1000)

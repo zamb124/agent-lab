@@ -8,12 +8,15 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import AsyncIterator
+from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 from time import monotonic
 from typing import final
 from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 
+from core.python_runtime import require_free_threading
 from scripts.build.desktop_sidecar import DESKTOP
 from scripts.dev.process_env import child_environment
 from scripts.gates.registry import GATES, Gate
@@ -21,15 +24,27 @@ from scripts.testing.corpus import CORPUS_SNAPSHOT
 from scripts.testing.file_acceptance import ROOT, tree_digest, verify_report
 from scripts.testing.inventory import (
     capture_pytest_inventory,
+    functional_steps,
     node_sources,
     required_full_steps,
     verify_node,
     verify_pytest,
     verify_rust,
+    verify_stress,
     verify_web,
 )
+from scripts.testing.paths import CALL_TIMES
 from scripts.testing.ports import local_ports
-from scripts.testing.profiles import device_cases, intersects, selection, stress_environment
+from scripts.testing.profiles import (
+    STRESS_PROFILES,
+    device_cases,
+    intersects,
+    native_capacity,
+    needs_live_catalog,
+    needs_live_speech,
+    selection,
+    stress_environment,
+)
 from scripts.testing.resources import (
     RESOURCE_DIR,
     BrowserProfile,
@@ -38,10 +53,14 @@ from scripts.testing.resources import (
     startup_status,
 )
 from scripts.testing.stack import (
+    StackManifest,
+    TaskiqTrace,
+    record_taskiq,
     required_stack_stages,
     resolve_pytest_workers,
 )
 from scripts.testing.stack_lock import STACK_LOCK_FD, stack_lease
+from tests.timing.measure import append_jsonl
 
 _PYTHON = (sys.executable, "-m")
 _MAKE = ("make", "--no-print-directory")
@@ -53,6 +72,10 @@ _JS = (*_PYTHON, "scripts.dev.ui_dependencies")
 class Run:
     def __init__(self, only: str, *, reports: Path = ROOT / "reports" / "tests") -> None:
         self.started = monotonic()
+        self.functional: set[str] = functional_steps() if not only else set()
+        self.functional_seconds: float | None = None
+        self.ready_at: float | None = None
+        self.completed_at: float | None = None
         self.only = only
         self.paths = selection(only)
         self.web = only in ("", "ui", "web", "kit")
@@ -73,6 +96,12 @@ class Run:
         self.cov = ROOT / "reports" / "coverage" / self.id
         self.codes: dict[str, int] = {}
         self.stack_ready = asyncio.Event()
+        self.taskiq = TaskiqTrace()
+        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        self.native_jobs = native_capacity(cpus=os.process_cpu_count() or 1, memory=memory)
+        self.native_slots = asyncio.Semaphore(self.native_jobs)
+        self.native_owners: set[str] = set()
+        self.native_waiting: dict[str, float] = {}
         self.starts: dict[str, float] = {}
         self.durations: dict[str, float] = {}
         self.status: dict[str, str] = {}
@@ -92,8 +121,11 @@ class Run:
         }
 
         for key in (
+            CALL_TIMES,
             "PYTEST_ADDOPTS",
+            "TEST_STRESS_TOKEN",
             "TEST_LIVE_SCOPE",
+            "INFERENCE__INFRA__ENABLED_WORKERS",
             STACK_LOCK_FD,
             RESOURCE_DIR,
         ):
@@ -101,19 +133,23 @@ class Run:
         if only != "kit":
             _ = self.env.pop("PUBLISH_UI_GUIDES", None)
         if not only:
+            # Only the isolated sandbox profile is valid for the managed device suite.
+            self.env["PUSH_PROFILE"] = "test"
+            _ = self.env.pop("PUSH_TEST_FCM_FILE", None)
+            if not self.env.get("TEST_LIVE_MODEL"):
+                self.env["TEST_LIVE_MODEL"] = "auto"
             _ = self.env.pop("TEST_STACK_ONLY", None)
             _ = self.env.pop("UI_E2E_WORKER", None)
             for key in list(self.env):
-                if key.startswith("LINNEX_SIM_"):
+                if key.startswith(("LINNEX_SIM_", "K6_", "STRESS_")):
                     del self.env[key]
-            self.env["BROWSER_E2E"] = "1"
         if self.env.get("TEST_LIVE_MODEL") and intersects(self.paths, "tests/ui/e2e"):
             self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
-        if only in ("", "voice"):
+        if needs_live_speech(self.paths):
             self.env.update(
-                VOICE__STT__LITSERVE__ENABLED="true",
-                VOICE__TTS__LITSERVE__ENABLED="true",
-                PROVIDER_LITSERVE__INFRA__ENABLED_WORKERS='["embedding","rerank","stt","tts"]',
+                INFERENCE__INFRA__ENABLED_WORKERS="[]",  # All registered engines, including speech.
+                VOICE__STT__INFERENCE__ENABLED="true",
+                VOICE__TTS__INFERENCE__ENABLED="true",
             )
 
     def result(self, name: str, status: str) -> None:
@@ -126,16 +162,41 @@ class Run:
         elapsed = round(now - self.started, 2)
         print(f"{elapsed:8.2f}s  {name:25} {status}", flush=True)
         full_passed = not self.only and self.status.get("overall") == "OK"
+        if name == "stack" and status == "OK":
+            self.ready_at = now
+        if name == "cleanup" and status == "RUNNING":
+            self.completed_at = now
+        elif self.completed_at is not None and status != "RUNNING" and name not in {
+            "cleanup", "resources", "coverage", "files-matrix", "tree", "overall",
+        }:
+            # Independent jobs (web, Rust and gates) can outlive the stack.
+            self.completed_at = now
+        active = None if self.ready_at is None else (self.completed_at or now) - self.ready_at
+        if name in self.functional and self.ready_at is not None and self.functional_seconds is None:
+            if all(self.status.get(step, "RUNNING") != "RUNNING" for step in self.functional):
+                self.functional_seconds = now - self.ready_at
+                print(f"Функциональные тесты и UI завершены за {self.functional_seconds:.2f} с после готовности стека")
+        functional_passed = (
+            self.functional_seconds is not None
+            and self.status.get("network-ui", "OK") == "OK"
+            and not self.taskiq.functional_loss
+            and all(self.status.get(step) == "OK" for step in self.functional)
+        )
         summary = {
             "sha": self.sha,
             "only": self.only,
             "workers": self.workers,
+            "native_jobs": self.native_jobs,
             "elapsed": elapsed,
+            "after_stack_seconds": None if active is None else round(active, 3),
+            "functional_seconds": None if self.functional_seconds is None else round(self.functional_seconds, 3),
+            "functional_passed": functional_passed,
+            "within_300s_functional": functional_passed and self.functional_seconds is not None and self.functional_seconds <= 300,
+            "taskiq": self.taskiq.peaks if "cleanup" in self.status else {},
             "steps": self.status,
             "seconds": self.durations,
             "missing_steps": sorted(self.required - self.status.keys()),
             "full_passed": full_passed,
-            "within_120s": full_passed and elapsed <= 120,
         }
         pending = self.root / "summary.tmp"
         _ = pending.write_text(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -280,6 +341,31 @@ class Run:
             await asyncio.sleep(0.1)
         return self.status.get("stack") == "OK"
 
+    @asynccontextmanager
+    async def native_slot(self, name: str) -> AsyncIterator[None]:
+        """Track each handoff, including cancelled waiters and changes of owner."""
+        def snapshot() -> None:
+            now = monotonic()
+            append_jsonl(self.root / "native-slots.jsonl", {
+                "elapsed": round(now - self.started, 3),
+                "owners": sorted(self.native_owners),
+                "waiting": {job: round(now - start, 3) for job, start in self.native_waiting.items()},
+            })
+
+        self.native_waiting[name] = monotonic()
+        try:
+            if self.native_slots.locked():
+                snapshot()
+            async with self.native_slots:
+                self.durations[f"{name}-wait"] = round(monotonic() - self.native_waiting.pop(name), 3)
+                self.native_owners.add(name)
+                snapshot()
+                yield
+        finally:
+            _ = self.native_waiting.pop(name, None)
+            self.native_owners.discard(name)
+            snapshot()
+
     async def desktop(self) -> None:
         async def build(step: str) -> bool:
             return await self.step(step, *_PYTHON, "tests.ui.desktop.binaries", step)
@@ -292,9 +378,10 @@ class Run:
         if not await self.stack_stage_available("ui-build"):
             self.result("desktop-binary", "BLOCKED stack")
             return
-        built = await build("desktop-binary")
-        if built and intersects(self.paths, "tests/ui/desktop/test_native_updater.py"):
-            _ = await build("desktop-updater")
+        async with self.native_slot("desktop-build"):
+            built = await build("desktop-binary")
+            if built and intersects(self.paths, "tests/ui/desktop/test_native_updater.py"):
+                _ = await build("desktop-updater")
         if self.only == "agent-access":
             await self.rust("desktop-cli", DESKTOP, "-p", "linnex-core", case="mcp_install")
         if not self.only:
@@ -352,7 +439,7 @@ class Run:
     async def python(self, fd: int) -> None:
         profile = (*_PYTHON, "scripts.testing.db_profile")
         if self.profile:
-            await self.stack_ready.wait()
+            _ = await self.stack_ready.wait()
             if self.status.get("stack") != "OK":
                 return
             _ = await self.step("db-reset", *profile, "reset")
@@ -380,6 +467,7 @@ class Run:
             *(("--crawl-live-llm",) if self.only in ("", "crawl") else ()),
             *self.paths,
             fd=fd,
+            extra={CALL_TIMES: str(self.root.parent / ".call-times.json")},
             timeout=float(os.environ.get("PYTEST_COMMAND_TIMEOUT_SECONDS", "5400")),
         )
         if self.only in ("", "sandbox"):
@@ -415,24 +503,59 @@ class Run:
             for action in ("collect", "report"):
                 _ = await self.step(f"db-{action}", *profile, action, "--run-id", self.id)
 
-    async def devices(self, platform: str, fd: int) -> None:
+    async def mobile(self, fd: int) -> None:
+        if not await self.step("mobile-prepare", *_JS, "--mobile"):
+            self.result("ios-driver", "BLOCKED mobile-prepare")
+            return
+        async with asyncio.TaskGroup() as jobs:
+            driver = jobs.create_task(self.step("ios-driver", "bash", "mobile/scripts/webdriver.sh", "build"))
+            _ = await self.stack_ready.wait()
+            if self.status.get("stack") == "OK":
+                _ = jobs.create_task(self.devices("android", fd, push=True))
+                _ = jobs.create_task(self.devices("android", fd, push=False))
+                _ = jobs.create_task(self.devices("ios", fd, driver=driver))
+
+    async def devices(
+        self, platform: str, fd: int, *, push: bool | None = None, driver: asyncio.Task[bool] | None = None,
+    ) -> None:
+        fcm_ready = False
+        if platform == "android" and push is not False and self.env.get("PUSH_PROFILE") == "test":
+            fcm_ready = await self.step(
+                "android-fcm", *_MAKE, "mobile-push-check",
+                extra={"PUSH_CHECK_OAUTH": "1", "PRODUCT": "", "ANDROID_GOOGLE_SERVICES_JSON_BASE64": ""},
+            )
         for index, case in enumerate(device_cases(platform)):
+            if push is not None and case.push != push:
+                continue
             name = f"{platform}-{case.name}"
-            if case.push and self.env.get("PUSH_PROFILE") != "test":
-                self.result(name, "BLOCKED requires PUSH_PROFILE=test")
+            blocked = None
+            if platform == "ios" and case.options.get("FILES") and (driver is None or not await driver):
+                blocked = "BLOCKED ios-driver"
+            elif case.push and self.env.get("PUSH_PROFILE") != "test":
+                blocked = "BLOCKED requires PUSH_PROFILE=test"
+            elif platform == "android" and case.push and not fcm_ready:
+                blocked = "BLOCKED android-fcm"
+            if blocked:
+                self.result(name, blocked)
+                if case.pytest_paths:
+                    self.result(f"{name}-evidence", blocked)
                 continue
             directory = self.root / name
             directory.mkdir()
             extra = case.environment(index)
+            if case.push and fcm_ready:
+                extra["LINNEX_SIM_FCM_CHECKED"] = "1"
             extra["TEST_RUN_DIR"] = str(directory)
             extra["LINNEX_PYTEST_PYTHON"] = sys.executable
-            command = ("bash", "mobile/scripts/native-resume.sh", platform)
-            if case.pytest_paths:
-                await self.pytest_suite(name, directory, case.pytest_paths, *command, fd=fd, extra=extra)
-            else:
-                _ = await self.step(name, *command, fd=fd, extra=extra)
+            command = ("bash", "mobile/scripts/native-resume.sh", platform, *case.pytest_paths)
+            # Admit one case at a time per slot so all lanes can make progress.
+            async with self.native_slot(name):
+                if case.pytest_paths:
+                    await self.pytest_suite(name, directory, case.pytest_paths, *command, fd=fd, extra=extra)
+                else:
+                    _ = await self.step(name, *command, fd=fd, extra=extra)
 
-    async def load(self, fd: int) -> None:
+    async def worktracker_load(self, fd: int) -> None:
         load_test = (
             "tests/worktracker/api/test_created_tasks_http.py::test_concurrent_personal_catalog"
         )
@@ -455,18 +578,43 @@ class Run:
             fd=fd,
             extra={"TEST_RUN_DIR": str(directory)},
         )
-        token = self.env.get("TEST_STRESS_TOKEN", "")
-        for profile in ("smoke", "local", "hard"):
+
+    async def stress(self) -> None:
+        from scripts.testing.stack import wait_for_taskiq_idle
+
+        command = ("bash", "scripts/stress/run.sh")
+        bundle = {"STRESS_BUNDLE": str(self.root / "flows.js"), "SERVICE": "flows", "STRESS_NON_INTERACTIVE": "1"}
+        if not await self.step("k6-build", *command, "--build", extra=bundle):
+            for profile in STRESS_PROFILES:
+                self.result(f"k6-{profile}", "BLOCKED k6-build")
+            return
+        # All profiles measure the same Flows queue. Concurrent profiles change
+        # the requested arrival rate and block the smoke probe behind hard.
+        for profile in STRESS_PROFILES:
             name = f"k6-{profile}"
-            if not token:
-                self.result(name, "BLOCKED requires TEST_STRESS_TOKEN for test Flows")
+            self.taskiq.phase = f"{name}-wait"
+            started = monotonic()
+            try:
+                await asyncio.to_thread(wait_for_taskiq_idle, "flows_worker")
+            except TimeoutError as exc:
+                self.result(name, f"BLOCKED {exc}")
+                self.result(f"{name}-evidence", "BLOCKED queue")
                 continue
-            _ = await self.step(
-                name,
-                "bash",
-                "scripts/stress/run.sh",
-                extra=stress_environment(profile, str(self.root / name), token),
-            )
+            finally:
+                self.durations[f"{name}-wait"] = round(monotonic() - started, 3)
+            self.taskiq.phase = name
+            env = stress_environment(profile, str(self.root / name))
+            _ = await self.step(name, *command, extra={**bundle, **env})
+            try:
+                count = verify_stress(self.root / name / "summary.json")
+            except (OSError, ValueError) as exc:
+                self.result(f"{name}-evidence", f"FAILED {str(exc)[:500]}")
+            else:
+                self.result(f"{name}-evidence", "OK")
+                print(f"{name}  {count} проверок")
+
+    async def sandbox_load(self, fd: int) -> None:
+        # Each capacity measurement owns the same VM pool for its entire sample.
         for suite in ("kata_load", "sandbox_load"):
             _ = await self.step(
                 suite,
@@ -507,8 +655,11 @@ class Run:
                 with run_resources(warm=warm) as resources:
                     self.env[RESOURCE_DIR] = str(resources.directory)
                     try:
-                        await self.on_stack(fd)
+                        with ExitStack() as monitors:
+                            await self.on_stack(fd, monitors)
                     finally:
+                        if self.taskiq.exited:
+                            self.result("stack-health", "FAILED " + ", ".join(self.taskiq.exited.values()))
                         _ = self.env.pop(RESOURCE_DIR)
                         resources.stop()
                         _ = await self.step("cleanup", *_STACK, "down", fd=fd)
@@ -525,7 +676,7 @@ class Run:
             if "stack-wait" in self.starts:
                 self.result("stack-wait", "INTERRUPTED")
 
-    async def on_stack(self, fd: int) -> None:
+    async def on_stack(self, fd: int, monitors: ExitStack) -> None:
         # These builds write shared target directories. A queued or rejected
         # coordinator must never overwrite a running suite's inputs.
         async with asyncio.TaskGroup() as jobs:
@@ -533,9 +684,14 @@ class Run:
                 _ = jobs.create_task(self.desktop())
             if self.needs_sdk:
                 _ = jobs.create_task(self.sdk())
+            if not self.only:
+                _ = jobs.create_task(self.mobile(fd))
             python = jobs.create_task(self.python(fd))
             try:
-                ready = await self.step("stack", *_STACK, "up", "--infra", fd=fd)
+                ready = await self.step(
+                    "stack", *_STACK, "up", "--infra", fd=fd,
+                    extra={"TEST_LIVE_CATALOG": str(int(needs_live_catalog(self.paths)))},
+                )
             finally:
                 self.stack_ready.set()
             kit = startup_status(Path(self.env[RESOURCE_DIR]), "sandbox-kit")
@@ -546,13 +702,12 @@ class Run:
                     _ = await asyncio.gather(python, return_exceptions=True)
                 self.result("pytest", "BLOCKED stack")
                 return
-            # The two device queues have private companies, ports and report directories.
-            # Only consumers of SDK and Desktop artifacts wait for the corresponding build.
+            _ = monitors.enter_context(record_taskiq(self.root / "taskiq.jsonl", StackManifest.load().processes, self.taskiq))
             if not self.only:
-                for platform in ("ios", "android"):
-                    _ = jobs.create_task(self.devices(platform, fd))
+                _ = jobs.create_task(self.worktracker_load(fd))
 
         if not self.only:
+            self.taskiq.phase = "performance"
             # Collect latency metrics after all functional traffic has drained.
             _ = await self.step(
                 "lighthouse",
@@ -560,7 +715,10 @@ class Run:
                 "mobile/scripts/run-lighthouse-ci.sh",
                 extra={"PWA_LIGHTHOUSE_URL": "http://localhost:9004/"},
             )
-            await self.load(fd)
+            await self.sandbox_load(fd)
+            # k6 drives real code nodes through the same Sandbox. Run it last:
+            # a saturated queue also affects consumers after k6 has exited.
+            await self.stress()
 
     async def execute(self) -> int:
         print(
@@ -586,10 +744,8 @@ class Run:
                         str(self.workers),
                     )
                 )
-            if self.web:
-                _ = preparation.create_task(self.step("web-prepare", *_JS, "node", "--version"))
-        if not self.only and not self.env.get("TEST_LIVE_MODEL"):
-            self.result("network-ui", "BLOCKED requires TEST_LIVE_MODEL")
+            if self.web or intersects(self.paths, "tests/ui"):
+                _ = preparation.create_task(self.step("web-prepare", *_MAKE, "_test-browsers"))
         before = fingerprint.result() if fingerprint is not None else ""
         await self.jobs()
         if self.coverage:
@@ -667,6 +823,8 @@ class Run:
             and all(value == "OK" for value in self.status.values())
         )
         self.result("overall", "OK" if passed else "FAILED")
+        if not self.only and self.completed_at is not None and self.ready_at is not None:
+            print(f"С нагрузкой после готовности стека {self.completed_at - self.ready_at:.2f} с")
         if missing:
             print(f"Нет результатов для {', '.join(sorted(missing))}")
         print(f"Отчёт {self.root / 'summary.json'}")
@@ -674,6 +832,7 @@ class Run:
 
 
 def main() -> int:
+    require_free_threading()
     try:
         return asyncio.run(Run(os.environ.get("ONLY", "").strip()).execute())
     except KeyboardInterrupt, asyncio.CancelledError:

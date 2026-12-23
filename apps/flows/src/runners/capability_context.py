@@ -21,6 +21,7 @@ from core.capabilities.tokens import (
 )
 from core.context import get_context
 from core.logging import get_log_context
+from core.models.flow_speech_settings import FlowSpeechSettings
 
 _PARENT_EXECUTION: ContextVar[CapabilityExecutionContext | None] = ContextVar(
     "flows_parent_execution", default=None,
@@ -87,6 +88,7 @@ def capability_execution_context(
     grant = list(allowed_capabilities) if allowed_capabilities is not None else []
     ttl = settings.capability_execution_token_ttl_seconds
     exp = execution_token_exp(ttl) if lifetime_seconds is None else execution_expiry(state, min(ttl, lifetime_seconds))
+    speech = FlowSpeechSettings.from_metadata(context.metadata)
     claims = CapabilityExecutionTokenClaims(
         company_id=company_id,
         user_id=user_id,
@@ -103,6 +105,7 @@ def capability_execution_context(
         source_node_id=source_node_id,
         source_tool_call_id=source_tool_call_id,
         namespace=namespace,
+        speech=speech if speech.stt or speech.tts else None,
         allowed_capabilities=grant,
         max_calls=CODEGEN_MAX_GATEWAY_CALLS if "sandbox.codegen" in grant else 0,
         exp=exp,

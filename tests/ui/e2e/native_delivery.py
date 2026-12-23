@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 from collections.abc import Awaitable, Callable
+from contextlib import AsyncExitStack
 from datetime import timedelta
 from pathlib import Path
 from uuid import uuid4
@@ -28,13 +29,23 @@ from core.types import require_json_array, require_json_object
 from core.utils.time import utcnow
 from core.websocket.publisher import Notification, NotificationType
 from mobile.scripts.firebase_profile import android_settings, firebase_status
+from scripts.testing.resources import RESOURCE_DIR
+from tests.fixtures.shared_setup import SharedSetup
 from tests.ui.e2e.android_webview import AndroidDevice, AndroidView
 from tests.ui.e2e.ios_webview import IOSDevice, timer_label
-from tests.ui.e2e.native_device import PageView
+from tests.ui.e2e.native_device import PageView, execute
 
 
 async def registration_token(view: PageView) -> str:
-    source = (Path(os.environ["LINNEX_SIM_DIR"]) / "registration.js").read_text()
+    async def build() -> str:
+        return await execute(
+            "node_modules/.bin/esbuild", "core/frontend/static/lib/pwa/native-token.ts",
+            "--format=iife", "--global-name=registration", "--target=es2022",
+        )
+
+    # Only the immutable bridge is shared. Every installation registers its own token.
+    directory = Path(os.environ.get(RESOURCE_DIR) or os.environ["LINNEX_SIM_DIR"])
+    source = await SharedSetup(directory).native_registration(build)
     expression = ("(() => {" + source + "\nreturn registration.nativePushToken("
                   + "window.Capacitor.Plugins.PushNotifications, window.Capacitor.getPlatform())"
                   + ".catch(e => ({failure: e.message}));})()")
@@ -349,19 +360,17 @@ async def main() -> None:
         product = products[name]
         device = (AndroidDevice(serial, product.android, "https://localhost") if android
                   else IOSDevice(serial, product.ios))
-        view = await _connect(device)
         try:
-            await _verify(device, view, output / f"{name}-{'android' if android else 'ios'}-push.png")
-        except (AssertionError, TimeoutError) as error:
-            if os.environ.get("LINNEX_SIM_CACHE") != "1":
-                raise
-            error.add_note(f"Preview check for {name}")
+            async with AsyncExitStack() as cleanup:
+                _ = cleanup.push_async_callback(device.terminate)
+                view = await _connect(device)
+                _ = cleanup.push_async_callback(view.close)
+                await _verify(device, view, output / f"{name}-{'android' if android else 'ios'}-push.png")
+        except Exception as error:
+            error.add_note(f"Push delivery check for {name}")
             failures.append(error)
-        finally:
-            await view.close()
-            await device.terminate()
     if failures:
-        raise ExceptionGroup("Native preview checks failed", failures)
+        raise ExceptionGroup("Native delivery checks failed", failures)
 
 
 if __name__ == "__main__":

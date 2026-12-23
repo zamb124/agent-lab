@@ -426,6 +426,10 @@ async def control_navigate(
     di: Di,
 ) -> ControlNavigateResponse:
     await _require_company_view_when_user_context(di)
+    if body.screenshot or body.snapshot or body.capture_pdf:
+        context = get_context()
+        if context is None or context.active_company is None:
+            raise WsCommandError("forbidden", "Browser artifacts require a company", error_code="forbidden")
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
         if body.fresh_page:
@@ -495,19 +499,7 @@ async def control_observe(
     runtime = di.browser_runtime
     async with _agent_control_exclusive(runtime, session_id):
         page = await _lease_result(runtime.lease_manager.get_page_for_session(session_id))
-        payload: ControlObserveResponse = {
-            "session_id": session_id,
-            "url": page.url,
-            "snapshot": {
-                "schema": "browser.control.snapshot.v1",
-                "mode": "interactive",
-                "text": "",
-            },
-        }
-
-        # Observe должен работать на "готовой" странице: domcontentloaded достаточно.
-        # `networkidle` на Lightpanda и на сайтах с трекерами может не наступать (или падать),
-        # а observe не должен зависеть от аналитики/рекламы.
+        # Network idle is not guaranteed on sites with long-lived requests.
         try:
             await page.wait_for_load_state("domcontentloaded", timeout=10_000)
 
@@ -522,10 +514,9 @@ async def control_observe(
             "mode": "interactive",
             "text": snap_text,
         }
-        payload["snapshot"] = snapshot
         runtime.observe_store.update_refs(session_id, refs)
-        # if body.include_snapshot_refs:  # отключено
-        snapshot["refs"] = refs
+        if body.include_snapshot_refs:
+            snapshot["refs"] = refs
 
         _log_control_event(
             op="control.observe",
@@ -538,7 +529,7 @@ async def control_observe(
                 "include_snapshot_refs": body.include_snapshot_refs,
             },
         )
-        return payload
+        return {"session_id": session_id, "url": page.url, "snapshot": snapshot}
 
 
 @router.post("/sessions/{session_id}/action")

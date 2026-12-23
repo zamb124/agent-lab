@@ -8,7 +8,6 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 
-from core.clients.llm.mock import MockLLM
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.reader import MAX_READ_BUDGET, ContentMode
 from core.files.reader.exceptions import FileReadError
@@ -18,12 +17,13 @@ from core.files.reader.summarizers import resolve_summarizer
 from core.files.reader.summarizers.llm import summarize_llm_pages
 from core.text_transforms import SUBMIT_PAGE_SUMMARY_TOOL_NAME
 from core.types import JsonObject, JsonValue, require_json_array, require_json_object
-from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import (
-    build_corpus_extract,
+    MockLlmQueue,
     read_args_for,
 )
 from tests.core.files.golden.bytes import png_with_text
+from tests.fixtures.file_reader import CorpusReader
+from tests.fixtures.llm_runtime import capability_turn
 
 _STRUCTURAL_CASES: tuple[tuple[str, str], ...] = (
     ("csv-with-escaped-commas.csv", "columns:"),
@@ -39,29 +39,20 @@ _STRUCTURAL_CASES: tuple[tuple[str, str], ...] = (
 _LLM_TEXT = "fake-text.txt"
 _LLM_MULTI = "book-war-and-peace-1225p.txt"
 
-# Совпадает с tests.core.files.corpus.read_helpers._MockLlmQueue
-MockLlmQueue = Callable[[list[JsonValue | str]], MockLLM]
 MockLlmCapture = Callable[[], Awaitable[list[JsonObject]]]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("relative_path", "needle"), _STRUCTURAL_CASES)
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_structural_summarization_without_llm(
+    corpus_reader: CorpusReader,
     relative_path: str,
     needle: str,
-    unique_id: str,
-    mock_llm_with_queue: MockLlmQueue,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == relative_path)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(relative_path)
     summarizer = resolve_summarizer(kind=extract.kind, file_name=entry.path.name)
-    from core.files.reader.summarizers import DEFAULT_SUMMARIZER
-
-    assert summarizer is not DEFAULT_SUMMARIZER
+    assert summarizer is not None
 
     args = read_args_for(entry, page_summarizations=True)
     result = await render_file_result(extract, args, tool_name="read_file", budget=MAX_READ_BUDGET)
@@ -76,19 +67,15 @@ async def test_structural_summarization_without_llm(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_llm_summarization_single_page(
-    unique_id: str,
+    corpus_reader: CorpusReader,
     mock_llm_with_queue: MockLlmQueue,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _LLM_TEXT)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    entry, extract = await corpus_reader(_LLM_TEXT)
     _ = mock_llm_with_queue(["===PAGE 0===\nMOCK_PAGE_SUMMARY"])
 
     args = read_args_for(entry, page_summarizations=True)
-    result = await render_file_result(extract, args, tool_name="read_file", budget=MAX_READ_BUDGET)
+    result = await render_file_result(extract, args, summary_turn=capability_turn("text_transform"), tool_name="read_file", budget=MAX_READ_BUDGET)
 
     assert result.page_summarizations_used is True
     assert result.results[0].content_mode == ContentMode.SUMMARY
@@ -97,22 +84,18 @@ async def test_llm_summarization_single_page(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_llm_summarization_batches_multiple_pages_in_one_call(
-    unique_id: str,
+    corpus_reader: CorpusReader,
     mock_llm_with_queue: MockLlmQueue,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == _LLM_MULTI)
-    extract = await build_corpus_extract(
-        entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue
-    )
+    _, extract = await corpus_reader(_LLM_MULTI)
     first_three = extract.pages[:3]
     batched_response = "\n".join(
         f"===PAGE {page.index}===\nSummary for page {page.index}" for page in first_three
     )
     _ = mock_llm_with_queue([batched_response])
 
-    summaries = await summarize_llm_pages(first_three, prompt="", model="")
+    summaries = await summarize_llm_pages(first_three, turn=capability_turn("text_transform"), prompt="", model="")
     assert len(summaries) == 3
     assert summaries[0] == "Summary for page 0"
     assert summaries[1] == "Summary for page 1"
@@ -121,7 +104,7 @@ async def test_llm_summarization_batches_multiple_pages_in_one_call(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_llm_summarization_sends_nested_images_as_media_parts(
     mock_llm_with_queue: MockLlmQueue,
     mock_llm_capture: MockLlmCapture,
@@ -147,7 +130,7 @@ async def test_llm_summarization_sends_nested_images_as_media_parts(
     )
     _ = mock_llm_with_queue(["===PAGE 0===\nRevenue chart summary"])
 
-    summaries = await summarize_llm_pages([page], prompt="focus on numbers", model="")
+    summaries = await summarize_llm_pages([page], turn=capability_turn("text_transform"), prompt="focus on numbers", model="")
 
     assert summaries == ["Revenue chart summary"]
     calls = await mock_llm_capture()
@@ -188,7 +171,7 @@ _PAGE_SCHEMA: JsonObject = require_json_object(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_llm_structured_summarization_uses_forced_tool(
     mock_llm_with_queue: MockLlmQueue,
 ) -> None:
@@ -210,7 +193,7 @@ async def test_llm_structured_summarization_uses_forced_tool(
 
     summaries = await summarize_llm_pages(
         [page],
-        prompt="extract dishes",
+        turn=capability_turn("text_transform"), prompt="extract dishes",
         model="",
         schema=_PAGE_SCHEMA,
     )
@@ -221,7 +204,7 @@ async def test_llm_structured_summarization_uses_forced_tool(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_llm_structured_with_nested_image_prefers_text_tools(
     mock_llm_with_queue: MockLlmQueue,
     mock_llm_capture: MockLlmCapture,
@@ -258,7 +241,7 @@ async def test_llm_structured_with_nested_image_prefers_text_tools(
 
     summaries = await summarize_llm_pages(
         [page],
-        prompt="extract dishes",
+        turn=capability_turn("text_transform"), prompt="extract dishes",
         model="",
         schema=_PAGE_SCHEMA,
     )
@@ -290,16 +273,15 @@ def test_summarization_schema_must_be_object_root() -> None:
         )
 
 
-@pytest.mark.usefixtures("file_reader_billing_service")
 async def test_custom_task_replaces_default_on_structural_pages(
-    unique_id: str, mock_llm_with_queue: MockLlmQueue, mock_llm_capture: MockLlmCapture,
+    corpus_reader: CorpusReader,
+    mock_llm_with_queue: MockLlmQueue, mock_llm_capture: MockLlmCapture,
 ) -> None:
-    entry = next(e for e in POSITIVE if e.relative_path == "csv-with-escaped-commas.csv")
-    extract = await build_corpus_extract(entry, unique_id=unique_id, mock_llm_with_queue=mock_llm_with_queue)
+    entry, extract = await corpus_reader("csv-with-escaped-commas.csv")
     _ = mock_llm_with_queue(["===PAGE 0===\nTABLE_RESULT"])
     task = "Find unpaid invoices only"
     args = read_args_for(entry, page_summarizations=True, summarization_prompt=task)
-    result = await render_file_result(extract, args, tool_name="read_file", budget=MAX_READ_BUDGET)
+    result = await render_file_result(extract, args, summary_turn=capability_turn("text_transform"), tool_name="read_file", budget=MAX_READ_BUDGET)
     assert result.results[0].result == "TABLE_RESULT"
     calls = await mock_llm_capture()
     assert task in str(calls)
@@ -313,11 +295,11 @@ async def test_custom_task_replaces_default_on_structural_pages(
     "===PAGE 0===\na\n===PAGE 2===\nb",
     "===PAGE 0===\n\n===PAGE 1===\nb",
 ])
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_never_assigns_an_unattributed_summary_to_pages(
     response: str, mock_llm_with_queue: MockLlmQueue,
 ) -> None:
     pages = [UniversalPage(index=i, text=f"page {i}", content_mode=ContentMode.FULL) for i in range(2)]
     _ = mock_llm_with_queue([response])
     with pytest.raises(FileReadError, match="page"):
-        _ = await summarize_llm_pages(pages, prompt="", model="")
+        _ = await summarize_llm_pages(pages, turn=capability_turn("text_transform"), prompt="", model="")

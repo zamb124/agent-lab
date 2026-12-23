@@ -3,15 +3,17 @@
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from typing import Literal
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from core.ai.router_flow import ProxyScope, ProxyTurn, SignedRoute, authenticate_turn, turn_body_digest
 from core.types import JsonObject, parse_json_object
 from tests.fixtures.emulators import EmulatorServer
 
@@ -23,6 +25,7 @@ class ChatRequest:
     model: str
     headers: dict[str, str]
     body: JsonObject
+    route: SignedRoute
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,14 +34,27 @@ class OpenAIEmulator:
     models: dict[str, Reply] = field(default_factory=dict)
     requests: list[ChatRequest] = field(default_factory=list)
 
+    def turn(self) -> ProxyTurn:
+        turn = ProxyTurn.for_request(
+            company_id="test-company", user_id="test-user", request_id=str(uuid4()),
+            scope=ProxyScope(kind="execution", namespace="test", resource_id="test-resource"),
+        )
+        return replace(turn, url=self.base_url)
+
     async def chat(self, request: Request) -> Response:
-        body = parse_json_object(await request.body())
+        raw = await request.body()
+        body = parse_json_object(raw)
         model = str(body.get("model") or "")
-        self.requests.append(ChatRequest(model, dict(request.headers), body))
+        token = request.headers["authorization"].removeprefix("Bearer ")
+        route = authenticate_turn(token, turn_body_digest(raw)).route
+        assert route.model == model and route.method == "chat/completions"
+        self.requests.append(ChatRequest(model, dict(request.headers), body, route))
         respond = self.models.get(model)
         if respond is None:
             return JSONResponse({"error": f"unexpected model {model}"}, status_code=404)
-        return respond()
+        response = respond()
+        response.headers.setdefault("x-request-id", str(uuid4()))
+        return response
 
 
 @pytest.fixture
@@ -54,14 +70,21 @@ def json_reply(status: int, payload: JsonObject) -> Reply:
     return lambda: JSONResponse(payload, status_code=status)
 
 
+def router_refusal(status: int, *, retry_after: str | None = None) -> Response:
+    request_id = str(uuid4())
+    code = {429: "provider_rate_limited", 404: "provider_model_not_found"}[status]
+    headers = {"x-request-id": request_id, "x-linnex-model-refused": "true"}
+    if retry_after:
+        headers["retry-after"] = retry_after
+    return JSONResponse({"request_id": request_id, "error": {"code": code}}, status_code=status, headers=headers)
+
+
 def rate_limited(seconds: int, *, http_date: bool = False) -> Reply:
     def respond() -> Response:
         retry = str(seconds)
         if http_date:
             retry = format_datetime(datetime.now(UTC) + timedelta(seconds=seconds), usegmt=True)
-        return JSONResponse(
-            {"error": "rate_limited"}, status_code=429, headers={"Retry-After": retry}
-        )
+        return router_refusal(429, retry_after=retry)
 
     return respond
 

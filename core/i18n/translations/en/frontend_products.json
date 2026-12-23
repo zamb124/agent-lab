@@ -14,7 +14,7 @@
     "hero_badge": "{platformName} AI Router · Preview",
     "hero_title": "Free proxy for AI APIs",
     "hero_description": "Bring your own key and use one API. Proxy requests are free for individuals and teams across all supported providers.",
-    "preview": "Example",
+    "guide": "First request",
     "cta_try": "Request access",
     "lead_byok": "I want to connect AI Router using my provider key.",
     "lead_managed": "I want to use AI Router with platform billing.",

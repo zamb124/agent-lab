@@ -19,6 +19,7 @@ import { installFetchMock } from '../../helpers/mock-fetch.js';
 import { resetFactories } from '../../helpers/factory-fixtures.js';
 import { buildCtx, testEvent } from '../../helpers/bus-fixtures.js';
 import type { DispatchedRecord } from '../../helpers/bus-fixtures.js';
+import { speechConnection, speechProfiles } from '../../helpers/speech-profiles.js';
 import { prop } from '../../helpers/prop.js';
 
 const COMPANY_ID = 'acme';
@@ -88,21 +89,20 @@ describe('voice company providers resource', () => {
     });
 
     it('load нормализует items и раскладывает byKind', async () => {
-        fetchMock.respondJson('GET', PROVIDERS_URL, {
-            company_id: COMPANY_ID,
-            items: [
-                { kind: 'stt', provider: 'cloud_ru', model: 'general', secrets_meta: { api_key_set: true } },
-                { kind: 'tts', provider: 'litserve' },
-            ],
-        });
+        const connections = [speechConnection()];
+        fetchMock.respondJson('GET', PROVIDERS_URL, speechProfiles(COMPANY_ID, [
+            { kind: 'stt', provider: 'cloud_ru', model: 'openai/whisper-large-v3', secrets_meta: { api_key_set: true } },
+            { kind: 'tts', provider: 'inference', secrets_meta: null },
+        ], connections));
         const dispatched = await runOp(companyVoiceProvidersLoadOp, { company_id: COMPANY_ID });
         const result = succeeded(companyVoiceProvidersLoadOp, dispatched);
+        expect(prop(result, 'connections')).toEqual(connections);
         expect(resultItems(result)).toHaveLength(2);
         expect(resultItems(result)[0]).toMatchObject({
             kind: 'stt',
             provider: 'cloud_ru',
-            model: 'general',
-            secrets_meta: { api_key_set: true, client_secret_set: false, folder_id: null },
+            model: 'openai/whisper-large-v3',
+            secrets_meta: { api_key_set: true },
         });
         expect(prop(resultItems(result)[1], 'secrets_meta')).toBeNull();
         const state = companyVoiceProvidersLoadOp.reducer(
@@ -110,7 +110,17 @@ describe('voice company providers resource', () => {
             testEvent(companyVoiceProvidersLoadOp.events.SUCCEEDED, { result }),
         );
         expect(prop(prop(state.byKind, 'stt'), 'provider')).toBe('cloud_ru');
-        expect(prop(prop(state.byKind, 'tts'), 'provider')).toBe('litserve');
+        expect(prop(prop(state.byKind, 'tts'), 'provider')).toBe('inference');
+    });
+
+    it('отклоняет неверные поля статуса ключа до записи в состояние', async () => {
+        for (const secrets_meta of [{ api_key_set: 'yes' }, { api_key_set: true, api_key: 'invalid' }]) {
+            fetchMock.respondJson('GET', PROVIDERS_URL, {
+                ...speechProfiles(COMPANY_ID),
+                items: [{ kind: 'stt', provider: 'cloud_ru', secrets_meta }],
+            });
+            await rejects(companyVoiceProvidersLoadOp, { company_id: COMPANY_ID }, 'invalid secrets_meta');
+        }
     });
 
     it('load без company_id и с битым ответом бросает, а не отдаёт тихий пустой список', async () => {
@@ -119,11 +129,22 @@ describe('voice company providers resource', () => {
         await rejects(companyVoiceProvidersLoadOp, { company_id: COMPANY_ID }, 'response.items required');
     });
 
+    it('требует список подключений Router и проверяет каждое подключение', async () => {
+        const payload = { company_id: COMPANY_ID };
+        fetchMock.respondJson('GET', PROVIDERS_URL, { ...payload, items: [] });
+        await rejects(companyVoiceProvidersLoadOp, payload, 'response.connections required');
+        fetchMock.respondJson('GET', PROVIDERS_URL, {
+            ...speechProfiles(COMPANY_ID),
+            connections: [{ ...speechConnection(), kind: 'unknown' }],
+        });
+        await rejects(companyVoiceProvidersLoadOp, payload, 'Invalid speech connection');
+    });
+
     it('upsert шлёт нормализованное тело и возвращает item; remove отдаёт deleted', async () => {
         fetchMock.respondJson('PUT', `${PROVIDERS_URL}/tts`, {
             kind: 'tts',
-            provider: 'yandex',
-            voice: 'alena',
+            provider: 'cloud_ru',
+            voice: 'alloy',
             sample_rate: 48000,
         });
         const upserted = succeeded(
@@ -131,16 +152,16 @@ describe('voice company providers resource', () => {
             await runOp(companyVoiceProvidersUpsertOp, {
                 company_id: COMPANY_ID,
                 kind: 'tts',
-                provider: 'yandex',
-                voice: 'alena',
+                provider: 'cloud_ru',
+                voice: 'alloy',
                 model: '',
                 sample_rate: 48000,
                 secrets: { api_key: 'k' },
             }),
         );
-        expect(upserted).toMatchObject({ kind: 'tts', provider: 'yandex', voice: 'alena', model: null });
+        expect(upserted).toMatchObject({ kind: 'tts', provider: 'cloud_ru', voice: 'alloy', model: null });
         const body = bodyJson(fetchMock.calls[0]);
-        expect(body).toMatchObject({ provider: 'yandex', voice: 'alena', model: null, secrets: { api_key: 'k' } });
+        expect(body).toMatchObject({ provider: 'cloud_ru', voice: 'alloy', model: null, secrets: { api_key: 'k' } });
 
         await rejects(
             companyVoiceProvidersUpsertOp,

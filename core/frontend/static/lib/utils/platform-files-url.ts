@@ -18,7 +18,6 @@ export const PLATFORM_FILES_ROUTE_SEGMENTS = Object.freeze(
         'documents',
         'wiki',
         'worktracker',
-        'litserve',
         'stock',
         'search',
         'shop',

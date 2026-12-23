@@ -13,11 +13,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import sys
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -31,11 +33,12 @@ PROTO_PATH_IN_REPO = "specification/a2a.proto"
 def _http_get(url: str) -> bytes:
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": "agent-lab-a2a-fixture-pin/1.0"},
+        headers={"User-Agent": "agent-lab-a2a-fixture-pin/1.0", "Accept-Encoding": "gzip"},
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            return response.read()
+            payload = response.read()
+            return gzip.decompress(payload) if response.headers.get("Content-Encoding") == "gzip" else payload
     except urllib.error.HTTPError as exc:
         raise RuntimeError(f"HTTP {exc.code} for {url}") from exc
 
@@ -76,12 +79,18 @@ def _parse_version_file(text: str) -> dict[str, str]:
     return parsed
 
 
+def _fetch_fixtures(tag: str, commit: str) -> tuple[bytes, bytes]:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        proto = pool.submit(_http_get, _proto_url(commit))
+        schema = pool.submit(_http_get, _json_url(tag))
+        return proto.result(), schema.result()
+
+
 def pin(*, tag: str, commit: str) -> None:
     FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
     (FIXTURES_DIR / "examples").mkdir(parents=True, exist_ok=True)
 
-    proto_bytes = _http_get(_proto_url(commit))
-    json_bytes = _http_get(_json_url(tag))
+    proto_bytes, json_bytes = _fetch_fixtures(tag, commit)
     # Fail closed: JSON must parse.
     json.loads(json_bytes.decode("utf-8"))
 
@@ -148,8 +157,7 @@ def check_remote(*, tag: str, commit: str) -> int:
     local_proto_sha = _sha256(proto_path.read_bytes())
     local_json_sha = _sha256(json_path.read_bytes())
 
-    remote_proto = _http_get(_proto_url(commit))
-    remote_json = _http_get(_json_url(tag))
+    remote_proto, remote_json = _fetch_fixtures(tag, commit)
     if _sha256(remote_proto) != local_proto_sha:
         print("FAIL: a2a.proto drift vs remote pin", file=sys.stderr)
         return 1

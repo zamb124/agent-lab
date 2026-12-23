@@ -7,23 +7,22 @@ import pymupdf
 import pytest
 from oxyde import execute_raw
 
-from apps.flows.tools.builtin_catalog import builtin_tools
 from apps.flows.tools.files.files import read_file
 from apps.rag.models import SearchResponse
 from core.capabilities.rag_capabilities import RAG
 from core.clients.rag_client import RagClient
-from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient, ServiceClientError
 from core.context import require_context
-from core.errors.boundary import PlatformConflictError
+from core.errors.boundary import InvalidOperationArguments, PlatformConflictError
 from core.files.checksum import compute_content_checksum_sha256
 from core.files.models import FileRecord
 from core.files.reader.models import ReadFileEnvelope
 from core.files.selection import FileSelection
 from core.rag.models import DocumentProcessingStatus, VectorDocument
-from core.types import JsonObject
+from core.types import JsonObject, parse_json_object, require_json_object
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.fixtures.auth import service_client_asgi_auth_context
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
 from tests.office.access_helpers import (
     create_private_catalog,
@@ -37,6 +36,7 @@ pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq, pytest.mark.usefixtu
 
 
 async def test_three_versions_before_top_k_in_thousand(
+    builtin_tool: BuiltinTool,
     rag_client, rag_worker, unique_namespace_name, auth_headers_system,
 ):
     headers = auth_headers_system
@@ -63,10 +63,10 @@ async def test_three_versions_before_top_k_in_thousand(
         """
         INSERT INTO vector_documents (
             vector_document_id, namespace_id, company_id, document_id, document_name, content,
-            embedding, embedding_model, chunk_index, total_chunks, metadata, created_at, updated_at
+            embedding, embedding_space, chunk_index, total_chunks, metadata, created_at, updated_at
         )
         SELECT md5(v.vector_document_id || n::text), namespace_id, company_id,
-               'excluded-' || n::text, document_name, content, embedding, embedding_model,
+               'excluded-' || n::text, document_name, content, embedding, embedding_space,
                chunk_index, total_chunks, metadata || jsonb_build_object('document_id','excluded-' || n::text),
                created_at, updated_at
         FROM vector_documents v CROSS JOIN generate_series(1,996) n
@@ -122,7 +122,7 @@ async def test_three_versions_before_top_k_in_thousand(
             "namespace_id": ns, "query": query, "refs": [refs[1]],
             "channels": {"semantic": True, "lexical": False}, "rerank": False,
         }
-        tool = builtin_tools()["rag_search"].with_dependencies([SandboxClient(http)])
+        tool = builtin_tool("rag_search")
         found = SearchResponse.model_validate(await tool.run(args, state))
         assert [hit.document_id for hit in found.results] == [refs[1]["file_id"]]
         citation = found.results[0].ref
@@ -133,11 +133,15 @@ async def test_three_versions_before_top_k_in_thousand(
         assert [hit.ref for hit in narrowed.results] == [citation]
         excluded = SearchResponse.model_validate(await tool.run({**args, "collection_id": "other"}, state))
         assert not excluded.results
-        with pytest.raises(ServiceClientError) as error:
+        with pytest.raises(InvalidOperationArguments) as error:
             await tool.run({"namespace_id": ns, "query": query}, state)
-        assert error.value.status_code == 400
-        assert "collection or files" in (error.value.response_text or "")
-        opened = ReadFileEnvelope.model_validate(await read_file.with_dependencies([SandboxClient(http)]).run(
+        cause = error.value.__cause__
+        assert isinstance(cause, ServiceClientError)
+        assert cause.status_code == 400 and cause.response_text
+        rejection = parse_json_object(cause.response_text, "rag_search rejection")
+        assert rejection["error_code"] == InvalidOperationArguments.error_code
+        assert rejection["detail"] == str(error.value) == "Select a collection or files for search"
+        opened = ReadFileEnvelope.model_validate(await builtin_tool(read_file.name).run(
             {"refs": [citation.model_dump(mode="json")], "allow_models": False}, state
         ))
         assert opened.success, opened
@@ -162,6 +166,7 @@ async def test_three_versions_before_top_k_in_thousand(
 
 
 async def test_search_opens_only_cited_page_in_read_file(
+    builtin_tool: BuiltinTool,
     rag_client, rag_worker, unique_namespace_name, auth_headers_system,
 ):
     headers = auth_headers_system
@@ -199,7 +204,7 @@ async def test_search_opens_only_cited_page_in_read_file(
         state = workflow_state(
             flow_id="files_read_e2e_flow", files=[], user_id=require_context().user.user_id
         )
-        opened = ReadFileEnvelope.model_validate(await read_file.with_dependencies([SandboxClient(ServiceClient())]).run(
+        opened = ReadFileEnvelope.model_validate(await builtin_tool(read_file.name).run(
             {"refs": [citation], "allow_models": False}, state
         ))
     assert opened.success, opened
@@ -408,7 +413,9 @@ async def test_parallel_namespace_indexes_keep_distinct_status_and_lifetime(
                     "namespace_id": namespace, "document_id": fid,
                 })
                 assert batch == {"statuses": {fid: status}}
-                assert status["task_id"] == second and status["extra_metadata"]["indexing_run_count"] == 1
+                current = require_json_object(status)
+                assert current["task_id"] == second
+                assert require_json_object(current["extra_metadata"])["indexing_run_count"] == 1
     assert await FileRecord.get(fid) is not None
 
 

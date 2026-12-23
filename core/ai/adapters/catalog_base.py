@@ -1,82 +1,37 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import re
 from abc import ABC
-from typing import override
-from urllib.parse import quote
+from decimal import Decimal, InvalidOperation
+from typing import Literal, override
 
-import httpx2
+from httpx2 import HTTPError
 
 from core.ai.adapters.base import AIProviderAdapter
-from core.ai.models import AIModelRecord, AIRuntimeEndpoint
+from core.ai.inference import dimension_probe, invoke, router_root
+from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
+from core.ai.provider_error import router_error_code
 from core.ai.providers import (
-    LLM_CAPABILITIES,
-    LLM_PROVIDER_DEFAULT_MODELS_URLS,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
-    PROVIDER_LITSERVE,
+    PROVIDER_INFERENCE,
+    ZERO_PRICE_LLM_PROVIDER_SLUGS,
     AICapability,
 )
 from core.config.llm_openai_compat import (
+    ConfiguredLLMProvider,
     collect_provider_api_keys,
-    first_provider_api_key,
     llm_provider_block,
     provider_is_configured_for_free_pool,
-    resolve_provider_openai_v1_base_url,
-    yandex_llm_openai_root_from_provider_cfg,
-    yandex_provider_http_headers,
 )
-from core.config.models import (
-    BothubProviderConfig,
-    CailaProviderConfig,
-    CerebrasProviderConfig,
-    DeepInfraProviderConfig,
-    GoogleLLMProviderConfig,
-    GroqProviderConfig,
-    HuggingFaceProviderConfig,
-    MistralProviderConfig,
-    NvidiaProviderConfig,
-    OpenAIProviderConfig,
-    OpenRouterProviderConfig,
-    SambaNovaProviderConfig,
-    YandexLLMProviderConfig,
-    ZAIProviderConfig,
-)
-from core.config.openai_v1_base_url import (
-    openai_v1_base_url,
-    provider_litserve_sdk_api_key,
-)
-from core.http import ProxyStrategy
-from core.http.client import http_header_text, request_with_strategy
+from core.config.models import YandexLLMProviderConfig
 from core.logging import get_logger
 from core.types import JsonArray, JsonObject, JsonValue, parse_json_value, require_json_object
 
 logger = get_logger(__name__)
 
-
-def string_headers_json(headers: dict[str, str]) -> JsonObject:
-    payload: JsonObject = {}
-    for key, value in headers.items():
-        payload[key] = value
-    return payload
-
-ConfiguredLLMProvider = (
-    OpenAIProviderConfig
-    | OpenRouterProviderConfig
-    | BothubProviderConfig
-    | YandexLLMProviderConfig
-    | GroqProviderConfig
-    | CerebrasProviderConfig
-    | GoogleLLMProviderConfig
-    | HuggingFaceProviderConfig
-    | NvidiaProviderConfig
-    | MistralProviderConfig
-    | ZAIProviderConfig
-    | SambaNovaProviderConfig
-    | DeepInfraProviderConfig
-    | CailaProviderConfig
-)
 
 _DIMENSION_RE = re.compile(
     r"(?:vector\s+dimension|embedding\s+dimension|dimension|dimensions)\D{0,16}(\d{2,5})",
@@ -112,18 +67,6 @@ class AIProviderAdapterError(RuntimeError):
 class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
     def __init__(self, settings: AiPlatformConfig) -> None:
         self._settings: AiPlatformConfig = settings
-
-    @override
-    def runtime_endpoint(self, capability: AICapability) -> AIRuntimeEndpoint:
-        base_url = resolve_provider_openai_v1_base_url(self._settings.llm, self.provider)
-        endpoint_url = f"{base_url.rstrip('/')}/rerank" if capability == AICapability.RERANK else None
-        return AIRuntimeEndpoint(
-            provider=self.provider,
-            capability=capability,
-            base_url=base_url,
-            endpoint_url=endpoint_url,
-            headers=string_headers_json(self.provider_model_list_headers()),
-        )
 
     @staticmethod
     def _json_str(value: JsonValue) -> str | None:
@@ -173,38 +116,30 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         return {}
 
     @staticmethod
-    def _float_zero(value: JsonValue | None) -> bool:
-        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
-            raise ValueError("pricing value must be number or numeric string")
-        return float(value) == 0.0
-
-    @classmethod
-    def _pricing_is_free(cls, item: JsonObject) -> bool | None:
-        pricing_raw = item.get("pricing")
-        if not isinstance(pricing_raw, dict):
+    def _pricing_is_free(item: JsonObject) -> bool | None:
+        pricing = item.get("pricing")
+        if pricing is None:
             return None
-        pricing = require_json_object(pricing_raw, "provider.model.pricing")
-        price_fields = ("prompt", "completion", "input", "output", "request", "image")
-        present_values: list[JsonValue] = []
-        for field in price_fields:
-            if field not in pricing:
-                continue
-            value = pricing.get(field)
-            if value is None:
-                continue
-            present_values.append(value)
-        if not present_values:
-            return None
-        return all(cls._float_zero(value) for value in present_values)
-
-    @classmethod
-    def _record_is_free(cls, item: JsonObject, model_id: str) -> bool | None:
-        pricing = cls._pricing_is_free(item)
-        if pricing is True:
-            return True
-        if pricing is False:
+        if not isinstance(pricing, dict) or not pricing:
             return False
-        if model_id.lower().endswith(":free"):
+        # Zero text rates alone say nothing about image output, cached input,
+        # audio or tiered pricing. Only a flat, entirely zero tariff is free.
+        for value in pricing.values():
+            if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+                return False
+            try:
+                if not Decimal(str(value)).is_zero():
+                    return False
+            except InvalidOperation:
+                return False
+        return any(key in pricing for key in ("prompt", "completion", "input", "output", "request", "image"))
+
+    @classmethod
+    def _record_is_free(cls, item: JsonObject, provider: str, model_id: str) -> bool | None:
+        pricing = cls._pricing_is_free(item)
+        if pricing is not None:
+            return pricing
+        if provider in ZERO_PRICE_LLM_PROVIDER_SLUGS and model_id.endswith(":free"):
             return True
         return None
 
@@ -236,6 +171,16 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         if native_dimension == storage_dimension:
             return storage_dimension
         return None
+
+    @staticmethod
+    def _chat_capabilities(*, vision: bool) -> set[AICapability]:
+        roles = {
+            AICapability.LLM_CHAT, AICapability.LLM_SUMMARIZE,
+            AICapability.LLM_FORMAT_MARKDOWN, AICapability.LLM_CODEGEN,
+        }
+        if vision:
+            roles.add(AICapability.LLM_VISION)
+        return roles
 
     @classmethod
     def _capabilities_from_model_item(
@@ -270,7 +215,8 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             capabilities.add(AICapability.RERANK)
 
         if "image" in output_set:
-            capabilities.add(AICapability.IMAGE_GEN)
+            if "text" in input_set:
+                capabilities.add(AICapability.IMAGE_GEN)
             if "image" in input_set:
                 capabilities.add(AICapability.IMAGE_EDIT)
 
@@ -280,19 +226,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             or (not output_set and not capabilities)
         )
         if can_generate_text and not capabilities.intersection({AICapability.EMBEDDING, AICapability.RERANK}):
-            capabilities.update(
-                {
-                    AICapability.LLM_CHAT,
-                    AICapability.LLM_SUMMARIZE,
-                    AICapability.LLM_FORMAT_MARKDOWN,
-                    AICapability.LLM_CODEGEN,
-                }
-            )
-            if "image" in input_set:
-                capabilities.add(AICapability.LLM_VISION)
-
-        if not capabilities:
-            capabilities.update(LLM_CAPABILITIES)
+            capabilities.update(cls._chat_capabilities(vision="image" in input_set))
 
         return tuple(cap for cap in AICapability if cap in capabilities)
 
@@ -301,17 +235,11 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         item: JsonObject,
         *,
         provider: str,
-        primary_key: str,
-        fallback_key: str | None = None,
         forced_capabilities: tuple[AICapability, ...] = (),
         forced_input_modalities: tuple[str, ...] = (),
         forced_output_modalities: tuple[str, ...] = (),
     ) -> AIModelRecord | None:
-        model_id = self._model_id_from_object(
-            item,
-            primary_key=primary_key,
-            fallback_key=fallback_key,
-        )
+        model_id = self._json_str(item.get("id"))
         if model_id is None:
             return None
         if provider == "google":
@@ -356,7 +284,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             "structured_outputs" in supported_parameters
             or "json_schema" in supported_parameters
         )
-        is_free = self._record_is_free(item, model_id)
+        is_free = self._record_is_free(item, provider, model_id)
         raw = require_json_object(item, f"{provider}.model.{model_id}")
         return AIModelRecord(
             model_id=model_id,
@@ -378,28 +306,11 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             payload=raw,
         )
 
-    @classmethod
-    def _model_id_from_object(
-        cls,
-        item: JsonObject,
-        *,
-        primary_key: str,
-        fallback_key: str | None = None,
-    ) -> str | None:
-        primary = cls._json_str(item.get(primary_key))
-        if primary is not None:
-            return primary
-        if fallback_key is None:
-            return None
-        return cls._json_str(item.get(fallback_key))
-
     def _records_from_array(
         self,
         items: JsonArray,
         *,
         provider: str,
-        primary_key: str,
-        fallback_key: str | None = None,
         forced_capabilities: tuple[AICapability, ...] = (),
         forced_input_modalities: tuple[str, ...] = (),
         forced_output_modalities: tuple[str, ...] = (),
@@ -410,8 +321,6 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             record = self._record_from_model_item(
                 item,
                 provider=provider,
-                primary_key=primary_key,
-                fallback_key=fallback_key,
                 forced_capabilities=forced_capabilities,
                 forced_input_modalities=forced_input_modalities,
                 forced_output_modalities=forced_output_modalities,
@@ -420,33 +329,11 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                 records.append(record)
         return records
 
-    def _extract_openai_compatible_model_records(
-        self,
-        payload: JsonObject,
-        provider: str,
-    ) -> list[AIModelRecord]:
-        data = payload.get("data")
+    def _extract_provider_model_records(self, payload: JsonValue) -> list[AIModelRecord]:
+        data = require_json_object(payload, f"{self.provider}.models.response").get("data")
         if not isinstance(data, list):
-            raise ValueError(f"{provider} models response: data must be an array")
-        return self._records_from_array(data, provider=provider, primary_key="id")
-
-    def _extract_bothub_model_records(self, payload: JsonValue) -> list[AIModelRecord]:
-        if isinstance(payload, list):
-            items = payload
-        elif isinstance(payload, dict):
-            data = payload.get("data")
-            if not isinstance(data, list):
-                raise ValueError("bothub models response: data must be an array")
-            items = data
-        else:
-            raise ValueError("bothub models response must be object or array")
-        return self._records_from_array(items, provider="bothub", primary_key="name", fallback_key="id")
-
-    def _extract_provider_model_records(self, payload: JsonValue, provider: str) -> list[AIModelRecord]:
-        if provider == "bothub":
-            return self._extract_bothub_model_records(payload)
-        payload_object = require_json_object(payload, f"{provider}.models.response")
-        return self._extract_openai_compatible_model_records(payload_object, provider)
+            raise ValueError(f"{self.provider} models response: data must be an array")
+        return self._records_from_array(data, provider=self.provider)
 
     def _with_image_model_seed_records(
         self,
@@ -464,7 +351,6 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         seeds = self._records_from_array(
             [{"id": model_id} for model_id in image_models],
             provider=self.provider,
-            primary_key="id",
             forced_input_modalities=("text", "image"),
             forced_output_modalities=("text", "image"),
         )
@@ -479,11 +365,9 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             if existing is None:
                 merged[record.model_id] = record
                 continue
-            if existing.is_free is True or record.is_free is True:
-                is_free: bool | None = True
-            elif existing.is_free is None and record.is_free is None:
-                is_free = None
-            else:
+            # Paid evidence from any endpoint takes precedence, independent of import order.
+            is_free = existing.is_free if record.is_free is None else record.is_free
+            if existing.is_free is False:
                 is_free = False
             catalog_payload: JsonObject
             if existing.payload == record.payload:
@@ -509,7 +393,7 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
                         existing.supports_structured_output or record.supports_structured_output
                     ),
                     "is_free": is_free,
-                    "free_reason": existing.free_reason or record.free_reason,
+                    "free_reason": (existing.free_reason or record.free_reason) if is_free else None,
                     "artificial_analysis": record.artificial_analysis or existing.artificial_analysis,
                     "metadata_status": (
                         "verified"
@@ -522,87 +406,30 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
         return list(merged.values())
 
     async def _fetch_provider_catalog_payload(
-        self,
-        *,
-        url: str,
-        headers: dict[str, str],
+        self, *, section: Literal["catalog", "images", "embeddings", "rerank", "benchmarks", "feature-extraction"] = "catalog",
         response_label: str,
-        params: dict[str, str] | None = None,
     ) -> JsonValue:
-        response: httpx2.Response | None = None
-        for attempt_index in range(3):
-            response = await request_with_strategy(
-                "GET",
-                url,
-                headers=headers,
-                params=params,
-                timeout=30.0,
-                strategy=ProxyStrategy.SMART,
-                direct_attempts=3,
-                proxy_attempts=3,
-            )
-            if response.status_code != 429 or attempt_index == 2:
-                break
-            retry_after = http_header_text(response.headers, "retry-after")
-            try:
-                retry_delay = float(retry_after) if retry_after is not None else 0.0
-            except ValueError:
-                retry_delay = 0.0
-            await asyncio.sleep(min(max(retry_delay, 1.0 + attempt_index), 5.0))
-        if response is None:
-            raise AIProviderAdapterError(f"{self.provider} models response was not received")
         try:
-            _ = response.raise_for_status()
-        except httpx2.HTTPStatusError as exc:
+            response = await invoke(
+                "models", {"model": section}, provider=self.provider, purpose="discovery", timeout=105,
+            )
+        except (HTTPError, OSError) as exc:
+            raise AIProviderAdapterError(f"{self.provider} catalog unavailable through Router") from exc
+        if response.status_code != 200:
+            reason = " (upstream timeout)" if router_error_code(response) == "upstream_timeout" else ""
             raise AIProviderAdapterError(
-                f"{self.provider} models response: HTTP {exc.response.status_code}",
-                status_code=exc.response.status_code,
-            ) from exc
+                f"{self.provider} models response: HTTP {response.status_code}{reason}", status_code=response.status_code,
+            )
         return parse_json_value(response.content, response_label)
 
     def _configured_llm_provider(self) -> ConfiguredLLMProvider | None:
         return llm_provider_block(self._settings.llm, self.provider)
 
-    def _provider_models_url(self, cfg: ConfiguredLLMProvider) -> str:
-        configured_models_url = cfg.models_url
-        if isinstance(configured_models_url, str) and configured_models_url.strip():
-            return configured_models_url.strip()
-        if isinstance(cfg, YandexLLMProviderConfig):
-            return f"{yandex_llm_openai_root_from_provider_cfg(cfg).rstrip('/')}/models"
-        configured_base_url = cfg.base_url
-        if isinstance(configured_base_url, str) and configured_base_url.strip():
-            return f"{configured_base_url.strip().rstrip('/')}/models"
-        default_models_url = LLM_PROVIDER_DEFAULT_MODELS_URLS.get(self.provider)
-        if default_models_url is None:
-            raise ValueError(f"{self.provider} models_url is not configured")
-        return default_models_url
-
-    def provider_model_list_headers(self) -> dict[str, str]:
-        cfg = self._configured_llm_provider()
-        if cfg is None:
-            raise ValueError(f"{self.provider} provider config is not configured")
-        api_key = first_provider_api_key(cfg)
-        headers = {"Content-Type": "application/json"}
-        if isinstance(cfg, YandexLLMProviderConfig):
-            return {
-                **yandex_provider_http_headers(cfg),
-                "Content-Type": "application/json",
-            }
-        headers["Authorization"] = f"Bearer {api_key}"
-        if isinstance(cfg, OpenRouterProviderConfig):
-            site_url = cfg.site_url
-            site_name = cfg.site_name
-            if site_url.strip():
-                headers["HTTP-Referer"] = site_url.strip()
-            if site_name.strip():
-                headers["X-Title"] = site_name.strip()
-        return headers
-
     @override
     def is_configured(self) -> bool:
-        if self.provider == PROVIDER_LITSERVE:
+        if self.provider == PROVIDER_INFERENCE:
             try:
-                _ = self._provider_litserve_openai_v1_base_url()
+                _ = router_root()
             except (AttributeError, ValueError):
                 return False
             return True
@@ -616,130 +443,44 @@ class BaseModelCatalogAdapter(AIProviderAdapter, ABC):
             return isinstance(folder_id, str) and bool(folder_id.strip())
         return True
 
-    def embedding_probe_url(self) -> str:
-        if self.provider == PROVIDER_LITSERVE:
-            return f"{self._provider_litserve_openai_v1_base_url().rstrip('/')}/embeddings"
-        return f"{resolve_provider_openai_v1_base_url(self._settings.llm, self.provider).rstrip('/')}/embeddings"
-
-    def embedding_probe_headers(self) -> dict[str, str]:
-        if self.provider == PROVIDER_LITSERVE:
-            return self._provider_litserve_model_list_headers()
-        cfg = self._configured_llm_provider()
-        if cfg is None:
-            raise ValueError(f"{self.provider} provider config is not configured")
-        if self.provider == "google":
-            api_key = first_provider_api_key(cfg)
-            return {
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-            }
-        return self.provider_model_list_headers()
-
     def embedding_probe_timeout_seconds(self) -> float:
         return _EMBEDDING_PROBE_TIMEOUT_SECONDS
 
-    def _provider_litserve_model_list_headers(self) -> dict[str, str]:
-        return {
-            "Authorization": f"Bearer {provider_litserve_sdk_api_key()}",
-            "Content-Type": "application/json",
-        }
-
-    def _provider_litserve_openai_v1_base_url(self) -> str:
-        return openai_v1_base_url(
-            self._settings.server.get_service_url("provider_litserve")
-        )
-
     @staticmethod
-    def _huggingface_feature_extraction_probe_url(model_id: str) -> str:
-        model_path = quote(model_id, safe="")
-        return (
-            "https://router.huggingface.co/hf-inference/models/"
-            f"{model_path}/pipeline/feature-extraction"
-        )
-
-    @classmethod
-    def _dimension_from_embedding_payload(cls, value: JsonValue) -> int | None:
+    def _dimension_from_embedding_payload(value: JsonValue) -> int | None:
+        while isinstance(value, list) and len(value) == 1 and isinstance(value[0], list):
+            value = value[0]
         if not isinstance(value, list) or not value:
             return None
-        if all(isinstance(item, (int, float)) and not isinstance(item, bool) for item in value):
-            return len(value)
-        first = value[0]
-        if isinstance(first, list):
-            return cls._dimension_from_embedding_payload(first)
-        return None
+        if not all(isinstance(item, (int, float)) and not isinstance(item, bool) and math.isfinite(item) for item in value):
+            return None
+        return len(value)
 
     @override
     async def probe_embedding_dimension(self, model_id: str) -> int | None:
-        if self.provider == "huggingface":
-            return await self._probe_huggingface_embedding_dimension(model_id)
         try:
-            response = await request_with_strategy(
-                "POST",
-                self.embedding_probe_url(),
-                headers=self.embedding_probe_headers(),
-                json={"model": model_id, "input": "dimension probe"},
-                timeout=self.embedding_probe_timeout_seconds(),
-                strategy=ProxyStrategy.SMART,
-                direct_attempts=1,
-                proxy_attempts=2,
+            response = await invoke(
+                "embeddings", dimension_probe(model_id), provider=self.provider,
+                timeout=self.embedding_probe_timeout_seconds(), purpose="probe",
             )
-        except (httpx2.HTTPError, OSError, ValueError) as exc:
-            logger.info(
-                "model_catalog.embedding_probe_failed",
-                provider=self.provider,
-                model_id=model_id,
-                error=str(exc),
-            )
+            if response.status_code != 200:
+                logger.info("model_catalog.embedding_probe_rejected", provider=self.provider,
+                            model_id=model_id, status_code=response.status_code)
+                return None
+            payload = parse_json_value(response.content, "embedding_probe.response")
+            if self.provider == "huggingface":
+                return self._dimension_from_embedding_payload(payload)
+            data = require_json_object(payload, "embedding_probe.response").get("data")
+            if not isinstance(data, list) or len(data) != 1:
+                return None
+            first = require_json_object(data[0], "embedding_probe.data[0]")
+            if first.get("index", 0) != 0:
+                return None
+            return self._dimension_from_embedding_payload(first.get("embedding"))
+        except (HTTPError, OSError, ValueError, TypeError, OverflowError) as exc:
+            logger.info("model_catalog.embedding_probe_failed", provider=self.provider,
+                        model_id=model_id, error=type(exc).__name__)
             return None
-        if response.status_code != 200:
-            logger.info(
-                "model_catalog.embedding_probe_rejected",
-                provider=self.provider,
-                model_id=model_id,
-                status_code=response.status_code,
-            )
-            return None
-        payload = parse_json_value(response.content, f"{self.provider}.embedding_probe.response")
-        payload_object = require_json_object(payload, f"{self.provider}.embedding_probe.response")
-        data = payload_object.get("data")
-        if not isinstance(data, list) or not data:
-            return None
-        first = require_json_object(data[0], f"{self.provider}.embedding_probe.data[0]")
-        embedding = first.get("embedding")
-        if not isinstance(embedding, list):
-            return None
-        return len(embedding)
-
-    async def _probe_huggingface_embedding_dimension(self, model_id: str) -> int | None:
-        try:
-            response = await request_with_strategy(
-                "POST",
-                self._huggingface_feature_extraction_probe_url(model_id),
-                headers=self.embedding_probe_headers(),
-                json={"inputs": "dimension probe"},
-                timeout=_EMBEDDING_PROBE_TIMEOUT_SECONDS,
-                strategy=ProxyStrategy.SMART,
-                direct_attempts=1,
-                proxy_attempts=2,
-            )
-        except (httpx2.HTTPError, OSError, ValueError) as exc:
-            logger.info(
-                "model_catalog.embedding_probe_failed",
-                provider="huggingface",
-                model_id=model_id,
-                error=str(exc),
-            )
-            return None
-        if response.status_code != 200:
-            logger.info(
-                "model_catalog.embedding_probe_rejected",
-                provider="huggingface",
-                model_id=model_id,
-                status_code=response.status_code,
-            )
-            return None
-        payload = parse_json_value(response.content, "huggingface.embedding_probe.response")
-        return self._dimension_from_embedding_payload(payload)
 
     async def _probe_embedding_dimensions(
         self,

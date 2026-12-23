@@ -17,7 +17,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 const DASHBOARD_SERVICES = PLATFORM_SERVICES.filter((s) => s.id !== 'frontend');
-const SYSTEM_ONLY_SERVICE_IDS = new Set(['grafana', 'litserve']);
+const SYSTEM_ONLY_SERVICE_IDS = new Set(['grafana']);
 
 /**
  * @param {string} nameKey
@@ -84,21 +84,13 @@ export class DashboardServicesGrid extends PlatformElement {
         super();
         this._status = this.useOp('frontend/services_status_load');
         this._activeCompanyId = this.select((s) => s.auth.activeCompanyId);
-        this._bootstrapped = false;
     }
     private _status: OpController;
     private _activeCompanyId: SelectController<any>;
-    private _bootstrapped: boolean;
 
 
     _visibleServices(activeCompanyId: string | null) {
         return DASHBOARD_SERVICES.filter((svc) => activeCompanyId === 'system' || !SYSTEM_ONLY_SERVICE_IDS.has(svc.id));
-    }
-
-    override updated() {
-        if (this._bootstrapped) return;
-        this._bootstrapped = true;
-        this._status.run(null);
     }
 
     _healthForService(statusResult: unknown, healthName: string) {
@@ -120,7 +112,6 @@ export class DashboardServicesGrid extends PlatformElement {
     _serviceTiles(activeCompanyId: string | null) {
         const visible = this._visibleServices(activeCompanyId);
         return visible.map((svc, index) => {
-            const litserveLocked = svc.id === 'litserve' && activeCompanyId !== 'system';
             const descriptionKey = descriptionKeyFromNameKey(svc.nameKey);
             const productKey = typeof svc.productKey === 'string' ? svc.productKey : '';
             return html`
@@ -134,7 +125,6 @@ export class DashboardServicesGrid extends PlatformElement {
                     brand-to=${svc.brandTo}
                     product-key=${productKey}
                     enter-index=${index}
-                    ?disabled=${litserveLocked}
                     @info=${() => this._openProduct(productKey)}
                 ></dashboard-service-card>
             `;

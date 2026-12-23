@@ -89,6 +89,7 @@ from core.middleware.platform_error_envelope import PlatformHttpErrorEnvelopeMid
 from core.middleware.proxy_headers import ProxyHeadersMiddleware
 from core.middleware.static_core_module_cors import StaticCoreModuleCorsMiddleware
 from core.push.router import router as push_router
+from core.python_runtime import require_free_threading
 from core.realtime.command_http import router as realtime_command_router
 from core.tracing import setup_tracing
 from core.tracing.tracer import set_tracing_service_name
@@ -212,7 +213,7 @@ def create_service_app(
     api_version: str | None = "v1",
     docs_url: str = "/docs",
     redoc_url: str = "/redoc",
-    openapi_url: str = "/openapi.json",
+    openapi_url: str | None = "/openapi.json",
     include_auth_middleware: bool = True,
     include_tracing_lifecycle: bool | None = None,
     include_platform_lifecycle: bool = True,
@@ -364,7 +365,7 @@ def assemble_service_app(
     api_version: str | None,
     docs_url: str,
     redoc_url: str,
-    openapi_url: str,
+    openapi_url: str | None,
     include_auth_middleware: bool,
     include_platform_routers: bool,
     mount_repo_documentation: bool,
@@ -373,7 +374,7 @@ def assemble_service_app(
     services_spa_index: Path | None,
 ) -> FastAPI:
     """Middleware, обработчики ошибок, роутеры и статика — одинаково для каждого сервиса."""
-    # Создание приложения
+    require_free_threading()
     app = FastAPI(
         title=title or f"{service_name.title()} Service",
         version=version,
@@ -572,10 +573,10 @@ def assemble_service_app(
 
     app.add_middleware(DeploymentHeadersMiddleware)
 
-    # Локальный dev/test: браузер на :8002 с путём /flows/... без ingress — пересылаем на flows_service_url
-    app.add_middleware(DevInterServiceProxyMiddleware, service_name=service_name)
-    # Тот же прокси, но для WebSocket-апгрейдов: ASGI-уровневый, BaseHTTPMiddleware WS не покрывает.
-    app.add_middleware(DevInterServiceWsProxyMiddleware, service_name=service_name)
+    if include_auth_middleware:
+        # Inter-service development routing requires a platform session.
+        app.add_middleware(DevInterServiceProxyMiddleware, service_name=service_name)
+        app.add_middleware(DevInterServiceWsProxyMiddleware, service_name=service_name)
 
     # Наружный слой — обогащение JSON ошибок (последний в цепочке add_middleware).
     app.add_middleware(PlatformHttpErrorEnvelopeMiddleware, service_name=service_name)
@@ -665,15 +666,16 @@ def assemble_service_app(
             prefix=f"{api_prefix}/internal/a2a/push",
         )
 
-    # Internal hop bus realtime → владелец команды: монтируется на каждом сервисе,
-    # включая те, что без платформенных роутеров (search).
-    command_prefix = f"/{service_name}/api"
-    logger.info(
-        "service.router_attached",
-        router="realtime_command",
-        path=f"{command_prefix}/internal/realtime/command",
-    )
-    app.include_router(realtime_command_router, prefix=command_prefix, tags=["realtime-command"])
+    if include_auth_middleware:
+        # Both routes rely on internal API authentication, including on Search.
+        command_prefix = f"/{service_name}/api"
+        logger.info(
+            "service.router_attached",
+            router="realtime_command",
+            path=f"{command_prefix}/internal/realtime/command",
+        )
+        app.include_router(realtime_command_router, prefix=command_prefix, tags=["realtime-command"])
+        app.include_router(build_debug_memory_router(service_name))
 
     # Pages роутеры (добавляем префикс сервиса к их собственному префиксу)
     if pages_routers:
@@ -747,9 +749,6 @@ def assemble_service_app(
         return build_health_payload(settings)
 
     _ = health
-
-    # Debug-интроспекция памяти — internal api auth (route_config).
-    app.include_router(build_debug_memory_router(service_name))
 
     @app.get("/")
     async def root() -> JsonObject:

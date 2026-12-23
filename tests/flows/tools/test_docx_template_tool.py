@@ -7,14 +7,11 @@ from pathlib import Path
 import pytest
 
 from apps.flows.tools.files.docx_template import fill_docx_template
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.files.file_ref import FileRef
 from core.files.writer.exceptions import FileWriteError
 from core.types import require_json_object
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
 
 
 def test_fill_docx_template_metadata() -> None:
@@ -30,19 +27,19 @@ def test_fill_docx_template_metadata() -> None:
 
 
 @pytest.mark.asyncio
-async def test_fill_docx_template_no_files() -> None:
+async def test_fill_docx_template_no_files(builtin_tool: BuiltinTool) -> None:
     state = workflow_state(
         flow_id="flow", task_id="t1", context_id="c1", user_id="system", files=[]
     )
     with pytest.raises(ValueError, match="state.files is empty"):
-        _ = await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
+        _ = await builtin_tool(fill_docx_template.name).run(
             {"variables": {}, "output_original_name": "out.docx"},
             state,
         )
 
 
 @pytest.mark.asyncio
-async def test_fill_docx_template_bad_output_name(tmp_path: Path) -> None:
+async def test_fill_docx_template_bad_output_name(builtin_tool: BuiltinTool, tmp_path: Path) -> None:
     p = tmp_path / "t.docx"
     _ = p.write_bytes(b"PK\x03\x04")
     state = workflow_state(
@@ -60,7 +57,7 @@ async def test_fill_docx_template_bad_output_name(tmp_path: Path) -> None:
         ],
     )
     with pytest.raises(FileWriteError, match=r"\.docx"):
-        _ = await fill_docx_template.with_dependencies(_PEER_CLIENTS).run(
+        _ = await builtin_tool(fill_docx_template.name).run(
             {
                 "variables": {},
                 "output_original_name": "bad.txt",

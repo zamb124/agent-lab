@@ -23,10 +23,12 @@ import pytest_asyncio
 from fastapi import FastAPI
 from taskiq import AsyncTaskiqDecoratedTask
 
-from apps.networkle.config import NetworkleSettings
-from apps.networkle.di import NetworkleDi
+from apps.browser.config import BrowserSettings
+from apps.browser.di import BrowserDi
 from apps.flows.di import FlowsDi
 from apps.idle.di import IdleDi
+from apps.networkle.config import NetworkleSettings
+from apps.networkle.di import NetworkleDi
 from apps.rag.config import RAGSettings
 from apps.rag.di import RagDi
 from apps.shop.di import ShopDi
@@ -70,6 +72,7 @@ class _WorkerProcess:
 
 
 _WORKER_PROCESSES: dict[type[ServiceDi], _WorkerProcess] = {
+    BrowserDi: _WorkerProcess("browser", "browser", BrowserSettings),
     NetworkleDi: _WorkerProcess("networkle_worker", "networkle", NetworkleSettings),
     RagDi: _WorkerProcess("rag_worker", "rag_worker", RAGSettings),
     IdleDi: _WorkerProcess("idle_worker", "idle_worker", BaseSettings),

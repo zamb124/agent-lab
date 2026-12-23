@@ -14,9 +14,9 @@ def taskiq_worker(live_stack: LiveStack, sandbox_services: dict[str, str]) -> No
 
 
 @pytest.fixture(scope="session")
-def rag_worker(live_stack: LiveStack, provider_litserve_service: None) -> None:
-    """rag_worker стека: индексация документов в pgvector через provider_litserve."""
-    _ = provider_litserve_service
+def rag_worker(live_stack: LiveStack, inference_service: None) -> None:
+    """rag_worker стека: индексация документов в pgvector через inference."""
+    _ = inference_service
     live_stack.worker("rag_worker")
 
 

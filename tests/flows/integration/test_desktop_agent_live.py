@@ -10,7 +10,6 @@ import json
 import os
 from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import cast
 
 import pytest
 import pytest_asyncio
@@ -31,17 +30,17 @@ from core.ai.models.model_record import AIModelRecord
 from core.ai.providers import AICapability
 from core.ai.requirements import LLMSelection
 from core.context import require_context
-from core.types import JsonObject
 from tests.core.clients.live_llm_provider_helpers import (
     configured_smoke_model,
-    disable_testing_mode,
     provider_api_key_configured,
 )
 from tests.fixtures.auth import ensure_test_company_member
+from tests.fixtures.llm_runtime import production_llm_env
 from tests.flows.agent_skills_harness import company_scope, seed_lara_skills, tool_json
 from tests.flows.durable_runtime_harness import ensure_workflow_started, run_flow
 from tests.flows.fixtures.bundles import install_lara
 from tests.flows.fixtures.editor_nodes import editor_scenario
+from tests.flows.fixtures.nodes import configured_node
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = [
@@ -133,12 +132,8 @@ async def test_agent_everyday_tasks_live(
         await ensure_workflow_started(
             di=di, state=state, flow_id=state.session_flow_id, branch_id=state.branch_id,
         )
-        with disable_testing_mode():
-            node = di.node_constructor.build(
-                LlmNode, config.node_id, cast(JsonObject, config.model_dump(mode="json")),
-                tool_registry=di.tool_registry, flow_factory=di.flow_factory,
-            )
-            assert isinstance(node, LlmNode)
+        with production_llm_env():
+            node = configured_node(di, LlmNode, config)
             runner = await node.get_runner(state)
             async for _ in runner.run({"content": request_text}, state, InMemoryEmitter(state)):
                 pass
@@ -198,7 +193,7 @@ async def test_lara_edits_report_live(
     assert "Flows Builder" in main.prompt_template, main.prompt_template[:125]
     tools = {tool.name for tool in await main.get_tools(state)}
     assert "load_agent_skill" in tools, tools
-    with disable_testing_mode():
+    with production_llm_env():
         result = await run_flow(di=di, flow=flow, state=state)
     assert result.terminal_task_error is None, result.terminal_task_error
     assert result.interrupt is None, result.interrupt
@@ -274,7 +269,7 @@ async def test_lara_editor_live(
         "target_branch_id": "base", "api_branch_id": "default", "assistant_branch_id": branch, "node_id": "step",
         "node_type": kind, "branch_node_count": len(before.nodes), "editor_dirty": False,
     }
-    with disable_testing_mode():
+    with production_llm_env():
         result = await run_flow(di=di, flow=flow, state=state)
     assert result.terminal_task_error is None, result.terminal_task_error
     assert "flows-code" in result.loaded_agent_skill_ids["main"]

@@ -3,6 +3,7 @@
  * Текст меняется, не меняется, пустой и длинный без пробелов.
  */
 
+import { voiceSettingsFetch } from './voice-settings-fixture.js';
 import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
@@ -96,7 +97,9 @@ async function shoot(path: string) {
 describe('voice pronunciation result labels', function () {
     this.timeout(30_000);
 
+    const realFetch = window.fetch;
     beforeEach(async () => {
+        window.fetch = voiceSettingsFetch(realFetch);
         resetPlatformState();
         bootstrapTestBus({
             factories: [
@@ -121,6 +124,7 @@ describe('voice pronunciation result labels', function () {
     });
 
     afterEach(() => {
+        window.fetch = realFetch;
         fixtureCleanup();
     });
 

@@ -40,6 +40,13 @@ export class DashboardPage extends PlatformPage {
         `,
     ];
 
+    private readonly _status = this.useOp('frontend/services_status_load');
+
+    override platformBusReady(): void {
+        // Both the counters and the mobile launcher observe this shared operation.
+        if (!this._status.busy) void this._status.run(null);
+    }
+
     override render(): TemplateResult {
         return html`
             <page-header title=${this.t('routes.dashboard')}></page-header>

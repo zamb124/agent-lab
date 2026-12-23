@@ -16,12 +16,12 @@ import pytest
 from livekit import rtc
 
 from apps.flows.src.models.a2a_projection.task_projection import A2ATaskProjection
-from apps.flows.src.models.flow_speech_settings import FlowSpeechTtsBlock
 from apps.sync.services.employee_speech import INPUT_RATE
 from core.a2a.codec import mapping_from_struct
 from core.ai.runtime import transcribe_audio_bytes
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 from core.identity.employee_turn import EMPLOYEE_CALL_PREFIX, MAX_MEETING_NOTES
+from core.models.flow_speech_settings import FlowSpeechTtsBlock
 from core.test_scope import sync_session_test_scope
 from core.worktracker.models import WorkItem
 from tests.flows.agent_skills_harness import text_response, tool_call
@@ -61,7 +61,7 @@ pytestmark = [
         "flows_service",
         "worktracker_di",
         "worktracker_http_service",
-        "provider_litserve_service",
+        "live_speech_ready",
     ),
 ]
 
@@ -225,13 +225,17 @@ async def speak_and_listen(
         file_name="heard.wav",
         content_type="audio/wav",
     )
-    assert result.provider == "litserve"
+    assert result.provider == "inference"
     return result.text.casefold(), round(ready, 2), round(audible_at - sent, 2), phases
 
 
 @pytest.fixture
 async def speech_models(company_id, worktracker_di, sync_auth_token):
-    async with real_speech_models(company_id):
+    from tests.fixtures.auth import Principal
+
+    owner = Principal(sync_auth_token)
+    assert owner.company_id == company_id
+    async with real_speech_models(company_id), owner.context():
         yield
 
 
@@ -538,7 +542,7 @@ async def test_simultaneous_voice_questions_keep_separate_tracks_and_take_turns(
         lease = await join_employee(di.redis_client, company_id, live.http, live.call, host, right)
         # One employee inherits the company's Serena, the other selects Ryan mid-call.
         await set_employee_tts(
-            company_id, second, sync_user_id, FlowSpeechTtsBlock(provider="litserve", voice="ryan")
+            company_id, second, sync_user_id, FlowSpeechTtsBlock(provider="inference", voice="ryan")
         )
         pairs = [(first, left, host, live.admission), (second, right, member, lease)]
         for flow, uid, room, admission in pairs:

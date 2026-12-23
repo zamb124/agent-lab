@@ -19,16 +19,14 @@ from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company, User
 from core.models.router_operation import RouterOperation
-from tests.fixtures.router_billing import admission, router_rate
+from tests.fixtures.router_billing import admission
 from tests.router.client import Router, running_router, sdk
-
-__all__ = ["router_rate"]
 
 
 @pytest.mark.parametrize("key", ["openrouter", "managed-openrouter", "wrong-ack"])
 async def test_one_request_one_settlement(
     router_url: Router, control: RouterControl, billing_bindings: dict[str, RouterBinding],
-    system_user_id: str, rate: ExchangeRate, key: str,
+    system_user_id: str, usd_rub_rate: ExchangeRate, key: str,
 ) -> None:
     url, sends, receipts = router_url
     managed = key != "openrouter"
@@ -60,7 +58,7 @@ async def test_one_request_one_settlement(
     assert "private" not in str(operation)
     assert operation.held_rub == 0
     if managed:
-        assert operation.tariff and operation.tariff["rate_id"] == rate.rate_id
+        assert operation.tariff and operation.tariff["rate_id"] == usd_rub_rate.rate_id
         assert operation.reservation_id and operation.charged_rub == Decimal("0.0001")
     else:
         assert operation.reservation_id is None and operation.tariff is None and operation.charged_rub == 0
@@ -79,10 +77,10 @@ async def test_one_request_one_settlement(
 ])
 async def test_budget_denied_before_provider(
     code: str, hint: str,
-    router_url: Router, billing_bindings: dict[str, RouterBinding], system_user_id: str, rate: ExchangeRate
+    router_url: Router, billing_bindings: dict[str, RouterBinding], system_user_id: str, usd_rub_rate: ExchangeRate
 ) -> None:
     url, sends, receipts = router_url
-    assert rate.rate > 0
+    assert usd_rub_rate.rate > 0
     binding = await admission(
         system_user_id, balance=0 if code == "insufficient_balance" else 100,
         budget=5 if code == "company_budget_exceeded" else 0,
@@ -102,7 +100,7 @@ async def test_budget_denied_before_provider(
 
 async def test_crash_after_first_chunk_preserves_hold(
     router_control_url: Router, router_executable: Path, billing_bindings: dict[str, RouterBinding],
-    system_user_id: str, rate: ExchangeRate,
+    system_user_id: str, usd_rub_rate: ExchangeRate,
 ) -> None:
     control_url, sends, receipts = router_control_url
     binding = await admission(system_user_id)
@@ -128,7 +126,7 @@ async def test_crash_after_first_chunk_preserves_hold(
     assert sends == ["Bearer provider-key"] and not receipts
     op = await RouterOperation.get(operation_id)
     assert op and op.held_rub == 10 and op.state == "admitted" and op.usage_id is None
-    assert op.tariff and op.tariff["rate_id"] == rate.rate_id
+    assert op.tariff and op.tariff["rate_id"] == usd_rub_rate.rate_id
 
 
 async def test_only_first_receipt_updates_connection_ranking(control: RouterControl, system_user_id: str) -> None:
@@ -261,3 +259,36 @@ async def test_two_replicas_cannot_overbook_last_ten_rubles(
         allowed, _reason = await control.billing.can_use_resource(user, company, "llm:*", quantity=14)
         assert not allowed
         assert await invoke(100) == 402 and len(sends) == 5
+
+
+@pytest.mark.parametrize("managed", [True, False])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_explicit_model_chain_one_charge(
+    router_url: Router, control: RouterControl, billing_bindings: dict[str, RouterBinding], admissions: list[RouterCall],
+    system_user_id: str, usd_rub_rate: ExchangeRate, managed: bool, stream: bool,
+) -> None:
+    url, sends, receipts = router_url
+    request = await admission(system_user_id, origin="platform" if managed else "company", balance=10 if managed else 0)
+    key = "Bearer managed-openrouter" if managed else "Bearer openrouter"
+    billing_bindings[key] = request
+    headers = {"Authorization": key, "Idempotency-Key": "order"}
+    body = {"messages": [{"role": "user", "content": "private"}], "model": "limited/a",
+            "fallback_models": ["limited/b", "test/chat"], "stream": stream}
+    async with httpx2.AsyncClient(base_url=url, trust_env=False) as client:
+        response = await client.post("chat/completions", headers=headers, json=body)
+        assert response.status_code == 200 and response.headers["x-linnex-fallbacks"] == "2"
+        assert "test/chat" in response.text
+        root = UUID(response.headers["x-request-id"])
+        assert root == admissions[0].operation_id
+        assert [call.model for call in admissions] == ["limited/a", "limited/b", "test/chat"]
+        assert len({call.request_digest for call in admissions}) == 1
+        assert [receipt["outcome"] for receipt in receipts] == ["rejected", "rejected", "completed"]
+        assert len(sends) == 3
+        for chain in (["limited/b", "test/chat"], ["test/chat"]):
+            repeat = await client.post("chat/completions", headers=headers, json={**body, "fallback_models": chain})
+            assert repeat.status_code == 409
+        assert len(sends) == 3
+    page = await control.billing.router_project_activity(request.company_id, request.project_id, operation_id=root)
+    assert len(page.items) == 3 and all(item.request_id == str(root) and item.held_rub == 0 for item in page.items)
+    assert sum(item.state == "settled" for item in page.items) == 1
+    assert sum(item.charged_rub is not None for item in page.items) == 1

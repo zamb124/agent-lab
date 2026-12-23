@@ -99,12 +99,6 @@ class NetworkleSettings(BaseSettings):
             "TextTransformService после вставки текста из файла во вложение."
         ),
     )
-    note_markdown_format_service_timeout_seconds: float = Field(
-        default=120.0,
-        ge=10.0,
-        le=600.0,
-        description="Таймаут HTTP к provider_litserve для задачи форматирования Markdown заметки.",
-    )
 
 
 _settings_cache = ServiceSettingsCache("networkle", NetworkleSettings, register_platform_settings=True)

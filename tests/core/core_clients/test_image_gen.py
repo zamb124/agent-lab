@@ -26,9 +26,12 @@ class TestTransportPick:
         spec = ImageGenSpec(prompt="x")
         assert pick_image_gen_transport(_resolved("google"), spec) == "google_native"
 
-    def test_non_google_defaults_to_chat(self) -> None:
+    def test_generate_uses_the_declared_provider_protocol(self) -> None:
         spec = ImageGenSpec(prompt="x")
-        assert pick_image_gen_transport(_resolved("openrouter"), spec) == "openai_chat"
+        assert pick_image_gen_transport(_resolved("openrouter"), spec) == "images"
+        assert pick_image_gen_transport(_resolved("bothub"), spec) == "openai_chat"
+        with pytest.raises(ValueError, match="text-only"):
+            validate_image_gen_spec(ImageGenSpec(prompt="x", references=("file",)), "images")
 
     def test_explicit_native_requires_google(self) -> None:
         spec = ImageGenSpec(prompt="x", transport="google_native")

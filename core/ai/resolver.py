@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.company_settings.resolver import (
     COST_ORIGIN_COMPANY,
     COST_ORIGIN_PLATFORM,
@@ -17,15 +16,18 @@ from core.ai.company_settings.resolver import (
     resolve_company_rerank,
     resolve_company_voice,
 )
-from core.ai.company_settings.schema import CUSTOM_PROVIDER_SLUG
+from core.ai.company_settings.schema import (
+    CUSTOM_PROVIDER_REF_PREFIX,
+    CompanyAIProviders,
+)
 from core.ai.models import AICostOrigin, ResolvedAIModel
 from core.ai.platform_config import require_ai_platform
-from core.ai.providers import LLM_CAPABILITIES, PROVIDER_LITSERVE, AICapability
+from core.ai.providers import (
+    LINNEX_LLM_PROVIDER,
+    LLM_CAPABILITIES,
+    AICapability,
+)
 from core.ai.requirements import AIRequestRequirements, AISelection
-from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
-from core.config.openai_v1_base_url import openai_v1_base_url
-from core.rag.embedding_runtime import resolve_rag_embedding_runtime
-from core.types import JsonObject, require_json_object
 
 
 def _cost_origin(value: CostOrigin) -> AICostOrigin:
@@ -34,30 +36,18 @@ def _cost_origin(value: CostOrigin) -> AICostOrigin:
     return "platform"
 
 
-def _fallback_payloads(resolved: CompanyResolvedLLM) -> tuple[JsonObject, ...]:
-    if not resolved.fallback_models:
-        return ()
-    return tuple(
-        require_json_object(
-            fallback.model_dump(mode="json", exclude_none=True),
-            "CompanyResolvedLLM.fallback_models[]",
-        )
-        for fallback in resolved.fallback_models
-    )
-
-
 def _from_resolved_llm(capability: AICapability, resolved: CompanyResolvedLLM) -> ResolvedAIModel:
     return ResolvedAIModel(
         capability=capability,
         provider=resolved.provider,
         model=resolved.model,
         base_url=resolved.base_url,
-        api_key=resolved.api_key,
         folder_id=resolved.folder_id,
         headers=dict(resolved.extra_request_headers or {}),
         body=dict(resolved.extra_request_body or {}),
         cost_origin=_cost_origin(resolved.cost_origin),
-        fallback_models=_fallback_payloads(resolved),
+        connection_id=resolved.connection_id,
+        fallback_models=resolved.fallback_models or (),
         metadata={"custom_provider_id": resolved.custom_provider_id},
     )
 
@@ -77,65 +67,17 @@ def _from_resolved_embedding(resolved: CompanyResolvedEmbedding) -> ResolvedAIMo
     )
 
 
-def _runtime_endpoint_url(
-    provider: str,
-    capability: AICapability,
-    *,
-    endpoint_override: str | None = None,
-) -> str | None:
-    if endpoint_override is not None and endpoint_override.strip():
-        return endpoint_override.strip()
-    platform = require_ai_platform()
-    registry = create_model_catalog_adapter_registry(platform)
-    if not registry.has(provider):
-        raise ValueError(f"provider {provider!r} is not registered in the core.ai adapter registry")
-    endpoint = registry.get(provider).runtime_endpoint(capability)
-    if endpoint.endpoint_url is not None and endpoint.endpoint_url.strip():
-        return endpoint.endpoint_url.strip()
-    if capability == AICapability.RERANK and endpoint.base_url is not None and endpoint.base_url.strip():
-        return f"{endpoint.base_url.strip().rstrip('/')}/rerank"
-    return None
-
-
-def _runtime_api_key(
-    provider: str | None,
-    *,
-    explicit_api_key: str | None,
-    cost_origin: CostOrigin,
-) -> str | None:
-    if explicit_api_key is not None and explicit_api_key.strip():
-        return explicit_api_key
-    if cost_origin == COST_ORIGIN_COMPANY:
-        return None
-    if provider is None or provider in {CUSTOM_PROVIDER_SLUG, PROVIDER_LITSERVE}:
-        return None
-    return resolve_provider_api_key_for_openai_compatible_calls(require_ai_platform().llm, provider)
-
-
 def _from_resolved_rerank(resolved: CompanyResolvedRerank) -> ResolvedAIModel:
-    endpoint_url = resolved.url
-    if resolved.enabled and resolved.provider is not None and resolved.provider != CUSTOM_PROVIDER_SLUG:
-        endpoint_url = _runtime_endpoint_url(
-            resolved.provider,
-            AICapability.RERANK,
-            endpoint_override=resolved.url,
-        )
-    api_key = _runtime_api_key(
-        resolved.provider,
-        explicit_api_key=resolved.api_key,
-        cost_origin=resolved.cost_origin,
-    )
     return ResolvedAIModel(
         capability=AICapability.RERANK,
         provider=resolved.provider,
         model=resolved.model,
-        endpoint_url=endpoint_url,
-        api_key=api_key,
+        endpoint_url=resolved.url,
+        api_key=resolved.api_key,
         headers=dict(resolved.extra_request_headers or {}),
         cost_origin=_cost_origin(resolved.cost_origin),
         metadata={
             "enabled": resolved.enabled,
-            "billing_resource_id": resolved.billing_resource_id,
             "custom_provider_id": resolved.custom_provider_id,
         },
     )
@@ -148,7 +90,6 @@ def _from_resolved_voice(capability: AICapability, resolved: CompanyResolvedVoic
         model=resolved.model,
         base_url=resolved.base_url,
         api_key=resolved.api_key,
-        folder_id=resolved.folder_id,
         headers=dict(resolved.extra_request_headers or {}),
         cost_origin=_cost_origin(resolved.cost_origin),
         metadata={
@@ -161,30 +102,20 @@ def _from_resolved_voice(capability: AICapability, resolved: CompanyResolvedVoic
 
 
 def _resolve_platform_embedding_default() -> CompanyResolvedEmbedding:
-    platform = require_ai_platform()
-    runtime = resolve_rag_embedding_runtime(
-        platform.rag.embedding,
-        platform.llm,
-        openai_v1_base_url(platform.server.get_service_url("provider_litserve")),
-    )
+    embedding = require_ai_platform().rag.embedding
     return CompanyResolvedEmbedding(
-        provider=runtime.provider,
-        model=runtime.model,
-        base_url=runtime.base_url,
-        extra_request_headers=runtime.extra_request_headers,
+        provider=embedding.provider,
+        model=embedding.api.model,
+        base_url="",
         cost_origin=COST_ORIGIN_PLATFORM,
-        dimension=runtime.dimension,
-        mrl_output_dimension=runtime.mrl_output_dimension,
+        dimension=embedding.api.dimension,
+        mrl_output_dimension=embedding.api.mrl_output_dimension,
     )
 
 
 def _resolve_platform_rerank_default() -> CompanyResolvedRerank:
     rr = require_ai_platform().rag.reranker
-    model = (
-        None
-        if rr.provider == PROVIDER_LITSERVE and rr.billing_model_id == "rerank"
-        else rr.billing_model_id
-    )
+    model = rr.api.model if rr.api is not None else None
     return CompanyResolvedRerank(
         enabled=rr.enabled,
         provider=rr.provider if rr.enabled else None,
@@ -193,7 +124,6 @@ def _resolve_platform_rerank_default() -> CompanyResolvedRerank:
         api_key=None,
         extra_request_headers=None,
         cost_origin=COST_ORIGIN_PLATFORM,
-        billing_resource_id=rr.billing_model_id,
         custom_provider_id=None,
     )
 
@@ -209,7 +139,9 @@ def _validate_resolved_requirements(
                 + f"required={requirements.embedding_dimension}, resolved={resolved.dimension}, "
                 + f"provider={resolved.provider!r}, model={resolved.model!r}"
             )
-    if requirements.free_only and resolved.model_record is not None and resolved.model_record.is_free is not True:
+    if requirements.free_only and resolved.provider != LINNEX_LLM_PROVIDER and (
+        resolved.model_record is None or resolved.model_record.is_free is not True
+    ):
         raise ValueError(
             f"capability {resolved.capability.value}: resolved model "
             + f"{resolved.provider}:{resolved.model} is not free"
@@ -224,32 +156,23 @@ def _validate_resolved_requirements(
 def _resolve_explicit_llm_selection(
     capability: AICapability,
     selection: AISelection,
-) -> ResolvedAIModel | None:
-    if selection.provider is None:
-        return None
-    if selection.provider.startswith("custom:"):
+    providers: CompanyAIProviders | None,
+) -> ResolvedAIModel:
+    if selection.provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
         return _from_resolved_llm(
             capability,
             resolve_company_custom_llm_provider_ref(
                 selection.provider,
                 capability=capability,
                 model=selection.model,
+                providers=providers,
             ),
         )
-    if selection.model is None:
-        return None
     return ResolvedAIModel(
         capability=capability,
         provider=selection.provider,
         model=selection.model,
         cost_origin="platform",
-        fallback_models=tuple(
-            require_json_object(
-                {"provider": provider, "model": model},
-                "AISelection.fallback_models[]",
-            )
-            for provider, model in selection.fallback_models
-        ),
     )
 
 
@@ -259,16 +182,20 @@ def resolve_ai_model(
     selection: AISelection | None = None,
     *,
     include_platform_default: bool = True,
+    include_company_fallbacks: bool = True,
+    providers: CompanyAIProviders | None = None,
 ) -> ResolvedAIModel | None:
     """Resolve any AI capability into the single runtime model contract."""
     req = requirements or AIRequestRequirements()
     if capability in LLM_CAPABILITIES:
-        explicit = _resolve_explicit_llm_selection(capability, selection) if selection else None
-        if explicit is not None:
+        if selection is not None:
+            explicit = _resolve_explicit_llm_selection(capability, selection, providers)
             _validate_resolved_requirements(explicit, req)
             return explicit
         resolved_llm = resolve_company_llm(
             capability,
+            include_company_fallbacks=include_company_fallbacks,
+            providers=providers,
             include_platform_default=include_platform_default,
         )
         if resolved_llm is None:
@@ -278,7 +205,7 @@ def resolve_ai_model(
         return resolved_ai
 
     if capability == AICapability.EMBEDDING:
-        resolved_embedding = resolve_company_embedding()
+        resolved_embedding = resolve_company_embedding(providers)
         if resolved_embedding is None and include_platform_default:
             resolved_embedding = _resolve_platform_embedding_default()
         if resolved_embedding is None:
@@ -288,7 +215,7 @@ def resolve_ai_model(
         return resolved_ai
 
     if capability == AICapability.RERANK:
-        resolved_rerank = resolve_company_rerank()
+        resolved_rerank = resolve_company_rerank(providers)
         if resolved_rerank is None and include_platform_default:
             resolved_rerank = _resolve_platform_rerank_default()
         if resolved_rerank is None:
@@ -297,15 +224,12 @@ def resolve_ai_model(
         _validate_resolved_requirements(resolved_ai, req)
         return resolved_ai
 
-    if capability in (AICapability.VOICE_STT, AICapability.VOICE_TTS, AICapability.VOICE_VAD):
-        resolved_voice = resolve_company_voice(capability)
-        if resolved_voice is None:
-            return None
-        resolved_ai = _from_resolved_voice(capability, resolved_voice)
-        _validate_resolved_requirements(resolved_ai, req)
-        return resolved_ai
-
-    raise ValueError(f"resolve_ai_model: unknown capability {capability!r}")
+    resolved_voice = resolve_company_voice(capability, providers)
+    if resolved_voice is None:
+        return None
+    resolved_ai = _from_resolved_voice(capability, resolved_voice)
+    _validate_resolved_requirements(resolved_ai, req)
+    return resolved_ai
 
 
 __all__ = [

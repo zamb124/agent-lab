@@ -1,6 +1,5 @@
 """One real Flows catalog per language, one authenticated request client per case."""
 
-import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
@@ -14,6 +13,7 @@ from apps.frontend.di import FrontendDi
 from core.capabilities import CapabilityLanguage
 from core.docs.models import CodeTemplate
 from core.types import JsonObject, require_json_object
+from core.utils.chunked_async import run_bounded_map
 from tests.fixtures.auth import Principal, seed_principal
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
@@ -45,15 +45,16 @@ class EditorCode:
         """Register in a private company. Compile against the complete SDK before entering the parent VM."""
         tools = [ToolCreateRequest.model_validate(payload) for payload in payloads]
         assert tools and len({tool.tool_id for tool in tools}) == len(tools)
-        for tool in tools:
+
+        async def register(tool: ToolCreateRequest) -> None:
             response = await self.client.post(
                 "/flows/api/v1/tools/", json=tool.model_dump(mode="json", exclude_none=True), headers=self.principal.headers,
             )
             _ = response.raise_for_status()
-        async with asyncio.TaskGroup() as jobs:
-            for tool in tools:
-                if tool.language in {"go", "csharp"}:
-                    _ = jobs.create_task(self._compile(tool))
+
+        _ = await run_bounded_map(tools, register, max_concurrent=5)
+        compiled = [tool for tool in tools if tool.language in {"go", "csharp"}]
+        _ = await run_bounded_map(compiled, self._compile, max_concurrent=2)
 
     async def _compile(self, tool: ToolCreateRequest) -> None:
         response = await self.client.post(

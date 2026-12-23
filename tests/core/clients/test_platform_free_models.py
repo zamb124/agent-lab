@@ -1,13 +1,11 @@
 """Provider-neutral free model catalog: filtering, ranking and cache."""
 
-from types import SimpleNamespace
-from typing import cast
-
 import pytest
 
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
     compute_platform_free_record_scores,
+    free_options_for_capability,
     linnex_llms_model_options_from_records,
     parse_platform_free_models,
     platform_free_model_policy_for_provider,
@@ -18,6 +16,7 @@ from core.ai.free_pool import (
 from core.ai.models import AIModelRecord, ArtificialAnalysisIndices
 from core.ai.providers import OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER, AICapability
 from core.ai.scoring import PlatformModelScoreOverlay
+from core.config import get_settings
 from core.config.base import BaseSettings
 from core.config.models import (
     CerebrasProviderConfig,
@@ -30,24 +29,21 @@ from core.config.models import (
     SambaNovaProviderConfig,
     ZAIProviderConfig,
 )
+from core.types import JsonObject
 
 
 def _settings_stub() -> BaseSettings:
-    return cast(
-        BaseSettings,
-        SimpleNamespace(
-            llm=LLMConfig(
-                groq=GroqProviderConfig(api_key="test-key"),
-                cerebras=CerebrasProviderConfig(api_key="test-key"),
-                google=GoogleLLMProviderConfig(api_key="test-key"),
-                huggingface=HuggingFaceProviderConfig(api_key="test-key"),
-                nvidia=NvidiaProviderConfig(api_key="test-key"),
-                mistral=MistralProviderConfig(api_key="test-key"),
-                zai=ZAIProviderConfig(api_key="test-key"),
-                sambanova=SambaNovaProviderConfig(api_key="test-key"),
-            )
-        ),
+    llm = LLMConfig(
+        groq=GroqProviderConfig(api_key="test-key"),
+        cerebras=CerebrasProviderConfig(api_key="test-key"),
+        google=GoogleLLMProviderConfig(api_key="test-key"),
+        huggingface=HuggingFaceProviderConfig(api_key="test-key"),
+        nvidia=NvidiaProviderConfig(api_key="test-key"),
+        mistral=MistralProviderConfig(api_key="test-key"),
+        zai=ZAIProviderConfig(api_key="test-key"),
+        sambanova=SambaNovaProviderConfig(api_key="test-key"),
     )
+    return get_settings().model_copy(update={"llm": llm})
 
 
 def test_catalog_free_records_prefers_larger_models_and_keeps_router_last_by_score() -> None:
@@ -321,7 +317,7 @@ def test_compute_platform_free_record_scores_skips_disabled_overlay() -> None:
 
 def test_compute_platform_free_record_scores_requires_catalog() -> None:
     with pytest.raises(ValueError, match="is missing from the catalog"):
-        compute_platform_free_record_scores(
+        _ = compute_platform_free_record_scores(
             [
                 PlatformFreeModelRecord(
                     provider="openrouter",
@@ -374,6 +370,16 @@ def test_linnex_llms_model_options_are_auto_plus_provider_prefixed_free_models()
     assert options[2]["free_reason"] == "account_free_tier"
 
 
+def test_free_pool_filters_pins_by_input_without_promising_image_generation() -> None:
+    auto: JsonObject = {"value": "auto"}
+    vision: JsonObject = {"value": "vision", "input_modalities": ["image", "text"]}
+    options: list[JsonObject] = [auto, {"value": "unknown"}, {"value": "plain", "input_modalities": ["text"]}, vision]
+    assert free_options_for_capability(options, AICapability.LLM_VISION) == [auto, vision]
+    assert free_options_for_capability(options, AICapability.IMAGE_GEN) == []
+    assert free_options_for_capability(options, AICapability.IMAGE_EDIT) == []
+    assert len(free_options_for_capability(options, AICapability.LLM_CHAT)) == 4
+
+
 def test_parse_platform_free_models_empty_cache_is_empty() -> None:
     assert parse_platform_free_models(None) == []
 
@@ -381,19 +387,21 @@ def test_parse_platform_free_models_empty_cache_is_empty() -> None:
 def test_pool_skips_retired_provider_in_existing_snapshot() -> None:
     records = parse_platform_free_models(
         '{"version":1,"models":['
-        '{"provider":"github","id":"old","score":100,"free_reason":"account_free_tier"},'
-        '{"provider":"groq","id":"current","score":90,"free_reason":"account_free_tier"}]}'
+        + '{"provider":"retired","id":"old","score":100,"free_reason":"account_free_tier"},'
+        + '{"provider":"openrouter","id":"wrong-policy","score":97,"free_reason":"account_free_tier"},'
+        + '{"provider":"openai","id":"ineligible","score":96,"free_reason":"verified_zero_price"},'
+        + '{"provider":"groq","id":"current","score":90,"free_reason":"account_free_tier"}]}'
     )
     assert [(item.provider, item.id) for item in records] == [("groq", "current")]
 
 
 def test_parse_platform_free_models_rejects_corrupt_cache() -> None:
     with pytest.raises(ValueError):
-        parse_platform_free_models("{bad-json")
+        _ = parse_platform_free_models("{bad-json")
     with pytest.raises(ValueError):
-        parse_platform_free_models('{"version":999,"models":[]}')
+        _ = parse_platform_free_models('{"version":999,"models":[]}')
     with pytest.raises(ValueError):
-        parse_platform_free_models('{"version":1,"models":"bad"}')
+        _ = parse_platform_free_models('{"version":1,"models":"bad"}')
 
 
 def test_every_platform_provider_has_explicit_free_model_policy() -> None:

@@ -15,7 +15,6 @@ from apps.search.models import (
     CrawlDomain,
     CrawlEnrichedPage,
     CrawlEnrichedPageLLMOutput,
-    CrawlFetchResult,
     CrawlProfile,
     CrawlStructuralSignals,
 )
@@ -24,6 +23,7 @@ from core.ai.models import ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.requirements import AIRequestRequirements, AISelection
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.clients.llm.client import LLMClient
 from core.search.index_models import SearchIndexCrawlTaxonomy
@@ -63,17 +63,9 @@ class CrawlPageEnrichmentService:
         self._enrichment_config: SearchCrawlEnrichmentConfig = enrichment_config
         self._llm_runtime: LLMRuntime = llm_runtime
 
-    def _resolve_enrichment_model(self, profile: CrawlProfile) -> str:
-        if profile.enrichment_model is not None and profile.enrichment_model.strip():
-            return profile.enrichment_model.strip()
-        return self._enrichment_config.model.strip()
-
-    def _resolve_enrichment_provider(self) -> str:
-        return self._enrichment_config.provider.strip()
-
     def _resolve_enrichment_llm(self, profile: CrawlProfile) -> ResolvedAIModel:
-        provider = self._resolve_enrichment_provider()
-        model = self._resolve_enrichment_model(profile)
+        provider = self._enrichment_config.provider
+        model = self._enrichment_config.model if profile.enrichment_model is None else profile.enrichment_model
         requirements = AIRequestRequirements(
             structured_output=True,
             json_mode=True,
@@ -148,9 +140,11 @@ class CrawlPageEnrichmentService:
             f"Markdown:\n{markdown}"
         )
 
-    async def _invoke_enrichment_llm(
+    async def enrich_markdown(
         self,
         *,
+        crawl_job_id: str,
+        crawl_url_id: str,
         markdown: str,
         url: str,
         profile: CrawlProfile,
@@ -158,8 +152,14 @@ class CrawlPageEnrichmentService:
         crawl_domain_id: str,
         domain: CrawlDomain,
         structural_signals: CrawlStructuralSignals,
-        sitemap_lastmod: datetime | None,
+        sitemap_lastmod: datetime | None = None,
     ) -> CrawlEnrichedPage:
+        if not profile.llm_enrichment_enabled:
+            raise ValueError("llm enrichment is disabled for crawl profile")
+        turn = ProxyTurn.for_system_job(
+            kind="crawl_enrichment", resource_id=search_index_id,
+            request_id=json.dumps([crawl_job_id, crawl_url_id], separators=(",", ":")),
+        )
         resolved = self._resolve_enrichment_llm(profile)
         enrichment_provider = resolved.provider
         enrichment_model_selected = resolved.model
@@ -181,12 +181,10 @@ class CrawlPageEnrichmentService:
             resolved,
             temperature=0.0,
             max_tokens=4096,
-            allow_platform_paid_fallback=True,
         )
-        if not isinstance(llm_client, LLMClient):
-            raise RuntimeError("crawl page enrichment requires LLMClient")
-        llm_client.timeout = int(self._enrichment_config.timeout_seconds)
-        llm_client.first_token_timeout = self._enrichment_config.timeout_seconds
+        if isinstance(llm_client, LLMClient):
+            llm_client.timeout = int(self._enrichment_config.timeout_seconds)
+            llm_client.first_token_timeout = self._enrichment_config.timeout_seconds
         started_at = time.monotonic()
         async with traced_operation(
             "crawl.enrich_page",
@@ -205,6 +203,7 @@ class CrawlPageEnrichmentService:
                 ],
                 response_model=CrawlEnrichedPageLLMOutput,
                 llm_context=_CRAWL_ENRICHMENT_LLM_CONTEXT,
+                flow_turn=turn,
             )
             coerced_filter_metadata = coerce_filter_metadata_for_taxonomy_by_tag_asc(
                 llm_output.chunks[0].filter_metadata,
@@ -240,51 +239,3 @@ class CrawlPageEnrichmentService:
                 }
             )
             return enriched_page
-
-    async def enrich_page(
-        self,
-        *,
-        fetched: CrawlFetchResult,
-        profile: CrawlProfile,
-        search_index_id: str,
-        domain: CrawlDomain,
-        crawl_domain_id: str,
-        sitemap_lastmod: datetime | None = None,
-    ) -> CrawlEnrichedPage:
-        if not profile.llm_enrichment_enabled:
-            raise ValueError("llm enrichment is disabled for crawl profile")
-        return await self._invoke_enrichment_llm(
-            markdown=fetched.markdown,
-            url=fetched.url,
-            profile=profile,
-            search_index_id=search_index_id,
-            crawl_domain_id=crawl_domain_id,
-            domain=domain,
-            structural_signals=fetched.structural_signals,
-            sitemap_lastmod=sitemap_lastmod,
-        )
-
-    async def enrich_markdown(
-        self,
-        *,
-        markdown: str,
-        url: str,
-        profile: CrawlProfile,
-        search_index_id: str,
-        domain: CrawlDomain,
-        crawl_domain_id: str,
-        structural_signals: CrawlStructuralSignals,
-        sitemap_lastmod: datetime | None = None,
-    ) -> CrawlEnrichedPage:
-        if not profile.llm_enrichment_enabled:
-            raise ValueError("llm enrichment is disabled for crawl profile")
-        return await self._invoke_enrichment_llm(
-            markdown=markdown,
-            url=url,
-            profile=profile,
-            search_index_id=search_index_id,
-            crawl_domain_id=crawl_domain_id,
-            domain=domain,
-            structural_signals=structural_signals,
-            sitemap_lastmod=sitemap_lastmod,
-        )

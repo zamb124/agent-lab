@@ -49,8 +49,7 @@ from core.context import clear_context, get_context, set_context
 from core.context.job_context import build_job_context
 from core.events import publish_events
 from core.files.create_spec import FileCreateSpec, FilePostCreate, FileSourceKind, FileSourceRef
-from core.files.media.audio_extract import extract_audio_from_video
-from core.files.media.chunked_stt import transcribe_audio_with_chunking
+from core.files.media.transcriber import MediaTranscriber
 from core.files.models import (
     STT_FAILED_ERROR_CODE,
     AudioAttachmentContent,
@@ -732,20 +731,18 @@ async def transcribe_audio_message_core(
                 audio_len = len(audio_bytes)
                 stt_span.set_attribute(trace_attributes.ATTR_STT_AUDIO_BYTES, audio_len)
 
-                transcript_text, used_provider = await transcribe_audio_with_chunking(
-                    job_id=message_id,
-                    company_id=company_id,
+                transcript = await MediaTranscriber(company_id=company_id).transcribe_audio(
                     audio_bytes=audio_bytes,
                     file_name=audio_info.original_name,
                     content_type=audio_info.content_type,
                     language=transcription.default_language,
                 )
-                stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, used_provider)
+                stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, transcript.provider)
                 # Пустой text — нет речи в аудио; статус DONE, UI показывает no_speech.
                 done_contents = _replace_audio_transcription(
                     contents=source_contents,
                     status=AudioTranscriptionStatus.DONE,
-                    transcription_text=transcript_text.strip(),
+                    transcription_text=transcript.text.strip(),
                     transcription_error=None,
                 )
                 await SyncMessage.replace_contents(
@@ -860,26 +857,17 @@ async def transcribe_video_message_core(
                 raise ValueError("Video message file is empty.")
             video_stt_span.set_attribute(trace_attributes.ATTR_STT_AUDIO_BYTES, len(video_bytes))
 
-            audio_bytes, audio_name = await asyncio.to_thread(
-                extract_audio_from_video,
+            transcript = await MediaTranscriber(company_id=company_id).transcribe_video(
                 video_bytes=video_bytes,
-                base_name=video_info.original_name,
-            )
-
-            transcript_text, used_provider = await transcribe_audio_with_chunking(
-                job_id=message_id,
-                company_id=company_id,
-                audio_bytes=audio_bytes,
-                file_name=audio_name,
-                content_type="audio/mpeg",
+                file_name=video_info.original_name,
                 language=di.audio_transcription.default_language,
             )
-            video_stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, used_provider)
+            video_stt_span.set_attribute(trace_attributes.ATTR_STT_PROVIDER, transcript.provider)
             # Пустой text — нет речи; статус DONE, UI показывает no_speech.
             done_contents = _replace_video_transcription(
                 contents=source_contents,
                 status=AudioTranscriptionStatus.DONE,
-                transcription_text=transcript_text.strip(),
+                transcription_text=transcript.text.strip(),
                 transcription_error=None,
             )
             await SyncMessage.replace_contents(

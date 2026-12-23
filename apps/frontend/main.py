@@ -28,6 +28,7 @@ from apps.frontend.api.dashboard import router as dashboard_router
 from apps.frontend.api.design_system import router as design_system_router
 from apps.frontend.api.desktop_auth import router as desktop_auth_router
 from apps.frontend.api.embed_configs import router as embed_configs_router
+from apps.frontend.api.inference import router as inference_router
 from apps.frontend.api.invites import router as invites_router
 from apps.frontend.api.leads import lead_requests_router, leads_router
 from apps.frontend.api.mcp_oauth import router as mcp_oauth_router
@@ -307,6 +308,7 @@ app = create_service_app(
         dashboard_router,
         namespaces_router,
         api_keys_router,
+        inference_router,
         desktop_auth_router,
         billing_router,
         settings_router,

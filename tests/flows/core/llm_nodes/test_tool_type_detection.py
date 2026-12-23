@@ -22,7 +22,6 @@ from apps.flows.tools.misc.agent_session_tools import final_answer, reason
 from apps.flows.tools.misc.finish_tool import finish
 from apps.flows.tools.misc.math_tools import calculator
 from core.a2a import get_part_text, part_has_text
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.flows.durable_runtime_harness import ensure_workflow_started
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.state import workflow_state
@@ -347,7 +346,7 @@ class TestExitToolInjection:
     ids=["finish", "reason", "custom-exit", "custom-reason"],
 )
 async def test_reminder_names_active_tools(
-    system_user_id: str,
+    signed_tool_actor: str,
     exit_tool: BaseTool, reason_tool: BaseTool | None, mock_llm_with_queue, unique_id: str, di: FlowsDi,
 ) -> None:
     config = NodeConfig(
@@ -364,8 +363,7 @@ async def test_reminder_names_active_tools(
         {"type": "text", "content": "Текст без вызова инструмента"},
         {"type": "tool_call", "tool": exit_tool.name, "args": {"answer": "Done"}},
     ])
-    bind_persisted_user(system_user_id)
-    state = workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=system_user_id)
+    state = workflow_state(flow_id="test-agent", unique_id=unique_id, user_id=signed_tool_actor)
     await ensure_workflow_started(di=di, state=state, flow_id=state.session_flow_id, branch_id=state.branch_id)
     async for _ in runner.run({"content": "test"}, state, InMemoryEmitter(state)):
         pass

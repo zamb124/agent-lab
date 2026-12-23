@@ -6,11 +6,9 @@ from pydantic import Field
 
 from apps.flows.src.models.flow_config import FlowConfig
 from apps.frontend.di import Di
-from core.ai.models import AIModelRecord
-from core.ai.providers import PROVIDER_LITSERVE
 from core.files.models import FileRecord
 from core.models import StrictBaseModel
-from core.models.identity_models import SYSTEM_COMPANY_ID, User
+from core.models.identity_models import User
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
 from core.rag.factory import get_rag_provider
 from core.request_scope import require_company
@@ -24,7 +22,6 @@ class DashboardStats(StrictBaseModel):
     namespaces_total: int = Field(ge=0, description="Platform Namespace компании — пространства NETWORKLE и Sync")
     rag_namespaces_total: int = Field(ge=0)
     documents_files_total: int = Field(ge=0)
-    litserve_models_total: int | None = Field(default=None, description="Только для компании system")
 
 
 async def op_dashboard_stats(
@@ -37,13 +34,9 @@ async def op_dashboard_stats(
         RAG_IN_PROCESS_PROVIDER_ID, billing_service=di.billing_service
     ).list_namespaces()
     documents_total = await FileRecord.count_alive(scope.company_id)
-    litserve_total: int | None = None
-    if scope.company_id == SYSTEM_COMPANY_ID:
-        litserve_total = len(await AIModelRecord.list_unordered_by_provider(PROVIDER_LITSERVE))
     return DashboardStats(
         flows_total=len(flow_index),
         namespaces_total=await di.namespace_service.count(),
         rag_namespaces_total=len(rag_namespaces),
         documents_files_total=documents_total,
-        litserve_models_total=litserve_total,
     )

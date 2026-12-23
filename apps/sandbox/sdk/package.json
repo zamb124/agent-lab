@@ -2,7 +2,7 @@
   "name": "linnex-sandbox-sdk",
   "private": true,
   "dependencies": {
-    "@types/lodash": "^4.17.27",
+    "@types/lodash": "^4.17.28",
     "cheerio": "^1.0.0",
     "csv-parse": "^7.0.3",
     "date-fns": "^4.4.0",

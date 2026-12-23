@@ -237,13 +237,13 @@
             "python": "${workspaceFolder}/.venv/bin/python"
         },
         {
-            "name": "Run: provider_litserve",
-            "consoleTitle": "run.py: provider_litserve 🤖",
+            "name": "Run: Frontend + Router + Inference",
+            "consoleTitle": "run.py: router-stack",
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/scripts/dev/run.py",
             "args": [
-                "provider_litserve"
+                "router-stack"
             ],
             "cwd": "${workspaceFolder}",
             "console": "integratedTerminal",
@@ -664,7 +664,7 @@
                 "Run: office",
                 "Run: rag",
                 "Run: rag_worker",
-                "Run: provider_litserve"
+                "Run: Frontend + Router + Inference"
             ],
             "stopAll": true,
             "presentation": {
@@ -678,7 +678,7 @@
                 "Run: wiki",
                 "Run: rag",
                 "Run: rag_worker",
-                "Run: provider_litserve"
+                "Run: Frontend + Router + Inference"
             ],
             "stopAll": true,
             "presentation": {
@@ -690,7 +690,6 @@
             "name": "Run: each service (compound)",
             "configurations": [
                 "Run: flows",
-                "Run: frontend",
                 "Run: networkle",
                 "Run: rag",
                 "Run: sync",
@@ -703,7 +702,7 @@
                 "Run: browser",
                 "Run: search_worker",
                 "Run: search",
-                "Run: provider_litserve",
+                "Run: Frontend + Router + Inference",
                 "Run: voice",
                 "Run: shop",
                 "Run: stock",

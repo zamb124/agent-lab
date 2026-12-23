@@ -65,7 +65,7 @@ describe('platform service-shell', function () {
         bus.dispatch(CoreEvents.AUTH_COMPANY_SWITCHED, { company_id: 'acme' });
         await elementUpdated(launcher);
         expect(system.isConnected).to.be.false;
-        expect(qsa(shadow(launcher), '[data-service-id="litserve"]')).to.be.empty;
+        expect(qsa(shadow(launcher), '[data-service-id="inference"]')).to.be.empty;
         qs(shadow(launcher), 'button[data-service-id="networkle"]').focus();
         await sendKeys({ press: 'Escape' });
         await waitUntil(() => !modal.isConnected && shadow(el).activeElement === trigger, 'restore logo');

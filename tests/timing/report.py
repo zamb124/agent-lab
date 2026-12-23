@@ -9,7 +9,13 @@ from pydantic import TypeAdapter
 from core.types import JsonObject, JsonValue, parse_json_object
 from tests.timing.contention import ResourceWait
 from tests.timing.measure import FixtureTotals
-from tests.timing.pg_snapshot import LockRow, LockSnapshot, parse_lock_row, waiting_rows
+from tests.timing.pg_snapshot import (
+    LockRow,
+    LockSnapshot,
+    lock_summary,
+    parse_lock_row,
+    waiting_rows,
+)
 
 _TOP_N = 15
 
@@ -143,7 +149,7 @@ def render_text(merged: MergedTiming) -> str:
         for wait in waits[:_TOP_N]:
             lines.append(
                 f"  {wait['resource']} {wait['seconds']:.2f}s acquired={wait['acquired']} "
-                f"waiting={wait['waiting']} held_by={wait['held_by']}"
+                + f"waiting={wait['waiting']} held_by={wait['held_by']}"
             )
     for scope in ("session", "package", "module", "class", "function"):
         scoped = [row for row in merged["fixtures"] if row["scope"] == scope]
@@ -208,10 +214,7 @@ def _format_episode(episode: EpisodeRow) -> str:
     if not waiters:
         return line
     preview = "; ".join(
-        (
-            f"{row['database']} pid={row['pid']} wait={row['wait_event_type'] or '-'}"
-            + f" blocked_by={row['blocking_pids']} granted={row['granted']} {row['query_preview'] or ''}"
-        )
+        f"{lock_summary(row)} granted={row['granted']} {row['query_preview'] or ''}"
         for row in waiters[:5]
     )
     return f"{line}\n    pg_waiters={len(waiters)} {preview}"

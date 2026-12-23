@@ -44,26 +44,12 @@ async def _copy_verified(
             data=b"", key=key, content_type=info.content_type, metadata=info.metadata,
         )
     else:
-        upload_id = await target.create_multipart_upload(
+        async with target.multipart_writer(
             key, content_type=info.content_type, metadata=info.metadata,
-        )
-        parts: list[tuple[int, str]] = []
-
-        async def write_part(data: bytes) -> None:
-            number = len(parts) + 1
-            etag = await target.upload_part(key, upload_id=upload_id, part_number=number, data=data)
-            parts.append((number, etag))
-
-        committed = False
-        try:
+        ) as write_part:
             size, digest = await source.measure_object(key, write_part=write_part)
             if size != info.content_length or (expected and digest != expected):
                 raise ValueError("source size or checksum mismatch during migration")
-            await target.complete_multipart_upload(key, upload_id=upload_id, parts=parts)
-            committed = True
-        finally:
-            if not committed:
-                await target.abort_multipart_upload(key, upload_id=upload_id)
     if await target.measure_object(key) != (size, digest):
         raise ValueError("destination size or checksum mismatch during migration")
     return size

@@ -4,6 +4,9 @@ services:
   chromium-test:
     image: chromedp/headless-shell:158.0.8127.18
     shm_size: 1g
+    # The host HTTP client and container browser must reach the same fixture URL.
+    extra_hosts:
+      - "crawl.lvh.me:host-gateway"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     ports:
@@ -428,7 +431,14 @@ services:
       - ./deploy/helm/agent-lab/files/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/ds.yaml:ro
       - ./deploy/helm/agent-lab/files/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dashboards.yaml:ro
       - ./deploy/helm/agent-lab/files/dashboards:/etc/grafana/provisioning/dashboards/platform:ro
-      - ./deploy/helm/agent-lab/files/grafana-alerts:/etc/grafana/provisioning/alerting:ro
+      # Keep production rules, but never provision production Telegram delivery in tests.
+      - ./deploy/helm/agent-lab/files/grafana-alerts/alert-rules.yaml:/etc/grafana/provisioning/alerting/alert-rules.yaml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     ports:
       - "3010:3000"
     depends_on:

@@ -128,15 +128,17 @@ kubectl logs -n cert-manager deployment/cert-manager-webhook-regru -f
 
 ## 7. Обновление NVIDIA driver
 
+Сними локальные маршруты и дождись освобождения потоков. Проверь состояние PVC и журнал размещений. После обновления проверь каждую ревизию через Router → `inference.mdc` § Инварианты.
+
 ```bash
-kubectl -n platform scale deployment provider-litserve --replicas=0
+kubectl -n platform scale deployment inference --replicas=0
 ssh root@77.91.94.127
 cd /root/agent-lab-deploy
 git pull
 bash deploy/scripts/bootstrap-nvidia.sh
 # exit 10 — reboot, затем снова bootstrap-nvidia.sh / bootstrap-master.sh
 nvidia-smi
-kubectl -n platform scale deployment provider-litserve --replicas=1
+kubectl -n platform scale deployment inference --replicas=1
 make k8s-health
 ```
 
@@ -146,7 +148,7 @@ make k8s-health
 
 ## 8a. Перенос сервиса на другую ноду
 
-### Apps / Workers / onlyoffice / litserve (stateless или с emptyDir — мгновенный)
+### Apps / Workers / onlyoffice (stateless или с emptyDir — мгновенный)
 
 ```bash
 # Через CI: GitHub Actions → Deploy → Run workflow

@@ -18,12 +18,15 @@ HELM_CHART ?= ./deploy/helm/agent-lab
 HELM_VALUES ?= $(HELM_CHART)/values.yaml
 HELM_VALUES_PROD ?= $(HELM_CHART)/values-prod.yaml
 IMAGE_TAG ?=
-LITSERVE_IMAGE ?= linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG)
+INFERENCE_IMAGE ?= linnex.cr.cloud.ru/agent-lab-gpu:$(IMAGE_TAG)
 # Первый helm install (много образов, StatefulSets, hook миграций) часто >15m.
 HELM_WAIT_TIMEOUT ?= 30m
 PLATFORM_RUNTIME_DIR ?= $(HOME)/.cache/agent-lab/runtimes
 PLATFORM_RUNTIME_BIN := $(PLATFORM_RUNTIME_DIR)/bin
 export PLATFORM_RUNTIME_DIR
+PYTHON_TARGETS := app dev dev-up test tests test-up test-down lint lint-ts lint-file migrate migrate-new ui-doc wire-types \
+                  runtime-bootstrap seo-build ui-watch ui-build ui-typecheck mobile-push-check _run-tests _test-browsers _lint-ruff _lint-types _lint-python-gates
+$(PYTHON_TARGETS): export PYTHON_GIL := 0
 export PATH := $(PLATFORM_RUNTIME_BIN):$(PATH)
 # localhost не должен уходить через HTTP(S)_PROXY окружения (httpx/urllib ходят в прокси даже на 127.0.0.1)
 export NO_PROXY := $(NO_PROXY),localhost,127.0.0.1,::1
@@ -35,6 +38,18 @@ endif
 
 runtime-bootstrap:
 	@uv run python -m scripts.dev.bootstrap_runtimes
+
+# PyPI lacks the macOS arm64 cp314t wheel required by Inference.
+# Sync once before the first uv run. Child makes inherit the prepared environment.
+ifeq ($(shell uname -sm),Darwin arm64)
+ifeq ($(filter inference,$(UV_NO_GROUP))$(filter 1 true,$(UV_NO_SYNC)),)
+$(PYTHON_TARGETS): export UV_NO_SYNC := 1
+$(PYTHON_TARGETS): | _sync-macos
+.PHONY: _sync-macos
+_sync-macos:
+	@env -u UV_NO_SYNC uv run --quiet --isolated --locked --only-group wheel-tools python -m scripts.dev.sync_macos
+endif
+endif
 
 # ============================================================================
 # Локальная разработка (без Docker для приложения)
@@ -130,8 +145,8 @@ check-a2a-fixtures-remote:
 check-ft-wheels:
 	@./scripts/gates/repo/ft_wheels.sh
 
-check-gpu-dockerfile-llm-model:
-	@./scripts/gates/repo/gpu_dockerfile_llm_model.sh
+check-gpu-dockerfile-inference:
+	@./scripts/gates/repo/gpu_dockerfile_inference.sh
 
 check-ui-factories:
 	@uv run python -m scripts.gates.frontend.ui_factories
@@ -247,6 +262,7 @@ require-image-tag:
 # Локальная валидация чарта (без обращения к кластеру).
 k8s-lint: render-helm-app-conf
 	helm lint $(HELM_CHART) --set image.tag=lint
+	uv run python -m scripts.gates.repo.router_chart $(HELM_CHART)
 
 # Рендер чарта без apply (для проверки итоговых манифестов).
 k8s-template: render-helm-app-conf require-image-tag
@@ -290,7 +306,7 @@ k8s-deploy: render-helm-app-conf require-image-tag
 	  --values $(HELM_VALUES) \
 	  --values $(HELM_VALUES_PROD) \
 	  --set image.tag=$(IMAGE_TAG) \
-	  --set litserve.image=$(LITSERVE_IMAGE) \
+	  --set inference.image=$(INFERENCE_IMAGE) \
 	  $${OPENFGA_SET_ARGS[@]+"$${OPENFGA_SET_ARGS[@]}"} \
 	  --values - <<< "{\"platformSecrets\":$${PLATFORM_SECRETS}}" \
 	  --wait --timeout $(HELM_WAIT_TIMEOUT); \
@@ -482,7 +498,7 @@ help:
 	@echo "Kubernetes / Helm деплой (см. deploy/README.md и deploy/cluster-setup.md):"
 	@echo "============================================================================"
 	@echo "  make render-helm-app-conf - conf.json + overlay -> files/app-conf.json"
-	@echo "  make k8s-lint            - helm lint чарта"
+	@echo "  make k8s-lint            - проверка Helm и границ Router"
 	@echo "  make k8s-template        - Рендер всех манифестов в stdout (без apply)"
 	@echo "  make prod                - выкатить коммит и обновить подключённые каталоги агентов"
 	@echo "  make agent-stores        - проверить и собрать пакеты агентов без публикации"

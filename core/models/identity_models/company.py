@@ -11,7 +11,8 @@ from oxyde import Index, atomic, execute_raw
 from pydantic import BaseModel, Field
 
 from core.models.billing_models import TariffPlan
-from core.models.identity_models.contracts import SYSTEM_COMPANY_ID
+from core.models.embedding_space import EmbeddingSpace
+from core.models.identity_models.contracts import AI_PROVIDERS_METADATA_KEY, SYSTEM_COMPANY_ID
 from core.models.platform_model import PlatformModel, instant_field
 from core.pagination import OffsetPage
 from core.types import JsonObject, require_json_object
@@ -167,25 +168,28 @@ class Company(PlatformModel):
         return OffsetPage[Company](items=items, total=total, limit=limit, offset=offset)
 
     @classmethod
-    async def embedding_model_overrides(cls) -> dict[str, str]:
+    async def embedding_space_overrides(cls) -> dict[str, str]:
         """Проекция для отбора stale-чанков. Не загружает ключи или остальные настройки."""
         rows = await execute_raw(
             """
-            SELECT company_id, metadata #>> '{ai_providers,embedding,model}' AS model
+            SELECT company_id, metadata #>> '{ai_providers,embedding,provider}' AS provider,
+                   metadata #>> '{ai_providers,embedding,model}' AS model,
+                   metadata #> '{ai_providers,embedding,dimension}' AS dimension,
+                   metadata #> '{ai_providers,embedding,mrl_output_dimension}' AS mrl_output_dimension
             FROM companies
             WHERE metadata #>> '{ai_providers,embedding,model}' IS NOT NULL
             """,
             [],
             using="shared",
         )
-        models: dict[str, str] = {}
+        spaces: dict[str, str] = {}
         for row in rows:
-            entry = require_json_object(row, "company embedding target")
-            cid, model = entry["company_id"], entry["model"]
-            if not isinstance(cid, str) or not isinstance(model, str):
+            entry = dict(require_json_object(row, "company embedding target"))
+            cid = entry.pop("company_id")
+            if not isinstance(cid, str):
                 raise ValueError("Invalid company embedding target")
-            models[cid] = model
-        return models
+            spaces[cid] = EmbeddingSpace.model_validate(entry).space_id
+        return spaces
 
     @classmethod
     async def directory_by_ids(cls, company_ids: Sequence[str]) -> dict[str, CompanyDirectoryEntry]:
@@ -206,6 +210,21 @@ class Company(PlatformModel):
         if subdomain == "":
             raise ValueError("subdomain is required")
         return await cls.objects.filter(subdomain=subdomain).get_or_none()
+
+    async def replace_ai_providers(self, updated: JsonObject) -> None:
+        """Write only the AI profile. Reject stale edits and preserve concurrent billing and metadata."""
+        async with atomic(using="shared"):
+            current = await Company.objects.filter(company_id=self.company_id).for_update().get()
+            if current.metadata.get(AI_PROVIDERS_METADATA_KEY) != self.metadata.get(AI_PROVIDERS_METADATA_KEY):
+                raise ValueError("Company AI settings changed. Reload before saving.")
+            metadata = dict(current.metadata)
+            if updated:
+                metadata[AI_PROVIDERS_METADATA_KEY] = updated
+            else:
+                _ = metadata.pop(AI_PROVIDERS_METADATA_KEY, None)
+            current.metadata = metadata
+            _ = await current.save(update_fields=["metadata"])
+        self.metadata = metadata
 
     @classmethod
     async def put_member_roles(

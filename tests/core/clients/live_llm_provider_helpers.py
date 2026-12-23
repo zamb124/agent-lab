@@ -3,26 +3,23 @@
 from __future__ import annotations
 
 import asyncio
-import os
-from collections.abc import Generator, Iterable, Mapping, Sequence
-from contextlib import contextmanager
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import NoReturn, cast
+from uuid import uuid4
 
 import httpx2
 import pytest
+from a2a.helpers.proto_helpers import get_message_text
 
 from core.ai.adapters.catalog_base import AIProviderAdapterError
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
-    PlatformFreeModelsCache,
     compute_platform_free_record_scores,
-    fetch_artificial_analysis_indices,
     platform_free_records_from_model_records,
     sort_platform_free_records,
+    sort_provider_free_records,
 )
-from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import AIModelRecord
 from core.ai.provider_error import (
     AIProviderErrorClass,
@@ -36,11 +33,12 @@ from core.ai.providers import (
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     AICapability,
 )
-from core.ai.scoring import PlatformModelScoreOverlay, attach_artificial_analysis
+from core.ai.router_flow import ProxyScope, ProxyTurn
+from core.ai.scoring import (
+    OPENROUTER_ROUTER_MODEL_ID,
+    PlatformModelScoreOverlay,
+)
 from core.clients.llm.client import LLMClient
-from core.clients.redis_client import RedisClient
-from core.clients.scheduler_client import SchedulerClient
-from core.clients.service_client import ServiceClient
 from core.config import get_settings
 from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
@@ -48,20 +46,17 @@ from core.config.llm_openai_compat import (
     llm_provider_block,
     provider_is_configured_for_free_pool,
 )
-from core.db.oxyde_runtime import init_oxyde_databases
-from core.http.egress_route_preference import (
-    egress_prefer_proxy_delete,
-    normalized_http_origin,
+from core.models.identity_models import SYSTEM_COMPANY_ID
+from tests.fixtures.llm_runtime import (
+    is_live_api_key,
+    make_test_llm_client_factory,
+    make_test_llm_models_service,
+    production_llm_env,
 )
-from tests.fixtures.llm_runtime import make_test_llm_client_factory
 from tests.fixtures.messages import text_message
 
-PLACEHOLDER_PREFIXES = ("YOUR_",)
-PLACEHOLDER_KEYS = {"sk-test-key", "test-key", "placeholder"}
 EXPECTED_CHAT_MARKER = "PONG42"
-OPENROUTER_ROUTER_MODEL_ID = "openrouter/free"
 SMOKE_MAX_TOKENS = 32
-_PROVIDER_ROUTER_MODEL_KEYS = frozenset({("openrouter", OPENROUTER_ROUTER_MODEL_ID)})
 
 LIVE_LLM_PROVIDERS = OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER
 
@@ -92,7 +87,7 @@ def classify_http_status_error(provider: str, exc: httpx2.HTTPStatusError) -> AI
 def skip_provider_rate_limit(provider: str, exc: httpx2.HTTPStatusError) -> None:
     if classify_http_status_error(provider, exc) != AIProviderErrorClass.RATE_LIMITED:
         return
-    retry_after = cast(str | None, exc.response.headers.get("retry-after"))
+    retry_after = exc.response.headers.get("retry-after")
     suffix = f"; retry-after={retry_after}" if retry_after else ""
     pytest.skip(f"{provider}: provider rate limit{suffix}")
 
@@ -136,38 +131,6 @@ def live_chat_smoke_prompt(marker: str) -> str:
     )
 
 
-def skip_openrouter_post_route_issue(response: httpx2.Response) -> None:
-    error_class = classify_ai_provider_http(
-        "openrouter",
-        response.status_code,
-        response.text,
-    )
-    if error_class != AIProviderErrorClass.RATE_LIMITED:
-        return
-    if response.status_code == 429:
-        pytest.skip("openrouter: provider rate limit")
-    pytest.skip("openrouter: POST route returned Missing Authentication header")
-
-
-@contextmanager
-def disable_testing_mode() -> Generator[None]:
-    saved_testing = os.environ.get("TESTING")
-    saved_pytest_current_test = os.environ.pop("PYTEST_CURRENT_TEST", None)
-    saved_pytest_raise = os.environ.pop("_PYTEST_RAISE", None)
-    os.environ["TESTING"] = "false"
-    try:
-        yield
-    finally:
-        if saved_testing is None:
-            _ = os.environ.pop("TESTING", None)
-        else:
-            os.environ["TESTING"] = saved_testing
-        if saved_pytest_current_test is not None:
-            os.environ["PYTEST_CURRENT_TEST"] = saved_pytest_current_test
-        if saved_pytest_raise is not None:
-            os.environ["_PYTEST_RAISE"] = saved_pytest_raise
-
-
 def provider_api_key_configured(provider: str) -> bool:
     llm = get_settings().llm
     if provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
@@ -177,11 +140,7 @@ def provider_api_key_configured(provider: str) -> bool:
     if cfg is None:
         return False
     keys = collect_provider_api_keys(cfg)
-    if not keys:
-        return False
-    return not any(
-        key in PLACEHOLDER_KEYS or key.startswith(PLACEHOLDER_PREFIXES) for key in keys
-    )
+    return bool(keys) and all(map(is_live_api_key, keys))
 
 
 def configured_provider(provider: str) -> object:
@@ -201,85 +160,24 @@ def configured_free_pool_providers() -> tuple[str, ...]:
     return tuple(configured)
 
 
-async def live_model_service() -> LLMModelsService:
-    settings = get_settings()
-    db_url = settings.database.shared_url
-    if not db_url:
-        pytest.skip("database.shared_url не настроен")
-    await init_oxyde_databases(default_url=db_url, shared_url=db_url)
-    scheduler_client = SchedulerClient(ServiceClient())
-    redis_client = RedisClient(settings.database.redis_url)
-    return LLMModelsService(scheduler_client, PlatformFreeModelsCache(redis_client, settings), settings)
-
-
-def _skip_or_raise_catalog_error(provider: str, exc: BaseException) -> NoReturn:
-    if isinstance(exc, httpx2.HTTPStatusError):
+async def live_catalog[T](provider: str, load: Callable[[str], Awaitable[T]]) -> T:
+    try:
+        return await load(provider)
+    except httpx2.HTTPStatusError as exc:
         skip_provider_rate_limit(provider, exc)
         skip_provider_auth_error(provider, exc)
         raise
-    if isinstance(exc, AIProviderAdapterError):
+    except AIProviderAdapterError as exc:
         skip_catalog_http_error(provider, exc)
         raise
-    raise exc
 
 
-async def discover_live_catalog(provider: str) -> list[AIModelRecord]:
-    service = await live_model_service()
-    try:
-        return await service.discover_model_records_by_provider(provider)
-    except (httpx2.HTTPStatusError, AIProviderAdapterError) as exc:
-        _skip_or_raise_catalog_error(provider, exc)
-
-
-async def fetch_live_model_ids(provider: str) -> list[str]:
-    service = await live_model_service()
-    try:
-        return await service.fetch_models_by_provider(provider)
-    except (httpx2.HTTPStatusError, AIProviderAdapterError) as extra:
-        _skip_or_raise_catalog_error(provider, extra)
-
-
-async def fetch_live_model_records(provider: str) -> list[AIModelRecord]:
-    service = await live_model_service()
-    try:
-        return await service.fetch_model_records_by_provider(provider)
-    except (httpx2.HTTPStatusError, AIProviderAdapterError) as extra:
-        _skip_or_raise_catalog_error(provider, extra)
+type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
 
 
 def configured_smoke_model(provider: str) -> str | None:
     _ = configured_provider(provider)
     return _configured_smoke_model_or_none(provider)
-
-
-def sort_provider_free_records(
-    records: Iterable[PlatformFreeModelRecord],
-    *,
-    max_candidates: int,
-    include_provider_router_as_last: bool,
-) -> list[PlatformFreeModelRecord]:
-    records_list = list(records)
-    if not include_provider_router_as_last:
-        return sort_platform_free_records(records_list, max_candidates=max_candidates)
-
-    pinned_last = [
-        record
-        for record in records_list
-        if (record.provider, record.id) in _PROVIDER_ROUTER_MODEL_KEYS
-    ]
-    normal_records = [
-        record
-        for record in records_list
-        if (record.provider, record.id) not in _PROVIDER_ROUTER_MODEL_KEYS
-    ]
-    sorted_records = sort_platform_free_records(
-        normal_records,
-        max_candidates=max_candidates,
-    )
-    for record in pinned_last:
-        if all(record.provider != existing.provider or record.id != existing.id for existing in sorted_records):
-            sorted_records.append(record)
-    return sorted_records
 
 
 def build_scored_free_pool(
@@ -320,33 +218,22 @@ def build_scored_free_pool(
     )
 
 
-async def attach_live_artificial_analysis(
-    records: Sequence[AIModelRecord],
-) -> list[AIModelRecord]:
-    if not provider_api_key_configured("openrouter"):
-        return list(records)
-    indices = await fetch_artificial_analysis_indices(get_settings())
-    return attach_artificial_analysis(list(records), indices)
-
-
-async def live_smoke_model(provider: str, service: LLMModelsService) -> str:
+async def live_smoke_model_candidates(
+    provider: str, discover: LiveCatalog, *, records: list[AIModelRecord] | None = None,
+) -> tuple[str, ...]:
     configured = configured_smoke_model(provider)
-    if provider == "openrouter" and configured == OPENROUTER_ROUTER_MODEL_ID:
-        return (await live_smoke_model_candidates(provider, service))[0]
-    if configured is not None:
-        return configured
-    if provider != "yandex":
+    router = provider == "openrouter" and configured == OPENROUTER_ROUTER_MODEL_ID
+    if configured is not None and not router:
+        return (configured,)
+    if not router and provider != "yandex":
         pytest.fail(f"{provider}: llm.{provider}.smoke_model должен быть непустой строкой")
-    records = await discover_live_catalog(provider)
-    for record in records:
-        if AICapability.LLM_CHAT in record.capabilities:
-            return record.model_id
-    pytest.fail("yandex: live catalog не содержит LLM_CHAT модели")
-
-
-async def openrouter_live_free_smoke_models(service: LLMModelsService) -> tuple[str, ...]:
-    _ = service
-    records = await discover_live_catalog("openrouter")
+    if records is None:
+        records = await discover(provider)
+    if provider == "yandex":
+        for record in records:
+            if AICapability.LLM_CHAT in record.capabilities:
+                return (record.model_id,)
+        pytest.fail("yandex: live catalog не содержит LLM_CHAT модели")
     text_records = [
         record
         for record in records
@@ -359,13 +246,6 @@ async def openrouter_live_free_smoke_models(service: LLMModelsService) -> tuple[
     if not text_records:
         pytest.fail("openrouter: live free-pool catalog не содержит конкретной text модели")
     return tuple(record.model_id for record in text_records[:8])
-
-
-async def live_smoke_model_candidates(provider: str, service: LLMModelsService) -> tuple[str, ...]:
-    configured = configured_smoke_model(provider)
-    if provider == "openrouter" and configured == OPENROUTER_ROUTER_MODEL_ID:
-        return await openrouter_live_free_smoke_models(service)
-    return (await live_smoke_model(provider, service),)
 
 
 def catalog_id_candidates_for_runtime_model(provider: str, runtime_model: str) -> tuple[str, ...]:
@@ -523,7 +403,21 @@ def _configured_smoke_model_or_none(provider: str) -> str | None:
     return None
 
 
-async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
+async def live_router_chat(provider: str, model: str, prompt: str, system_user_id: str, max_tokens: int) -> str:
+    """Live evaluation requires an explicit deployment grant per provider and model."""
+    with production_llm_env():
+        llm = make_test_llm_client_factory().create(
+            model_name=model, provider=provider, temperature=0.0, max_tokens=max_tokens,
+        )
+    assert isinstance(llm, LLMClient) and llm.llm_provider == provider
+    turn = ProxyTurn.for_request(
+        company_id=SYSTEM_COMPANY_ID, user_id=system_user_id, request_id=str(uuid4()),
+        scope=ProxyScope(kind="evaluation", namespace="default", resource_id=f"live-{provider}"),
+    )
+    return get_message_text(await llm.chat([text_message(prompt)], max_tokens=max_tokens, flow_turn=turn))
+
+
+async def probe_openai_compat_provider(provider: str, system_user_id: str) -> ProviderLiveProbe:
     if not provider_api_key_configured(provider):
         return ProviderLiveProbe(
             provider=provider,
@@ -538,7 +432,7 @@ async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
             smoke_model=None,
         )
 
-    service = await live_model_service()
+    service = make_test_llm_models_service()
     smoke_model = _configured_smoke_model_or_none(provider)
     try:
         records = await service.discover_model_records_by_provider(provider)
@@ -678,29 +572,8 @@ async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
 
     for model in candidate_models:
         last_tried_model = model
-        with disable_testing_mode():
-            llm = make_test_llm_client_factory().create(
-                model_name=model,
-                provider=provider,
-                temperature=0.0,
-                max_tokens=128
-    )
-        if not isinstance(llm, LLMClient):
-            return ProviderLiveProbe(
-                provider=provider,
-                configured=True,
-                catalog_result=LiveProbePhaseResult.OK,
-                catalog_detail=catalog_detail,
-                catalog_model_count=len(records),
-                catalog_error_class=None,
-                chat_result=LiveProbePhaseResult.CHAT_FAILED,
-                chat_detail=f"create_llm_transport_client вернул {type(llm).__name__}",
-                chat_error_class=None,
-                smoke_model=model,
-            )
-        await egress_prefer_proxy_delete(normalized_http_origin(llm.base_url))
         try:
-            completion = await llm.invoke([text_message(prompt)], max_tokens=128)
+            completion = await live_router_chat(provider, model, prompt, system_user_id, 128)
         except httpx2.HTTPStatusError as exc:
             error_class = classify_http_status_error(provider, exc)
             detail = _http_error_detail(exc)
@@ -773,8 +646,8 @@ async def probe_openai_compat_provider(provider: str) -> ProviderLiveProbe:
     )
 
 
-async def probe_all_openai_compat_providers() -> tuple[ProviderLiveProbe, ...]:
+async def probe_all_openai_compat_providers(system_user_id: str) -> tuple[ProviderLiveProbe, ...]:
     probes = await asyncio.gather(
-        *[probe_openai_compat_provider(provider) for provider in LIVE_LLM_PROVIDERS]
+        *[probe_openai_compat_provider(provider, system_user_id) for provider in LIVE_LLM_PROVIDERS]
     )
     return tuple(probes)

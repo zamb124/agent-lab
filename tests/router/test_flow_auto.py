@@ -4,38 +4,87 @@ import httpx2
 import pytest
 from pydantic import SecretStr
 
+from apps.flows.config import get_settings as flow_settings
 from apps.flows.di import FlowsDi
+from apps.flows.src.evaluation.lab_service import evaluation_step_id
 from apps.flows.src.models.enums import NodeType
-from apps.flows.src.models.node_config import NodeConfig
+from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.models.tool_tag_group import ToolTagGroup
+from apps.flows.src.runtime.effective_llm_config import resolve_effective_llm_config_for_node
+from apps.flows.src.runtime.nodes import ReflectionNode, create_node
+from apps.flows.src.services.tool_tag_group_service import ToolTagGroupService
 from apps.frontend.di import FrontendDi
+from core.ai.company_settings import METADATA_KEY
 from core.ai.free_pool import (
     PlatformFreeModelRecord,
     PlatformFreeModelsCache,
     serialize_platform_free_models,
 )
 from core.ai.platform_config import require_ai_platform
+from core.ai.providers import (
+    PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
+    ZERO_PRICE_LLM_PROVIDER_SLUGS,
+)
+from core.ai.requirements import LLMSelection
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
+from core.ai.router_flow import ProxyScope
 from core.ai.router_routes import FlowPoolGrant, RouterDeployment
+from core.ai.runtime import LLMRuntime
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
+from core.clients.llm.provider_runtime_status import LLMRuntimeStatusService
 from core.clients.llm.runtime import LLMClientFactory
 from core.clients.redis_client import RedisClient
 from core.config import ProxyConfig, get_settings
-from core.config.models import GroqProviderConfig, LLMConfig, OpenRouterProviderConfig
+from core.config.llm_openai_compat import llm_provider_block
+from core.config.models import LLMConfig
+from core.context import reset_context, set_context
+from core.identity.system_bootstrap import build_system_admin_job_context
 from core.models.billing_models import UsageRecord
 from core.models.identity_models import Company
 from core.utils.time import utcnow
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.llm_runtime import production_llm_env
 from tests.fixtures.messages import text_message
-from tests.flows.durable_runtime_harness import ensure_workflow_started
+from tests.flows.durable_runtime_harness import ensure_workflow_started, run_node
 from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.reflection import reflection_node_config
 from tests.flows.fixtures.state import workflow_state
+from tests.flows.llm_proxy._helpers import (
+    LLM_CHAT_COMPLETIONS_PATH,
+    execution_bearer,
+    office_editor_bearer,
+)
 from tests.router.client import SERVICE_TOKEN, Router
 
 
-@pytest.mark.parametrize("provider", ["openrouter", "groq"])
+async def _pool_factory(
+    pool: FlowPoolGrant, provider: str, origin: str, platform_free_cache_key: str, frontend_di: FrontendDi,
+    control: RouterControl, platform_redis_client: RedisClient, application_url: str, monkeypatch: pytest.MonkeyPatch,
+) -> LLMClientFactory:
+    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=[pool])
+    assert deployment.projects_for(pool.company_id, pool.user_id) == []
+    # Every catalog provider must work with only its own credentials.
+    llm = LLMConfig.model_validate({provider: {"api_key": "free-key", "base_url": origin + "/v1"}})
+    platform = require_ai_platform()
+    monkeypatch.setattr(platform, "llm", llm)
+    monkeypatch.setattr(platform.server, "router_service_url", application_url.removesuffix("/v1"))
+    cache = PlatformFreeModelsCache(platform_redis_client, get_settings())
+    free = PlatformFreeModelRecord(
+        provider=provider, id="upstream", score=100, context_length=8192,
+        supported_parameters=("tools", "structured_outputs"), input_modalities=("text",), output_modalities=("text",),
+        free_reason="verified_zero_price" if provider in ZERO_PRICE_LLM_PROVIDER_SLUGS else "account_free_tier",
+    )
+    assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([free]), ttl=120)
+    access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, ProxyConfig(), cache)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    return LLMClientFactory(
+        CandidateCooldownStore(platform_redis_client), cache, llm, platform.server,
+    )
+
+
+@pytest.mark.parametrize("provider", PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER)
 async def test_flow_auto_free_turn(
     di: FlowsDi, platform_free_cache_key: str, provider: str,
     frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, application_url: str,
@@ -53,37 +102,28 @@ async def test_flow_auto_free_turn(
     pool = FlowPoolGrant(
         company_id=company.company_id, user_id=owner, flow_id=flow, project_id="support", egress="direct",
     )
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=[pool])
-    assert deployment.projects_for(company.company_id, owner) == []
-    if provider == "groq":
-        # No credential for the paid reserve. A free catalog must be sufficient.
-        llm = LLMConfig(groq=GroqProviderConfig(api_key="free-key", base_url=origin + "/v1"))
-    else:
-        llm = LLMConfig(openrouter=OpenRouterProviderConfig(
-            api_key="free-key", base_url=origin + "/v1", site_url="https://example.org", site_name="Test",
-        ))
-    platform = require_ai_platform()
-    monkeypatch.setattr(platform, "llm", llm)
-    monkeypatch.setattr(platform.server, "router_service_url", application_url.removesuffix("/v1"))
-    cache_key = platform_free_cache_key
-    cache = PlatformFreeModelsCache(platform_redis_client, get_settings())
-    free = PlatformFreeModelRecord(
-        provider=provider, id="upstream", score=100, context_length=8192,
-        supported_parameters=("tools",), input_modalities=("text",), output_modalities=("text",),
-        free_reason="account_free_tier" if provider == "groq" else "verified_zero_price",
+    factory = await _pool_factory(
+        pool, provider, origin, platform_free_cache_key, frontend_di, control, platform_redis_client,
+        application_url, monkeypatch,
     )
-    assert await platform_redis_client.set(cache_key, serialize_platform_free_models([free]), ttl=120)
-    access = RouterApplicationAccess(frontend_di.authz_service, control, deployment, llm, ProxyConfig(), cache)
-    monkeypatch.setattr(frontend_di.router_http, "access", access)
-    factory = LLMClientFactory(
-        control.billing, CandidateCooldownStore(platform_redis_client), cache, llm, platform.server,
+    llm = require_ai_platform().llm
+    monkeypatch.setattr(get_settings(), "llm", llm)
+    step = NodeConfig(
+        node_id="step", node_type=NodeType.LLM_NODE, name="Chat", llm=NodeLLMConfig(allow_model_selection=True),
     )
+    async with record.context():
+        selected = await resolve_effective_llm_config_for_node(
+            step, LLMSelection(provider="linnex_llm", model="free"), llm_models_service=di.llm_models_service,
+        )
+    assert selected.source == "user_selection"
     with production_llm_env():
-        client = factory.create(provider="linnex_llm", model_name="auto")
+        client = factory.create(
+            provider=selected.config.provider, model_name=selected.config.model,
+        )
     assert isinstance(client, LLMClient)
     state = workflow_state(flow_id=flow, user_id=owner, unique_id=unique_id)
     state.attach_durable_node_context(execution_branch_id=None, node_schedule_sequence=1, superstep_sequence=1)
-    runner = make_llm_runner(di=di, node_config=NodeConfig(node_id="step", node_type=NodeType.LLM_NODE, name="Chat"))
+    runner = make_llm_runner(di=di, node_config=step)
     messages = [text_message("Привет")]
 
     async def read(iteration: int):
@@ -94,7 +134,20 @@ async def test_flow_auto_free_turn(
     since = utcnow()
     async with record.context():
         await ensure_workflow_started(di=di, state=state, flow_id=flow, branch_id=state.branch_id)
-        first = await read(1)
+        # The admitting replica sees a different primary. Never redirect an
+        # already selected turn to that key, including after a rotation.
+        replica = llm.model_copy(deep=True)
+        replica_block = llm_provider_block(replica, provider)
+        assert replica_block is not None
+        replica_block.api_key = "replacement"
+        with monkeypatch.context() as patch:
+            patch.setattr(frontend_di.router_http.access, "llm", replica)
+            with pytest.raises(httpx2.HTTPStatusError) as revoked:
+                _ = await read(8)
+            assert revoked.value.response.status_code == 403
+            assert not sends
+            replica_block.api_keys = ["free-key"]
+            first = await read(1)
         assert len(first) > 1
         assert await read(1) == [first[-1]]
         assert sends == ["Bearer free-key"]
@@ -104,24 +157,273 @@ async def test_flow_auto_free_turn(
         assert conflict.value.response.status_code == 409
         assert len(await read(2)) > 1
         assert sends == ["Bearer free-key"] * 2
-        config = llm.groq if provider == "groq" else llm.openrouter
+        config = llm_provider_block(llm, provider)
         assert config
         config.api_keys = ["free-key"]
         config.api_key = "limited-pool-key"
-        assert len(await read(3)) > 1
-        assert sends[2:] == ["Bearer limited-pool-key", "Bearer free-key"]
+        with pytest.raises(httpx2.HTTPStatusError) as limited:
+            _ = await read(3)
+        assert limited.value.response.status_code == 429
+        assert limited.value.response.headers["x-linnex-model-refused"] == "true"
+        assert sends[2:] == ["Bearer limited-pool-key"]
+        config.api_key = "free-key"
+        assert len(await read(7)) > 1
+        assert sends[3:] == ["Bearer free-key"]
+        config.api_key = "veto-pool-key"
+        with pytest.raises(httpx2.HTTPStatusError) as veto:
+            _ = await read(6)
+        assert veto.value.response.status_code == 429
+        assert sends[4:] == ["Bearer veto-pool-key"]
         config.api_key = "uncertain-pool-key"
         with pytest.raises(httpx2.HTTPStatusError) as uncertain:
             _ = await read(4)
         assert uncertain.value.response.status_code >= 500
-        assert sends[4:] == ["Bearer uncertain-pool-key"]
-        assert await platform_redis_client.set(cache_key, serialize_platform_free_models([]), ttl=120)
+        assert sends[5:] == ["Bearer uncertain-pool-key"]
+        assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([]), ttl=120)
         with pytest.raises(RuntimeError, match="free-pool"):
             _ = await read(5)
-        assert len(sends) == 5
+        async with record.context():
+            with pytest.raises(ValueError, match="catalog"):
+                _ = await resolve_effective_llm_config_for_node(
+                    step, LLMSelection(provider="linnex_llm", model="free"), llm_models_service=di.llm_models_service,
+                )
+        assert len(sends) == 6
     usage = await UsageRecord.list_unordered_since(company.company_id, since)
     assert len(usage) == 3 and len({row.span_id for row in usage}) == 3
     assert all(row.cost == 0 and row.rule_id == "router:inference" for row in usage)
     assert all(row.metadata["tariff"] == {"source": "platform_free"} for row in usage)
     current = await Company.get(company.company_id)
     assert current and current.balance == 0
+
+
+async def test_reflection_structured_turn_replays_without_another_charge(
+    di: FlowsDi, platform_free_cache_key: str, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient,
+    unique_id: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    record = await seed_principal(frontend_di, unique_id=unique_id)
+    flow = "critic"
+    pool = FlowPoolGrant(
+        company_id=record.company_id, user_id=record.user_id, flow_id=flow, project_id="review", egress="direct",
+    )
+    factory = await _pool_factory(
+        pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key,
+        frontend_di, control, platform_redis_client, application_url, monkeypatch,
+    )
+    state, replay = (
+        workflow_state(flow_id=flow, unique_id=unique_id, user_id=record.user_id, response="Check this response.")
+        for _ in range(2)
+    )
+    since = utcnow()
+    async with record.context() as ctx:
+        assert ctx.active_company is not None
+        monkeypatch.delitem(ctx.active_company.metadata, METADATA_KEY, raising=False)
+        config = reflection_node_config()
+        config["llm"] = {"provider": "linnex_llm", "model": "free"}
+        node = await create_node(
+            "critic", config, node_constructor=di.node_constructor, tool_registry=di.tool_registry,
+            flow_factory=di.flow_factory,
+        )
+        assert isinstance(node, ReflectionNode)
+        node.llm_runtime = LLMRuntime(factory)
+        with production_llm_env():
+            first = await run_node(di=di, node=node, state=state)
+            assert first.validation and first.validation["approved"] is True
+            history = first.reflection_history[0]
+            replay.attach_durable_node_context(
+                execution_branch_id=history.execution_branch_id,
+                node_schedule_sequence=history.node_schedule_sequence, superstep_sequence=0,
+            )
+            second = await node.execute(replay)
+        assert second.validation == first.validation
+    assert sends == ["Bearer free-key"]
+    usage = await UsageRecord.list_unordered_since(record.company_id, since)
+    assert len(usage) == 1 and usage[0].cost == 0 and usage[0].rule_id == "router:inference"
+
+
+async def test_probe_requires_matching_free_model_and_grant(
+    platform_free_cache_key: str, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient,
+    unique_id: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    ctx = await build_system_admin_job_context(trace_id=unique_id, session_id=unique_id)
+    assert ctx.active_company is not None
+    pool = FlowPoolGrant(
+        company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id="probes", egress="direct",
+        proxy_scope=ProxyScope(kind="provider_probe", namespace=ctx.active_namespace, resource_id="groq"),
+    )
+    _ = await _pool_factory(
+        pool, "groq", origin, platform_free_cache_key, frontend_di, control, platform_redis_client,
+        application_url, monkeypatch,
+    )
+    platform = require_ai_platform()
+    assert platform.llm.groq is not None
+    health_key = f"llm:platform:provider_health:test:{unique_id}"
+    monkeypatch.setattr("core.clients.llm.provider_runtime_status.PROVIDER_HEALTH_REDIS_KEY", health_key)
+    service = LLMRuntimeStatusService(
+        platform_redis_client, CandidateCooldownStore(platform_redis_client), platform.llm, platform.server,
+    )
+    token = set_context(ctx)
+    try:
+        with production_llm_env():
+            for model, allowed in (("upstream", True), ("outside-pool", False)):
+                platform.llm.groq.smoke_model = model
+                snapshot, = await service.probe_providers(
+                    company_id=pool.company_id, user_id=ctx.user.user_id, namespace=ctx.active_namespace,
+                    request_id=f"{unique_id}-{model}",
+                )
+                assert snapshot.ok is allowed, snapshot
+                assert sends == ["Bearer free-key"]
+            platform.llm.groq.smoke_model = "upstream"
+            denied, = await service.probe_providers(
+                company_id=pool.company_id, user_id=ctx.user.user_id, namespace="another", request_id=unique_id,
+            )
+            assert not denied.ok and denied.error_class == "probe_denied" and sends == ["Bearer free-key"]
+    finally:
+        reset_context(token)
+        _ = await platform_redis_client.delete(health_key)
+
+
+async def test_tool_catalog_signed_delivery_and_skip(
+    platform_free_cache_key: str, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient,
+    unique_id: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    ctx = await build_system_admin_job_context(trace_id=unique_id, session_id=unique_id)
+    assert ctx.active_company is not None
+    monkeypatch.delitem(ctx.active_company.metadata, METADATA_KEY, raising=False)
+    pool = FlowPoolGrant(
+        company_id=ctx.active_company.company_id, user_id=ctx.user.user_id, project_id="tools", egress="direct",
+        proxy_scope=ProxyScope(kind="tool_catalog", namespace=ctx.active_namespace, resource_id="tool_tag_groups"),
+    )
+    factory = await _pool_factory(
+        pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key,
+        frontend_di, control, platform_redis_client, application_url, monkeypatch,
+    )
+    service = ToolTagGroupService(LLMRuntime(factory))
+    tag = f"catalog_{unique_id}"
+    monkeypatch.setattr(service, "_collect_builtin_tools_by_tag", lambda: {tag: [("calculator", "Math expressions")]})
+    since = utcnow()
+    token = set_context(ctx)
+    try:
+        with production_llm_env():
+            assert (await service.describe_all_platform_tags(job_id=unique_id)).tags_updated == 1
+            assert (await service.describe_all_platform_tags(job_id=unique_id)).tags_skipped == 1
+        row = await ToolTagGroup.get(tag)
+        assert row and row.description_ru == "Формулы" and row.description_en == "Formulas"
+        assert sends == ["Bearer free-key"]
+        usage = await UsageRecord.list_unordered_since(pool.company_id, since)
+        assert len(usage) == 1 and usage[0].cost == 0 and usage[0].rule_id == "router:inference"
+    finally:
+        reset_context(token)
+        _ = await ToolTagGroup.delete_by_id(tag)
+
+
+def test_evaluation_step_identity_is_scoped_to_the_run_and_position() -> None:
+    inputs = [
+        ("run", "case", 0, 0, None), ("run", "case", 0, 0, 0), ("run", "case", 0, 0, 1),
+        ("run", "case", 0, 1, None), ("run", "case", 1, 0, None), ("run", "other", 0, 0, None),
+        ("new", "case", 0, 0, None),
+    ]
+    assert len({evaluation_step_id(*values) for values in inputs}) == len(inputs)
+
+
+async def test_evaluation_signed_once_for_the_selected_flow(
+    di: FlowsDi, platform_free_cache_key: str, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
+    application_url: str, router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient,
+    unique_id: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    record = await seed_principal(frontend_di, unique_id=unique_id, platform_llm=True)
+    state = workflow_state(flow_id="lab", user_id=record.user_id, unique_id=unique_id)
+    other = workflow_state(flow_id="other", user_id=record.user_id, unique_id=unique_id)
+    node = NodeConfig(node_id="judge", node_type=NodeType.LLM_NODE, name="Judge")
+    service = di.evaluation_lab_service
+    since = utcnow()
+    async with record.context() as ctx:
+        assert ctx.active_company is not None
+        assert METADATA_KEY not in ctx.active_company.metadata
+        pool = FlowPoolGrant(
+            company_id=record.company_id, user_id=record.user_id, project_id="evaluation", egress="direct",
+            proxy_scope=ProxyScope(kind="evaluation", namespace=ctx.active_namespace, resource_id=state.session_flow_id),
+        )
+        factory = await _pool_factory(
+            pool, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER[0], origin, platform_free_cache_key,
+            frontend_di, control, platform_redis_client, application_url, monkeypatch,
+        )
+        monkeypatch.setattr(service, "_llm_runtime", LLMRuntime(factory))
+        with production_llm_env():
+            result = await service._invoke_evaluation_llm(
+                messages=[{"role": "user", "content": "judge"}],
+                task_id=evaluation_step_id(unique_id, "case", 0, 0), state=state, node_config=node,
+            )
+            assert result.content == "ok"
+            assert (result.usage.input_tokens, result.usage.output_tokens) == (100, 5)
+            for target, task_id, status in (
+                (state, evaluation_step_id(unique_id, "case", 0, 0), 409),
+                (other, evaluation_step_id(unique_id, "case", 0, 1), 403),
+            ):
+                with pytest.raises(httpx2.HTTPStatusError) as rejected:
+                    _ = await service._invoke_evaluation_llm(
+                        messages=[{"role": "user", "content": "judge"}], task_id=task_id, state=target, node_config=node,
+                    )
+                assert rejected.value.response.status_code == status
+    assert sends == ["Bearer free-key"]
+    usage = await UsageRecord.list_unordered_since(record.company_id, since)
+    assert len(usage) == 1 and usage[0].cost == 0 and usage[0].rule_id == "router:inference"
+
+
+@pytest.mark.parametrize("office", [False, True])
+@pytest.mark.parametrize("stream", [False, True])
+async def test_proxy_auto_via_router(
+    office: bool, stream: bool, flows_client: httpx2.AsyncClient, di: FlowsDi, platform_free_cache_key: str,
+    frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch, application_url: str,
+    router_control_url: Router, control: RouterControl, platform_redis_client: RedisClient, unique_id: str,
+) -> None:
+    origin, sends, _ = router_control_url
+    actor = await seed_principal(frontend_di, unique_id=unique_id)
+    company_id = actor.company_id
+    if office:
+        token = office_editor_bearer(auth_token=actor.token)
+        scope = ProxyScope(kind="office_editor", namespace="docs", resource_id="file_contract")
+    else:
+        token = execution_bearer(user_id=actor.user_id, company_id=company_id, unique_id=unique_id)
+        scope = ProxyScope(kind="execution", namespace="default", resource_id=f"flow_guest_llm_{unique_id}")
+    pool = FlowPoolGrant(company_id=company_id, user_id=actor.user_id, proxy_scope=scope, project_id="guest", egress="direct")
+    factory = await _pool_factory(
+        pool, "groq", origin, platform_free_cache_key, frontend_di, control, platform_redis_client,
+        application_url, monkeypatch,
+    )
+    monkeypatch.setattr(di.llm_runtime, "_client_factory", factory)
+    monkeypatch.setattr(flow_settings(), "llm_proxy_use_mock_auto", False)
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": unique_id}
+    body = {"model": "auto", "stream": stream, "messages": [{"role": "user", "content": "Hello"}]}
+    since = utcnow()
+    with production_llm_env():
+        response = await flows_client.post(LLM_CHAT_COMPLETIONS_PATH, headers=headers, json=body)
+        assert response.status_code == 200, response.text
+        assert ("[DONE]" in response.text if stream else response.json()["choices"][0]["message"]["content"])
+        duplicate = await flows_client.post(LLM_CHAT_COMPLETIONS_PATH, headers=headers, json=body)
+        assert duplicate.status_code == (200 if stream else 409), duplicate.text
+        assert "operation_already_admitted" in duplicate.text and "[DONE]" not in duplicate.text
+        invalid = await flows_client.post(
+            LLM_CHAT_COMPLETIONS_PATH, headers={**headers, "Idempotency-Key": "two,keys"}, json=body,
+        )
+        assert invalid.status_code == 400
+    assert sends == ["Bearer free-key"]
+    row, = await UsageRecord.list_unordered_since(company_id, since)
+    assert row.rule_id == "router:inference" and row.cost == 0
+    assert row.metadata["tariff"] == {"source": "platform_free"}
+
+    # A tool delta without a terminal event cannot be reported as a success or replayed.
+    with production_llm_env():
+        interrupted = await flows_client.post(
+            LLM_CHAT_COMPLETIONS_PATH, headers={**headers, "Idempotency-Key": unique_id + "-interrupt"},
+            json={**body, "messages": [{"role": "user", "content": "partial-tool"}]},
+        )
+    assert interrupted.status_code == (200 if stream else 502), interrupted.text
+    assert "outcome_unknown" in interrupted.text and "[DONE]" not in interrupted.text
+    assert sends == ["Bearer free-key", "Bearer free-key"]

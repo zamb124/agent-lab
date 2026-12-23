@@ -20,7 +20,6 @@ from core.mail.models import (
     MailFolderListResult,
     MailFolderRole,
     MailMessageFlags,
-    MailProvider,
     MailSendResult,
     MailServerHealth,
     MailUidBatch,
@@ -28,6 +27,7 @@ from core.mail.models import (
     MailUidSearchCriteria,
     OutboundMailMessage,
 )
+from core.mail.providers.health import mail_health
 from core.mail.transport.idle_session import MailIdleSession
 from core.mail.transport.imap_smtp import ImapSmtpTransport
 
@@ -89,35 +89,10 @@ class IspmanagerMailServerPort:
         return root
 
     async def healthcheck(self) -> MailServerHealth:
-        provision_ok = False
-        imap_ok = False
-        smtp_ok = False
-        detail_parts: list[str] = []
-        try:
-            _ = await self._call("email", {})
-            provision_ok = True
-        except MailError as exc:
-            detail_parts.append(f"provision: {exc}")
-        try:
-            await self._transport.check_imap_hello()
-            imap_ok = True
-        except Exception as exc:
-            detail_parts.append(f"imap: {exc}")
-        try:
-            await self._transport.check_smtp_connect()
-            smtp_ok = True
-        except Exception as exc:
-            detail_parts.append(f"smtp: {exc}")
-        detail: str | None = None
-        if detail_parts:
-            detail = "; ".join(detail_parts)
-        return MailServerHealth(
-            provider=MailProvider.ISPMANAGER,
-            provision_ok=provision_ok,
-            imap_ok=imap_ok,
-            smtp_ok=smtp_ok,
-            detail=detail,
-        )
+        return await mail_health(self._transport, provision=self._call("email", {}))
+
+    async def healthcheck_with_credentials(self, secret: MailboxSecret) -> MailServerHealth:
+        return await mail_health(self._transport, secret, provision=self._call("email", {}))
 
     async def list_mailboxes(self, mail_domain: str) -> list[MailboxInfo]:
         root = await self._call("email", {})
@@ -393,31 +368,3 @@ class IspmanagerMailServerPort:
         binding_secret: MailboxSecret,
     ) -> MailFolderListResult:
         return await self._transport.ensure_standard_imap_folders(binding_secret)
-
-    async def healthcheck_with_credentials(self, secret: MailboxSecret) -> MailServerHealth:
-        base = await self.healthcheck()
-        imap_ok = False
-        smtp_ok = False
-        detail_parts: list[str] = []
-        if base.detail is not None:
-            detail_parts.append(base.detail)
-        try:
-            await self._transport.check_imap_login(secret)
-            imap_ok = True
-        except Exception as exc:
-            detail_parts.append(f"imap: {exc}")
-        try:
-            await self._transport.check_smtp(secret)
-            smtp_ok = True
-        except Exception as exc:
-            detail_parts.append(f"smtp: {exc}")
-        detail: str | None = None
-        if detail_parts:
-            detail = "; ".join(detail_parts)
-        return MailServerHealth(
-            provider=MailProvider.ISPMANAGER,
-            provision_ok=base.provision_ok,
-            imap_ok=imap_ok,
-            smtp_ok=smtp_ok,
-            detail=detail,
-        )

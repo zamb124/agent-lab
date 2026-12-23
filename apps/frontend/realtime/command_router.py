@@ -66,6 +66,7 @@ from apps.frontend.realtime.company_operations import (
     ApiKeyRenamePayload,
     InviteGeneratePayload,
     OffsetPayload,
+    RouterActivityPayload,
     TeamMemberIdPayload,
     TeamMemberRolesUpdatePayload,
     op_api_keys_create,
@@ -75,6 +76,7 @@ from apps.frontend.realtime.company_operations import (
     op_company_settings_get,
     op_company_settings_update,
     op_invites_generate,
+    op_router_project_activity,
     op_router_project_limits_list,
     op_router_project_limits_update,
     op_router_project_models_list,
@@ -116,6 +118,16 @@ from apps.frontend.realtime.embed_operations import (
     op_embed_configs_list,
     op_embed_configs_remove,
     op_embed_configs_update,
+)
+from apps.frontend.realtime.inference_operations import (
+    LocalModelCancelPayload,
+    LocalModelCreateRequest,
+    LocalModelIdPayload,
+    op_local_model_cancel,
+    op_local_model_create,
+    op_local_model_list,
+    op_local_model_remove,
+    op_local_model_retry,
 )
 from apps.frontend.realtime.leads_operations import LeadRequestsListPayload, op_lead_requests_list
 from apps.frontend.realtime.llm_model_scores_operations import (
@@ -184,6 +196,13 @@ from core.llm_context import LLMContextPatch
 from core.websocket import EmptyPayload, Operation, RegisteredOperation
 
 FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
+    "frontend/local_models/list_requested": Operation(payload_model=EmptyPayload, fn=op_local_model_list),
+    "frontend/local_models/create_requested": Operation(
+        payload_model=LocalModelCreateRequest, fn=op_local_model_create,
+    ),
+    "frontend/local_models/remove_requested": Operation(payload_model=LocalModelIdPayload, fn=op_local_model_remove),
+    "frontend/local_models/cancel_requested": Operation(payload_model=LocalModelCancelPayload, fn=op_local_model_cancel),
+    "frontend/local_models/retry_requested": Operation(payload_model=LocalModelIdPayload, fn=op_local_model_retry),
     "frontend/dashboard/stats_requested": Operation(payload_model=EmptyPayload, fn=op_dashboard_stats),
     "frontend/company_settings/get_requested": Operation(
         payload_model=EmptyPayload, fn=op_company_settings_get
@@ -224,6 +243,9 @@ FRONTEND_OPERATIONS: dict[str, RegisteredOperation[FrontendDi]] = {
     "frontend/badges/bind_requested": BADGES_BIND_OPERATION,
     "frontend/badges/unbind_requested": BADGES_UNBIND_OPERATION,
     "frontend/invites/generate_requested": Operation(payload_model=InviteGeneratePayload, fn=op_invites_generate),
+    "frontend/router_project_activity/load_requested": Operation(
+        payload_model=RouterActivityPayload, fn=op_router_project_activity,
+    ),
     "frontend/router_project_models/list_requested": Operation(
         payload_model=OffsetPayload, fn=op_router_project_models_list,
     ),

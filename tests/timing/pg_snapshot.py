@@ -3,14 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import os
 from collections.abc import Mapping
 from decimal import Decimal
+from pathlib import Path
 from typing import TypedDict
 from urllib.parse import urlparse
 
+from pydantic import TypeAdapter, ValidationError
+
 from core.db.migration_manifest import load_migration_manifest
 from core.db.postgres_service_databases import open_postgres_connection
+from scripts.testing.resources import RESOURCE_DIR
+from tests.timing.measure import write_json
 
 # Оба представления видят весь кластер. Один снимок на все сервисы с пределом строк на базу.
 _LOCK_SQL = """
@@ -36,6 +42,7 @@ WHERE a.datname = ANY($1::text[])
 ) AS activity
 WHERE position_in_db <= $2
 """
+_BLOCKING_PIDS = TypeAdapter(list[int])
 _ROW_LIMIT = 200
 _TEST_POSTGRES_PORT = 54322
 _TEST_POSTGRES_HOSTS = frozenset({"localhost", "127.0.0.1"})
@@ -75,15 +82,37 @@ def take_lock_snapshot(*, taken_wall: float) -> LockSnapshot:
     return asyncio.run(_read_locks(taken_wall=taken_wall))
 
 
+def monitor_snapshot(*, now: float, period: float) -> LockSnapshot | None:
+    """Coalesce cluster-wide samples from xdist, mobile and load controllers in one run."""
+    directory = os.environ.get(RESOURCE_DIR)
+    if not directory:
+        return take_lock_snapshot(taken_wall=now)
+    snapshot = Path(directory) / "pg-waits.json"
+    with snapshot.with_suffix(".lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # Never hold up the heartbeat monitor. Revisit on the next tick.
+            return None
+        if snapshot.exists():
+            recent = TypeAdapter(LockSnapshot).validate_json(snapshot.read_bytes(), strict=True)
+            if abs(now - recent["taken_wall"]) <= period:
+                return recent
+        current = take_lock_snapshot(taken_wall=now)
+        write_json(snapshot, current)
+        return current
+
+
 def parse_lock_row(database: str, record: Mapping[str, object]) -> LockRow:
     granted = record["granted"]
     if granted is not None and not isinstance(granted, bool):
         raise RuntimeError(f"pg_locks.granted must be bool or null, got {granted!r}")
-    blockers = record.get("blocking_pids", [])
-    if not isinstance(blockers, list):
-        raise RuntimeError("pg_blocking_pids must return a list")
+    try:
+        blockers = _BLOCKING_PIDS.validate_python(record.get("blocking_pids", []), strict=True)
+    except ValidationError as exc:
+        raise RuntimeError("pg_blocking_pids must return a list of integer PIDs") from exc
     return LockRow(
-        blocking_pids=[_require_pid(pid) for pid in blockers],
+        blocking_pids=blockers,
         database=database,
         pid=_require_pid(record["pid"]),
         state=_optional_text(record["state"]),
@@ -103,6 +132,19 @@ def waiting_rows(rows: list[LockRow]) -> list[LockRow]:
         for row in rows
         if row["granted"] is False or row["wait_event_type"] == "Lock"
     ]
+
+
+def lock_summary(row: LockRow) -> str:
+    # pg_locks, pg_stat_activity and pg_blocking_pids can observe different
+    # instants. An ungranted lock alone does not identify a blocking session.
+    status = "BLOCKED" if row["blocking_pids"] else "WAIT"
+    age = row["xact_seconds"]
+    transaction = f"{age:.2f}s" if age is not None else "-"
+    return (
+        f"{status} db={row['database']} pid={row['pid']} blocked_by={row['blocking_pids']} "
+        f"wait={row['wait_event'] or '-'} lock={row['locktype'] or '-'} "
+        f"mode={row['mode'] or '-'} xact={transaction}"
+    )
 
 
 async def _read_locks(*, taken_wall: float) -> LockSnapshot:

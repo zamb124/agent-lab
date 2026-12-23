@@ -11,6 +11,7 @@ from apps.flows.src.models import Edge
 from apps.flows.src.runtime.flow import Flow
 from apps.flows.src.runtime.nodes import CodeNode, create_node
 from tests.flows.durable_runtime_harness import run_flow, run_node
+from tests.flows.fixtures.code_flow import runtime_code_node
 from tests.flows.fixtures.state import workflow_state
 
 pytestmark = pytest.mark.sandbox_vm
@@ -23,29 +24,16 @@ class TestCodeNodeInAgent:
     async def test_flow_with_inline_tool_node(self, di, unique_id):
         """Agent с inline CodeNode."""
         prepare_code = '\nasync def run(args, state):\n    state["value"] = 10\n    state["multiplier"] = 3\n    return state\n'
-        prepare_node = CodeNode(
-            node_id="prepare",
-            config={"node_type": "code", "code": prepare_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+        prepare_node = runtime_code_node(di, "prepare", {"code": prepare_code})
         multiply_code = (
             "\nasync def run(args, state):\n    return {'result': args['x'] * args['factor']}\n"
         )
-        tool_node = CodeNode(
-            node_id="multiply",
-            config={
-                "node_type": "code",
+        tool_node = runtime_code_node(di, "multiply", {
                 "code": multiply_code,
                 "input_mapping": {"x": "@state:value", "factor": "@state:multiplier"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         format_code = '\nasync def run(args, state):\n    state["response"] = f"Результат: {state[\'result\']}"\n    return state\n'
-        format_node = CodeNode(
-            node_id="format",
-            config={"node_type": "code", "code": format_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+        format_node = runtime_code_node(di, "format", {"code": format_code})
         flow = Flow(
             flow_id="test_flow",
             name="Test Agent",
@@ -70,15 +58,10 @@ class TestCodeNodeInAgent:
     async def test_flow_with_tool_node_and_variables(self, di, unique_id):
         """Agent с CodeNode и переменными из variables."""
         greet_code = "\nasync def run(args, state):\n    return {'greeting': f\"Добро пожаловать в {args['company']}, {args['name']}!\"}\n"
-        tool_node = CodeNode(
-            node_id="greet",
-            config={
-                "node_type": "code",
+        tool_node = runtime_code_node(di, "greet", {
                 "code": greet_code,
                 "input_mapping": {"company": "@var:company_name", "name": "@state:user_name"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="greet_flow",
             name="Greet Agent",
@@ -101,25 +84,13 @@ class TestCodeNodeInAgent:
     async def test_flow_with_conditional_tool_node(self, di, unique_id):
         """Agent с условным переходом к CodeNode."""
         classifier_code = '\nasync def run(args, state):\n    content = state.get("content") or ""\n    state["needs_calc"] = "=" in content\n    state["expr"] = content.replace("=", "").strip()\n    return state\n'
-        classifier_node = CodeNode(
-            node_id="classifier",
-            config={"node_type": "code", "code": classifier_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+        classifier_node = runtime_code_node(di, "classifier", {"code": classifier_code})
         calc_code = "\nasync def run(args, state):\n    parts = args['expr'].split('+')\n    return {'calc_result': sum(int(p.strip()) for p in parts)}\n"
-        calc_node = CodeNode(
-            node_id="calculate",
-            config={"node_type": "code", "code": calc_code, "input_mapping": {"expr": "@state:expr"}},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+        calc_node = runtime_code_node(di, "calculate", {"code": calc_code, "input_mapping": {"expr": "@state:expr"}})
         skip_code = (
             '\nasync def run(args, state):\n    state["calc_result"] = "N/A"\n    return state\n'
         )
-        skip_node = CodeNode(
-            node_id="skip",
-            config={"node_type": "code", "code": skip_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+        skip_node = runtime_code_node(di, "skip", {"code": skip_code})
         flow = Flow(
             flow_id="conditional_flow",
             name="Conditional Agent",
@@ -241,15 +212,10 @@ class TestCodeNodeWithSkillVariables:
     async def test_tool_node_uses_skill_variables(self, di, unique_id):
         """CodeNode использует переменные из текущего skill."""
         format_code = "\nasync def run(args, state):\n    return {'formatted_id': f\"{args['prefix']}{args['id']}\"}\n"
-        tool_node = CodeNode(
-            node_id="format",
-            config={
-                "node_type": "code",
+        tool_node = runtime_code_node(di, "format", {
                 "code": format_code,
                 "input_mapping": {"prefix": "@var:prefix", "id": "@state:entity_id"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="skill_flow",
             name="Skill Agent",
@@ -281,20 +247,11 @@ class TestCodeNodeChaining:
         """Цепочка CodeNode передает данные через state."""
         double_code = "\nasync def run(args, state):\n    return {'doubled': args['x'] * 2}\n"
         add_code = "\nasync def run(args, state):\n    return {'final': args['a'] + args['b']}\n"
-        node1 = CodeNode(
-            node_id="step1",
-            config={"node_type": "code", "code": double_code, "input_mapping": {"x": "@state:input"}},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node2 = CodeNode(
-            node_id="step2",
-            config={
-                "node_type": "code",
+        node1 = runtime_code_node(di, "step1", {"code": double_code, "input_mapping": {"x": "@state:input"}})
+        node2 = runtime_code_node(di, "step2", {
                 "code": add_code,
                 "input_mapping": {"a": "@state:doubled", "b": "@var:bonus"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="chain_flow",
             name="Chain Agent",
@@ -332,42 +289,23 @@ class TestCodeNodeDynamicDataAgent:
             "async def run(args, state):\n    return {'added': args['value'] + args['const']}"
         )
         final_code = "async def run(args, state):\n    return {'final_result': args['current'] + args['original'] + args['bonus']}"
-        node1 = CodeNode(
-            node_id="init_node",
-            config={"node_type": "code", "code": init_code, "input_mapping": {"initial": 10}},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node2 = CodeNode(
-            node_id="multiply_node",
-            config={
-                "node_type": "code",
+        node1 = runtime_code_node(di, "init_node", {"code": init_code, "input_mapping": {"initial": 10}})
+        node2 = runtime_code_node(di, "multiply_node", {
                 "code": multiply_code,
                 "input_mapping": {"value": "@state:base_value", "factor": "@var:multiplier"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node3 = CodeNode(
-            node_id="add_node",
-            config={
-                "node_type": "code",
+            })
+        node3 = runtime_code_node(di, "add_node", {
                 "code": add_const_code,
                 "input_mapping": {"value": "@state:multiplied", "const": 50},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node4 = CodeNode(
-            node_id="final_node",
-            config={
-                "node_type": "code",
+            })
+        node4 = runtime_code_node(di, "final_node", {
                 "code": final_code,
                 "input_mapping": {
                     "current": "@state:added",
                     "original": "@state:base_value",
                     "bonus": "@var:bonus",
                 },
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="dynamic_flow",
             name="Dynamic Data Agent",
@@ -401,37 +339,22 @@ class TestCodeNodeDynamicDataAgent:
         setup_code = "async def run(args, state):\n    return {'user': {'data': {'score': args['initial_score'], 'name': args['name']}}}"
         boost_code = "async def run(args, state):\n    return {'boosted_score': args['score'] + args['boost']}"
         format_code = "async def run(args, state):\n    return {'formatted_result': f\"{args['prefix']}{args['name']}: {args['final_score']}\"}"
-        node1 = CodeNode(
-            node_id="setup_node",
-            config={
-                "node_type": "code",
+        node1 = runtime_code_node(di, "setup_node", {
                 "code": setup_code,
                 "input_mapping": {"initial_score": 100, "name": "@var:player_name"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node2 = CodeNode(
-            node_id="boost_node",
-            config={
-                "node_type": "code",
+            })
+        node2 = runtime_code_node(di, "boost_node", {
                 "code": boost_code,
                 "input_mapping": {"score": "@state:user.data.score", "boost": "@var:boost_amount"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node3 = CodeNode(
-            node_id="format_node",
-            config={
-                "node_type": "code",
+            })
+        node3 = runtime_code_node(di, "format_node", {
                 "code": format_code,
                 "input_mapping": {
                     "prefix": "Player ",
                     "name": "@state:user.data.name",
                     "final_score": "@state:boosted_score",
                 },
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="nested_flow",
             name="Nested State Agent",
@@ -460,45 +383,26 @@ class TestCodeNodeDynamicDataAgent:
         transform_code = "async def run(args, state):\n    return {'transformed_data': [item.strip().upper() for item in args['data']['items']]}"
         validate_code = "async def run(args, state):\n    return {'is_valid': len(args['items']) >= args['min_count']}"
         save_code = "async def run(args, state):\n    return {'saved_result': {'items': args['items'], 'valid': args['is_valid'], 'source': args['source']}}"
-        node1 = CodeNode(
-            node_id="extract_node",
-            config={"node_type": "code", "code": extract_code, "input_mapping": {"raw": "@state:raw_input"}},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node2 = CodeNode(
-            node_id="transform_node",
-            config={
-                "node_type": "code",
+        node1 = runtime_code_node(di, "extract_node", {"code": extract_code, "input_mapping": {"raw": "@state:raw_input"}})
+        node2 = runtime_code_node(di, "transform_node", {
                 "code": transform_code,
                 "input_mapping": {"data": "@state:extracted_data"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node3 = CodeNode(
-            node_id="validate_node",
-            config={
-                "node_type": "code",
+            })
+        node3 = runtime_code_node(di, "validate_node", {
                 "code": validate_code,
                 "input_mapping": {
                     "items": "@state:transformed_data",
                     "min_count": "@var:min_items",
                 },
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        node4 = CodeNode(
-            node_id="save_node",
-            config={
-                "node_type": "code",
+            })
+        node4 = runtime_code_node(di, "save_node", {
                 "code": save_code,
                 "input_mapping": {
                     "items": "@state:transformed_data",
                     "is_valid": "@state:is_valid",
                     "source": "api",
                 },
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="pipeline_flow",
             name="Data Pipeline Agent",
@@ -537,34 +441,16 @@ class TestCodeNodeDynamicDataAgent:
         multiply_code = "async def run(args, state):\n    return {'product': args['x'] * args['y']}"
         process_code = '\nasync def run(args, state):\n    state["processed_value"] = state["product"] + 100\n    return state\n'
         finalize_code = "async def run(args, state):\n    return {'final_message': f\"Result: {args['value']} (bonus: {args['bonus']})\"}"
-        init_func = CodeNode(
-            node_id="init_func",
-            config={"node_type": "code", "code": init_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        tool_node1 = CodeNode(
-            node_id="multiply_node",
-            config={
-                "node_type": "code",
+        init_func = runtime_code_node(di, "init_func", {"code": init_code})
+        tool_node1 = runtime_code_node(di, "multiply_node", {
                 "code": multiply_code,
                 "input_mapping": {"x": "@state:x_value", "y": "@state:y_value"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        process_func = CodeNode(
-            node_id="process_func",
-            config={"node_type": "code", "code": process_code},
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
-        tool_node2 = CodeNode(
-            node_id="finalize_node",
-            config={
-                "node_type": "code",
+            })
+        process_func = runtime_code_node(di, "process_func", {"code": process_code})
+        tool_node2 = runtime_code_node(di, "finalize_node", {
                 "code": finalize_code,
                 "input_mapping": {"value": "@state:processed_value", "bonus": "@var:bonus_text"},
-            },
-            execution=di.node_constructor.execution_context, redis_client=di.node_constructor.redis_client,
-        )
+            })
         flow = Flow(
             flow_id="mixed_flow",
             name="Mixed Nodes Agent",

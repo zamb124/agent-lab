@@ -4,6 +4,7 @@
  * (подписи, приветствие, placeholder) — данные автора, не проходят через этот модуль.
  */
 
+import type { UnavailableReason } from '../../components/llm/model-choice.js';
 import { readStoredUiLocale } from '../../utils/i18n-initial-locale.js';
 import en from '../../../../../i18n/translations/en/flow_ui.json' with { type: 'json' };
 import ru from '../../../../../i18n/translations/ru/flow_ui.json' with { type: 'json' };
@@ -25,6 +26,23 @@ export function hitlComposerSendLabel(locale: string, mode?: string | null): str
     if (mode === 'single_reply') return flowUIText(locale, 'hitl_submit_single_reply');
     if (mode === 'takeover') return flowUIText(locale, 'hitl_submit_takeover');
     throw new Error(`flow-ui: unsupported HITL mode ${JSON.stringify(mode)}`);
+}
+
+export function catalogChoice<T extends { unavailableReason?: UnavailableReason }>(option: T, locale: string): T & { disabledReason?: string } {
+    return option.unavailableReason
+        ? { ...option, disabledReason: flowUIText(locale, 'model_' + option.unavailableReason) }
+        : option;
+}
+
+type ModelAvailability = { disabledReason?: string | undefined };
+
+export function availableFirst(a: ModelAvailability, b: ModelAvailability): number {
+    return Number(!!a.disabledReason) - Number(!!b.disabledReason);
+}
+
+export function catalogChoices<T extends { unavailableReason?: UnavailableReason }>(items: T[], locale: string) {
+    return items.map(item => catalogChoice(item, locale))
+        .sort(availableFirst);
 }
 
 export function flowUIText(locale: string, key: string, vars?: Record<string, string>): string {

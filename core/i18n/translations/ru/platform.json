@@ -144,11 +144,6 @@
             "menu_description": "Цифровой сотрудник на компьютере",
             "name": "{platformName} Desktop"
         },
-        "litserve": {
-            "description": "Реестр {modelsProductName}: эмбеддинги и реранк на инфраструктуре платформы для RAG и сценариев без внешних API",
-            "menu_description": "Локальные эмбеддинги и реранк",
-            "name": "{modelsProductName}"
-        },
         "rag": {
             "description": "База знаний компании: загрузка документов, семантический поиск и ответы для ИИ строго по вашим материалам",
             "menu_description": "Документы и семантический поиск",
@@ -699,6 +694,7 @@
         "ws_handler_not_found": "Неизвестная команда",
         "ws_invalid_cursor": "Некорректный курсор",
         "ws_invalid_frame": "Некорректный запрос",
+        "invalid_operation_arguments": "Некорректные аргументы операции",
         "ws_invalid_payload": "Некорректный запрос",
         "ws_invalid_result": "Внутренняя ошибка",
         "ws_unknown_type": "Неизвестная команда"

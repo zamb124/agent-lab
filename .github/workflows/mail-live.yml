@@ -42,6 +42,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      PYTHON_GIL: "0"
       DATABASE__SHARED_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__FLOWS_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test
       DATABASE__NETWORKLE_URL: postgresql+asyncpg://platform_user:platform_password@localhost:5432/platform_test

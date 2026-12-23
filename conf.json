@@ -111,24 +111,19 @@
         "*": 0.01
       },
       "stt": {
-        "litserve": 0.0,
+        "inference": 0.0,
         "cloud_ru": 0.012,
-        "yandex": 0.018,
-        "sber": 0.018,
         "mock": 0.0,
         "*": 0.012
       },
       "tts": {
-        "litserve": 0.0,
+        "inference": 0.0,
         "cloud_ru": 0.0001,
-        "yandex": 0.00045,
-        "sber": 0.00045,
         "mock": 0.0,
         "*": 0.0001
       },
       "vad": {
-        "litserve": 0.0,
-        "silero_local": 0.0,
+        "inference": 0.0,
         "mock": 0.0,
         "*": 0.0
       }
@@ -464,10 +459,6 @@
       "refresh_interval_seconds": 3300,
       "first_token_timeout_seconds": 20,
       "candidate_cooldown_seconds": 60,
-      "paid_fallback": {
-        "provider": "openrouter",
-        "model": "qwen/qwen-2.5-7b-instruct"
-      },
       "max_candidates_per_provider": 35,
       "max_candidates_total": 50,
       "include_provider_router_as_last_free_fallback": true
@@ -495,13 +486,9 @@
   },
   "voice": {
     "stt": {
-      "provider": "litserve",
+      "provider": "inference",
       "default_language": "ru",
       "mock_transcript_text": "Тестовая транскрипция",
-      "litserve": {
-        "enabled": true,
-        "timeout_s": 120.0
-      },
       "cloud_ru": {
         "enabled": true,
         "api_key": "",
@@ -514,22 +501,10 @@
       }
     },
     "tts": {
-      "provider": "litserve",
+      "provider": "inference",
       "default_response_format": "wav",
-      "litserve": {
-        "enabled": true,
-        "timeout_s": 120.0
-      },
       "default_model": "qwen3-tts-1.7b-customvoice-ru"
     }
-  },
-  "media_transcriber": {
-    "chunk_max_upload_bytes": 25165824,
-    "chunk_duration_seconds": 300,
-    "chunk_bitrate_kbps": 32,
-    "chunk_sample_rate_hz": 16000,
-    "chunk_channels": 1,
-    "batch_download_timeout_s": 120.0
   },
   "image_gen": {
     "enabled": true,
@@ -624,7 +599,7 @@
     "enabled": true,
     "default_provider": "pgvector",
     "embedding": {
-      "provider": "provider_litserve",
+      "provider": "inference",
       "api": {
         "model": "qwen/qwen3-embedding-0.6b",
         "dimension": 1024,
@@ -633,7 +608,7 @@
       }
     },
     "reranker": {
-      "provider": "provider_litserve",
+      "provider": "inference",
       "api": {
         "timeout_seconds": 60
       }
@@ -673,16 +648,11 @@
     "providers": {
       "pgvector": {
         "enabled": true,
-        "embedding_cost_per_1m_tokens": 5.0,
-        "embedding_platform_markup": 1.1,
         "timeout": 120
       },
       "agentset": {
         "enabled": true,
         "api_key": "YOUR_AGENTSET_API_KEY",
-        "embedding_api_key": "YOUR_EMBEDDING_API_KEY",
-        "embedding_cost_per_1m_tokens": 5.0,
-        "embedding_platform_markup": 1.1,
         "base_url": "https://api.agentset.ai",
         "timeout": 60
       }
@@ -708,7 +678,6 @@
       "llm": {
         "provider": "linnex_llm",
         "default_model": "auto",
-        "vision_model": "auto",
         "default_strategy": "platform_free_pool",
         "platform_free_pool": {
           "enabled": true,
@@ -716,10 +685,6 @@
           "refresh_interval_seconds": 3300,
           "first_token_timeout_seconds": 20,
           "candidate_cooldown_seconds": 60,
-          "paid_fallback": {
-            "provider": "openrouter",
-            "model": "qwen/qwen-2.5-7b-instruct"
-          },
           "max_candidates_per_provider": 35,
           "max_candidates_total": 50,
           "include_provider_router_as_last_free_fallback": true
@@ -754,8 +719,7 @@
         "name": "networkle",
         "port": 8003
       },
-      "note_attachment_markdown_format_enabled": true,
-      "note_markdown_format_service_timeout_seconds": 120
+      "note_attachment_markdown_format_enabled": true
     },
     "sync": {
       "recording_max_duration_seconds": 3600,
@@ -771,35 +735,6 @@
         "flows_service_url": "http://agents:8001"
       }
     },
-    "provider_litserve": {
-      "provider_litserve": {
-        "infra": {
-          "backend": "flagllm",
-          "host": "0.0.0.0",
-          "gateway_port": 8014,
-          "accelerator": "auto",
-          "embedding_accelerator": "auto",
-          "workers_per_device": 1,
-          "request_timeout_seconds": 300.0,
-          "fast_queue": false,
-          "max_passages": 128,
-          "max_query_chars": 16384,
-          "max_passage_chars": 64000,
-          "max_length": 8192,
-          "model_batch_size": 4,
-          "embedding_model_id": "Qwen/Qwen3-Embedding-0.6B",
-          "embedding_openai_model_id": "qwen/qwen3-embedding-0.6b",
-          "embedding_dimension": 1024,
-          "rerank_openai_model_id": "qwen/qwen3-reranker-0.6b",
-          "embedding_model_ids": [],
-          "rerank_model_ids": [],
-          "use_fp16": true,
-          "use_bf16": false,
-          "normalize_scores": true,
-          "rerank_model_id": "Qwen/Qwen3-Reranker-0.6B"
-        }
-      }
-    },
     "rag": {
       "server": {
         "name": "rag",
@@ -810,8 +745,7 @@
       "rag": {
         "providers": {
           "agentset": {
-            "api_key": "YOUR_AGENTSET_API_KEY",
-            "embedding_api_key": "YOUR_OPENROUTER_API_KEY"
+            "api_key": "YOUR_AGENTSET_API_KEY"
           }
         }
       }

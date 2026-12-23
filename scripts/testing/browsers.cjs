@@ -6,14 +6,19 @@ async function launch(profile) {
   const {chromium, webkit} = require(driver);
   const options = {host: '127.0.0.1', timeout: 120_000};
   if (profile === 'webkit') return webkit.launchServer(options);
-  if (profile === 'chromium-no-media') return chromium.launchServer({...options, channel: 'chromium'});
-  if (profile !== 'chromium') throw new Error('Unknown browser profile');
-  return chromium.launchServer({...options, channel: 'chromium', args: [
-    '--use-fake-device-for-media-stream',
-    '--use-fake-ui-for-media-stream',
-    // Avoid CVDisplayLink exhaustion during long screenshot runs on macOS.
-    '--disable-features=CDPScreenshotNewSurface',
-  ]});
+  // Tenant origins always target the local gateway, including offline runs.
+  const args = ['--host-resolver-rules=MAP *.lvh.me 127.0.0.1, MAP lvh.me 127.0.0.1'];
+  if (profile === 'chromium') {
+    args.push(
+      '--use-fake-device-for-media-stream',
+      '--use-fake-ui-for-media-stream',
+      // Avoid CVDisplayLink exhaustion during long screenshot runs on macOS.
+      '--disable-features=CDPScreenshotNewSurface',
+    );
+  } else if (profile !== 'chromium-no-media') {
+    throw new Error('Unknown browser profile');
+  }
+  return chromium.launchServer({...options, channel: 'chromium', args});
 }
 
 launch(profile).then(browser => {

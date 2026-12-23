@@ -32,7 +32,6 @@ from apps.idle.tasks.task_names import (
 )
 from apps.networkle.tasks.task_names import (
     NETWORKLE_RECONCILE_DAILY_SUMMARY,
-    NETWORKLE_REEMBED_STALE_DOCUMENTS,
     NETWORKLE_REFRESH_MEMORY_BANKS,
 )
 from apps.rag.tasks.task_names import (
@@ -682,14 +681,6 @@ async def ensure_platform_schedules(
             log_label="NETWORKLE memory banks",
             run_now_on_start=True,
         )
-    await ensure_cron_schedule(
-        target_service="networkle",
-        scheduler_service=scheduler_service,
-        config_enabled=cfg.reembed_enabled,
-        task_name=NETWORKLE_REEMBED_STALE_DOCUMENTS.name,
-        cron=cfg.reembed_cron,
-        log_label="NETWORKLE reembed stale",
-    )
     await ensure_cron_schedule(
         target_service="networkle",
         scheduler_service=scheduler_service,

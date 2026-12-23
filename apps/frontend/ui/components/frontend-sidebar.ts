@@ -8,6 +8,7 @@ import { PlatformServiceNavigation } from '@platform/lib/components/layout/platf
 import { getPlatformBrandBootstrap } from '@platform/lib/utils/platform-brand.js';
 import '@platform/lib/components/platform-icon.js';
 import type {CSSResultGroup, TemplateResult} from 'lit';
+import { routeChain } from '@platform/lib/events/reducers/router.js';
 import type { SelectController } from '@platform/lib/events/select-controller.js';
 
 export class FrontendSidebar extends PlatformServiceNavigation {
@@ -54,16 +55,20 @@ export class FrontendSidebar extends PlatformServiceNavigation {
 
     constructor() {
         super();
-        this._routeKeySel = this.select((s) => s.router && s.router.routeKey);
+        this._routeKeySel = this.select(({ router }) => {
+            const key = router.routeKey ?? 'dashboard';
+            return routeChain(router.routes, key).find(route => route.parent === 'dashboard')?.key ?? key;
+        });
         this._authSel = this.select((s) => ({
             activeCompanyId: s.auth.activeCompanyId,
+            canAdmin: s.auth.user?.canAdmin === true,
         }));
     }
-    private _routeKeySel: SelectController<any>;
+    private readonly _routeKeySel: SelectController<string>;
     private _authSel: SelectController<any>;
 
     override render(): TemplateResult {
-        const currentView = this._routeKeySel.value || 'dashboard';
+        const currentView = this._routeKeySel.value;
         const auth = this._authSel.value;
         const isSystem = auth.activeCompanyId === 'system';
         const t = (k: string, fallback?: string) => this.t(k) || fallback || k;
@@ -97,10 +102,10 @@ export class FrontendSidebar extends PlatformServiceNavigation {
 
                 <div class="services-section" data-hide-collapsed>
                     <div class="section-title">${t('console_sidebar.docs_section', 'Resources')}</div>
-                    ${isSystem ? html`
-                        <a class="service-link" href="/litserve">
+                    ${isSystem && auth.canAdmin ? html`
+                        <a class="service-link" href="/ai-router/models">
                             <span class="nav-icon"><platform-icon name="database" size="18"></platform-icon></span>
-                            <span>${t('console_sidebar.litserve_service')}</span>
+                            <span>${t('console_sidebar.inference_service')}</span>
                         </a>
                     ` : ''}
                     <a class="service-link" href="/documentation">

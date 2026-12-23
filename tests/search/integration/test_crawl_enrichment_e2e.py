@@ -37,7 +37,7 @@ async def test_crawl_enrichment_indexes_example_com_with_page_summary(
     search_client,
     rag_worker,
     search_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
@@ -45,7 +45,7 @@ async def test_crawl_enrichment_indexes_example_com_with_page_summary(
     _ = (
         search_worker,
         rag_worker,
-        provider_litserve_service,
+        inference_service,
         search_system_context,
     )
     search_di = crawl_search_di

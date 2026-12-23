@@ -18,7 +18,7 @@ from PIL.WebPImagePlugin import WebPImageFile
 
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode
-from core.files.reader.mupdf import renderer
+from core.files.reader.mupdf import render_document
 from core.imports import module_sdk
 
 
@@ -67,22 +67,18 @@ def svg_png(raw: bytes) -> bytes:
         for key, value in element.attrib.items():
             if key.rsplit("}", 1)[-1].lower().startswith(("href", "on")) or "url(" in value.lower():
                 raise FileReadError("SVG references and active content are not supported")
-    fitz = renderer()
     sanitized = BytesIO()
     try:
         ElementTree.ElementTree(root).write(sanitized, encoding="utf-8")
     except RecursionError as exc:
         raise FileReadError("SVG nesting limit exceeded") from exc
-    document = fitz.open(stream=sanitized.getvalue(), filetype="svg")
-    try:
+    with render_document(sanitized.getvalue(), "svg") as (fitz, document):
         page = document[0]
         dimension = max(page.rect.width, page.rect.height)
         if not isfinite(dimension) or dimension <= 0:
             raise FileReadError("Invalid SVG size")
         scale = min(1.0, _COMPRESS_MAX_DIMENSION / dimension)
         return page.get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=True).tobytes("png")
-    finally:
-        document.close()
 
 
 def needs_transcode(*, file_name: str, mime: str) -> bool:

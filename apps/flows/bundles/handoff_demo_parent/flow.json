@@ -20,8 +20,6 @@
     "main": {
       "prompt": "Ты родительский агент демо handoff.\n\nЕсли запрос про заказы, доставку или курьеров — вызывай handoff_to_flow.\n\nОБЯЗАТЕЛЬНО:\n- target_flow_id всегда ровно handoff_demo_child (другие id запрещены, не выдумывай имена вроде order_handler).\n- reason — кратко, зачем передаёшь управление.\n- variables — только известные order_id и customer_name (если нет — пустой объект или только то, что сказал пользователь).\n\nНа общие вопросы отвечай сам или через finish.",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "tools": [

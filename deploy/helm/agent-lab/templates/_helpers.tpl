@@ -20,11 +20,10 @@
 Платформенные ENV для всех app/worker подов: URL баз, секреты, OAuth, LLM, S3, push, OnlyOffice, OTLP.
 Секреты — из Secret platformSecretName. URL баз — через ClusterIP postgres / redis.
 
-PYTHON_GIL задаётся отдельно в appEnv (0) и appEnvGilBuild (1) — нельзя дублировать имя
-env в одном container spec: Kubernetes strategic-merge patch падает с
-"doesn't match $setElementOrder list".
 */}}
-{{- define "agentlab.appEnvShared" -}}
+{{- define "agentlab.appEnv" -}}
+- name: PYTHON_GIL
+  value: "0"
 # GRANIAN_WORKERS=1: для async-ASGI workers>1 запускают N независимых event loops,
 # каждый отдельно вызывает ASGI lifespan startup → дублирующая инициализация
 # global state (SQLAlchemy/asyncpg pools на разных loops → "got Future attached
@@ -179,10 +178,8 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
 - name: SERVER__VOICE_SERVICE_URL
   value: http://{{ $voice.serviceName }}:{{ $voice.port }}
 {{- end }}
-{{- if .Values.litserve.enabled }}
-- name: SERVER__PROVIDER_LITSERVE_SERVICE_URL
-  value: http://{{ .Values.litserve.serviceName }}:{{ .Values.litserve.port }}
-{{- end }}
+- name: SERVER__ROUTER_SERVICE_URL
+  value: http://router:8030
 - name: SERVER__PLATFORM_PUBLIC_BASE_URL
   value: https://{{ required "publicBaseHost is required" .Values.publicBaseHost }}
 - name: AUTH__JWT_SECRET_KEY
@@ -410,18 +407,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
       name: {{ .Values.platformSecretName }}
       key: llm-google-api-keys
       optional: true
-- name: LLM__GITHUB__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: llm-github-api-key
-      optional: true
-- name: LLM__GITHUB__API_KEYS
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: llm-github-api-keys
-      optional: true
 - name: LLM__HUGGINGFACE__API_KEY
   valueFrom:
     secretKeyRef:
@@ -523,82 +508,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
     secretKeyRef:
       name: {{ .Values.platformSecretName }}
       key: llm-yandex-folder-id
-      optional: true
-- name: VOICE__STT__CLOUD_RU__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: stt-cloud-ru-api-key
-      optional: true
-- name: VOICE__STT__YANDEX__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: stt-yandex-api-key
-      optional: true
-- name: VOICE__STT__YANDEX__FOLDER_ID
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: stt-yandex-folder-id
-      optional: true
-- name: VOICE__STT__SBER__CLIENT_ID
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: stt-sber-client-id
-      optional: true
-- name: VOICE__STT__SBER__CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: stt-sber-client-secret
-      optional: true
-- name: VOICE__TTS__CLOUD_RU__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: tts-cloud-ru-api-key
-      optional: true
-- name: VOICE__TTS__YANDEX__API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: tts-yandex-api-key
-      optional: true
-- name: VOICE__TTS__YANDEX__FOLDER_ID
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: tts-yandex-folder-id
-      optional: true
-- name: VOICE__TTS__SBER__CLIENT_ID
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: tts-sber-client-id
-      optional: true
-- name: VOICE__TTS__SBER__CLIENT_SECRET
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: tts-sber-client-secret
-      optional: true
-- name: RAG__PROVIDERS__PGVECTOR__EMBEDDING_API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: rag-embedding-api-key
-      optional: true
-{{- /*
-  /v1 provider-litserve опционально закрыт Bearer-ключом (LitServe LIT_SERVER_API_KEY
-  на поде). Клиенты платформы шлют тот же ключ через provider_litserve.lit_server_api_key.
-*/}}
-- name: PROVIDER_LITSERVE__LIT_SERVER_API_KEY
-  valueFrom:
-    secretKeyRef:
-      name: {{ .Values.platformSecretName }}
-      key: lit-server-api-key
       optional: true
 - name: OFFICE__DOCUMENT_SERVER_PUBLIC_URL
   value: {{ .Values.onlyoffice.publicUrl | quote }}
@@ -757,12 +666,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
   value: http://loki:3100
 {{- end -}}
 
-{{- define "agentlab.appEnv" -}}
-- name: PYTHON_GIL
-  value: "0"
-{{ include "agentlab.appEnvShared" . -}}
-{{- end -}}
-
 {{/*
 Конфигурация узла исполнения, каталоги OCI и зависимости редактора.
 */}}
@@ -787,15 +690,6 @@ env в одном container spec: Kubernetes strategic-merge patch падает 
   value: "1"
 - name: NUGET_PACKAGES
   value: "/opt/sandbox/dotnet-packages"
-{{- end -}}
-
-{{/*
-provider-litserve: GPU image на Python 3.14 GIL build (Dockerfile.gpu). PYTHON_GIL=0 fatal.
-*/}}
-{{- define "agentlab.appEnvGilBuild" -}}
-- name: PYTHON_GIL
-  value: "1"
-{{ include "agentlab.appEnvShared" . -}}
 {{- end -}}
 
 {{/*
@@ -834,21 +728,14 @@ imagePullSecrets:
 Использование: {{- include "agentlab.nodeSchedule" (list $ "master") | nindent 6 }}
   - nodeName="" или "auto" → nodeSelector не ставится, шедулер выбирает сам (любая нода без taint).
   - nodeName в .Values.gpuNodeNames → добавляется toleration dedicated=gpu:NoSchedule
-    и nvidia.com/gpu resource (если .Values.gpuResourceEnabled=true передаётся третьим элементом).
 */}}
 {{- define "agentlab.nodeSchedule" -}}
 {{- $ctx      := index . 0 -}}
 {{- $nodeName := index . 1 -}}
-{{- $gpuRes   := false -}}
-{{- if gt (len .) 2 -}}{{- $gpuRes = index . 2 -}}{{- end -}}
 {{- if and $nodeName (ne $nodeName "auto") -}}
 nodeSelector:
   kubernetes.io/hostname: {{ $nodeName | quote }}
-{{- $isGpu := false -}}
-{{- range $ctx.Values.gpuNodeNames -}}
-  {{- if eq . $nodeName -}}{{- $isGpu = true -}}{{- end -}}
-{{- end -}}
-{{- if $isGpu }}
+{{- if has $nodeName $ctx.Values.gpuNodeNames }}
 tolerations:
   - key: dedicated
     operator: Equal
@@ -916,3 +803,14 @@ Oxyde берёт pg_try_advisory_lock на время apply. Параллель�
 {{- end -}}
 {{- end -}}
 
+
+{{/* Private workloads receive only their declared subset of platform settings. */}}
+{{- define "agentlab.selectedAppEnv" -}}
+{{- $root := index . 0 -}}
+{{- $keys := index . 1 -}}
+{{- range $variable := (include "agentlab.appEnv" $root | fromYamlArray) }}
+{{- if has $variable.name $keys }}
+{{- list $variable | toYaml | nindent 0 }}
+{{- end }}
+{{- end }}
+{{- end -}}

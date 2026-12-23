@@ -8,14 +8,13 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from core.ai.embedding_client import AIEmbeddingClient, DeterministicAIEmbeddingClient
+from core.ai.embedding_client import AIEmbeddingClient
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort
 from core.ai.models import AICostOrigin, ResolvedAIModel
-from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
-    PROVIDER_LITSERVE,
+    LLM_CAPABILITIES,
+    PROVIDER_INFERENCE,
     AICapability,
-    split_provider_prefixed_model,
 )
 from core.ai.requirements import AIRequestRequirements, AISelection
 from core.ai.rerank_client import AIRerankerHTTPClient
@@ -27,23 +26,14 @@ from core.clients.llm.messages import StreamEvent
 from core.clients.llm.mock import MockLLM, get_or_create_global_mock_llm
 from core.clients.llm.runtime import (
     LLMClientFactory,
-    should_use_platform_default_free_pool,
 )
 from core.clients.speech_override import SpeechOverride
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
-from core.clients.stt_streaming import BaseSTTStreamer
 from core.clients.tts_client import BaseTTSClient, TTSResult
 from core.clients.tts_streaming import BaseTTSStreamer
 from core.clients.vad_client import BaseVADClient
-from core.clients.voice_resolver import (
-    ResolvedSttSettings,
-)
-from core.clients.voice_resolver import (
-    get_stt_client as _create_stt_client,
-)
-from core.clients.voice_resolver import (
-    get_stt_streamer as _create_stt_streamer,
-)
+from core.clients.voice_resolver import company_speech_language
+from core.clients.voice_resolver import get_stt_client as _create_stt_client
 from core.clients.voice_resolver import (
     get_tts_client as _create_tts_client,
 )
@@ -54,7 +44,7 @@ from core.clients.voice_resolver import (
     get_vad_client as _create_vad_client,
 )
 from core.clients.voice_resolver import (
-    invalidate_company_overrides_cache as _invalidate_voice_company_overrides_cache,
+    invalidate_company_pronunciation_cache as _invalidate_voice_company_pronunciation_cache,
 )
 from core.clients.voice_resolver import (
     invalidate_platform_pronunciation_cache as _invalidate_voice_platform_pronunciation_cache,
@@ -65,35 +55,22 @@ from core.clients.voice_resolver import (
 from core.clients.voice_resolver import (
     resolve_effective_tts_voice_for_ws as _resolve_effective_tts_voice_for_ws,
 )
-from core.clients.voice_resolver import (
-    resolve_stt_settings as _resolve_stt_settings,
-)
-from core.config.llm_openai_compat import resolve_provider_api_key_for_openai_compatible_calls
-from core.config.openai_v1_base_url import openai_v1_base_url, provider_litserve_sdk_api_key
 from core.config.testing import is_testing
-from core.rag.embedding_runtime import default_embedding_base_url
+from core.files.media.chunked_stt import transcribe_audio_with_chunking
 from core.types import JsonObject
-
-
-def _string_headers(headers: JsonObject) -> dict[str, str] | None:
-    return {key: str(value) for key, value in headers.items()} or None
 
 
 def _validate_llm_payer(
     cost_origin: str,
-    api_key: str | None,
+    connection: str | None,
     fallback_models: Sequence[LLMCallConfig | JsonObject] | None,
 ) -> None:
-    if cost_origin != "company":
-        return
-    if api_key is None or not api_key.strip():
-        raise ValueError("Company LLM requires its own API key")
-    if fallback_models is None:
-        return
-    for fallback in fallback_models:
-        key = fallback.api_key if isinstance(fallback, LLMCallConfig) else fallback.get("api_key")
-        if not isinstance(key, str) or not key.strip():
-            raise ValueError("Company LLM fallback requires its own API key")
+    company = cost_origin == "company"
+    if company != bool(connection):
+        raise ValueError("LLM payer does not match the selected Router connection")
+    for fallback in fallback_models or ():
+        if company != bool(isinstance(fallback, LLMCallConfig) and fallback.connection_id):
+            raise ValueError("LLM fallback must use the same payer as the primary")
 
 
 def _with_llm_billing(
@@ -113,43 +90,17 @@ def _testing_vision_ai_model() -> ResolvedAIModel:
     )
 
 
-def _explicit_vision_ai_model(model_name: str) -> ResolvedAIModel:
-    requested_model = model_name.strip()
-    if not requested_model:
-        raise ValueError('vision_model is set to an empty string')
-    split_provider, split_model = split_provider_prefixed_model(None, requested_model)
-    resolved_model = str(split_model or requested_model).strip()
-    if not resolved_model:
-        raise ValueError('vision_model could not be parsed into a non-empty model')
-    resolved_provider = split_provider or require_ai_platform().llm.provider
-    if not str(resolved_provider).strip():
-        raise ValueError('settings.llm.provider is required for an explicit vision_model')
-    resolved = resolve_ai_model(
-        AICapability.LLM_VISION,
-        selection=AISelection(
-            provider=str(resolved_provider).strip(),
-            model=resolved_model,
-        ),
-        include_platform_default=False,
-    )
-    if resolved is None:
-        raise ValueError('vision_model failed to resolve')
-    return resolved
-
-
-def resolve_vision_ai_model(model_name: str | None = None) -> ResolvedAIModel:
-    """Resolve vision through the canonical ``llm_vision`` capability."""
+def resolve_vision_ai_model(model_name: str | None = None, *, provider: str | None = None) -> ResolvedAIModel:
+    """Vision uses the same explicit reference contract as text and file summaries."""
+    selection = AISelection.from_fields(provider, model_name)
     if is_testing():
         return _testing_vision_ai_model()
-    if model_name is not None:
-        return _explicit_vision_ai_model(model_name)
-    resolved = resolve_ai_model(AICapability.LLM_VISION, include_platform_default=False)
-    if resolved is not None:
-        return resolved
-    platform_default = resolve_ai_model(AICapability.LLM_VISION, include_platform_default=True)
-    if platform_default is None:
-        raise ValueError('platform default for llm_vision is not configured')
-    return platform_default
+    resolved = resolve_ai_model(
+        AICapability.LLM_VISION, selection=selection, include_platform_default=selection is None,
+    )
+    if resolved is None:
+        raise ValueError("No model configured for llm_vision")
+    return resolved
 
 
 class LLMRuntime:
@@ -164,8 +115,6 @@ class LLMRuntime:
         *,
         temperature: float | None = None,
         max_tokens: int | None = None,
-        variables: JsonObject | None = None,
-        allow_platform_paid_fallback: bool = True,
         top_p: float | None = None,
         top_k: int | None = None,
         frequency_penalty: float | None = None,
@@ -174,39 +123,30 @@ class LLMRuntime:
         reasoning_effort: ReasoningEffort | None = None,
     ) -> LLMClient | MockLLM:
         """Клиент маршрута ``resolve_ai_model``."""
-        if resolved.capability not in {
-            AICapability.LLM_CHAT,
-            AICapability.LLM_SUMMARIZE,
-            AICapability.LLM_FORMAT_MARKDOWN,
-            AICapability.LLM_CODEGEN,
-            AICapability.LLM_VISION,
-            AICapability.IMAGE_GEN,
-            AICapability.IMAGE_EDIT,
-        }:
+        if resolved.capability not in LLM_CAPABILITIES:
             raise ValueError(f"capability {resolved.capability.value!r} is not executable as LLM")
         if resolved.model is None or not resolved.model.strip():
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM model is empty")
         if resolved.provider is None or not resolved.provider.strip():
             raise ValueError(f"capability {resolved.capability.value}: resolved LLM provider is empty")
-        _validate_llm_payer(resolved.cost_origin, resolved.api_key, resolved.fallback_models)
+        if resolved.headers or resolved.api_key:
+            raise ValueError("Router does not accept inline API keys or custom HTTP headers for LLM requests")
+        _validate_llm_payer(resolved.cost_origin, resolved.connection_id, resolved.fallback_models)
         return _with_llm_billing(
             self._client_factory.create(
                 model_name=resolved.model,
                 provider=resolved.provider,
-                api_key=resolved.api_key,
+                connection_id=resolved.connection_id,
                 base_url=resolved.base_url,
                 folder_id=resolved.folder_id,
                 temperature=temperature,
                 max_tokens=max_tokens,
-                variables=variables,
-                allow_platform_paid_fallback=allow_platform_paid_fallback and resolved.cost_origin == "platform",
                 top_p=top_p,
                 top_k=top_k,
                 frequency_penalty=frequency_penalty,
                 presence_penalty=presence_penalty,
                 seed=seed,
                 reasoning_effort=reasoning_effort,
-                extra_request_headers=_string_headers(resolved.headers),
                 extra_request_body=resolved.body or None,
                 fallback_models=list(resolved.fallback_models or ()) or None,
             ),
@@ -217,44 +157,36 @@ class LLMRuntime:
         self,
         config: LLMCallConfig | None,
         *,
-        variables: JsonObject | None = None,
         fallback_models: Sequence[LLMCallConfig | JsonObject] | None = None,
-        allow_platform_paid_fallback: bool = True,
         cost_origin: str = "platform",
         billing_resource_name: str | None = None,
     ) -> LLMClient | MockLLM:
         """Клиент явного per-call конфига ноды."""
-        _validate_llm_payer(cost_origin, config.api_key if config is not None else None, fallback_models)
+        _validate_llm_payer(cost_origin, config.connection_id if config else None, fallback_models)
         billing = LLMClientBilling(
             cost_origin=cost_origin,
             billing_resource_name=billing_resource_name,
         )
         if config is None:
             return _with_llm_billing(
-                self._client_factory.create(
-                    variables=variables,
-                    allow_platform_paid_fallback=allow_platform_paid_fallback,
-                ),
+                self._client_factory.create(),
                 billing,
             )
         return _with_llm_billing(
             self._client_factory.create(
                 model_name=config.model,
                 provider=config.provider,
-                api_key=config.api_key,
+                connection_id=config.connection_id,
                 base_url=config.base_url,
                 folder_id=config.folder_id,
                 temperature=config.temperature,
                 max_tokens=config.max_tokens,
-                variables=variables,
-                allow_platform_paid_fallback=allow_platform_paid_fallback and cost_origin == "platform",
                 top_p=config.top_p,
                 top_k=config.top_k,
                 frequency_penalty=config.frequency_penalty,
                 presence_penalty=config.presence_penalty,
                 seed=config.seed,
                 reasoning_effort=config.reasoning_effort,
-                extra_request_headers=config.extra_request_headers,
                 extra_request_body=config.extra_request_body,
                 fallback_models=list(fallback_models or ()) or None,
             ),
@@ -272,7 +204,6 @@ class LLMRuntime:
         return self.client_from_ai_model(
             resolved,
             temperature=0.1,
-            allow_platform_paid_fallback=True,
         )
 
 
@@ -282,46 +213,22 @@ def create_embedding_client_from_runtime(
     provider: str,
     model: str,
     cost_origin: AICostOrigin,
-    base_url: str | None,
-    api_key: str | None = None,
     timeout: int = 15,
     dimension: int | None = None,
     mrl_output_dimension: int | None = None,
-    extra_headers: dict[str, str] | None = None,
-    deterministic: bool = False,
 ) -> AIEmbeddingClient:
     """Create the low-level embeddings transport through the AI runtime facade."""
-    if base_url is None or not base_url.strip():
-        platform = require_ai_platform()
-        base_url = default_embedding_base_url(
-            provider, platform.llm, openai_v1_base_url(platform.server.get_service_url("provider_litserve")),
-        )
-    resolved_api_key = api_key
-    if cost_origin == "company":
-        if resolved_api_key is None or not resolved_api_key.strip():
-            raise ValueError("Company embedding requires its own API key")
-        if provider == "yandex":
-            extra_headers = dict(extra_headers) if extra_headers is not None else {}
-            extra_headers["Authorization"] = f"Api-Key {resolved_api_key}"
-    elif resolved_api_key is None or not resolved_api_key.strip():
-        if provider == PROVIDER_LITSERVE:
-            resolved_api_key = provider_litserve_sdk_api_key()
-        else:
-            resolved_api_key = resolve_provider_api_key_for_openai_compatible_calls(
-                require_ai_platform().llm,
-                provider,
-            )
-    client_class = DeterministicAIEmbeddingClient if deterministic else AIEmbeddingClient
-    return client_class(
+    if provider == PROVIDER_INFERENCE:
+        if cost_origin != "platform":
+            raise ValueError("Inference requires a platform route")
+    return AIEmbeddingClient(
         cost_origin=cost_origin,
-        api_key=resolved_api_key,
+        provider=provider,
         billing_service=billing_service,
         model=model,
-        base_url=base_url,
         timeout=timeout,
         dimension=dimension,
         mrl_output_dimension=mrl_output_dimension,
-        extra_headers=extra_headers,
     )
 
 
@@ -343,12 +250,9 @@ def create_embedding_client_from_ai_model(
         provider=resolved.provider,
         model=resolved.model,
         cost_origin=resolved.cost_origin,
-        base_url=resolved.base_url,
-        api_key=resolved.api_key,
         timeout=timeout,
         dimension=resolved.dimension,
         mrl_output_dimension=resolved.mrl_output_dimension,
-        extra_headers=_string_headers(resolved.headers),
     )
 
 
@@ -377,26 +281,22 @@ async def embed_texts(
 
 async def rerank_scores(
     *,
-    endpoint_url: str,
+    provider: str,
+    generation: str | None = None,
     query: str,
     passages: list[str],
     timeout_seconds: float = 60.0,
-    billing_resource_id: str = "rerank",
     cost_origin: AICostOrigin = "platform",
-    model: str | None = None,
-    api_key: str | None = None,
-    extra_request_headers: dict[str, str] | None = None,
+    model: str,
 ) -> list[float]:
     """Execute rerank through the canonical AI runtime facade."""
     client = AIRerankerHTTPClient(
         timeout_seconds=timeout_seconds,
-        billing_resource_id=billing_resource_id,
+        provider=provider,
         cost_origin=cost_origin,
         model=model,
-        api_key=api_key,
-        extra_request_headers=extra_request_headers,
     )
-    return await client.rerank_scores(endpoint_url, query, passages)
+    return await client.rerank_scores(query, passages, generation=generation)
 
 
 async def create_voice_stt_client(
@@ -426,20 +326,6 @@ async def create_voice_vad_client(
     return await _create_vad_client(company_id=company_id, override=override)
 
 
-async def create_voice_stt_streamer(
-    *,
-    company_id: str,
-    override: SpeechOverride | None = None,
-    sample_rate: int = 16000,
-) -> BaseSTTStreamer:
-    """Create a streaming STT adapter through the canonical AI runtime boundary."""
-    return await _create_stt_streamer(
-        company_id=company_id,
-        override=override,
-        sample_rate=sample_rate,
-    )
-
-
 async def create_voice_tts_streamer(
     *,
     company_id: str,
@@ -447,15 +333,6 @@ async def create_voice_tts_streamer(
 ) -> BaseTTSStreamer:
     """Create a streaming TTS adapter through the canonical AI runtime boundary."""
     return await _create_tts_streamer(company_id=company_id, override=override)
-
-
-async def resolve_voice_stt_settings(
-    *,
-    company_id: str,
-    override: SpeechOverride | None = None,
-) -> ResolvedSttSettings:
-    """Resolve STT settings through the canonical AI runtime boundary."""
-    return await _resolve_stt_settings(company_id=company_id, override=override)
 
 
 async def resolve_voice_tts_ws_voice(
@@ -479,9 +356,10 @@ async def transcribe_audio_bytes(
     override: SpeechOverride | None = None,
     language: str | None = None,
 ) -> STTTranscriptionResult:
-    """Transcribe audio bytes through the canonical AI runtime boundary."""
+    """Resolve once so the entire recording uses the same STT profile."""
     client = await create_voice_stt_client(company_id=company_id, override=override)
-    return await client.transcribe_audio(
+    return await transcribe_audio_with_chunking(
+        stt_client=client,
         audio_bytes=audio_bytes,
         file_name=file_name,
         content_type=content_type,
@@ -508,9 +386,9 @@ async def synthesize_speech_audio(
     )
 
 
-def invalidate_voice_company_overrides_cache(company_id: str) -> None:
-    """Invalidate cached company voice overrides behind the ``core.ai`` runtime."""
-    _invalidate_voice_company_overrides_cache(company_id)
+def invalidate_voice_company_pronunciation_cache(company_id: str) -> None:
+    """Invalidate cached company pronunciation rules behind the ``core.ai`` runtime."""
+    _invalidate_voice_company_pronunciation_cache(company_id)
 
 
 def invalidate_voice_platform_pronunciation_cache() -> None:
@@ -528,20 +406,18 @@ __all__ = [
     "StreamEvent",
     "create_embedding_client_from_ai_model",
     "create_embedding_client_from_runtime",
+    "company_speech_language",
     "create_voice_stt_client",
-    "create_voice_stt_streamer",
     "create_voice_tts_client",
     "create_voice_tts_streamer",
     "create_voice_vad_client",
     "embed_texts",
-    "invalidate_voice_company_overrides_cache",
+    "invalidate_voice_company_pronunciation_cache",
     "invalidate_voice_platform_pronunciation_cache",
     "rerank_scores",
     "resolve_vision_ai_model",
-    "resolve_voice_stt_settings",
     "resolve_voice_tts_ws_voice",
     "reset_voice_runtime_for_tests",
-    "should_use_platform_default_free_pool",
     "synthesize_speech_audio",
     "transcribe_audio_bytes",
 ]

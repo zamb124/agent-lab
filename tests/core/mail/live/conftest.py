@@ -3,23 +3,23 @@
 from __future__ import annotations
 
 import secrets
-from collections.abc import AsyncIterator, Iterator
-from contextlib import suppress
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 
 import pytest
 
+from apps.flows.di import FlowsDi
+from apps.frontend.di import FrontendDi
 from core.ai.company_settings import encrypt_secret
-from core.authz.factory import build_authz_service
 from core.config import get_settings
 from core.config.models import MailConfig
-from core.mail.exceptions import MailDeleteDeniedError, MailError
 from core.mail.factory import build_mail_server_port
 from core.mail.models import (
     CompanyMailConnection,
     IspmanagerProvisionConfig,
+    MailboxBinding,
     MailboxEnsureSpec,
-    MailboxInfo,
     MailboxSecret,
     MailConnectionScope,
     MailConnectionStatus,
@@ -27,6 +27,9 @@ from core.mail.models import (
 )
 from core.mail.ports import MailServerPort
 from core.mail.service import MailService
+from tests.core.mail.accounts import live_mail_service
+from tests.core.mail.live import LiveMailbox
+from tests.core.mail.live.company import live_company_binding
 
 _LIVE_PLACEHOLDERS = frozenset({"", "null", "changeme", "YOUR_PASSWORD", "placeholder"})
 
@@ -105,67 +108,56 @@ def mail_live_port(mail_live_settings: MailConfig) -> MailServerPort:
 @pytest.fixture()
 def mail_live_service(
     mail_live_settings: MailConfig,
-    di,
+    di: FlowsDi,
 ) -> MailService:
-    settings = get_settings()
-    shared_url = settings.database.shared_url
-    if shared_url is None:
-        raise RuntimeError("DATABASE__SHARED_URL обязателен для mail live service tests")
-    return MailService(
-        authz=build_authz_service(),
-        namespace_service=di.namespace_service,
-        mail_config=mail_live_settings,
-        port_override=None,
-        calendar_sync=get_settings().calendar_sync,
-    )
+    return live_mail_service(di, mail_live_settings)
 
 
-@pytest.fixture()
-def mail_created_addresses() -> Iterator[list[str]]:
-    """Реестр ящиков suite для квоты: finalizer удаляет всё созданное."""
-    created: list[str] = []
-    yield created
-
-
-@pytest.fixture()
-async def mail_quota_sweeper(
-    mail_live_port: MailServerPort,
-    mail_created_addresses: list[str],
-) -> AsyncIterator[list[str]]:
+@pytest.fixture
+async def mail_quota_sweeper(mail_live_port: MailServerPort) -> AsyncIterator[list[str]]:
+    """Try every registered deletion, even when a later setup or another deletion fails."""
+    addresses: list[str] = []
     try:
-        yield mail_created_addresses
+        yield addresses
     finally:
-        remaining = list(dict.fromkeys(mail_created_addresses))
-        for email_address in remaining:
-            with suppress(MailError, MailDeleteDeniedError, ValueError):
-                await mail_live_port.delete_mailbox(email_address)
-        mail_created_addresses.clear()
+        async with AsyncExitStack() as cleanup:
+            for address in dict.fromkeys(addresses):
+                cleanup.push_async_callback(mail_live_port.delete_mailbox, address)
 
 
-@pytest.fixture()
-async def mail_live_mailbox(
-    mail_live_port: MailServerPort,
-    mail_live_settings: MailConfig,
-    mail_quota_sweeper: list[str],
-    unique_id: str,
-) -> AsyncIterator[tuple[MailboxInfo, MailboxSecret, list[str]]]:
-    prefix = mail_live_settings.live_test.mailbox_prefix
-    local_part = f"{prefix}{unique_id}".lower().replace("_", "-")[:64]
+async def _create_mailbox(port: MailServerPort, settings: MailConfig, addresses: list[str], name: str) -> LiveMailbox:
+    local = f"{settings.live_test.mailbox_prefix}{name}".lower().replace("_", "-")
     password = secrets.token_urlsafe(20)
-    spec = MailboxEnsureSpec(
-        mail_domain=mail_live_settings.system.mail_domain,
-        local_part=local_part,
-        password=password,
+    info = await port.ensure_mailbox(
+        MailboxEnsureSpec(mail_domain=settings.system.mail_domain, local_part=local, password=password)
     )
-    info = await mail_live_port.ensure_mailbox(spec)
-    secret = MailboxSecret(email_address=info.email_address, password=password)
-    created: list[str] = [info.email_address]
-    mail_quota_sweeper.append(info.email_address)
-    try:
-        yield info, secret, created
-    finally:
-        for email_address in created:
-            with suppress(MailError, MailDeleteDeniedError, ValueError):
-                await mail_live_port.delete_mailbox(email_address)
-            if email_address in mail_quota_sweeper:
-                mail_quota_sweeper.remove(email_address)
+    addresses.append(info.email_address)
+    return info, MailboxSecret(email_address=info.email_address, password=password)
+
+
+@pytest.fixture
+async def mail_live_mailbox(
+    mail_live_port: MailServerPort, mail_live_settings: MailConfig, mail_quota_sweeper: list[str], unique_id: str,
+) -> LiveMailbox:
+    return await _create_mailbox(mail_live_port, mail_live_settings, mail_quota_sweeper, unique_id)
+
+
+@pytest.fixture
+async def mail_live_pair(
+    mail_live_mailbox: LiveMailbox, mail_live_port: MailServerPort, mail_live_settings: MailConfig,
+    mail_quota_sweeper: list[str], unique_id: str,
+) -> tuple[LiveMailbox, LiveMailbox]:
+    other = await _create_mailbox(mail_live_port, mail_live_settings, mail_quota_sweeper, f"{unique_id}-b")
+    assert mail_live_mailbox[0].email_address != other[0].email_address
+    return mail_live_mailbox, other
+
+
+@pytest.fixture
+async def mail_live_recipient(
+    frontend_di: FrontendDi, mail_live_service: MailService, mail_live_settings: MailConfig,
+    mail_quota_sweeper: list[str], unique_id: str,
+) -> AsyncIterator[MailboxBinding]:
+    async with live_company_binding(
+        frontend_di, mail_live_service, mail_live_settings, mail_quota_sweeper, unique_id=unique_id, suffix="b",
+    ) as binding:
+        yield binding

@@ -1,21 +1,12 @@
-"""Нарезка FileExtract на чанки: Chonkie + fixed-token tiktoken strategy."""
+"""Split document pages, preserving their headings, file references and Unicode text."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import re
+from bisect import bisect_right
 from dataclasses import dataclass
-from typing import Protocol, override
 
 import tiktoken
-from chonkie import (
-    RecursiveChunker,
-    SentenceChunker,
-    TableChunker,
-    TokenChunker,
-)
-from chonkie.refinery import OverlapRefinery
-from chonkie.tokenizer import Tokenizer
-from chonkie.types import Chunk
 
 from core.files.file_ref import FileRef
 from core.files.reader.models import (
@@ -30,46 +21,9 @@ from core.rag.chunking.code_split import split_code_text
 from core.rag.models import RAGChunk
 from core.rag_indexing_schema import IndexProfileConfig, IndexProfileSplitConfig
 
-_ENCODING_NAME = "cl100k_base"
-_TIKTOKEN = tiktoken.get_encoding(_ENCODING_NAME)
-
-
-class _TiktokenTokenizer(Tokenizer):
-    """chonkie-токенизатор поверх ``tiktoken.Encoding`` — без сетевых путей.
-
-    Строковый id в chonkie сначала идёт в HFTokenizer.from_pretrained →
-    hf_hub_download (сеть), и лишь затем tiktoken — под мёртвым прокси это
-    вечный backoff вместо мгновенного пути.
-    """
-
-    _encoding: tiktoken.Encoding
-
-    def __init__(self, encoding: tiktoken.Encoding) -> None:
-        super().__init__()
-        self._encoding = encoding
-
-    @override
-    def __repr__(self) -> str:
-        return f"_TiktokenTokenizer({self._encoding.name})"
-
-    @override
-    def encode(self, text: str) -> Sequence[int]:
-        return self._encoding.encode(text)
-
-    @override
-    def decode(self, tokens: Sequence[int]) -> str:
-        return self._encoding.decode(list(tokens))
-
-    @override
-    def tokenize(self, text: str) -> Sequence[int]:
-        return self._encoding.encode(text)
-
-
-_CHONKIE_TOKENIZER = _TiktokenTokenizer(_TIKTOKEN)
-
-
-class _TextChunker(Protocol):
-    def __call__(self, text: str) -> list[Chunk]: ...
+_TIKTOKEN = tiktoken.get_encoding("cl100k_base")
+_SENTENCE = re.compile(r"(?<=[.!?。！？])\s+|\n+")
+_RECURSIVE = (re.compile(r"\n\s*\n"), _SENTENCE, re.compile(r"\s+"))
 
 
 @dataclass
@@ -90,38 +44,50 @@ def split_plain_text_fixed_tokens(
     chunk_size: int,
     chunk_overlap: int,
 ) -> list[str]:
-    """Нарезка по токенам cl100k_base для профиля ``fixed_tokens``."""
-    tokens = _TIKTOKEN.encode(text_content)
+    return _token_windows(text_content, chunk_size, chunk_overlap, ())
+
+
+def _token_windows(
+    text: str, size: int, overlap: int, boundaries: tuple[re.Pattern[str], ...],
+) -> list[str]:
+    """Prefer natural breaks. Anchor slices in the source, never decode partial UTF-8."""
+    if not 0 <= overlap < size:
+        raise ValueError("chunk_overlap must be non-negative and smaller than chunk_size")
+    tokens = _TIKTOKEN.encode_ordinary(text)
+    if len(tokens) <= size:
+        return [text] if text else []
+    _, offsets = _TIKTOKEN.decode_with_offsets(tokens)
+    offsets.append(len(text))
+    breaks = [[m.end() for m in pattern.finditer(text)] for pattern in boundaries]
     chunks: list[str] = []
     start = 0
     while start < len(tokens):
-        end = start + chunk_size
-        chunk_tokens = tokens[start:end]
-        chunk_text = _TIKTOKEN.decode(chunk_tokens)
-        chunks.append(chunk_text)
-        start = end - chunk_overlap
+        end = min(start + size, len(tokens))
+        # A single code point may span more tokens than a tiny window.
+        while offsets[end] == offsets[start]:
+            end += 1
+        if end < len(tokens):
+            for positions in breaks:
+                index = bisect_right(positions, offsets[end])
+                if index:
+                    split = bisect_right(offsets, positions[index - 1], start, end + 1) - 1
+                    if split > start + overlap and offsets[split] > offsets[start]:
+                        end = split
+                        break
+        chunks.append(text[offsets[start]:offsets[end]])
+        if end == len(tokens):
+            break
+        start = max(end - overlap, bisect_right(offsets, offsets[start], start, end + 1))
     return chunks
 
 
-def _chunker_to_texts(chunker: _TextChunker, text: str) -> list[str]:
-    parts = chunker(text)
-    return [c.text for c in parts]
-
-
-def _recursive_texts(text: str, split_config: IndexProfileSplitConfig) -> list[str]:
-    chunker = RecursiveChunker(
-        tokenizer=_CHONKIE_TOKENIZER,
-        chunk_size=split_config.chunk_size,
-    )
-    parts = chunker(text)
-    if split_config.chunk_overlap <= 0:
-        return [c.text for c in parts]
-    refinery = OverlapRefinery(
-        tokenizer=_CHONKIE_TOKENIZER,
-        context_size=split_config.chunk_overlap,
-    )
-    refined = refinery(parts)
-    return [c.text for c in refined]
+def _table_rows(text: str, size: int) -> list[str]:
+    rows = text.splitlines(keepends=True)
+    header = 2 if len(rows) > 1 and re.fullmatch(r"[ |:\t-]*-[ |:\t-]*", rows[1].strip()) else 0
+    if len(rows) <= header + size:
+        return [text]
+    prefix = "".join(rows[:header])
+    return [prefix + "".join(rows[i:i + size]) for i in range(header, len(rows), size)]
 
 
 def resolve_split_config(extract: FileExtract, profile: IndexProfileConfig) -> IndexProfileSplitConfig:
@@ -204,26 +170,14 @@ def _texts_for_strategy(
             split_config.chunk_size,
             split_config.chunk_overlap,
         )
-    if strategy == "semantic":
-        return _recursive_texts(raw, split_config)
-    if strategy == "recursive":
-        chunker = RecursiveChunker(
-            tokenizer=_CHONKIE_TOKENIZER,
-            chunk_size=split_config.chunk_size,
-        )
-        return _chunker_to_texts(chunker, raw)
-    if strategy == "sentence":
-        chunker = SentenceChunker(
-            tokenizer=_CHONKIE_TOKENIZER,
-            chunk_size=split_config.chunk_size,
-            chunk_overlap=split_config.chunk_overlap,
-        )
-        return _chunker_to_texts(chunker, raw)
+    if strategy in ("semantic", "recursive", "sentence"):
+        boundaries = (_SENTENCE,) if strategy == "sentence" else _RECURSIVE
+        overlap = 0 if strategy == "recursive" else split_config.chunk_overlap
+        return _token_windows(raw, split_config.chunk_size, overlap, boundaries)
     if strategy == "code":
         return split_code_text(raw, split_config, file_name=file_name)
     if strategy == "table":
-        chunker = TableChunker(tokenizer="row", chunk_size=split_config.chunk_size)
-        return _chunker_to_texts(chunker, raw)
+        return _table_rows(raw, split_config.chunk_size)
     raise ValueError(f"Unknown split.strategy: {strategy!r}")
 
 
@@ -284,11 +238,6 @@ def _merge_files(*groups: list[FileRef]) -> list[FileRef]:
 
 
 def _split_structure(extract: FileExtract, split_config: IndexProfileSplitConfig) -> list[_SplitUnit]:
-    chunker = TokenChunker(
-        tokenizer=_CHONKIE_TOKENIZER,
-        chunk_size=split_config.chunk_size,
-        chunk_overlap=split_config.chunk_overlap,
-    )
     units: list[_SplitUnit] = []
     heading_trail: list[str] = []
     for page in extract.pages:
@@ -325,7 +274,7 @@ def _split_structure(extract: FileExtract, split_config: IndexProfileSplitConfig
                 continue
             attached = _merge_files(pending_files, block.files)
             pending_files = []
-            for text in _chunker_to_texts(chunker, fragment):
+            for text in split_plain_text_fixed_tokens(fragment, split_config.chunk_size, split_config.chunk_overlap):
                 units.append(
                     _SplitUnit(
                         content=text,

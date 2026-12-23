@@ -17,9 +17,7 @@
       "name": "Фитнес демо-тренер",
       "prompt": "prompts/main.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.3,
-        "provider": "linnex_llm"
+        "temperature": 0.3
       },
       "tools": [
         "ask_user",

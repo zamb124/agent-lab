@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum
+from uuid import UUID
 
 import httpx2
 
 from core.models import StrictBaseModel
+from core.types import parse_json_object
 from core.utils.time import Instant, utcnow
 
 ERROR_TEXT_MAX_CHARS = 180
@@ -47,24 +49,11 @@ AI_PROVIDER_IO_ERRORS: tuple[type[BaseException], ...] = (
 )
 
 
-def model_request_refused(error: BaseException) -> bool:
-    """A new generation is safe only before transmission or after a definite refusal."""
-    if isinstance(error, (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout)):
-        return True
-    if not isinstance(error, httpx2.HTTPStatusError):
-        return False
-    response = error.response
-    if response.status_code not in (*AUTH_HTTP_STATUSES, PAYMENT_HTTP_STATUS, 404, RATE_LIMIT_HTTP_STATUS):
-        return False
-    if any(v.strip().lower() == "false" for v in response.headers.get("x-should-retry", "").split(",")):
-        return False
-    return not response_is_content_filter(response.text)
-
-
 class AIProviderErrorClass(StrEnum):
     RATE_LIMITED = "rate_limited"
     PAYMENT_REQUIRED = "payment_required"
     AUTH_REJECTED = "auth_rejected"
+    PROBE_DENIED = "probe_denied"
     TIMEOUT = "timeout"
     TRANSIENT = "transient"
     HTTP_ERROR = "http_error"
@@ -78,6 +67,27 @@ class AIProviderErrorRecord(StrictBaseModel):
     http_status: int | None
     error_text: str
     set_at: Instant
+
+
+def router_error_code(result: BaseException | httpx2.Response) -> str | None:
+    """Accept a Router diagnostic only when its body and header identify the same request."""
+    response = result.response if isinstance(result, httpx2.HTTPStatusError) else result
+    if not isinstance(response, httpx2.Response):
+        return None
+    request_id = response.headers.get("x-request-id")
+    if not request_id:
+        return None
+    try:
+        if str(UUID(request_id)) != request_id:
+            return None
+        body = parse_json_object(response.content)
+    except ValueError:
+        return None
+    error = body.get("error")
+    if request_id != body.get("request_id") or not isinstance(error, dict):
+        return None
+    code = error.get("code")
+    return code if isinstance(code, str) else None
 
 
 def truncate_llm_provider_error_text(detail: str) -> str:
@@ -169,8 +179,8 @@ __all__ = [
     "RATE_LIMIT_HTTP_STATUS",
     "TRANSIENT_HTTP_STATUSES",
     "classify_ai_provider_error",
+    "router_error_code",
     "classify_ai_provider_http",
-    "model_request_refused",
     "redact_secret_from_text",
     "response_is_billing_error",
     "response_is_content_filter",

@@ -5,7 +5,7 @@ from contextlib import asynccontextmanager
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.flow_config import BranchConfig
-from apps.flows.src.models.flow_speech_settings import FlowSpeechSettings, FlowSpeechTtsBlock
+from core.models.flow_speech_settings import FlowSpeechSettings, FlowSpeechTtsBlock
 from core.identity.flow_employee import (
     deactivate_flow_employee,
     ensure_flow_employee,

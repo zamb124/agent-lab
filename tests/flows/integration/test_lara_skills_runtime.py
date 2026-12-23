@@ -9,6 +9,8 @@ import pytest
 from tests.fixtures.auth import Principal
 from tests.flows.agent_skills_harness import (
     LaraTurn,
+    load_skills,
+    text_response,
     tool_count,
     tool_json,
 )
@@ -181,7 +183,7 @@ async def test_lara_sync_branch_load_then_send_message(
 
 @pytest.mark.parametrize(
     "branch_id",
-    ["console", "networkle", "flows", "sync", "documents", "worktracker", "litserve"],
+    ["console", "networkle", "flows", "sync", "documents", "worktracker"],
 )
 @pytest.mark.asyncio
 async def test_lara_any_entry_can_load_cross_service_skill(
@@ -203,6 +205,25 @@ async def test_lara_any_entry_can_load_cross_service_skill(
     assert "networkle_search_entities" not in rounds[0]
     assert "networkle_search_entities" not in rounds[1]
     assert "networkle_search_entities" in rounds[2]
+
+
+@pytest.mark.asyncio
+async def test_lara_console_explains_local_models_without_granting_tools(
+    lara_as_owner: LaraTurn,
+    mock_llm_capture,
+) -> None:
+    result = await lara_as_owner(
+        "console",
+        [*load_skills("inference-platform"), text_response("Откройте AI Router.")],
+    )
+    skill = tool_json(result.tool_results["load_agent_skill"])
+    assert skill["agent_skill_id"] == "inference-platform"
+    assert skill["tools_unlocked"] == []
+    calls = await mock_llm_capture()
+    rounds = [call for call in calls if "load_agent_skill" in captured_tool_names(call)]
+    assert len(rounds) == 2
+    assert captured_tool_names(rounds[0]) == captured_tool_names(rounds[1])
+    assert "/ai-router/models" in json.dumps(rounds[1])
 
 
 @pytest.mark.asyncio

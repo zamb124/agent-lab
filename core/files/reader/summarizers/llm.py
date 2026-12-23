@@ -15,9 +15,10 @@ from collections.abc import Sequence
 
 from a2a.types import Part
 
-from core.ai.providers import AICapability, split_provider_prefixed_model
+from core.ai.providers import AICapability
 from core.ai.requirements import AISelection
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import ProxyTurn
 from core.files.reader.exceptions import FileReadError
 from core.files.reader.models import CompressionMode, NestedContent, UniversalPage
 from core.files.reader.nested import nested_bytes
@@ -46,8 +47,7 @@ _SEGMENT_INSTRUCTION: str = (
 
 
 def _resolve_context_chars(model_override: str) -> int:
-    provider, model = split_provider_prefixed_model(None, model_override or None)
-    selection = AISelection(provider=provider, model=model) if (provider or model) else None
+    selection = AISelection.from_fields(None, model_override or None)
     resolved = resolve_ai_model(
         AICapability.LLM_SUMMARIZE, selection=selection, include_platform_default=True
     )
@@ -154,6 +154,7 @@ def _batch_media_parts(
 async def summarize_llm_pages(
     pages: Sequence[UniversalPage],
     *,
+    turn: ProxyTurn,
     prompt: str,
     model: str,
     compression: CompressionMode = CompressionMode.NEVER,
@@ -163,7 +164,7 @@ async def summarize_llm_pages(
         return []
     if schema is not None:
         return await _summarize_structured_pages(
-            pages,
+            pages, turn=turn,
             prompt=prompt,
             model=model,
             compression=compression,
@@ -193,7 +194,7 @@ async def summarize_llm_pages(
             },
         ):
             response = await _summarize_batch(
-                batch,
+                batch, turn=turn.part(batch_index),
                 has_images=has_images,
                 compression=compression,
                 instruction=instruction,
@@ -209,6 +210,7 @@ async def summarize_llm_pages(
 async def _summarize_batch(
     batch: list[UniversalPage],
     *,
+    turn: ProxyTurn,
     has_images: bool,
     compression: CompressionMode,
     instruction: str,
@@ -219,7 +221,7 @@ async def _summarize_batch(
         media_parts = _batch_media_parts(batch, compression=compression)
         # Первый Part — marker+text первой страницы; instruction передаём отдельно.
         return await service.summarize(
-            "",
+            "", turn=turn,
             instruction=instruction,
             model=model or None,
             media_parts=media_parts,
@@ -227,7 +229,7 @@ async def _summarize_batch(
     marked_parts = [f"{_PAGE_MARKER_PREFIX}{page.index}===\n{page.text}" for page in batch]
     marked = "\n\n".join(marked_parts)
     return await service.summarize(
-        marked,
+        marked, turn=turn,
         instruction=instruction,
         model=model or None,
     )
@@ -236,6 +238,7 @@ async def _summarize_batch(
 async def _summarize_structured_pages(
     pages: Sequence[UniversalPage],
     *,
+    turn: ProxyTurn,
     prompt: str,
     model: str,
     compression: CompressionMode,
@@ -263,7 +266,7 @@ async def _summarize_structured_pages(
                 },
             ):
                 return await _summarize_structured_page(
-                    page,
+                    page, turn=turn.part(page.index),
                     schema=schema,
                     focus=focus,
                     model=model,
@@ -278,6 +281,7 @@ async def _summarize_structured_pages(
 async def _summarize_structured_page(
     page: UniversalPage,
     *,
+    turn: ProxyTurn,
     schema: JsonObject,
     focus: str,
     model: str,
@@ -292,14 +296,14 @@ async def _summarize_structured_page(
             media_parts.append(Part(text=nested_image_label(item.anchor)))
             media_parts.append(_prepared_image_part(item, compression=compression))
         return await service.summarize_structured(
-            "",
+            "", turn=turn,
             schema=schema,
             instruction=focus or None,
             model=model or None,
             media_parts=media_parts,
         )
     return await service.summarize_structured(
-        page_text,
+        page_text, turn=turn,
         schema=schema,
         instruction=focus or None,
         model=model or None,

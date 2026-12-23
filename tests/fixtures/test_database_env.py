@@ -1,5 +1,5 @@
 """
-URL PostgreSQL для pytest и дочерних процессов (uvicorn, TaskIQ).
+URL PostgreSQL для pytest и дочерних процессов (Granian, TaskIQ).
 
 Должны совпадать с `migrations/postgres/init.sql` и `os.environ` в conftest.py:
 отдельная БД на каждый каталог `migrations/<db>/`, иначе `oxyde_migrations` одной базы смешивается с другой.
@@ -63,7 +63,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     # патчат _platform_proxy_active явно и от этого флага не зависят.
     "PROXY__ENABLED": "false",
     # HF-метаданные не нужны ни в одном тесте: иначе ленивый hf_hub_download
-    # (chonkie/transformers и т.п.) уходит в http_backoff через мёртвый прокси
+    # (transformers и т.п.) уходит в http_backoff через мёртвый прокси
     # и воркер виснет до SIGKILL. Offline → кэш или мгновенный fallback.
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
@@ -74,6 +74,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__FRONTEND_SERVICE_URL": "http://localhost:9004",
     "SERVER__SYNC_SERVICE_URL": "http://localhost:9005",
     "SERVER__BROWSER_SERVICE_URL": "http://localhost:9009",
+    "BROWSER__WARM_IDLE_SEC": "0",
     "BROWSER__CDP_URL": "http://127.0.0.1:19222",
     "SERVER__OFFICE_SERVICE_URL": "http://localhost:9008",
     "SERVER__VOICE_SERVICE_URL": "http://localhost:9015",
@@ -87,7 +88,7 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "SERVER__STOCK_SERVICE_URL": "http://localhost:9026",
     "SERVER__SHOP_SERVICE_URL": "http://localhost:9027",
     "SERVER__GEO_SERVICE_URL": "http://127.0.0.1:9028",
-    "SERVER__PROVIDER_LITSERVE_SERVICE_URL": "http://localhost:9014",
+    "SERVER__ROUTER_SERVICE_URL": "http://127.0.0.1:9030",
     "SERVER__ENV": "test",
     # Export test spans only to the test Alloy, never to the developer's OTLP receiver.
     "TRACING__OTLP_ENDPOINT": "http://127.0.0.1:4327",
@@ -113,8 +114,8 @@ _TEST_SERVICE_ENV: dict[str, str] = {
     "RAG__DEFAULT_PROVIDER": "pgvector",
     "RAG__PROVIDERS__PGVECTOR__ENABLED": "true",
     # См. tests/conftest.py: тестовый pgvector использует deterministic embeddings;
-    # provider_litserve остаётся каноничным embedding provider без внешнего API key.
-    "RAG__EMBEDDING__PROVIDER": "provider_litserve",
+    # inference остаётся каноничным embedding provider без внешнего API key.
+    "RAG__EMBEDDING__PROVIDER": "inference",
     "RAG__EMBEDDING__API__MODEL": "qwen/qwen3-embedding-0.6b",
     "RAG__EMBEDDING__API__DIMENSION": "1024",
     "RAG__EMBEDDING__API__MRL_OUTPUT_DIMENSION": "1024",
@@ -165,7 +166,7 @@ TEST_DATABASE_ENV: dict[str, str] = {
     "SERVER__PLATFORM_PUBLIC_BASE_URL": "http://lvh.me:9004",
     "DATABASE__POOL_MAX_CONNECTIONS": "2",
     # Параллельный старт ~30 процессов стека штормит PG accept: дефолтные 30s
-    # на слабой машине не хватает медленнейшему сервису (litserve импортирует torch).
+    # на слабой машине не хватает медленнейшему сервису (inference импортирует torch).
     "DATABASE__POOL_ACQUIRE_TIMEOUT_SECONDS": "90",
     "DATABASE__SHARED_URL": f"{_POSTGRES_TEST}/platform_shared",
     "DATABASE__FLOWS_URL": f"{_POSTGRES_TEST}/platform_agents",

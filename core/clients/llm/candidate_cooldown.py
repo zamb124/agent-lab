@@ -16,6 +16,7 @@ from core.ai.provider_error import (
     classify_ai_provider_error,
 )
 from core.clients.llm.candidates import candidate_key
+from core.clients.llm.pool_ranking import PoolRanking
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.http.client import http_header_text
 from core.utils.time import parse_instant, utcnow
@@ -70,6 +71,7 @@ class CandidateCooldownStore:
 
     def __init__(self, redis_client: RedisClient) -> None:
         self._redis: RedisClient = redis_client
+        self.ranking: PoolRanking = PoolRanking(redis_client)
 
     async def ttl_map(self, candidates: Sequence[LLMCallConfig]) -> dict[str, int]:
         if not candidates:
@@ -113,8 +115,8 @@ class CandidateCooldownStore:
         provider = candidate.provider
         if provider is None or not provider.strip():
             raise ValueError("candidate cooldown: provider is required")
-        record = classify_ai_provider_error(provider, error, api_key=candidate.api_key)
         key = cooldown_redis_key(candidate)
+        record = classify_ai_provider_error(provider, error)
         wrote = await self._redis.set(key, record.model_dump_json(), ttl=ttl_seconds)
         if not wrote:
             raise RedisOperationError(f"failed to write LLM candidate cooldown {key}")

@@ -54,6 +54,8 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'team',                    path: 'team',                     parent: 'dashboard',   titleKey: 'routes.team' },
     { key: 'access',                  path: 'access',                   parent: 'dashboard',   titleKey: 'routes.access' },
     { key: 'namespaces',              path: 'namespaces',               parent: 'dashboard',   titleKey: 'routes.namespaces' },
+    { key: 'ai-router-models', path: 'ai-router/models', parent: 'ai-router', titleKey: 'console_sidebar.inference_service' },
+    { key: 'ai-router-providers',     path: 'ai-router/providers',      parent: 'ai-router',   titleKey: 'settings_page.tab_ai_providers' },
     { key: 'ai-router',               path: 'ai-router',                parent: 'dashboard',   titleKey: 'routes.product-ai-router' },
     { key: 'api-keys',                path: 'api-keys',                 parent: 'dashboard',   titleKey: 'routes.api-keys' },
     { key: 'company-variables',       path: 'company-variables',        parent: 'dashboard',   titleKey: 'routes.company-variables' },

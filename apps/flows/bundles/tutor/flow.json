@@ -17,9 +17,7 @@
       "name": "Демо-репетитор",
       "prompt": "prompts/main.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.25,
-        "provider": "linnex_llm"
+        "temperature": 0.25
       },
       "tools": [
         "ask_user",

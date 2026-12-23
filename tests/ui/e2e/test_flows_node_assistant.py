@@ -16,6 +16,7 @@ from tests.ui.e2e.flows_e2e_helpers import (
     flows_api_delete_flow,
     flows_api_get_flow,
     flows_chat_send_message,
+    flows_chat_wait_reply,
     flows_code_editor_content,
     flows_open_editor,
     flows_open_node_editor,
@@ -93,11 +94,13 @@ async def test_lara_node_change_requires_review(
         assert variables["node_type"] == kind
         assert variables["editor_dirty"] is False
         assert {key: variables[key] for key in target} == target
-        apply = page.locator(chat).get_by_text("Применить изменение", exact=True)
-        await expect(apply).to_be_visible(timeout=180_000 if live else 55_000)
+        conversation = page.locator(chat)
+        apply = await flows_chat_wait_reply(
+            conversation, "Применить изменение", timeout=180_000 if live else 55_000,
+        )
         assert await saved_node() == before
         await apply.click()
-        await expect(page.locator(chat).get_by_text("Изменения применены", exact=True)).to_be_visible(timeout=20_000)
+        _ = await flows_chat_wait_reply(conversation, "Изменения применены", timeout=20_000)
         if kind == "code":
             await expect(await flows_code_editor_content(page)).to_contain_text("ready", timeout=20_000)
         saved = await saved_node()

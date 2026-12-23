@@ -7,9 +7,8 @@ import { css } from 'lit';
 import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { PlatformElement } from '@platform/lib/platform-element/index.js';
-import { q, qs, shadow, type TestEl } from '../helpers/dom.js';
+import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 
-const TOKENS_HREF = '/core/frontend/static/assets/css/tokens.css';
 
 class PrimaryCtaColorProbe extends PlatformElement {
     static override styles = [
@@ -38,25 +37,6 @@ if (!customElements.get('primary-cta-color-probe')) {
 }
 
 /**
- * @param {string} href
- */
-function loadStylesheet(href: any) {
-    return new Promise<void>((resolve, reject) => {
-        const existing = q(document, `link[rel="stylesheet"][href="${href}"]`);
-        if (existing) {
-            resolve();
-            return;
-        }
-        const link = (document.createElement('link') as TestEl);
-        link.rel = 'stylesheet';
-        link.href = href;
-        link.onload = () => resolve();
-        link.onerror = () => reject(new Error(`Failed to load stylesheet: ${href}`));
-        document.head.appendChild(link);
-    });
-}
-
-/**
  * @param {string} color
  */
 function isWhiteRgb(color: any) {
@@ -74,7 +54,7 @@ describe('platform button primary text color', () => {
     beforeEach(async () => {
         resetPlatformState();
         bootstrapTestBus();
-        await loadStylesheet(TOKENS_HREF);
+        await ensureTokensLoaded();
         previousTheme = document.documentElement.getAttribute('data-theme');
         document.documentElement.setAttribute('data-theme', 'light');
     });

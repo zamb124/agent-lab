@@ -1,7 +1,11 @@
 """Shared PyMuPDF interface for document and vector rendering."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
+from threading import Lock
 from typing import Literal, Protocol, TypedDict, overload
 
+from core.files.reader.exceptions import FileReadError
 from core.imports import lazy_module, module_sdk
 from core.types import JsonValue
 
@@ -50,7 +54,6 @@ class PdfPage(Protocol):
     def get_drawings(self) -> list[_PdfDrawing]: ...
     def find_tables(self, *, paths: list[_PdfDrawing]) -> PdfTables: ...
 
-
     @overload
     def get_text(self, option: Literal["text"] = "text") -> str: ...
 
@@ -81,5 +84,20 @@ class FitzModule(Protocol):
     def Matrix(self, zoom_x: float, zoom_y: float) -> _PdfMatrix: ...
 
 
-def renderer() -> FitzModule:
-    return module_sdk(lazy_module("pymupdf"), FitzModule)
+# MuPDF's native context is shared by PDF and SVG. Hold only while decoding,
+# never across an await, a consumer yield, storage access or model inference.
+_context = Lock()
+
+
+@contextmanager
+def render_document(raw: bytes, kind: Literal["pdf", "svg"]) -> Generator[tuple[FitzModule, PdfDocument]]:
+    with _context:
+        fitz = module_sdk(lazy_module("pymupdf"), FitzModule)
+        try:
+            doc = fitz.open(stream=raw, filetype=kind)
+        except (RuntimeError, ValueError) as exc:
+            raise FileReadError(f"Cannot open {kind.upper()}: invalid or incomplete data") from exc
+        try:
+            yield fitz, doc
+        finally:
+            doc.close()

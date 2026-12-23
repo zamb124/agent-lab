@@ -30,8 +30,7 @@ from apps.flows.src.models.execution_limits import (
 )
 from apps.flows.src.models.urn import extract_resource_id
 from apps.flows.src.reflection import CriticPolicy
-from core.ai.llm_config import LLMCallConfig, validate_fallback_model_configs
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.capabilities.models import ProgramSource
 from core.context.context import get_context
 from core.datasources.models import DatasourceOperation
@@ -50,7 +49,7 @@ from .enums import ChannelType, NodeToolCallType, NodeType
 from .exception_absorb_allow import ExceptionAbsorbAllowName
 from .external_api import HTTPMethod, ResponseSchema, ResponseType
 from .flow_tool_reference import FlowToolReference
-from .resource import ResourceReference
+from .resource import LLMResourcePatch, ResourceReference
 from .tool_reference import ToolReference
 
 
@@ -165,20 +164,23 @@ class ReactConfig(StrictBaseModel):
     )
 
 
-class NodeLLMConfig(LLMCallConfig):
+type FlowModelChoice = Literal["inherit", "free", "fixed", "incomplete"]
+
+
+def flow_model_choice(provider: str | None, model: str | None) -> FlowModelChoice:
+    """An omitted selection is the sole representation of inheritance."""
+    if provider is None and model is None:
+        return "inherit"
+    if (provider, model) == (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL):
+        return "free"
+    return "fixed" if provider and model else "incomplete"
+
+
+class NodeLLMConfig(LLMResourcePatch):
     """LLM настройки конкретной ноды."""
 
     allow_model_selection: bool | None = Field(
         default=None, strict=True, description="Разрешить выбор модели диалога для этого шага",
-    )
-    model: str | None = Field(default=None, description="Закреплённая модель шага или автоматический выбор")
-    fallback_models: list[LLMCallConfig] | None = Field(
-        default=None,
-        description=(
-            "Ordered список полноценных LLM-конфигов fallback-попыток. Каждый элемент имеет "
-            "тот же контракт, что основная модель: provider/model/api_key/base_url/temperature/"
-            "headers/body и параметры sampling."
-        ),
     )
     llm_resource_key: str | None = Field(
         default=None,
@@ -186,25 +188,24 @@ class NodeLLMConfig(LLMCallConfig):
     )
 
     @property
-    def automatic_model(self) -> bool:
-        """Частично заполненная пара не даёт права подменять модель."""
-        return self.provider in (None, LINNEX_LLM_PROVIDER) and self.model in (None, LINNEX_LLM_AUTO_MODEL)
+    def model_choice(self) -> FlowModelChoice:
+        return flow_model_choice(self.provider, self.model)
 
-    def allows_chat_model_selection(self, *, node_type: object, capability: object) -> bool:
+    def require_reflection_model(self) -> None:
+        if not self.model:
+            raise ValueError("reflection node: llm.model is required")
+        if self.fallback_models:
+            raise ValueError("reflection node: fallback_models are not allowed")
+        if self.model_choice == "incomplete":
+            raise ValueError("reflection node: llm.provider is required")
+
+    def allows_chat_model_selection(self, *, node_type: JsonValue, capability: JsonValue) -> bool:
         return (
-            self.automatic_model
+            self.model_choice == "inherit"
             and self.allow_model_selection is True
             and node_type == NodeType.LLM_NODE
             and capability in (None, "llm_chat")
         )
-
-    @field_validator("fallback_models")
-    @classmethod
-    def _fallback_models_require_model(
-        cls,
-        v: list[LLMCallConfig] | None,
-    ) -> list[LLMCallConfig] | None:
-        return validate_fallback_model_configs(v)
 
 
 class NodeInputMapping(RootModel[dict[str, JsonValue]]):
@@ -325,7 +326,7 @@ class NodeConfig(CompanyScopedModel):
         description=(
             "Декларативная capability ноды для company AI overlay. "
             "Если None — считается llm_chat. Если у компании в metadata.ai_providers "
-            "задан override этой capability, runtime подменяет provider/model/api_key "
+            "задан override этой capability, runtime разрешает provider/model и подключение "
             "перед вызовом LLM. См. core/ai/company_settings/resolver.py."
         ),
     )
@@ -691,24 +692,7 @@ class NodeConfig(CompanyScopedModel):
         if self.call_type == NodeToolCallType.HANDOFF and self.node_type != NodeType.FLOW:
             raise ValueError("call_type=handoff is only allowed for flow node-as-tool")
         if self.node_type == NodeType.REFLECTION:
-            if self.critic_policy is None:
-                raise ValueError("reflection node: critic_policy is required")
-            if self.llm is None:
-                raise ValueError("reflection node: llm is required")
-            if self.llm.model is None:
-                raise ValueError("reflection node: llm.model is required")
-            if self.llm.fallback_models:
-                raise ValueError("reflection node: fallback_models are not allowed")
-            if self.tools:
-                raise ValueError("reflection node: tools must be empty")
-            if self.agent_skills:
-                raise ValueError("reflection node: agent_skills must be empty")
-            if self.prompt is not None and str(self.prompt).strip():
-                raise ValueError("reflection node: prompt must be empty")
-            if self.react is not None:
-                raise ValueError("reflection node: react is not allowed")
-            if self.structured_output:
-                raise ValueError("reflection node: structured_output must be False")
+            _validate_reflection_node(self)
             return self
 
         if self.node_type == NodeType.DATASOURCE:
@@ -1000,24 +984,7 @@ class GraphNodeConfig(StrictBaseModel):
         if self.handoff_mode is not None and self.node_type != NodeType.HITL_NODE:
             raise ValueError("handoff_mode is only allowed on hitl_node")
         if self.node_type == NodeType.REFLECTION:
-            if self.critic_policy is None:
-                raise ValueError("reflection node: critic_policy is required")
-            if self.llm is None:
-                raise ValueError("reflection node: llm is required")
-            if self.llm.model is None:
-                raise ValueError("reflection node: llm.model is required")
-            if self.llm.fallback_models:
-                raise ValueError("reflection node: fallback_models are not allowed")
-            if self.tools:
-                raise ValueError("reflection node: tools must be empty")
-            if self.agent_skills:
-                raise ValueError("reflection node: agent_skills must be empty")
-            if self.prompt is not None and str(self.prompt).strip():
-                raise ValueError("reflection node: prompt must be empty")
-            if self.react is not None:
-                raise ValueError("reflection node: react is not allowed")
-            if self.structured_output:
-                raise ValueError("reflection node: structured_output must be False")
+            _validate_reflection_node(self)
             return self
 
         if self.node_type == NodeType.DATASOURCE:
@@ -1091,3 +1058,21 @@ class NodeIdPayload(StrictBaseModel):
 class NodeDeletedResponse(StrictBaseModel):
     status: Literal["deleted"]
     node_id: str
+
+
+def _validate_reflection_node(node: NodeConfig | GraphNodeConfig) -> None:
+    if node.critic_policy is None:
+        raise ValueError("reflection node: critic_policy is required")
+    if node.llm is None:
+        raise ValueError("reflection node: llm is required")
+    node.llm.require_reflection_model()
+    if node.tools:
+        raise ValueError("reflection node: tools must be empty")
+    if node.agent_skills:
+        raise ValueError("reflection node: agent_skills must be empty")
+    if node.prompt is not None and str(node.prompt).strip():
+        raise ValueError("reflection node: prompt must be empty")
+    if node.react is not None:
+        raise ValueError("reflection node: react is not allowed")
+    if node.structured_output:
+        raise ValueError("reflection node: structured_output must be False")

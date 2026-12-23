@@ -20,7 +20,6 @@ import { createAsyncOp } from '@platform/lib/events/index.js';
 import { applyAutoLayoutToBranchData, canvasNeedsAutoLayout } from '../../_helpers/flow-graph-auto-layout.js';
 import {
     applyEditorLayoutToState,
-    EDITOR_LAYOUT_AGENT,
     EDITOR_LAYOUT_CANVAS,
     isAgentFocusEligible,
     resolveEditorLayout,
@@ -989,9 +988,6 @@ export const editorResource = createAsyncOp({
                 openNodePanelIds: keptOpenIds,
                 propertyPanelLayouts: isSameFlow && _isPlainObject(s.propertyPanelLayouts) ? s.propertyPanelLayouts : {},
                 panelOpen: isSameFlow && (keptOpenIds.length > 0 || keptResourceId !== null),
-                editorLayout: isSameFlow && s.editorLayout === EDITOR_LAYOUT_AGENT && isAgentFocusEligible(nextBranchData)
-                    ? EDITOR_LAYOUT_AGENT
-                    : EDITOR_LAYOUT_CANVAS,
             };
             return applyEditorLayoutToState(loaded, resolvedLayout, effectiveBranchData);
         }

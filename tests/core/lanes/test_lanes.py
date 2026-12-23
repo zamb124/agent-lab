@@ -88,9 +88,9 @@ async def _run(
 
 
 @pytest.mark.asyncio
-async def test_same_lane_serializes_in_order() -> None:
+async def test_same_lane_serializes_in_order(unique_id: str) -> None:
     """Параллельные команды одной полосы коммитятся по одной, seq строго растёт."""
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lane = lane_id_for("test", company_id, "serialize")
     active = False
     start = asyncio.Barrier(6)
@@ -114,9 +114,9 @@ async def test_same_lane_serializes_in_order() -> None:
 
 
 @pytest.mark.asyncio
-async def test_different_lanes_run_in_parallel() -> None:
+async def test_different_lanes_run_in_parallel(unique_id: str) -> None:
     """Все четыре транзакции одновременно внутри body после захвата своих полос."""
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lanes = [lane_id_for("test", company_id, f"par-{i}") for i in range(4)]
     inside = asyncio.Barrier(len(lanes))
     async with asyncio.timeout(10), asyncio.TaskGroup() as group:
@@ -128,9 +128,9 @@ async def test_different_lanes_run_in_parallel() -> None:
 
 
 @pytest.mark.asyncio
-async def test_replay_returns_receipt_without_reexecuting() -> None:
+async def test_replay_returns_receipt_without_reexecuting(unique_id: str) -> None:
     """Повтор с тем же idempotency_key возвращает квитанцию, body не исполняется."""
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lane = lane_id_for("test", company_id, "replay")
     key = uuid.uuid7().hex
     first_result, first_commit, first_replayed = await _run(
@@ -165,9 +165,9 @@ async def test_replay_returns_receipt_without_reexecuting() -> None:
 
 
 @pytest.mark.asyncio
-async def test_multi_lane_lock_order_no_deadlock() -> None:
+async def test_multi_lane_lock_order_no_deadlock(unique_id: str) -> None:
     """[A,B] и [B,A] захватывают полосы в одном порядке — deadlock не возникает."""
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lane_a = lane_id_for("test", company_id, "m-a")
     lane_b = lane_id_for("test", company_id, "m-b")
 
@@ -186,10 +186,10 @@ async def test_multi_lane_lock_order_no_deadlock() -> None:
 
 @pytest.mark.asyncio
 async def test_lock_timeout_maps_to_lane_busy(
-    monkeypatch: pytest.MonkeyPatch,
+    unique_id: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Строка полосы, удерживаемая другой транзакцией дольше lock_timeout — lane_busy."""
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lane = lane_id_for("test", company_id, "busy")
     await _run(lane, company_id=company_id, tick=0)  # строка курсора существует
 
@@ -223,10 +223,10 @@ async def test_lock_timeout_maps_to_lane_busy(
 
 
 @pytest.mark.asyncio
-async def test_relay_publishes_pending_commit(service_processes) -> None:
+async def test_relay_publishes_pending_commit(service_processes, unique_id: str) -> None:
     """Коммит без быстрого пути публикуется relay ровно один раз."""
     _ = service_processes
-    company_id = f"co-{uuid.uuid7().hex[:12]}"
+    company_id = f"co-{unique_id}"
     lane = lane_id_for("test", company_id, "relay")
     result, commit, _ = await _run(lane, company_id=company_id, tick=3, with_event=True)
     assert result.seq == 1

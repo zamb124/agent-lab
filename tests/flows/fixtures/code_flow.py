@@ -6,12 +6,18 @@ from itertools import pairwise
 from textwrap import dedent, indent
 
 from apps.flows.di import FlowsDi
-from apps.flows.src.models import FlowConfig
+from apps.flows.src.models import BranchConfig, Edge, FlowConfig
+from apps.flows.src.runtime.nodes import CodeNode
 from apps.flows.src.state import ExecutionState
 from core.types import JsonObject, JsonValue
 from tests.flows._flow_versions import save_flow_version
 from tests.flows.durable_runtime_harness import run_flow
+from tests.flows.fixtures.nodes import runtime_node
 from tests.flows.fixtures.state import workflow_state
+
+
+def runtime_code_node(di: FlowsDi, node_id: str, config: JsonObject) -> CodeNode:
+    return runtime_node(di, CodeNode, node_id, config)
 
 
 def code_node(body: str) -> JsonObject:
@@ -20,6 +26,20 @@ def code_node(body: str) -> JsonObject:
         "node_type": "code",
         "code": f"async def run(args, state):\n{source}\n    return state\n",
     }
+
+
+def code_branch(name: str, entry: str, *inputs: str, code: str) -> BranchConfig:
+    """Expose selected state fields to one terminal code node."""
+    return BranchConfig(
+        name=name,
+        entry=entry,
+        nodes={entry: {
+            "node_type": "code",
+            "input_mapping": {field: f"@state:{field}" for field in inputs},
+            "code": code,
+        }},
+        edges=[Edge(from_node=entry, to_node=None)],
+    )
 
 
 def pipeline_links(steps: Mapping[str, str]) -> list[JsonObject]:

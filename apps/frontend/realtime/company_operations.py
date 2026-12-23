@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from uuid import UUID
 
 from pydantic import Field
 
@@ -20,7 +21,12 @@ from apps.frontend.models import (
     TeamMemberRoleUpdateResponse,
     TeamMemberUpdate,
 )
-from core.billing.router import RouterDailyBudget, RouterProjectBudget, RouterProjectLimits
+from core.billing.router import (
+    RouterDailyBudget,
+    RouterProjectActivity,
+    RouterProjectBudget,
+    RouterProjectLimits,
+)
 from core.context import require_active_company
 from core.errors.boundary import PlatformNotFoundError
 from core.identity.company_membership import (
@@ -31,9 +37,9 @@ from core.logging import get_logger
 from core.models import StrictBaseModel
 from core.models.api_key import ApiKeyRecord
 from core.models.identity_models import Company, User
-from core.models.router_key import ROUTER_SCOPE, RouterProjectCatalog
+from core.models.router_key import ROUTER_SCOPE, RouterProjectCatalog, RouterProjectId
 from core.models.router_project_limit import RouterProjectLimit
-from core.pagination import OffsetPage
+from core.pagination import OffsetPage, decode_cursor
 from core.request_scope import require_company, require_company_admin
 from core.utils.invite_tokens import INVITE_EXPIRES_SECONDS, get_invite_token_service
 from core.utils.time import format_instant, utcnow
@@ -45,6 +51,12 @@ COMPANY_ROLES: frozenset[str] = frozenset({"owner", "admin", "developer", "viewe
 API_KEY_SCOPES: frozenset[str] = frozenset(
     {"agents:read", "agents:write", "networkle:read", "networkle:write", "rag:read", "rag:write", "billing:read", ROUTER_SCOPE}
 )
+
+
+class RouterActivityPayload(StrictBaseModel):
+    project_id: RouterProjectId
+    operation_id: UUID | None = None
+    cursor: str | None = None
 
 
 class OffsetPayload(StrictBaseModel):
@@ -228,8 +240,27 @@ async def op_router_project_models_list(
         company = await Company.get(scope.company_id)
         if company is None:
             raise PlatformNotFoundError("Company not found", error_code="not_found")
-        items, total = access.project_catalogs(company, scope.user_id, offset=payload.offset, limit=payload.limit)
+        items, total = await access.project_catalogs(company, scope.user_id, offset=payload.offset, limit=payload.limit)
     return OffsetPage[RouterProjectCatalog](items=items, total=total, limit=payload.limit, offset=payload.offset)
+
+
+async def op_router_project_activity(
+    payload: RouterActivityPayload, *, user: User, di: Di,
+) -> RouterProjectActivity:
+    _ = user
+    scope = await require_company_admin(di.authz_service)
+    before = None
+    if payload.cursor is not None:
+        if payload.operation_id is not None or not 1 <= len(payload.cursor) <= 512:
+            raise_invalid(ValueError("Use either a page cursor or a request ID"))
+        try:
+            stamp, anchor = decode_cursor(payload.cursor)
+            before = stamp, str(UUID(anchor))
+        except ValueError:
+            raise_invalid(ValueError("Invalid activity cursor"))
+    return await di.billing_service.router_project_activity(
+        scope.company_id, payload.project_id, operation_id=payload.operation_id, before=before,
+    )
 
 
 async def op_router_project_limits_list(

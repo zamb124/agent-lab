@@ -1,14 +1,13 @@
-"""Unit: `STTClientFactory.create_for_voice` с tier model и company `secrets`."""
+"""Unit: `STTClientFactory.create_for_voice` с tier model и company billing."""
 
 from __future__ import annotations
 
 import pytest
 
-from core.clients.stt_client import CloudRuSTTClient, STTClientFactory, YandexSTTClient
+from core.clients.stt_client import OpenAICompatibleSTTClient, STTClientFactory
 from core.config.models import (
     CloudRuSTTConfig,
     STTProvidersConfig,
-    YandexSTTBackendConfig,
 )
 
 pytestmark = pytest.mark.timeout(15)
@@ -29,12 +28,14 @@ def test_create_for_voice_cloud_ru_uses_resolved_model_when_set() -> None:
         cfg=cfg,
         provider_name="cloud_ru",
         model="tier-model-override",
-        default_language="ru",
-        timeout_s=None,
-        secrets=None,
+        default_language="en",
+        timeout_s=25.0,
+        byok=False,
     )
-    assert isinstance(client, CloudRuSTTClient)
+    assert isinstance(client, OpenAICompatibleSTTClient)
     assert client._model == "tier-model-override"
+    assert client._default_language == "en"
+    assert client._timeout == 25.0
 
 
 def test_create_for_voice_cloud_ru_falls_back_to_backend_model() -> None:
@@ -56,13 +57,13 @@ def test_create_for_voice_cloud_ru_falls_back_to_backend_model() -> None:
         model=None,
         default_language="ru",
         timeout_s=None,
-        secrets=None,
+        byok=False,
     )
-    assert isinstance(client, CloudRuSTTClient)
+    assert isinstance(client, OpenAICompatibleSTTClient)
     assert client._model == "openai/whisper-large-v3"
 
 
-def test_create_for_voice_cloud_ru_merges_company_api_key() -> None:
+def test_create_for_voice_cloud_ru_keeps_only_key_ownership() -> None:
     cfg = STTProvidersConfig(
         cloud_ru=CloudRuSTTConfig(
             enabled=True,
@@ -81,28 +82,8 @@ def test_create_for_voice_cloud_ru_merges_company_api_key() -> None:
         model=None,
         default_language="ru",
         timeout_s=None,
-        secrets={"api_key": "company-key"},
+        byok=True,
     )
-    assert isinstance(client, CloudRuSTTClient)
-    assert client._api_key == "company-key"
-
-
-def test_create_for_voice_yandex_merges_secrets_strings() -> None:
-    cfg = STTProvidersConfig(
-        yandex=YandexSTTBackendConfig(
-            enabled=True,
-            api_key="cfg-key",
-            folder_id="cfg-folder",
-        ),
-    )
-    client = STTClientFactory.create_for_voice(
-        cfg=cfg,
-        provider_name="yandex",
-        model="general",
-        default_language="ru",
-        timeout_s=120.0,
-        secrets={"folder_id": "company-folder"},
-    )
-    assert isinstance(client, YandexSTTClient)
-    assert client._api_key == "cfg-key"
-    assert client._folder_id == "company-folder"
+    assert isinstance(client, OpenAICompatibleSTTClient)
+    assert client._byok is True
+    assert "company-key" not in vars(client).values()

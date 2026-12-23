@@ -129,14 +129,6 @@ export const PLATFORM_SERVICES: readonly PlatformServiceEntry[] = Object.freeze(
         featured: true,
     }),
     Object.freeze({
-        id: 'litserve',
-        nameKey: 'apps.litserve.name',
-        logoSrc: `${SERVICE_LOGO_BASE}/rag_logo.svg`,
-        brandFrom: '#8b5cf6',
-        brandTo: '#d946ef',
-        healthName: 'provider_litserve',
-    }),
-    Object.freeze({
         id: 'grafana',
         nameKey: 'apps.grafana.name',
         logoSrc: `${SERVICE_LOGO_BASE}/frontend_logo.svg`,

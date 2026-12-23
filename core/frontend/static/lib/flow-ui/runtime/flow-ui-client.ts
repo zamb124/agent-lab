@@ -7,7 +7,7 @@
 
 import { CreatedTaskCatalog } from '../../utils/created-task-catalog.js';
 import { DocumentClient } from '../../utils/document-client.js';
-import { chatModelOptions, type FlowUiModelOption } from './model-registry.js';
+import { chatModelOptions, type ChatModelOption } from '../../components/llm/model-registry.js';
 import { readSkillCatalog } from './skill-catalog.js';
 import { ClientToolLeases, ClientToolTurn } from '../../a2a/client-tool-leases.js';
 import { SessionCatalog } from './session-page.js';
@@ -74,7 +74,7 @@ export type TurnVariablesProvider = () => TurnVariables | Promise<TurnVariables>
 interface OpenOptions {
     contextId?: string | null;
     document?: FlowUiDocument | null;
-    onCatalog?: ((result: { options: FlowUiModelOption[] } | { error: unknown }) => void) | undefined;
+    onCatalog?: ((result: { options: ChatModelOption[] } | { error: unknown }) => void) | undefined;
 }
 
 export interface FlowUIClientOptions {
@@ -240,13 +240,22 @@ export class FlowUIClient {
         if (document !== null) this.store.setDocument(document);
         // The interface grants access. History and catalog can now load together,
         // but only publish a selection after the same session has opened.
+        await this.syncChatCatalog(onCatalog, existing ? this.hydrate(reference) : null);
+        return this.store;
+    }
+
+    private _catalogRevision = 0;
+
+    async syncChatCatalog(onCatalog: OpenOptions['onCatalog'], history: Promise<unknown> | null = null) {
+        const revision = ++this._catalogRevision;
         const opening = this.contextId;
         const catalog = onCatalog && this.canSelectChatModel
             ? this.listChatModels().then(options => ({ options }), (error: unknown) => ({ error }))
             : null;
-        const [, result] = await Promise.all([existing ? this.hydrate(reference) : null, catalog]);
-        if (result && !this.disposed && this.contextId === opening) onCatalog?.(result);
-        return this.store;
+        const [, result] = await Promise.all([history, catalog]);
+        if (result && !this.disposed && revision === this._catalogRevision && this.contextId === opening && this.canSelectChatModel) {
+            onCatalog?.(result);
+        }
     }
 
     /** Последняя по порядку создания задача контекста может требовать подписки. */
@@ -444,7 +453,7 @@ export class FlowUIClient {
             && isPlainRecord(capabilities) && capabilities.model_selection === true;
     }
 
-    async listChatModels(): Promise<FlowUiModelOption[]> {
+    async listChatModels(): Promise<ChatModelOption[]> {
         if (!this.canSelectChatModel) return [];
         const url = `${flowsRegistryUrl(this.target)}/providers/values?capability=llm_chat&include_models=true`;
         const response = await fetch(url, {

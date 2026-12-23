@@ -34,6 +34,7 @@ from core.context.context import get_context, require_active_company
 from core.errors.boundary import PlatformConflictError
 from core.logging import get_logger
 from core.models import StrictBaseModel
+from core.models.flow_speech_settings import FlowSpeechSettings
 from core.models.platform_model import CompanyScopedModel, instant_field
 from core.types import JsonObject, JsonValue, parse_json_object, require_json_object
 from core.ui_document.document import FlowUIDocument
@@ -41,7 +42,6 @@ from core.utils.time import utcnow
 from core.variables.models import VariableEntry, normalize_variables_map_as
 
 from .enums import MergeMode
-from .flow_speech_settings import FlowSpeechSettings
 from .resource import ResourceReference
 from .trigger_config import TriggerConfig
 
@@ -557,6 +557,14 @@ class FlowConfig(CompanyScopedModel):
         if self.company_id == "" or self.flow_row_id != expected:
             raise ValueError("flow_row_id does not match the active company")
         _ = is_create, update_fields
+
+    @model_validator(mode="after")
+    def validate_branch_speech(self) -> Self:
+        if self.speech:
+            for branch in self.branches.values():
+                if branch.speech:
+                    _ = self.speech.overlay(branch.speech)
+        return self
 
     def execution_branch(self, branch_id: str) -> BranchConfig | None:
         """Только default может исполняться без переопределений."""

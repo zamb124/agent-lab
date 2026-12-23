@@ -8,18 +8,17 @@ from contextlib import suppress
 
 import pytest
 
+from apps.frontend.di import FrontendDi
 from core.config import get_settings
 from core.config.models import MailConfig
-from core.context import set_context
 from core.mail.exceptions import (
-    MailDeleteDeniedError,
     MailError,
     MailPermissionError,
     MailTransportError,
 )
 from core.mail.models import (
     INBOX_FOLDER,
-    CompanyMailConnectionUpsertPayload,
+    MailboxBinding,
     MailboxBindingCreatePayload,
     MailboxBindingKind,
     MailboxBindingMemberPayload,
@@ -29,173 +28,53 @@ from core.mail.models import (
     MailMessageListPayload,
     MailMessageSearchPayload,
     MailMessageStarPayload,
-    MailProvider,
     MailSyncNowPayload,
     OutboundMailMessage,
     StoredMailMessage,
 )
 from core.mail.ports import MailServerPort
 from core.mail.service import MailService
-from core.models.context_models import Context
-from core.models.identity_models import Company, User, UserStatus
+from tests.core.mail.live.company import live_company_binding
 from tests.core.mail.live.poll import poll_fetch_message as _poll_fetch_message
-from tests.fixtures.auth import set_test_company_member_roles  # noqa: F401
+from tests.fixtures.auth import seed_principal
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(240)]
 
 
-async def _seed_live_company_binding(
-    mail_live_service: MailService,
-    mail_live_settings: MailConfig,
-    mail_quota_sweeper: list[str],
-    di,
-    *,
-    unique_id: str,
-    suffix: str,
-) -> tuple[str, str, object]:
-    system = mail_live_settings.system
-    isp = system.ispmanager
-    if (
-        system.imap_host is None
-        or system.smtp_host is None
-        or isp.base_url is None
-        or isp.authinfo_user is None
-        or isp.authinfo_password is None
-    ):
-        raise RuntimeError("mail.system incomplete for live complete-client test")
-
-    company_id = f"mail_cc_live_{unique_id}_{suffix}"[:64]
-    user_id = f"u_{unique_id}_{suffix}"[:64]
-    user = User(
-        user_id=user_id,
-        name=f"Live Mail {unique_id}",
-        status=UserStatus.ACTIVE,
-        emails=[f"{user_id}@mail.test"],
-        companies={company_id: ["owner", "admin"]},
-        active_company_id=company_id,
-    )
-    company = Company(
-        company_id=company_id,
-        name=f"Mail Live {unique_id}",
-        subdomain=f"ml{unique_id}{suffix}"[:32],
-        owner_user_id=user_id,
-        members={user_id: ["owner", "admin"]},
-    )
-    await User.set(user)
-    await Company.set(company)
-    set_context(
-        Context(
-            user=user,
-            active_company=company,
-            user_companies=[company],
-            channel="test",
-        )
-    )
-
-    prefix = mail_live_settings.live_test.mailbox_prefix
-    local_part = f"{prefix}{unique_id}-{suffix}".lower().replace("_", "-")[:64]
-    password = secrets.token_urlsafe(20)
-    _ = await mail_live_service.upsert_connection(
-        CompanyMailConnectionUpsertPayload(
-            mail_domain=system.mail_domain,
-            provider=MailProvider.ISPMANAGER,
-            imap_host=system.imap_host,
-            imap_port=system.imap_port,
-            smtp_host=system.smtp_host,
-            smtp_port=system.smtp_port,
-            use_ssl=system.use_ssl,
-            ispmanager_base_url=isp.base_url,
-            ispmanager_authinfo_user=isp.authinfo_user,
-            ispmanager_authinfo_password=isp.authinfo_password,
-        ),
-        company_id=company_id,
-    )
-    binding = await mail_live_service.bind_mailbox(
-        MailboxBindingCreatePayload(
-            kind=MailboxBindingKind.USER,
-            user_id=user_id,
-            local_part=local_part,
-            password=password,
-            provision=True,
-            sync_enabled=True,
-        ),
-        company_id=company_id,
-    )
-    mail_quota_sweeper.append(binding.email_address)
-    return company_id, user_id, binding
-
-
 @pytest.mark.asyncio
 async def test_live_complete_client_sync_triage_search_drafts_role(
+    frontend_di: FrontendDi,
+    mail_live_recipient: MailboxBinding,
     mail_live_service: MailService,
     mail_live_port: MailServerPort,
     mail_live_settings: MailConfig,
     mail_quota_sweeper: list[str],
-    di,
     unique_id: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    company_id, user_id, binding_a = await _seed_live_company_binding(
-        mail_live_service,
-        mail_live_settings,
-        mail_quota_sweeper,
-        di,
-        unique_id=unique_id,
-        suffix="a",
-    )
-    _company_b, _user_b, binding_b = await _seed_live_company_binding(
-        mail_live_service,
-        mail_live_settings,
-        mail_quota_sweeper,
-        di,
-        unique_id=unique_id,
-        suffix="b",
-    )
-    # Restore context to A (seed B overwrote it).
-    company_a = await Company.get(company_id)
-    user_a = await User.get(user_id)
-    assert company_a is not None and user_a is not None
-    set_context(
-        Context(
-            user=user_a,
-            active_company=company_a,
-            user_companies=[company_a],
-            channel="test",
+    binding_b = mail_live_recipient
+    async with live_company_binding(
+        frontend_di, mail_live_service, mail_live_settings, mail_quota_sweeper, unique_id=unique_id, suffix="a",
+    ) as binding_a:
+        subject = f"platform-mail-cc-{unique_id}"
+        message_id = f"<plt-cc-{unique_id}@linnex.io>"
+        secret_a = mail_live_service.binding_secret(binding_a)
+        _ = await mail_live_port.send_message(
+            secret_a,
+            OutboundMailMessage(
+                to_addresses=[binding_b.email_address],
+                subject=subject,
+                body_text=f"body-{unique_id}",
+                message_id=message_id,
+            ),
         )
-    )
-
-    subject = f"platform-mail-cc-{unique_id}"
-    message_id = f"<plt-cc-{unique_id}@linnex.io>"
-    secret_a = mail_live_service.binding_secret(binding_a)
-    _ = await mail_live_port.send_message(
-        secret_a,
-        OutboundMailMessage(
-            to_addresses=[binding_b.email_address],
-            subject=subject,
-            body_text=f"body-{unique_id}",
+        found = await _poll_fetch_message(
+            mail_live_port,
+            mail_live_service.binding_secret(binding_b),
             message_id=message_id,
-        ),
-    )
-    found = await _poll_fetch_message(
-        mail_live_port,
-        mail_live_service.binding_secret(binding_b),
-        message_id=message_id,
-        subject=subject,
-    )
-    assert found is not None
-
-    # Context for B company to sync/search.
-    company_b = await Company.get(binding_b.company_id)
-    user_b = await User.get(binding_b.user_id or "")
-    assert company_b is not None and user_b is not None
-    set_context(
-        Context(
-            user=user_b,
-            active_company=company_b,
-            user_companies=[company_b],
-            channel="test",
+            subject=subject,
         )
-    )
+        assert found is not None
 
     synced = await mail_live_service.sync_binding(binding_b, max_new_messages=50)
     assert synced.skipped_reason is None
@@ -313,44 +192,20 @@ async def test_live_complete_client_sync_triage_search_drafts_role(
         ),
         company_id=binding_b.company_id,
     )
-    outsider = User(
-        user_id=f"out_{unique_id}",
-        name="Outsider",
-        status=UserStatus.ACTIVE,
-        emails=[f"out_{unique_id}@mail.test"],
-        companies={binding_b.company_id: ["member"]},
-        active_company_id=binding_b.company_id,
+    outsider = await seed_principal(
+        frontend_di, unique_id=f"{unique_id}-out", company_id=binding_b.company_id, roles=["member"],
     )
-    await User.set(outsider)
-    company_b.members[outsider.user_id] = ["member"]
-    await Company.set(company_b)
-    set_context(
-        Context(
-            user=outsider,
-            active_company=company_b,
-            user_companies=[company_b],
-            channel="test",
-        )
-    )
-    with pytest.raises(MailPermissionError):
-        _ = await mail_live_service.list_messages(
-            MailMessageListPayload(
-                mailbox_binding_id=role_binding.mailbox_binding_id,
-                folder=INBOX_FOLDER,
-                limit=10,
-            ),
-            company_id=binding_b.company_id,
-        )
+    async with outsider.context():
+        with pytest.raises(MailPermissionError):
+            _ = await mail_live_service.list_messages(
+                MailMessageListPayload(
+                    mailbox_binding_id=role_binding.mailbox_binding_id,
+                    folder=INBOX_FOLDER,
+                    limit=10,
+                ),
+                company_id=binding_b.company_id,
+            )
 
-    # Local wipe simulates orphan cleanup; resync is best-effort (IMAP login limits).
-    set_context(
-        Context(
-            user=user_b,
-            active_company=company_b,
-            user_companies=[company_b],
-            channel="test",
-        )
-    )
     shared_url = get_settings().database.shared_url
     if shared_url is None:
         raise RuntimeError("DATABASE__SHARED_URL обязателен")
@@ -370,9 +225,3 @@ async def test_live_complete_client_sync_triage_search_drafts_role(
     with suppress(MailError, MailTransportError, TimeoutError):
         resync = await mail_live_service.sync_binding(binding_b, max_new_messages=50)
         assert resync.skipped_reason is None
-
-    # Best-effort cleanup of provisioned role box (may be denied by policy).
-    with suppress(MailError, MailDeleteDeniedError, ValueError):
-        await mail_live_port.delete_mailbox(role_binding.email_address)
-        if role_binding.email_address in mail_quota_sweeper:
-            mail_quota_sweeper.remove(role_binding.email_address)

@@ -32,6 +32,7 @@ import * as esbuild from 'esbuild';
 import { writeUiRelease } from './ui-release.ts';
 import { publishBatch, publishUi } from './publish-ui.ts';
 import { associations, mobileProducts } from './mobile-links.ts';
+import { vendorAssets } from './vendor-assets.ts';
 import { flowTheme } from './flow-theme.ts';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -274,7 +275,12 @@ async function buildEmbed(outDir: string) {
     }
     // /static/core/lib целиком отдаётся из embed-dist: туда же ложатся не-TS ассеты lib/ (css, AudioWorklet).
     const assets = copyUnbundledAssets(LIB_DIR, outDir, new Set());
-    console.log(`[build-ui] embed: ${assets} assets`);
+    for (const [name, source] of vendorAssets) {
+        const dest = path.join(outDir, name);
+        mkdirSync(path.dirname(dest), { recursive: true });
+        copyFileSync(source, dest);
+    }
+    console.log(`[build-ui] embed: ${assets + vendorAssets.size} assets`);
 }
 
 /** Модули компонентов UI Kit: путь из `import:` каждого manifest.yaml карточки. */

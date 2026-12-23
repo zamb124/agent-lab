@@ -1,34 +1,87 @@
-import type { Money, RouterDailyBudget, RouterKeyPolicy, RouterMethod, RouterProjectBudget, RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
+import {
+    RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterKeyPolicy,
+    type RouterImageParameter, type RouterMethod, type RouterProjectBudget, type RouterProjectCatalog, type RouterProjectMethod,
+} from '@platform/lib/events/wire/frontend.gen.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 
-const methods: Record<RouterMethod, true> = {
-    'chat/completions': true, responses: true, messages: true, generateContent: true,
-    streamGenerateContent: true, embeddings: true, rerank: true, 'images/generations': true,
-    'images/edits': true, 'audio/speech': true, 'audio/transcriptions': true,
-};
-export const ROUTER_METHODS = Object.keys(methods);
+const methods = new Set<string>(RouterMethodValues);
+
+function isRouterMethod(value: unknown): value is RouterMethod {
+    return typeof value === 'string' && methods.has(value);
+}
 
 export function routerMethods(value: unknown): RouterMethod[] {
-    if (!Array.isArray(value) || !value.every((v: unknown): v is RouterMethod =>
-        typeof v === 'string' && Object.hasOwn(methods, v))) {
+    if (!Array.isArray(value) || !value.every(isRouterMethod)) {
         throw new TypeError('Invalid Router methods');
     }
     return value;
 }
 
+function readImageParameter(name: string, rule: unknown): RouterImageParameter {
+    if (isPlainRecord(rule)) {
+        const { type, min, max, values } = rule;
+        if (type === 'boolean') return { type };
+        if (type === 'range' && typeof min === 'number' && typeof max === 'number'
+            && Number.isSafeInteger(min) && Number.isSafeInteger(max) && min >= 0 && max >= min) {
+            const range: RouterImageParameter = { type, min, max };
+            for (const key of ['min_edge', 'max_pixels'] as const) {
+                const limit = rule[key];
+                if (limit == null) continue;
+                if (name !== 'image' || typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit <= 0) {
+                    throw new TypeError('Invalid source image limits');
+                }
+                range[key] = limit;
+            }
+            return range;
+        }
+        if (type === 'enum' && Array.isArray(values) && values.length
+            && values.every(value => typeof value === 'string' && value.length)) return { type, values };
+    }
+    throw new TypeError('Invalid Router image parameter');
+}
+
 export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatalog {
     const { project_id } = row;
     if (typeof project_id !== 'string' || !project_id) throw new TypeError('Missing Router project');
-    function models(value: unknown) {
+    function models(value: unknown, byok: boolean) {
         if (!isPlainRecord(value)) throw new TypeError('Invalid Router catalog');
         return Object.fromEntries(Object.entries(value).map(([id, raw]) => {
-            const allowed = routerMethods(raw);
-            if (!id || !allowed.length) throw new TypeError('Invalid Router model');
+            if (!id || !Array.isArray(raw) || !raw.length) throw new TypeError('Invalid Router model');
+            const seen = new Set<RouterMethod>();
+            const allowed = raw.map((item: unknown): RouterProjectMethod => {
+                if (!isPlainRecord(item) || !isRouterMethod(item.method) || seen.has(item.method)
+                    || typeof item.provider !== 'string' || !item.provider || item.provider === 'custom:'
+                ) throw new TypeError('Invalid Router connection');
+                const custom = item.provider.startsWith('custom:');
+                const task = item.byok_task;
+                if ((task != null && (custom || typeof task !== 'string' || !/^[a-z_]+$/.test(task)))
+                    || (custom || task != null) !== byok) throw new TypeError('Invalid Router billing mode');
+                seen.add(item.method);
+                const { method, provider, provider_label, image_parameters } = item;
+                if (typeof provider_label !== 'string' || !provider_label.trim() || [...provider_label].length > 255) {
+                    throw new TypeError('Invalid Router provider name');
+                }
+                const size = item.context_length;
+                if (size != null && (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0
+                    || RouterMethodGroups[method] !== 'llm_chat' || custom)) {
+                    throw new TypeError('Invalid Router context length');
+                }
+                const route = { method, provider, byok_task: task ?? null, provider_label, context_length: size ?? null };
+                if (image_parameters == null) return route;
+                if ((method !== 'images/generations' && method !== 'images/edits') || !isPlainRecord(image_parameters)) {
+                    throw new TypeError('Invalid Router image settings');
+                }
+                return {
+                    ...route,
+                    image_parameters: Object.fromEntries(Object.entries(image_parameters)
+                        .map(([name, rule]) => [name, readImageParameter(name, rule)])),
+                };
+            });
             return [id, allowed] as const;
         }));
     }
-    return { project_id, byok: models(row.byok), managed: models(row.managed) };
+    return { project_id, byok: models(row.byok, true), managed: models(row.managed, false) };
 }
 
 export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {

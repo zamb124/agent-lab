@@ -19,45 +19,76 @@ pub struct ModelChoice {
     pub label: String,
 }
 
-/// Элемент `ListResponse[str | RegistryProviderOption]` и `ListResponse[str | JsonObject]`
-/// реестра flows: голый id или опция с `value` и `label` (виртуальный `linnex_llm`,
-/// custom-провайдеры компании, модели бесплатного пула).
+#[derive(Deserialize)]
+struct RegistryGroup {
+    provider: LabeledItem,
+    models: Vec<RegistryItem>,
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum RegistryItem {
     Id(String),
-    Labeled { value: String, label: String },
+    Labeled(LabeledItem),
 }
 
-/// Id и подпись элемента реестра; пустой id — ошибка, как и в каталоге платформы.
-fn registry_entry(item: serde_json::Value, what: &str) -> Result<(String, String), String> {
-    let parsed = serde_json::from_value::<RegistryItem>(item.clone())
-        .map_err(|_| format!("{what}: unexpected registry item {item}"))?;
-    let (value, label) = match parsed {
-        RegistryItem::Id(id) => (id.clone(), id),
-        RegistryItem::Labeled { value, label } => (value, label),
-    };
-    if value.is_empty() {
-        return Err(format!("{what}: registry item without value: {item}"));
+#[derive(Deserialize)]
+struct LabeledItem {
+    value: String,
+    label: String,
+    unavailable_reason: Option<String>,
+}
+
+impl From<RegistryItem> for LabeledItem {
+    fn from(item: RegistryItem) -> Self {
+        match item {
+            RegistryItem::Id(id) => Self {
+                value: id.clone(),
+                label: id,
+                unavailable_reason: None,
+            },
+            RegistryItem::Labeled(item) => item,
+        }
     }
-    Ok((value, label))
 }
 
-/// Модели чата компании: провайдеры реестра и модели каждого из них.
-pub async fn load_catalog(api: &PlatformApi) -> Result<Vec<ModelChoice>, String> {
-    let mut choices = Vec::new();
-    for provider in api
-        .list_chat_providers()
-        .await
-        .map_err(|err| err.to_string())?
-    {
-        let (provider, provider_label) = registry_entry(provider, "provider")?;
-        for model in api
-            .list_chat_models(&provider)
-            .await
-            .map_err(|err| err.to_string())?
+impl LabeledItem {
+    // ACP cannot disable a select option. Filter locked entries out of the choices.
+    fn selectable(self) -> Result<Option<(String, String)>, String> {
+        if self.value.is_empty() || self.value.trim() != self.value || self.label.trim().is_empty()
         {
-            let (model, model_label) = registry_entry(model, "model")?;
+            return Err("invalid model catalog id or label".into());
+        }
+        Ok(self
+            .unavailable_reason
+            .is_none()
+            .then_some((self.value, self.label)))
+    }
+}
+
+pub async fn load_catalog(api: &PlatformApi) -> Result<Vec<ModelChoice>, String> {
+    catalog_choices(
+        api.chat_model_groups()
+            .await
+            .map_err(|err| err.to_string())?,
+    )
+}
+
+fn catalog_choices(groups: Vec<serde_json::Value>) -> Result<Vec<ModelChoice>, String> {
+    let mut choices = Vec::new();
+    for raw in groups {
+        let group: RegistryGroup =
+            serde_json::from_value(raw).map_err(|_| "invalid chat model group")?;
+        let Some((provider, provider_label)) = group.provider.selectable()? else {
+            continue;
+        };
+        for item in group.models {
+            let Some((model, model_label)) = LabeledItem::from(item).selectable()? else {
+                continue;
+            };
+            if provider == "linnex_llm" && model == "auto" {
+                continue;
+            }
             choices.push(ModelChoice {
                 label: format!("{provider_label} · {model_label}"),
                 selection: LLMSelection {
@@ -68,14 +99,6 @@ pub async fn load_catalog(api: &PlatformApi) -> Result<Vec<ModelChoice>, String>
         }
     }
     Ok(choices)
-}
-
-/// Сохранённый выбор, если компания всё ещё предлагает эту модель; иначе — модель компании.
-pub fn initial_selection(
-    choices: &[ModelChoice],
-    saved: Option<LLMSelection>,
-) -> Option<LLMSelection> {
-    saved.filter(|selection| is_offered(choices, selection))
 }
 
 fn is_offered(choices: &[ModelChoice], selection: &LLMSelection) -> bool {
@@ -90,13 +113,21 @@ fn encode(selection: Option<&LLMSelection>) -> Result<String, String> {
 pub fn decode(value: &str, choices: &[ModelChoice]) -> Result<Option<LLMSelection>, String> {
     let selection = serde_json::from_str::<Option<LLMSelection>>(value)
         .map_err(|err| format!("model option value {value}: {err}"))?;
-    match selection {
-        Some(selection) if !is_offered(choices, &selection) => Err(format!(
-            "model {} of provider {} is not offered by the company",
-            selection.model, selection.provider
-        )),
-        selection => Ok(selection),
+    validate_selection(selection.as_ref(), choices)?;
+    Ok(selection)
+}
+
+pub fn validate_selection(
+    selection: Option<&LLMSelection>,
+    choices: &[ModelChoice],
+) -> Result<(), String> {
+    if let Some(pin) = selection.filter(|pin| !is_offered(choices, pin)) {
+        return Err(format!(
+            "Модель {} · {} недоступна. Выберите другую модель или настройку компании.",
+            pin.provider, pin.model
+        ));
     }
+    Ok(())
 }
 
 pub fn config_option(
@@ -107,6 +138,14 @@ pub fn config_option(
         encode(None)?,
         COMPANY_DEFAULT_LABEL,
     )];
+    // Keep the actual current value visible. Setting it again or sending a turn
+    // still requires a selectable entry in the company catalog.
+    if let Some(pin) = current.filter(|pin| !is_offered(choices, pin)) {
+        options.push(acp::SessionConfigSelectOption::new(
+            encode(Some(pin))?,
+            format!("Недоступна · {} · {}", pin.provider, pin.model),
+        ));
+    }
     for choice in choices {
         options.push(acp::SessionConfigSelectOption::new(
             encode(Some(&choice.selection))?,
@@ -134,43 +173,50 @@ mod tests {
         vec![
             ModelChoice {
                 selection: selection("openai", "gpt-4o"),
-                label: "openai · gpt-4o".into(),
+                label: "OpenAI · gpt-4o".into(),
             },
             ModelChoice {
                 selection: selection("linnex_llm", "openrouter:qwen/qwen3"),
-                label: "Linnex LLMs · openrouter / qwen/qwen3".into(),
+                label: "Linnex LLMs · OpenRouter / qwen/qwen3".into(),
             },
         ]
     }
 
     #[test]
-    fn registry_items_of_both_shapes_parse() {
-        assert_eq!(
-            registry_entry(serde_json::json!("openai"), "provider").unwrap(),
-            ("openai".to_string(), "openai".to_string())
-        );
-        let virtual_provider = serde_json::json!({
-            "value": "linnex_llm", "label": "Linnex LLMs", "kind": "virtual"
-        });
-        assert_eq!(
-            registry_entry(virtual_provider, "provider").unwrap(),
-            ("linnex_llm".to_string(), "Linnex LLMs".to_string())
-        );
-        let free_model = serde_json::json!({
-            "value": "openrouter:qwen/qwen3", "label": "openrouter / qwen/qwen3",
-            "kind": "free_model", "score": 41.5
-        });
-        assert_eq!(
-            registry_entry(free_model, "model").unwrap().0,
-            "openrouter:qwen/qwen3"
-        );
+    fn grouped_catalog_excludes_locks_and_duplicate_auto() {
+        let options = catalog_choices(vec![
+            serde_json::json!({
+                "provider": {"value":"openai", "label":"OpenAI"},
+                "models": ["gpt-4o", {"value":"old", "label":"Old", "unavailable_reason":"disabled"}]
+            }),
+            serde_json::json!({
+                "provider":{"value":"other", "label":"Other", "unavailable_reason":"not_connected"},
+                "models":["stale"]
+            }),
+            serde_json::json!({
+                "provider":{"value":"linnex_llm", "label":"Linnex LLMs", "kind":"virtual"},
+                "models":["auto", {"value":"openrouter:qwen/qwen3", "label":"OpenRouter / qwen/qwen3", "kind":"free_model"}]
+            }),
+        ]).unwrap();
+        assert_eq!(options, choices());
+        for blocked in [selection("openai", "old"), selection("other", "stale")] {
+            assert!(decode(&encode(Some(&blocked)).unwrap(), &options).is_err());
+        }
     }
 
     #[test]
     fn malformed_registry_items_are_errors() {
-        assert!(registry_entry(serde_json::json!({"value": "x"}), "model").is_err());
-        assert!(registry_entry(serde_json::json!(42), "model").is_err());
-        assert!(registry_entry(serde_json::json!(""), "model").is_err());
+        for item in [
+            serde_json::json!({"value": "x"}),
+            serde_json::json!(42),
+            serde_json::json!(""),
+        ] {
+            assert!(catalog_choices(vec![
+                serde_json::json!({"provider": {"value":"openai", "label":"OpenAI"}, "models": [item]})
+            ])
+            .is_err());
+        }
+        assert!(catalog_choices(vec![serde_json::json!("openai")]).is_err());
     }
 
     #[test]
@@ -200,19 +246,24 @@ mod tests {
     }
 
     #[test]
-    fn saved_selection_survives_only_while_offered() {
-        let choices = choices();
-        assert_eq!(
-            initial_selection(&choices, Some(selection("openai", "gpt-4o"))),
-            Some(selection("openai", "gpt-4o"))
-        );
-        assert_eq!(
-            initial_selection(&choices, Some(selection("openai", "gone"))),
-            None
-        );
-        assert_eq!(
-            initial_selection(&[], Some(selection("openai", "gpt-4o"))),
-            None
-        );
+    fn unavailable_pin_remains_current_but_cannot_send_until_explicit_change() {
+        let saved = selection("openai", "gone");
+        for available in [choices(), vec![]] {
+            let option = config_option(&available, Some(&saved)).unwrap();
+            let wire = serde_json::to_value(option).unwrap();
+            assert_eq!(wire["currentValue"], encode(Some(&saved)).unwrap());
+            assert_eq!(wire["options"][1]["value"], wire["currentValue"]);
+            assert!(wire["options"][1]["name"]
+                .as_str()
+                .unwrap()
+                .contains("Недоступна"));
+            assert!(validate_selection(Some(&saved), &available).is_err());
+            assert!(decode(wire["currentValue"].as_str().unwrap(), &available).is_err());
+            assert_eq!(decode("null", &available).unwrap(), None);
+        }
+        assert!(catalog_choices(vec![
+            serde_json::json!({"provider":"openai","models":["gpt-4o"]})
+        ])
+        .is_err());
     }
 }

@@ -10,7 +10,6 @@ from apps.voice.providers.streaming_adapters import StreamingSTTProvider, Stream
 from core.ai.runtime import (
     create_voice_stt_client,
     create_voice_vad_client,
-    resolve_voice_stt_settings,
 )
 from core.clients.speech_override import SpeechOverride
 
@@ -29,11 +28,13 @@ class VoiceSessionProviders:
     ) -> BaseVADProvider:
         vad_client = await create_voice_vad_client(company_id=company_id, override=override)
         vad_config = self.settings.voice.vad
+        threshold = override.threshold if override and override.threshold is not None else vad_config.activation_threshold
         return StreamingVADProvider(
             vad_client=vad_client,
-            sample_rate=vad_config.default_sample_rate,
-            activation_threshold=vad_config.activation_threshold,
-            deactivation_threshold=vad_config.deactivation_threshold,
+            sample_rate=16000,
+            model_sample_rate=override.sample_rate if override and override.sample_rate else vad_config.default_sample_rate,
+            activation_threshold=threshold,
+            deactivation_threshold=min(threshold, vad_config.deactivation_threshold),
             min_speech_ms=vad_config.min_speech_ms,
             min_silence_ms=vad_config.min_silence_ms,
             prefix_padding_ms=vad_config.prefix_padding_ms,
@@ -45,10 +46,8 @@ class VoiceSessionProviders:
         company_id: str,
         override: SpeechOverride | None = None,
     ) -> BaseSTTProvider:
-        resolved = await resolve_voice_stt_settings(company_id=company_id, override=override)
         stt_client = await create_voice_stt_client(company_id=company_id, override=override)
         return StreamingSTTProvider(
             stt_client=stt_client,
             sample_rate=16000,
-            language=resolved.language,
         )

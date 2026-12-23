@@ -4,6 +4,7 @@ from pathlib import Path
 from scripts.gates.backend.strict_agent_architecture import (
     collect_violations,
     in_process_exec_violations,
+    router_turn_violations,
     state_roundtrip_violations,
 )
 
@@ -31,3 +32,14 @@ def test_state_roundtrip_gate_distinguishes_snapshot_from_clone() -> None:
         "ExecutionState.model_validate_json(payload)\n"
     )
     assert [v.lineno for v in state_roundtrip_violations(Path("sample.py"), tree)] == [1, 2]
+
+
+def test_router_turn_gate_only_requires_context_on_model_calls() -> None:
+    tree = ast.parse(
+        "llm.chat(prompt)\n"
+        "self.llm_client.stream(messages, flow_turn=None)\n"
+        "runtime.client_from_ai_model(model).chat(prompt, **opts)\n"
+        "llm.stream(messages, flow_turn=scheduled_turn())\n"
+        "transport.stream(request)\n"
+    )
+    assert [v.lineno for v in router_turn_violations(Path("sample.py"), tree)] == [1, 2, 3]

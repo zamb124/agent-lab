@@ -211,7 +211,7 @@
     "tests.rag.test_file_selection::test_three_versions_before_top_k_in_thousand",
     "tests.rag.test_file_selection::test_search_opens_only_cited_page_in_read_file",
     "tests.rag.test_agentset_selection::test_agentset_sends_version_pairs_before_top_k",
-    "tests.rag.integration.test_embedding_live::test_semantic_paraphrases_with_real_embeddings"
+    "tests.router.test_inference::test_router_qwen_retrieval"
   ],
   "D02": [
     "tests.office.test_catalog_file_selection::test_selected_files_reuse_catalog_index"

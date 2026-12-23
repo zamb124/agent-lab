@@ -6,19 +6,14 @@ import pytest
 
 from apps.flows.tools.files.files import read_file
 from apps.frontend.di import FrontendDi
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.files.file_ref import FileRef
 from core.files.reader.models import ReadFileEnvelope
 from core.types import require_json_array, require_json_object
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
 from tests.core.files.corpus.manifest import POSITIVE
 from tests.core.files.corpus.read_helpers import store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
 
 _TEXT = "fake-text.txt"
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
@@ -34,19 +29,18 @@ def test_read_file_tool_metadata() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_file_via_gateway_txt(
+    builtin_tool: BuiltinTool,
     frontend_di: FrontendDi,
-    unique_id: str,
-    system_user_id: str,
+    signed_tool_actor: str,
 ) -> None:
     require_s3_configured()
-    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=signed_tool_actor)
     result = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(read_file.name).run(
             {"names": [file_ref.original_name]}, state
         ),
         "read_file.result",
@@ -64,19 +58,18 @@ async def test_read_file_via_gateway_txt(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(120)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_file_missing_name_error_in_envelope(
+    builtin_tool: BuiltinTool,
     frontend_di: FrontendDi,
-    unique_id: str,
-    system_user_id: str,
+    signed_tool_actor: str,
 ) -> None:
     require_s3_configured()
-    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _TEXT)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=signed_tool_actor)
     result = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(read_file.name).run(
             {"names": ["definitely-missing.txt", file_ref.original_name]},
             state,
         ),
@@ -89,7 +82,7 @@ async def test_read_file_missing_name_error_in_envelope(
     assert missing["success"] is False
     assert missing["stop_reason"] == "error"
     assert found["success"] is True
-    reordered = await read_file.with_dependencies(_PEER_CLIENTS).run(
+    reordered = await builtin_tool(read_file.name).run(
         {"names": [file_ref.original_name, "missing.txt"]}, state
     )
     assert [item.success for item in ReadFileEnvelope.model_validate(reordered).files] == [
@@ -100,19 +93,18 @@ async def test_read_file_missing_name_error_in_envelope(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(180)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_file_nested_refs_upsert_into_state(
+    builtin_tool: BuiltinTool,
     frontend_di: FrontendDi,
-    unique_id: str,
-    system_user_id: str,
+    signed_tool_actor: str,
 ) -> None:
     require_s3_configured()
-    bind_persisted_user(system_user_id)
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
-    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=signed_tool_actor)
     result = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(read_file.name).run(
             {
                 "names": [file_ref.original_name],
                 "nested_mode": "refs",
@@ -142,7 +134,7 @@ async def test_read_file_nested_refs_upsert_into_state(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-async def test_read_file_requires_persisted_file_id() -> None:
+async def test_read_file_requires_persisted_file_id(builtin_tool: BuiltinTool) -> None:
     state = workflow_state(flow_id="flow", task_id="t1", context_id="c1", user_id="system", files=[
             FileRef(
                 original_name="local-only.txt",
@@ -152,6 +144,6 @@ async def test_read_file_requires_persisted_file_id() -> None:
             )
         ])
     with pytest.raises(ValueError, match="file_id"):
-        _ = await read_file.with_dependencies(_PEER_CLIENTS).run(
+        _ = await builtin_tool(read_file.name).run(
             {"names": ["local-only.txt"]}, state
         )

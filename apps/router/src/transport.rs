@@ -45,6 +45,15 @@ pub enum ProxyConnection {
     Failed,
 }
 
+// A detached or pooled connector failure alone cannot prove that this POST was never sent.
+pub fn proxy_not_sent(
+    result: &reqwest::Result<reqwest::Response>,
+    sample: Option<ProxyConnection>,
+) -> bool {
+    matches!(sample, Some(ProxyConnection::Failed))
+        && result.as_ref().is_err_and(reqwest::Error::is_connect)
+}
+
 // A connector can be shared by many requests. Attach evidence only to its initiating
 // operation. If the connector runs detached there is no attributable sample.
 tokio::task_local! {

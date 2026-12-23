@@ -17,9 +17,7 @@
     },
     "order_processor": {
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "prompt": "Ты обрабатываешь заказы. Спроси номер заказа если не указан.",
       "tools": [
@@ -31,9 +29,7 @@
     },
     "complaint_processor": {
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "prompt": "Ты обрабатываешь жалобы. Спроси детали если не указаны.",
       "tools": [
@@ -45,9 +41,7 @@
     },
     "general_processor": {
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "prompt": "Ты отвечаешь на общие вопросы.",
       "tools": [
@@ -491,9 +485,7 @@
         "complaint_processor": {
           "prompt": "Ты общий процессор. Ответь на вопрос.",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "tools": [],
           "node_type": "llm_node"

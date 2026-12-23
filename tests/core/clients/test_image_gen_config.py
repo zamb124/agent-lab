@@ -8,7 +8,6 @@ from typing import override
 import pytest
 from a2a.helpers.proto_helpers import get_message_text
 from a2a.types import Message, Part, Role
-from aiohttp import web
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import LLMCapability, NodeConfig, NodeLLMConfig
@@ -26,6 +25,7 @@ from core.ai.company_settings.resolver import resolve_company_llm
 from core.ai.models import ResolvedAIModel
 from core.ai.platform_config import ai_platform_config, install_ai_platform
 from core.ai.providers import LINNEX_LLM_PROVIDER, AICapability
+from core.ai.router_flow import RouterTurn
 from core.clients.image_gen import (
     ImageGenClient,
     ImageGenResult,
@@ -35,13 +35,21 @@ from core.clients.image_gen import (
 )
 from core.clients.llm.messages import build_a2a_message
 from core.config import get_settings
-from core.config.models import GoogleLLMProviderConfig, ImageGenConfig, parse_image_gen_model
+from core.config.models import (
+    GoogleLLMProviderConfig,
+    ImageGenConfig,
+    OpenAIProviderConfig,
+    parse_image_gen_model,
+)
 from core.context import reset_context, set_context
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import JsonObject
-from tests.fixtures.aiohttp_ephemeral import ephemeral_web_server
-from tests.fixtures.llm_runtime import make_test_llm_models_service, make_test_llm_runtime
+from tests.fixtures.llm_runtime import (
+    capability_turn,
+    make_test_llm_models_service,
+    make_test_llm_runtime,
+)
 
 _REPO = Path(__file__).resolve().parents[3]
 _NAME_ROOTS = (
@@ -145,33 +153,21 @@ def test_google_image_model_is_a_native_route(model_id: str) -> None:
 
 
 @pytest.mark.asyncio
-async def test_google_image_request_keeps_key_out_of_url() -> None:
-    async def generate(request: web.Request) -> web.Response:
-        assert not request.query
-        assert request.headers["x-goog-api-key"] == "test-only"
-        return web.json_response({"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
-
-    app = web.Application()
-    _ = app.router.add_post("/generateContent", generate)
+@pytest.mark.parametrize("model", ["other:generateContent", "../test", "a/b", ".."])
+async def test_native_google_rejects_ambiguous_paths(model: str) -> None:
     client = ImageGenClient(make_test_llm_runtime(), ImageGenConfig(enabled=True))
-    async with ephemeral_web_server(app) as url:
-        text, _, _ = await client._google_native_call(
-            url=f"{url}/generateContent",
-            api_key="test-only",
-            timeout_s=3,
-            spec=ImageGenSpec(prompt="draw"),
-            references=[],
-        )
-    assert text == "ok"
+    selected = ResolvedAIModel(capability=AICapability.IMAGE_GEN, provider="google", model=model)
+    with pytest.raises(ValueError, match="exact model ID"):
+        _ = await client.generate(ImageGenSpec(prompt="draw"), turn=capability_turn("image_transform"), resolved=selected)
 
 
-def test_non_google_image_model_uses_openai_chat() -> None:
+def test_openrouter_image_model_uses_images_api() -> None:
     resolved = ResolvedAIModel(
         capability=AICapability.IMAGE_GEN,
         provider="openrouter",
         model="sourceful/riverflow-v2-fast",
     )
-    assert pick_image_gen_transport(resolved, ImageGenSpec(prompt="draw")) == "openai_chat"
+    assert pick_image_gen_transport(resolved, ImageGenSpec(prompt="draw")) == "images"
 
 
 def test_platform_image_default_applies_when_the_company_has_no_override() -> None:
@@ -381,10 +377,11 @@ async def test_edit_without_references_fails_before_model_resolution() -> None:
         ImageGenConfig(model="openai:gpt-4", enabled=True, timeout=12),
     )
     with pytest.raises(ValueError, match=r"image_gen\.edit: references are required"):
-        _ = await client.edit(ImageGenSpec(prompt="crop the dish"))
+        _ = await client.edit(ImageGenSpec(prompt="crop the dish"), turn=capability_turn("image_transform"))
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("app")
 async def test_accepted_model_reports_a_missing_reference_file() -> None:
     client = ImageGenClient(
         make_test_llm_runtime(),
@@ -397,7 +394,7 @@ async def test_accepted_model_reports_a_missing_reference_file() -> None:
     )
     with pytest.raises(ValueError, match="ImageGenClient: reference file not found: missing-file"):
         _ = await client.edit(
-            ImageGenSpec(prompt="crop the dish", references=("missing-file",)),
+            ImageGenSpec(prompt="crop the dish", references=("missing-file",)), turn=capability_turn("image_transform"),
             resolved=resolved,
         )
 
@@ -410,9 +407,11 @@ class _RecordingChat:
         self,
         messages: list[Message],
         *,
+        flow_turn: RouterTurn,
         extra_body: JsonObject | None = None,
     ) -> Message:
         _ = extra_body
+        assert flow_turn == capability_turn("image_transform")
         self.texts.append(get_message_text(messages[0]))
         return build_a2a_message(
             role=Role.ROLE_AGENT,
@@ -438,7 +437,7 @@ class _PromptClient(ImageGenClient):
     @override
     async def _load_reference_bytes(
         self,
-        reference_file_ids: tuple[str, ...],
+        reference_file_ids: tuple[str, ...], *, company_id: str,
     ) -> list[tuple[bytes, str]]:
         return [(b"\xff\xd8", "image/jpeg") for _file_id in reference_file_ids]
 
@@ -448,7 +447,7 @@ async def test_prompt_reaches_the_model_without_a_product_placement_preamble() -
     chat = _RecordingChat()
     client = _PromptClient(chat)
     generated = await client.generate(
-        ImageGenSpec(prompt="draw a red cup"),
+        ImageGenSpec(prompt="draw a red cup", transport="openai_chat"), turn=capability_turn("image_transform"),
         resolved=ResolvedAIModel(
             capability=AICapability.IMAGE_GEN,
             provider="openrouter",
@@ -456,7 +455,7 @@ async def test_prompt_reaches_the_model_without_a_product_placement_preamble() -
         ),
     )
     edited = await client.edit(
-        ImageGenSpec(prompt="crop the dish only", references=("page-1",)),
+        ImageGenSpec(prompt="crop the dish only", references=("page-1",)), turn=capability_turn("image_transform"),
         resolved=ResolvedAIModel(
             capability=AICapability.IMAGE_EDIT,
             provider="openrouter",
@@ -482,9 +481,9 @@ def test_google_adapter_owns_image_model_seeds() -> None:
     assert google_image_model_seeds("openrouter", google) == []
     with pytest.raises(
         TypeError,
-        match="google model catalog requires GoogleLLMProviderConfig, got object",
+        match="google model catalog requires GoogleLLMProviderConfig, got OpenAIProviderConfig",
     ):
-        _ = google_image_model_seeds("google", object())
+        _ = google_image_model_seeds("google", OpenAIProviderConfig())
     with pytest.raises(ValueError, match="llm.google.image_models entries must be non-empty"):
         _ = google_image_model_seeds("google", GoogleLLMProviderConfig(image_models=[" "]))
 
@@ -515,8 +514,8 @@ def test_platform_sources_do_not_name_nano_banana() -> None:
 @pytest.mark.asyncio
 async def test_image_tool_model_applies_to_generation_and_editing() -> None:
     client = _PromptClient(_RecordingChat(), model="openrouter:selected-model")
-    _ = await client.generate(ImageGenSpec(prompt="a circle"))
-    _ = await client.edit(ImageGenSpec(prompt="fill it", references=("source",)))
+    _ = await client.generate(ImageGenSpec(prompt="a circle", transport="openai_chat"), turn=capability_turn("image_transform"))
+    _ = await client.edit(ImageGenSpec(prompt="fill it", references=("source",)), turn=capability_turn("image_transform"))
     assert client.routes == [("openrouter", "selected-model")] * 2
     with pytest.raises(ValueError, match="provider:model"):
         _ = _PromptClient(_RecordingChat(), model="invalid")

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 
+from core.ai import PROVIDER_INFERENCE
+
 # HTTP public path segment (ingress) для service_name процесса.
-_LITSERVE_PROCESS_NAME = "provider" + "_litserve"
+_PUBLIC_SEGMENTS = {"office": "documents"}
+_SERVICE_BY_SEGMENT = {segment: name for name, segment in _PUBLIC_SEGMENTS.items()}
 _SERVICE_TO_FILES_ROUTE_SEGMENT: dict[str, str] = {
-    "office": "documents",
-    _LITSERVE_PROCESS_NAME: "litserve",
+    **_PUBLIC_SEGMENTS,
     "flows_worker": "flows",
     "networkle_worker": "networkle",
     "networkle_summary_worker": "networkle",
@@ -67,13 +69,20 @@ def require_files_route_segment() -> str:
     return value
 
 
-def files_api_prefix(route_segment: str | None = None) -> str:
+def files_api_target(route_segment: str | None = None) -> tuple[str, str]:
+    """Возвращает имя сервиса для HTTP-клиента и публичный префикс его Files API."""
     segment = (
         normalize_files_route_segment(route_segment)
         if route_segment is not None
         else require_files_route_segment()
     )
-    return f"/{segment}/api/v1/files"
+    if segment in {"router", PROVIDER_INFERENCE}:
+        raise ValueError(f"{segment} does not expose the Files API")
+    return _SERVICE_BY_SEGMENT.get(segment, segment), f"/{segment}/api/v1/files"
+
+
+def files_api_prefix(route_segment: str | None = None) -> str:
+    return files_api_target(route_segment)[1]
 
 
 def files_download_url(file_id: str, *, route_segment: str | None = None) -> str:
@@ -84,6 +93,7 @@ def files_download_url(file_id: str, *, route_segment: str | None = None) -> str
 
 __all__ = [
     "files_api_prefix",
+    "files_api_target",
     "files_download_url",
     "get_files_route_segment",
     "normalize_files_route_segment",

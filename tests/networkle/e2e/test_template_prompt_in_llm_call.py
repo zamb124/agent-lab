@@ -1,8 +1,7 @@
 """
 End-to-end проверка финального LLM-сообщения для NETWORKLE analyze.
 
-Тест поднимает реальный TaskIQ-worker, реальный flows-uvicorn и реальный
-NETWORKLE (как остальные `real_taskiq` тесты), вызывает `/tasks/note-analyze` и
+Тест использует общий стенд TaskIQ, Flows и Networkle, вызывает `/tasks/note-analyze` и
 читает из Redis ровно те `messages`, которые получил MockLLM в `stream()`.
 Затем проверяет, что:
 

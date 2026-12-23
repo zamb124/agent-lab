@@ -69,7 +69,7 @@ Purge — TaskIQ `file_retention_purge_tick` (idle, cron `files.retention.purge_
 
 История источников и пользовательские поля хранятся в `FileRecord.metadata`. Обычная и составная загрузки используют `object_metadata` для ограниченного набора системных заголовков S3. Копировать пользовательские данные в HTTP-заголовки нельзя.
 
-1. Байты читает и пишет только `FileGate` (`core/files/object_store/gate.py`). `aioboto3` и `S3ClientFactory` — внутри `core/files/object_store`.
+1. Байты читает и пишет только `FileGate` (`core/files/object_store/gate.py`). `aiobotocore` и `S3ClientFactory` — внутри `core/files/object_store`.
 2. Платформенное S3-хранилище — `settings.s3` (`storage_id=platform`). Хранилище компании — `ObjectStorage`. `list_by_created_at_asc(company_id) -> list[ObjectStorage]` — все хранилища компании, `ORDER BY created_at ASC`, без предела. Маршрут записи — `StorageRoute`. `list_by_source_kind_asc(company_id) -> list[StorageRoute]` — все маршруты компании, `ORDER BY source_kind ASC`, без предела. `list_unordered_for_storage(storage_id) -> list[StorageRoute]` — все маршруты хранилища, порядка и limit нет. Выбор маршрута — по `FileSourceKind`, иначе дефолт компании, иначе `platform`. `FileRecord.storage_id` — адрес уже записанных байтов, маршрут его не меняет.
 3. Доступ — `authorize_file`: публичный файл, `SignedFileGrant` на свой `file_id`, иначе компания принципала совпадает с `FileRecord.company_id`; сессия дополнительно проверяет `company#can_view` и родителя по `source_kind`.
 4. Новое подключение становится `active` только после probe. Смена endpoint — новая строка и перенос `storage_migration_tick`. Удаление при живых файлах — `conflict`. Перенос с платформы ограничен компанией, допустимыми классами и временем создания до начала переноса. Для переноса и завершения загрузки `S3Client.measure_object` проверяет размер и SHA-256 потоком. Для закрытого файла `SystemPrincipal` ограничен компанией владельца.
@@ -130,7 +130,7 @@ Purge — TaskIQ `file_retention_purge_tick` (idle, cron `files.retention.purge_
 
 - `scripts/gates/sync/op_adapters.py` (`make lint`) — подтверждение upload Sync читает файл через `FilesService.require_stored_file_ref`.
 - `scripts/gates/files/files_canon.py` (`make lint`) — каждый `FileSourceKind` в auto-map или exempt.
-- `scripts/gates/files/object_store.py` (`make lint`) — `S3ClientFactory` и `aioboto3` только в `core/files/object_store`.
+- `scripts/gates/files/object_store.py` (`make lint`) — `S3ClientFactory` и `aiobotocore` только в `core/files/object_store`.
 - `scripts/gates/files/files_ui_canon.sh` (`make lint`) — chunked upload в UI.
 - `scripts/gates/files/file_reader.py` (`make check-events-canon`) — обход декодера, отдельные импорты парсеров документов и регистрация снятого с поддержки инструмента чтения.
 - `scripts/gates/files/corpus_manifest.py` сверяет зеркало Unstructured (`tests/core/files/example-docs/`, Git LFS, `make sync-example-docs`) и локальные образцы `tests/core/files/fixtures/formats/` с реестром типов. Каждому расширению нужен непустой положительный образец на диске. `make check-file-formats` проверяет декодеры без сети и моделей на установленном окружении. 7z/RAR читаются через libarchive в памяти в пределах бюджета архивов. Для PKCS#7 извлекаются сведения о вложенных сертификатах без подтверждения подлинности.

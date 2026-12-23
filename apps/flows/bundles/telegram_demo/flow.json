@@ -11,9 +11,7 @@
     "react_main": {
       "prompt": "Отвечай на вопросы. Отправь ответ через send_telegram.",
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "tools": [
         {

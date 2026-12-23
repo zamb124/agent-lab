@@ -2,26 +2,61 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 import pytest_asyncio
 
 from apps.flows.di import FlowsDi
 from apps.flows.src.models import FlowConfig
+from apps.flows.src.models.agent_skill import parse_skill_md
 from apps.flows.src.runtime.agent_skill_runtime import (
     agent_skill_runtime_host_scope,
 )
+from apps.flows.src.services.flows_loader import read_bundle_flow_config
 from apps.flows.src.services.platform_assistant_skills import (
     LARA_PLATFORM_SKILL_ROOTS,
 )
 from core.types import JsonObject, require_json_array, require_json_object
+from tests.fixtures.auth import temporary_company_context
 from tests.flows.agent_skills_harness import (
     assert_lara_attach,
     lara_skill_session,
     load_skill,
+    node_agent_skills,
     node_tool_ids,
 )
 
 pytestmark = [pytest.mark.no_test_doubles, pytest.mark.no_service_client_patch, pytest.mark.real_taskiq]
+
+
+def test_local_models_share_console_entry_and_workspace_skill() -> None:
+    root = Path(__file__).resolve().parents[3] / "apps/flows/bundles"
+    for bundle in ("lara", "workspace_agent"):
+        config = read_bundle_flow_config(root / bundle / "flow.json")
+        nodes = require_json_object(config["nodes"], "nodes")
+        main = require_json_object(nodes["main"], "main")
+        assert node_agent_skills(main).count("inference-platform") == 1
+        if bundle == "lara":
+            branches = require_json_object(config["branches"], "branches")
+            assert "inference" not in branches
+            console = require_json_object(branches["console"], "console")
+            overrides = require_json_object(console["nodes"], "nodes")
+            prompt = require_json_object(overrides["main"], "main")["prompt"]
+            assert isinstance(prompt, str)
+            assert "inference-platform" in (root / bundle / prompt).read_text(encoding="utf-8")
+
+    seed = root / "_seed/agent_skills"
+    for name in ("console-platform", "inference-platform"):
+        with temporary_company_context("local-models"):
+            skill = parse_skill_md((seed / name / "SKILL.md").read_text(encoding="utf-8"))
+        assert skill.agent_skill_id == name
+        assert not skill.tool_refs
+        if name == "console-platform":
+            assert "inference-platform" in skill.body_markdown
+        else:
+            assert "/ai-router/models" in skill.body_markdown
+            assert "/ai-router/providers" in skill.body_markdown
 
 
 def _tools_unlocked(payload: JsonObject) -> list[str]:
@@ -67,10 +102,10 @@ async def test_lara_every_effective_branch_keeps_full_roots(
         "sync",
         "documents",
         "worktracker",
-        "litserve",
         "docs",
         "node_helper",
     } <= set(branches)
+    assert "inference" not in branches
     docs_branch = branches["docs"]
     assert docs_branch.entry == "docs_lookup"
     assert docs_branch.edges is not None
@@ -82,8 +117,7 @@ async def test_lara_every_effective_branch_keeps_full_roots(
         effective = factory.apply_branch(flow, branch_id)
         main = effective["nodes"]["main"]
         main_obj = require_json_object(main, f"effective.{branch_id}.main")
-        skills = require_json_array(main_obj.get("agent_skills", []), "agent_skills")
-        assert [str(item) for item in skills] == list(LARA_PLATFORM_SKILL_ROOTS)
+        assert node_agent_skills(main_obj) == list(LARA_PLATFORM_SKILL_ROOTS)
         assert node_tool_ids(main_obj) == ["ask_user"]
 
 
@@ -238,6 +272,6 @@ async def test_lara_cross_domain_skill_loads_from_any_root(
             assert console["depth"] == 0
             assert _tools_unlocked(console) == []
 
-            litserve = await load_skill(di, state, "litserve-platform")
-            assert litserve["depth"] == 0
-            assert _tools_unlocked(litserve) == []
+            inference = await load_skill(di, state, "inference-platform")
+            assert inference["depth"] == 0
+            assert _tools_unlocked(inference) == []

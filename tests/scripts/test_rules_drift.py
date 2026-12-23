@@ -8,6 +8,7 @@ from scripts.gates.repo.rules_drift import (
     apps_dir_errors,
     command_errors,
     dead_path_errors,
+    default_ports,
     expand_service_names,
     js_mask_errors,
     md_link_errors,
@@ -23,6 +24,24 @@ from scripts.gates.repo.rules_drift import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+def test_inference_port_is_read_from_its_owner() -> None:
+    config = """class ServerConfig:
+    _default_ports: dict[str, int] = {
+        "router": 8030,
+    }
+
+
+class InferenceInfraConfig(BaseModel):
+    gateway_port: int = 9876
+
+
+class OtherConfig(BaseModel):
+    gateway_port: int = 9123
+"""
+    assert default_ports(config) == {"router": 8030, "inference": 9876}
+    assert default_ports(config.replace("gateway_port: int = 9876", "other: int = 9876")) == {"router": 8030}
 
 
 def test_frontmatter_description_limit() -> None:

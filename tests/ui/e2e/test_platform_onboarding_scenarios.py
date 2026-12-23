@@ -63,7 +63,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
     await expect(page.locator("dashboard-service-card[svc-id='networkle']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='documents']")).to_be_visible(timeout=30000)
     await expect(page.locator("dashboard-service-card[svc-id='sync']")).to_be_visible(timeout=30000)
-    await expect(page.locator("dashboard-service-card[svc-id='litserve']")).to_have_count(0)
+    await expect(page.locator("dashboard-service-card[svc-id='inference']")).to_have_count(0)
     await expect(page.locator("dashboard-service-card[svc-id='grafana']")).to_have_count(0)
     await scenario.step(
         "Dashboard показывает основные сервисы компании. Системные сервисы здесь не показываются обычной компании.",
@@ -108,7 +108,7 @@ async def test_platform_main_dashboard_user_menu_scenario(
     services_modal = page.locator("platform-services-modal").first
     await expect(services_modal).to_be_visible(timeout=30000)
     await expect(services_modal.locator("[data-service-id='flows']")).to_be_visible(timeout=30000)
-    await expect(services_modal.locator("[data-service-id='litserve']")).to_have_count(0)
+    await expect(services_modal.locator("[data-service-id='inference']")).to_have_count(0)
     await scenario.step(
         "Пункт Apps открывает витрину сервисов. Это быстрый способ перейти в Flows, NetWorkle, Documents, Sync или Wiki.",
         page,

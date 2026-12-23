@@ -116,7 +116,7 @@ pub(crate) fn libraries(lang: &str) -> Result<(&'static Names, Option<&'static N
     Ok((&POLICY[modules], builtins.map(|key| &POLICY[key])))
 }
 
-fn python_statement(node: Node, src: &str, roots: &Names) -> Result<()> {
+fn python_statement(node: Node, src: &str, roots: &Names, io_aliases: &mut Names) -> Result<()> {
     let value = text(node, src);
     if let Some(module) = node.child_by_field_name("module_name") {
         let module = text(module, src);
@@ -131,10 +131,13 @@ fn python_statement(node: Node, src: &str, roots: &Names) -> Result<()> {
     } else {
         let mut cursor = node.walk();
         for name in node.children_by_field_name("name", &mut cursor) {
-            python_import(
-                text(name.child_by_field_name("name").unwrap_or(name), src),
-                roots,
-            )?;
+            let module = text(name.child_by_field_name("name").unwrap_or(name), src);
+            python_import(module, roots)?;
+            if module == "io"
+                && let Some(alias) = name.child_by_field_name("alias")
+            {
+                io_aliases.insert(text(alias, src).to_owned());
+            }
         }
     }
     Ok(())
@@ -144,6 +147,8 @@ fn python_statement(node: Node, src: &str, roots: &Names) -> Result<()> {
 struct Review {
     csharp: String,
     imports: Vec<String>,
+    io_aliases: Names,
+    open_receivers: Names,
 }
 
 fn policy(
@@ -173,7 +178,7 @@ fn policy(
             );
         }
         ("python", "import_statement" | "import_from_statement") => {
-            if let Err(error) = python_statement(node, src, roots) {
+            if let Err(error) = python_statement(node, src, roots, &mut review.io_aliases) {
                 let line = node.start_position().row + 1;
                 review.imports.push(format!("{line}: {value} ({error})"));
             }
@@ -191,15 +196,16 @@ fn policy(
             ensure!(
                 !POLICY[builtin].contains(value)
                     && !POLICY["PYTHON_FORBIDDEN_DUNDER_NAMES"].contains(value)
-                    && !(attr
-                        && (POLICY["PYTHON_FORBIDDEN_FRAME_ATTRIBUTES"].contains(value)
-                            || value == "open"
-                                && node
-                                    .parent()
-                                    .and_then(|n| n.child_by_field_name("object"))
-                                    .is_some_and(|obj| text(obj, src) == "io"))),
+                    && !(attr && POLICY["PYTHON_FORBIDDEN_FRAME_ATTRIBUTES"].contains(value)),
                 "forbidden Python API {value}"
             );
+            if attr
+                && value == "open"
+                && let Some(object) = node.parent().and_then(|n| n.child_by_field_name("object"))
+                && object.kind() == "identifier"
+            {
+                review.open_receivers.insert(text(object, src).to_owned());
+            }
         }
         ("csharp", "using_directive") => {
             let namespace = value
@@ -252,6 +258,12 @@ pub fn prepare(
             PolicyViolation(format!("Forbidden lines:\n{}", review.imports.join("\n"))).into(),
         );
     }
+    // An import can follow a function definition. Resolve module names after the full walk.
+    ensure!(
+        !review.open_receivers.contains("io")
+            && review.io_aliases.is_disjoint(&review.open_receivers),
+        PolicyViolation("forbidden Python API open".into())
+    );
     if lang == "csharp" {
         ensure!(
             !FORBIDDEN.is_match(&review.csharp.replace("System.Xml.Linq", "Linq")),

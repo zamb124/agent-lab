@@ -5,18 +5,14 @@
 """
 
 from collections.abc import Awaitable, Callable
-from typing import Protocol, TypeAlias, TypedDict
 
-from redis.exceptions import ResponseError as RedisResponseError
 from taskiq import TaskiqState
 from taskiq.events import TaskiqEvents
 from taskiq.middlewares.simple_retry_middleware import SimpleRetryMiddleware
 from taskiq_redis import RedisAsyncResultBackend, RedisStreamBroker
 
-from core.clients.redis_from_url import redis_client_from_url
 from core.config import get_settings
 from core.logging import get_logger
-from core.logging.attributes import LOG_EXCEPTION_MESSAGE, LOG_EXCEPTION_TYPE
 from core.logging.setup import setup_logging
 from core.tasks.logging_middleware import build_logging_middleware
 from core.tasks.registry import TaskSpec, get_task_spec, queue_broker, register_queue_broker
@@ -25,49 +21,12 @@ from core.types import JsonValue
 logger = get_logger(__name__)
 
 
-class _RedisConsumerInfo(TypedDict):
-    name: str
-    idle: int
-
-
-_RedisStreamEntry: TypeAlias = tuple[str, dict[str, str]]
-_RedisAutoClaimResult: TypeAlias = tuple[str, list[_RedisStreamEntry], list[str]]
-
-
-class _TaskRecoveryRedisClient(Protocol):
-    def xinfo_consumers(
-        self,
-        name: str,
-        groupname: str,
-    ) -> Awaitable[list[_RedisConsumerInfo]]: ...
-
-    def xautoclaim(
-        self,
-        name: str,
-        groupname: str,
-        consumername: str,
-        min_idle_time: int,
-        start_id: str,
-        count: int,
-    ) -> Awaitable[_RedisAutoClaimResult]: ...
-
-    def aclose(self) -> Awaitable[None]: ...
-
-
-def _task_recovery_redis_client(broker_url: str) -> _TaskRecoveryRedisClient:
-    return redis_client_from_url(_TaskRecoveryRedisClient, broker_url, decode_responses=True)
-
-
 def stream_maxlen_for_queue(queue_name: str) -> int | None:
     settings = get_settings()
     tasks_config = settings.tasks
     if queue_name in tasks_config.stream_maxlen_by_queue:
         return tasks_config.stream_maxlen_by_queue[queue_name]
     return tasks_config.stream_maxlen_default
-
-
-def _stream_maxlen_for_queue(queue_name: str) -> int | None:
-    return stream_maxlen_for_queue(queue_name)
 
 
 def create_broker(
@@ -116,10 +75,12 @@ def create_broker(
 
     # Ожидание XREADGROUP и задержка Redis при фоновых операциях не должны
     # прерывать выполняющиеся в том же процессе задачи (в т. ч. стримы ответов).
+    # RedisStreamBroker.listen claims stale entries for its own consumer
+    # and yields them for execution. A second XAUTOCLAIM would reset their idle time.
     stream_broker = RedisStreamBroker(
         url=broker_url,
         queue_name=effective_queue,
-        maxlen=_stream_maxlen_for_queue(effective_queue),
+        maxlen=stream_maxlen_for_queue(effective_queue),
         approximate=True,
         xread_block=2_000,
         socket_timeout=30,
@@ -151,89 +112,6 @@ def resolve_broker_for_task(task: TaskSpec | str) -> RedisStreamBroker:
             raise TypeError(f"queue {spec.queue!r} broker is not RedisStreamBroker")
         return existing
     return create_broker(queue_name=spec.queue)
-
-
-
-def create_stale_tasks_recovery(queue_name: str = "taskiq") -> Callable[[], Awaitable[None]]:
-    """
-    Возвращает функцию для восстановления зависших задач.
-
-    Аргументы:
-        queue_name: Имя очереди (Redis Stream) для recovery
-
-    Возвращает:
-        Async функция для использования в @broker.on_event("startup")
-    """
-    async def recover_stale_pending_tasks() -> None:
-        """
-        При старте worker забираем зависшие pending задачи от мёртвых consumers.
-        Задача в pending дольше 2 минут считается осиротевшей: XAUTOCLAIM
-        переназначает её текущему consumer.
-        """
-        settings = get_settings()
-        broker_url = settings.tasks.broker_url
-
-        logger.info("task.stale_recover_started", queue=queue_name)
-
-        r = _task_recovery_redis_client(broker_url)
-        try:
-            try:
-                consumers = await r.xinfo_consumers(queue_name, queue_name)
-            except Exception as exc:
-                msg = str(exc).upper()
-                if isinstance(exc, RedisResponseError) and (
-                    "NOGROUP" in msg or "NO SUCH KEY" in msg
-                ):
-                    logger.info(
-                        "task.stale_recover_skipped",
-                        queue=queue_name,
-                        reason="no_consumer_group",
-                    )
-                    return
-                raise
-
-            if not consumers:
-                return
-
-            active = sorted(consumers, key=lambda c: c["idle"])
-            if not active:
-                return
-
-            current_consumer = active[0]["name"]
-
-            result = await r.xautoclaim(
-                queue_name,
-                queue_name,
-                current_consumer,
-                min_idle_time=120000,
-                start_id="0-0",
-                count=100,
-            )
-
-            claimed_count = len(result[1])
-            if claimed_count > 0:
-                logger.warning(
-                    "task.stale_recovered",
-                    queue=queue_name,
-                    claimed=claimed_count,
-                )
-            else:
-                logger.info("task.stale_recover_empty", queue=queue_name)
-
-        except Exception as exc:
-            logger.exception(
-                "task.stale_recover_failed",
-                queue=queue_name,
-                **{
-                    LOG_EXCEPTION_TYPE: type(exc).__name__,
-                    LOG_EXCEPTION_MESSAGE: str(exc)[:500],
-                },
-            )
-        finally:
-            await r.aclose()
-            logger.info("task.stale_recover_finished", queue=queue_name)
-
-    return recover_stale_pending_tasks
 
 
 def register_worker_events(

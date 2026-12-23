@@ -4,12 +4,20 @@ import pytest
 
 from core.middleware.dev_inter_service_proxy import (
     _ONLYOFFICE_STATIC_SEGMENTS,
+    _PREFIX_TO_SERVICE_URL_KEY,
+    _SERVICE_PREFIXES,
     _is_local_target_for_process,
     _is_onlyoffice_upstream_path,
     _is_process_local_shared_path,
     _rewrite_upstream_origin_text,
     _upstream_close_code,
 )
+
+
+def test_dev_http_and_websocket_service_prefixes_exclude_private_model_routes() -> None:
+    targets = {_PREFIX_TO_SERVICE_URL_KEY.get(name, name) for name in _SERVICE_PREFIXES}
+    assert {"frontend", "voice", "flows", "rag"} <= targets
+    assert targets.isdisjoint({"inference", "router"})
 
 
 def test_office_process_handles_documents_prefix() -> None:

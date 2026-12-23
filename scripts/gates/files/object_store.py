@@ -1,4 +1,4 @@
-"""S3-клиент и aioboto3 живут только в core/files/object_store."""
+"""S3-клиент и aiobotocore живут только в core/files/object_store."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from scripts.gates.kit import REPO_ROOT as ROOT
 
 ALLOWED = ROOT / "core" / "files" / "object_store"
 SCAN = (ROOT / "core", ROOT / "apps")
-NEEDLES = ("S3ClientFactory", "import aioboto3", "from aioboto3")
+NEEDLES = ("S3ClientFactory", "import aiobotocore", "from aiobotocore")
 
 
 def main() -> int:

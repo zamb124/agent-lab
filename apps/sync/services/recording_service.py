@@ -98,6 +98,7 @@ async def stop_and_finalize_recording(
     )
     try:
         _ = await livekit.stop_egress(
+            room_name=call.livekit_room_name,
             egress_id=recording.provider_job_id,
             company_id=company_id,
             user_id=actor_user_id,

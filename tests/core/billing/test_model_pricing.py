@@ -8,7 +8,7 @@ import pytest
 import core.tracing.attributes as attr
 from core.billing.cbr_rate_provider import validate_usd_to_rub_rate
 from core.billing.default_settlement_rules import default_settlement_rules_document
-from core.billing.model_pricing import ModelTariff, PromptCacheCounts
+from core.billing.model_pricing import ModelTariff
 from core.billing.service import BillingService
 from core.billing.settlement_rules import (
     SettlementApplicationMode,
@@ -90,30 +90,11 @@ def test_tariff_by_plan_and_stale_rate() -> None:
 
 
 @pytest.mark.parametrize("amount", [0.0, 0.000001])
-async def test_quote_has_priority_even_in_all_matching_mode(amount: float) -> None:
-    meter = LLMCallMeter(
-        resolved_provider="openrouter",
-        resolved_model="test/model",
-        input_tokens=100,
-        output_tokens=12,
-        cache=PromptCacheCounts(cached_tokens=80),
-        provider_reported_cost=amount,
-        tariff=ModelTariff.capture(TariffPlan.BASIC, 1.2, rate()),
-    )
-    with sdk_span() as span:
-        await record_llm_client_response(
-            tracer=PlatformTracer(service_name="test"),
-            span=span,
-            meter=meter,
-            duration_ms=1.0,
-            billing=LLMClientBilling(),
-            fallback_provider="openrouter",
-        )
-        quoted = span_attr(span, attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB)
-        assert isinstance(quoted, str)
-        assert Decimal(quoted) == Decimal(str(amount)) * Decimal("92.1234") * Decimal("1.2")
-        assert span_attr(span, attr.ATTR_BILLING_RATE_ID) == "quote-a"
-        assert span_attr(span, attr.ATTR_BILLING_TARIFF_PLAN) == "basic"
+def test_historical_quote_has_priority_even_in_all_matching_mode(amount: float) -> None:
+    tariff = ModelTariff.capture(TariffPlan.BASIC, 1.2, rate())
+    quoted = str(tariff.charge(amount))
+    assert Decimal(quoted) == Decimal(str(amount)) * Decimal("92.1234") * Decimal("1.2")
+    assert tariff.rate_id == "quote-a" and tariff.plan == TariffPlan.BASIC
     document = default_settlement_rules_document()
     document.application_mode = SettlementApplicationMode.ALL_MATCHING
     original = next(rule for rule in document.rules if rule.rule_id == "llm_openrouter_usd_to_rub")
@@ -160,22 +141,27 @@ async def test_quote_has_priority_even_in_all_matching_mode(amount: float) -> No
         ({"cost": None}, "missing_usd_cost"),
     ],
 )
-async def test_inconsistent_provider_usage_needs_reconciliation(fields: JsonObject, reason: str) -> None:
+async def test_inconsistent_usage_never_creates_a_second_settlement(fields: JsonObject, reason: str) -> None:
     usage: JsonObject = {"prompt_tokens": 10, "completion_tokens": 2, "cost": 0.01, **fields}
     normalized: JsonObject = {"provider_reported_cost": 5.0}
     merge_openai_compatible_usage_into_usage_data(usage, normalized)
     meter = LLMCallMeter(
         resolved_provider="openrouter",
-        tariff=ModelTariff.capture(TariffPlan.BASIC, 1.2, rate()),
+        router_operation_id="receipt",
     )
-    meter.apply_invoke_usage(normalized)
+    meter.apply_usage(normalized)
     with sdk_span() as span:
         await record_llm_client_response(
             tracer=PlatformTracer(service_name="test"), span=span, meter=meter,
             duration_ms=1.0, billing=LLMClientBilling(), fallback_provider="openrouter",
         )
-        assert span_attr(span, attr.ATTR_BILLING_RATE_ID) == "quote-a"
-        assert span_attr(span, attr.ATTR_BILLING_RECONCILIATION_REASON) == reason
+        if reason == "missing_usd_cost":
+            assert meter.provider_reported_cost is None
+        else:
+            assert meter.usage_issue == reason
+        assert span_attr(span, attr.ATTR_ROUTER_OPERATION_ID) == "receipt"
+        assert span_attr(span, attr.ATTR_BILLING_RATE_ID) is None
+        assert span_attr(span, attr.ATTR_BILLING_RECONCILIATION_REASON) is None
         assert span_attr(span, attr.ATTR_BILLING_PENDING_SETTLEMENT) is False
         assert span_attr(span, attr.ATTR_BILLING_SETTLEMENT_QUANTITY_RUB) is None
 
@@ -194,9 +180,9 @@ async def test_cache_lifetimes_survive_client_and_tracing(responses: bool) -> No
     }, normalized)
     meter = LLMCallMeter(
         resolved_provider="openrouter",
-        tariff=ModelTariff.capture(TariffPlan.BASIC, 1.2, rate()),
+        router_operation_id="receipt",
     )
-    meter.apply_invoke_usage(normalized)
+    meter.apply_usage(normalized)
     with sdk_span() as span:
         await record_llm_client_response(
             tracer=PlatformTracer(service_name="test"), span=span, meter=meter,

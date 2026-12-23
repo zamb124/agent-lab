@@ -16,7 +16,6 @@ from tests.core.clients.live_llm_provider_helpers import (
     LiveProbePhaseResult,
     ProviderLiveProbe,
     format_provider_live_report,
-    live_model_service,
     probe_all_openai_compat_providers,
     provider_live_probe_is_hard_failure,
     provider_live_probe_is_revoked_key,
@@ -158,9 +157,8 @@ def test_provider_live_probe_hard_failure_rules() -> None:
 
 @pytest.mark.network
 @pytest.mark.timeout(600)
-async def test_live_all_openai_compat_providers_report() -> None:
-    _ = await live_model_service()
-    probes = await probe_all_openai_compat_providers()
+async def test_live_all_openai_compat_providers_report(system_user_id: str) -> None:
+    probes = await probe_all_openai_compat_providers(system_user_id)
     assert tuple(probe.provider for probe in probes) == LIVE_LLM_PROVIDERS
 
     report = format_provider_live_report(probes)

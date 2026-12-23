@@ -21,6 +21,7 @@ from tests.sandbox.guest.http_helpers import (
 from tests.sandbox.guest.repositories import CHEETAH, CHEETAH_WEB_URL
 
 pytestmark = [
+    pytest.mark.sandbox_vm,
     pytest.mark.e2e,
     pytest.mark.real_taskiq,
     pytest.mark.network,

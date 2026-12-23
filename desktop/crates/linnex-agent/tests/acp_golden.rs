@@ -174,6 +174,74 @@ fn golden_initialize_without_credential_storage() {
 }
 
 #[test]
+fn golden_missing_pin_requires_explicit_reset_before_send() {
+    let state = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let pin = serde_json::json!({"provider":"openai","model":"gone"});
+    let prefs = state.path().join("prefs.json");
+    std::fs::write(&prefs, serde_json::json!({"llm_selection":pin}).to_string()).unwrap();
+    let (port, requests) = spawn_full_mock_platform();
+    let mut h = AcpHarness::spawn_with_env(&[
+        (
+            "LINNEX_CONFIG_DIR",
+            state.path().to_string_lossy().into_owned(),
+        ),
+        ("LINNEX_HOST", format!("http://127.0.0.1:{port}")),
+        ("LINNEX_API_KEY", "test-key".into()),
+        ("NO_PROXY", "127.0.0.1,localhost".into()),
+    ]);
+    h.send(&initialize_frame(1));
+    h.read_response(1);
+    h.send(&serde_json::json!({
+        "jsonrpc":"2.0", "id":2, "method":"session/new",
+        "params":{"cwd":cwd.path(),"mcpServers":[]}
+    }));
+    let (opened, _) = h.read_response(2);
+    let session = opened["result"]["sessionId"].as_str().unwrap();
+    let model = |frame: &serde_json::Value| {
+        let options = frame["result"]["configOptions"].as_array().unwrap();
+        options.iter().find(|opt| opt["id"] == "model").unwrap()["currentValue"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&model(&opened)).unwrap(),
+        pin
+    );
+    let prompt = |id| {
+        serde_json::json!({
+            "jsonrpc":"2.0", "id":id, "method":"session/prompt",
+            "params":{"sessionId":session,"prompt":[{"type":"text","text":"ping"}]}
+        })
+    };
+    h.send(&prompt(3));
+    let (blocked, _) = h.read_response(3);
+    assert_eq!(blocked["error"]["code"], -32602);
+    assert!(blocked["error"]["data"]["reason"]
+        .as_str()
+        .unwrap()
+        .contains("gone"));
+    assert!(!requests.try_iter().any(|head| head.starts_with("POST ")));
+    h.send(&serde_json::json!({
+        "jsonrpc":"2.0", "id":4, "method":"session/set_config_option",
+        "params":{"sessionId":session,"configId":"model","value":"null"}
+    }));
+    assert_eq!(model(&h.read_response(4).0), "null");
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(prefs).unwrap()).unwrap();
+    assert!(saved.get("llm_selection").is_none());
+    h.send(&prompt(5));
+    assert_eq!(h.read_response(5).0["result"]["stopReason"], "end_turn");
+    assert_eq!(
+        requests
+            .try_iter()
+            .filter(|head| head.starts_with("POST /flows/api/v1/lara-flow"))
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn golden_prompt_without_credentials_returns_auth_required() {
     // Без кредов prompt обязан вернуть protocol-level ошибку -32000 — IDE показывает
     // нативную кнопку входа и вызывает authenticate. Текстовые заглушки в потоке —
@@ -338,9 +406,7 @@ fn golden_live_platform_roundtrip_streams_to_ide() {
 
 /// Каталог моделей пуст: сессия создаётся, пикер показывает модель компании.
 fn mock_registry_body(request_line: &str) -> Option<String> {
-    if request_line.contains("/registry/providers/values")
-        || request_line.contains("/registry/models/values")
-    {
+    if request_line.contains("/registry/providers/values?capability=llm_chat&include_models=true") {
         Some(r#"{"items":[]}"#.to_string())
     } else {
         None

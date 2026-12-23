@@ -26,17 +26,12 @@ describe('Flow UI embed autoload presentation', () => {
         expect(source).not.toContain('humanitecEmbed');
     });
 
-    it('page host mounts display=page profile=embed_public', () => {
+    it('page host embeds chat without drawer controls and fills the viewport', () => {
         const source = readFileSync(
             join(root, 'core/frontend/static/lib/flow-ui/shell/page-host.ts'),
             'utf8',
         );
-        expect(source).toContain('display="page"');
-        expect(source).toContain("profile || 'embed_public'");
-        expect(source).toContain('company-id=${companyId}');
-        expect(source).toContain('platform-ui-origin=${platformUiOrigin}');
-        expect(source).toContain('getExtraMetadataVariables');
-        expect(source).toContain('assistant-title');
+        expect(source).toContain('renderEmbed(this).chat');
         expect(source).toContain('position: fixed');
         expect(source).toContain('inset: 0');
     });

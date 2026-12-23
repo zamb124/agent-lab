@@ -21,7 +21,7 @@ publicBaseHost: linnex.io
 gpuNodeSelectorKey: accelerator
 gpuNodeSelectorValue: nvidia-gpu
 
-# hostname нод с GPU. LitServe на имени из списка получает nvidia.com/gpu.
+# hostname нод с GPU. Inference на имени из списка получает nvidia.com/gpu.
 # Одна нода master: GPU на той же машине, без taint dedicated=gpu.
 gpuNodeNames:
   - master
@@ -588,7 +588,7 @@ applications:
         cpu: "1"
         memory: 1Gi
   voice:
-    # GPU не использует. STT/TTS/VAD — ClusterIP provider-litserve на этой же ноде.
+    # GPU не использует. STT/TTS/VAD вызываются через Router.
     nodeName: master
     enabled: true
     port: 8015
@@ -721,7 +721,7 @@ workers:
     nodeName: master
     enabled: true
     # 1 реплика: single-node master (8 cpu) не вмещает вторую параллельно с
-    # provider-litserve. --workers 2 (не 4): нода на пределе по RAM — каждый
+    # inference. --workers 2 (не 4): нода на пределе по RAM — каждый
     # taskiq-воркер это +~450MB RSS полного app-процесса.
     replicas: 1
     terminationGracePeriodSeconds: 300
@@ -931,28 +931,22 @@ workers:
         # память не растёт с размером экстракта — запас x4.
         memory: 2Gi
 
-litserve:
+router:
+  nodeName: auto
+  repository: linnex.cr.cloud.ru/agent-lab-router
+
+inference:
   enabled: true
-  # ВАЖНО: provider-litserve использует ОТДЕЛЬНЫЙ image на Python 3.14 (GIL build),
-  # потому что torchaudio (через silero_vad), torch+CUDA, transformers и пр.
-  # пока НЕ публикуют cp314t wheels (free-threaded ABI). Stable-ABI .so из GIL-build
-  # физически не загружается в free-threaded интерпретатор (PEP 703).
-  # Главный image платформы остаётся на 3.14t. См. .cursor/rules/infrastructure.mdc
-  # раздел "ML GIL resurrection" и Dockerfile.gpu / Dockerfile.base.gpu.
+  # Отдельный образ с CUDA и Inference использует тот же CPython 3.14t.
   image: ""  # make k8s-deploy задаёт linnex.cr.cloud.ru/agent-lab-gpu:<image.tag>
   # Имя из gpuNodeNames → nvidia.com/gpu. Сейчас GPU на master.
   nodeName: master
-  port: 8014
-  serviceName: provider-litserve
   # PVC под HF cache: GigaAM v3 (~3 Gi), Qwen3-TTS 1.7B (~4 Gi), Silero VAD (~50 Mi),
   # Qwen3-Embedding-0.6B, Qwen3-Reranker-0.6B + запас
-  # (gigaam/qwen3-tts/silero-vad/qwen/flagllm) → берём 100Gi.
+  # (gigaam/qwen3-tts/silero-vad/qwen/transformers) → берём 100Gi.
   modelCacheSize: 100Gi
-  rerankModelId: Qwen/Qwen3-Reranker-0.6B
-  embeddingModelId: Qwen/Qwen3-Embedding-0.6B
   # Загружать embedding-модель в bfloat16 (экономия ~50% VRAM на RTX A4000 16GB).
-  # Отключить: embeddingUseBf16: "false"
-  embeddingUseBf16: "true"
+  embeddingUseBf16: true
   resources:
     # requests ужаты под single-node master (8 cpu / 31Gi allocatable): фактический
     # RSS ~3.4Gi на под, инференс GPU-bound — CPU-запрос нужен только для планирования.
@@ -1116,6 +1110,8 @@ platformSecrets:
   executionTokenPrivateKey: ""
   executionTokenPublicKey: ""
   secretsEncryptionKey: ""
+  routerControlToken: ""
+  routerInferenceToken: ""
   hfToken: ""
   authYandexClientId: ""
   authYandexClientSecret: ""
@@ -1155,8 +1151,6 @@ platformSecrets:
   llmCerebrasApiKeys: ""
   llmGoogleApiKey: ""
   llmGoogleApiKeys: ""
-  llmGithubApiKey: ""
-  llmGithubApiKeys: ""
   llmHuggingfaceApiKey: ""
   llmHuggingfaceApiKeys: ""
   llmNvidiaApiKey: ""
@@ -1175,15 +1169,7 @@ platformSecrets:
   llmYandexApiKeys: ""
   llmYandexFolderId: ""
   sttCloudRuApiKey: ""
-  sttYandexApiKey: ""
-  sttYandexFolderId: ""
-  sttSberClientId: ""
-  sttSberClientSecret: ""
   ttsCloudRuApiKey: ""
-  ttsYandexApiKey: ""
-  ttsYandexFolderId: ""
-  ttsSberClientId: ""
-  ttsSberClientSecret: ""
   ragEmbeddingApiKey: ""
   tinkoffTerminalKey: ""
   tinkoffTerminalPassword: ""

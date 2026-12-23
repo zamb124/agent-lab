@@ -12,28 +12,11 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { LIB, sourceFiles } from './sources.js';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const LIB = path.resolve(here, '..', '..', '..', '..', 'core', 'frontend', 'static', 'lib');
-
-function _walk(dir: string): string[] {
-    const out: string[] = [];
-    for (const name of readdirSync(dir)) {
-        if (name === 'embed-chat') continue;
-        const full = path.join(dir, name);
-        if (statSync(full).isDirectory()) {
-            out.push(..._walk(full));
-        } else if (name.endsWith('.js') || name.endsWith('.ts')) {
-            out.push(full);
-        }
-    }
-    return out;
-}
-
-const EVENTS_FILES = _walk(path.join(LIB, 'events'));
+const EVENTS_FILES = sourceFiles(path.join(LIB, 'events'), /\.[jt]s$/, new Set(['embed-chat']));
 const REDUCER_AND_FACTORY_FILES = EVENTS_FILES.filter((f: string) => /\/(reducers|factories)\//.test(f) && !/(_internal|_transport|register)\.(js|ts)$/.test(f));
 
 const FALLBACK_RE = /\)\s*\|\|\s*(\[\]|\{\}|null)|\?\?\s*(\[\]|\{\}|null|['"][^'"]*['"])/;

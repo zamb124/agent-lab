@@ -18,7 +18,7 @@ pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.real_taskiq,
     pytest.mark.timeout(180),
-    pytest.mark.usefixtures("file_reader_billing_service"),
+    pytest.mark.usefixtures("office_app"),
 ]
 
 _DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

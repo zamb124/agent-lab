@@ -23,12 +23,10 @@ from core.files.reader.models import (
 )
 from core.files.selection import FileSelection
 from core.types import JsonObject
-from tests.core.clients.live_llm_provider_helpers import (
-    disable_testing_mode,
-)
 from tests.core.files.corpus.e2e_helpers import capability_files_read_request, file_caller
 from tests.core.files.golden.bytes import png_with_text
 from tests.core.files.live.model import live_file_model
+from tests.fixtures.llm_runtime import production_llm_env
 from tests.networkle.memory_test_helpers import (
     SUBJECT,
     commit_evidence,
@@ -45,7 +43,7 @@ FIELD_PROMPT = (
     "using the format <heading> <number> with one space between the two fields. No brackets or commentary."
 )
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("file_reader_billing_service")]
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("office_app")]
 
 
 @pytest.mark.real_taskiq
@@ -84,7 +82,7 @@ async def test_archive_scan_memory_proof_reopens_and_revokes(
     assert member and member.path == ["entry-0"]
     if not live:
         _ = mock_llm_with_queue([marker])
-    with disable_testing_mode() if live else nullcontext():
+    with production_llm_env() if live else nullcontext():
         ocr = ReadFileEnvelope.model_validate(await call("read", {
             "refs": [member.model_dump(mode="json")], "image_mode": "ocr", "pin_ocr": True,
             "vision_model": live_file_model() if live else None, "vision_prompt": FIELD_PROMPT,
@@ -145,7 +143,7 @@ async def test_video_frame_caption_reports_unsampled_intervals(tmp_path: Path, l
     )
     if not live:
         _ = mock_llm_with_queue([token])
-    with disable_testing_mode() if live else nullcontext():
+    with production_llm_env() if live else nullcontext():
         result = (await read_files_to_envelope(
             [ref], ReadFileArgs(
                 image_mode="ocr", vision_model=live_file_model() if live else None,

@@ -23,6 +23,7 @@ const ERROR_CLASS = new Set([
     'rate_limited',
     'payment_required',
     'auth_rejected',
+    'probe_denied',
     'timeout',
     'transient',
     'http_error',
@@ -87,14 +88,28 @@ export function normalizeLlmModelScoreItem(raw: Record<string, unknown>) {
     if (!raw.score_breakdown || typeof raw.score_breakdown !== 'object' || Array.isArray(raw.score_breakdown)) {
         throw new Error('llm_model_scores: score_breakdown must be an object');
     }
+    if (raw.capability !== 'llm_chat') throw new Error('llm_model_scores: expected llm_chat');
+    const health = raw.chat_health;
+    if (health !== null && health !== 'insufficient' && health !== 'measured' && health !== 'degraded') {
+        throw new Error('llm_model_scores: unknown chat health');
+    }
+    const samples = _optionalNumber(raw.chat_samples, 'chat_samples');
+    const failures = _optionalNumber(raw.chat_failures, 'chat_failures');
+    const p90 = _optionalNumber(raw.chat_p90_ms, 'chat_p90_ms');
+    if (health === null ? samples !== null || failures !== null || p90 !== null
+        : samples === null || failures === null || !Number.isSafeInteger(samples) || !Number.isSafeInteger(failures)
+        || failures < 0 || failures > samples || (p90 !== null && p90 <= 0)) {
+        throw new Error('llm_model_scores: inconsistent chat observations');
+    }
     if (typeof raw.has_overlay_row !== 'boolean') {
         throw new Error('llm_model_scores: has_overlay_row must be a boolean');
     }
     return {
         provider: _requireString(raw.provider, 'provider'),
         model_id: _requireString(raw.model_id, 'model_id'),
-        capability: _requireString(raw.capability, 'capability'),
+        capability: raw.capability,
         score: raw.score,
+        chat_health: health, chat_samples: samples, chat_failures: failures, chat_p90_ms: p90,
         enabled: raw.enabled,
         editorial_prior: raw.editorial_prior,
         note: _optionalString(raw.note, 'note'),

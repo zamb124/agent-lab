@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -14,16 +13,14 @@ from core.mail.imip import (
     extract_imip_ics,
 )
 from core.mail.models import (
-    CompanyMailConnectionUpsertPayload,
     MailAttachment,
-    MailboxEnsureSpec,
-    MailboxInfo,
-    MailboxSecret,
-    MailProvider,
+    MailboxBinding,
     OutboundMailMessage,
 )
 from core.mail.ports import MailServerPort
 from core.mail.service import MailService
+from tests.core.mail.live import LiveMailbox
+from tests.core.mail.live.company import connect_company
 from tests.core.mail.live.poll import poll_fetch_message as _poll_fetch_message
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
@@ -32,10 +29,10 @@ pytestmark = [pytest.mark.network, pytest.mark.timeout(180)]
 @pytest.mark.asyncio
 async def test_attachment_roundtrip(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
     unique_id: str,
 ) -> None:
-    info, secret, _created = mail_live_mailbox
+    info, secret = mail_live_mailbox
     subject = f"platform-mail-attach-{unique_id}"
     payload = f"hello-attach-{unique_id}".encode("utf-8")
     message_id = f"<plt-att-{unique_id}@linnex.io>"
@@ -71,10 +68,10 @@ async def test_attachment_roundtrip(
 @pytest.mark.asyncio
 async def test_unicode_subject_and_body(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
     unique_id: str,
 ) -> None:
-    info, secret, _created = mail_live_mailbox
+    info, secret = mail_live_mailbox
     subject = f"Письмо-{unique_id}-проверка"
     body = f"Текст с кириллицей {unique_id}"
     message_id = f"<plt-ru-{unique_id}@linnex.io>"
@@ -99,10 +96,10 @@ async def test_unicode_subject_and_body(
 @pytest.mark.asyncio
 async def test_reply_headers_roundtrip(
     mail_live_port: MailServerPort,
-    mail_live_mailbox: tuple[MailboxInfo, MailboxSecret, list[str]],
+    mail_live_mailbox: LiveMailbox,
     unique_id: str,
 ) -> None:
-    info, secret, _created = mail_live_mailbox
+    info, secret = mail_live_mailbox
     parent_subject = f"platform-mail-parent-{unique_id}"
     parent_id = f"<plt-parent-{unique_id}@linnex.io>"
     _ = await mail_live_port.send_message(
@@ -151,35 +148,12 @@ async def test_lazy_get_or_create_user_binding(
 ) -> None:
     company_id = f"mail_lazy_{unique_id}"
     system = mail_live_settings.system
-    isp = system.ispmanager
-    if (
-        system.imap_host is None
-        or system.smtp_host is None
-        or isp.base_url is None
-        or isp.authinfo_user is None
-        or isp.authinfo_password is None
-    ):
-        raise RuntimeError("mail.system incomplete")
     prefix = mail_live_settings.live_test.mailbox_prefix
     local_part = f"{prefix}{unique_id}-lazy".lower().replace("_", "-")[:64]
     email_address = f"{local_part}@{system.mail_domain}".lower()
     mail_quota_sweeper.append(email_address)
 
-    _ = await mail_live_service.upsert_connection(
-        CompanyMailConnectionUpsertPayload(
-            mail_domain=system.mail_domain,
-            provider=MailProvider.ISPMANAGER,
-            imap_host=system.imap_host,
-            imap_port=system.imap_port,
-            smtp_host=system.smtp_host,
-            smtp_port=system.smtp_port,
-            use_ssl=system.use_ssl,
-            ispmanager_base_url=isp.base_url,
-            ispmanager_authinfo_user=isp.authinfo_user,
-            ispmanager_authinfo_password=isp.authinfo_password,
-        ),
-        company_id=company_id,
-    )
+    await connect_company(mail_live_service, mail_live_settings, company_id)
     user_id = f"user_lazy_{unique_id}"
     first = await mail_live_service.get_or_create_user_binding(
         user_id,
@@ -204,72 +178,52 @@ async def test_lazy_get_or_create_user_binding(
 @pytest.mark.asyncio
 async def test_imip_invite_creates_calendar_event(
     mail_live_port: MailServerPort,
-    mail_live_settings: MailConfig,
-    mail_quota_sweeper: list[str],
+    mail_live_mailbox: LiveMailbox,
+    mail_live_service: MailService,
+    mail_live_recipient: MailboxBinding,
     di,
     unique_id: str,
 ) -> None:
-    prefix = mail_live_settings.live_test.mailbox_prefix
-    domain = mail_live_settings.system.mail_domain
-    local_org = f"{prefix}{unique_id}-org".lower().replace("_", "-")[:64]
-    local_att = f"{prefix}{unique_id}-att".lower().replace("_", "-")[:64]
-    password_org = secrets.token_urlsafe(20)
-    password_att = secrets.token_urlsafe(20)
-    created: list[str] = []
-    try:
-        org = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_org, password=password_org)
-        )
-        att = await mail_live_port.ensure_mailbox(
-            MailboxEnsureSpec(mail_domain=domain, local_part=local_att, password=password_att)
-        )
-        created.extend([org.email_address, att.email_address])
-        mail_quota_sweeper.extend(created)
-        secret_org = MailboxSecret(email_address=org.email_address, password=password_org)
-        secret_att = MailboxSecret(email_address=att.email_address, password=password_att)
+    org, secret_org = mail_live_mailbox
+    att = mail_live_recipient
+    assert att.user_id is not None
+    secret_att = mail_live_service.binding_secret(att)
+    start_at = datetime.now(timezone.utc) + timedelta(days=1)
+    end_at = start_at + timedelta(hours=1)
+    title = f"Mail meet {unique_id}"
+    invite, event_uid = build_outbound_imip_invite(
+        to_address=att.email_address,
+        organizer_email=org.email_address,
+        title=title,
+        description=f"desc {unique_id}",
+        start_at=start_at,
+        end_at=end_at,
+    )
+    _ = await mail_live_port.send_message(secret_org, invite)
+    found = await _poll_fetch_message(
+        mail_live_port,
+        secret_att,
+        message_id=invite.message_id or "",
+        subject=invite.subject,
+    )
+    assert found is not None
+    ics = extract_imip_ics(found)
+    assert ics is not None
+    assert "METHOD:REQUEST" in ics
+    payload = calendar_upsert_payload_from_imip(
+        ics,
+        attendee_email=att.email_address,
+        mailbox_binding_id=att.mailbox_binding_id,
+    )
+    assert payload.title == title
+    assert payload.metadata["imip_uid"] == event_uid
+    assert payload.mailbox_binding_id == att.mailbox_binding_id
 
-        start_at = datetime.now(timezone.utc) + timedelta(days=1)
-        end_at = start_at + timedelta(hours=1)
-        title = f"Mail meet {unique_id}"
-        invite, event_uid = build_outbound_imip_invite(
-            to_address=att.email_address,
-            organizer_email=org.email_address,
-            title=title,
-            description=f"desc {unique_id}",
-            start_at=start_at,
-            end_at=end_at,
-        )
-        _ = await mail_live_port.send_message(secret_org, invite)
-        found = await _poll_fetch_message(
-            mail_live_port,
-            secret_att,
-            message_id=invite.message_id or "",
-            subject=invite.subject,
-        )
-        assert found is not None
-        ics = extract_imip_ics(found)
-        assert ics is not None
-        assert "METHOD:REQUEST" in ics
-        payload = calendar_upsert_payload_from_imip(
-            ics,
-            attendee_email=att.email_address,
-            mailbox_binding_id=att.mailbox_binding_id,
-        )
-        assert payload.title == title
-        assert payload.metadata["imip_uid"] == event_uid
-        assert payload.mailbox_binding_id == att.mailbox_binding_id
-
-        company_id = "system"
-        event = await di.calendar_service.upsert_event(
-            event_id=None,
-            payload=payload,
-            user_id=f"organizer_{unique_id}",
-            company_id=company_id,
-        )
-        assert event.title == title
-        assert event.metadata.get("imip_uid") == event_uid
-    finally:
-        for email_address in created:
-            await mail_live_port.delete_mailbox(email_address)
-            if email_address in mail_quota_sweeper:
-                mail_quota_sweeper.remove(email_address)
+    event = await di.calendar_service.upsert_event(
+        event_id=None,
+        payload=payload,
+        user_id=att.user_id,
+        company_id=att.company_id,
+    )
+    assert event.title == title
+    assert event.metadata.get("imip_uid") == event_uid

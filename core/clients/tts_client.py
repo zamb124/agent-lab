@@ -1,42 +1,24 @@
-"""TTS-клиенты для всех провайдеров платформы.
+"""Синтез речи. Для вызовов приложений используется `core.ai.runtime`.
 
-Все клиенты реализуют batch-контракт `BaseTTSClient.synthesize(...)`.
-Stream-обёртки для real-time синтеза (чанки по предложениям через
-LookAheadBuffer) живут в `apps/voice/providers/tts/*` и используют эти
-batch-клиенты под капотом.
-
-Создание клиентов:
-
-* для voice/flows/eval — **только** через
-  `core.clients.voice_resolver.get_tts_client(*, company_id, override)`.
-  Прямой импорт классов из этого модуля в `apps/**` запрещён CI
-  (`scripts/gates/voice/resolver_usage.py`).
-
-``PronunciationAwareTTSClient`` — декоратор поверх ``BaseTTSClient``,
-применяющий ``TtsTextPipeline`` перед делегированием провайдеру. Собирается
-в ``voice_resolver.get_tts_client`` — это единственное место применения
-``TtsTextPipeline`` в HTTP-слое.
+`core.clients.tts_streaming.BatchBackedTTSStreamer` делит текст на фразы.
+`PronunciationAwareTTSClient` применяет правила произношения перед вызовом поставщика.
 """
 
 from __future__ import annotations
 
-import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, override
 
-import httpx2
+from httpx2 import Response
 from pydantic import BaseModel, Field
 
+from core.ai.inference import invoke
+from core.clients.speech_provider_catalog import INFERENCE_TTS_FORMATS, TTS_MIME_BY_FORMAT
 from core.clients.tts_pronunciation.pipeline import get_tts_text_pipeline
-from core.config.openai_v1_base_url import (
-    provider_litserve_api_key,
-    provider_litserve_service_url,
-)
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
-from core.http import get_httpx_client
 from core.logging import get_logger
 from core.tracing.operation_span import traced_operation
-from core.types import JsonObject, parse_json_object
+from core.types import JsonObject
 from core.utils.text_sanitize import sanitize_text_for_speech_backend
 
 if TYPE_CHECKING:
@@ -49,17 +31,6 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-_MIME_BY_FORMAT: dict[str, str] = {
-    "wav": "audio/wav",
-    "mp3": "audio/mpeg",
-    "ogg": "audio/ogg",
-    "pcm": "audio/L16",
-    "lpcm": "audio/L16",
-}
-
-_UPSTREAM_ERROR_BODY_MAX = 2048
-
-
 def _sanitize_tts_voice_id(voice: str | None) -> str | None:
     """Идентификатор голоса не проходит через streamer; чистим здесь перед HTTP."""
     if voice is None:
@@ -70,48 +41,21 @@ def _sanitize_tts_voice_id(voice: str | None) -> str | None:
     return cleaned
 
 
-def _tts_upstream_error_summary(response: httpx2.Response) -> str:
-    try:
-        data = parse_json_object(response.content, "tts.upstream_error")
-    except ValueError:
-        data = None
-    if data is not None and "detail" in data:
-        detail_obj = data["detail"]
-        if isinstance(detail_obj, str):
-            base = detail_obj
-        else:
-            base = json.dumps(detail_obj, ensure_ascii=False)
-        exc_type = data.get("exception_type")
-        exc_detail = data.get("exception_detail")
-        if isinstance(exc_type, str) and exc_type.strip():
-            if isinstance(exc_detail, str) and exc_detail.strip():
-                base = f"{base} [{exc_type}: {exc_detail.strip()[:2000]}]"
-            else:
-                base = f"{base} [{exc_type}]"
-        elif data.get("code") == "internal_error":
-            base = (
-                base
-                + " — provider_litserve: лог `http_unhandled_exception` (тип исключения + traceback); "
-                + "синтез: `tts_litapi.predict_failed`. Локально: `SERVER__DEBUG=true` для текста в JSON."
-            )
-        return base[:_UPSTREAM_ERROR_BODY_MAX]
-    raw = response.text.strip()
-    if raw:
-        return raw[:_UPSTREAM_ERROR_BODY_MAX]
-    reason = response.reason_phrase
-    if reason:
-        return reason
-    return "no body"
+def _tts_upstream_error_summary(response: Response) -> str:
+    attempt = response.headers.get("x-linnex-attempt", "")
+    if len(attempt) == 32 and all(c in "0123456789abcdef" for c in attempt):
+        return f"Router HTTP {response.status_code}, attempt {attempt}"
+    return f"Router HTTP {response.status_code}"
 
 
-class TTSLitserveHttpError(Exception):
-    """Ответ провайдера ``provider_litserve`` на ``POST /v1/audio/speech`` с ``status >= 400``."""
+class TTSInferenceHttpError(Exception):
+    """Ответ провайдера ``inference`` на ``POST /v1/audio/speech`` с ``status >= 400``."""
 
     def __init__(self, *, status_code: int, detail: str, url: str) -> None:
         self.status_code: int = status_code
         self.detail: str = detail
         self.url: str = url
-        super().__init__(f"TTS litserve HTTP {status_code} for {url!r}: {detail}")
+        super().__init__(f"TTS inference HTTP {status_code} for {url!r}: {detail}")
 
 
 class TTSResult(BaseModel):
@@ -150,38 +94,32 @@ class BaseTTSClient(ABC):
         """Синтезировать `text` и вернуть TTSResult."""
 
 
-class LitserveTTSClient(BaseTTSClient):
-    """Provider-litserve TTS клиент (OpenAI-совместимый /v1/audio/speech)."""
+class InferenceTTSClient(BaseTTSClient):
+    """Provider-inference TTS клиент (OpenAI-совместимый /v1/audio/speech)."""
 
     def __init__(
         self,
         *,
-        base_url: str,
         model: str,
         default_voice: str | None,
         default_response_format: str,
         default_sample_rate: int,
         timeout: float,
-        api_key: str | None = None,
     ) -> None:
-        if base_url == "":
-            raise ValueError("TTS litserve base_url cannot be empty.")
         if model == "":
-            raise ValueError("TTS litserve model cannot be empty.")
+            raise ValueError("TTS inference model cannot be empty.")
         if default_response_format == "":
-            raise ValueError("TTS litserve response_format cannot be empty.")
+            raise ValueError("TTS inference response_format cannot be empty.")
         if default_sample_rate <= 0:
-            raise ValueError("TTS litserve sample_rate must be greater than 0.")
+            raise ValueError("TTS inference sample_rate must be greater than 0.")
         if timeout <= 0:
-            raise ValueError("TTS litserve timeout must be greater than 0.")
+            raise ValueError("TTS inference timeout must be greater than 0.")
 
-        self._base_url: str = base_url.rstrip("/")
         self._model: str = model
         self._default_voice: str | None = default_voice
         self._default_format: str = default_response_format
         self._default_sample_rate: int = default_sample_rate
         self._timeout: float = timeout
-        self._api_key: str | None = api_key
 
     @override
     async def synthesize(
@@ -194,17 +132,16 @@ class LitserveTTSClient(BaseTTSClient):
     ) -> TTSResult:
         text = sanitize_text_for_speech_backend(text)
         if text == "":
-            raise ValueError("TTS litserve: text is empty.")
+            raise ValueError("TTS inference: text is empty.")
         chosen_voice = _sanitize_tts_voice_id(voice or self._default_voice)
         chosen_format = response_format or self._default_format
         chosen_sample_rate = sample_rate or self._default_sample_rate
-        if chosen_format not in _MIME_BY_FORMAT:
-            allowed_formats = ", ".join(sorted(_MIME_BY_FORMAT))
+        if chosen_format not in INFERENCE_TTS_FORMATS:
+            allowed_formats = ", ".join(sorted(INFERENCE_TTS_FORMATS))
             raise ValueError(
-                f"TTS litserve: unknown response_format={chosen_format!r} (allowed: {allowed_formats})"
+                f"TTS inference: unknown response_format={chosen_format!r} (allowed: {allowed_formats})"
             )
 
-        url = f"{self._base_url}/v1/audio/speech"
         payload: JsonObject = {
             "model": self._model,
             "input": text,
@@ -215,31 +152,27 @@ class LitserveTTSClient(BaseTTSClient):
         if chosen_sample_rate:
             payload["sample_rate"] = chosen_sample_rate
 
-        headers: dict[str, str] = {}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        async with get_httpx_client(timeout=self._timeout) as client:
-            response = await client.post(url, json=payload, headers=headers)
+        response = await invoke("audio/speech", payload, timeout=self._timeout)
         if response.is_error:
             detail = _tts_upstream_error_summary(response)
             logger.warning(
-                "clients.litserve_tts",
+                "clients.inference_tts",
                 status=response.status_code,
-                url=url,
+                url=str(response.request.url),
                 detail=detail,
                 content_type=response.headers.get('content-type'),
                 body_len=len(response.content),
             )
-            raise TTSLitserveHttpError(
+            raise TTSInferenceHttpError(
                 status_code=response.status_code,
                 detail=detail,
-                url=url,
+                url=str(response.request.url),
             ) from None
 
         return TTSResult(
-            provider="litserve",
+            provider="inference",
             audio_bytes=response.content,
-            mime_type=_MIME_BY_FORMAT[chosen_format],
+            mime_type=TTS_MIME_BY_FORMAT[chosen_format],
             sample_rate=chosen_sample_rate,
             response_format=chosen_format,
             voice=chosen_voice,
@@ -247,39 +180,35 @@ class LitserveTTSClient(BaseTTSClient):
         )
 
 
-class CloudRuTTSClient(BaseTTSClient):
-    """Cloud.ru TTS клиент (OpenAI-совместимый /v1/audio/speech)."""
+class OpenAICompatibleTTSClient(BaseTTSClient):
+    """Внешний TTS клиент (OpenAI-совместимый /v1/audio/speech)."""
 
     def __init__(
         self,
         *,
-        api_key: str,
-        base_url: str,
+        byok: bool,
+        provider: str = "cloud_ru",
         model: str,
-        default_voice: str,
+        default_voice: str | None,
         default_response_format: str,
         default_sample_rate: int,
         timeout: float,
     ) -> None:
-        if api_key == "":
-            raise ValueError("TTS cloud_ru api_key cannot be empty.")
-        if base_url == "":
-            raise ValueError("TTS cloud_ru base_url cannot be empty.")
         if model == "":
-            raise ValueError("TTS cloud_ru model cannot be empty.")
+            raise ValueError("TTS model cannot be empty.")
         if default_voice == "":
-            raise ValueError("TTS cloud_ru voice cannot be empty.")
+            raise ValueError("TTS voice cannot be empty.")
         if default_response_format == "":
-            raise ValueError("TTS cloud_ru response_format cannot be empty.")
+            raise ValueError("TTS response_format cannot be empty.")
         if default_sample_rate <= 0:
-            raise ValueError("TTS cloud_ru sample_rate must be greater than 0.")
+            raise ValueError("TTS sample_rate must be greater than 0.")
         if timeout <= 0:
-            raise ValueError("TTS cloud_ru timeout must be greater than 0.")
+            raise ValueError("TTS timeout must be greater than 0.")
 
-        self._api_key: str = api_key
-        self._base_url: str = base_url
+        self._byok: bool = byok
+        self._provider: str = provider
         self._model: str = model
-        self._default_voice: str = default_voice
+        self._default_voice: str | None = default_voice
         self._default_format: str = default_response_format
         self._default_sample_rate: int = default_sample_rate
         self._timeout: float = timeout
@@ -295,15 +224,15 @@ class CloudRuTTSClient(BaseTTSClient):
     ) -> TTSResult:
         text = sanitize_text_for_speech_backend(text)
         if text == "":
-            raise ValueError("TTS cloud_ru: text is empty.")
+            raise ValueError("TTS: text is empty.")
         chosen_voice = _sanitize_tts_voice_id(voice or self._default_voice)
         if chosen_voice is None:
-            raise ValueError("TTS cloud_ru: voice is not set.")
+            raise ValueError("TTS: voice is not set.")
         chosen_format = response_format or self._default_format
         chosen_sample_rate = sample_rate or self._default_sample_rate
-        if chosen_format not in _MIME_BY_FORMAT:
+        if chosen_format not in TTS_MIME_BY_FORMAT:
             raise ValueError(
-                f"TTS cloud_ru: unknown response_format={chosen_format!r}"
+                f"TTS: unknown response_format={chosen_format!r}"
             )
 
         payload: JsonObject = {
@@ -312,69 +241,17 @@ class CloudRuTTSClient(BaseTTSClient):
             "voice": chosen_voice,
             "response_format": chosen_format,
         }
-        headers = {"Authorization": f"Bearer {self._api_key}"}
-
-        async with get_httpx_client(timeout=self._timeout) as client:
-            response = await client.post(self._base_url, json=payload, headers=headers)
+        response = await invoke("audio/speech", payload, timeout=self._timeout, provider=self._provider, byok=self._byok)
         _ = response.raise_for_status()
 
         return TTSResult(
-            provider="cloud_ru",
+            provider=self._provider,
             audio_bytes=response.content,
-            mime_type=_MIME_BY_FORMAT[chosen_format],
+            mime_type=TTS_MIME_BY_FORMAT[chosen_format],
             sample_rate=chosen_sample_rate,
             response_format=chosen_format,
             voice=chosen_voice,
             model=self._model,
-        )
-
-
-class YandexTTSClient(BaseTTSClient):
-    """Yandex SpeechKit TTS клиент (REST). Stub: не реализован."""
-
-    def __init__(self, *, api_key: str | None, folder_id: str | None) -> None:
-        self._api_key: str | None = api_key
-        self._folder_id: str | None = folder_id
-
-    @override
-    async def synthesize(
-        self,
-        *,
-        text: str,
-        voice: str | None = None,
-        response_format: str | None = None,
-        sample_rate: int | None = None,
-    ) -> TTSResult:
-        raise NotImplementedError(
-            "TTS yandex: Yandex SpeechKit HTTP client is not implemented "
-            + "(requires `voice.tts.yandex.api_key` and `folder_id`). "
-            + "Use provider=`litserve` or `cloud_ru`."
-        )
-
-
-class SberTTSClient(BaseTTSClient):
-    """Sber SmartSpeech TTS клиент (REST). Stub: не реализован."""
-
-    def __init__(
-        self, *, client_id: str | None, client_secret: str | None, scope: str
-    ) -> None:
-        self._client_id: str | None = client_id
-        self._client_secret: str | None = client_secret
-        self._scope: str = scope
-
-    @override
-    async def synthesize(
-        self,
-        *,
-        text: str,
-        voice: str | None = None,
-        response_format: str | None = None,
-        sample_rate: int | None = None,
-    ) -> TTSResult:
-        raise NotImplementedError(
-            "TTS sber: Sber SmartSpeech HTTP client is not implemented "
-            + "(requires `voice.tts.sber.client_id` and `client_secret`). "
-            + "Use provider=`litserve` or `cloud_ru`."
         )
 
 
@@ -401,7 +278,7 @@ class MockTTSClient(BaseTTSClient):
         return TTSResult(
             provider="mock",
             audio_bytes=audio_bytes,
-            mime_type=_MIME_BY_FORMAT.get(chosen_format, "audio/wav"),
+            mime_type=TTS_MIME_BY_FORMAT.get(chosen_format, "audio/wav"),
             sample_rate=chosen_sample_rate,
             response_format=chosen_format,
             voice=resolved_voice,
@@ -489,90 +366,57 @@ class TTSClientFactory:
         default_response_format: str | None,
         default_sample_rate: int | None,
         timeout_s: float | None,
-        secrets: dict[str, str] | None = None,
+        byok: bool = False,
     ) -> BaseTTSClient:
-        """Создать клиент по уже резолвнутым параметрам.
-
-        ``secrets`` — строковые поля из `company_voice_providers.secrets`
-        для выбранного провайдера.
-        """
+        """Router resolves the endpoint and the secret. Clients only carry payer intent."""
         if provider_name == "":
             raise ValueError("TTS provider is not set after tier resolve.")
 
-        sec = secrets or {}
 
-        if provider_name == "litserve":
-            backend = cfg.litserve
+        if provider_name == "inference":
+            backend = cfg.inference
             if not backend.enabled:
                 raise ValueError(
-                    "TTS provider `litserve` is disabled in `voice.tts.litserve.enabled`."
+                    "TTS provider `inference` is disabled in `voice.tts.inference.enabled`."
                 )
             chosen_model = model or (cfg.default_model if cfg.provider == provider_name else None)
             if not chosen_model:
                 raise ValueError(
-                    "TTS litserve: model is set neither in override nor in "
+                    "TTS inference: model is set neither in override nor in "
                     + "`voice.tts.default_model`."
                 )
-            resolved_base_url = backend.base_url
-            if resolved_base_url is None:
-                resolved_base_url = provider_litserve_service_url()
-            return LitserveTTSClient(
-                base_url=resolved_base_url,
+            return InferenceTTSClient(
                 model=chosen_model,
-                default_voice=default_voice or (cfg.default_voice if cfg.provider == provider_name else None),
+                default_voice=default_voice,
                 default_response_format=(
                     default_response_format or cfg.default_response_format
                 ),
                 default_sample_rate=default_sample_rate or cfg.default_sample_rate,
                 timeout=timeout_s if timeout_s is not None else backend.timeout_s,
-                api_key=provider_litserve_api_key(),
+            )
+        if provider_name.startswith("custom:"):
+            if not byok or not model:
+                raise ValueError("Custom speech requires a company connection and a model")
+            if not default_response_format or not default_sample_rate:
+                raise ValueError("Custom speech synthesis requires a format and sample rate")
+            return OpenAICompatibleTTSClient(
+                provider=provider_name, byok=True, model=model, default_voice=default_voice,
+                default_response_format=default_response_format, default_sample_rate=default_sample_rate,
+                timeout=timeout_s or cfg.inference.timeout_s,
             )
         if provider_name == "cloud_ru":
             backend = cfg.cloud_ru
-            merged = backend
-            if sec:
-                patch_cr: dict[str, str | None] = {}
-                if "api_key" in sec:
-                    patch_cr["api_key"] = sec["api_key"]
-                merged = merged.model_copy(update=patch_cr)
-            if not merged.enabled:
-                raise ValueError(
-                    "TTS provider `cloud_ru` is disabled in `voice.tts.cloud_ru.enabled`."
-                )
-            if not merged.api_key:
-                raise ValueError("TTS cloud_ru api_key is not configured.")
-            return CloudRuTTSClient(
-                api_key=merged.api_key,
-                base_url=merged.base_url,
-                model=model or merged.model,
-                default_voice=default_voice or merged.voice,
+            if not backend.enabled:
+                raise ValueError("TTS cloud_ru is disabled in configuration.")
+            return OpenAICompatibleTTSClient(
+                byok=byok,
+                model=model or backend.model,
+                default_voice=default_voice or backend.voice,
                 default_response_format=(
-                    default_response_format or merged.response_format
+                    default_response_format or backend.response_format
                 ),
-                default_sample_rate=default_sample_rate or merged.sample_rate,
-                timeout=timeout_s if timeout_s is not None else merged.timeout_s,
-            )
-        if provider_name == "yandex":
-            backend = cfg.yandex
-            patch_ya: dict[str, str | None] = {}
-            for key in ("api_key", "folder_id"):
-                if key in sec:
-                    patch_ya[key] = sec[key]
-            bk = backend.model_copy(update=patch_ya) if patch_ya else backend
-            return YandexTTSClient(
-                api_key=bk.api_key, folder_id=bk.folder_id
-            )
-        if provider_name == "sber":
-            backend = cfg.sber
-            patch_sb: dict[str, str | None] = {}
-            for key in ("client_id", "client_secret", "scope"):
-                if key in sec:
-                    patch_sb[key] = sec[key]
-            bk = backend.model_copy(update=patch_sb) if patch_sb else backend
-            return SberTTSClient(
-                client_id=bk.client_id,
-                client_secret=bk.client_secret,
-                scope=bk.scope,
+                default_sample_rate=default_sample_rate or backend.sample_rate,
+                timeout=timeout_s if timeout_s is not None else backend.timeout_s,
             )
         if provider_name == "mock":
             return MockTTSClient()
@@ -583,11 +427,9 @@ class TTSClientFactory:
 __all__ = [
     "BaseTTSClient",
     "TTSResult",
-    "TTSLitserveHttpError",
-    "LitserveTTSClient",
-    "CloudRuTTSClient",
-    "YandexTTSClient",
-    "SberTTSClient",
+    "TTSInferenceHttpError",
+    "InferenceTTSClient",
+    "OpenAICompatibleTTSClient",
     "MockTTSClient",
     "PronunciationAwareTTSClient",
     "TTSClientFactory",

@@ -3,25 +3,30 @@
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
 from core.ai.models import AIModelRecord, ArtificialAnalysisIndices, LLMModelScore
+from core.ai.models.model_record import model_is_blocked
 from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
+    FREE_POOL_CAPABILITIES,
     LINNEX_LLM_AUTO_MODEL,
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     AICapability,
     linnex_llms_model_ref,
+    provider_display_name,
 )
 from core.ai.scoring import (
     PlatformModelScoreOverlay,
     attach_artificial_analysis,
     compute_platform_model_score,
+    is_pool_aggregator,
     platform_model_score_overlays,
 )
 from core.clients.redis_client import RedisClient
@@ -29,6 +34,7 @@ from core.config.base import BaseSettings
 from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool as llm_provider_is_configured_for_free_pool,
 )
+from core.config.models import LLMConfig
 from core.logging import get_logger
 from core.types import (
     JsonArray,
@@ -45,10 +51,7 @@ logger = get_logger(__name__)
 PLATFORM_FREE_MODELS_CACHE_KEY = "llm:platform:free_models:v1"
 PLATFORM_FREE_MODELS_CACHE_VERSION = 1
 PLATFORM_FREE_MODEL_SOURCE = "platform_free"
-PLATFORM_PAID_FALLBACK_SOURCE = "platform_paid_fallback"
 
-_OPENROUTER_ROUTER_MODEL_ID = "openrouter/free"
-_PROVIDER_ROUTER_MODEL_KEYS = frozenset({("openrouter", _OPENROUTER_ROUTER_MODEL_ID)})
 _FREE_REASON_PRIORITY = {
     "verified_zero_price": 2,
     "account_free_tier": 1,
@@ -68,6 +71,10 @@ class PlatformFreeModelRecord:
     max_tokens: int | None = None
     free_reason: str = "verified_zero_price"
     reasoning_mandatory: bool = False
+
+    @property
+    def aggregator(self) -> bool:
+        return is_pool_aggregator(self.provider, self.id)
 
 
 def _json_str(value: JsonValue | None) -> str | None:
@@ -89,8 +96,9 @@ def _free_reason_priority(free_reason: str) -> int:
     return _FREE_REASON_PRIORITY[free_reason]
 
 
-def _record_sort_key(record: PlatformFreeModelRecord) -> tuple[float, int, int, int, int, int, str, str]:
+def _record_sort_key(record: PlatformFreeModelRecord) -> tuple[bool, float, int, int, int, int, int, str, str]:
     return (
+        not record.aggregator,
         record.score,
         record.context_length or 0,
         int("tools" in record.supported_parameters),
@@ -156,34 +164,23 @@ def compute_platform_free_record_scores(
     return scored
 
 
-def _sort_provider_records(
+def sort_provider_free_records(
     records: Iterable[PlatformFreeModelRecord],
     *,
     max_candidates: int,
     include_provider_router_as_last: bool,
 ) -> list[PlatformFreeModelRecord]:
-    records_list = list(records)
-    if not include_provider_router_as_last:
-        return sort_platform_free_records(records_list, max_candidates=max_candidates)
-
-    pinned_last = [
-        record
-        for record in records_list
-        if (record.provider, record.id) in _PROVIDER_ROUTER_MODEL_KEYS
-    ]
-    normal_records = [
-        record
-        for record in records_list
-        if (record.provider, record.id) not in _PROVIDER_ROUTER_MODEL_KEYS
-    ]
-    sorted_records = sort_platform_free_records(
-        normal_records,
-        max_candidates=max_candidates,
-    )
-    for record in pinned_last:
-        if all(record.provider != existing.provider or record.id != existing.id for existing in sorted_records):
-            sorted_records.append(record)
-    return sorted_records
+    concrete: list[PlatformFreeModelRecord] = []
+    aggregator = None
+    for record in records:
+        if record.aggregator:
+            aggregator = record
+        else:
+            concrete.append(record)
+    result = sort_platform_free_records(concrete, max_candidates=max_candidates)
+    if include_provider_router_as_last and aggregator is not None:
+        result.append(aggregator)
+    return result
 
 
 def platform_free_model_policy_for_provider(provider: str) -> str:
@@ -240,21 +237,24 @@ def platform_free_record_from_model_record(
     )
 
 
+def _pool_reason(provider: str) -> str | None:
+    if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+        return None
+    return "account_free_tier" if provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS else "verified_zero_price"
+
+
 def _free_reason_for_catalog_record(
     record: AIModelRecord,
     *,
     settings: BaseSettings,
 ) -> str | None:
-    if not _text_chat_record(record):
+    reason = _pool_reason(record.provider)
+    if reason is None or model_is_blocked(record.availability_status) or not _text_chat_record(record):
         return None
-    if record.provider in ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS:
-        if not provider_is_configured_for_free_pool(settings, record.provider):
-            return None
-        return "account_free_tier"
-    if record.is_free is True:
-        if record.free_reason in (None, "zero_price_catalog"):
-            return "verified_zero_price"
-        return record.free_reason
+    if reason == "account_free_tier":
+        return reason if provider_is_configured_for_free_pool(settings, record.provider) else None
+    if record.is_free is True and record.free_reason in (None, "zero_price_catalog", reason):
+        return reason
     return None
 
 
@@ -294,7 +294,7 @@ async def persist_catalog_artificial_analysis(
     for record in records:
         if record.artificial_analysis is None:
             continue
-        _ = await AIModelRecord.set(record)
+        _ = await record.save(update_fields=["artificial_analysis"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,9 +323,13 @@ async def fetch_platform_free_pool(
             AICapability.LLM_CHAT,
         )
         if artificial_analysis:
-            catalog_records = attach_artificial_analysis(catalog_records, artificial_analysis)
+            enriched = attach_artificial_analysis(catalog_records, artificial_analysis)
             if persist_artificial_analysis:
-                await persist_catalog_artificial_analysis(catalog_records)
+                await persist_catalog_artificial_analysis([
+                    after for before, after in zip(catalog_records, enriched, strict=True)
+                    if before.artificial_analysis != after.artificial_analysis
+                ])
+            catalog_records = enriched
         catalog.update(_catalog_record_map(catalog_records))
         provider_records = platform_free_records_from_model_records(
             catalog_records,
@@ -336,7 +340,7 @@ async def fetch_platform_free_pool(
             catalog_records=catalog_records,
             overlays=overlays,
         )
-        provider_records = _sort_provider_records(
+        provider_records = sort_provider_free_records(
             provider_records,
             max_candidates=pool_config.max_candidates_per_provider,
             include_provider_router_as_last=pool_config.include_provider_router_as_last_free_fallback,
@@ -402,14 +406,18 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
                 f"platform.free_models.cache.models[{idx}] requires provider and id"
             )
         # Snapshots can outlive a provider retirement or a change of pool policy.
-        if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
+        expected_reason = _pool_reason(provider)
+        if expected_reason is None:
             continue
         score_value = item.get("score")
-        if isinstance(score_value, bool) or not isinstance(score_value, (int, float)):
-            raise ValueError(f"platform.free_models.cache.models[{idx}].score must be numeric")
+        if (isinstance(score_value, bool) or not isinstance(score_value, (int, float))
+                or score_value < 0 or not math.isfinite(score_value)):
+            raise ValueError(f"platform.free_models.cache.models[{idx}].score must be numeric, finite and nonnegative")
         free_reason = _json_str(item.get("free_reason"))
         if free_reason is None:
             raise ValueError(f"platform.free_models.cache.models[{idx}].free_reason is required")
+        if free_reason != expected_reason:
+            continue
         records.append(
             PlatformFreeModelRecord(
                 provider=provider,
@@ -446,6 +454,19 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
     return records
 
 
+def free_options_for_capability(options: list[JsonObject], capability: AICapability) -> list[JsonObject]:
+    """Keep the system selector, but only offer vision pins with confirmed image input."""
+    if capability not in FREE_POOL_CAPABILITIES:
+        return []
+    if capability != AICapability.LLM_VISION:
+        return options
+    return [
+        option for option in options
+        if option["value"] == LINNEX_LLM_AUTO_MODEL
+        or (isinstance(inputs := option.get("input_modalities"), list) and "image" in inputs)
+    ]
+
+
 def linnex_llms_model_options_from_records(
     records: Iterable[PlatformFreeModelRecord],
 ) -> list[JsonObject]:
@@ -465,7 +486,7 @@ def linnex_llms_model_options_from_records(
         items.append(
             {
                 "value": value,
-                "label": f"{record.provider} / {record.id}",
+                "label": f"{provider_display_name(record.provider)} / {record.id}",
                 "kind": "free_model",
                 "provider": record.provider,
                 "model_id": record.id,
@@ -506,11 +527,39 @@ class PlatformFreeModelsCache:
         self._redis: RedisClient = redis_client
         self._settings: BaseSettings = settings
 
-    async def read_records(self) -> list[PlatformFreeModelRecord]:
-        return parse_platform_free_models(await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY))
+    async def read_records(self, llm: LLMConfig) -> list[PlatformFreeModelRecord]:
+        """Apply the consuming process's current policy even to an older Redis snapshot."""
+        if not llm.platform_free_pool.enabled:
+            return []
+        active = {
+            provider for provider in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER
+            if llm_provider_is_configured_for_free_pool(llm, provider)
+        }
+        if not active:
+            return []
+        records = parse_platform_free_models(await self._redis.get(PLATFORM_FREE_MODELS_CACHE_KEY))
+        candidates = [
+            record for record in records if record.provider in active
+            and (not record.aggregator or llm.platform_free_pool.include_provider_router_as_last_free_fallback)
+        ]
+        # A policy change must take effect before the next snapshot refresh,
+        # including when a caller pins a specific free model.
+        catalog = await AIModelRecord.catalog_entries_by_id_unordered({
+            linnex_llms_model_ref(record.provider, record.id) for record in candidates
+        })
+        allowed: list[PlatformFreeModelRecord] = []
+        for candidate in candidates:
+            entry = catalog.get(linnex_llms_model_ref(candidate.provider, candidate.id))
+            if entry is not None and (
+                not entry.usable_for(AICapability.LLM_CHAT)
+                or (candidate.free_reason == "verified_zero_price" and entry.is_free is not True)
+            ):
+                continue
+            allowed.append(candidate)
+        return sort_platform_free_records(allowed, max_candidates=0)
 
     async def read_linnex_llms_model_options(self) -> list[JsonObject]:
-        return linnex_llms_model_options_from_records(await self.read_records())
+        return linnex_llms_model_options_from_records(await self.read_records(self._settings.llm))
 
     async def scored_catalog(
         self, overlays: Mapping[tuple[str, str], PlatformModelScoreOverlay],
@@ -584,7 +633,6 @@ class PlatformFreeModelsCache:
 __all__ = [
     "PLATFORM_FREE_MODEL_SOURCE",
     "PLATFORM_FREE_MODELS_CACHE_KEY",
-    "PLATFORM_PAID_FALLBACK_SOURCE",
     "PlatformFreeModelRecord",
     "PlatformFreeModelsCache",
     "FreePoolSnapshot",
@@ -595,7 +643,9 @@ __all__ = [
     "platform_free_model_policy_for_provider",
     "platform_free_record_from_model_record",
     "platform_free_records_from_model_records",
+    "free_options_for_capability",
     "linnex_llms_model_options_from_records",
     "serialize_platform_free_models",
     "sort_platform_free_records",
+    "sort_provider_free_records",
 ]

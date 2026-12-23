@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.capabilities import (
     CapabilityCallRequest,
@@ -33,7 +34,6 @@ from core.capabilities.sandbox_codegen import invoke_sandbox_codegen
 from core.clients.redis_client import RedisClient
 from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
-from core.config.models import LLMConfig
 from core.context import require_active_company
 from core.context.capability import capability_context
 from core.errors.boundary import PlatformAccessDeniedError
@@ -134,14 +134,12 @@ class PlatformOperations(Operations):
         text_transform_service: TextTransformService,
         redis_client: RedisClient,
         llm_runtime: LLMRuntime,
-        llm: LLMConfig,
     ) -> None:
         self._sandbox_client: SandboxClient = sandbox_client
         self._service_client: ServiceClient = service_client
         self._text_transform_service: TextTransformService = text_transform_service
         super().__init__(redis_client)
         self._llm_runtime: LLMRuntime = llm_runtime
-        self._llm: LLMConfig = llm
         self._handlers: dict[str, CapabilityHandler] = {
             "tools.team_list_members": self._team,
             "tools.team_resolve_user": self._team,
@@ -358,7 +356,7 @@ class PlatformOperations(Operations):
         )
         async with capability_context(request.context):
             return await invoke_llm_complete(
-                self._text_transform_service,
+                self._text_transform_service, turn=ProxyTurn.for_capability(request, kind="text_transform"),
                 prompt=prompt,
                 system=system,
                 provider=provider,
@@ -370,7 +368,7 @@ class PlatformOperations(Operations):
         args = SummarizeTextArgs.model_validate(request.kwargs)
         async with capability_context(request.context):
             return await invoke_text_summarize(
-                self._text_transform_service,
+                self._text_transform_service, turn=ProxyTurn.for_capability(request, kind="text_transform"),
                 text=args.text,
                 instruction=args.instruction,
                 provider=args.provider,
@@ -381,7 +379,9 @@ class PlatformOperations(Operations):
     async def _text_format_markdown(self, request: CapabilityCallRequest) -> JsonObject:
         args = FormatTextMarkdownArgs.model_validate(request.kwargs)
         async with capability_context(request.context):
-            return await invoke_text_format_markdown(self._text_transform_service, text=args.text)
+            return await invoke_text_format_markdown(
+                self._text_transform_service, text=args.text, turn=ProxyTurn.for_capability(request, kind="text_transform"),
+            )
 
     async def _sandbox_codegen(self, request: CapabilityCallRequest) -> JsonObject:
         args = SandboxCodegenCapabilityArgs.model_validate(request.kwargs)
@@ -405,7 +405,7 @@ class PlatformOperations(Operations):
                 if args.task is not None:
                     docs = snapshot.documentation(task=args.task, limit=args.max_doc_chars)
             return await invoke_sandbox_codegen(
-                request, args=args, llm_runtime=self._llm_runtime, llm=self._llm,
+                request, args=args, llm_runtime=self._llm_runtime,
                 sandbox_client=self._sandbox_client, manifest=manifest, docs=docs,
                 cancellation=TaskCancellation(request.context.company_id, request.context.task_id, self._redis_client),
             )

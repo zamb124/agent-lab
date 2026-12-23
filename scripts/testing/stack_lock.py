@@ -6,7 +6,7 @@ import asyncio
 import fcntl
 import os
 import sys
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
 from time import monotonic
 from typing import BinaryIO
@@ -95,7 +95,7 @@ async def _wait(fd: int, started: float) -> None:
 
 
 @asynccontextmanager
-async def stack_lease(*, wait: bool) -> AsyncIterator[BinaryIO]:
+async def stack_lease(*, wait: bool) -> AsyncGenerator[BinaryIO]:
     """Queue in the kernel while the coordinator supervises independent suites."""
     handle, owner = _open()
     with handle:
@@ -106,6 +106,10 @@ async def stack_lease(*, wait: bool) -> AsyncIterator[BinaryIO]:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         _publish(handle, owner, started)
         yield handle
+        # After normal coordinator teardown, a leaked duplicate from a failed
+        # child must not pin the lease. Nested borrowers never unlock the owner.
+        if owner:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 if __name__ == "__main__":

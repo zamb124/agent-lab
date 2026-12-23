@@ -11,6 +11,7 @@ from apps.browser.services.context_factory import ContextFactory
 from apps.browser.services.page_lease_manager import PageLeaseManager
 from core.types import JsonObject
 from tests.browser._runtime import crawl_signature
+from tests.fixtures.chromium import Browsers
 
 
 class Leases:
@@ -30,8 +31,8 @@ class Leases:
 
 
 @pytest_asyncio.fixture
-async def leases(_browser_session: Browser) -> AsyncIterator[Leases]:
-    leases = Leases(_browser_session)
+async def leases(browsers: Browsers) -> AsyncIterator[Leases]:
+    leases = Leases(await browsers.get("chromium"))
     try:
         yield leases
     finally:

@@ -83,16 +83,16 @@ kubectl get events -n platform --sort-by='.lastTimestamp' | tail -30
 - При нехватке места: cleanup накопленных snap revisions: `ssh root@77.91.94.127 'snap set system refresh.retain=2 && snap refresh'`.
 - При проблемах с init.sql: правка `deploy/helm/agent-lab/files/postgres-init.sql` + `make k8s-deploy`. Если PVC уже инициализирован старой версией — init.sql НЕ перезапустится. Решение: `kubectl exec postgres-0 -- psql ...` для миграции вручную или пересоздание PVC (с потерей данных — нужен backup).
 
-## 5. LitServe не стартует на GPU / без GPU
+## 5. Inference не запускается на GPU
 
 **Симптомы:** `nvidia.com/gpu: 0` в Allocatable, под `Pending`, или CrashLoopBackOff с `RuntimeError: cuda not available`.
 
 **Команды:**
 ```bash
-kubectl get pods -n platform -o wide | grep provider-litserve
+kubectl get pods -n platform -o wide | grep inference
 kubectl describe node master | grep -A3 Allocatable
-kubectl describe pod -n platform <litserve-pod>
-kubectl logs -n platform deployment/provider-litserve --tail=200
+kubectl describe pod -n platform <inference-pod>
+kubectl logs -n platform deployment/inference --tail=200
 kubectl get pods -n kube-system -l app.kubernetes.io/name=nvidia-device-plugin
 kubectl logs -n kube-system daemonset/nvidia-device-plugin-daemonset --tail=200
 
@@ -259,7 +259,7 @@ kubectl get sc microk8s-hostpath -o yaml | grep allowVolumeExpansion
 **Решение:**
 - Backup → удалить PVC → пересоздать с большим размером → restore.
 
-## 12. LitServe не шедулится на master
+## 12. Планировщик не назначает Inference на master
 
 **Команды:**
 ```bash

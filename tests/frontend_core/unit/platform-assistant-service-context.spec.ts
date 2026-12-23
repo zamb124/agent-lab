@@ -1,16 +1,31 @@
 import { describe, expect, it } from 'vitest';
+import { FRONTEND_ROUTES, PUBLIC_ROUTE_KEYS } from '../../../apps/frontend/ui/app/frontend-routes.js';
+import { routeChain } from '../../../core/frontend/static/lib/events/reducers/router.js';
 import { buildFrontendAssistantContext } from '../../../apps/frontend/ui/_helpers/platform-assistant-context.js';
 import { buildSyncAssistantContext } from '../../../apps/sync/ui/_helpers/platform-assistant-context.js';
 import { buildRagAssistantContext } from '../../../apps/rag/ui/_helpers/platform-assistant-context.js';
 import { buildOfficeAssistantContext } from '../../../apps/office/ui/_helpers/platform-assistant-context.js';
 import { buildWorktrackerAssistantContext } from '../../../apps/worktracker/ui/_helpers/platform-assistant-context.js';
-import { buildLitserveAssistantContext } from '../../../apps/provider_litserve/ui/_helpers/platform-assistant-context.js';
 import {
     buildLaraFlowsContext,
     flattenLaraFlowsContext,
 } from '../../../apps/flows/ui/_helpers/lara-node-helper.js';
 
 describe('service platform assistant contexts', () => {
+    it('keeps provider management in the private AI Router subtree', () => {
+        const key = 'ai-router-providers';
+        expect(routeChain(FRONTEND_ROUTES, key).map(route => route.key)).toEqual([
+            'dashboard', 'ai-router', key,
+        ]);
+        expect(PUBLIC_ROUTE_KEYS.has(key)).toBe(false);
+        expect(PUBLIC_ROUTE_KEYS.has('product-ai-router')).toBe(true);
+        expect(buildFrontendAssistantContext(key)).toEqual({
+            service: 'frontend',
+            route_key: key,
+            screen: 'ai_router',
+        });
+    });
+
     it('builds compact frontend and provider contexts', () => {
         expect(buildFrontendAssistantContext('api-keys')).toEqual({
             service: 'frontend',
@@ -21,11 +36,6 @@ describe('service platform assistant contexts', () => {
             service: 'frontend',
             route_key: 'ai-router',
             screen: 'ai_router',
-        });
-        expect(buildLitserveAssistantContext('models')).toEqual({
-            service: 'provider_litserve',
-            route_key: 'models',
-            screen: 'models',
         });
     });
 

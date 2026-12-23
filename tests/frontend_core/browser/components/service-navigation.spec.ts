@@ -10,7 +10,6 @@ import { workItemCountsOp } from '@platform/lib/events/resources/work-items.reso
 import { shopOrdersListOp } from '../../../../apps/shop/ui/events/resources/shop.resource.js';
 import '../../../../apps/shop/ui/components/shop-sidebar.js';
 import '../../../../apps/geo/ui/components/geo-sidebar.js';
-import '../../../../apps/provider_litserve/ui/components/litserve-sidebar.js';
 import '../../../../apps/rag/ui/components/rag-sidebar.js';
 import '../../../../apps/worktracker/ui/components/worktracker-sidebar.js';
 
@@ -79,8 +78,6 @@ describe('Service navigation', function () {
     });
 
     it('keeps current, keyboard focus and press distinguishable with forced colors', async () => {
-        const models = await fixture<TestEl>(html`<litserve-sidebar></litserve-sidebar>`);
-        expect(qsa(shadow(models), '[aria-current=page]')).to.have.length(1);
         const geo = await fixture<TestEl>(html`<geo-sidebar collapsed></geo-sidebar>`);
         const current = qs(shadow(geo), 'button[aria-current=page]');
         const frame = qs(shadow(geo), 'platform-service-sidebar');

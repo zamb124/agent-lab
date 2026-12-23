@@ -2,20 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import suppress
-
 import pytest
 
+from apps.frontend.di import FrontendDi
 from core.config.models import MailConfig, MailLivePersonalConfig
 from core.context import set_context
-from core.mail.exceptions import MailError, MailTransportError
 from core.mail.models import (
     INBOX_FOLDER,
-    CompanyMailConnectionUpsertPayload,
     MailAttachment,
     MailboxBinding,
-    MailboxBindingCreatePayload,
-    MailboxBindingKind,
     MailboxSecret,
     MailConnectionScope,
     MailDraftSavePayload,
@@ -25,7 +20,6 @@ from core.mail.models import (
     MailMessageListPayload,
     MailMessageSearchPayload,
     MailMessageStarPayload,
-    MailProvider,
     MailSendPayload,
     MailSyncNowPayload,
     MailThreadPayload,
@@ -37,6 +31,8 @@ from core.mail.ports import MailServerPort
 from core.mail.service import MailService
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
+from tests.core.mail.accounts import personal_payload
+from tests.core.mail.live.company import live_company_binding
 from tests.core.mail.live.poll import poll_fetch_message
 
 pytestmark = [pytest.mark.network, pytest.mark.timeout(240)]
@@ -89,15 +85,7 @@ async def test_personal_healthcheck_a_and_b(
     secret_a, secret_b = mail_personal_pair
     for secret in (secret_a, secret_b):
         health = await mail_personal_service.healthcheck_personal_credentials(
-            PersonalMailboxHealthcheckPayload(
-                email_address=secret.email_address,
-                password=secret.password,
-                imap_host=mail_personal_cfg.imap_host,
-                imap_port=mail_personal_cfg.imap_port,
-                smtp_host=mail_personal_cfg.smtp_host,
-                smtp_port=mail_personal_cfg.smtp_port,
-                use_ssl=mail_personal_cfg.use_ssl,
-            )
+            personal_payload(PersonalMailboxHealthcheckPayload, mail_personal_cfg, secret)
         )
         assert health.imap_ok is True, f"imap_ok failed for {secret.email_address}"
         assert health.smtp_ok is True, f"smtp_ok failed for {secret.email_address}"
@@ -1016,15 +1004,7 @@ async def test_personal_unbind_a(
     )
     secret_a, _secret_b = mail_personal_pair
     binding = await mail_personal_service.connect_personal_mailbox(
-        PersonalMailboxConnectPayload(
-            email_address=secret_a.email_address,
-            password=secret_a.password,
-            imap_host=mail_personal_cfg.imap_host,
-            imap_port=mail_personal_cfg.imap_port,
-            smtp_host=mail_personal_cfg.smtp_host,
-            smtp_port=mail_personal_cfg.smtp_port,
-            use_ssl=mail_personal_cfg.use_ssl,
-        ),
+        personal_payload(PersonalMailboxConnectPayload, mail_personal_cfg, secret_a),
         company_id=company_id,
     )
     connection_id = binding.company_mail_connection_id
@@ -1047,96 +1027,27 @@ async def test_personal_company_coexistence(
     mail_personal_service: MailService,
     mail_personal_cfg: MailLivePersonalConfig,
     mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
-    mail_personal_company_ctx: tuple[str, str, Company, User],
+    frontend_di: FrontendDi,
     mail_live_settings: MailConfig,
-    mail_live_port: MailServerPort,
     mail_quota_sweeper: list[str],
+    unique_id: str,
 ) -> None:
-    system = mail_live_settings.system
-    isp = system.ispmanager
-    if (
-        system.imap_host is None
-        or system.smtp_host is None
-        or isp.base_url is None
-        or isp.authinfo_user is None
-        or isp.authinfo_password is None
-    ):
-        pytest.skip("mail.system ISP incomplete for coexistence test")
-
-    company_id, user_id, company, user = mail_personal_company_ctx
-    set_context(
-        Context(
-            user=user,
-            active_company=company,
-            user_companies=[company],
-            channel="test",
+    secret_a, _ = mail_personal_pair
+    async with live_company_binding(
+        frontend_di, mail_personal_service, mail_live_settings, mail_quota_sweeper, unique_id=unique_id, suffix="a",
+    ) as company_binding:
+        company_id = company_binding.company_id
+        personal_binding = await mail_personal_service.connect_personal_mailbox(
+            personal_payload(PersonalMailboxConnectPayload, mail_personal_cfg, secret_a),
+            company_id=company_id,
         )
-    )
-    secret_a, _secret_b = mail_personal_pair
-    _ = await mail_personal_service.upsert_connection(
-        CompanyMailConnectionUpsertPayload(
-            mail_domain=system.mail_domain,
-            provider=MailProvider.ISPMANAGER,
-            imap_host=system.imap_host,
-            imap_port=system.imap_port,
-            smtp_host=system.smtp_host,
-            smtp_port=system.smtp_port,
-            use_ssl=system.use_ssl,
-            ispmanager_base_url=isp.base_url,
-            ispmanager_authinfo_user=isp.authinfo_user,
-            ispmanager_authinfo_password=isp.authinfo_password,
-        ),
-        company_id=company_id,
-    )
-    local_part = (
-        f"{mail_live_settings.live_test.mailbox_prefix}{company_id[-12:]}"
-        .lower()
-        .replace("_", "-")[:64]
-    )
-    company_binding = await mail_personal_service.bind_mailbox(
-        MailboxBindingCreatePayload(
-            kind=MailboxBindingKind.USER,
-            user_id=user_id,
-            local_part=local_part,
-            password="coexist-temp-pass",
-            provision=True,
-            sync_enabled=True,
-        ),
-        company_id=company_id,
-    )
-    mail_quota_sweeper.append(company_binding.email_address)
-    personal_binding = await mail_personal_service.connect_personal_mailbox(
-        PersonalMailboxConnectPayload(
-            email_address=secret_a.email_address,
-            password=secret_a.password,
-            imap_host=mail_personal_cfg.imap_host,
-            imap_port=mail_personal_cfg.imap_port,
-            smtp_host=mail_personal_cfg.smtp_host,
-            smtp_port=mail_personal_cfg.smtp_port,
-            use_ssl=mail_personal_cfg.use_ssl,
-        ),
-        company_id=company_id,
-    )
-    try:
-        candidates = await mail_personal_service.list_sync_candidates(
-            limit=100,
-            auth_error_cooldown_seconds=0,
-        )
-        ids = {item.mailbox_binding_id for item in candidates}
-        assert company_binding.mailbox_binding_id in ids
-        assert personal_binding.mailbox_binding_id in ids
-    finally:
-        with suppress(MailError, ValueError):
-            await mail_personal_service.unbind_mailbox(
-                personal_binding.mailbox_binding_id,
-                company_id=company_id,
+        try:
+            candidates = await mail_personal_service.list_sync_candidates(
+                limit=100,
+                auth_error_cooldown_seconds=0,
             )
-        with suppress(MailError, ValueError):
-            await mail_personal_service.unbind_mailbox(
-                company_binding.mailbox_binding_id,
-                company_id=company_id,
-            )
-        with suppress(MailError, MailTransportError, ValueError):
-            await mail_live_port.delete_mailbox(company_binding.email_address)
-            if company_binding.email_address in mail_quota_sweeper:
-                mail_quota_sweeper.remove(company_binding.email_address)
+            ids = {item.mailbox_binding_id for item in candidates}
+            assert company_binding.mailbox_binding_id in ids
+            assert personal_binding.mailbox_binding_id in ids
+        finally:
+            await mail_personal_service.unbind_mailbox(personal_binding.mailbox_binding_id, company_id=company_id)

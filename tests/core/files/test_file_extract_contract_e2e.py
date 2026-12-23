@@ -47,7 +47,7 @@ from tests.core.files.golden.store import (
 pytestmark = [
     pytest.mark.asyncio,
     pytest.mark.timeout(120),
-    pytest.mark.usefixtures("file_reader_billing_service"),
+    pytest.mark.usefixtures("office_app"),
 ]
 
 _PARAGRAPH = ExtractBlockKind.PARAGRAPH

@@ -307,6 +307,7 @@ class AIProvidersCapabilityUpdate(BaseModel):
     voice: str | None = None
     language: str | None = None
     sample_rate: int | None = None
+    response_format: Literal["wav", "mp3", "ogg", "pcm", "lpcm"] | None = None
 
 
 class CustomProviderCreate(BaseModel):

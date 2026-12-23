@@ -4,11 +4,11 @@
 
 from __future__ import annotations
 
-from typing import ClassVar, Literal, Self
+from typing import Annotated, ClassVar, Literal, Self
 from urllib.parse import urlparse
 
 from pydantic import (
-        BaseModel,
+    BaseModel,
     ConfigDict,
     Field,
     field_validator,
@@ -21,8 +21,7 @@ from core.ai.providers import (
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
     LLM_PROVIDER_SMOKE_MODELS,
-    OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
-    OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS,
+    PROVIDER_INFERENCE,
     AICapability,
     validate_platform_provider_for_capability,
 )
@@ -346,7 +345,6 @@ class ServerConfig(BaseModel):
     shop_service_url: str | None = None
     geo_service_url: str | None = None
     realtime_service_url: str | None = None
-    provider_litserve_service_url: str | None = None
     voice_service_url: str | None = None
     sandbox_service_url: str | None = None
     router_service_url: str | None = None
@@ -377,7 +375,6 @@ class ServerConfig(BaseModel):
         "office": 8008,
         "browser": 8009,
         "search": 8010,
-        "provider_litserve": 8014,
         "voice": 8015,
         "worktracker": 8021,
         "secrets": 8022,
@@ -405,8 +402,6 @@ class ServerConfig(BaseModel):
             return url.strip()
 
         default_port = self._default_ports[service]
-        if service == "provider_litserve":
-            return f"http://127.0.0.1:{default_port}"
         return f"http://localhost:{default_port}"
 
     def _configured_service_url(self, service: str) -> str | None:
@@ -443,8 +438,6 @@ class ServerConfig(BaseModel):
                 return self.geo_service_url
             case "realtime":
                 return self.realtime_service_url
-            case "provider_litserve":
-                return self.provider_litserve_service_url
             case "voice":
                 return self.voice_service_url
             case "sandbox":
@@ -518,28 +511,19 @@ class CloudRuSTTConfig(BaseModel):
 # ---------------------------------------------------------------------------
 
 
-class LitserveSpeechBackendConfig(BaseModel):
-    """HTTP-настройки backend `provider-litserve` для STT/TTS/VAD."""
+class InferenceSpeechBackendConfig(BaseModel):
+    """HTTP-настройки backend `inference` для STT/TTS/VAD."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = True
-    base_url: str | None = Field(
-        default=None,
-        description=(
-            "Явный override базового URL provider-litserve (без trailing slash) для "
-            "/v1/audio/transcriptions, /v1/audio/speech, /v1/audio/vad. "
-            "None — канонический ``server.provider_litserve_service_url`` "
-            "(``provider_litserve_service_url()``)."
-        ),
-    )
     timeout_s: float = Field(
         default=120.0,
         gt=0.0,
         description=(
-            "Таймаут HTTP к provider-litserve (секунды). Локальный TTS может "
+            "Таймаут запроса через Router (секунды). Локальный TTS может "
             "держать ответ дольше 60 с при холодном старте модели; при необходимости поднять через "
-            "VOICE__STT__LITSERVE__TIMEOUT_S / VOICE__TTS__LITSERVE__TIMEOUT_S / VOICE__VAD__LITSERVE__TIMEOUT_S."
+            "VOICE__STT__INFERENCE__TIMEOUT_S / VOICE__TTS__INFERENCE__TIMEOUT_S / VOICE__VAD__INFERENCE__TIMEOUT_S."
         ),
     )
 
@@ -559,95 +543,22 @@ class CloudRuTTSBackendConfig(BaseModel):
     timeout_s: float = Field(default=120.0, gt=0.0)
 
 
-class YandexSTTBackendConfig(BaseModel):
-    """Yandex SpeechKit STT (REST). Stub до получения ключей."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    api_key: str | None = None
-    folder_id: str | None = None
-    base_url: str = "https://stt.api.cloud.yandex.net/speech/v1/stt:recognize"
-    model: str = "general"
-    timeout_s: float = Field(default=120.0, gt=0.0)
-
-
-class YandexTTSBackendConfig(BaseModel):
-    """Yandex SpeechKit TTS (REST). Stub до получения ключей."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    api_key: str | None = None
-    folder_id: str | None = None
-    base_url: str = "https://tts.api.cloud.yandex.net/speech/v1/tts:synthesize"
-    voice: str = "ermil"
-    response_format: Literal["wav", "mp3", "ogg", "pcm", "lpcm"] = "lpcm"
-    sample_rate: int = Field(default=48000, gt=0)
-    timeout_s: float = Field(default=60.0, gt=0.0)
-
-
-class SberSTTBackendConfig(BaseModel):
-    """Sber SmartSpeech STT (REST). Stub до получения ключей."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    client_id: str | None = None
-    client_secret: str | None = None
-    auth_url: str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
-    base_url: str = "https://smartspeech.sber.ru/rest/v1/speech:recognize"
-    scope: str = "SALUTE_SPEECH_PERS"
-    model: str = "general"
-    timeout_s: float = Field(default=120.0, gt=0.0)
-
-
-class SberTTSBackendConfig(BaseModel):
-    """Sber SmartSpeech TTS (REST). Stub до получения ключей."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = False
-    client_id: str | None = None
-    client_secret: str | None = None
-    auth_url: str = "https://ngw.devices.sberbank.ru:9443/api/v2/oauth"
-    base_url: str = "https://smartspeech.sber.ru/rest/v1/text:synthesize"
-    scope: str = "SALUTE_SPEECH_PERS"
-    voice: str = "May_24000"
-    response_format: Literal["wav", "mp3", "ogg", "pcm"] = "wav"
-    sample_rate: int = Field(default=24000, gt=0)
-    timeout_s: float = Field(default=60.0, gt=0.0)
-
-
-class LocalSileroVADBackendConfig(BaseModel):
-    """Локальный Silero VAD (in-process, без HTTP к provider-litserve)."""
-
-    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
-
-    enabled: bool = True
-    hf_model_id: str = "snakers4/silero-vad"
-    sample_rate: int = Field(default=16000, gt=0)
-    threshold: float = Field(default=0.5, ge=0.0, le=1.0)
-    min_speech_ms: int = Field(default=300, ge=0)
-    min_silence_ms: int = Field(default=500, ge=0)
-
-
 class STTProvidersConfig(BaseModel):
     """Унифицированный конфиг STT для voice/flows/eval/sync.
 
     Поле `provider` — deployment-default (per-process). Per-company
-    перекрывается записью в `company_voice_providers`, per-call — через
+    перекрывается профилем `ai_providers.voice_stt`, per-call — через
     `SpeechOverride`.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider: SpeechProvider = "litserve"
+    provider: SpeechProvider = "inference"
     default_model: str | None = Field(
         default=None,
         description=(
             "OpenAI-совместимый id модели по умолчанию для выбранного "
-            "провайдера (например `gigaam-v3` для litserve)."
+            "провайдера (например `gigaam-v3` для inference)."
         ),
     )
     default_language: str = "ru"
@@ -676,10 +587,8 @@ class STTProvidersConfig(BaseModel):
             "запускать batch-распознавание для partial."
         ),
     )
-    litserve: LitserveSpeechBackendConfig = Field(default_factory=LitserveSpeechBackendConfig)
+    inference: InferenceSpeechBackendConfig = Field(default_factory=InferenceSpeechBackendConfig)
     cloud_ru: CloudRuSTTConfig = Field(default_factory=CloudRuSTTConfig)
-    yandex: YandexSTTBackendConfig = Field(default_factory=YandexSTTBackendConfig)
-    sber: SberSTTBackendConfig = Field(default_factory=SberSTTBackendConfig)
 
 
 class TTSPronunciationConfig(BaseModel):
@@ -695,7 +604,7 @@ class TTSProvidersConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider: SpeechProvider = "litserve"
+    provider: SpeechProvider = "inference"
     default_model: str | None = Field(
         default=None,
         description="OpenAI-совместимый id модели по умолчанию (например `qwen3-tts-1.7b-customvoice-ru`).",
@@ -707,10 +616,8 @@ class TTSProvidersConfig(BaseModel):
     lookahead_tokens: int = Field(default=20, ge=0)
     pronunciation_seed_enabled: bool = True
     pronunciation: TTSPronunciationConfig = Field(default_factory=TTSPronunciationConfig)
-    litserve: LitserveSpeechBackendConfig = Field(default_factory=LitserveSpeechBackendConfig)
+    inference: InferenceSpeechBackendConfig = Field(default_factory=InferenceSpeechBackendConfig)
     cloud_ru: CloudRuTTSBackendConfig = Field(default_factory=CloudRuTTSBackendConfig)
-    yandex: YandexTTSBackendConfig = Field(default_factory=YandexTTSBackendConfig)
-    sber: SberTTSBackendConfig = Field(default_factory=SberTTSBackendConfig)
 
 
 class VADProvidersConfig(BaseModel):
@@ -724,8 +631,8 @@ class VADProvidersConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider: VadProvider = "silero_local"
-    default_model: str | None = None
+    provider: VadProvider = "inference"
+    default_model: str | None = "silero-vad-v5"
     default_sample_rate: int = Field(default=16000, gt=0)
     default_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     echo_compensation: float = Field(default=0.2, ge=0.0, le=1.0)
@@ -775,8 +682,7 @@ class VADProvidersConfig(BaseModel):
         ),
     )
 
-    litserve: LitserveSpeechBackendConfig = Field(default_factory=LitserveSpeechBackendConfig)
-    silero_local: LocalSileroVADBackendConfig = Field(default_factory=LocalSileroVADBackendConfig)
+    inference: InferenceSpeechBackendConfig = Field(default_factory=InferenceSpeechBackendConfig)
 
 
 class VoiceDiagnosticsConfig(BaseModel):
@@ -946,7 +852,7 @@ class EmbeddingApiConfig(BaseModel):
     model: str = "qwen/qwen3-embedding-0.6b"
     dimension: int = 1024
     # Явный override корня ``…/v1``: при ``provider=openrouter`` пусто — из ``llm``;
-    # при ``provider=provider_litserve`` пусто — из ``server.provider_litserve_service_url`` + ``/v1``.
+    # Локальные модели получают маршрут только от Router.
     base_url: str | None = None
     mrl_output_dimension: int | None = Field(
         default=None,
@@ -971,11 +877,7 @@ class EmbeddingConfig(BaseModel):
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    provider: str = "provider_litserve"
-    mock: bool = Field(
-        default=False,
-        description="Детерминированный embedding-клиент без внешнего API. В тестовом контуре включён и без этого флага.",
-    )
+    provider: str = "inference"
     api: EmbeddingApiConfig = Field(default_factory=EmbeddingApiConfig)
 
     @field_validator("provider")
@@ -983,37 +885,37 @@ class EmbeddingConfig(BaseModel):
     def _provider_supports_embedding(cls, value: str) -> str:
         return validate_platform_provider_for_capability(value, AICapability.EMBEDDING)
 
+    @model_validator(mode="after")
+    def _check_transport(self) -> Self:
+        if self.provider == PROVIDER_INFERENCE and self.api.base_url is not None:
+            raise ValueError("Local embedding transport belongs to Router")
+        return self
+
 
 class RAGProviderConfig(BaseModel):
     """Конфигурация одного RAG провайдера"""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = False
     api_key: str | None = None  # API ключ провайдера (например Agentset API)
     base_url: str | None = None
     timeout: int = 60
 
-    # Специфика PgVector
-    db_url: str | None = None
-
-    # Provider-level ключ эмбеддингов pgvector; иначе используется ключ активного LLM provider.
+    # Ключ модели pgvector для контура допуска Router. По умолчанию используется ключ провайдера модели.
     embedding_api_key: str | None = None
-    # Средняя цена за 1M токенов (в рублях). ~$0.05 ≈ 5₽
-    embedding_cost_per_1m_tokens: float = 5.0
-    # Наценка платформы на embedding (1.1 = +10%)
-    embedding_platform_markup: float = 1.1
-
-    extra_params: JsonObject = Field(default_factory=dict)
 
 
 class RerankerApiRuntimeConfig(BaseModel):
     """
     HTTP-реранкер: таймаут и опционально полный URL эндпоинта (override).
 
-    При ``provider=provider_litserve`` URL по умолчанию строится из ``server.provider_litserve_service_url`` + ``/v1/rerank``.
+    При ``provider=inference`` URL по умолчанию строится из ``Router`` + ``/v1/rerank``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
+    model: str = "qwen/qwen3-reranker-0.6b"
     base_url: str | None = None
     timeout_seconds: float = 60.0
 
@@ -1024,10 +926,8 @@ class RerankerRuntimeConfig(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     enabled: bool = True
-    provider: str = "provider_litserve"
+    provider: str = "inference"
     api: RerankerApiRuntimeConfig | None = Field(default_factory=RerankerApiRuntimeConfig)
-    # Биллинг: span rerank.{model} с quantity в токенах (tiktoken), цена из billing.resource_base_prices.rerank
-    billing_model_id: str = "rerank"
 
     @field_validator("provider")
     @classmethod
@@ -1035,9 +935,12 @@ class RerankerRuntimeConfig(BaseModel):
         return validate_platform_provider_for_capability(value, AICapability.RERANK)
 
     @model_validator(mode="after")
-    def _require_api_object_for_provider_litserve(self) -> Self:
-        if self.provider == "provider_litserve" and self.api is None:
-            raise ValueError("rag.reranker.api is required for provider_litserve")
+    def _require_api_object_for_inference(self) -> Self:
+        if self.provider == PROVIDER_INFERENCE:
+            if self.api is None:
+                raise ValueError("rag.reranker.api is required for inference")
+            if self.api.base_url is not None:
+                raise ValueError("Local reranking transport belongs to Router")
         return self
 
     @property
@@ -1056,7 +959,23 @@ class RerankerRuntimeConfig(BaseModel):
         return 60.0
 
 
-class ProviderLitserveSTTModelEntry(BaseModel):
+# AutoConfig loads Python code for this adapter. Pin the code and weights together.
+GIGAAM_CODE_REVISION = "7655ad717f8122257385bb4b2f373db3697e8680"
+
+
+class InferenceTextModelEntry(BaseModel):
+    """Публичное имя текстовой модели и параметры одной ревизии весов."""
+
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
+
+    api_model_id: str = Field(min_length=1)
+    hf_model_id: str = Field(min_length=1)
+    revision: str | None = Field(default=None, min_length=1)
+    dimension: int | None = Field(default=None, gt=0)
+    context_length: int | None = Field(default=None, gt=0)
+
+
+class InferenceSTTModelEntry(BaseModel):
     """Описание одной STT-модели провайдера (api id ↔ HF id + параметры весов)."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -1069,7 +988,7 @@ class ProviderLitserveSTTModelEntry(BaseModel):
     )
     revision: str | None = Field(
         default=None,
-        description="HF-ветка/тэг (например, e2e_rnnt для GigaAM v3).",
+        description="Ревизия весов. GigaAM использует закреплённый код.",
     )
     backend: Literal["gigaam", "huggingface_ctc", "whisper"] = Field(
         default="gigaam",
@@ -1079,6 +998,15 @@ class ProviderLitserveSTTModelEntry(BaseModel):
             "whisper (AutoModelForSpeechSeq2Seq pipeline)."
         ),
     )
+
+
+    @model_validator(mode="after")
+    def pin_gigaam(self) -> Self:
+        if self.backend == "gigaam" and self.hf_model_id == "ai-sage/GigaAM-v3":
+            if self.revision is not None and self.revision != GIGAAM_CODE_REVISION:
+                raise ValueError("Unsupported GigaAM code revision")
+            self.revision = GIGAAM_CODE_REVISION
+        return self
 
 
 # Спикеры checkpoint-а ``Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice`` (``talker_config.spk_id``).
@@ -1111,10 +1039,10 @@ QWEN3_TTS_LANGUAGE_BY_LOCALE: dict[str, str] = {
 }
 
 # Частоты ответа локального TTS: нативный выход модели 24 kHz ресемплируется в любую из них.
-LITSERVE_TTS_SAMPLE_RATE_IDS: tuple[int, ...] = (8000, 16000, 24000, 44100, 48000)
+INFERENCE_TTS_SAMPLE_RATE_IDS: tuple[int, ...] = (8000, 16000, 24000, 44100, 48000)
 
 
-class ProviderLitserveTTSModelEntry(BaseModel):
+class InferenceTTSModelEntry(BaseModel):
     """Описание одной TTS-модели Qwen3-TTS CustomVoice (api id ↔ HF id + параметры синтеза)."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
@@ -1134,14 +1062,14 @@ class ProviderLitserveTTSModelEntry(BaseModel):
         description=(
             "ISO 639-1 (две буквы): язык синтеза из ``QWEN3_TTS_LANGUAGE_BY_LOCALE``. "
             "При совпадении с языком сессии TTS в voice_resolver "
-            "(query `language` WebSocket или company_voice_providers.tts) выбирается эта запись "
+            "(query `language` WebSocket или ai_providers.voice_tts) выбирается эта запись "
             "каталога вместо tier-default."
         ),
     )
     sample_rate: int | None = Field(
         default=None,
         description=(
-            "Sample rate ответа по умолчанию из ``LITSERVE_TTS_SAMPLE_RATE_IDS`` "
+            "Sample rate ответа по умолчанию из ``INFERENCE_TTS_SAMPLE_RATE_IDS`` "
             "(нативный выход модели 24 kHz ресемплируется)."
         ),
     )
@@ -1152,7 +1080,7 @@ class ProviderLitserveTTSModelEntry(BaseModel):
     tts_input_steps: tuple[str, ...] = Field(
         default=(),
         description=(
-            "Именованные шаги подготовки текста после Unicode-нормализации на стороне LitServe. "
+            "Именованные шаги подготовки текста после Unicode-нормализации на стороне Inference. "
             "Реестр шагов — ``core.utils.tts_input_steps.TTS_INPUT_STEP_REGISTRY``."
         ),
     )
@@ -1217,8 +1145,8 @@ class ProviderLitserveTTSModelEntry(BaseModel):
     def sample_rate_must_be_supported(self) -> Self:
         if self.sample_rate is None:
             return self
-        if self.sample_rate not in LITSERVE_TTS_SAMPLE_RATE_IDS:
-            allowed = ", ".join(str(sr) for sr in LITSERVE_TTS_SAMPLE_RATE_IDS)
+        if self.sample_rate not in INFERENCE_TTS_SAMPLE_RATE_IDS:
+            allowed = ", ".join(str(sr) for sr in INFERENCE_TTS_SAMPLE_RATE_IDS)
             raise ValueError(f"TTS sample_rate={self.sample_rate}: allowed: {allowed}")
         return self
 
@@ -1249,18 +1177,13 @@ class ProviderLitserveTTSModelEntry(BaseModel):
         return self
 
 
-class ProviderLitserveVADModelEntry(BaseModel):
+class InferenceVADModelEntry(BaseModel):
     """Описание одной VAD-модели (api id ↔ HF id + параметры детекции)."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     api_model_id: str
     hf_model_id: str
-    revision: str | None = None
-    backend: Literal["silero"] = Field(
-        default="silero",
-        description="Runtime-адаптер VAD (silero). Расширяется по мере добавления моделей.",
-    )
     sample_rate: int | None = Field(
         default=None,
         ge=8000,
@@ -1290,23 +1213,23 @@ class TextTransformsConfig(BaseModel):
     )
 
 
-class ProviderLitserveInfraConfig(BaseModel):
+class InferenceInfraConfig(BaseModel):
     """
-    Деплой локального OpenAI-совместимого LitServe: один HTTP-порт, локальные не-LLM воркеры.
+    Деплой локального OpenAI-совместимого Inference: один HTTP-порт, локальные не-LLM воркеры.
 
-    Относится к процессу ``apps.provider_litserve.main``, не к доменному ``rag.reranker``.
-    Переопределение деплоя: ``services.provider_litserve``; ENV: ``PROVIDER_LITSERVE__INFRA__*``.
+    Относится к процессу ``apps.inference.main``, не к доменному ``rag.reranker``.
+    Переопределение деплоя: ``services.inference``; ENV: ``INFERENCE__INFRA__*``.
     """
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    backend: Literal["placeholder", "flagllm"] = "flagllm"
+    backend: Literal["placeholder", "transformers"] = "transformers"
     host: str = "0.0.0.0"
     gateway_port: int = 8014
     accelerator: Literal["auto", "cpu", "cuda", "mps"] = Field(
         default="auto",
         description=(
-            "Устройство воркеров LitServe: auto — CUDA при доступности torch.cuda иначе CPU (или MPS на Apple); "
+            "Устройство воркеров Inference: auto — CUDA при доступности torch.cuda иначе CPU (или MPS на Apple); "
             "cuda — cuda:0; на GPU-ноде с Docker передайте через compose --gpus и драйвер на хосте."
         ),
     )
@@ -1321,25 +1244,26 @@ class ProviderLitserveInfraConfig(BaseModel):
     rerank_accelerator: Literal["auto", "cpu", "cuda", "mps"] = Field(
         default="auto",
         description=(
-            "Устройство только для POST /v1/rerank (FlagLLM реранкер). "
+            "Устройство только для POST /v1/rerank (Qwen3 реранкер). "
             "auto — то же, что глобальный accelerator для воркера; "
             "cpu — принудительно CPU (разгрузка VRAM под STT на малой карте)."
         ),
     )
-    workers_per_device: int = 1
-    request_timeout_seconds: float = 300.0
-    fast_queue: bool = False
+    queue_capacity: int = Field(default=64, ge=1, le=4096)
+    reserve_mib: int = Field(default=768, ge=0)
+    ram_reserve_mib: int = Field(default=512, ge=0)
+    disk_reserve_mib: int = Field(default=1024, ge=0)
+    working_set_mib: dict[str, Annotated[int, Field(ge=0)]] = Field(default_factory=dict)
+    request_timeout_seconds: float = Field(default=300, gt=0)
 
     max_passages: int = 128
     max_query_chars: int = 16384
     max_passage_chars: int = 64000
-    max_length: int = 8192
-    model_batch_size: int = 4
-    rerank_model_id: str = "Qwen/Qwen3-Reranker-0.6B"
+    max_length: int = Field(default=8192, gt=0, description="Лимит токенов текстового пакета с учётом padding.")
+    model_batch_size: int = Field(default=4, gt=0)
 
     use_fp16: bool = True
     use_bf16: bool = False
-    normalize_scores: bool = True
 
     embedding_use_bf16: bool = Field(
         default=True,
@@ -1350,30 +1274,41 @@ class ProviderLitserveInfraConfig(BaseModel):
         ),
     )
 
-    embedding_model_id: str = "Qwen/Qwen3-Embedding-0.6B"
-    embedding_openai_model_id: str = "qwen/qwen3-embedding-0.6b"
-    rerank_openai_model_id: str = "qwen/qwen3-reranker-0.6b"
-    embedding_model_ids: list[str] = Field(default_factory=list)
-    rerank_model_ids: list[str] = Field(default_factory=list)
-    embedding_dimension: int | None = None
-
-    stt_models: list["ProviderLitserveSTTModelEntry"] = Field(
+    embedding_models: list[InferenceTextModelEntry] = Field(
         default_factory=lambda: [
-            ProviderLitserveSTTModelEntry(
+            InferenceTextModelEntry(
+                api_model_id="qwen/qwen3-embedding-0.6b",
+                hf_model_id="Qwen/Qwen3-Embedding-0.6B",
+                revision="97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3",
+                dimension=1024,
+            ),
+        ],
+    )
+    rerank_models: list[InferenceTextModelEntry] = Field(
+        default_factory=lambda: [
+            InferenceTextModelEntry(
+                api_model_id="qwen/qwen3-reranker-0.6b",
+                hf_model_id="Qwen/Qwen3-Reranker-0.6B",
+                revision="e61197ed45024b0ed8a2d74b80b4d909f1255473",
+            ),
+        ],
+    )
+    stt_models: list["InferenceSTTModelEntry"] = Field(
+        default_factory=lambda: [
+            InferenceSTTModelEntry(
                 api_model_id="gigaam-v3-rnnt-ru",
                 hf_model_id="ai-sage/GigaAM-v3",
-                revision="e2e_rnnt",
             ),
         ],
         description=(
             "Полный список STT-моделей провайдера. Каждый элемент описывает одну модель "
             "(api id для /v1/audio/transcriptions, hf id для весов, опциональная revision). "
-            "Дефолт — самая старая ready-запись каталога. Расширяется из UI /litserve/models."
+            "Размещения управляются в консоли Router."
         ),
     )
-    tts_models: list["ProviderLitserveTTSModelEntry"] = Field(
+    tts_models: list["InferenceTTSModelEntry"] = Field(
         default_factory=lambda: [
-            ProviderLitserveTTSModelEntry(
+            InferenceTTSModelEntry(
                 api_model_id="qwen3-tts-1.7b-customvoice-ru",
                 hf_model_id="Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice",
                 voice="serena",
@@ -1384,12 +1319,12 @@ class ProviderLitserveInfraConfig(BaseModel):
         description=(
             "Полный список TTS-моделей провайдера. Каждый элемент описывает одну модель "
             "(api id для /v1/audio/speech, hf id весов, voice, synthesis_locale, sample_rate). "
-            "Дефолт — самая старая ready-запись каталога. Расширяется из UI /litserve/models."
+            "Размещения управляются в консоли Router."
         ),
     )
-    vad_models: list["ProviderLitserveVADModelEntry"] = Field(
+    vad_models: list["InferenceVADModelEntry"] = Field(
         default_factory=lambda: [
-            ProviderLitserveVADModelEntry(
+            InferenceVADModelEntry(
                 api_model_id="silero-vad-v5",
                 hf_model_id="snakers4/silero-vad",
                 sample_rate=16000,
@@ -1399,31 +1334,23 @@ class ProviderLitserveInfraConfig(BaseModel):
         description=(
             "Полный список VAD-моделей провайдера. Каждый элемент описывает одну модель "
             "(api id для /v1/audio/vad, hf id, sample_rate, threshold). "
-            "Дефолт — самая старая ready-запись каталога. Расширяется из UI /litserve/models."
+            "Размещения управляются в консоли Router."
         ),
     )
     enabled_workers: list[Literal["embedding", "rerank", "stt", "tts", "vad"]] = Field(
         default_factory=list,
-        description="Явный список LitServe-воркеров процесса. Пусто — embedding/rerank/stt/tts/vad.",
+        description="Явный список Inference-воркеров процесса. Пусто — embedding/rerank/stt/tts/vad.",
     )
 
     hf_token: str | None = None
 
 
-class ProviderLitserveConfig(BaseModel):
-    """Локальные модели LitServe: embeddings, rerank, speech."""
+class InferenceConfig(BaseModel):
+    """Локальные модели Inference: embeddings, rerank, speech."""
 
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
-    infra: ProviderLitserveInfraConfig = Field(default_factory=ProviderLitserveInfraConfig)
-    lit_server_api_key: str | None = Field(
-        default=None,
-        description=(
-            "Ключ для ``Authorization: Bearer`` на ``/v1`` provider_litserve. На самом поде "
-            "его проверяет LitServe (env ``LIT_SERVER_API_KEY``); здесь — клиентская копия "
-            "для platform-клиентов (voice/embedding/rerank/models list). Пусто — ``/v1`` без ключа."
-        ),
-    )
+    infra: InferenceInfraConfig = Field(default_factory=InferenceInfraConfig)
 
 
 class RagTtlConfig(BaseModel):
@@ -1455,7 +1382,7 @@ class RagTtlConfig(BaseModel):
     )
     reembed_enabled: bool = Field(
         default=True,
-        description="Фоновая перевекторизация чанков с embedding_model IS NULL.",
+        description="Подготовка и публикация индекса для выбранной компанией модели эмбеддингов.",
     )
     reembed_cron: str = Field(
         default="*/5 * * * *",
@@ -1506,6 +1433,16 @@ class RAGConfig(BaseModel):
         default_factory=RagTtlConfig,
         description="TTL индексируемых документов и периодическая очистка.",
     )
+
+    @field_validator("providers")
+    @classmethod
+    def _validate_provider_settings(cls, providers: dict[str, RAGProviderConfig]) -> dict[str, RAGProviderConfig]:
+        for name, provider in providers.items():
+            if name == "pgvector" and (provider.base_url is not None or provider.api_key is not None):
+                raise ValueError("pgvector uses database.rag_url and Router for embeddings")
+            if name != "pgvector" and provider.embedding_api_key is not None:
+                raise ValueError("embedding_api_key applies only to pgvector")
+        return providers
 
     def get_enabled_provider_key(self, override: str | None = None) -> str:
         """Имя провайдера из ``override`` или ``default_provider`` с проверкой ``rag.enabled`` и ``providers[name].enabled``."""
@@ -1950,6 +1887,7 @@ class GoogleLLMProviderConfig(BaseModel):
     api_key: str | None = Field(default=None)
     api_keys: list[str] | None = Field(default=None)
     base_url: str = Field(default=LLM_PROVIDER_DEFAULT_BASE_URLS["google"])
+    native_base_url: str = Field(default="https://generativelanguage.googleapis.com/v1beta")
     models_url: str = Field(default=LLM_PROVIDER_DEFAULT_MODELS_URLS["google"])
     smoke_model: str = Field(default=LLM_PROVIDER_SMOKE_MODELS["google"])
     image_models: list[str] = Field(default_factory=list)
@@ -2048,28 +1986,6 @@ class ModelConfig(BaseModel):
     context_length: int | None = Field(default=None, gt=0)
 
 
-class PlatformFreePoolPaidFallbackConfig(BaseModel):
-    """Paid reserve route used only after verified free candidates are unavailable."""
-
-    provider: str = Field(default="openrouter")
-    model: str = Field(default="qwen/qwen-2.5-7b-instruct")
-
-    @field_validator("provider", "model", mode="before")
-    @classmethod
-    def _strip_required_string(cls, value: JsonValue) -> str:
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError("provider/model must be non-empty strings")
-        return value.strip()
-
-    @field_validator("provider")
-    @classmethod
-    def _provider_must_be_platform_llm_provider(cls, value: str) -> str:
-        if value not in OPENAI_COMPATIBLE_LLM_PROVIDER_SLUGS:
-            allowed = ", ".join(OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER)
-            raise ValueError(f"provider must be one of: {allowed}")
-        return value
-
-
 class PlatformFreePoolConfig(BaseModel):
     """Platform default-route via provider-neutral verified free model catalog."""
 
@@ -2096,9 +2012,6 @@ class PlatformFreePoolConfig(BaseModel):
         ge=0.0,
         description="Redis TTL cooldown модели после отказа до первого чанка; 429 берёт Retry-After.",
     )
-    paid_fallback: PlatformFreePoolPaidFallbackConfig = Field(
-        default_factory=PlatformFreePoolPaidFallbackConfig
-    )
     max_candidates_per_provider: int = Field(default=20, ge=1, le=100)
     max_candidates_total: int = Field(default=50, ge=1, le=200)
     include_provider_router_as_last_free_fallback: bool = Field(default=True)
@@ -2124,10 +2037,6 @@ class LLMConfig(BaseModel):
         ),
     )
     default_model: str = Field(default=LINNEX_LLM_AUTO_MODEL)
-    vision_model: str = Field(
-        default=LINNEX_LLM_AUTO_MODEL,
-        description="Модель для multimodal/vision запросов",
-    )
     temperature: float = Field(default=0.2)
     max_tokens: int | None = Field(default=None)
     timeout: float = Field(default=300.0)
@@ -2151,7 +2060,7 @@ class LLMConfig(BaseModel):
         description=(
             "Как выбирать модель при LLM-вызове без model/provider: configured — "
             "settings.llm.default_model; platform_free_pool — Redis-кэш verified free "
-            "моделей провайдеров + paid_fallback."
+            "моделей провайдеров."
         ),
     )
     platform_free_pool: PlatformFreePoolConfig = Field(default_factory=PlatformFreePoolConfig)
@@ -2707,7 +2616,7 @@ def default_billing_resource_base_prices() -> dict[str, dict[str, float]]:
     Ключи верхнего уровня — категория первого сегмента resource_name (формат category:resource).
     Внутри категории: имя ресурса или "*" для цены по умолчанию.
 
-    - llm: модели (трейсы llm.*, flows.llm_resource.*, flows.llm.*). "*" — типично руб/токен.
+    - llm: модели (трейсы llm.*). "*" — типично руб/токен.
     - Для USD-расхода действует коэффициент tariff_prices[plan]["billing"]["rub"] или ["*"].
     - embedding: RAG эмбеддинги (rag.embed.*).
     - rerank: реранк RAG за токен (spans rerank.{model}, resource из атрибута span; byok — 0).
@@ -2835,66 +2744,21 @@ class VoiceBargeInSettings(BaseModel):
     smart_turn_command_words: list[str] = Field(
         default_factory=lambda: ["стоп", "хватит", "подожди", "стой"]
     )
-    flush_timeout_ms: int = 200
     cooldown_ms: int = 300
 
 
 class VoiceQueueSettings(BaseModel):
     """Настройки размеров внутренних очередей голосовой сессии."""
 
-    audio_in_size: int = 1024
-    audio_out_size: int = 256
-    text_size: int = 256
-    synthesis_size: int = 64
-
-
-class YouTubeConfig(BaseModel):
-    """Конфигурация скачивания аудио с YouTube через yt-dlp."""
-
-    max_duration_seconds: int = Field(
-        default=7200,
-        ge=60,
-        description="Максимальная длительность видео для скачивания (сек).",
-    )
-    preferred_codec: str = Field(
-        default="mp3",
-        description="Кодек для извлечения аудио (mp3, aac, wav).",
-    )
-    preferred_quality: str = Field(
-        default="64",
-        description="Качество аудио (kbps).",
-    )
-    socket_timeout: int = Field(
-        default=30,
-        ge=5,
-        description="Таймаут сетевых операций yt-dlp (сек).",
-    )
+    audio_in_size: int = Field(default=1024, ge=1)
+    synthesis_size: int = Field(default=64, ge=1)
 
 
 class MediaTranscriberConfig(BaseModel):
-    """Конфигурация единого медиа-пайплайна транскрипции."""
+    """Параметры нарезки файлов для распознавания речи."""
 
-    max_file_size_bytes: int = Field(
-        default=500 * 1024 * 1024,
-        ge=1024,
-        description="Максимальный размер файла для транскрипции (байт).",
-    )
-    default_language: str | None = Field(
-        default=None,
-        description=(
-            "Язык по умолчанию для STT (None — из `settings.voice.stt.default_language`)."
-        ),
-    )
-    batch_download_timeout_s: float = Field(
-        default=120.0,
-        gt=0.0,
-        description="Таймаут HTTP при скачивании файла для Sync batch STT (сек).",
-    )
-    chunk_max_upload_bytes: int = Field(
-        default=24 * 1024 * 1024,
-        ge=1024,
-        description="Максимальный размер одного MP3-чанка для POST к STT.",
-    )
+    model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
+
     chunk_duration_seconds: int = Field(
         default=300,
         ge=1,
@@ -2903,4 +2767,3 @@ class MediaTranscriberConfig(BaseModel):
     chunk_bitrate_kbps: int = Field(default=32, ge=1)
     chunk_sample_rate_hz: int = Field(default=16000, ge=1)
     chunk_channels: int = Field(default=1, ge=1)
-    youtube: YouTubeConfig = Field(default_factory=YouTubeConfig)

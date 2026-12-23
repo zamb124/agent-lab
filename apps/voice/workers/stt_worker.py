@@ -30,7 +30,13 @@ from typing import Literal
 from apps.voice.providers.base import BaseSTTProvider, BaseVADProvider
 from apps.voice.services.voice_barge_in import BargeInController
 from apps.voice.services.voice_client_channel import VoiceClientChannel
-from apps.voice.services.voice_session import MicFinalizeRequest, VoiceSession
+from apps.voice.services.voice_session import (
+    PCM_BYTES_PER_SECOND,
+    PCM_FRAME_BYTES,
+    UPLINK_SAMPLE_RATE,
+    MicFinalizeRequest,
+    VoiceSession,
+)
 from core.billing.service import COST_ORIGIN_PLATFORM
 from core.billing.speech_usage import record_stt_usage_span, require_speech_billing_subjects
 from core.clients.voice_logging import log_voice_stt_response
@@ -44,7 +50,8 @@ OnPartialTranscription = Callable[[VoiceSession, str, str | None], Awaitable[Non
 VadCallbackState = Literal["started", "ended"]
 OnVadState = Callable[[VoiceSession, VadCallbackState], Awaitable[None]] | None
 
-_FRAME_DURATION_S = 0.02
+# Keep WAV and multipart overhead within the 8 MiB Router request limit.
+_MAX_UTTERANCE_BYTES = 240 * PCM_BYTES_PER_SECOND
 
 
 async def _record_session_stt(
@@ -67,97 +74,6 @@ async def _record_session_stt(
     )
 
 
-async def _process_mic_finalize_request(
-    *,
-    session: VoiceSession,
-    mic_req: MicFinalizeRequest,
-    vad_open_before: bool,
-    speech_frames_in_window: int,
-    last_partial_at_frame: int,
-    last_partial_preview: str,
-    stt_provider: BaseSTTProvider,
-    on_final_transcription: OnFinalTranscription,
-    on_vad_state: OnVadState,
-    channel: VoiceClientChannel | None,
-    language: str | None,
-) -> tuple[bool, int, int, str]:
-    """Закрыть открытый сегмент речи немедленно (как пауза VAD без ожидания тишины)."""
-    flush_exc: Exception | None = None
-    speech_out = speech_frames_in_window
-    lp_frame = last_partial_at_frame
-    lp_preview = last_partial_preview
-    billed_seconds = speech_frames_in_window * _FRAME_DURATION_S
-
-    try:
-        if vad_open_before:
-            speech_out = 0
-            lp_frame = 0
-            lp_preview = ""
-
-            if on_vad_state is not None:
-                await on_vad_state(session, "ended")
-
-            try:
-                result = await stt_provider.flush_buffer()
-            except Exception as exc:
-                flush_exc = exc
-                logger.exception(
-                    "voice.stt_worker.mic_finalize_flush_failed",
-                    session_id=session.session_id,
-                )
-                if channel is not None and channel.is_open:
-                    try:
-                        await channel.send_error(
-                            code="voice/stt/flush_failed",
-                            detail=str(exc),
-                        )
-                    except Exception:
-                        logger.warning(
-                            "voice.stt_worker.error_notify_failed",
-                            session_id=session.session_id,
-                        )
-            else:
-                if (
-                    result is not None
-                    and result.text
-                    and on_final_transcription is not None
-                ):
-                    try:
-                        logger.info(
-                            "voice.stt_worker.mic_finalize_transcription",
-                            session_id=session.session_id,
-                            text_length=len(result.text),
-                        )
-                        await _record_session_stt(
-                            session=session,
-                            provider=result.provider,
-                            audio_seconds=billed_seconds,
-                        )
-                        await on_final_transcription(session, result.text, language)
-                    except Exception as exc:
-                        flush_exc = exc
-                        logger.exception(
-                            "voice.stt_worker.mic_finalize_callback_failed",
-                            session_id=session.session_id,
-                        )
-    finally:
-        if channel is not None and channel.is_open:
-            try:
-                await channel.send_recording_finalized()
-            except Exception:
-                logger.warning(
-                    "voice.stt_worker.finalize_done_send_failed",
-                    session_id=session.session_id,
-                )
-        if not mic_req.complete.done():
-            if flush_exc is not None:
-                mic_req.complete.set_exception(flush_exc)
-            else:
-                mic_req.complete.set_result(None)
-
-    return False, speech_out, lp_frame, lp_preview
-
-
 async def run_stt_worker(
     session: VoiceSession,
     vad_provider: BaseVADProvider,
@@ -172,166 +88,124 @@ async def run_stt_worker(
 ) -> None:
     """Пайплайн: audio_in_queue → VAD → STT → callbacks."""
     stt_cfg = get_settings().voice.stt
-    partial_enabled = stt_cfg.partial_transcripts_enabled
-    partial_step = stt_cfg.partial_min_speech_frames
-    partial_min_buffer_bytes = (
-        16000 * 2 * stt_cfg.partial_min_buffer_ms // 1000
-    )
+    partial_step = stt_cfg.partial_min_speech_frames * PCM_FRAME_BYTES
+    partial_min_buffer_bytes = PCM_BYTES_PER_SECOND * stt_cfg.partial_min_buffer_ms // 1000
+    speech_bytes = 0
+    preroll_bytes = 0
+    last_partial_at = 0
+    last_partial_preview = ""
 
-    vad_open: bool = False
-    speech_frames_in_window: int = 0
-    last_partial_at_frame: int = 0
-    last_partial_preview: str = ""
+    async def finish_segment() -> None:
+        nonlocal speech_bytes
+        if not speech_bytes:
+            return
+        byte_count = speech_bytes + preroll_bytes
+        speech_bytes = 0
+        if on_vad_state is not None:
+            await on_vad_state(session, "ended")
+
+        started = time.perf_counter()
+        try:
+            result = await stt_provider.flush_buffer()
+        except Exception:
+            logger.exception("voice.stt_worker.flush_failed", session_id=session.session_id)
+            if channel is not None and channel.is_open:
+                await channel.send_error(code="voice/stt/flush_failed", detail="Speech recognition failed")
+            raise
+        if result is None:
+            return
+        log_voice_stt_response(
+            provider=result.provider,
+            duration_ms=(time.perf_counter() - started) * 1000.0,
+            audio_bytes=byte_count,
+            text_length=len(result.text),
+            mode="final",
+        )
+        await _record_session_stt(
+            session=session, provider=result.provider, audio_seconds=byte_count / PCM_BYTES_PER_SECOND
+        )
+        if result.text and on_final_transcription is not None:
+            await on_final_transcription(session, result.text, language)
 
     while session.active:
-        try:
-            raw_in = await session.audio_in_queue.get()
-        except asyncio.CancelledError:
-            raise
-
-        if isinstance(raw_in, MicFinalizeRequest):
-            vad_open, speech_frames_in_window, last_partial_at_frame, last_partial_preview = (
-                await _process_mic_finalize_request(
-                    session=session,
-                    mic_req=raw_in,
-                    vad_open_before=vad_open,
-                    speech_frames_in_window=speech_frames_in_window,
-                    last_partial_at_frame=last_partial_at_frame,
-                    last_partial_preview=last_partial_preview,
-                    stt_provider=stt_provider,
-                    on_final_transcription=on_final_transcription,
-                    on_vad_state=on_vad_state,
-                    channel=channel,
-                    language=language,
-                )
-            )
+        frame = await session.audio_in_queue.get()
+        if isinstance(frame, MicFinalizeRequest):
+            try:
+                await finish_segment()
+                vad_provider.reset_state()
+                if channel is not None and channel.is_open:
+                    await channel.send_recording_finalized()
+            except asyncio.CancelledError:
+                _ = frame.complete.cancel()
+                raise
+            except Exception as exc:
+                if not frame.complete.done():
+                    frame.complete.set_exception(exc)
+                raise
+            if not frame.complete.done():
+                frame.complete.set_result(None)
             continue
 
-        audio_frame = raw_in
-
         try:
-            is_speech = await vad_provider.detect_speech(audio_frame, sample_rate=16000)
+            is_speech = await vad_provider.detect_speech(frame, sample_rate=UPLINK_SAMPLE_RATE)
         except Exception:
-            logger.warning(
-                "voice.stt_worker.vad_error",
-                session_id=session.session_id,
-            )
+            logger.exception("voice.stt_worker.vad_error", session_id=session.session_id)
+            if channel is not None and channel.is_open:
+                await channel.send_error(code="voice/vad/unavailable", detail="Speech detection unavailable")
+            raise
+        if not is_speech:
+            await finish_segment()
             continue
 
-        if is_speech and not vad_open:
-            vad_open = True
-            speech_frames_in_window = 0
-            last_partial_at_frame = 0
+        if not speech_bytes:
+            last_partial_at = 0
             last_partial_preview = ""
             preroll = vad_provider.consume_preroll()
+            preroll_bytes = len(preroll)
             if preroll:
                 await stt_provider.push_audio(preroll)
             if on_vad_state is not None:
                 await on_vad_state(session, "started")
 
-        if is_speech:
-            speech_frames_in_window += 1
-            await stt_provider.push_audio(audio_frame)
-
-            if (
-                barge_in is not None
-                and session.is_tts_active
-                and barge_in.is_barge_in(
-                    vad_speech_seconds=speech_frames_in_window * _FRAME_DURATION_S,
-                    stt_preview_text=last_partial_preview,
-                    tts_is_active=True,
+        speech_bytes += len(frame)
+        if speech_bytes + preroll_bytes > _MAX_UTTERANCE_BYTES:
+            stt_provider.reset()
+            if channel is not None and channel.is_open:
+                await channel.send_error(
+                    code="voice/stt/utterance_too_long", detail="Microphone buffer exceeded"
                 )
-            ):
-                await barge_in.execute_barge_in(
-                    session,
-                    stt_provider=stt_provider,
-                    vad_provider=vad_provider,
-                    channel=channel,
-                    language=language,
-                    peek_min_buffer_bytes=partial_min_buffer_bytes,
-                )
-                vad_open = False
-                speech_frames_in_window = 0
-                last_partial_at_frame = 0
-                last_partial_preview = ""
-                continue
-
-            if (
-                partial_enabled
-                and on_partial_transcription is not None
-                and speech_frames_in_window - last_partial_at_frame >= partial_step
-            ):
-                last_partial_at_frame = speech_frames_in_window
-                try:
-                    partial = await stt_provider.peek_transcript(
-                        min_buffer_bytes=partial_min_buffer_bytes,
-                    )
-                except Exception:
-                    logger.warning(
-                        "voice.stt_worker.partial_failed",
-                        session_id=session.session_id,
-                    )
-                    partial = None
-                if partial is not None and partial.text:
-                    last_partial_preview = partial.text.strip()
-                    await on_partial_transcription(
-                        session, partial.text, language
-                    )
+            raise ValueError("Voice utterance exceeds the microphone buffer")
+        await stt_provider.push_audio(frame)
+        if barge_in is not None and barge_in.is_barge_in(
+            vad_speech_seconds=speech_bytes / PCM_BYTES_PER_SECOND,
+            stt_preview_text=last_partial_preview,
+            tts_is_active=session.is_tts_active,
+        ):
+            await barge_in.execute_barge_in(
+                session,
+                stt_provider=stt_provider,
+                vad_provider=vad_provider,
+                channel=channel,
+                language=language,
+                peek_min_buffer_bytes=partial_min_buffer_bytes,
+            )
+            speech_bytes = 0
             continue
 
-        if not is_speech and vad_open:
-            billed_seconds = speech_frames_in_window * _FRAME_DURATION_S
-            vad_open = False
-            speech_frames_in_window = 0
-            last_partial_at_frame = 0
-            last_partial_preview = ""
-
-            if on_vad_state is not None:
-                await on_vad_state(session, "ended")
-
-            flush_start = time.perf_counter()
+        if (
+            stt_cfg.partial_transcripts_enabled
+            and on_partial_transcription is not None
+            and speech_bytes - last_partial_at >= partial_step
+        ):
+            last_partial_at = speech_bytes
             try:
-                result = await stt_provider.flush_buffer()
-            except Exception as exc:
-                logger.exception(
-                    "voice.stt_worker.flush_failed",
-                    session_id=session.session_id,
-                )
-                if channel is not None and channel.is_open:
-                    try:
-                        await channel.send_error(
-                            code="voice/stt/flush_failed",
-                            detail=str(exc),
-                        )
-                    except Exception:
-                        logger.warning(
-                            "voice.stt_worker.error_notify_failed",
-                            session_id=session.session_id,
-                        )
-                raise
-
-            if result is None or not result.text:
+                partial = await stt_provider.peek_transcript(min_buffer_bytes=partial_min_buffer_bytes)
+            except Exception:
+                logger.warning("voice.stt_worker.partial_failed", session_id=session.session_id)
                 continue
-
-            logger.info(
-                "voice.stt_worker.transcription",
-                session_id=session.session_id,
-                text_length=len(result.text),
-            )
-            log_voice_stt_response(
-                provider=result.provider,
-                duration_ms=(time.perf_counter() - flush_start) * 1000.0,
-                audio_bytes=0,
-                text_length=len(result.text),
-                mode="final",
-            )
-            await _record_session_stt(
-                session=session,
-                provider=result.provider,
-                audio_seconds=billed_seconds,
-            )
-            if on_final_transcription is not None:
-                await on_final_transcription(session, result.text, language)
+            if partial is not None and partial.text:
+                last_partial_preview = partial.text.strip()
+                await on_partial_transcription(session, partial.text, language)
 
 
 __all__ = [

@@ -23,6 +23,7 @@ from core.config.models import (
     GeoIpConfig,
     GoogleWorkspaceConfig,
     ImageGenConfig,
+    InferenceConfig,
     LanesConfig,
     LegalConfig,
     LLMConfig,
@@ -35,7 +36,6 @@ from core.config.models import (
     OpenFGAConfig,
     PaymentProvidersConfig,
     PlatformBrandConfig,
-    ProviderLitserveConfig,
     ProxyConfig,
     PublicSiteConfig,
     PushConfig,
@@ -101,7 +101,7 @@ class BaseSettings(PydanticBaseSettings):
     llm: LLMConfig = Field(default_factory=LLMConfig)
     llm_context: LLMContextConfig = Field(default_factory=LLMContextConfig)
     text_transforms: TextTransformsConfig = Field(default_factory=TextTransformsConfig)
-    provider_litserve: ProviderLitserveConfig = Field(default_factory=ProviderLitserveConfig)
+    inference: InferenceConfig = Field(default_factory=InferenceConfig)
     server: ServerConfig = Field(default_factory=ServerConfig)
     worker: WorkerConfig = Field(default_factory=WorkerConfig)
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
@@ -251,8 +251,8 @@ class _SettingsProxy:
         return get_settings().text_transforms
 
     @property
-    def provider_litserve(self) -> ProviderLitserveConfig:
-        return get_settings().provider_litserve
+    def inference(self) -> InferenceConfig:
+        return get_settings().inference
 
     @property
     def worker(self) -> WorkerConfig:
@@ -353,10 +353,6 @@ class _SettingsProxy:
     @property
     def calls(self) -> CallsConfig:
         return get_settings().calls
-
-    @property
-    def media_transcriber(self) -> MediaTranscriberConfig:
-        return get_settings().media_transcriber
 
     @property
     def recording_max_duration_seconds(self) -> float:

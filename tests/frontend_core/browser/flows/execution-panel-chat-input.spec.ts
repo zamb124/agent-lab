@@ -2,9 +2,10 @@
  * flows-execution-panel hosts unified platform-flow-ui in Run workspace
  * and relays A2A frames into editor slice / canvas.
  */
-import { fixture, fixtureCleanup, html, expect, elementUpdated } from '../helpers/render.js';
+import { fixture, fixtureCleanup, html, expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
+import { platformWs } from '@platform/lib/events/effects/ws.effect.js';
 import { executionUiSlice } from '../../../../apps/flows/ui/events/resources/execution-ui.resource.js';
 import { tracesBySessionOp, tracesByTaskOp } from '../../../../apps/flows/ui/events/resources/traces.resource.js';
 import {
@@ -129,8 +130,8 @@ async function mountRunWorkspace(flow: Record<string, unknown>) {
     });
     const wrap = await fixture<TestEl>(html`
         <div>
-            <flows-flow-canvas flow-id=${flow.flow_id} branch-id="base"></flows-flow-canvas>
-            <flows-execution-panel flow-id=${flow.flow_id} branch-id="base"></flows-execution-panel>
+            <flows-flow-canvas .flowId=${flow.flow_id} .branchId=${'base'}></flows-flow-canvas>
+            <flows-execution-panel .flowId=${flow.flow_id} .branchId=${'base'}></flows-execution-panel>
         </div>
     `);
     const panel = qs(wrap!, 'flows-execution-panel');
@@ -142,6 +143,24 @@ async function mountRunWorkspace(flow: Record<string, unknown>) {
     expect(host).to.not.equal(null);
     expect(host!.getAttribute('company-id')).to.equal('cmp-chat');
     return { wrap, panel, canvas, host, bus };
+}
+
+function mountChat() {
+    return mountRunWorkspace({
+        flow_id: 'lara',
+        name: 'Lara',
+        entry: 'main',
+        nodes: {
+            main: { ...SAMPLE_BRANCH_NODES.llm_1, name: 'Lara', pos_x: 0, pos_y: 0 },
+        },
+        edges: [],
+    });
+}
+
+function startChat(host: Element) {
+    host.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
+        detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
+    }));
 }
 
 describe('flows-execution-panel Flow UI host', () => {
@@ -165,20 +184,39 @@ describe('flows-execution-panel Flow UI host', () => {
         expect(el.tagName.toLowerCase()).to.equal('flows-execution-panel');
     });
 
-    it('submit + node_start highlights canvas orbit, running pill, START wire and running badge', async () => {
-        const { panel, canvas, host, bus } = await mountRunWorkspace({
-            flow_id: 'lara',
-            name: 'Lara',
-            entry: 'main',
-            nodes: {
-                main: { ...SAMPLE_BRANCH_NODES.llm_1, name: 'Lara', pos_x: 0, pos_y: 0 },
-            },
-            edges: [],
-        });
+    it('waits for both trace replies before scheduling another poll', async () => {
+        const { panel, host } = await mountChat();
+        const original = platformWs.request;
+        const commands: string[] = [];
+        let release!: () => void;
+        const pending = new Promise<void>((resolve) => { release = resolve; });
+        platformWs.request = async ({ type }) => {
+            commands.push(type);
+            if (type === 'flows/traces/by_session_requested') await pending;
+            return { spans: [] };
+        };
+        try {
+            startChat(host);
+            dispatchHostFrame(host, NODE_START_FRAME);
+            await waitUntil(() => commands.length >= 2);
+            panel.requestUpdate();
+            await elementUpdated(panel);
+            expect(panel._livePollTimer).to.equal(null);
+            expect(commands.sort()).to.deep.equal(['flows/traces/by_session_requested', 'flows/traces/by_task_requested']);
+            release();
+            await waitUntil(() => panel._livePollTimer !== null);
+            panel.remove();
+            expect(panel._livePollTimer).to.equal(null);
+        } finally {
+            release();
+            platformWs.request = original;
+        }
+    });
 
-        host!.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
-            detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
-        }));
+    it('submit + node_start highlights canvas orbit, running pill, START wire and running badge', async () => {
+        const { panel, canvas, host, bus } = await mountChat();
+
+        startChat(host);
         await elementUpdated(panel);
         expect(bus.getState().flowsEditor.agentExecutionRunning).to.equal(true);
         const badge = q(panel.renderRoot, '.status-badge');
@@ -199,19 +237,9 @@ describe('flows-execution-panel Flow UI host', () => {
     });
 
     it('node_error + TASK_STATE_FAILED shows error pill, failed START and failed badge', async () => {
-        const { panel, canvas, host, bus } = await mountRunWorkspace({
-            flow_id: 'lara',
-            name: 'Lara',
-            entry: 'main',
-            nodes: {
-                main: { ...SAMPLE_BRANCH_NODES.llm_1, name: 'Lara', pos_x: 0, pos_y: 0 },
-            },
-            edges: [],
-        });
+        const { panel, canvas, host, bus } = await mountChat();
 
-        host!.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
-            detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
-        }));
+        startChat(host);
         dispatchHostFrame(host, NODE_START_FRAME);
         dispatchHostFrame(host, NODE_ERROR_FRAME);
         dispatchHostFrame(host, FAILED_STATUS_FRAME);
@@ -236,19 +264,9 @@ describe('flows-execution-panel Flow UI host', () => {
     });
 
     it('keeps platform-flow-ui mounted while collapsed and still applies frames', async () => {
-        const { panel, canvas, host, bus } = await mountRunWorkspace({
-            flow_id: 'lara',
-            name: 'Lara',
-            entry: 'main',
-            nodes: {
-                main: { ...SAMPLE_BRANCH_NODES.llm_1, name: 'Lara', pos_x: 0, pos_y: 0 },
-            },
-            edges: [],
-        });
+        const { panel, canvas, host, bus } = await mountChat();
 
-        host!.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
-            detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
-        }));
+        startChat(host);
         dispatchHostFrame(host, NODE_START_FRAME);
         await elementUpdated(panel);
 
@@ -270,19 +288,9 @@ describe('flows-execution-panel Flow UI host', () => {
     });
 
     it('node_complete shows completed state and ok pill with preview', async () => {
-        const { panel, canvas, host, bus } = await mountRunWorkspace({
-            flow_id: 'lara',
-            name: 'Lara',
-            entry: 'main',
-            nodes: {
-                main: { ...SAMPLE_BRANCH_NODES.llm_1, name: 'Lara', pos_x: 0, pos_y: 0 },
-            },
-            edges: [],
-        });
+        const { panel, canvas, host, bus } = await mountChat();
 
-        host!.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
-            detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
-        }));
+        startChat(host);
         dispatchHostFrame(host, NODE_START_FRAME);
         dispatchHostFrame(host, NODE_COMPLETE_FRAME);
         await elementUpdated(panel);
@@ -310,9 +318,7 @@ describe('flows-execution-panel Flow UI host', () => {
             edges: [{ from_node: 'code_1', to_node: 'llm_1' }],
         });
 
-        host!.dispatchEvent(new CustomEvent('flow-ui-submit-start', {
-            detail: { contextId: CONTEXT_ID, surfaceId: 'main', componentId: 'submit' },
-        }));
+        startChat(host);
         dispatchHostFrame(host, nodeStartFrame('code_1', 'code'));
         dispatchHostFrame(host, rpcFrame({
             artifactUpdate: {

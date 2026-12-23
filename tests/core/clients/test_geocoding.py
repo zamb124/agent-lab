@@ -10,21 +10,13 @@ from __future__ import annotations
 import httpx2
 import pytest
 
-from apps.flows.config import get_settings
 from core.clients.geocoding.nominatim import NominatimGeocoder
 from core.clients.redis_client import RedisClient
 from core.config.models import GeocodingConfig
 from core.errors.boundary import PlatformUnavailableError
+from core.types import JsonObject
 from core.utils.geo import bbox_of_ring, point_in_polygon, polygon_ring, zone_covers_point
 from tests.core.http_proxy_helpers import install_mock_httpx_client
-
-
-@pytest.fixture
-async def redis_client() -> RedisClient:
-    client = RedisClient(get_settings().database.redis_url)
-    await client.connect()
-    yield client
-    await client.close()
 
 
 def _nominatim_handler(calls: list[httpx2.Request], body: object, status: int = 200):
@@ -49,13 +41,13 @@ _MOSCOW_ITEM = [
 
 class TestNominatimGeocoder:
     async def test_parses_provider_response(
-        self, redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
+        self, platform_redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
     ) -> None:
         calls: list[httpx2.Request] = []
         install_mock_httpx_client(
             monkeypatch, _nominatim_handler(calls, _MOSCOW_ITEM)
         )
-        geo = NominatimGeocoder(GeocodingConfig(enabled=True), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=True), platform_redis_client)
 
         addr = await geo.geocode(f"Москва, Тверская 1 {unique_id}")
 
@@ -72,11 +64,11 @@ class TestNominatimGeocoder:
         assert "nominatim.openstreetmap.org" in str(request.url)
 
     async def test_empty_result_returns_none_and_caches_miss(
-        self, redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
+        self, platform_redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
     ) -> None:
         calls: list[httpx2.Request] = []
         install_mock_httpx_client(monkeypatch, _nominatim_handler(calls, []))
-        geo = NominatimGeocoder(GeocodingConfig(enabled=True), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=True), platform_redis_client)
         query = f"Несуществующая улица {unique_id}"
 
         assert await geo.geocode(query) is None
@@ -84,13 +76,13 @@ class TestNominatimGeocoder:
         assert len(calls) == 1  # miss-кэш: второй раз в провайдер не ходим
 
     async def test_hit_cached_without_http(
-        self, redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
+        self, platform_redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
     ) -> None:
         calls: list[httpx2.Request] = []
         install_mock_httpx_client(
             monkeypatch, _nominatim_handler(calls, _MOSCOW_ITEM)
         )
-        geo = NominatimGeocoder(GeocodingConfig(enabled=True), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=True), platform_redis_client)
         query = f"Москва, Тверская 1 {unique_id}"
 
         first = await geo.geocode(query)
@@ -101,27 +93,27 @@ class TestNominatimGeocoder:
         assert len(calls) == 1
 
     async def test_upstream_error_raises_unavailable(
-        self, redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
+        self, platform_redis_client: RedisClient, monkeypatch: pytest.MonkeyPatch, unique_id: str
     ) -> None:
         calls: list[httpx2.Request] = []
         install_mock_httpx_client(
             monkeypatch, _nominatim_handler(calls, {"error": "boom"}, status=500)
         )
-        geo = NominatimGeocoder(GeocodingConfig(enabled=True), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=True), platform_redis_client)
 
         with pytest.raises(PlatformUnavailableError):
             await geo.geocode(f"Москва {unique_id}")
 
     async def test_disabled_returns_none(
-        self, redis_client: RedisClient, unique_id: str
+        self, platform_redis_client: RedisClient, unique_id: str
     ) -> None:
-        geo = NominatimGeocoder(GeocodingConfig(enabled=False), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=False), platform_redis_client)
         assert await geo.geocode(f"Москва {unique_id}") is None
 
     async def test_blank_query_returns_none(
-        self, redis_client: RedisClient
+        self, platform_redis_client: RedisClient
     ) -> None:
-        geo = NominatimGeocoder(GeocodingConfig(enabled=True), redis_client)
+        geo = NominatimGeocoder(GeocodingConfig(enabled=True), platform_redis_client)
         assert await geo.geocode("   ") is None
 
 
@@ -165,7 +157,7 @@ class TestGeoUtils:
         assert ring == [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)]
 
     def test_zone_covers_point_semantics(self) -> None:
-        zone = {"type": "Polygon", "coordinates": [[list(p) for p in _SQUARE_RING]]}
+        zone: JsonObject = {"type": "Polygon", "coordinates": [[list(p) for p in _SQUARE_RING]]}
         assert zone_covers_point(None, 55.75, 37.62) is None
         assert zone_covers_point({}, 55.75, 37.62) is None
         assert zone_covers_point(zone, 55.75, 37.62) is True

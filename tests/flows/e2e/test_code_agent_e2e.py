@@ -37,6 +37,7 @@ from tests.sandbox.guest.http_helpers import (
 )
 
 pytestmark = [
+    pytest.mark.sandbox_vm,
     pytest.mark.e2e,
     pytest.mark.real_taskiq,
     pytest.mark.timeout(180, func_only=True),

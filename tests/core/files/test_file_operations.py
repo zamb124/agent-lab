@@ -579,7 +579,7 @@ def _illustrated_word(images: list[bytes]) -> bytes:
     return stream.getvalue()
 
 
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_word_only_selected_image_reaches_vision(
     tmp_path: Path,
     mock_llm_with_queue: Callable[[list[str]], MockLLM],
@@ -615,7 +615,7 @@ async def test_word_only_selected_image_reaches_vision(
     assert len(await mock_llm_capture()) == 1
 
 
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_archive_word_duplicate_picture_references_and_expansion(
     tmp_path: Path,
     mock_llm_with_queue: Callable[[list[str]], MockLLM],

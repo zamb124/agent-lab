@@ -42,6 +42,7 @@ hide: [toc, footer]
 
 <div class="docs-section"><h2>Для разработчиков</h2></div>
 <div class="docs-resources">
+  <a href="ai-router/">Linnex AI Router</a>
   <a href="memory/">Linnex Memory</a>
   <a href="api/">Справочник API</a>
   <a href="scenarios/platform/ui-kit/">Компоненты UI Kit</a>

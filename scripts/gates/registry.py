@@ -123,7 +123,8 @@ GATES: tuple[Gate, ...] = (
     Gate("repo.meaningless_names", _py("scripts.gates.repo.meaningless_names", "python"), _LINT),
     Gate("repo.meaningless_names_ts", _py("scripts.gates.repo.meaningless_names", "ts"), _TS),
     Gate("repo.ft_wheels", _sh("scripts/gates/repo/ft_wheels.sh"), _NETWORK),
-    Gate("repo.gpu_dockerfile", _sh("scripts/gates/repo/gpu_dockerfile_llm_model.sh"), frozenset()),
+    Gate("repo.router_chart", _py("scripts.gates.repo.router_chart", "deploy/helm/agent-lab"), frozenset()),
+    Gate("repo.gpu_dockerfile", _sh("scripts/gates/repo/gpu_dockerfile_inference.sh"), frozenset()),
     Gate("repo.docs_locale_parity", _py("scripts.gates.repo.docs_locale_parity"), frozenset()),
     Gate(
         "repo.scenario_docs_quality",

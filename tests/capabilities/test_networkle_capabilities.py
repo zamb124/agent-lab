@@ -13,6 +13,7 @@ from core.clients.networkle_client import NetworkleClient
 from core.context.capability import capability_context
 from tests.capabilities.capability_language_helpers import assert_domain_methods
 from tests.capabilities.requests_factory import namespace_execution
+from tests.flows.fixtures.editor import EditorCode
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("networkle_service")]
 
@@ -68,11 +69,11 @@ async def test_networkle_capability_create_and_get_entity(
     assert got_entity.get("name") == name
 
 
+@pytest.mark.parametrize("language", ["python"])
 async def test_python_code_node_networkle_create_and_get_entity(
     networkle_client,
     networkle_service,
-    flows_client_http,
-    auth_headers_system,
+    editor_code: EditorCode,
     unique_id: str,
 ) -> None:
     _ = networkle_client, networkle_service
@@ -82,29 +83,13 @@ async def test_python_code_node_networkle_create_and_get_entity(
         "async def run(args, state):\n"
         "    created = await networkle.create_entity(\n"
         '        entity_type="contact",\n'
-        f"        name={name!r},\n"
-        f"        namespace={namespace!r},\n"
+        "        name=args['name'],\n"
+        "        namespace=args['namespace'],\n"
         "    )\n"
         '    entity_id = created["entity"]["entity_id"]\n'
         "    got = await networkle.get_entity(entity_id=entity_id)\n"
         '    return {"entity_id": entity_id, "name": got["entity"]["name"]}\n'
     )
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {
-                "node_type": "code",
-                "language": "python",
-                "code": code,
-            },
-            "state": {},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    assert body["output_state"]["entity_id"]
-    assert body["output_state"]["name"] == name
+    output = await editor_code.run(code, args={"name": name, "namespace": namespace})
+    assert output["entity_id"]
+    assert output["name"] == name

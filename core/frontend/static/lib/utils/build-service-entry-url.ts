@@ -17,7 +17,6 @@ const SERVICE_DEV_PORTS: Readonly<Record<string, string>> = Object.freeze({
     stock: '8026',
     shop: '8027',
     geo: '8028',
-    litserve: '8014',
     grafana: '3000',
 });
 

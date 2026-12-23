@@ -6,7 +6,6 @@ import html
 import json
 import re
 import shutil
-import socket
 import sys
 import tomllib
 from pathlib import Path
@@ -52,20 +51,19 @@ async def _authorize(login, base, token, statuses):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("name", ["Claude Code", "OpenCode"])
 @pytest.mark.timeout(200)
-async def test_cli_oauth(name, app, frontend_app, auth_token_system, system_user_id, di):
+async def test_cli_oauth(unused_tcp_port, name, app, frontend_app, auth_token_system, system_user_id, di):
     binary = CLIENTS[name].binary
     install = CLIENTS[name].registration
     claude = binary == "claude"
-    with TemporaryDirectory(prefix="linnex-mcp-") as folder, socket.socket() as sock:
+    with TemporaryDirectory(prefix="linnex-mcp-") as folder:
         home = Path(folder)
         if claude:
             await asyncio.to_thread(prepare_keychain, home)
-        sock.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        base = f"http://127.0.0.1:{unused_tcp_port}"
         async with client_process(home, binary, *install, base + RESOURCE_PATH) as setup:
             await setup.communicate()
             assert setup.returncode == 0
-        async with serve_platform(app, frontend_app, sock) as statuses:
+        async with serve_platform(app, frontend_app, unused_tcp_port) as statuses:
             command = list(CLIENTS[name].login)
             if claude:
                 command.append("--no-browser")
@@ -86,15 +84,14 @@ async def test_cli_oauth(name, app, frontend_app, auth_token_system, system_user
 @pytest.mark.e2e
 @pytest.mark.timeout(180)
 async def test_cursor_agent_from_install_link(
-    app, frontend_app, auth_token_system, system_user_id, di
+    unused_tcp_port, app, frontend_app, auth_token_system, system_user_id, di
 ):
     """Use the exact editor payload in an isolated Cursor CLI workspace."""
-    with TemporaryDirectory(prefix="linnex-cursor-") as folder, socket.socket() as sock:
+    with TemporaryDirectory(prefix="linnex-cursor-") as folder:
         home = Path(folder)
-        sock.bind(("127.0.0.1", 0))
-        base = f"http://127.0.0.1:{sock.getsockname()[1]}"
+        base = f"http://127.0.0.1:{unused_tcp_port}"
         consent = asyncio.Queue()
-        async with serve_platform(app, frontend_app, sock, consent_requests=consent) as statuses:
+        async with serve_platform(app, frontend_app, unused_tcp_port, consent_requests=consent) as statuses:
             async with httpx.AsyncClient(
                 base_url=base,
                 trust_env=False,

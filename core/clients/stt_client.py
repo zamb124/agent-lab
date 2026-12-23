@@ -1,31 +1,17 @@
-"""STT-клиенты для всех провайдеров платформы.
+"""Распознавание речи. Прикладные вызовы проходят через `core.ai.runtime`.
 
-Все клиенты реализуют batch-контракт `BaseSTTClient.transcribe_audio(...)`.
-Stream-обёртки для real-time распознавания (накопление PCM в буфере с
-flush по VAD) живут в `apps/voice/providers/stt/*` и используют эти
-batch-клиенты под капотом.
-
-Создание клиентов:
-
-* для voice/flows/eval/sync/NETWORKLE batch — **только** через
-  `core.clients.voice_resolver.get_stt_client(*, company_id, override)`.
-  Прямой импорт классов из этого модуля в `apps/**` и в `core/**` вне
-  `core/clients/**` запрещён CI (`scripts/gates/voice/resolver_usage.py`).
+В сеансе Voice адаптер `StreamingSTTProvider` собирает PCM по границам VAD.
 """
 
 import json
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, override
 
-import httpx2
 from pydantic import BaseModel, Field
 
-from core.config.openai_v1_base_url import (
-    provider_litserve_api_key,
-    provider_litserve_service_url,
-)
+from core.ai.inference import invoke
 from core.files.models import AudioTranscriptionStatus
-from core.http import get_httpx_client, http_header_text
+from core.http import http_header_text
 from core.logging import get_logger
 from core.types import (
     JsonArray,
@@ -105,7 +91,7 @@ def _short_json(value: JsonValue, *, limit: int = 1200) -> str:
     return serialized[:limit] + "...(truncated)"
 
 
-def _raise_if_cloud_ru_error_body(body_json: JsonValue) -> None:
+def _raise_if_stt_error_body(body_json: JsonValue) -> None:
     """Ответ Whisper/OpenAI-совместимого API в JSON может быть 2xx с `error`."""
     if not isinstance(body_json, dict):
         return
@@ -116,7 +102,7 @@ def _raise_if_cloud_ru_error_body(body_json: JsonValue) -> None:
     if isinstance(err_raw, str):
         msg = err_raw.strip()
         if msg != "":
-            raise ValueError(f"STT cloud_ru returned an API error: {msg}")
+            raise ValueError(f"STT returned an API error: {msg}")
         return
     if isinstance(err_raw, dict):
         err_object: JsonObject = require_json_object(err_raw, "stt.error_body.error")
@@ -131,7 +117,7 @@ def _raise_if_cloud_ru_error_body(body_json: JsonValue) -> None:
         if code is not None and str(code).strip() != "":
             parts.append(f"code={code}")
         if parts:
-            raise ValueError("STT cloud_ru returned an API error: " + "; ".join(parts))
+            raise ValueError("STT returned an API error: " + "; ".join(parts))
 
 
 def _looks_like_stt_error_text(text: str) -> bool:
@@ -194,35 +180,31 @@ class STTTranscriptionResult(BaseModel):
     )
 
 
-class CloudRuSTTClient(BaseSTTClient):
-    """STT клиент cloud.ru foundation-models."""
+class OpenAICompatibleSTTClient(BaseSTTClient):
+    """Распознавание через Router на внешнем OpenAI-совместимом подключении."""
 
     def __init__(
         self,
         *,
-        api_key: str,
-        base_url: str,
+        byok: bool,
+        provider: str = "cloud_ru",
         model: str,
         response_format: str,
         temperature: float,
         default_language: str,
         timeout: float,
     ) -> None:
-        if api_key == "":
-            raise ValueError("STT cloud_ru api_key cannot be empty.")
-        if base_url == "":
-            raise ValueError("STT cloud_ru base_url cannot be empty.")
         if model == "":
-            raise ValueError("STT cloud_ru model cannot be empty.")
+            raise ValueError("STT model cannot be empty.")
         if response_format == "":
-            raise ValueError("STT cloud_ru response_format cannot be empty.")
+            raise ValueError("STT response_format cannot be empty.")
         if default_language == "":
-            raise ValueError("STT cloud_ru language cannot be empty.")
+            raise ValueError("STT language cannot be empty.")
         if timeout <= 0:
-            raise ValueError("STT cloud_ru timeout must be greater than 0.")
+            raise ValueError("STT timeout must be greater than 0.")
 
-        self._api_key: str = api_key
-        self._base_url: str = base_url
+        self._byok: bool = byok
+        self._provider: str = provider
         self._model: str = model
         self._response_format: str = response_format
         self._temperature: float = temperature
@@ -249,96 +231,89 @@ class CloudRuSTTClient(BaseSTTClient):
         if selected_language == "":
             raise ValueError("language cannot be empty.")
 
-        payload = {
+        payload: JsonObject = {
             "model": self._model,
             "response_format": self._response_format,
             "temperature": str(self._temperature),
             "language": selected_language,
         }
-        headers = {"Authorization": f"Bearer {self._api_key}"}
-        # `multipart/form-data`-граница: внешний STT API ждёт MIME-тип файла.
-        files = {"file": (file_name, audio_bytes, content_type)}
-
-        async with get_httpx_client(timeout=self._timeout) as client:
-            response: httpx2.Response = await client.post(
-                self._base_url,
-                headers=headers,
-                data=payload,
-                files=files,
-            )
+        response = await invoke(
+            "audio/transcriptions", payload, timeout=self._timeout, audio=audio_bytes,
+            provider=self._provider, byok=self._byok, file_name=file_name, content_type=content_type,
+        )
         _ = response.raise_for_status()
 
         content_type_header = http_header_text(response.headers, "content-type")
         content_type = "" if content_type_header is None else content_type_header
         body_text = response.text.strip()
         if "application/json" in content_type:
-            body_json = parse_json_value(response.content, "stt.cloud_ru.response")
-            _raise_if_cloud_ru_error_body(body_json)
+            body_json = parse_json_value(response.content, "stt.response")
+            _raise_if_stt_error_body(body_json)
             transcript = _extract_transcript_from_json_payload(body_json)
             if transcript is None:
                 message = (
-                    "STT cloud_ru вернул пустую транскрипцию. "
+                    "STT вернул пустую транскрипцию. "
                     + f"content_type={content_type}; payload={_short_json(body_json)}"
                 )
                 raise ValueError(
                     message
                 )
             return STTTranscriptionResult(
-                provider="cloud_ru",
+                provider=self._provider,
                 status=AudioTranscriptionStatus.DONE,
                 text=transcript,
                 language=selected_language,
             )
 
         if body_text.startswith("{") and body_text.endswith("}"):
-            body_json = parse_json_value(body_text, "stt.cloud_ru.response")
-            _raise_if_cloud_ru_error_body(body_json)
+            body_json = parse_json_value(body_text, "stt.response")
+            _raise_if_stt_error_body(body_json)
             transcript = _extract_transcript_from_json_payload(body_json)
             if transcript is None:
                 message = (
-                    "STT cloud_ru вернул пустую транскрипцию (json-string body). "
+                    "STT вернул пустую транскрипцию (json-string body). "
                     + f"payload={_short_json(body_json)}"
                 )
                 raise ValueError(
                     message
                 )
             return STTTranscriptionResult(
-                provider="cloud_ru",
+                provider=self._provider,
                 status=AudioTranscriptionStatus.DONE,
                 text=transcript,
                 language=selected_language,
             )
 
         if body_text.startswith("[") and body_text.endswith("]"):
-            body_json = parse_json_value(body_text, "stt.cloud_ru.response")
+            body_json = parse_json_value(body_text, "stt.response")
             transcript = _extract_transcript_from_json_payload(body_json)
             if transcript is None:
                 message = (
-                    "STT cloud_ru вернул пустую транскрипцию (json-array body). "
+                    "STT вернул пустую транскрипцию (json-array body). "
                     + f"payload={_short_json(body_json)}"
                 )
                 raise ValueError(
                     message
                 )
             return STTTranscriptionResult(
-                provider="cloud_ru",
+                provider=self._provider,
                 status=AudioTranscriptionStatus.DONE,
                 text=transcript,
                 language=selected_language,
             )
 
         if body_text == "":
-            raise ValueError("STT cloud_ru returned an empty response.")
+            raise ValueError("STT returned an empty response.")
         if _looks_like_stt_error_text(body_text):
             message = (
-                "STT cloud_ru вернул текст ошибки вместо транскрипции: "
+                "STT вернул текст ошибки вместо транскрипции: "
                 + f"{body_text[:300]}"
             )
             raise ValueError(
                 message
             )
         return STTTranscriptionResult(
-            provider="cloud_ru",
+            provider=self._provider,
             status=AudioTranscriptionStatus.DONE,
             text=body_text,
             language=selected_language,
@@ -376,32 +351,26 @@ class MockSTTClient(BaseSTTClient):
         )
 
 
-class LitserveSTTClient(BaseSTTClient):
-    """STT клиент `provider-litserve` (OpenAI-совместимый /v1/audio/transcriptions)."""
+class InferenceSTTClient(BaseSTTClient):
+    """STT клиент `inference` (OpenAI-совместимый /v1/audio/transcriptions)."""
 
     def __init__(
         self,
         *,
-        base_url: str,
         model: str,
         default_language: str,
         timeout: float,
-        api_key: str | None = None,
     ) -> None:
-        if base_url == "":
-            raise ValueError("STT litserve base_url cannot be empty.")
         if model == "":
-            raise ValueError("STT litserve model cannot be empty.")
+            raise ValueError("STT inference model cannot be empty.")
         if default_language == "":
-            raise ValueError("STT litserve language cannot be empty.")
+            raise ValueError("STT inference language cannot be empty.")
         if timeout <= 0:
-            raise ValueError("STT litserve timeout must be greater than 0.")
+            raise ValueError("STT inference timeout must be greater than 0.")
 
-        self._base_url: str = base_url.rstrip("/")
         self._model: str = model
         self._default_language: str = default_language
         self._timeout: float = timeout
-        self._api_key: str | None = api_key
 
     @override
     async def transcribe_audio(
@@ -412,17 +381,6 @@ class LitserveSTTClient(BaseSTTClient):
         content_type: str,
         language: str | None = None,
     ) -> STTTranscriptionResult:
-        """Отправить аудио в provider-litserve `/v1/audio/transcriptions`.
-
-        Тело — **JSON**: ``{"model": ..., "language": ..., "file": [int,...]}``.
-        Это совпадает с контрактом ``STTLitAPI.decode_request`` /
-        ``parse_stt_body`` (`apps/provider_litserve/stt/engines.py`):
-        litserve декодирует JSON в dict, ``parse_stt_body`` берёт байты из
-        ``raw["file"] or raw["audio"]`` и поддерживает list[int] →
-        ``bytes(...)``. Multipart не используется — litserve не парсит
-        multipart автоматически. ``file_name``/``content_type`` сохраняются
-        в логах для совместимости с другими клиентами.
-        """
         if not audio_bytes:
             raise ValueError("audio_bytes cannot be empty.")
         if file_name == "":
@@ -434,28 +392,22 @@ class LitserveSTTClient(BaseSTTClient):
         if selected_language == "":
             raise ValueError("language cannot be empty.")
 
-        url = f"{self._base_url}/v1/audio/transcriptions"
-        payload = {
+        payload: JsonObject = {
             "model": self._model,
             "language": selected_language,
-            "file": list(audio_bytes),
         }
 
-        headers: dict[str, str] = {}
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
-        async with get_httpx_client(timeout=self._timeout) as client:
-            response = await client.post(url, json=payload, headers=headers)
+        response = await invoke("audio/transcriptions", payload, timeout=self._timeout, audio=audio_bytes)
         _ = response.raise_for_status()
 
-        body_json = parse_json_value(response.content, "stt.litserve.response")
+        body_json = parse_json_value(response.content, "stt.inference.response")
         if isinstance(body_json, dict):
-            body_object = require_json_object(body_json, "stt.litserve.response")
-            _raise_if_cloud_ru_error_body(body_object)
+            body_object = require_json_object(body_json, "stt.inference.response")
+            _raise_if_stt_error_body(body_object)
             raw_text = body_object.get("text")
             if raw_text == "":
                 return STTTranscriptionResult(
-                    provider="litserve",
+                    provider="inference",
                     status=AudioTranscriptionStatus.DONE,
                     text="",
                     language=selected_language,
@@ -464,77 +416,17 @@ class LitserveSTTClient(BaseSTTClient):
         transcript = _extract_transcript_from_json_payload(body_json)
         if transcript is None:
             message = (
-                "STT litserve вернул пустую транскрипцию. "
+                "STT inference вернул пустую транскрипцию. "
                 + f"payload={_short_json(body_json)}"
             )
             raise ValueError(
                 message
             )
         return STTTranscriptionResult(
-            provider="litserve",
+            provider="inference",
             status=AudioTranscriptionStatus.DONE,
             text=transcript,
             language=selected_language,
-        )
-
-
-class YandexSTTClient(BaseSTTClient):
-    """Yandex SpeechKit STT клиент (REST). Stub: не реализован.
-
-    Полная реализация добавится отдельной фазой при наличии ключей
-    Yandex Cloud. Сейчас фабрика возвращает этот клиент при выборе
-    провайдера `yandex`, но любой вызов `transcribe_audio` упадёт.
-    """
-
-    def __init__(self, *, api_key: str | None, folder_id: str | None) -> None:
-        self._api_key: str | None = api_key
-        self._folder_id: str | None = folder_id
-
-    @override
-    async def transcribe_audio(
-        self,
-        *,
-        audio_bytes: bytes,
-        file_name: str,
-        content_type: str,
-        language: str | None = None,
-    ) -> STTTranscriptionResult:
-        message = (
-            "STT yandex: HTTP-клиент Yandex SpeechKit ещё не реализован "
-            + "(нужны ключи `voice.stt.yandex.api_key` и `folder_id`). "
-            + "Используйте provider=`litserve` или `cloud_ru`."
-        )
-        raise NotImplementedError(
-            message
-        )
-
-
-class SberSTTClient(BaseSTTClient):
-    """Sber SmartSpeech STT клиент (REST). Stub: не реализован."""
-
-    def __init__(
-        self, *, client_id: str | None, client_secret: str | None, scope: str
-    ) -> None:
-        self._client_id: str | None = client_id
-        self._client_secret: str | None = client_secret
-        self._scope: str = scope
-
-    @override
-    async def transcribe_audio(
-        self,
-        *,
-        audio_bytes: bytes,
-        file_name: str,
-        content_type: str,
-        language: str | None = None,
-    ) -> STTTranscriptionResult:
-        message = (
-            "STT sber: HTTP-клиент Sber SmartSpeech ещё не реализован "
-            + "(нужны ключи `voice.stt.sber.client_id` и `client_secret`). "
-            + "Используйте provider=`litserve` или `cloud_ru`."
-        )
-        raise NotImplementedError(
-            message
         )
 
 
@@ -542,7 +434,7 @@ class STTClientFactory:
     """Фабрика STT клиентов для `voice_resolver`.
 
     `create_for_voice(...)` принимает уже резолвнутые параметры из
-    tier-резолва (`SpeechOverride` → `company_voice_providers` →
+    tier-резолва (`SpeechOverride` → `ai_providers` →
     `settings.voice.stt`).
     """
 
@@ -554,97 +446,61 @@ class STTClientFactory:
         model: str | None,
         default_language: str | None,
         timeout_s: float | None,
-        secrets: dict[str, str] | None = None,
+        byok: bool = False,
     ) -> BaseSTTClient:
-        """Создать клиент по уже резолвнутым параметрам.
-
-        `provider_name` / `model` / `default_language` / `timeout_s` —
-        результат tier-резолва из `voice_resolver`. Метод не делает
-        собственных fallback'ов — пустые обязательные поля → `raise`.
-
-        ``secrets`` — merge из `company_voice_providers.secrets`
-        для выбранного провайдера (строковые ключи из allowlist API).
-        """
+        """Router resolves the endpoint and the secret. Clients only carry payer intent."""
         if provider_name == "":
             raise ValueError("STT provider is not set after tier resolve.")
         language = default_language or cfg.default_language
         if language == "":
             raise ValueError("STT default_language is empty.")
 
-        sec = secrets or {}
 
-        if provider_name == "litserve":
-            backend = cfg.litserve
+        if provider_name == "inference":
+            backend = cfg.inference
             if not backend.enabled:
                 raise ValueError(
-                    "STT provider `litserve` is disabled in `voice.stt.litserve.enabled`."
+                    "STT provider `inference` is disabled in `voice.stt.inference.enabled`."
                 )
-            chosen_model = model or cfg.default_model
+            chosen_model = model or (cfg.default_model if cfg.provider == provider_name else None)
             if not chosen_model:
                 message = (
-                    "STT litserve: model не задан ни в override, ни в "
+                    "STT inference: model не задан ни в override, ни в "
                     + "`voice.stt.default_model`."
                 )
                 raise ValueError(
                     message
                 )
-            resolved_base_url = backend.base_url
-            if resolved_base_url is None:
-                resolved_base_url = provider_litserve_service_url()
-            return LitserveSTTClient(
-                base_url=resolved_base_url,
+            return InferenceSTTClient(
                 model=chosen_model,
                 default_language=language,
                 timeout=timeout_s if timeout_s is not None else backend.timeout_s,
-                api_key=provider_litserve_api_key(),
+            )
+        if provider_name.startswith("custom:"):
+            if not byok or not model:
+                raise ValueError("Custom speech requires a company connection and a model")
+            return OpenAICompatibleSTTClient(
+                provider=provider_name, byok=True, model=model, response_format="json",
+                temperature=0.0, default_language=language, timeout=timeout_s or cfg.inference.timeout_s,
             )
         if provider_name == "cloud_ru":
             backend = cfg.cloud_ru
-            merged = backend
-            if sec:
-                patch_cr: dict[str, str | None] = {}
-                if "api_key" in sec:
-                    patch_cr["api_key"] = sec["api_key"]
-                merged = merged.model_copy(update=patch_cr)
-            resolved_model = model if model is not None and model != "" else merged.model
-            merged = merged.model_copy(update={"model": resolved_model})
-            return STTClientFactory._build_cloud_ru(merged)
-        if provider_name == "yandex":
-            backend = cfg.yandex
-            patch_ya: dict[str, str | None] = {}
-            for key in ("api_key", "folder_id"):
-                if key in sec:
-                    patch_ya[key] = sec[key]
-            bk = backend.model_copy(update=patch_ya) if patch_ya else backend
-            return YandexSTTClient(
-                api_key=bk.api_key, folder_id=bk.folder_id
-            )
-        if provider_name == "sber":
-            backend = cfg.sber
-            patch_sb: dict[str, str | None] = {}
-            for key in ("client_id", "client_secret", "scope"):
-                if key in sec:
-                    patch_sb[key] = sec[key]
-            bk = backend.model_copy(update=patch_sb) if patch_sb else backend
-            return SberSTTClient(
-                client_id=bk.client_id,
-                client_secret=bk.client_secret,
-                scope=bk.scope,
-            )
+            return STTClientFactory._build_cloud_ru(backend.model_copy(update={
+                "model": model or backend.model,
+                "language": default_language or backend.language,
+                "timeout": timeout_s if timeout_s is not None else backend.timeout,
+            }), byok=byok)
         if provider_name == "mock":
             return MockSTTClient(transcript_text=cfg.mock_transcript_text)
 
         raise ValueError(f"Unknown STT provider: {provider_name!r}")
 
     @staticmethod
-    def _build_cloud_ru(config: "CloudRuSTTConfig") -> "CloudRuSTTClient":
+    def _build_cloud_ru(config: "CloudRuSTTConfig", *, byok: bool) -> "OpenAICompatibleSTTClient":
         if not config.enabled:
             raise ValueError("STT provider cloud_ru is disabled in configuration.")
-        if not config.api_key:
-            raise ValueError("STT cloud_ru api_key is not configured.")
-        return CloudRuSTTClient(
-            api_key=config.api_key,
-            base_url=config.base_url,
+        return OpenAICompatibleSTTClient(
+            byok=byok,
             model=config.model,
             response_format=config.response_format,
             temperature=config.temperature,

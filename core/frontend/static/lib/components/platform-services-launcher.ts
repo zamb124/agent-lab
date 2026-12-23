@@ -21,7 +21,7 @@ const HEALTH_DOT: Readonly<Record<string, string>> = {
     unhealthy: 'var(--error)',
     loading: 'var(--text-tertiary)',
 };
-const SYSTEM_ONLY_SERVICE_IDS = new Set(['grafana', 'litserve']);
+const SYSTEM_ONLY_SERVICE_IDS = new Set(['grafana']);
 
 export class PlatformServicesLauncher extends PlatformElement {
     static i18nNamespace = 'platform';

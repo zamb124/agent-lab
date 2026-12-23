@@ -8,7 +8,7 @@ import pytest
 from apps.shop.di import ShopDi
 from core.di import require_di
 from tests.fixtures.service_processes import ServiceProcesses
-from tests.fixtures.shared_setup import SharedSetup
+from tests.fixtures.shared_setup import CatalogStep, SharedFixture, SharedSetup
 
 
 async def test_one_owner_for_concurrent_consumers(tmp_path: Path) -> None:
@@ -159,6 +159,28 @@ async def test_stack_queue_is_cancellable_and_never_takes_a_cancelled_turn(
     assert order == ["independent", "next"]
     with stack_lock.acquire_stack():
         pass
+
+
+async def test_coordinator_releases_only_its_own_completed_lease(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+
+    from scripts.testing import stack_lock
+
+    monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "stack.lock"))
+    async with stack_lock.stack_lease(wait=False) as owner:
+        monkeypatch.setenv(stack_lock.STACK_LOCK_FD, str(os.dup(owner.fileno())))
+        async with stack_lock.stack_lease(wait=False):
+            pass
+        with pytest.raises(stack_lock.StackBusy):
+            _ = stack_lock.acquire_stack()
+        duplicate = os.dup(owner.fileno())
+    try:
+        with stack_lock.acquire_stack():
+            pass
+    finally:
+        os.close(duplicate)
 
 
 async def test_queue_observes_a_new_owner_without_losing_its_turn(
@@ -416,6 +438,57 @@ async def test_idle_client_cannot_hold_the_ui_owner_open() -> None:
             writer.close()
 
 
+def test_index_waits_for_other_engines_on_the_shared_cpu() -> None:
+    from core.models.inference_model import InferenceModel
+    from scripts.testing.service_seed import index_ready
+
+    name = "test/embedding"
+    index = InferenceModel(
+        kind="embedding", api_model_id=name, hf_model_id=name, status="ready",
+        generation="test", ready_until=InferenceModel.deadline(),
+    )
+    voice = InferenceModel(kind="tts", api_model_id="test/voice", hf_model_id="test/voice")
+    assert not index_ready([], name)
+    assert not index_ready([index.model_copy(update={"ready_until": None})], name)
+    for status in ("pending", "downloading", "warming"):
+        assert not index_ready([index, voice.model_copy(update={"status": status})], name)
+    assert index_ready([index, voice.model_copy(update={"status": "ready"})], name)
+    with pytest.raises(RuntimeError, match="embedding/failed"):
+        _ = index_ready([index.model_copy(update={"status": "failed"})], name)
+
+
+def test_networkle_seed_requires_inference_and_precedes_catalog() -> None:
+    from concurrent.futures import Future
+
+    from scripts.testing.stack import Probes, first_readiness_failure
+
+    starts: list[str] = []
+
+    def networkle() -> Future[str | None]:
+        starts.append("networkle")
+        result: Future[str | None] = Future()
+        result.set_result(None)
+        return result
+
+    def catalog() -> Probes:
+        starts.append("catalog")
+        return {}
+
+    for service in ("frontend", "router", "inference"):
+        failure: Future[str | None] = Future()
+        failure.set_result("not ready")
+        assert first_readiness_failure(
+            {failure: f"http/{service}"}, start_networkle=networkle, start_seeds=catalog,
+        ) == "not ready"
+        assert not starts
+    ready: Future[str | None] = Future()
+    ready.set_result(None)
+    assert first_readiness_failure(
+        {ready: "http/inference"}, start_networkle=networkle, start_seeds=catalog,
+    ) is None
+    assert starts == ["networkle", "catalog"]
+
+
 def test_seed_overlaps_independent_probes_and_waits_for_peers() -> None:
     from concurrent.futures import Future
 
@@ -442,30 +515,119 @@ def test_seed_overlaps_independent_probes_and_waits_for_peers() -> None:
     assert starts == ["catalog"]
 
 
-async def test_catalog_is_published_once_per_language(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("step", "first", "second"), [
+    (SharedFixture.editor_templates, "python", "go"),
+    (SharedFixture.discover_live_catalog, "openrouter", "bothub"),
+])
+async def test_catalog_published_once_per_key(tmp_path: Path, step: CatalogStep, first: str, second: str) -> None:
     from scripts.testing.resources import report_startups
-    from tests.fixtures.shared_setup import CatalogStep, SharedFixture
 
-    step: CatalogStep = SharedFixture.editor_templates
     fetched: list[str] = []
     both = asyncio.Barrier(2)
+    provider = step is SharedFixture.discover_live_catalog
 
-    async def consume(language: str) -> str:
+    async def consume(key: str) -> str:
         async def fetch() -> str:
-            fetched.append(language)
+            fetched.append(key)
             async with asyncio.timeout(3):
                 _ = await both.wait()
-            return f'["{language}"]'
+            return f'["{key}"]'
 
-        return await SharedSetup(tmp_path).catalog(step, fetch, language=language)
+        setup = SharedSetup(tmp_path)
+        return await setup.catalog(step, fetch, provider=key) if provider else await setup.catalog(step, fetch, language=key)
 
-    languages = ("python", "python", "go", "go")
-    results = await asyncio.gather(*(consume(lang) for lang in languages))
-    assert results == [f'["{lang}"]' for lang in languages]
-    assert sorted(fetched) == ["go", "python"]
-    keys = frozenset(step.receipt(lang) for lang in languages)
-    assert len(keys) == 2
-    assert not report_startups(tmp_path, tmp_path / "resources.json", required=keys)
-    for invalid in ("", "unsupported", "../python"):
-        with pytest.raises(ValueError, match="language"):
+    keys = (first, first, second, second)
+    results = await asyncio.gather(*(consume(key) for key in keys))
+    assert results == [f'["{key}"]' for key in keys]
+    assert sorted(fetched) == sorted((first, second))
+    required = frozenset(f"{key}/{step.value}" for key in keys)
+    assert not report_startups(tmp_path, tmp_path / "resources.json", required=required)
+    for invalid in ("", "unsupported", f"../{first}"):
+        with pytest.raises(ValueError, match="provider" if provider else "language"):
             _ = await consume(invalid)
+
+
+def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.profiles import needs_live_catalog, selection
+    from scripts.testing.stack import _build_process_env
+    from tests.fixtures.test_database_env import TEST_DATABASE_ENV
+
+    assert needs_live_catalog(selection(""))
+    assert needs_live_catalog(selection("router"))
+    assert not needs_live_catalog(selection("ui"))
+    flag = "TEST_LIVE_CATALOG"
+    key = "LLM__OPENROUTER__API_KEY"
+    monkeypatch.setenv(flag, "1")
+    monkeypatch.setenv(key, TEST_DATABASE_ENV[key])
+    assert key not in _build_process_env({}, service="frontend")
+    monkeypatch.setenv(key, "explicit")
+    frontend = _build_process_env({}, service="frontend")
+    assert frontend[key] == "explicit"
+    assert flag not in frontend
+    assert _build_process_env({key: "override"}, service="frontend")[key] == "override"
+    assert _build_process_env({}, service="flows")[key] == TEST_DATABASE_ENV[key]
+    monkeypatch.setenv(flag, "0")
+    assert _build_process_env({}, service="frontend")[key] == TEST_DATABASE_ENV[key]
+
+
+@pytest.mark.parametrize("failure", [None, "seed-networkle", "http/sandbox", "sandbox-guest"])
+def test_sandbox_executes_once_after_membership_and_http(failure: str | None) -> None:
+    from concurrent.futures import Future
+
+    from scripts.testing.stack import first_readiness_failure
+
+    starts: list[str] = []
+
+    def start(stage: str) -> Future[str | None]:
+        starts.append(stage)
+        result: Future[str | None] = Future()
+        result.set_result(stage if stage == failure else None)
+        return result
+
+    assert first_readiness_failure(
+        {start("http/sandbox"): "http/sandbox", start("http/inference"): "http/inference"},
+        start_networkle=lambda: start("seed-networkle"),
+        start_guest=lambda: start("sandbox-guest"),
+    ) == failure
+    assert starts.count("sandbox-guest") == int(failure in (None, "sandbox-guest"))
+    if "sandbox-guest" in starts:
+        assert starts.index("seed-networkle") < starts.index("sandbox-guest")
+
+
+async def test_mobile_registration_shares_only_the_compiled_bridge(tmp_path: Path) -> None:
+    builds = 0
+
+    async def build() -> str:
+        nonlocal builds
+        builds += 1
+        await asyncio.sleep(0)
+        return "registration.nativePushToken"
+
+    android, ios = await asyncio.gather(*(SharedSetup(tmp_path).native_registration(build) for _ in range(2)))
+    assert builds == 1
+    assert android == ios == "registration.nativePushToken"
+
+
+async def test_corpus_publication_is_scoped_to_the_source(tmp_path: Path) -> None:
+    from core.files.reader.models import FileReadKind
+    from tests.core.files.corpus.models import CorpusFile
+
+    step = SharedFixture.corpus_reader
+    published: list[str] = []
+
+    async def consume(source: str) -> str:
+        entry = CorpusFile("example.txt", FileReadKind.TEXT, directory=tmp_path / source)
+
+        async def publish() -> str:
+            published.append(source)
+            await asyncio.sleep(0)
+            return source
+
+        return await SharedSetup(tmp_path).catalog(step, publish, entry=entry)
+
+    keys = ["local", "mirror"] * 2
+    assert await asyncio.gather(*(consume(key) for key in keys)) == keys
+    assert sorted(published) == ["local", "mirror"]
+    private = CorpusFile("video.mp4", FileReadKind.VIDEO)
+    with pytest.raises(ValueError, match="shareable"):
+        _ = step.receipt(entry=private)

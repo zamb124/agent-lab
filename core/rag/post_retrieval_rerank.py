@@ -13,15 +13,11 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 import core.tracing.attributes as trace_attributes
+from core.ai.inference import rerank_scope
 from core.ai.models import AICostOrigin, ResolvedAIModel
 from core.ai.providers import AICapability
 from core.ai.rerank_client import AIRerankerClientError
-from core.ai.resolver import (
-    COST_ORIGIN_COMPANY,
-    COST_ORIGIN_PLATFORM,
-    CostOrigin,
-    resolve_ai_model,
-)
+from core.ai.resolver import resolve_ai_model
 from core.ai.runtime import rerank_scores
 from core.clients.redis_client import RedisClient
 from core.config.base import BaseSettings
@@ -32,7 +28,7 @@ from core.tracing.operation_span import traced_operation
 
 class RerankScoreCache:
     """
-    Redis-кэш rerank-скорингов по ``(endpoint, provider, model, query, passage)``.
+    Общие оценки RAG и SERP в пределах компании, маршрута и поколения.
 
     Кросс-энкодер детерминирован для пары (query, passage), поэтому скор
     можно переиспользовать между повторными запросами (пагинация SERP,
@@ -53,10 +49,10 @@ class RerankScoreCache:
         self._key_prefix: str = key_prefix
 
     def passage_keys(
-        self, *, model: str, provider: str | None, url: str, query: str, passages: list[str],
+        self, *, scope: str, model: str, provider: str | None, query: str, passages: list[str],
     ) -> dict[str, str]:
         """Идентичность оценки задают входы модели. Сырые данные не попадают в ключи."""
-        scope = json.dumps([provider, url, model, query], ensure_ascii=False)
+        scope = json.dumps([scope, provider, model, query], ensure_ascii=False)
         prefix = f"{self._key_prefix}:{hashlib.sha256(scope.encode()).hexdigest()}"
         return {text: f"{prefix}:{hashlib.sha256(text.encode()).hexdigest()}" for text in passages}
 
@@ -83,29 +79,13 @@ class RerankScoreCache:
 
 @dataclass(frozen=True)
 class RerankResolution:
-    """Итог резолва rerank: enabled/url/cost_origin/api_key/headers."""
+    """Итог резолва rerank: модель, область расчёта, лимит."""
 
     enabled: bool
     provider: str | None
     model: str | None
-    url: str | None
     max_candidates: int | None
-    cost_origin: CostOrigin
-    billing_resource_id: str | None = None
-    api_key: str | None = None
-    extra_request_headers: dict[str, str] | None = None
-
-
-def _ai_cost_origin(resolved: ResolvedAIModel) -> CostOrigin:
-    if resolved.cost_origin == "company":
-        return COST_ORIGIN_COMPANY
-    return COST_ORIGIN_PLATFORM
-
-
-def _runtime_cost_origin(value: CostOrigin) -> AICostOrigin:
-    if value == COST_ORIGIN_COMPANY:
-        return "company"
-    return "platform"
+    cost_origin: AICostOrigin
 
 
 def _ai_rerank_enabled(resolved: ResolvedAIModel) -> bool:
@@ -113,13 +93,6 @@ def _ai_rerank_enabled(resolved: ResolvedAIModel) -> bool:
     if not isinstance(raw, bool):
         raise ValueError('ResolvedAIModel[rerank].metadata.enabled must be bool')
     return raw
-
-
-def _ai_rerank_billing_resource_id(resolved: ResolvedAIModel) -> str:
-    raw = resolved.metadata.get("billing_resource_id")
-    if not isinstance(raw, str) or not raw.strip():
-        return resolved.model or "rerank"
-    return raw.strip()
 
 
 def rerank_options(
@@ -139,10 +112,6 @@ def rerank_options(
     else:
         enabled = True
 
-    url: str | None = None
-    if prof is not None and prof.url and (u := prof.url.strip()):
-        url = u
-
     max_candidates = prof.max_candidates if prof is not None else None
 
     resolved = resolve_ai_model(
@@ -154,23 +123,17 @@ def rerank_options(
             enabled=False,
             provider=None,
             model=None,
-            url=None,
             max_candidates=max_candidates,
-            cost_origin=COST_ORIGIN_PLATFORM,
+            cost_origin="platform",
         )
     ai_enabled = _ai_rerank_enabled(resolved)
     effective_enabled = enabled and ai_enabled
-    resolved_url = url or resolved.endpoint_url
     return RerankResolution(
         enabled=effective_enabled,
         provider=resolved.provider,
         model=resolved.model,
-        url=resolved_url if effective_enabled else None,
         max_candidates=max_candidates,
-        cost_origin=_ai_cost_origin(resolved),
-        billing_resource_id=_ai_rerank_billing_resource_id(resolved),
-        api_key=resolved.api_key,
-        extra_request_headers={key: str(value) for key, value in resolved.headers.items()} or None,
+        cost_origin=resolved.cost_origin,
     )
 
 
@@ -187,7 +150,6 @@ async def apply_rerank_after_retrieve_by_score_desc(
 ) -> list[RAGSearchResult]:
     resolution = rerank_options(request_rerank, profile_sd, settings)
     enabled = resolution.enabled
-    url = resolution.url
     max_candidates = request_rerank_max_candidates
     if max_candidates is None:
         max_candidates = resolution.max_candidates
@@ -197,11 +159,6 @@ async def apply_rerank_after_retrieve_by_score_desc(
         raise AIRerankerClientError(
             status_code=422,
             detail='rerank is supported only for the pgvector provider',
-        )
-    if not url:
-        raise AIRerankerClientError(
-            status_code=422,
-            detail='rerank is enabled but reranker URL is not set (profile or rag.reranker.base_url)',
         )
     pool = list(results)
     if max_candidates is not None:
@@ -218,11 +175,8 @@ async def apply_rerank_after_retrieve_by_score_desc(
         scores = await score_rerank_passages(
             passages=[item.content for item in pool],
             timeout_seconds=settings.rag.reranker.timeout_seconds,
-            cost_origin=_runtime_cost_origin(resolution.cost_origin),
             query=query,
-            url=url,
             resolution=resolution,
-            settings=settings,
             score_cache=score_cache,
         )
         adjusted: list[tuple[float, float, RAGSearchResult]] = []
@@ -253,12 +207,9 @@ async def score_rerank_passages(
     *,
     passages: list[str],
     query: str,
-    url: str,
     resolution: RerankResolution,
-    settings: BaseSettings,
     score_cache: RerankScoreCache | None,
     timeout_seconds: float,
-    cost_origin: AICostOrigin,
 ) -> list[float]:
     """Восстанавливает порядок кандидатов после пакетного чтения и оценки промахов."""
     if not passages:
@@ -266,10 +217,16 @@ async def score_rerank_passages(
     unique = list(dict.fromkeys(passages))
     keys: dict[str, str] = {}
     cached: dict[str, float] = {}
+    generation = None
+    model = resolution.model
+    if not resolution.enabled or not resolution.provider or not model:
+        raise AIRerankerClientError(status_code=422, detail="Missing rerank route")
     if score_cache is not None:
+        binding = await rerank_scope(model, timeout_seconds, provider=resolution.provider, byok=resolution.cost_origin == "company")
+        scope, generation = binding.scope, binding.generation
         keys = score_cache.passage_keys(
-            model=resolution.model or resolution.billing_resource_id or settings.rag.reranker.billing_model_id,
-            provider=resolution.provider, url=url, query=query, passages=unique,
+            scope=scope, model=model,
+            provider=resolution.provider, query=query, passages=unique,
         )
         cached = await score_cache.get_scores(keys)
 
@@ -278,19 +235,16 @@ async def score_rerank_passages(
         return [cached[text] for text in passages]
 
     scores = await rerank_scores(
-        endpoint_url=url,
+        provider=resolution.provider, generation=generation,
         query=query,
         passages=missing,
         timeout_seconds=timeout_seconds,
-        billing_resource_id=resolution.billing_resource_id or resolution.model or settings.rag.reranker.billing_model_id,
-        cost_origin=cost_origin,
-        model=resolution.model,
-        api_key=resolution.api_key,
-        extra_request_headers=resolution.extra_request_headers,
+        cost_origin=resolution.cost_origin,
+        model=model,
     )
     fresh = dict(zip(missing, scores, strict=True))
     if not all(math.isfinite(score) for score in fresh.values()):
-        raise AIRerankerClientError(status_code=502, detail="rerank: non-finite score")
+        raise AIRerankerClientError(status_code=422, detail="rerank: non-finite score")
     if score_cache is not None:
         await score_cache.set_scores(keys, fresh)
     cached.update(fresh)

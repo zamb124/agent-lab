@@ -1,26 +1,25 @@
 #!/usr/bin/env bash
-# free-threaded wheel-gate: после `uv lock` проверяет что все non-ML
-# зависимости имеют cp314t wheel (или собираются из sdist в чистом venv).
-# ML-стек (HuggingFace, silero, pyannote) выведен в allowlist — он
-# самовоскрешает GIL внутри provider_litserve/rag_worker (known limitation).
-
+# Bootstrap missing wheels from locked archives. No builds or unlocked downloads in the final install.
 set -euo pipefail
-
 cd "$(dirname "$0")/../../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
-ALLOW_SDIST_PATTERN='^(transformers|sentence-transformers|flagembedding|tokenizers|pyannote-audio|silero|silero-vad|psycopg|litserve)'
-
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TMPDIR"' EXIT
-
-uv export --quiet --frozen --no-dev --no-default-groups \
-  --group core --group agents --group worker-base --group networkle --group sync \
-  --no-annotate --no-header --no-emit-project \
-  -o "$TMPDIR/req.txt"
-
-grep -vE "$ALLOW_SDIST_PATTERN" "$TMPDIR/req.txt" > "$TMPDIR/req-strict.txt"
-
-uv venv --python 3.14t "$TMPDIR/venv" >/dev/null
-uv pip install --python "$TMPDIR/venv/bin/python" --only-binary :all: -r "$TMPDIR/req-strict.txt"
-
+uv export --quiet --frozen --no-default-groups --no-emit-local \
+  --group platform --group sync \
+  --no-annotate --no-header -o "$work/requirements.txt"
+env -u UV_NO_SYNC uv run --isolated --locked --only-group wheel-tools \
+  python -m scripts.gates.repo.ft_wheels "$work/requirements.txt" > "$work/sources.txt"
+uv venv --python "$(cat .python-version)" "$work/venv"
+python="$work/venv/bin/python"
+if [[ -s $work/sources.txt ]]; then
+    echo "Building missing FT wheels: $(cut -d= -f1 "$work/sources.txt" | xargs)"
+    UV_CONCURRENT_BUILDS=2 CMAKE_BUILD_PARALLEL_LEVEL=2 \
+      CARGO_BUILD_JOBS=2 GRPC_PYTHON_BUILD_EXT_COMPILER_JOBS=2 MAKEFLAGS=-j2 \
+      uv pip install --python "$python" --require-hashes --no-deps -r "$work/sources.txt"
+fi
+uv pip install --python "$python" --require-hashes --only-binary :all: -r "$work/requirements.txt"
+uv build --python "$python" --wheel --out-dir "$work/sdk" ./sdk
+uv pip install --python "$python" --no-index --only-binary :all: "$work"/sdk/*.whl
+uv pip check --python "$python"
 echo "check-ft-wheels: OK"

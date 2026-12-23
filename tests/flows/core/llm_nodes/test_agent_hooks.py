@@ -12,8 +12,9 @@ from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
 from apps.flows.src.runtime.nodes import LlmNode
 from apps.flows.src.runtime.runners.llm_runner import LlmNodeRunner
 from apps.flows.src.state import ExecutionState
-from core.types import JsonObject, require_json_object
+from core.types import JsonObject
 from tests.flows.fixtures.llm_runner import make_llm_runner
+from tests.flows.fixtures.nodes import configured_node
 from tests.flows.fixtures.state import workflow_state
 
 
@@ -62,14 +63,7 @@ def flow_config():
 
 
 def _runner(di: FlowsDi, config: NodeConfig, agent_type: type[LlmNode]) -> LlmNodeRunner:
-    agent = di.node_constructor.build(
-        agent_type,
-        node_id=config.node_id,
-        config=require_json_object(config.model_dump(mode="json", exclude_none=True), "test_agent_hooks.node_config"),
-        flow_factory=di.flow_factory,
-        tool_registry=di.tool_registry,
-    )
-    assert isinstance(agent, LlmNode)
+    agent = configured_node(di, agent_type, config)
     assert config.prompt is not None
     return make_llm_runner(di=di, node_config=config, prompt=config.prompt, llm_node=agent)
 

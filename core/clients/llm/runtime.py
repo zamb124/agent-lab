@@ -12,16 +12,13 @@ from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
     PlatformFreeModelsCache,
 )
-from core.ai.llm_config import LLMCallConfig, ReasoningEffort
+from core.ai.llm_config import LLMCallConfig, ReasoningEffort, validate_fallback_model_configs
 from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
-    split_provider_prefixed_model,
 )
-from core.billing.service import BillingService
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
-from core.clients.llm.deployment import LlmDeployment
 from core.clients.llm.errors import LLMStreamIdleTimeoutError, LLMStreamUserCancelledError
 from core.clients.llm.messages import (
     MessageInput,
@@ -49,15 +46,10 @@ from core.clients.llm.platform_pool import (
     candidate_chain_uses_linnex_llms,
 )
 from core.clients.llm.provider_resolution import (
-    _detect_provider,
     _get_default_base_url,
-    _is_linnex_llm_provider,
     _platform_default_pool_is_configured,
-    _resolve_headers_vars,
     _resolve_llm_call_config,
-    _resolve_var,
     _resolved_llm_configs,
-    _should_use_platform_default_pool,
 )
 from core.config.models import LLMConfig, ServerConfig
 from core.config.testing import is_testing as _is_testing
@@ -68,38 +60,16 @@ from core.types import JsonObject
 logger = get_logger(__name__)
 
 
-def should_use_platform_default_free_pool(
-    *,
-    model: str | None,
-    provider: str | None,
-    api_key: str | None,
-    base_url: str | None,
-    folder_id: str | None,
-    settings: LlmDeployment,
-) -> bool:
-    """Публичный предикат для call-site, которым нужно решить биллинг до создания клиента."""
-    return _should_use_platform_default_pool(
-        model=model,
-        provider=provider,
-        api_key=api_key,
-        base_url=base_url,
-        folder_id=folder_id,
-        settings=settings,
-    )
-
-
 class LLMClientFactory:
     """Собирает LLMClient: биллинг, cooldown кандидатов и free-pool из DI процесса."""
 
     def __init__(
         self,
-        billing_service: BillingService,
         cooldowns: CandidateCooldownStore,
         free_models: PlatformFreeModelsCache,
         llm: LLMConfig,
         server: ServerConfig,
     ) -> None:
-        self._billing_service: BillingService = billing_service
         self._cooldowns: CandidateCooldownStore = cooldowns
         self._free_models: PlatformFreeModelsCache = free_models
         self.llm: LLMConfig = llm
@@ -110,13 +80,11 @@ class LLMClientFactory:
         model_name: str | None = None,
         temperature: float | None = None,
         provider: str | None = None,
-        api_key: str | None = None,
+        connection_id: str | None = None,
         base_url: str | None = None,
         folder_id: str | None = None,
         max_tokens: int | None = None,
-        variables: JsonObject | None = None,
         fallback_models: Sequence[LLMCallConfig | JsonObject] | None = None,
-        allow_platform_paid_fallback: bool = True,
         top_p: float | None = None,
         top_k: int | None = None,
         frequency_penalty: float | None = None,
@@ -124,7 +92,6 @@ class LLMClientFactory:
         seed: int | None = None,
         reasoning_effort: ReasoningEffort | None = None,
         extra_request_body: JsonObject | None = None,
-        extra_request_headers: dict[str, str] | None = None,
     ) -> LLMClient | MockLLM:
         """
         Создает LLM клиент.
@@ -135,15 +102,9 @@ class LLMClientFactory:
             provider: Провайдер (openai, openrouter, bothub, yandex, groq, cerebras, google,
                 huggingface, nvidia, mistral, zai, sambanova, deepinfra, caila,
                 linnex_llm)
-            api_key: API ключ (напрямую или @var:my_key)
-            base_url: Base URL провайдера (напрямую или @var:my_url)
-            folder_id: Каталог Yandex Cloud (yandex); иначе из llm.yandex.folder_id
+            folder_id: Каталог Yandex Cloud. Для собственного ключа обязателен.
             max_tokens: Лимит токенов ответа (если None — из настроек модели / глобальных)
-            variables: JsonObject для резолюции @var: (обычно ExecutionState.variables)
             fallback_models: Упорядоченный список полных конфигов fallback (LLMCallConfig).
-            allow_platform_paid_fallback: Для платформенного default-route через free-pool
-                разрешает последний платный fallback. Рантайм flows выключает его при
-                неположительном балансе, чтобы бесплатные модели не блокировались pre-flight биллингом.
         """
         settings = self
         testing = _is_testing()
@@ -152,36 +113,33 @@ class LLMClientFactory:
             if provider == LINNEX_LLM_PROVIDER:
                 if not _platform_default_pool_is_configured(settings):
                     raise RuntimeError("TEST_LIVE_MODEL=auto requires a configured platform free pool")
-                allow_platform_paid_fallback = False
-            api_key = base_url = folder_id = None
+            connection_id = base_url = folder_id = None
             fallback_models = None
-            extra_request_headers = extra_request_body = None
+            extra_request_body = None
             logger.info("llm.test_live", provider=provider, model=model_name)
             testing = False
 
-        split_provider, split_model = split_provider_prefixed_model(provider, model_name)
-        if split_provider is not None:
-            provider = split_provider
-        model = split_model if split_model is not None else model_name
-        if provider is None and model is None and _is_linnex_llm_provider(settings.llm.provider):
-            provider = LINNEX_LLM_PROVIDER
-            model = settings.llm.default_model or LINNEX_LLM_AUTO_MODEL
-        if _is_linnex_llm_provider(provider):
-            linnex_model = model or settings.llm.default_model or LINNEX_LLM_AUTO_MODEL
-            model = str(linnex_model).strip() or LINNEX_LLM_AUTO_MODEL
-
-        if _should_use_platform_default_pool(
-            model=model,
-            provider=provider,
-            api_key=api_key,
-            base_url=base_url,
-            folder_id=folder_id,
-            settings=settings,
-        ) and not testing:
+        if (provider is None) != (model_name is None):
+            raise ValueError("LLM provider and model must be specified together")
+        if provider is None and any(value is not None for value in (connection_id, base_url, folder_id)):
+            raise ValueError("LLM connection requires an explicit provider and model")
+        fallback_models = validate_fallback_model_configs([
+            item if isinstance(item, LLMCallConfig) else LLMCallConfig.model_validate(item)
+            for item in fallback_models or ()
+        ])
+        model = model_name
+        if (
+            provider is None and not testing and settings.llm.default_strategy == "platform_free_pool"
+            and _platform_default_pool_is_configured(settings)
+        ):
             provider = LINNEX_LLM_PROVIDER
             model = LINNEX_LLM_AUTO_MODEL
 
-        if testing and _is_linnex_llm_provider(provider):
+        elif provider is None:
+            provider = settings.llm.provider
+            model = settings.llm.default_model
+
+        if testing and provider == LINNEX_LLM_PROVIDER:
             logger.warning(
                 "llm.testing_linnex_replaced",
                 original_provider=LINNEX_LLM_PROVIDER,
@@ -191,13 +149,13 @@ class LLMClientFactory:
             provider = None
             model = "mock-gpt-4"
 
-        if _is_linnex_llm_provider(provider):
+        if provider == LINNEX_LLM_PROVIDER:
             if any(
                 value is not None and str(value).strip()
-                for value in (api_key, base_url, folder_id)
+                for value in (connection_id, base_url, folder_id)
             ):
                 raise ValueError(
-                    "linnex_llm: api_key/base_url/folder_id are not set — this is a virtual "
+                    "linnex_llm: connection_id/base_url/folder_id are not set — this is a virtual "
                     + "platform provider"
                 )
             pool_configured = _platform_default_pool_is_configured(settings)
@@ -216,17 +174,10 @@ class LLMClientFactory:
                 seed=seed,
                 reasoning_effort=reasoning_effort,
                 extra_request_body=extra_request_body,
-                extra_request_headers=extra_request_headers,
                 source=PLATFORM_FREE_MODEL_SOURCE,
             )
-            if pool_configured and model == LINNEX_LLM_AUTO_MODEL and not allow_platform_paid_fallback:
-                primary_candidate = primary_config
-            elif pool_configured:
-                primary_candidate = bootstrap_linnex_llms_config(
-                    primary_config,
-                    settings=settings,
-                    variables=variables,
-                )
+            if pool_configured:
+                primary_candidate = bootstrap_linnex_llms_config(primary_config, settings=settings)
             elif authored_fallback is None:
                 raise ValueError(
                     "linnex_llm is unavailable: enable llm.platform_free_pool and configure "
@@ -236,32 +187,27 @@ class LLMClientFactory:
                 primary_candidate = _resolve_llm_call_config(
                     authored_fallback,
                     settings=settings,
-                    variables=variables,
                     source="fallback",
                 )
             return LLMClient(
                 model=str(primary_candidate.model),
-                api_key=primary_candidate.api_key or "",
+                connection_id=primary_candidate.connection_id,
                 base_url=primary_candidate.base_url,
                 temperature=resolved_temperature,
                 max_tokens=resolved_max_tokens,
                 timeout=settings.llm.timeout,
-                default_headers=dict(primary_candidate.default_headers),
                 llm_provider=primary_candidate.provider,
-                candidates=[primary_candidate] if primary_candidate.api_key else [],
+                candidates=[primary_candidate] if primary_candidate.connection_id else [],
                 candidate_resolver=_make_linnex_llms_candidate_chain_resolver(
                     primary_config,
                     fallback_models,
                     free_models=self._free_models,
                     settings=settings,
-                    variables=variables,
-                    include_paid_fallback=allow_platform_paid_fallback,
                 ),
                 first_token_timeout=settings.llm.platform_free_pool.first_token_timeout_seconds,
                 candidate_cooldown_seconds=settings.llm.platform_free_pool.candidate_cooldown_seconds,
                 max_candidates_total=settings.llm.platform_free_pool.max_candidates_total,
                 platform_default_free_pool=True,
-                platform_paid_fallback_enabled=allow_platform_paid_fallback,
                 top_p=top_p,
                 top_k=top_k,
                 frequency_penalty=frequency_penalty,
@@ -269,13 +215,12 @@ class LLMClientFactory:
                 seed=seed,
                 reasoning_effort=reasoning_effort,
                 extra_request_body=extra_request_body,
-                extra_request_headers=_resolve_headers_vars(extra_request_headers, variables),
                 context_length=primary_candidate.context_length,
-                billing_service=self._billing_service,
                 cooldowns=self._cooldowns,
             )
 
-        model = model or settings.llm.default_model
+        if not model:
+            raise ValueError("LLM model is required")
         if testing and model and not model.startswith("mock-"):
             logger.warning("llm.testing_model_replaced", original_model=model, replacement_model="mock-gpt-4")
             model = "mock-gpt-4"
@@ -307,9 +252,6 @@ class LLMClientFactory:
             model=model,
             temperature=resolved_temperature,
             max_tokens=resolved_max_tokens,
-            api_key=api_key,
-            folder_id=folder_id,
-            base_url=base_url,
             top_p=top_p,
             top_k=top_k,
             frequency_penalty=frequency_penalty,
@@ -317,16 +259,14 @@ class LLMClientFactory:
             seed=seed,
             reasoning_effort=reasoning_effort,
             extra_request_body=extra_request_body,
-            extra_request_headers=extra_request_headers,
             context_length=model_config.context_length if model_config else None,
             source="explicit",
-        )
+        ).with_connection(connection_id, base_url=base_url, folder_id=folder_id)
         if candidate_chain_uses_linnex_llms(primary_config, fallback_models):
             candidates = [
                 _resolve_llm_call_config(
                     primary_config,
                     settings=settings,
-                    variables=variables,
                     source=primary_config.source,
                 )
             ]
@@ -335,34 +275,23 @@ class LLMClientFactory:
                 fallback_models,
                 free_models=self._free_models,
                 settings=settings,
-                variables=variables,
-                include_paid_fallback=allow_platform_paid_fallback,
             )
         else:
             candidates = _resolved_llm_configs(
                 primary_config,
                 fallback_models,
                 settings=settings,
-                variables=variables,
             )
             candidate_resolver = None
         primary_candidate = candidates[0]
 
-        if primary_config.api_key:
-            logger.info(
-                "llm.custom_api_key_configured",
-                provider=primary_candidate.provider,
-                base_url=primary_candidate.base_url,
-            )
-
         return LLMClient(
             model=str(primary_candidate.model),
-            api_key=str(primary_candidate.api_key),
+            connection_id=primary_candidate.connection_id,
             base_url=primary_candidate.base_url,
             temperature=resolved_temperature,
             max_tokens=resolved_max_tokens,
             timeout=timeout,
-            default_headers=dict(primary_candidate.default_headers),
             llm_provider=primary_candidate.provider,
             candidates=candidates,
             candidate_resolver=candidate_resolver,
@@ -376,9 +305,7 @@ class LLMClientFactory:
             seed=seed,
             reasoning_effort=reasoning_effort,
             extra_request_body=extra_request_body,
-            extra_request_headers=_resolve_headers_vars(extra_request_headers, variables),
             context_length=primary_candidate.context_length,
-            billing_service=self._billing_service,
             cooldowns=self._cooldowns,
         )
 
@@ -416,11 +343,8 @@ __all__ = [
     "MockLLM",
     "StreamEvent",
     "setup_mock_responses",
-    "should_use_platform_default_free_pool",
-    "_detect_provider",
     "_get_default_base_url",
     "_merge_openai_compatible_usage_into_usage_data",
     "_message_to_openai",
     "_messages_to_openai",
-    "_resolve_var",
 ]

@@ -6,6 +6,7 @@ import pytest
 
 from apps.worktracker.realtime.command_router import WORKTRACKER_CAPABILITIES
 from core.capabilities import CapabilityCallRequest, CapabilityManifest
+from tests.flows.fixtures.editor import EditorCode
 from tests.sandbox.publication import SandboxActor
 
 pytestmark = [
@@ -87,10 +88,10 @@ async def test_worktracker_capability_create_and_get(
     }
 
 
+@pytest.mark.parametrize("language", ["python"])
 async def test_python_code_node_worktracker_create_and_get(
     worktracker_http_service,
-    flows_client_http,
-    auth_headers_system,
+    editor_code: EditorCode,
     unique_id: str,
 ) -> None:
     _ = worktracker_http_service
@@ -101,19 +102,6 @@ async def test_python_code_node_worktracker_create_and_get(
         "    got = await worktracker.get(work_item_id=created['work_item_id'])\n"
         "    return {'work_item_id': got['work_item_id'], 'title': got['title']}\n"
     )
-    response = await flows_client_http.post(
-        "/flows/api/v1/code/execute",
-        json={
-            "node_type": "code",
-            "node_config": {"node_type": "code", "language": "python", "code": code},
-            "state": {},
-            "args": {"title": title},
-        },
-        headers=auth_headers_system,
-        timeout=180.0,
-    )
-    response.raise_for_status()
-    body = response.json()
-    assert body["success"] is True, body
-    assert body["output_state"]["work_item_id"]
-    assert body["output_state"]["title"] == title
+    output = await editor_code.run(code, args={"title": title})
+    assert output["work_item_id"]
+    assert output["title"] == title

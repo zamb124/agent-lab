@@ -211,7 +211,6 @@ def section_tsc() -> TscResult:
     return TscResult(completed.returncode, len(errors), errors[:20])
 
 
-GRANIAN_HELM_FILES = ("deploy/helm/agent-lab/values.yaml", "deploy/helm/agent-lab/templates/50-gpu/litserve.yaml")
 HELM_CORE_LIB_BEFORE_CORE = re.compile(
     r"- /static/core/lib\n\s*- --static-path-mount\n\s*- core/frontend/embed-dist\n\s*- --static-path-route\n\s*- /static/core\n"
 )
@@ -257,13 +256,15 @@ def section_pipeline() -> dict[str, bool]:
     ui_builder = require_block(require_file(REPO / "Dockerfile"), r"AS ui-builder.*?(?=^FROM |\Z)", "Dockerfile")
     serve = require_block(require_file(REPO / "core/app/spa.py"), r"^def resolve_ui_static_dir\(.*?(?=^def |\Z)", "core/app/spa.py")
     run_py = require_file(REPO / "scripts/dev/run.py")
-    helm = [require_file(REPO / path) for path in GRANIAN_HELM_FILES]
+    helm = require_file(REPO / "deploy/helm/agent-lab/values.yaml")
+    gpu_image = require_file(REPO / "Dockerfile.gpu")
+    gpu_deployment = require_file(REPO / "deploy/helm/agent-lab/templates/50-gpu/inference.yaml")
     return {
         "tsc в lint-ts (make lint)": bool(re.search(r"ui-typecheck|\btsc\b|typecheck:ui", lint_ts)),
         "tsc в Docker ui-builder": bool(re.search(r"\btsc\b|typecheck:ui", ui_builder)),
-        "сборка UI в GPU-образе (Dockerfile.gpu)": bool(
-            re.search(r"AS ui-builder[\s\S]*?build:ui", require_file(REPO / "Dockerfile.gpu"))
-        ),
+        "сборка UI в основном образе": "npm run build:ui" in ui_builder,
+        "GPU-исполнитель без сборки и раздачи UI": "apps.inference.main:app" in gpu_image
+        and not re.search(r"ui-builder|build:ui|ui-dist|--static-path-", gpu_image + "\n" + gpu_deployment),
         "make app собирает UI (mk/app.mk)": make_target_needs(require_file(REPO / "mk/app.mk"), "app", "ui-build"),
         "esbuild watch в make app (mprocs.yaml)": bool(re.search(r"watch:ui|ui_watch", require_file(REPO / "mprocs.yaml"))),
         "make test-up собирает UI (mk/test.mk)": stack_builds_ui(test_up, stack),
@@ -271,11 +272,11 @@ def section_pipeline() -> dict[str, bool]:
         "make lint <file>.ts": "*.ts)" in lint_file,
         "раздача без ui-dist падает (resolve_ui_static_dir)": "raise" in serve and "return ui_dir" not in serve,
         "granian раздаёт ui-dist, а не исходники ui/ (run.py, Helm)": not re.search(r'"apps/\w+/ui"\)', run_py)
-        and not any(re.search(r"^\s*- apps/\w+/ui$", text, re.M) for text in helm),
+        and not re.search(r"^\s*- apps/\w+/ui$", helm, re.M),
         "embed-dist на /static/core/lib раньше /static/core (run.py, Helm)": run_py.count("CORE_FRONTEND_EMBED,")
         == run_py.count("CORE_FRONTEND_STATIC,")
         > 0
-        and all(len(HELM_CORE_LIB_BEFORE_CORE.findall(text)) == len(re.findall(r"- /static/core\n", text)) for text in helm),
+        and len(HELM_CORE_LIB_BEFORE_CORE.findall(helm)) == len(re.findall(r"- /static/core\n", helm)) > 0,
     }
 
 

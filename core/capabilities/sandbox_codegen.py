@@ -14,10 +14,10 @@ from jsonschema.exceptions import SchemaError
 from jsonschema.protocols import Validator
 from pydantic import BaseModel, ConfigDict, Field
 
-from core.ai.models import ResolvedAIModel
-from core.ai.providers import AICapability, split_provider_prefixed_model
-from core.ai.requirements import AISelection
+from core.ai.providers import AICapability
+from core.ai.requirements import AIRequestRequirements
 from core.ai.resolver import resolve_ai_model
+from core.ai.router_flow import ProxyTurn
 from core.ai.runtime import LLMRuntime
 from core.capabilities import (
     CapabilityCallRequest,
@@ -27,11 +27,13 @@ from core.capabilities import (
     CodeValidationRequest,
 )
 from core.capabilities.cancellation import TaskCancellation
-from core.capabilities.codegen import SandboxCodegenCapabilityArgs
+from core.capabilities.codegen import CodegenAttemptsExhausted, SandboxCodegenCapabilityArgs
 from core.capabilities.models import function_sandbox_policy
-from core.capabilities.tokens import issue_execution_token, verify_execution_context
+from core.capabilities.tokens import (
+    issue_execution_token,
+    verify_execution_context,
+)
 from core.clients.sandbox_client import SandboxClient
-from core.config.models import LLMConfig
 from core.errors.boundary import InvalidOperationArguments
 from core.types import JsonObject, JsonValue, parse_json_object
 
@@ -83,43 +85,6 @@ def _system_prompt(
     )
 
 
-def codegen_provider(explicit_provider: str | None, llm: LLMConfig) -> str:
-    if explicit_provider is None or explicit_provider.strip() == "":
-        provider = llm.provider.strip()
-    else:
-        provider = explicit_provider.strip()
-    if provider == "":
-        raise ValueError("sandbox.codegen: llm.provider is required for an explicit model")
-    return provider
-
-
-def _resolve_codegen_llm_selection(model: str, llm: LLMConfig) -> ResolvedAIModel:
-    resolved = resolve_ai_model(
-        AICapability.LLM_CODEGEN,
-        include_platform_default=True,
-    )
-    if resolved is not None:
-        return resolved
-    selected_model = model.strip() if model and model.strip() else ""
-    if not selected_model:
-        raise ValueError(
-            "sandbox.codegen: platform default for capability=llm_codegen is not configured."
-        )
-    explicit_provider, explicit_model = split_provider_prefixed_model(None, selected_model)
-    resolved_model = str(explicit_model or selected_model).strip()
-    if not resolved_model:
-        raise ValueError("sandbox.codegen: model could not be parsed into a non-empty model")
-    provider = codegen_provider(explicit_provider, llm)
-    resolved = resolve_ai_model(
-        AICapability.LLM_CODEGEN,
-        selection=AISelection(provider=provider, model=resolved_model),
-        include_platform_default=False,
-    )
-    if resolved is None:
-        raise ValueError("sandbox.codegen: explicit provider/model could not be resolved")
-    return resolved
-
-
 def _result_validator(schema_text: str | None) -> Validator | None:
     if schema_text is None:
         return None
@@ -155,7 +120,6 @@ async def invoke_sandbox_codegen(
     *,
     args: SandboxCodegenCapabilityArgs,
     llm_runtime: LLMRuntime,
-    llm: LLMConfig,
     sandbox_client: SandboxClient,
     manifest: CapabilityManifest,
     docs: str,
@@ -170,22 +134,25 @@ async def invoke_sandbox_codegen(
     feedback: str | None = None
     generation = None
     if args.task is not None:
-        selection = _resolve_codegen_llm_selection(args.model, llm)
-        variables = state_view.get("variables")
-        client = llm_runtime.client_from_ai_model(
-            selection, variables=variables if isinstance(variables, dict) else None,
+        turn = ProxyTurn.for_capability(request, kind="sandbox_codegen")
+        selection = resolve_ai_model(
+            AICapability.LLM_CODEGEN, requirements=AIRequestRequirements(structured_output=True),
+            include_platform_default=True, include_company_fallbacks=False,
         )
+        if selection is None:
+            raise ValueError("sandbox.codegen: llm_codegen is not configured")
+        client = llm_runtime.client_from_ai_model(selection)
         prompt = _system_prompt(
             language=args.language, entrypoint=entrypoint, docs=docs,
             output_json_schema=args.output_json_schema,
         )
-        generation = (client, selection.model, prompt)
+        generation = (client, prompt, turn)
     # Failed dispatch may already have committed an external operation.
     can_mutate = bool(manifest.capabilities)
     attempts = args.max_iterations if args.task is not None else 1
     for attempt in range(1, attempts + 1):
         if generation is not None:
-            client, model, prompt = generation
+            client, prompt, turn = generation
             shape = {key: type(value).__name__ for key, value in run_args.items()}
             user_parts = [f"Task:\n{args.task}", f"Argument types: {json.dumps(shape)}"]
             if last_code:
@@ -196,7 +163,7 @@ async def invoke_sandbox_codegen(
             generated = await client.chat(
                 [{"role": "system", "content": prompt}, {"role": "user", "content": "\n\n".join(user_parts)}],
                 response_model=GeneratedCode,
-                model=model,
+                flow_turn=turn.part(attempt),
             )
             last_code = generated.code.strip()
         elif args.code is not None:
@@ -255,9 +222,9 @@ async def invoke_sandbox_codegen(
         else:
             outcome["result"] = output
         return outcome
-    raise InvalidOperationArguments(
-        f"sandbox.codegen: max_iterations exhausted (attempts={attempts}, language={args.language}): {feedback}"
-    )
+    if feedback is None:
+        raise RuntimeError("sandbox.codegen: missing attempt diagnostic")
+    raise CodegenAttemptsExhausted(attempts, args.language, feedback)
 
 
 async def _execute_generated_code(

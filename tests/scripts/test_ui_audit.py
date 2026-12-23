@@ -27,6 +27,8 @@ class TestUiAudit(TestCase):
     def test_stack_builds_ui(self) -> None:
         checks = section_pipeline()
         self.assertTrue(checks["make test-up собирает UI (mk/test.mk)"])
+        self.assertTrue(checks["сборка UI в основном образе"])
+        self.assertTrue(checks["GPU-исполнитель без сборки и раздачи UI"])
 
     def test_missing_build_and_unwired_command(self) -> None:
         target = "test-up:\n\tuv run python -m scripts.testing.stack up --infra"

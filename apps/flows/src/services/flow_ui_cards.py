@@ -16,6 +16,7 @@ from apps.flows.src.state import ExecutionState
 from core.files.file_ref import FileRef
 from core.types import JsonObject
 from core.ui_document.document import (
+    BLOCK_ID_MAX_LENGTH,
     FlowUIActionPreview,
     FlowUIActionResult,
     FlowUIActionSpec,
@@ -30,7 +31,6 @@ from core.ui_document.document import (
 from core.ui_document.protocol import FlowUIRender
 
 _ID_UNSAFE = re.compile(r"[^a-z0-9_-]+")
-_BLOCK_ID_MAX_LENGTH = 64
 _DIGEST_LENGTH = 12
 
 
@@ -42,12 +42,20 @@ def card_block_id(prefix: str, raw: str) -> str:
     """
     suffix = _ID_UNSAFE.sub("-", raw.lower()).strip("-")
     block_id = f"{prefix}-{suffix}" if suffix else prefix
-    if len(block_id) <= _BLOCK_ID_MAX_LENGTH:
+    return _bounded_id(block_id, raw)
+
+
+def _bounded_id(block_id: str, raw: str) -> str:
+    if len(block_id) <= BLOCK_ID_MAX_LENGTH:
         return block_id
     digest = sha1(raw.encode("utf-8")).hexdigest()[:_DIGEST_LENGTH]
-    head_length = _BLOCK_ID_MAX_LENGTH - len(prefix) - _DIGEST_LENGTH - 2
-    head = suffix[:head_length].rstrip("-")
-    return f"{prefix}-{head}-{digest}"
+    head = block_id[:BLOCK_ID_MAX_LENGTH - _DIGEST_LENGTH - 1].rstrip("-")
+    return f"{head}-{digest}"
+
+
+def _button_id(card_id: str, action: str) -> str:
+    key = f"{card_id}-{action}"
+    return _bounded_id(key, key)
 
 
 def show_action_preview(
@@ -68,12 +76,12 @@ def show_action_preview(
             parameters={**parameters, "pending_action_id": apply_payload["pending_action_id"]},
         ),
         FlowUIButton(
-            block_id=f"{card_id}-apply",
+            block_id=_button_id(card_id, "apply"),
             label=apply_label,
             action=FlowUIActionSpec(name=apply_action, payload=apply_payload),
         ),
         FlowUIButton(
-            block_id=f"{card_id}-reject",
+            block_id=_button_id(card_id, "reject"),
             label="Отклонить",
             variant="secondary",
             action=FlowUIActionSpec(name="reject_pending_action", payload=apply_payload),

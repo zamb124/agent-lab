@@ -40,13 +40,6 @@ NETWORKLE_GENERATE_NAMESPACE_SUGGESTS = declare_task(
 NETWORKLE_REFRESH_MEMORY_BANKS = declare_task(
     "networkle_refresh_memory_banks", queue="networkle", scheduled=True, retry=True, max_retries=2
 )
-NETWORKLE_REEMBED_STALE_DOCUMENTS = declare_task(
-    "networkle_reembed_stale_documents_tick",
-    queue="networkle",
-    scheduled=True,
-    retry=True,
-    max_retries=2,
-)
 SCHEDULED_NAMESPACE_INTEGRATION_UNIFIED_SYNC = declare_task(
     "scheduled_namespace_integration_unified_sync",
     queue="networkle",
@@ -62,7 +55,6 @@ __all__ = [
     "NETWORKLE_REBUILD_DAILY_SUMMARY",
     "NETWORKLE_REBUILD_PERIOD_SUMMARY",
     "NETWORKLE_RECONCILE_DAILY_SUMMARY",
-    "NETWORKLE_REEMBED_STALE_DOCUMENTS",
     "NETWORKLE_REFRESH_MEMORY_BANKS",
     "NETWORKLE_REPAIR_NOTE_ANALYSIS_DRAFT",
     "NETWORKLE_RUN_KNOWLEDGE_IMPORT",

@@ -1,10 +1,16 @@
-//! Reuse OpenAI chat, responses and embeddings. Rerank uses ranked documents.
-use super::openai_compatible::RequestShape;
+//! Reuse OpenAI chat, responses, image generation and embeddings. Rerank uses ranked documents.
+use super::{media::Upload, openai_compatible::RequestShape};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 
 pub fn prepare(method: &RequestShape, data: &mut Value) -> Option<()> {
     match method {
         RequestShape::Chat | RequestShape::Responses | RequestShape::Embeddings(_) => Some(()),
+        RequestShape::Images { .. }
+            if data.get("mask").is_none() && data.get("input_fidelity").is_none() =>
+        {
+            Some(())
+        }
         RequestShape::Rerank { count } => {
             let fields = data.as_object_mut()?;
             let documents = fields.remove("passages")?;
@@ -14,6 +20,26 @@ pub fn prepare(method: &RequestShape, data: &mut Value) -> Option<()> {
         }
         _ => None,
     }
+}
+
+/// Only already validated multipart images can become data URLs. Never fetch caller URLs.
+pub(crate) fn edit(data: &Value, upload: &Upload) -> Option<Value> {
+    let mut body = data.clone();
+    let files = body.as_object_mut()?.remove("image")?;
+    let expected = files.as_array().map_or(1, Vec::len);
+    let references: Vec<_> = upload
+        .images()
+        .map(|(mime, bytes)| {
+            let mut url = format!("data:{mime};base64,");
+            STANDARD.encode_string(bytes, &mut url);
+            json!({"type":"image_url", "image_url":{"url":url}})
+        })
+        .collect();
+    if references.is_empty() || references.len() != expected {
+        return None;
+    }
+    body["input_references"] = Value::Array(references);
+    Some(body)
 }
 
 pub fn normalize(method: &RequestShape, reply: &mut Value) -> Option<()> {

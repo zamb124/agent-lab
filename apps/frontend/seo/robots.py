@@ -24,7 +24,6 @@ _DISALLOWED_PREFIXES: tuple[str, ...] = (
     "/voice/",
     "/search/api/",
     "/browser/",
-    "/litserve/",
     "/realtime/",
     "/market/api/",
 )

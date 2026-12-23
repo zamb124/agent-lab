@@ -1,3 +1,4 @@
+import sharedSpecs from './scripts/testing/touch-shared.json' with { type: 'json' };
 import browserSuite, { launchUiBrowser } from './web-test-runner.config.ts';
 
 export default {
@@ -5,9 +6,7 @@ export default {
     concurrentBrowsers: 2,
     files: [
         'tests/frontend_core/touch/**/*.spec.ts',
-        'tests/ui/design-system/components/platform-field-array/contract.spec.ts',
-        'tests/frontend_core/browser/office/document-editor-stage.spec.ts',
-        'tests/frontend_core/browser/stock/tsd-commit-opacity.spec.ts',
+        ...sharedSpecs,
     ],
     browsers: [launchUiBrowser('chromium', 2), launchUiBrowser('webkit', 3)],
 };

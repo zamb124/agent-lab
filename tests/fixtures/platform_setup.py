@@ -4,6 +4,7 @@ import asyncio
 
 from core.authz.service import AuthzService
 from tests.fixtures.auth import seed_default_memberships
+from tests.fixtures.s3 import ensure_bucket
 from tests.fixtures.system_admin import ensure_test_system_admin
 from tests.fixtures.test_database_env import TEST_DATABASE_ENV
 
@@ -36,25 +37,6 @@ async def _verify_migrations() -> None:
         )
 
 
-async def _ensure_s3_bucket() -> None:
-    import aioboto3
-    from botocore.exceptions import ClientError
-
-    bucket = TEST_DATABASE_ENV["S3__BUCKET_NAME"]
-    async with aioboto3.Session().client(
-        "s3",
-        endpoint_url=TEST_DATABASE_ENV["S3__ENDPOINT_URL"],
-        aws_access_key_id=TEST_DATABASE_ENV["S3__ACCESS_KEY_ID"],
-        aws_secret_access_key=TEST_DATABASE_ENV["S3__SECRET_ACCESS_KEY"],
-    ) as client:
-        try:
-            _ = await client.head_bucket(Bucket=bucket)
-        except ClientError as exc:
-            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 404:
-                raise
-            _ = await client.create_bucket(Bucket=bucket)
-
-
 async def prepare_platform(authz: AuthzService) -> None:
     async def prepare_database() -> None:
         await _verify_migrations()
@@ -63,4 +45,7 @@ async def prepare_platform(authz: AuthzService) -> None:
 
     async with asyncio.TaskGroup() as group:
         _ = group.create_task(prepare_database())
-        _ = group.create_task(_ensure_s3_bucket())
+        _ = group.create_task(ensure_bucket(
+            TEST_DATABASE_ENV["S3__ENDPOINT_URL"], TEST_DATABASE_ENV["S3__ACCESS_KEY_ID"],
+            TEST_DATABASE_ENV["S3__SECRET_ACCESS_KEY"], TEST_DATABASE_ENV["S3__BUCKET_NAME"],
+        ))

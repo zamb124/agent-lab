@@ -4,33 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-from apps.browser.models.types import (
-    BrowserAcquireRequest,
-    BrowserRuntimeSettingsView,
-)
+from apps.browser.services.runtime_facade import BrowserRuntimeFacade
 from apps.browser.services.stub_control_adapters import AgentBrowserAdapter, BrowserUseAdapter
 from core.clients.browser.control_types import BrowserCapabilityError
-from tests.browser._runtime import build_test_facade, crawl_signature
+from tests.browser._runtime import acquire_request
 
 
-def _minimal_view() -> BrowserRuntimeSettingsView:
-    return BrowserRuntimeSettingsView(
-        default_endpoint_key="default",
-        cdp_urls_by_endpoint={"default": "http://127.0.0.1:9222"},
-        default_page_ttl_sec=3600,
-        warm_idle_sec=0,
-        init_scripts_version="v1",
-        control_backend="playwright",
-        reaper_interval_sec=60,
-        max_contexts=50,
-        session_state_ttl_sec=3600,
-        crawl_fetch_max_inflight=5,
-    )
-
-
-def test_playwright_adapter_features() -> None:
-    facade = build_test_facade(_minimal_view())
-    f = facade.control_adapter.features()
+def test_playwright_adapter_features(browser_runtime: BrowserRuntimeFacade) -> None:
+    f = browser_runtime.control_adapter.features()
     assert f.supports_ax_tree is True
     assert f.supports_selector_map is False
 
@@ -39,20 +20,7 @@ def test_playwright_adapter_features() -> None:
 async def test_browser_use_stub_raises_capability() -> None:
     ad = BrowserUseAdapter()
     assert ad.features().supports_ax_tree is False
-    req = BrowserAcquireRequest(
-        run_id="r",
-        task_id="t",
-        session_id="s",
-        page_mode="crawl",
-        shared_storage_key=None,
-        proxy_policy="",
-        anti_bot_tier="white",
-        timeout_ms=1000,
-        endpoint_key="default",
-        session_mode="warm",
-        restore_state_key=None,
-        context_signature=crawl_signature(),
-    )
+    req = acquire_request("stub", "stub")
     with pytest.raises(BrowserCapabilityError) as ei:
         await ad.start(req)
     assert ei.value.code == "backend_not_configured"

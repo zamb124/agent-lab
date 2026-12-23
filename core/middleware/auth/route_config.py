@@ -263,10 +263,11 @@ ROUTE_RULES: list[RouteRule] = [
         auth_required=False,
         context_type="anonymous",
     ),
-    # Control-plane Browser Runtime (Playwright/CDP). Технический сервис, auth делается на уровне внешнего контура.
-    RouteRule("/browser/api/v1/control/*", auth_required=False, context_type="anonymous"),
+    # Browser accepts service calls without credentials. Signed calls need the
+    # caller's company for private artifacts even without a tenant subdomain.
+    RouteRule("/browser/api/v1/control/*", auth_required=False, context_type="api"),
     RouteRule("/browser/api/v1/health*", auth_required=False, context_type="anonymous"),
-    RouteRule("/browser/api/v1/mcp*", auth_required=False, context_type="anonymous"),
+    RouteRule("/browser/api/v1/mcp*", auth_required=False, context_type="api"),
     RouteRule("/search/api/v1/mcp*", auth_required=False, context_type="anonymous"),
     RouteRule("/search/api/v1/*", context_type="api", auth_required=True),
 
@@ -353,6 +354,8 @@ ROUTE_RULES: list[RouteRule] = [
     # API фронтенда для управления API ключами
     RouteRule("/api/api-keys/*", context_type="api", auth_required=True),
     RouteRule("/api/api-keys", context_type="api", auth_required=True),
+    RouteRule("/frontend/api/ai-router/models", context_type="api", auth_required=True),
+    RouteRule("/frontend/api/ai-router/models/*", context_type="api", auth_required=True),
     RouteRule("/frontend/api/api-keys/*", context_type="api", auth_required=True),
     RouteRule("/frontend/api/api-keys", context_type="api", auth_required=True),
 
@@ -432,6 +435,8 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/team", context_type="frontend", auth_required=True),
     RouteRule("/access", context_type="frontend", auth_required=True),
     RouteRule("/ai-router", context_type="frontend", auth_required=True),
+    RouteRule("/ai-router/providers", context_type="frontend", auth_required=True),
+    RouteRule("/ai-router/models", context_type="frontend", auth_required=True),
     RouteRule("/api-keys", context_type="frontend", auth_required=True),
     RouteRule("/billing", context_type="frontend", auth_required=True),
     RouteRule("/embed-configs", context_type="frontend", auth_required=True),
@@ -450,6 +455,8 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/frontend/team", context_type="frontend", auth_required=True),
     RouteRule("/frontend/access", context_type="frontend", auth_required=True),
     RouteRule("/frontend/ai-router", context_type="frontend", auth_required=True),
+    RouteRule("/frontend/ai-router/providers", context_type="frontend", auth_required=True),
+    RouteRule("/frontend/ai-router/models", context_type="frontend", auth_required=True),
     RouteRule("/frontend/api-keys", context_type="frontend", auth_required=True),
     RouteRule("/frontend/billing", context_type="frontend", auth_required=True),
     RouteRule("/frontend/embed-configs", context_type="frontend", auth_required=True),
@@ -591,15 +598,6 @@ ROUTE_RULES: list[RouteRule] = [
     RouteRule("/secrets/api/push/vapid-public-key", context_type="anonymous", auth_required=False),
     RouteRule("/secrets/api/push/*", context_type="api", auth_required=True),
     RouteRule("/secrets/health", auth_required=False, context_type="anonymous"),
-
-    # LitServe Service
-    RouteRule("/litserve/ui/static/*", auth_required=False, context_type="anonymous"),
-    RouteRule("/litserve/api/*", context_type="api", auth_required=True),
-    RouteRule("/litserve", context_type="frontend", auth_required=True),
-    RouteRule("/litserve/", context_type="frontend", auth_required=True),
-    RouteRule("/litserve/*", context_type="frontend", auth_required=True),
-    # OpenAI-совместимые эндпоинты живут в корне хоста и авторизуются на уровне handler/dependency.
-    RouteRule("/v1/*", auth_required=False, context_type="anonymous"),
 
     # Documents (apps/office): BFF + Lit shell; OnlyOffice дергает download/callback по JWT в query / Bearer
     RouteRule("/documents/ui/static/*", auth_required=False, context_type="anonymous"),

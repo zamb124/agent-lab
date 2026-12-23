@@ -10,7 +10,7 @@
     3. Regex-правила (precompiled, порядок из БД).
     4. Alias + stress-правила (Aho-Corasick, longest-match, word-boundary).
     5. Provider-final (ru_latin_to_cyrillic и т.п.) — НЕ здесь;
-       остаётся внутри LocalTTSEngine для litserve.
+       остаётся внутри LocalTTSEngine для inference.
 """
 
 from __future__ import annotations
@@ -21,9 +21,9 @@ import xml.etree.ElementTree as ET
 import ahocorasick
 
 from core.clients.tts_pronunciation.models import (
+    STRESS_CAPABLE_PROVIDERS,
     CompiledPronunciation,
     _CompiledAliasRule,
-    get_provider_capabilities,
 )
 from core.logging import get_logger
 from core.utils.text_normalizers.normalizer import get_text_normalizer
@@ -189,7 +189,7 @@ class TtsTextPipeline:
         if not text:
             return text
 
-        caps = get_provider_capabilities(provider)
+        supports_stress = provider in STRESS_CAPABLE_PROVIDERS
         original_len = len(text)
         rules_applied = 0
 
@@ -198,12 +198,10 @@ class TtsTextPipeline:
             text = _apply_ssml_extract(text)
 
         # Стадия 2: Нормализация (числа, даты, валюты, аббревиатуры)
-        if caps.normalization:
-            normalizer = get_text_normalizer()
-            text = normalizer.normalize(text, pronunciation.normalization)
+        text = get_text_normalizer().normalize(text, pronunciation.normalization)
 
         # Стадия 3: Regex-правила
-        if caps.regex and pronunciation.regex_rules:
+        if pronunciation.regex_rules:
             for rule in pronunciation.regex_rules:
                 if rule.providers is not None and provider not in rule.providers:
                     continue
@@ -218,14 +216,14 @@ class TtsTextPipeline:
                     text = replaced_text
 
         # Стадии 4+5: Alias + stress (сначала case-sensitive, затем регистронезависимые)
-        if caps.alias and pronunciation.alias_rules:
+        if pronunciation.alias_rules:
             alias_before = text
             auto_cs = _build_automaton(
                 pronunciation.alias_rules,
                 provider=provider,
                 voice=voice,
                 language=language,
-                capabilities_stress=caps.stress_marker,
+                capabilities_stress=supports_stress,
                 case_sensitive_subset=True,
             )
             if auto_cs is not None:
@@ -235,7 +233,7 @@ class TtsTextPipeline:
                 provider=provider,
                 voice=voice,
                 language=language,
-                capabilities_stress=caps.stress_marker,
+                capabilities_stress=supports_stress,
                 case_sensitive_subset=False,
             )
             if auto_ci is not None:

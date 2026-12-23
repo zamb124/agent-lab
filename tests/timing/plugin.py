@@ -18,7 +18,7 @@ from typing import Protocol, final, runtime_checkable
 import pytest
 
 from core.types import JsonObject, JsonValue, parse_json_object
-from scripts.testing.paths import worker_label
+from scripts.testing.paths import call_times, worker_label
 from scripts.testing.processes import is_live
 from tests.timing.contention import active_waits, completed_waits
 from tests.timing.episodes import (
@@ -42,7 +42,7 @@ from tests.timing.measure import (
     unattributed_seconds,
     write_json,
 )
-from tests.timing.pg_snapshot import take_lock_snapshot
+from tests.timing.pg_snapshot import lock_summary, monitor_snapshot
 from tests.timing.recorder import HeartbeatFile, WorkerRecorder, parse_heartbeat
 from tests.timing.report import (
     EpisodeRow,
@@ -307,14 +307,13 @@ class _LiveController:
     def _maybe_snapshot(self, now: float) -> None:
         if now - self._last_snapshot_wall < _SNAPSHOT_INTERVAL_SECONDS:
             return
-        snapshot = take_lock_snapshot(taken_wall=now)
+        snapshot = monitor_snapshot(now=now, period=_MONITOR_PERIOD_SECONDS)
+        if snapshot is None:
+            return
         if self._episode is None:
             raise RuntimeError("lock snapshot without an open episode")
         for row in snapshot["rows"]:
-            self._write_line(
-                f"timing BLOCKED db={row['database']} pid={row['pid']} "
-                f"blocked_by={row['blocking_pids']} wait={row['wait_event']}"
-            )
+            self._write_line(f"timing {lock_summary(row)}")
         self._episode["snapshots"].append(snapshot)
         self._last_snapshot_wall = now
 
@@ -386,6 +385,18 @@ class _Runtime:
             controller.stop_episode(now=time.time())
             merged = controller.merged()
             write_json(merged_path(), merged)
+            if self.role is _Role.CONTROLLER:
+                path, history = call_times()
+                if path is not None:
+                    for row in merged["tests"]:
+                        duration = row["call_s"]
+                        if duration is None:
+                            continue
+                        if duration >= self.thresholds.live_s:
+                            history[row["nodeid"]] = duration
+                        else:
+                            _ = history.pop(row["nodeid"], None)
+                    write_json(path, history)
             _terminal(self.config).write("\n" + render_text(merged) + "\n", flush=True)
         return self._stored_failure()
 

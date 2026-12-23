@@ -267,47 +267,7 @@ class PronunciationRuleSet(BaseModel):
 # Возможности провайдеров
 # ---------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class ProviderCapabilities:
-    """Что поддерживает конкретный TTS-провайдер в части text-shaping."""
-
-    alias: bool = True
-    regex: bool = True
-    normalization: bool = True
-    stress_marker: bool = False
-    ssml_phoneme: bool = False
-
-
-PROVIDER_CAPABILITIES: dict[str, ProviderCapabilities] = {
-    "litserve": ProviderCapabilities(
-        alias=True, regex=True, normalization=True, stress_marker=True, ssml_phoneme=False
-    ),
-    "yandex": ProviderCapabilities(
-        alias=True, regex=True, normalization=True, stress_marker=True, ssml_phoneme=True
-    ),
-    "sber": ProviderCapabilities(
-        alias=True, regex=True, normalization=True, stress_marker=True, ssml_phoneme=True
-    ),
-    "cloud_ru": ProviderCapabilities(
-        alias=True, regex=True, normalization=True, stress_marker=False, ssml_phoneme=False
-    ),
-    "mock": ProviderCapabilities(
-        alias=True, regex=True, normalization=True, stress_marker=True, ssml_phoneme=True
-    ),
-}
-
-STRESS_CAPABLE_PROVIDERS: frozenset[str] = frozenset(
-    name for name, cap in PROVIDER_CAPABILITIES.items() if cap.stress_marker
-)
-
-
-def get_provider_capabilities(provider: str) -> ProviderCapabilities:
-    """Возвращает возможности провайдера; неизвестный провайдер — базовые (alias/regex/norm, без stress)."""
-    return PROVIDER_CAPABILITIES.get(
-        provider,
-        ProviderCapabilities(alias=True, regex=True, normalization=True, stress_marker=False),
-    )
-
+STRESS_CAPABLE_PROVIDERS: frozenset[str] = frozenset({"inference", "mock"})
 
 # ---------------------------------------------------------------------------
 # Скомпилированный набор правил
@@ -417,15 +377,12 @@ class CompiledPronunciation:
 __all__ = [
     "CompiledPronunciation",
     "NormalizationConfig",
-    "PROVIDER_CAPABILITIES",
     "STRESS_CAPABLE_PROVIDERS",
     "PronunciationRule",
     "PronunciationRuleKind",
     "PronunciationRulePatch",
     "PronunciationRuleSet",
     "PronunciationRuleWrite",
-    "ProviderCapabilities",
     "_CompiledAliasRule",
     "_CompiledRegexRule",
-    "get_provider_capabilities",
 ]

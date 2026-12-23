@@ -69,12 +69,30 @@ export function markdownSummary(data: K6Summary): string {
     ``,
     `## Health`,
     ``,
+    `- Completed / started: ${counterValue(data, "stress_a2a_completed")} / ${counterValue(data, "stress_a2a_started")}`,
     `- Iterations: ${counterValue(data, "iterations")}`,
+    `- Dropped iterations: ${counterValue(data, "dropped_iterations")}`,
     `- HTTP requests: ${counterValue(data, "http_reqs")}`,
     `- HTTP failure rate: ${fmtRate(rateValue(data, "http_req_failed"))}`,
     `- A2A submit failures: ${counterValue(data, "stress_a2a_submit_failed")}`,
     `- A2A task failures: ${counterValue(data, "stress_a2a_task_failed")}`,
     `- A2A polling timeouts: ${counterValue(data, "stress_a2a_poll_timeout")}`,
+    ``,
+    `## Branches`,
+    ``,
+    `| Flow | Branch | Started | Completed | Submit errors | Unexpected state | Timeouts | Unfinished |`,
+    `| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |`,
+    ...Object.keys(data.metrics).sort().filter(name => name.startsWith("stress_started__")).map(name => {
+      const [, flow, branch] = name.split("__");
+      const started = counterValue(data, name);
+      const count = (outcome: string) => counterValue(data, name.replace("stress_started__", "stress_" + outcome + "__"));
+      const completed = count("completed");
+      const errors = count("submit_error");
+      const unexpected = count("unexpected_state");
+      const timeouts = count("timeout");
+      const unfinished = started - completed - errors - unexpected - timeouts;
+      return `| ${flow} | ${branch} | ${started} | ${completed} | ${errors} | ${unexpected} | ${timeouts} | ${unfinished} |`;
+    }),
     ``,
     `## Latency`,
     ``,

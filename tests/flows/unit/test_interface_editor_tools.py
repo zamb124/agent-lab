@@ -22,8 +22,7 @@ pytestmark = pytest.mark.asyncio
 
 @pytest.fixture
 def editor_state(unique_id: str, signed_tool_actor: str) -> ExecutionState:
-    state = workflow_state(flow_id="lara", unique_id=unique_id, content="run")
-    state.user_id = signed_tool_actor
+    state = workflow_state(flow_id="lara", unique_id=unique_id, user_id=signed_tool_actor, content="run")
     state.client_tool_names = [flows_editor_read_interface.name, flows_editor_propose_interface.name]
     return state
 

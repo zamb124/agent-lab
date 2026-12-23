@@ -22,9 +22,7 @@
       "prompt": "prompts/base.md",
       "llm": {
         "allow_model_selection": true,
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "llm_context": {
         "profile": "standard"
@@ -41,7 +39,7 @@
         "documents-platform",
         "wiki-platform",
         "worktracker-platform",
-        "litserve-platform",
+        "inference-platform",
         "docs-knowledge",
         "platform-workspace",
         "business-services",
@@ -87,9 +85,7 @@
           "name": "Platform Console",
           "prompt": "prompts/console.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -112,9 +108,7 @@
           "name": "NetWorkle",
           "prompt": "prompts/networkle.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -137,9 +131,7 @@
           "name": "Flows Builder",
           "prompt": "prompts/flows.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -162,9 +154,7 @@
           "name": "Sync Assistant",
           "prompt": "prompts/sync.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -188,9 +178,7 @@
           "name": "Documents Assistant",
           "prompt": "prompts/documents.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -214,9 +202,7 @@
           "name": "Wiki Assistant",
           "prompt": "prompts/wiki.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -240,35 +226,7 @@
           "name": "Worktracker Assistant",
           "prompt": "prompts/worktracker.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
-          },
-          "output_key": "response",
-          "tools": [
-            "ask_user"
-          ]
-        }
-      }
-    },
-    "litserve": {
-      "name": "LitServe",
-      "description": "Lara entry: local AI provider focus; full platform skills attached",
-      "tags": [
-        "litserve",
-        "ai",
-        "lara"
-      ],
-      "permission": [],
-      "nodes_mode": "merge",
-      "nodes": {
-        "main": {
-          "name": "LitServe Assistant",
-          "prompt": "prompts/litserve.md",
-          "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -293,9 +251,7 @@
           "prompt": "prompts/node_helper.md",
           "react": {"initial_agent_skills": ["flows-code", "code-node"]},
           "llm": {
-            "model": "auto",
-            "temperature": 0.1,
-            "provider": "linnex_llm"
+            "temperature": 0.1
           },
           "output_key": "response",
           "tools": [
@@ -320,9 +276,7 @@
           "prompt": "prompts/node_helper.md",
           "react": {"initial_agent_skills": ["flows-code", "flows-node-edit"]},
           "llm": {
-            "model": "auto",
-            "temperature": 0.15,
-            "provider": "linnex_llm"
+            "temperature": 0.15
           },
           "output_key": "response",
           "tools": [
@@ -346,9 +300,7 @@
           "name": "Shop Assistant",
           "prompt": "prompts/shop.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -372,9 +324,7 @@
           "name": "Geo Assistant",
           "prompt": "prompts/geo.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [
@@ -406,9 +356,7 @@
           "name": "Lara Documentation",
           "prompt": "prompts/docs.md",
           "llm": {
-            "model": "auto",
-            "temperature": 0.2,
-            "provider": "linnex_llm"
+            "temperature": 0.2
           },
           "output_key": "response",
           "tools": [

@@ -397,7 +397,22 @@ def emit_ts(
         is_object = bool(schema.get("properties")) and "enum" not in schema and "$ref" not in schema
         keyword = "interface" if is_object else "type"
         body = ts_type(schema)
-        if keyword == "interface":
+        if schema.get("x-wire-values"):
+            values = schema.get("enum")
+            if not isinstance(values, list) or not values or not all(isinstance(v, str) for v in values):
+                raise ValueError(f"{service}.{ident}: x-wire-values requires a nonempty string enum")
+            literals = ", ".join(_literal(value) for value in values)
+            chunks.append(f"{doc}export const {ident}Values = [{literals}] as const;\n"
+                          f"export type {ident} = typeof {ident}Values[number];\n")
+            groups = schema.get("x-wire-groups")
+            if groups is not None:
+                if not isinstance(groups, dict) or set(groups) != set(values) or not all(
+                    isinstance(group, str) and group for group in groups.values()
+                ):
+                    raise ValueError(f"{service}.{ident}: x-wire-groups must cover exactly the enum values")
+                entries = ", ".join(f"{_literal(key)}: {_literal(groups[key])}" for key in values)
+                chunks.append(f"export const {ident}Groups = {{ {entries} }} as const;\n")
+        elif keyword == "interface":
             chunks.append(f"{doc}export interface {ident} {body}\n")
         else:
             chunks.append(f"{doc}export type {ident} = {body};\n")

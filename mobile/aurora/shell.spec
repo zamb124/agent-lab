@@ -25,7 +25,7 @@ BuildRequires: pkgconfig(Qt5Quick) pkgconfig(Qt5Qml) pkgconfig(Qt5DBus)
 %files
 %defattr(-,root,root,-)
 %{_bindir}/%{name}
-%defattr(644,root,root,-)
+%defattr(644,root,root,755)
 %{_datadir}/%{name}
 %{_datadir}/applications/%{name}.desktop
 %{_datadir}/icons/hicolor/*/apps/%{name}.png

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 import pytest
+from a2a.helpers.proto_helpers import get_message_text
 from pydantic import BaseModel, Field
 
 from core.clients.llm.mock import (
@@ -46,9 +47,9 @@ def test_mock_llm_constructor_rejects_incomplete_redis_binding() -> None:
 async def test_mock_llm_without_redis_uses_local_queue() -> None:
     mock = MockLLM(model_name="mock-local")
     _ = mock.configure(response_queue=[{"type": "text", "content": "from-memory"}])
-    text = await mock.invoke([text_message("ping")])
+    text = get_message_text(await mock.chat([text_message("ping")]))
     assert text == "from-memory"
-    again = await mock.invoke([text_message("ping")])
+    again = get_message_text(await mock.chat([text_message("ping")]))
     assert again == "Mock LLM ответ"
 
 
@@ -65,7 +66,7 @@ async def test_mock_llm_local_queue_wins_over_redis(unique_id: str) -> None:
         )
         mock = MockLLM(redis_client=redis)
         _ = mock.configure(response_queue=[{"type": "text", "content": "from-memory"}])
-        text = await mock.invoke([text_message("ping")])
+        text = get_message_text(await mock.chat([text_message("ping")]))
         assert text == "from-memory"
         stored = await redis.get(f"mock_llm:responses:{scope}")
         assert stored is not None
@@ -88,12 +89,12 @@ async def test_mock_llm_pops_scope_queue_then_fails_closed(unique_id: str) -> No
             test_scope=scope,
         )
         mock = MockLLM(redis_client=redis)
-        text = await mock.invoke([text_message("ping")])
+        text = get_message_text(await mock.chat([text_message("ping")]))
         assert text == "only-once"
         with pytest.raises(
             ValueError, match=f"MockLLM queue exhausted: mock_llm:responses:{scope}"
         ):
-            _ = await mock.invoke([text_message("ping")])
+            _ = await mock.chat([text_message("ping")])
     finally:
         await clear_mock_responses_redis(redis, test_scope=scope)
         unbind_log_context(LOG_TEST_SCOPE)
@@ -116,7 +117,7 @@ async def test_mock_llm_without_scope_does_not_read_redis(unique_id: str) -> Non
             test_scope=scope,
         )
         mock = MockLLM(redis_client=redis)
-        text = await mock.invoke([text_message("ping")])
+        text = get_message_text(await mock.chat([text_message("ping")]))
         assert text == "Mock LLM ответ"
         stored = await redis.get(f"mock_llm:responses:{scope}")
         assert stored is not None
@@ -139,7 +140,7 @@ async def test_strict_queue_missing_key_and_empty_array(unique_id: str) -> None:
             strict_redis_queue=True,
         )
         with pytest.raises(ValueError, match=f"MockLLM strict queue exhausted: {missing_key}"):
-            _ = await missing.invoke([text_message("ping")])
+            _ = await missing.chat([text_message("ping")])
 
         _ = await redis.set(empty_key, "[]", ttl=60)
         empty = MockLLM(
@@ -148,7 +149,7 @@ async def test_strict_queue_missing_key_and_empty_array(unique_id: str) -> None:
             strict_redis_queue=True,
         )
         with pytest.raises(ValueError, match=f"MockLLM queue exhausted: {empty_key}"):
-            _ = await empty.invoke([text_message("ping")])
+            _ = await empty.chat([text_message("ping")])
     finally:
         _ = await redis.delete(empty_key)
         await redis.close()
@@ -162,11 +163,11 @@ async def test_mock_llm_capture_requires_redis_and_scope(unique_id: str) -> None
     try:
         _ = await start_mock_llm_capture(redis, scope)
         memory = MockLLM(model_name=f"mock-capture-memory-{unique_id}")
-        _ = await memory.invoke([text_message("memory")])
+        _ = await memory.chat([text_message("memory")])
         assert await read_mock_llm_capture(redis, scope) == []
 
         traced = MockLLM(model_name=f"mock-capture-{unique_id}", redis_client=redis)
-        _ = await traced.invoke([text_message("traced")])
+        _ = await traced.chat([text_message("traced")])
         captured = await read_mock_llm_capture(redis, scope)
         assert len(captured) == 1
         assert captured[0]["model"] == traced.model
@@ -231,17 +232,17 @@ async def test_build_node_mock_llm_reads_only_its_queue(unique_id: str) -> None:
             ValueError,
             match=f"MockLLM strict queue exhausted: mock_control:{session_id}:tool:llm_1",
         ):
-            _ = await other.invoke([text_message("ping")])
+            _ = await other.chat([text_message("ping")])
         stored = await redis.get(key)
         assert stored is not None
         assert "node-answer" in stored
 
         mock = build_node_mock_llm(redis, session_id, "node", "llm_1")
         assert mock.redis_client is redis
-        text = await mock.invoke([text_message("ping")])
+        text = get_message_text(await mock.chat([text_message("ping")]))
         assert text == "node-answer"
         with pytest.raises(ValueError, match=f"MockLLM queue exhausted: {key}"):
-            _ = await mock.invoke([text_message("ping")])
+            _ = await mock.chat([text_message("ping")])
     finally:
         _ = await redis.delete(key)
         await redis.close()

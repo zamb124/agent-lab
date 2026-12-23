@@ -233,15 +233,6 @@ spec:
                   number: {{ $.Values.applications.voice.port }}
           {{- end }}
 
-          {{- if $.Values.litserve.enabled }}
-          - path: /litserve
-            pathType: Prefix
-            backend:
-              service:
-                name: {{ $.Values.litserve.serviceName }}
-                port:
-                  number: {{ $.Values.litserve.port }}
-          {{- end }}
     {{- end }}
     {{- end }}
 {{- if .Values.applications.frontend.enabled }}

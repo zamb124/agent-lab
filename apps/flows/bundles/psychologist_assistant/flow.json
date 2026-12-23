@@ -35,9 +35,7 @@
       "name": "Lara Shved Assistant",
       "prompt": "prompts/base.md",
       "llm": {
-        "model": "auto",
-        "temperature": 0.2,
-        "provider": "linnex_llm"
+        "temperature": 0.2
       },
       "tools": [
         "ask_user",

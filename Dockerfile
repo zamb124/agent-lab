@@ -34,17 +34,8 @@ COPY core/geoip/NOTICE.md /app/data/geoip/NOTICE.md
 COPY apps/sandbox/sdk/requirements.txt ./apps/sandbox/sdk/requirements.txt
 COPY apps/sandbox/sdk/package*.json ./apps/sandbox/sdk/
 
-# The base may predate Sync RTC. Use the release lock, preserving the CPU torch build.
-RUN --mount=type=bind,source=pyproject.toml,target=/app/pyproject.toml \
-    --mount=type=bind,source=uv.lock,target=/app/uv.lock \
-    --mount=type=bind,source=sdk,target=/app/sdk \
-    --mount=type=cache,target=/root/.cache/uv \
-    set -eu; \
-    uv export --frozen --only-group sync --no-emit-project -o /tmp/sync-requirements.txt >/dev/null; \
-    UV_HTTP_RETRIES=5 uv pip install --python /opt/venv/bin/python --index-url https://pypi.org/simple \
-      --require-hashes -r /tmp/sync-requirements.txt; \
-    rm /tmp/sync-requirements.txt; \
-    /opt/venv/bin/python -B -c 'from importlib.metadata import version; from livekit import rtc; print(rtc.Room, version("silero-vad"))'
+# Reject a stale base before assembling the release image.
+RUN python -B -c 'import sys; from livekit import rtc; assert not sys._is_gil_enabled()'
 
 # Предсобранные библиотеки sandbox: под с readOnlyRootFilesystem не качает колёса на старте.
 # Каталоги читает uid 10001 (securityContext пода sandbox).
@@ -70,9 +61,8 @@ COPY scripts/ ./scripts/
 COPY apps/sandbox/lsp/package*.json /opt/sandbox/sandbox-node-lsp-modules/
 RUN n=0; until ( \
       npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
-      && rm -rf /opt/sandbox/sandbox-python-lsp-venv /opt/sandbox/sandbox-csharp-lsp \
-      && uv venv /opt/sandbox/sandbox-python-lsp-venv --python /opt/venv/bin/python \
-      && uv pip install --python /opt/sandbox/sandbox-python-lsp-venv/bin/python basedpyright==1.39.4 \
+      && rm -rf /opt/sandbox/sandbox-csharp-lsp \
+      && python -c 'from pathlib import Path; from core.capabilities.lsp_commands import python_lsp_interpreter; python_lsp_interpreter(Path("/opt/sandbox"))' \
       && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
       && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
       && chmod -R a+rX /opt/sandbox \
@@ -114,17 +104,16 @@ RUN npm run typecheck:ui \
 # Сборщик документации (статический сайт Zensical), после ui-builder —
 # esbuild для docs/javascripts приезжает из его node_modules.
 # ============================================
-# Docs-builder отдельный, GIL-build cp314: статический HTML, free-threading не нужен,
-# а часть deps zensical тянет Rust-extension'ы без cp314t wheels.
-FROM linnex.cr.cloud.ru/library/python:3.14-slim AS docs-builder
-ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
-# markdown + pyyaml + pydantic + pillow — сборка seo-dist блога (scripts.seo.blog_build)
-RUN n=0; until pip install --no-cache-dir --index-url "${PIP_INDEX_URL}" "zensical>=0.0.73" "markdown>=3.11" "pyyaml>=6.0" "pydantic>=2.14.1" "pillow>=13.0.0"; do \
-      n=$((n + 1)); \
-      if [ "$n" -ge 5 ]; then exit 1; fi; \
-      sleep $((n * 15)); \
-    done
+# Сборка документации использует базовый интерпретатор и зависимости платформы.
+FROM ${BASE_IMAGE} AS docs-builder
 WORKDIR /app
+COPY pyproject.toml uv.lock ./
+COPY sdk/ ./sdk/
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv export --frozen --only-group docs --no-annotate --no-header -o /tmp/docs.txt && \
+    uv pip install --python "${VIRTUAL_ENV}/bin/python" \
+        --index-url https://pypi-mirror.gitverse.ru/simple -r /tmp/docs.txt && \
+    uv pip check --python "${VIRTUAL_ENV}/bin/python"
 ENV PYTHONPATH=/app
 # esbuild — статические Go-бинари из ui-builder стейджа (без node-рантайма)
 COPY --from=ui-builder /app/node_modules/@esbuild ./node_modules/@esbuild

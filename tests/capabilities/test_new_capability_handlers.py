@@ -5,14 +5,10 @@ Manifest parity + валидация handler'ов + e2e через реальн�
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from contextlib import contextmanager
 from io import BytesIO
 
 import pytest
 from docx import Document
-from fastapi import HTTPException
-from pydantic import ValidationError
 
 from core.capabilities import CapabilityManifest
 from core.clients.service_client import ServiceClientError
@@ -21,6 +17,7 @@ from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.models import FileRecord
 from core.files.registry import default_retention_for_source
 from core.types import require_json_array, require_json_object
+from tests.capabilities.assertions import invalid_arguments
 from tests.capabilities.requests_factory import (
     capability_request,
     codegen_request,
@@ -32,19 +29,6 @@ from tests.fixtures.s3 import require_s3_configured
 
 _EMBEDDED_PDF = "pdf/embedded-images.pdf"
 _DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-
-
-@contextmanager
-def _invalid_arguments(*location: str | int) -> Iterator[None]:
-    """The domain error must survive as the cause without exposing inputs over HTTP."""
-    with pytest.raises(HTTPException) as rejected:
-        yield
-    error = rejected.value
-    assert error.status_code == 422
-    assert isinstance(error.__cause__, ValidationError)
-    issues = error.__cause__.errors(include_input=False, include_url=False, include_context=False)
-    assert error.detail == issues
-    assert [issue["loc"] for issue in issues] == [location]
 
 
 @pytest.mark.asyncio
@@ -69,7 +53,7 @@ async def test_files_materialize_image_regions_rejects_non_array_sections(
     documents,
     system_user_id: str,
 ) -> None:
-    with _invalid_arguments("sections"):
+    with invalid_arguments("list_type", "sections"):
         _ = await documents.invoke(
             capability_request(
                 "files.materialize_image_regions",
@@ -85,11 +69,10 @@ async def test_files_materialize_image_regions_crops_pdf_page(
     documents,
     frontend_di,
     system_user_id: str,
-    unique_id: str,
 ) -> None:
     require_s3_configured()
     entry = next(e for e in POSITIVE if e.relative_path == _EMBEDDED_PDF)
-    file_ref = await store_corpus_in_files_service(frontend_di, entry, unique_id=unique_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
     response = await documents.invoke(
@@ -140,7 +123,7 @@ async def test_images_generate_rejects_missing_prompt(
     documents,
     system_user_id: str,
 ) -> None:
-    with _invalid_arguments("prompt"):
+    with invalid_arguments("missing", "prompt"):
         _ = await documents.invoke(
             capability_request("images.generate", {}, user_id=system_user_id)
         )
@@ -151,7 +134,7 @@ async def test_images_edit_rejects_empty_references(
     documents,
     system_user_id: str,
 ) -> None:
-    with _invalid_arguments("references"):
+    with invalid_arguments("too_short", "references"):
         _ = await documents.invoke(
             capability_request(
                 "images.edit",
@@ -166,7 +149,7 @@ async def test_images_edit_rejects_reference_without_file_id(
     documents,
     system_user_id: str,
 ) -> None:
-    with _invalid_arguments("references", 0, "file_id"):
+    with invalid_arguments("missing", "references", 0, "file_id"):
         _ = await documents.invoke(
             capability_request(
                 "images.edit",
@@ -181,7 +164,7 @@ async def test_files_fill_docx_template_rejects_missing_file_id(
     documents,
     system_user_id: str,
 ) -> None:
-    with _invalid_arguments("file_id"):
+    with invalid_arguments("missing", "file_id"):
         _ = await documents.invoke(
             capability_request(
                 "files.fill_docx_template",

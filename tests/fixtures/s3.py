@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from contextlib import AsyncExitStack
 
-import pytest
 import pytest_asyncio
 
-from core.files.object_storage import PLATFORM_STORAGE_ID
 from core.files.object_store.s3_client import S3Client, S3ClientFactory
+
+
+async def ensure_bucket(endpoint: str, access_key: str, secret: str, bucket: str) -> None:
+    """Use the same idempotent bucket setup as production SeaweedFS."""
+    async with S3Client(
+        bucket_name=bucket, access_key_id=access_key, secret_access_key=secret,
+        endpoint_url=endpoint, provider_name="seaweedfs",
+    ) as client:
+        await client.ensure_bucket(bucket)
 
 
 def require_s3_configured() -> None:
@@ -22,29 +30,20 @@ def require_s3_configured() -> None:
         raise ValueError("s3.bucket_name is required")
 
 
-@pytest_asyncio.fixture
+@pytest_asyncio.fixture(scope="session")
 async def s3_client() -> AsyncIterator[S3Client]:
     """S3Client для platform bucket; закрывает aiobotocore-сессию в teardown."""
-    require_s3_configured()
-    client = S3ClientFactory.create_platform_client()
-    try:
+    async with S3ClientFactory.create_platform_client() as client:
         yield client
-    finally:
-        await client.close()
 
 
-@pytest.fixture
-def s3_client_for_bucket() -> Callable[[str], S3Client]:
-    """Фабрика S3Client для platform storage_id/bucket_name; вызывающий код обязан await client.close()."""
+@pytest_asyncio.fixture
+async def s3_object_key(s3_client: S3Client, unique_id: str) -> AsyncIterator[Callable[[str], str]]:
+    """Isolate each test under its own prefix and clean all registered objects on failure."""
+    async with AsyncExitStack() as cleanup:
+        def key(name: str) -> str:
+            path = f"test/{unique_id}/{name}"
+            cleanup.push_async_callback(s3_client.delete_file, path)
+            return path
 
-    def _create(bucket_name: str) -> S3Client:
-        require_s3_configured()
-        if bucket_name not in (PLATFORM_STORAGE_ID,):
-            from core.config import get_settings
-
-            settings = get_settings()
-            if bucket_name != settings.s3.bucket_name:
-                raise ValueError(f"Bucket {bucket_name} is not the platform storage")
-        return S3ClientFactory.create_platform_client()
-
-    return _create
+        yield key

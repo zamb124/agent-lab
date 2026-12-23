@@ -83,7 +83,7 @@ async def _insert_vector_documents(
             """
             INSERT INTO vector_documents (
                 vector_document_id, namespace_id, company_id, document_id, document_name, content,
-                embedding, embedding_model, chunk_index, total_chunks, metadata,
+                embedding, embedding_space, chunk_index, total_chunks, metadata,
                 created_at, updated_at
             ) VALUES (
                 $1, $2, $3, $4, $5, $6, $7::vector, $8, $9, $10, $11::jsonb, $12, $12
@@ -97,7 +97,7 @@ async def _insert_vector_documents(
                 row.document_name,
                 row.content,
                 None if row.embedding is None else "[" + ",".join(str(item) for item in row.embedding) + "]",
-                row.embedding_model,
+                row.embedding_space,
                 row.chunk_index,
                 row.total_chunks,
                 "{}",
@@ -146,7 +146,7 @@ async def test_batch_semantic_text_index_status_three_states(
             document_name=doc_pending,
             content="pending body",
             embedding=None,
-            embedding_model=None,
+            embedding_space=None,
             chunk_index=0,
             total_chunks=1,
             metadata={},
@@ -161,7 +161,7 @@ async def test_batch_semantic_text_index_status_three_states(
             document_name=doc_ready,
             content="ready body",
             embedding=emb,
-            embedding_model="qwen/qwen3-embedding-0.6b",
+            embedding_space="qwen/qwen3-embedding-0.6b",
             chunk_index=0,
             total_chunks=1,
             metadata={},
@@ -247,7 +247,7 @@ async def test_pgvector_provider_pending_with_mixed_chunks(
                 document_name=doc_id,
                 content="a",
                 embedding=None,
-                embedding_model=None,
+                embedding_space=None,
                 chunk_index=0,
                 total_chunks=2,
                 metadata={},
@@ -262,7 +262,7 @@ async def test_pgvector_provider_pending_with_mixed_chunks(
                 document_name=doc_id,
                 content="b",
                 embedding=emb,
-                embedding_model="qwen/qwen3-embedding-0.6b",
+                embedding_space="qwen/qwen3-embedding-0.6b",
                 chunk_index=1,
                 total_chunks=2,
                 metadata={},

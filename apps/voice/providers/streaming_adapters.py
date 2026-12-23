@@ -1,37 +1,22 @@
-"""Универсальные streaming-адаптеры для STT/TTS/VAD voice сессии.
-
-Эти адаптеры — единственный способ оборачивать batch-клиента из
-`core.clients.{stt,tts,vad}_client` в streaming-интерфейс
-`apps.voice.providers.base.{BaseSTTProvider,BaseTTSProvider,BaseVADProvider}`.
-
-Не привязаны к провайдеру: внутрь передаётся уже резолвнутый клиент
-(`BaseSTTClient` / `BaseTTSClient` / `BaseVADClient`), полученный через
-`core.clients.voice_resolver.get_*_client(*, company_id, override)`.
-Сами провайдеры — `litserve` (provider-litserve), `cloud_ru`, `yandex`,
-`sber` для STT/TTS, `litserve`/`silero_local` для VAD — об этом не знают.
-"""
+"""Потоковые адаптеры распознавания и детекции речи для сеанса Voice."""
 
 from __future__ import annotations
 
 import asyncio
+import struct
 from typing import override
 
 from apps.voice.providers.base import (
     BaseSTTProvider,
-    BaseTTSProvider,
     BaseVADProvider,
 )
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
-from core.clients.tts_client import BaseTTSClient
 from core.clients.vad_client import BaseVADClient
 from core.files.media.pcm_to_wav import pcm_s16le_mono_to_wav
 from core.logging import get_logger
 from core.types import JsonObject
 
 logger = get_logger(__name__)
-
-
-_FRAME_DURATION_S = 0.02
 
 
 class StreamingSTTProvider(BaseSTTProvider):
@@ -55,6 +40,7 @@ class StreamingSTTProvider(BaseSTTProvider):
         self._sample_rate: int = sample_rate
         self._language: str | None = language
         self._audio_buffer: bytearray = bytearray()
+        self._preview: STTTranscriptionResult | None = None
 
     @override
     async def init(self, config: JsonObject | None = None) -> None:
@@ -65,21 +51,18 @@ class StreamingSTTProvider(BaseSTTProvider):
     async def push_audio(self, chunk: bytes) -> None:
         if not chunk:
             return
+        self._preview = None
         self._audio_buffer.extend(chunk)
 
     @override
     async def flush_buffer(self) -> STTTranscriptionResult | None:
         if not self._audio_buffer:
             return None
-        pcm = bytes(self._audio_buffer)
-        self._audio_buffer = bytearray()
-        wav = pcm_s16le_mono_to_wav(pcm, sample_rate=self._sample_rate)
-        return await self._stt_client.transcribe_audio(
-            audio_bytes=wav,
-            file_name="voice_segment.wav",
-            content_type="audio/wav",
-            language=self._language,
-        )
+        if self._preview is not None:
+            result = self._preview
+            self.reset()
+            return result
+        return await self._transcribe(partial=False)
 
     @override
     async def peek_transcript(
@@ -103,52 +86,29 @@ class StreamingSTTProvider(BaseSTTProvider):
             )
         if len(self._audio_buffer) < min_buffer_bytes:
             return None
+        if self._preview is None:
+            self._preview = await self._transcribe(partial=True)
+        return self._preview
+
+    async def _transcribe(self, *, partial: bool) -> STTTranscriptionResult:
         pcm = bytes(self._audio_buffer)
+        if not partial:
+            self.reset()
         wav = pcm_s16le_mono_to_wav(pcm, sample_rate=self._sample_rate)
         return await self._stt_client.transcribe_audio(
             audio_bytes=wav,
-            file_name="voice_segment_partial.wav",
+            file_name="voice_segment_partial.wav" if partial else "voice_segment.wav",
             content_type="audio/wav",
             language=self._language,
         )
 
     @override
     def reset(self) -> None:
+        self._preview = None
         self._audio_buffer = bytearray()
 
     def has_buffered_audio(self) -> bool:
         return len(self._audio_buffer) > 0
-
-
-class StreamingTTSProvider(BaseTTSProvider):
-    """Streaming TTS через любой `BaseTTSClient`.
-
-    `synthesize(text)` вызывает batch `tts_client.synthesize(...)` и
-    возвращает сырые audio bytes; формат / голос / sample_rate уже
-    зафиксированы в batch-клиенте при создании через resolver.
-    """
-
-    def __init__(self, *, tts_client: BaseTTSClient) -> None:
-        self._tts_client: BaseTTSClient = tts_client
-        self._initialized: bool = False
-
-    @override
-    async def init(self, config: JsonObject | None = None) -> None:
-        _ = config
-        self._initialized = True
-
-    @override
-    async def synthesize(self, text: str) -> bytes:
-        if not self._initialized:
-            raise RuntimeError("StreamingTTSProvider is not initialized (call init).")
-        if text == "":
-            raise ValueError("StreamingTTSProvider: empty text.")
-        result = await self._tts_client.synthesize(text=text)
-        return result.audio_bytes
-
-    @override
-    async def close(self) -> None:
-        self._initialized = False
 
 
 class StreamingVADProvider(BaseVADProvider):
@@ -177,10 +137,7 @@ class StreamingVADProvider(BaseVADProvider):
        ``consume_preroll()`` и пушит pre-roll в STT, чтобы не потерять
        первый звук слова.
 
-    Не-streaming клиент (`supports_streaming=False`) не поддерживается:
-    real-time VAD без per-chunk вероятности невозможен. Платформенный
-    деплоймент-default — `silero_local`; `mock` для тестов; для litserve
-    нужен per-frame `/v1/audio/vad/prob` endpoint (TODO провайдер).
+    Потоковый VAD использует выделенную сессию Router на время разговора.
     """
 
     def __init__(
@@ -188,6 +145,7 @@ class StreamingVADProvider(BaseVADProvider):
         *,
         vad_client: BaseVADClient,
         sample_rate: int = 16000,
+        model_sample_rate: int | None = None,
         activation_threshold: float = 0.5,
         deactivation_threshold: float = 0.35,
         min_speech_ms: int = 50,
@@ -198,11 +156,16 @@ class StreamingVADProvider(BaseVADProvider):
             raise ValueError(
                 "StreamingVADProvider: sample_rate must be 8000 or 16000."
             )
+        if model_sample_rate is None:
+            model_sample_rate = sample_rate
+        if model_sample_rate != sample_rate and (sample_rate, model_sample_rate) != (16000, 8000):
+            raise ValueError("Unsupported VAD sample rate conversion")
+        self._model_sample_rate: int = model_sample_rate
         if not vad_client.supports_streaming:
             raise ValueError(
                 f"StreamingVADProvider: vad_client {type(vad_client).__name__} "
                 + "does not support streaming (supports_streaming=False); use "
-                + "silero_local or mock."
+                + "inference or mock."
             )
         if not 0.0 <= activation_threshold <= 1.0:
             raise ValueError("activation_threshold must be in [0.0, 1.0].")
@@ -248,26 +211,33 @@ class StreamingVADProvider(BaseVADProvider):
             )
 
         async with self._lock:
-            self._preroll_buffer.extend(audio_pcm)
-            if len(self._preroll_buffer) > self._preroll_max_bytes:
-                excess = len(self._preroll_buffer) - self._preroll_max_bytes
-                del self._preroll_buffer[:excess]
-
             self._chunk_buffer.extend(audio_pcm)
             while len(self._chunk_buffer) >= self._chunk_bytes:
                 chunk = bytes(self._chunk_buffer[: self._chunk_bytes])
                 del self._chunk_buffer[: self._chunk_bytes]
+                if self._model_sample_rate != self._sample_rate:
+                    # Reduce a complete 32 ms window only. STT and pre-roll retain the original 16 kHz PCM.
+                    chunk = struct.pack("<256h", *((a + b) // 2 for a, b in struct.iter_unpack("<hh", chunk)))
                 prob = await self._vad_client.detect_speech_prob(
                     audio_bytes=chunk,
-                    sample_rate=self._sample_rate,
+                    sample_rate=self._model_sample_rate,
                 )
                 self._update_state(prob)
 
-            return self._state == "speech"
+            # The worker passes the triggering frame to STT itself. Only keep earlier silence.
+            if self._state == "speech":
+                return True
+            if self._preroll_max_bytes:
+                self._preroll_buffer.extend(audio_pcm)
+                excess = len(self._preroll_buffer) - self._preroll_max_bytes
+                if excess > 0:
+                    del self._preroll_buffer[:excess]
+            return False
 
     def _update_state(self, prob: float) -> None:
         if self._state == "silence":
-            if prob >= self._activation_threshold:
+            # A zero threshold accepts any nonzero probability. Exact silence must still end the turn.
+            if prob > 0 and prob >= self._activation_threshold:
                 self._pending_speech_ms += self._chunk_duration_ms
                 self._pending_silence_ms = 0
                 if self._pending_speech_ms >= self._min_speech_ms:
@@ -277,7 +247,7 @@ class StreamingVADProvider(BaseVADProvider):
                 self._pending_speech_ms = 0
             return
 
-        if prob < self._deactivation_threshold:
+        if prob == 0 or prob < self._deactivation_threshold:
             self._pending_silence_ms += self._chunk_duration_ms
             self._pending_speech_ms = 0
             if self._pending_silence_ms >= self._min_silence_ms:
@@ -303,6 +273,10 @@ class StreamingVADProvider(BaseVADProvider):
         return self._state
 
     @override
+    async def close(self) -> None:
+        await self._vad_client.close()
+
+    @override
     def reset_state(self) -> None:
         self._chunk_buffer = bytearray()
         self._preroll_buffer = bytearray()
@@ -314,6 +288,5 @@ class StreamingVADProvider(BaseVADProvider):
 
 __all__ = [
     "StreamingSTTProvider",
-    "StreamingTTSProvider",
     "StreamingVADProvider",
 ]

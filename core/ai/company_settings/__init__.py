@@ -2,7 +2,7 @@
 
 Runtime resolution and executable clients are public through ``core.ai``. This
 package owns only the persisted ``Company.metadata['ai_providers']`` contract,
-platform default metadata, and Fernet helpers used by API handlers.
+and Fernet helpers used by API handlers.
 """
 
 from core.ai.company_settings.crypto import (
@@ -10,10 +10,6 @@ from core.ai.company_settings.crypto import (
     encrypt_secret,
     mask_encrypted_secret,
     mask_secret_plaintext,
-)
-from core.ai.company_settings.platform_defaults import (
-    platform_default_model,
-    platform_default_provider_for_capability,
 )
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
@@ -31,6 +27,7 @@ from core.ai.company_settings.schema import (
     CompanyRerankOverride,
     CompanyVoiceOverride,
     LLMContextPatch,
+    override_cost_origin,
 )
 
 __all__ = [
@@ -43,6 +40,7 @@ __all__ = [
     "CompanyRerankOverride",
     "CompanyVoiceOverride",
     "LLMContextPatch",
+    "override_cost_origin",
     "CUSTOM_PROVIDER_REF_PREFIX",
     "CUSTOM_PROVIDER_SLUG",
     "LINNEX_LLM_AUTO_MODEL",
@@ -53,6 +51,4 @@ __all__ = [
     "encrypt_secret",
     "mask_encrypted_secret",
     "mask_secret_plaintext",
-    "platform_default_model",
-    "platform_default_provider_for_capability",
 ]

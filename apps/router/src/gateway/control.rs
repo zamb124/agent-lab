@@ -9,6 +9,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum ProviderUsage<'a> {
+    Tokens(&'a Usage),
+    Image { cost: f64 },
+}
+
 #[derive(Clone, Copy, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Outcome {
@@ -59,11 +66,12 @@ impl Gateway {
             }
             _ if headers.is_none() => Err(UNAVAILABLE),
             StatusCode::UNAUTHORIZED => Err(UNAUTHORIZED),
-            status @ (StatusCode::CONFLICT
+            status @ (StatusCode::BAD_REQUEST
+            | StatusCode::CONFLICT
             | StatusCode::PAYMENT_REQUIRED
             | StatusCode::TOO_MANY_REQUESTS
             | StatusCode::SERVICE_UNAVAILABLE)
-                if method == "admit"
+                if matches!(method, "admit" | "inference")
                     || (method == "reconnect" && status == StatusCode::SERVICE_UNAVAILABLE) =>
             {
                 let diagnostic = crate::transport::read_bounded(result, 1024)
@@ -71,6 +79,16 @@ impl Gateway {
                     .and_then(|body| serde_json::from_slice::<Value>(&body).ok());
                 let code = diagnostic.as_ref().and_then(|body| body["code"].as_str());
                 let public = match (status, code) {
+                    (StatusCode::BAD_REQUEST, Some("unsupported_image_parameter")) => {
+                        "unsupported_image_parameter"
+                    }
+                    (StatusCode::BAD_REQUEST, Some("image_edge_too_short")) => {
+                        "image_edge_too_short"
+                    }
+                    (StatusCode::BAD_REQUEST, Some("image_pixel_limit_exceeded")) => {
+                        "image_pixel_limit_exceeded"
+                    }
+                    (StatusCode::BAD_REQUEST, _) => return Err(UNAVAILABLE),
                     (StatusCode::SERVICE_UNAVAILABLE, Some("egress_unavailable")) => {
                         return Err(NO_ROUTE);
                     }
@@ -103,11 +121,15 @@ impl Gateway {
         &self,
         id: &str,
         outcome: Outcome,
-        usage: Option<&Usage>,
+        usage: Option<ProviderUsage<'_>>,
         proxy_connection: Option<crate::transport::ProxyConnection>,
         replacement: bool,
+        inference_units: Option<u64>,
     ) -> Result<(), Failure> {
         let mut payload = json!({"operation_id":id,"outcome":outcome,"usage":usage});
+        if let Some(units) = inference_units {
+            payload["inference_units"] = json!(units);
+        }
         if replacement {
             payload["proxy_attempt"] = json!("replacement");
         }

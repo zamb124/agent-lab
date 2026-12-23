@@ -16,6 +16,8 @@ import asyncio
 import pytest
 import pytest_asyncio
 
+from core.mail.models import MailboxSecret, MailFetchQuery
+from core.mail.transport.imap_smtp import ImapSmtpTransport
 from tests.core.mail.accounts import GreenMailbox, greenmail_owner
 from tests.core.mail.greenmail import (
     GREENMAIL_IMAP_HOST,
@@ -24,6 +26,7 @@ from tests.core.mail.greenmail import (
     GREENMAIL_SMTP_HOST,
     GREENMAIL_SMTP_PORT,
     greenmail_create_user,
+    greenmail_ssl_context,
     imap_folder,
     imap_uids,
     smtp_deliver,
@@ -197,3 +200,28 @@ async def test_real_personal_connect_and_healthcheck(
     health = await client.healthcheck_binding(mailbox_binding_id=personal_binding_id)
     assert health.get("imap_ok") is True, health
     assert health.get("smtp_ok") is True, health
+
+
+async def test_filtered_imap_limits_matches_not_recent_messages(unique_id: str) -> None:
+    """A matching message can be older than the most recent page of a busy inbox."""
+    address = f"search{unique_id}@{GREENMAIL_MAIL_DOMAIN}"
+    secret = MailboxSecret(email_address=address, password=unique_id)
+    await greenmail_create_user(address, secret.password)
+    transport = ImapSmtpTransport(
+        imap_host=GREENMAIL_IMAP_HOST, imap_port=GREENMAIL_IMAP_PORT,
+        smtp_host=GREENMAIL_SMTP_HOST, smtp_port=GREENMAIL_SMTP_PORT,
+        imap_ssl_context=greenmail_ssl_context(),
+    )
+    subject = f"target-{unique_id}"
+    # SEARCH is case insensitive. A more recent candidate can fail the exact predicate.
+    for title in (subject, subject.upper(), *(f"later-{i}" for i in range(5))):
+        await smtp_deliver(to_address=address, from_address="sender@gm.test", subject=title, body=title)
+    await imap_uids(address, secret.password, folder="INBOX", subject="later-4", timeout=10)
+    for query in (
+        MailFetchQuery(subject_contains=subject, limit=1, include_bodies=False),
+        MailFetchQuery(message_id=f"<inbound-{subject}@external>", limit=1),
+    ):
+        (message,) = await transport.fetch_messages(secret, query)
+        assert message.subject == subject
+        assert message.message_id == f"<inbound-{subject}@external>"
+        assert (message.body_text is not None) == query.include_bodies

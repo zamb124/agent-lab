@@ -18,6 +18,7 @@ from apps.flows.src.llm_proxy.completion import (
     finish_sse,
     is_rate_limit_error,
 )
+from apps.flows.src.llm_proxy.lara_bridge import list_lara_branch_model_ids
 from core.ai.models import AIModelRecord, ResolvedAIModel
 from core.ai.providers import (
     LINNEX_LLM_AUTO_MODEL,
@@ -27,6 +28,12 @@ from core.ai.providers import (
 from core.clients.llm.openai_api_codec import build_chat_completion_chunk, sse_data_line
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.websocket import WsCommandError
+
+
+def test_catalog_advertises_only_configured_lara_branches() -> None:
+    assert list_lara_branch_model_ids([]) == []
+    assert list_lara_branch_model_ids(["help", "help"]) == ["lara:help"]
+    assert list_lara_branch_model_ids(["alpha", "documents"]) == ["lara:documents", "lara:alpha"]
 
 
 def test_validate_requested_agent_model_rejects_unknown_model() -> None:
@@ -60,7 +67,11 @@ async def test_read_llm_proxy_model_ids_uses_catalog_and_llm_models_service(
     _ = await AIModelRecord.set(catalog_record)
 
     try:
-        model_ids = await read_llm_proxy_model_ids(di.llm_models_service)
+        service = di.llm_models_service
+        model_ids = await read_llm_proxy_model_ids(service)
+        _ = await AIModelRecord.objects.filter(ai_model_id=catalog_record.ai_model_id).update(availability_status="disabled")
+        assert f"openrouter:{model_id}" not in await read_llm_proxy_model_ids(service)
+        assert not await AIModelRecord.catalog_entries_by_id_unordered(set())
     finally:
         stored = await AIModelRecord.by_provider_and_model_id("openrouter", model_id)
         if stored is not None:
@@ -152,7 +163,7 @@ def test_llm_proxy_call_error_rate_limit_and_generic() -> None:
 def test_uncertain_usage_never_becomes_an_empty_invoice(evidence: JsonObject) -> None:
     state = ProxyCallState(content_parts=["ok"])
     assert state.usage() is None
-    state.apply_invoke_usage(evidence)
+    state.apply_usage(evidence)
     assert state.usage() is None
     finish, done = finish_sse(state, completion_id="c1", response_model_id="auto", provider="openai")
     assert b'"usage"' not in finish and done.strip() == b"data: [DONE]"
@@ -160,7 +171,7 @@ def test_uncertain_usage_never_becomes_an_empty_invoice(evidence: JsonObject) ->
 
 def test_confirmed_zero_tokens_are_not_a_price() -> None:
     state = ProxyCallState()
-    state.apply_invoke_usage({
+    state.apply_usage({
         "prompt_tokens": 0, "completion_tokens": 0, "provider_reported_cost": 0.001,
         "provider_upstream_inference_cost": 0.0008,
     })
@@ -203,7 +214,7 @@ def test_stream_error_after_content_does_not_emit_success_or_provider_details() 
 
 def test_successful_stream_reports_usage_and_finishes_once() -> None:
     state = ProxyCallState(content_parts=["ok"])
-    state.apply_invoke_usage({"input_tokens": 7, "output_tokens": 3, "provider_reported_cost": 0.002})
+    state.apply_usage({"input_tokens": 7, "output_tokens": 3, "provider_reported_cost": 0.002})
     finish, usage, done = finish_sse(
         state,
         completion_id="c1", response_model_id="auto", provider="openrouter",
@@ -224,7 +235,7 @@ def test_successful_stream_reports_usage_and_finishes_once() -> None:
 ])
 def test_response_and_stream_keep_cache_usage_without_adding_to_total(details: JsonObject) -> None:
     state = ProxyCallState(content_parts=["ok"])
-    state.apply_invoke_usage({
+    state.apply_usage({
         "input_tokens": 100, "output_tokens": 2,
         "prompt_tokens_details": details,
     })
@@ -271,7 +282,7 @@ def test_sdk_accumulates_parallel_calls_and_cache_details() -> None:
         for i, raw in enumerate(arguments)
     ])
     split: JsonObject = {"ttl_30m_tokens": 3, "ttl_12h_tokens": 2}
-    state.apply_invoke_usage({
+    state.apply_usage({
         "input_tokens": 40, "output_tokens": 15,
         "prompt_tokens_details": {"cached_tokens": 32, "cache_write_tokens": 5, "cache_write_tokens_details": split},
     })

@@ -4,7 +4,6 @@ from core.ai.models.contracts import (
     AIAvailabilityStatus,
     AICostOrigin,
     AIModelMetadataStatus,
-    AIRuntimeEndpoint,
     ArtificialAnalysisIndices,
 )
 from core.ai.models.model_record import (
@@ -22,7 +21,6 @@ __all__ = [
     "AIModelMetadataStatus",
     "AICostOrigin",
     "ArtificialAnalysisIndices",
-    "AIRuntimeEndpoint",
     "ResolvedAIModel",
     "AIModelRecord",
     "EDITORIAL_PRIOR_CAP",

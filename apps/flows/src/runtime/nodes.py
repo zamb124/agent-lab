@@ -95,6 +95,7 @@ from apps.flows.src.runners.capability_context import capability_execution_conte
 from apps.flows.src.runners.remote import FunctionProgram
 from apps.flows.src.runtime.agent_memory_resource import resolve_agent_memory_settings_for_runtime
 from apps.flows.src.runtime.agent_skill_runtime import AgentSkillRuntimeHost
+from apps.flows.src.runtime.effective_llm_config import resolve_node_model
 from apps.flows.src.runtime.exception_policy import node_exception_policy, should_absorb_exception
 from apps.flows.src.runtime.exceptions import (
     BreakpointInterrupt,
@@ -116,6 +117,7 @@ from apps.flows.src.runtime.llm_context_resource import (
     resolve_llm_context_policy_for_runtime,
 )
 from apps.flows.src.runtime.llm_resource_config import resolve_llm_config_with_resource_key
+from apps.flows.src.runtime.llm_turn import scheduled_turn
 from apps.flows.src.runtime.runners import LlmNodeRunner
 from apps.flows.src.runtime.tool_call_context import active_tool_call_context
 from apps.flows.src.services.datasources.executors import build_datasource_executors
@@ -156,7 +158,7 @@ from core.a2a import artifact_from_json_dict, mapping_from_struct, struct_from_m
 from core.a2a.remote_headers import seal_remote_headers
 from core.a2a.submit import a2a_task_outcome, submit_a2a_call
 from core.ai.llm_models_service import LLMModelsService
-from core.ai.providers import LLM_CAPABILITY_VALUES
+from core.ai.providers import LLM_CAPABILITY_VALUES, AICapability
 from core.ai.runtime import LLMRuntime
 from core.authz.service import AuthzService
 from core.capabilities.models import (
@@ -3357,10 +3359,7 @@ class ReflectionNode(BaseNode):
         if llm_payload is None:
             raise ValueError(f"reflection node {self.node_id}: llm is required")
         self.llm_config: NodeLLMConfig = NodeLLMConfig.model_validate(llm_payload)
-        if self.llm_config.model is None:
-            raise ValueError(f"reflection node {self.node_id}: llm.model is required")
-        if self.llm_config.fallback_models:
-            raise ValueError(f"reflection node {self.node_id}: fallback_models are not allowed")
+        self.llm_config.require_reflection_model()
 
     @override
     async def _run_impl(self, state: ExecutionState, inputs: NodeInputs) -> NodeRunResult:
@@ -3491,6 +3490,7 @@ class ReflectionNode(BaseNode):
                 },
             ):
                 critique = await self._invoke_critic_llm(
+                    activity_id=activity_id,
                     input_payload=input_payload,
                     target_snapshot=target_snapshot,
                     state=state,
@@ -3532,16 +3532,16 @@ class ReflectionNode(BaseNode):
     async def _invoke_critic_llm(
         self,
         *,
+        activity_id: str,
         input_payload: JsonObject,
         target_snapshot: ReflectionTargetSnapshot,
         state: ExecutionState,
     ) -> ReflectionCritiqueResult:
-        llm_cfg = self.llm_config
+        effective = resolve_node_model(self.llm_config, AICapability.LLM_CHAT, self.node_id)
         llm = self.llm_runtime.client_from_call_config(
-            llm_cfg,
-            variables=state.variables,
-            fallback_models=llm_cfg.fallback_models,
-            allow_platform_paid_fallback=False,
+            effective.config,
+            cost_origin=effective.cost_origin,
+            billing_resource_name=effective.billing_resource_name,
         )
         message_id = "reflection-" + hash_state_json(input_payload)
         prompt = self._critic_prompt(target_snapshot)
@@ -3561,6 +3561,10 @@ class ReflectionNode(BaseNode):
         result = await llm.chat(
             [message],
             response_model=ReflectionCritiqueResult,
+            flow_turn=scheduled_turn(
+                llm, state, node_id=self.node_id, activity_id=activity_id, branch_id=state.durable_execution_branch_id,
+                task_id=state.task_id, context_id=state.context_id, iteration=0, purpose="reflection",
+            ),
             llm_context={"profile": "off"},
         )
         return result

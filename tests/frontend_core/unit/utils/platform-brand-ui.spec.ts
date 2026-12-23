@@ -41,51 +41,13 @@ describe('platform brand UI vars (linnex.io)', () => {
         expect(vars.modelsProductName).toBe('Linnex Local Models');
     });
 
-    it('litserve sidebar title resolves to Linnex Local Models', () => {
-        const i18nState = {
+    it('shows the platform model name in the Router console', () => {
+        const state = {
             locale: 'en',
-            defaultNamespace: 'litserve',
-            translations: {
-                en: {
-                    litserve: {
-                        sidebar: { title: '{modelsProductName}' },
-                        models: {
-                            subtitle: '{platformName} system models for embeddings and rerank',
-                        },
-                    },
-                },
-            },
+            defaultNamespace: 'frontend',
+            translations: { en: { frontend: { console_sidebar: { inference_service: '{modelsProductName}' } } } },
         };
-        const vars = mergePlatformI18nVars(undefined);
-        expect(
-            translate(i18nState, 'sidebar.title', vars, 'litserve'),
-        ).toBe('Linnex Local Models');
-        expect(
-            translate(i18nState, 'models.subtitle', vars, 'litserve'),
-        ).toBe('Linnex system models for embeddings and rerank');
-    });
-
-    it('does not leak legacy brand in platform service labels', () => {
-        const i18nState = {
-            locale: 'en',
-            defaultNamespace: 'platform',
-            translations: {
-                en: {
-                    platform: {
-                        apps: {
-                            litserve: { name: '{modelsProductName}' },
-                        },
-                    },
-                },
-            },
-        };
-        const label = translate(
-            i18nState,
-            'apps.litserve.name',
-            mergePlatformI18nVars(undefined),
-            'platform',
-        );
-        expect(label).toBe('Linnex Local Models');
-        expect(label.includes('Humanitec')).toBe(false);
+        expect(translate(state, 'console_sidebar.inference_service', mergePlatformI18nVars(undefined), 'frontend'))
+            .toBe('Linnex Local Models');
     });
 });

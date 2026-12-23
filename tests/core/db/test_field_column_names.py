@@ -81,7 +81,8 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
         flow_columns = await _column_names("flows", "flows")
         node_columns = await _column_names("flows", "nodes")
         consent_columns = await _column_names("shared", "cookie_consents")
-        assert "vector_document_id" in chunk_columns
+        assert {"vector_document_id", "embedding_space", "alternate_embedding", "alternate_embedding_space"} <= chunk_columns
+        assert "embedding_model" not in chunk_columns
         assert "id" not in chunk_columns
         assert "payload" in model_columns
         assert "raw" not in model_columns
@@ -158,10 +159,12 @@ async def test_model_fields_match_table_columns(unique_id: str) -> None:
             ]
         )
         assert removed == 0
-        found_chunks = await VectorDocument.found_by_ids([chunk_id])
-        assert list(found_chunks) == [chunk_id]
-        assert found_chunks[chunk_id].document_id == source_document_id
-        assert found_chunks[chunk_id].content == "chunk body"
+        found_chunks = await VectorDocument.list_for_namespace_and_document_by_chunk_index_asc(
+            rag_namespace, source_document_id,
+        )
+        assert [row.vector_document_id for row in found_chunks] == [chunk_id]
+        assert found_chunks[0].document_id == source_document_id
+        assert found_chunks[0].content == "chunk body"
 
         catalog = AIModelRecord(
             provider=provider,

@@ -67,11 +67,12 @@ def make_test_company(
     *,
     company_id: str = "system",
     name: str = "System",
+    platform_llm: bool = False,
     **kwargs: Any,
 ) -> Company:
-    """Создаёт тестовую Company с явными text LLM capability override."""
+    """Router scenarios use platform defaults. Other companies bind the scoped MockLLM."""
     company = Company(company_id=company_id, name=name, **kwargs)
-    return company_with_test_ai_provider_defaults(company)
+    return company if platform_llm else company_with_test_ai_provider_defaults(company)
 
 
 __all__ = [

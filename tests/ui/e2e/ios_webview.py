@@ -19,6 +19,7 @@ from pydantic import BaseModel, TypeAdapter
 
 from core.types import JsonObject, parse_json_object, require_json_object
 from core.utils.time import Instant, format_instant
+from tests.fixtures.process import spawn_tool
 from tests.ui.e2e.native_device import execute, launch_timings
 
 _packet = TypeAdapter(dict[str, object])
@@ -232,7 +233,7 @@ class IOSDevice:
     ) -> AsyncGenerator[None]:
         """SpringBoard's banner disappears faster than a full XCTest snapshot under load."""
         async with self._session() as (client, root):
-            stream = await asyncio.create_subprocess_exec(
+            stream = await spawn_tool(
                 "xcrun", "simctl", "spawn", self.device, "log", "stream", "--style", "compact",
                 "--predicate", 'process == "SpringBoard" AND eventMessage CONTAINS "did appear as banner"',
                 stdout=asyncio.subprocess.PIPE,

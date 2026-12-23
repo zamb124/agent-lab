@@ -1,6 +1,9 @@
 //! Response and receipt share a lifetime, including SSE backpressure and cancellation.
 use super::RequestContext;
-use super::{Failure, Shared, UNAVAILABLE, UNKNOWN, control::Outcome};
+use super::{
+    Failure, Shared, UNAVAILABLE, UNKNOWN,
+    control::{Outcome, ProviderUsage},
+};
 use crate::{
     providers::{Adapter, Operation, Sequence, media},
     sse::{Decoder, Frame},
@@ -21,7 +24,10 @@ use serde_json::Value;
 pub(super) struct Receipt {
     gateway: Shared,
     context: RequestContext,
+    operation_id: String,
     usage: Option<Usage>,
+    image_cost: Option<f64>,
+    inference_units: Option<u64>,
     needs_output_tokens: bool,
     pub(super) needs_usd: bool,
     pub(super) proxy_connection: Option<crate::transport::ProxyConnection>,
@@ -30,13 +36,35 @@ pub(super) struct Receipt {
 }
 
 impl Receipt {
-    pub(super) fn new(gateway: Shared, context: RequestContext, operation: &Operation) -> Self {
+    pub(super) fn new(
+        gateway: Shared,
+        context: RequestContext,
+        operation_id: String,
+        operation: &Operation,
+    ) -> Self {
+        Self::start(
+            gateway,
+            context,
+            operation_id,
+            operation.needs_output_tokens(),
+        )
+    }
+
+    pub(super) fn start(
+        gateway: Shared,
+        context: RequestContext,
+        operation_id: String,
+        needs_output_tokens: bool,
+    ) -> Self {
         gateway.metrics.active.inc();
         Self {
             gateway,
             context,
+            operation_id,
             usage: None,
-            needs_output_tokens: operation.needs_output_tokens(),
+            image_cost: None,
+            inference_units: None,
+            needs_output_tokens,
             needs_usd: false,
             proxy_connection: None,
             replacement: false,
@@ -79,6 +107,9 @@ impl Receipt {
             self.finish(Outcome::Unknown).await?;
             return Err(UNKNOWN);
         };
+        if complete && self.usage.is_none() {
+            self.image_cost = shape.image_cost(adapter, &reply);
+        }
         self.finish_response(complete).await?;
         Ok(Json(reply).into_response())
     }
@@ -86,8 +117,10 @@ impl Receipt {
     fn submit(&mut self, outcome: Outcome) -> tokio::task::JoinHandle<Result<(), Failure>> {
         self.submitted = true;
         let gateway = self.gateway.clone();
-        let id = std::mem::take(&mut self.context.id);
+        let id = std::mem::take(&mut self.operation_id);
         let usage = self.usage.take();
+        let image_cost = self.image_cost;
+        let units = self.inference_units;
         let proxy_connection = self.proxy_connection;
         let replacement = self.replacement;
         gateway.metrics.active.dec();
@@ -96,7 +129,17 @@ impl Receipt {
         }
         tokio::spawn(async move {
             let ack = gateway
-                .finish(&id, outcome, usage.as_ref(), proxy_connection, replacement)
+                .finish(
+                    &id,
+                    outcome,
+                    match image_cost {
+                        Some(cost) => Some(ProviderUsage::Image { cost }),
+                        None => usage.as_ref().map(ProviderUsage::Tokens),
+                    },
+                    proxy_connection,
+                    replacement,
+                    units,
+                )
                 .await;
             if ack.is_err() {
                 gateway.metrics.unacknowledged.inc();
@@ -105,12 +148,18 @@ impl Receipt {
         })
     }
 
+    pub(super) async fn complete_inference(mut self, units: u64) -> Result<(), Failure> {
+        self.inference_units = Some(units);
+        self.finish(Outcome::Completed).await.map_err(|_| UNKNOWN)
+    }
+
     async fn finish_response(self, complete: bool) -> Result<(), Failure> {
         let confirmed = complete
-            && self.usage.as_ref().is_some_and(|usage| {
-                (!self.needs_output_tokens || usage.completion_tokens.is_some())
-                    && (!self.needs_usd || usage.cost.is_some())
-            });
+            && (self.image_cost.is_some()
+                || self.usage.as_ref().is_some_and(|usage| {
+                    (!self.needs_output_tokens || usage.completion_tokens.is_some())
+                        && (!self.needs_usd || usage.cost.is_some())
+                }));
         self.finish(if confirmed {
             Outcome::Completed
         } else {

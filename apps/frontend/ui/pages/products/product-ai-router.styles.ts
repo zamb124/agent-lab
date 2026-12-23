@@ -35,12 +35,12 @@ export const aiRouterStyles = css`
         color: var(--text-secondary);
         margin: var(--space-3) 0 var(--space-6);
     }
-    .eyebrow, .tag, code {
+    .eyebrow, .guide, code {
         font: var(--font-medium) var(--text-sm)/1.5 var(--font-mono);
         overflow-wrap: anywhere;
     }
     .eyebrow, .saving { color: var(--marketing-cosmic-cyan); }
-    .tag { color: var(--text-secondary); }
+    .guide { display: inline-flex; align-items: center; min-height: 48px; color: var(--text-primary); text-underline-offset: var(--space-1); }
     .routing { width: 100%; display: block; margin-block: var(--space-3); }
     .cyan { stop-color: var(--marketing-cosmic-cyan); }
     .violet { stop-color: var(--marketing-cosmic-violet); }

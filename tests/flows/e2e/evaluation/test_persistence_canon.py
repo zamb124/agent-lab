@@ -9,7 +9,6 @@ from tests.flows.e2e.evaluation.helpers import (
     assert_case_stores_ids_only,
     contains_check,
     create_case,
-    create_echo_flow,
     create_rubric,
     create_suite,
     ensure_judge_and_tester_nodes,
@@ -23,18 +22,17 @@ from tests.flows.e2e.evaluation.helpers import (
 @pytest.mark.asyncio
 async def test_case_persists_judge_and_tester_node_ids_only(
     client: AsyncClient,
+    evaluation_flow: str,
     unique_id: str,
 ) -> None:
-    flow_id = f"eval_persist_{unique_id}"
-    await create_echo_flow(client, flow_id)
     await ensure_judge_and_tester_nodes(
         client,
-        flow_id,
+        evaluation_flow,
         judge_prompt="Persist judge prompt",
         tester_prompt="Persist tester prompt",
     )
-    suite = await create_suite(client, flow_id, f"Persist suite {unique_id}")
-    rubric = await create_rubric(client, flow_id, f"Persist rubric {unique_id}")
+    suite = await create_suite(client, evaluation_flow, f"Persist suite {unique_id}")
+    rubric = await create_rubric(client, evaluation_flow, f"Persist rubric {unique_id}")
     created = await create_case(
         client,
         suite.suite_id,
@@ -59,7 +57,7 @@ async def test_case_persists_judge_and_tester_node_ids_only(
     assert loaded.turns[0].checks[0].judge_node_id == "eval_judge"
     assert "judge_node" not in loaded.turns[0].checks[0].model_dump()
 
-    flow_response = await client.get(f"/flows/api/v1/flows/{flow_id}")
+    flow_response = await client.get(f"/flows/api/v1/flows/{evaluation_flow}")
     assert flow_response.status_code == 200, flow_response.text
     flow = json_object(flow_response.json())
     nodes = json_object(flow.get("nodes"))
@@ -70,17 +68,14 @@ async def test_case_persists_judge_and_tester_node_ids_only(
     assert json_object(judge.get("store")).get("evaluation_role") == "judge"
     assert json_object(tester.get("store")).get("evaluation_role") == "tester"
 
-    _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
-
 
 @pytest.mark.asyncio
 async def test_text_case_does_not_require_judge_nodes(
     client: AsyncClient,
+    evaluation_flow: str,
     unique_id: str,
 ) -> None:
-    flow_id = f"eval_persist_text_{unique_id}"
-    await create_echo_flow(client, flow_id)
-    suite = await create_suite(client, flow_id, f"Text suite {unique_id}")
+    suite = await create_suite(client, evaluation_flow, f"Text suite {unique_id}")
     created = await create_case(
         client,
         suite.suite_id,
@@ -90,4 +85,3 @@ async def test_text_case_does_not_require_judge_nodes(
     loaded = await get_case(client, suite.suite_id, created.case_id)
     assert loaded.turns[0].input.type == "text"
     assert loaded.turns[0].checks[0].type == "contains"
-    _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")

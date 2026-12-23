@@ -13,21 +13,15 @@ from apps.flows.tools.web.web_browser import (
     browser_duckduckgo_links_batch,
 )
 from core.clients.browser import bound_browser_markdown
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.types import require_json_object
-from tests.core.files.corpus.e2e_helpers import bind_persisted_user
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_SANDBOX = SandboxClient(ServiceClient())
-_PEER_CLIENTS = (BrowserClient(), _SANDBOX)
 
 
 @pytest.fixture
-def state(unique_id: str, system_user_id: str) -> ExecutionState:
-    bind_persisted_user(system_user_id)
+def state(unique_id: str, signed_tool_actor: str) -> ExecutionState:
     return workflow_state(
-        flow_id="web", task_id=unique_id, context_id=unique_id, user_id=system_user_id
+        flow_id="web", task_id=unique_id, context_id=unique_id, user_id=signed_tool_actor
     )
 
 
@@ -90,6 +84,7 @@ async def test_mcp_connection_error_includes_exception_name(
 
 @pytest.mark.asyncio
 async def test_duckduckgo_links_returns_structured_failure(
+    builtin_tool: BuiltinTool,
     monkeypatch: pytest.MonkeyPatch,
     state: ExecutionState,
 ) -> None:
@@ -97,7 +92,7 @@ async def test_duckduckgo_links_returns_structured_failure(
     monkeypatch.setattr(BrowserClient, "duckduckgo_links", search_timeout)
 
     result = require_json_object(
-        await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(browser_duckduckgo_links.name).run(
             {"query": "test"}, state
         ),
         "browser_duckduckgo_links.result",
@@ -110,6 +105,7 @@ async def test_duckduckgo_links_returns_structured_failure(
 
 @pytest.mark.asyncio
 async def test_duckduckgo_links_returns_urls(
+    builtin_tool: BuiltinTool,
     monkeypatch: pytest.MonkeyPatch,
     state: ExecutionState,
 ) -> None:
@@ -125,7 +121,7 @@ async def test_duckduckgo_links_returns_urls(
 
     monkeypatch.setattr(BrowserClient, "duckduckgo_links", _ok)
 
-    result = await browser_duckduckgo_links.with_dependencies(_PEER_CLIENTS).run(
+    result = await builtin_tool(browser_duckduckgo_links.name).run(
         {"query": "test"}, state
     )
 
@@ -134,6 +130,7 @@ async def test_duckduckgo_links_returns_urls(
 
 @pytest.mark.asyncio
 async def test_duckduckgo_links_batch_returns_structured_failure(
+    builtin_tool: BuiltinTool,
     monkeypatch: pytest.MonkeyPatch,
     state: ExecutionState,
 ) -> None:
@@ -141,7 +138,7 @@ async def test_duckduckgo_links_batch_returns_structured_failure(
     monkeypatch.setattr(BrowserClient, "duckduckgo_links_batch", search_timeout)
 
     result = require_json_object(
-        await browser_duckduckgo_links_batch.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(browser_duckduckgo_links_batch.name).run(
             {"queries": ["a", "b"]}, state
         ),
         "browser_duckduckgo_links_batch.result",

@@ -511,10 +511,11 @@ class DocumentsClient:
         )
 
         if args.mode == "semantic" and resolved_catalog is None:
-            raise ValueError("catalog_id_required: semantic search requires catalog_id")
+            raise InvalidOperationArguments("catalog_id_required: semantic search requires catalog_id")
         if resolved_catalog is not None and args.mode != "lexical":
-            catalog = await self._catalog_by_id(resolved_catalog)
-            if catalog.get("rag_index_enabled") is True:
+            # A selection cannot fall back to title search. Office resolves the
+            # authorized index scope (including subcatalogs) in the search itself.
+            if args.refs is not None or (await self._catalog_by_id(resolved_catalog)).get("rag_index_enabled") is True:
                 payload = build_namespace_search_json_body(query=q, limit=args.limit, refs=args.refs)
                 raw = await self._http.post(
                     "office",
@@ -525,8 +526,8 @@ class DocumentsClient:
                 body = require_json_object(raw, "documents.semantic_search")
                 hits = self._as_objects(body.get("items"), "documents.semantic_search.items")
                 return {**body, "mode_used": "semantic", "catalog_id": resolved_catalog, "items": hits}
-            if args.mode == "semantic" or args.refs is not None:
-                raise InvalidOperationArguments("rag_index_disabled: selected content requires an indexed catalog")
+            if args.mode == "semantic":
+                raise InvalidOperationArguments("rag_index_disabled: semantic search requires an indexed catalog")
 
         if resolved_catalog is not None:
             docs = await self._list_documents_in_catalog(resolved_catalog, query=q)
@@ -576,9 +577,7 @@ class DocumentsClient:
         body = require_json_object(raw, "documents.preview")
         preview_url = body.get("preview_url")
         if not isinstance(preview_url, str) or not preview_url.strip():
-            raise ValueError(
-                f"preview_url is empty for this document; editor_url={editor_path}"
-            )
+            raise InvalidOperationArguments("preview unavailable for this document")
         return {
             "file_id": fid,
             "kind": "preview",

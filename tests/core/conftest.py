@@ -8,16 +8,22 @@ from typing import cast
 
 import pytest
 from _pytest.nodes import Item
+from pydantic import TypeAdapter
 
-from core.config import set_settings
+from core.ai.models import AIModelRecord
+from core.config import get_settings, set_settings
 from core.config.base import BaseSettings
 from core.config.loader import get_config_paths, load_json_config, merge_configs
 from core.types import JsonObject, require_json_object
+from tests.core.clients.live_llm_provider_helpers import (
+    LiveCatalog,
+    configured_provider,
+    live_catalog,
+)
+from tests.fixtures.llm_runtime import is_live_api_key, make_test_llm_models_service
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
 __all__ = ["_live_tests_use_conf_local_llm_keys"]
-
-_LIVE_PLACEHOLDER_API_KEYS = frozenset({"sk-test-key", "test-key", "placeholder"})
-_LIVE_PLACEHOLDER_PREFIXES = ("YOUR_",)
 
 
 def _merged_file_config() -> JsonObject:
@@ -31,19 +37,6 @@ def _merged_file_config() -> JsonObject:
 
 def _provider_env_api_key_name(provider: str) -> str:
     return f"LLM__{provider.upper()}__API_KEY"
-
-
-def _is_placeholder_api_key(api_key: str) -> bool:
-    stripped = api_key.strip()
-    if not stripped:
-        return True
-    if stripped in _LIVE_PLACEHOLDER_API_KEYS:
-        return True
-    return stripped.startswith(_LIVE_PLACEHOLDER_PREFIXES)
-
-
-def _reload_settings() -> None:
-    set_settings(BaseSettings())
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +53,7 @@ def _live_tests_use_conf_local_llm_keys(request: pytest.FixtureRequest) -> Itera
         return
     llm_config = require_json_object(llm_value, "llm")
 
-    saved_env: dict[str, str | None] = {}
+    overrides: dict[str, str] = {}
     for provider, provider_value in llm_config.items():
         if not isinstance(provider_value, dict):
             continue
@@ -69,20 +62,42 @@ def _live_tests_use_conf_local_llm_keys(request: pytest.FixtureRequest) -> Itera
         if not isinstance(api_key_value, str) or not api_key_value.strip():
             continue
         file_api_key = api_key_value.strip()
-        if _is_placeholder_api_key(file_api_key):
+        if not is_live_api_key(file_api_key):
             continue
 
         env_key = _provider_env_api_key_name(provider)
-        current_env = os.environ.get(env_key)
-        if current_env is None or _is_placeholder_api_key(current_env):
-            saved_env[env_key] = current_env
-            os.environ[env_key] = file_api_key
+        if not is_live_api_key(os.environ.get(env_key)):
+            overrides[env_key] = file_api_key
 
-    _reload_settings()
-    yield
-    for env_key, previous in saved_env.items():
-        if previous is None:
-            _ = os.environ.pop(env_key, None)
-        else:
-            os.environ[env_key] = previous
-    _reload_settings()
+    if not overrides:
+        yield
+        return
+    previous = get_settings()
+    with pytest.MonkeyPatch.context() as env:
+        for name, value in overrides.items():
+            env.setenv(name, value)
+        try:
+            set_settings(BaseSettings())
+            yield
+        finally:
+            set_settings(previous)
+
+
+_CATALOG = TypeAdapter(list[AIModelRecord])
+
+
+@pytest.fixture
+def discover_live_catalog(shared_setup: SharedSetup) -> LiveCatalog:
+    """One real discovery per provider and run. Readers get independent model objects."""
+    async def discover(provider: str) -> list[AIModelRecord]:
+        _ = configured_provider(provider)
+
+        async def fetch() -> str:
+            service = make_test_llm_models_service()
+            records = await live_catalog(provider, service.discover_model_records_by_provider)
+            return _CATALOG.dump_json(records).decode()
+
+        snapshot = await shared_setup.catalog(SharedFixture.discover_live_catalog, fetch, provider=provider)
+        return _CATALOG.validate_json(snapshot)
+
+    return discover

@@ -38,14 +38,14 @@ pytestmark = [
 async def test_layer1_indexes_and_search_before_enrichment_with_llm_flag_enabled(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """При llm_enrichment_enabled=true layer 1 индексирует raw и поиск работает до enrich."""
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_di = crawl_search_di
     enqueued = install_enqueue_recorder(monkeypatch)
 
@@ -96,14 +96,14 @@ async def test_layer1_indexes_and_search_before_enrichment_with_llm_flag_enabled
 async def test_layer2_enrich_uses_stored_markdown_without_http_refetch(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Layer 2 читает extract_markdown из БД; повторный HTTP fetch при enrich не вызывается."""
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_di = crawl_search_di
     install_enqueue_recorder(monkeypatch)
 
@@ -174,14 +174,14 @@ async def test_layer2_enrich_uses_stored_markdown_without_http_refetch(
 async def test_layer2_enrichment_failure_preserves_layer1_index_and_search(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Ошибка LLM enrichment не сбрасывает indexed; поиск по raw layer-1 остаётся."""
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_di = crawl_search_di
     install_enqueue_recorder(monkeypatch)
 
@@ -238,14 +238,14 @@ async def test_layer2_enrichment_failure_preserves_layer1_index_and_search(
 async def test_full_two_stage_pipeline_search_after_raw_then_after_enriched(
     search_client,
     rag_worker,
-    provider_litserve_service,
+    inference_service,
     crawl_search_di,
     search_system_context,
     unique_id,
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Полный прогон: search после layer 1 (raw), затем layer 2 и search по enriched marker."""
-    _ = rag_worker, provider_litserve_service, search_system_context
+    _ = rag_worker, inference_service, search_system_context
     search_di = crawl_search_di
     install_enqueue_recorder(monkeypatch)
 

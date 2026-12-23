@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: router
+  namespace: {{ .Values.namespace }}
+spec:
+  type: ClusterIP
+  selector:
+    app: router
+  ports:
+    - {name: http, port: 8030, targetPort: 8030}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: router
+  namespace: {{ .Values.namespace }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: router}
+  template:
+    metadata:
+      labels: {app: router}
+    spec:
+      {{- include "agentlab.podImagePullSecrets" . | nindent 6 }}
+      {{- include "agentlab.nodeSchedule" (list . .Values.router.nodeName) | nindent 6 }}
+      automountServiceAccountToken: false
+      containers:
+        - name: router
+          image: {{ printf "%s:%s" .Values.router.repository (include "agentlab.imageTag" .) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8030}
+          env:
+            - {name: ROUTER_LISTEN, value: "0.0.0.0:8030"}
+            - name: ROUTER_CONTROL_URL
+              value: {{ printf "http://%s:%v/frontend/api/internal/router" .Values.applications.frontend.serviceName .Values.applications.frontend.port | quote }}
+            - name: ROUTER_CONTROL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-control-token
+            {{- if .Values.inference.enabled }}
+            - {name: ROUTER_INFERENCE_URL, value: "http://inference:8014"}
+            - name: ROUTER_INFERENCE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.platformSecretName }}
+                  key: router-inference-token
+            {{- end }}
+          readinessProbe:
+            httpGet: {path: /ready, port: http}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]

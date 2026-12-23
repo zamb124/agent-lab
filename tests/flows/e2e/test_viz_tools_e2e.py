@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import uuid
 from typing import Any, cast
@@ -10,8 +9,9 @@ from typing import Any, cast
 import pytest
 
 from core.viz.models import VIZ_CONTENT_TYPE, parse_viz_document_bytes
-from tests.fixtures.office_files import download_flow_file
-from tests.flows._a2a_v1 import SEND_MESSAGE, a2a_rpc, a2a_wait_task_completed
+from tests.fixtures.office_files import document_flow, download_flow_file, wait_for_flow_file
+from tests.flows._a2a_v1 import a2a_send_and_wait
+from tests.flows.durable_runtime_harness import tool_result_contents
 from tests.office.access_helpers import parse_viz_stream_url
 
 pytestmark = [
@@ -19,115 +19,6 @@ pytestmark = [
     pytest.mark.timeout(180, func_only=True),
     pytest.mark.usefixtures("frontend_service"),
 ]
-
-
-def _headers(auth_headers_system: dict[str, str]) -> dict[str, str]:
-    return {**auth_headers_system, "X-Platform-Namespace": "default"}
-
-
-async def _create_flow(flows_client_http, headers: dict[str, str], flow_id: str) -> None:
-    response = await flows_client_http.post(
-        "/flows/api/v1/flows/",
-        headers=headers,
-        json={
-            "flow_id": flow_id,
-            "name": f"Viz tools {flow_id}",
-            "entry": "main",
-            "nodes": {
-                "main": {
-                    "node_type": "llm_node",
-                    "prompt": "Use viz tools to create and export visualizations.",
-                    "tools": ["create_viz", "viz_open_file", "export_viz"],
-                }
-            },
-            "edges": [{"from_node": "main", "to_node": None}],
-        },
-    )
-    assert response.status_code == 200, response.text
-
-
-async def _send_text(
-    flows_client_http,
-    headers: dict[str, str],
-    *,
-    flow_id: str,
-    context_id: str,
-    text: str,
-) -> dict[str, Any]:
-    """Enqueue SendMessage without holding a flows granian worker for the graph."""
-    response = await flows_client_http.post(
-        f"/flows/api/v1/{flow_id}",
-        headers=headers,
-        json=a2a_rpc(
-            SEND_MESSAGE,
-            {
-                "message": {
-                    "messageId": str(uuid.uuid4()),
-                    "role": "ROLE_USER",
-                    "contextId": context_id,
-                    "parts": [{"text": text}],
-                },
-                "configuration": {"returnImmediately": True},
-            },
-        ),
-    )
-    assert response.status_code == 200, response.text
-    return await a2a_wait_task_completed(
-        flows_client_http,
-        headers,
-        flow_id=flow_id,
-        data=response.json(),
-    )
-
-
-def _file_item_dict(item: object) -> dict[str, Any] | None:
-    if isinstance(item, dict):
-        return cast(dict[str, Any], item)
-    dump = getattr(item, "model_dump", None)
-    if callable(dump):
-        dumped = dump(mode="json", exclude_none=True)
-        if isinstance(dumped, dict):
-            return cast(dict[str, Any], dumped)
-    return None
-
-
-async def _wait_state_viz_file(
-    di,
-    *,
-    flow_id: str,
-    context_id: str,
-) -> dict[str, Any]:
-    session_id = f"{flow_id}:{context_id}"
-    for _ in range(50):
-        state = await di.workflow_runtime.get_state(session_id)
-        if state:
-            files_raw = (
-                state.get("files") if isinstance(state, dict) else getattr(state, "files", [])
-            )
-            files = files_raw if isinstance(files_raw, list) else []
-            for item in reversed(files):
-                file_item = _file_item_dict(item)
-                if file_item is None:
-                    continue
-                name = file_item.get("original_name")
-                content_type = file_item.get("content_type")
-                if (
-                    isinstance(name, str)
-                    and name.endswith(".viz")
-                    and content_type == VIZ_CONTENT_TYPE
-                ):
-                    return file_item
-                if isinstance(name, str) and name.endswith(".viz"):
-                    return file_item
-        await asyncio.sleep(0.1)
-    raise AssertionError(f"No .viz file in state {session_id!r}")
-
-
-def _tool_results(state: object) -> dict[str, Any]:
-    raw = state.get("tool_results") if isinstance(state, dict) else getattr(state, "tool_results", {})
-    if not isinstance(raw, dict):
-        return {}
-    return cast(dict[str, Any], raw)
 
 
 def _json_object_from_tool_result(raw: object) -> dict[str, Any] | None:
@@ -154,7 +45,6 @@ async def test_agent_create_viz_office_roundtrip_and_export(
     unique_id: str,
 ) -> None:
     _ = office_service
-    headers = _headers(auth_headers_system)
     flow_id = f"viz_tools_{unique_id}"
     context_id = f"ctx-viz-{uuid.uuid4().hex}"
     title = f"AgentFunnel {unique_id}"
@@ -173,26 +63,21 @@ async def test_agent_create_viz_office_roundtrip_and_export(
             {"type": "text", "content": "Visualization created."},
         ]
     )
-    await _create_flow(flows_client_http, headers, flow_id)
-    try:
-        await _send_text(
+    async with document_flow(flows_client_http, auth_headers_system, flow_id, kind="viz") as headers:
+        await a2a_send_and_wait(
             flows_client_http,
             headers,
             flow_id=flow_id,
             context_id=context_id,
             text="Create a funnel flowchart visualization.",
         )
-        file_item = await _wait_state_viz_file(
-            di, flow_id=flow_id, context_id=context_id
-        )
-        file_id = file_item["file_id"]
-        assert isinstance(file_id, str) and file_id
-
         session_id = f"{flow_id}:{context_id}"
-        state = await di.workflow_runtime.get_state(session_id)
-        assert state is not None
+        state, file = await wait_for_flow_file(di, session_id, lambda ref: ref.original_name.endswith(".viz"))
+        assert file.content_type == VIZ_CONTENT_TYPE
+        file_id = file.file_id
+        assert file_id
         create_result = None
-        for value in _tool_results(state).values():
+        for value in state.tool_results.values():
             parsed = _json_object_from_tool_result(value)
             if (
                 parsed is not None
@@ -204,7 +89,7 @@ async def test_agent_create_viz_office_roundtrip_and_export(
             ):
                 create_result = parsed
                 break
-        assert create_result is not None, f"create_viz blocks missing: {_tool_results(state)}"
+        assert create_result is not None, f"create_viz blocks missing: {state.tool_results}"
         assert create_result["blocks"][0]["type"] == "viz"
         assert create_result["blocks"][0]["file_id"] == file_id
 
@@ -233,41 +118,18 @@ async def test_agent_create_viz_office_roundtrip_and_export(
                 {"type": "text", "content": "Exported SVG."},
             ]
         )
-        await _send_text(
+        await a2a_send_and_wait(
             flows_client_http,
             headers,
             flow_id=flow_id,
             context_id=context_id,
             text="Export the visualization to SVG.",
         )
-        session_id = f"{flow_id}:{context_id}"
-        svg_file_id: str | None = None
-        for _ in range(50):
-            state = await di.workflow_runtime.get_state(session_id)
-            assert state is not None
-            files_raw = (
-                state.get("files") if isinstance(state, dict) else getattr(state, "files", [])
-            )
-            files = files_raw if isinstance(files_raw, list) else []
-            for item in reversed(files):
-                file_obj = _file_item_dict(item)
-                if file_obj is None:
-                    continue
-                name = file_obj.get("original_name")
-                if isinstance(name, str) and name.endswith(".svg"):
-                    candidate = file_obj.get("file_id")
-                    if isinstance(candidate, str) and candidate:
-                        svg_file_id = candidate
-                        break
-            if svg_file_id:
-                break
-            await asyncio.sleep(0.1)
-        assert svg_file_id is not None, "export_viz SVG sidecar missing from state.files"
-        svg_bytes = await download_flow_file(flows_client_http, headers, svg_file_id)
+        _, svg = await wait_for_flow_file(di, session_id, lambda ref: ref.original_name.endswith(".svg"))
+        assert svg.file_id
+        svg_bytes = await download_flow_file(flows_client_http, headers, svg.file_id)
         assert title in svg_bytes.decode("utf-8")
         assert b"<svg" in svg_bytes
-    finally:
-        await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=headers)
 
 
 @pytest.mark.asyncio
@@ -278,9 +140,9 @@ async def test_agent_create_viz_rejects_invalid_args(
     di,
     unique_id: str,
 ) -> None:
-    headers = _headers(auth_headers_system)
     flow_id = f"viz_tools_neg_{unique_id}"
     context_id = f"ctx-viz-neg-{uuid.uuid4().hex}"
+    refusal = "Could not create visualization."
     await mock_llm_redis(
         [
             {
@@ -288,45 +150,24 @@ async def test_agent_create_viz_rejects_invalid_args(
                 "tool": "create_viz",
                 "args": {"kind": "flowchart", "title": f"Bad {unique_id}", "source": ""},
             },
-            {"type": "text", "content": "Could not create visualization."},
+            {"type": "text", "content": refusal},
         ]
     )
-    await _create_flow(flows_client_http, headers, flow_id)
-    try:
-        response = await flows_client_http.post(
-            f"/flows/api/v1/{flow_id}",
-            headers=headers,
-            json={
-                "jsonrpc": "2.0",
-                "id": f"test-{uuid.uuid4().hex}",
-                "method": "SendMessage",
-                "params": {
-                    "message": {
-                        "messageId": str(uuid.uuid4()),
-                        "role": "ROLE_USER",
-                        "contextId": context_id,
-                        "parts": [{"text": "Create a flowchart without source."}],
-                    }
-                },
-            },
+    async with document_flow(flows_client_http, auth_headers_system, flow_id, kind="viz") as headers:
+        task = await a2a_send_and_wait(
+            flows_client_http, headers, flow_id=flow_id, context_id=context_id,
+            text="Create a flowchart without source.",
         )
-        assert response.status_code == 200, response.text
-        data = response.json()
-        task = data["result"]["task"]
-        assert task.get("status", {}).get("state") == "TASK_STATE_FAILED", data
-        error_text = json.dumps(data, ensure_ascii=False).lower()
-        assert "source" in error_text or "mermaid" in error_text
+        reply = task["status"]["message"]
+        assert reply["role"] == "ROLE_AGENT"
+        assert [part["text"] for part in reply["parts"] if "text" in part] == [refusal]
 
-        session_id = f"{flow_id}:{context_id}"
-        state = await di.workflow_runtime.get_state(session_id)
+        state = await di.workflow_runtime.get_state(f"{flow_id}:{context_id}")
         assert state is not None
-        files_raw = state.get("files") if isinstance(state, dict) else getattr(state, "files", [])
-        files = files_raw if isinstance(files_raw, list) else []
-        for item in files:
-            file_obj = _file_item_dict(item)
-            if file_obj is None:
-                continue
-            name = file_obj.get("original_name")
-            assert not (isinstance(name, str) and name.endswith(".viz"))
-    finally:
-        await flows_client_http.delete(f"/flows/api/v1/flows/{flow_id}", headers=headers)
+        error, = state.execution_exceptions
+        assert (error.source, error.tool_name, error.exception_type) == ("tool", "create_viz", "ValidationError")
+        assert error.tool_call_id and "source" in error.message
+        tool_result = tool_result_contents(state)[error.tool_call_id]
+        assert "ValidationError" in tool_result and "source" in tool_result
+        assert not state.files
+        assert "create_viz" not in state.tool_results

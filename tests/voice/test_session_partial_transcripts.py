@@ -13,11 +13,11 @@ from typing import Any, Optional
 import pytest
 
 from apps.voice.providers.base import BaseSTTProvider
-from apps.voice.providers.vad.mock import MockVADProvider
 from apps.voice.services.voice_session import VoiceSession
 from apps.voice.workers.stt_worker import run_stt_worker
 from core.clients.stt_client import STTTranscriptionResult
 from core.files.models import AudioTranscriptionStatus
+from tests.voice.builders import MockVADProvider
 
 SPEECH_FRAME = b"\x01\x00" * 320
 SILENCE_FRAME = b"\x00\x00" * 320
@@ -71,7 +71,7 @@ class _PartialAwareSTT(BaseSTTProvider):
 @pytest.mark.timeout(10)
 async def test_stt_worker_emits_partial_then_final(unique_id: str) -> None:
     session = VoiceSession(session_id=f"sess-{unique_id}")
-    vad = MockVADProvider(always_speech=False)
+    vad = MockVADProvider()
     stt = _PartialAwareSTT(
         partial_text=f"partial-{unique_id}",
         final_text=f"final-{unique_id}",
@@ -127,7 +127,7 @@ async def test_stt_worker_no_partial_when_disabled(
     )
 
     session = VoiceSession(session_id=f"sess-{unique_id}")
-    vad = MockVADProvider(always_speech=False)
+    vad = MockVADProvider()
     stt = _PartialAwareSTT(partial_text="x", final_text="ok")
 
     partials: list[str] = []

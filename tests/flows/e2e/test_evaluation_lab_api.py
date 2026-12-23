@@ -9,12 +9,11 @@ import json
 import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timezone
+from functools import partial
 from typing import Literal
 
 import pytest
 from httpx2 import AsyncClient
-from taskiq import Context as TaskiqContext
-from taskiq.message import TaskiqMessage
 
 import core.tracing.attributes as trace_attr
 from apps.flows.di import FlowsDi
@@ -76,7 +75,6 @@ from apps.flows.src.models.evaluation_lab import (
     EvaluationPendingRunJobsEnqueueResult,
     EvaluationResultsMatrix,
     EvaluationRubric,
-    EvaluationRubricWithVersion,
     EvaluationRun,
     EvaluationRunCasesScope,
     EvaluationRunComparison,
@@ -114,15 +112,22 @@ from core.llm_context import LLMContextPatch
 from core.models.context_models import Context
 from core.models.identity_models import User
 from core.pagination import ListResponse
-from core.tasks.registry import queue_broker
 from core.tracing.models import Span
 from core.types import JsonObject
 from core.websocket import WsCommandError
 from tests.fixtures.ai_provider_defaults import make_test_company
-from tests.flows.e2e.evaluation.helpers import ensure_judge_and_tester_nodes
+from tests.flows.e2e.evaluation import helpers
+from tests.flows.fixtures.evaluation import evaluation_fixture
 from tests.flows.fixtures.state import workflow_state
+from tests.flows.fixtures.taskiq import worker_context
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.real_taskiq]
+
+create_suite = partial(helpers.create_suite, description="Strict evaluation lab suite", tags=("e2e", "strict"))
+create_rubric = partial(helpers.create_rubric, description="Strict rubric")
+wait_for_run = partial(helpers.wait_for_run, timeout_seconds=45.0)
+evaluation_flow = evaluation_fixture("echo")
+slow_evaluation_flow = evaluation_fixture("slow")
 
 
 def _passing_turns() -> list[JsonObject]:
@@ -163,93 +168,6 @@ def _passing_turns() -> list[JsonObject]:
     ]
 
 
-async def _create_code_flow(client: AsyncClient, flow_id: str) -> None:
-    response = await client.post(
-        "/flows/api/v1/flows/",
-        json={
-            "flow_id": flow_id,
-            "name": "Evaluation Lab E2E Flow",
-            "entry": "echo",
-            "nodes": {
-                "echo": {
-                    "node_type": "code",
-                    "code": (
-                        "async def run(args, state):\n"
-                        "    content = state['content']\n"
-                        "    state['answer'] = '42'\n"
-                        "    state['response'] = f'Echo: {content} / answer=42'\n"
-                        "    return state\n"
-                    ),
-                }
-            },
-            "edges": [{"from_node": "echo", "to_node": None}],
-        },
-    )
-    assert response.status_code == 200, response.text
-
-
-async def _create_slow_flow(client: AsyncClient, flow_id: str) -> None:
-    response = await client.post(
-        "/flows/api/v1/flows/",
-        json={
-            "flow_id": flow_id,
-            "name": "Slow Evaluation Lab Flow",
-            "entry": "slow",
-            "nodes": {
-                "slow": {
-                    "node_type": "code",
-                    "code": (
-                        "import asyncio\n"
-                        "async def run(args, state):\n"
-                        "    await asyncio.sleep(5.0)\n"
-                        "    state['response'] = 'slow done'\n"
-                        "    return state\n"
-                    ),
-                }
-            },
-            "edges": [{"from_node": "slow", "to_node": None}],
-        },
-    )
-    assert response.status_code == 200, response.text
-
-
-async def _create_suite(client: AsyncClient, flow_id: str, name: str) -> EvaluationSuite:
-    response = await client.post(
-        "/flows/api/v1/evaluation/suites",
-        json={
-            "flow_id": flow_id,
-            "name": name,
-            "description": "Strict evaluation lab suite",
-            "tags": ["e2e", "strict"],
-        },
-    )
-    assert response.status_code == 200, response.text
-    return EvaluationSuite.model_validate(response.json())
-
-
-async def _create_rubric(
-    client: AsyncClient,
-    flow_id: str,
-    name: str,
-    *,
-    prompt: str = "Response must satisfy the rubric.",
-    pass_threshold: float = 7.0,
-) -> EvaluationRubricWithVersion:
-    response = await client.post(
-        "/flows/api/v1/evaluation/rubrics",
-        json={
-            "flow_id": flow_id,
-            "name": name,
-            "prompt": prompt,
-            "pass_threshold": pass_threshold,
-            "description": "Strict rubric",
-            "tags": ["rubric"],
-        },
-    )
-    assert response.status_code == 200, response.text
-    return EvaluationRubricWithVersion.model_validate(response.json())
-
-
 async def _create_passing_case(client: AsyncClient, suite_id: str, name: str) -> EvaluationCase:
     response = await client.post(
         f"/flows/api/v1/evaluation/suites/{suite_id}/cases",
@@ -262,46 +180,6 @@ async def _create_passing_case(client: AsyncClient, suite_id: str, name: str) ->
     )
     assert response.status_code == 200, response.text
     return EvaluationCase.model_validate(response.json())
-
-
-_TERMINAL_RUN_EVENT_TYPES = {
-    EvaluationEventType.RUN_FINISHED,
-    EvaluationEventType.RUN_FAILED,
-    EvaluationEventType.RUN_CANCELED,
-}
-
-
-async def _wait_for_run(
-    client: AsyncClient,
-    run_id: str,
-    *,
-    timeout_seconds: float = 45.0,
-) -> EvaluationRunWithCases:
-    terminal_states = {
-        EvaluationRunState.PASSED,
-        EvaluationRunState.FAILED,
-        EvaluationRunState.ERROR,
-        EvaluationRunState.CANCELED,
-    }
-    deadline = time.monotonic() + timeout_seconds
-    last_payload: EvaluationRunWithCases | None = None
-    while time.monotonic() < deadline:
-        response = await client.get(f"/flows/api/v1/evaluation/runs/{run_id}")
-        assert response.status_code == 200, response.text
-        payload = EvaluationRunWithCases.model_validate(response.json())
-        last_payload = payload
-        if payload.run.state in terminal_states:
-            # State становится terminal до commit terminal-event в ledger —
-            # ждём событие, иначе assert по events ловит гонку.
-            events_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{run_id}/events"
-            )
-            assert events_response.status_code == 200, events_response.text
-            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
-            if any(item.event_type in _TERMINAL_RUN_EVENT_TYPES for item in events.items):
-                return payload
-        await asyncio.sleep(0.2)
-    raise AssertionError(f"Evaluation run did not finish: {last_payload}")
 
 
 async def _wait_for_cancellable_run(
@@ -499,27 +377,6 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def _taskiq_context(
-    *,
-    task_name: str,
-    task_id: str,
-    labels: dict[str, object],
-) -> TaskiqContext:
-    flows_worker_broker = queue_broker("flows_worker")
-    if flows_worker_broker is None:
-        raise RuntimeError("flows_worker broker is not registered")
-    return TaskiqContext(
-        message=TaskiqMessage(
-            task_id=task_id,
-            task_name=task_name,
-            labels=labels,
-            args=[],
-            kwargs={},
-        ),
-        broker=flows_worker_broker,
-    )
-
-
 def _trace_span(
     *,
     unique_id: str,
@@ -661,258 +518,252 @@ class TestEvaluationLabAPI:
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_crud_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"CRUD suite {unique_id}")
-            suite_id = suite.suite_id
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"CRUD suite {unique_id}")
+        suite_id = suite.suite_id
 
-            listed = await client.get(
-                "/flows/api/v1/evaluation/suites",
-                params={"flow_id": flow_id},
-            )
-            assert listed.status_code == 200, listed.text
-            suites = ListResponse[EvaluationSuite].model_validate(listed.json())
-            assert suite_id in {item.suite_id for item in suites.items}
+        listed = await client.get(
+            "/flows/api/v1/evaluation/suites",
+            params={"flow_id": flow_id},
+        )
+        assert listed.status_code == 200, listed.text
+        suites = ListResponse[EvaluationSuite].model_validate(listed.json())
+        assert suite_id in {item.suite_id for item in suites.items}
 
-            updated = await client.put(
-                f"/flows/api/v1/evaluation/suites/{suite_id}",
-                json={
-                    "name": f"CRUD suite updated {unique_id}",
-                    "description": "Updated description",
-                    "tags": ["updated"],
-                },
-            )
-            assert updated.status_code == 200, updated.text
-            updated_suite = EvaluationSuite.model_validate(updated.json())
-            assert updated_suite.description == "Updated description"
+        updated = await client.put(
+            f"/flows/api/v1/evaluation/suites/{suite_id}",
+            json={
+                "name": f"CRUD suite updated {unique_id}",
+                "description": "Updated description",
+                "tags": ["updated"],
+            },
+        )
+        assert updated.status_code == 200, updated.text
+        updated_suite = EvaluationSuite.model_validate(updated.json())
+        assert updated_suite.description == "Updated description"
 
-            case = await _create_passing_case(client, suite_id, f"CRUD case {unique_id}")
-            case_id = case.case_id
+        case = await _create_passing_case(client, suite_id, f"CRUD case {unique_id}")
+        case_id = case.case_id
 
-            cases = await client.get(f"/flows/api/v1/evaluation/suites/{suite_id}/cases")
-            assert cases.status_code == 200, cases.text
-            case_list = ListResponse[EvaluationCase].model_validate(cases.json())
-            assert [item.case_id for item in case_list.items] == [case_id]
+        cases = await client.get(f"/flows/api/v1/evaluation/suites/{suite_id}/cases")
+        assert cases.status_code == 200, cases.text
+        case_list = ListResponse[EvaluationCase].model_validate(cases.json())
+        assert [item.case_id for item in case_list.items] == [case_id]
 
-            renamed = await client.put(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}",
-                json={
-                    "name": f"CRUD case updated {unique_id}",
-                    "description": "Renamed case",
-                    "branch_ids": "*",
-                    "turns": _passing_turns(),
-                    "tags": ["renamed"],
-                    "enabled": True,
-                    "sort_order": 5,
-                },
-            )
-            assert renamed.status_code == 200, renamed.text
-            renamed_case = EvaluationCase.model_validate(renamed.json())
-            assert renamed_case.sort_order == 5
+        renamed = await client.put(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}",
+            json={
+                "name": f"CRUD case updated {unique_id}",
+                "description": "Renamed case",
+                "branch_ids": "*",
+                "turns": _passing_turns(),
+                "tags": ["renamed"],
+                "enabled": True,
+                "sort_order": 5,
+            },
+        )
+        assert renamed.status_code == 200, renamed.text
+        renamed_case = EvaluationCase.model_validate(renamed.json())
+        assert renamed_case.sort_order == 5
 
-            deleted = await client.delete(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}"
-            )
-            assert deleted.status_code == 200, deleted.text
-            assert deleted.json() == {"deleted": True}
+        deleted = await client.delete(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}"
+        )
+        assert deleted.status_code == 200, deleted.text
+        assert deleted.json() == {"deleted": True}
 
-            missing = await client.get(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}"
-            )
-            assert missing.status_code == 404
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        missing = await client.get(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/cases/{case_id}"
+        )
+        assert missing.status_code == 404
 
     async def test_target_backend_contracts_cover_imports_rubrics_trials_baselines_and_gates(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_target_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Target suite {unique_id}")
-            case = await _create_passing_case(client, suite.suite_id, f"Target case {unique_id}")
-            rubric = await _create_rubric(client, flow_id, f"Target rubric {unique_id}")
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Target suite {unique_id}")
+        case = await _create_passing_case(client, suite.suite_id, f"Target case {unique_id}")
+        rubric = await create_rubric(client, flow_id, f"Target rubric {unique_id}")
 
-            rubrics_response = await client.get(
-                "/flows/api/v1/evaluation/rubrics",
-                params={"flow_id": flow_id},
-            )
-            assert rubrics_response.status_code == 200, rubrics_response.text
-            rubrics = ListResponse[EvaluationRubric].model_validate(rubrics_response.json())
-            assert [item.rubric_id for item in rubrics.items] == [rubric.rubric.rubric_id]
+        rubrics_response = await client.get(
+            "/flows/api/v1/evaluation/rubrics",
+            params={"flow_id": flow_id},
+        )
+        assert rubrics_response.status_code == 200, rubrics_response.text
+        rubrics = ListResponse[EvaluationRubric].model_validate(rubrics_response.json())
+        assert [item.rubric_id for item in rubrics.items] == [rubric.rubric.rubric_id]
 
-            updated_rubric = await client.put(
-                f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}",
-                json={"name": f"Target rubric updated {unique_id}", "description": "", "tags": []},
-            )
-            assert updated_rubric.status_code == 200, updated_rubric.text
-            assert EvaluationRubric.model_validate(updated_rubric.json()).name.endswith(unique_id)
+        updated_rubric = await client.put(
+            f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}",
+            json={"name": f"Target rubric updated {unique_id}", "description": "", "tags": []},
+        )
+        assert updated_rubric.status_code == 200, updated_rubric.text
+        assert EvaluationRubric.model_validate(updated_rubric.json()).name.endswith(unique_id)
 
-            version_response = await client.post(
-                f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/versions",
-                json={"prompt": "Updated strict rubric.", "pass_threshold": 8.0},
-            )
-            assert version_response.status_code == 200, version_response.text
-            versions_response = await client.get(
-                f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/versions"
-            )
-            assert versions_response.status_code == 200, versions_response.text
-            assert len(versions_response.json()["items"]) == 2
+        version_response = await client.post(
+            f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/versions",
+            json={"prompt": "Updated strict rubric.", "pass_threshold": 8.0},
+        )
+        assert version_response.status_code == 200, version_response.text
+        versions_response = await client.get(
+            f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/versions"
+        )
+        assert versions_response.status_code == 200, versions_response.text
+        assert len(versions_response.json()["items"]) == 2
 
-            jsonl_content = json.dumps(
-                {
-                    "name": f"JSONL import {unique_id}",
-                    "branch_ids": ["import-jsonl"],
-                    "turns": [{"input": {"type": "text", "content": "jsonl"}}],
-                }
-            )
-            jsonl_import = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/import",
-                json={"format": "jsonl", "content": jsonl_content},
-            )
-            assert jsonl_import.status_code == 200, jsonl_import.text
-            assert len(EvaluationCaseImportResult.model_validate(jsonl_import.json()).cases) == 1
+        jsonl_content = json.dumps(
+            {
+                "name": f"JSONL import {unique_id}",
+                "branch_ids": ["import-jsonl"],
+                "turns": [{"input": {"type": "text", "content": "jsonl"}}],
+            }
+        )
+        jsonl_import = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/import",
+            json={"format": "jsonl", "content": jsonl_content},
+        )
+        assert jsonl_import.status_code == 200, jsonl_import.text
+        assert len(EvaluationCaseImportResult.model_validate(jsonl_import.json()).cases) == 1
 
-            csv_buffer = io.StringIO()
-            writer = csv.DictWriter(
-                csv_buffer,
-                fieldnames=["name", "branch_ids_json", "turns_json", "tags_json"],
-            )
-            writer.writeheader()
-            writer.writerow(
-                {
-                    "name": f"CSV import {unique_id}",
-                    "branch_ids_json": json.dumps(["import-csv"]),
-                    "turns_json": json.dumps(
-                        [{"input": {"type": "text", "content": "csv"}}]
-                    ),
-                    "tags_json": json.dumps(["csv"]),
-                }
-            )
-            csv_import = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/import",
-                json={"format": "csv", "content": csv_buffer.getvalue()},
-            )
-            assert csv_import.status_code == 200, csv_import.text
-            assert len(EvaluationCaseImportResult.model_validate(csv_import.json()).cases) == 1
+        csv_buffer = io.StringIO()
+        writer = csv.DictWriter(
+            csv_buffer,
+            fieldnames=["name", "branch_ids_json", "turns_json", "tags_json"],
+        )
+        writer.writeheader()
+        writer.writerow(
+            {
+                "name": f"CSV import {unique_id}",
+                "branch_ids_json": json.dumps(["import-csv"]),
+                "turns_json": json.dumps(
+                    [{"input": {"type": "text", "content": "csv"}}]
+                ),
+                "tags_json": json.dumps(["csv"]),
+            }
+        )
+        csv_import = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/import",
+            json={"format": "csv", "content": csv_buffer.getvalue()},
+        )
+        assert csv_import.status_code == 200, csv_import.text
+        assert len(EvaluationCaseImportResult.model_validate(csv_import.json()).cases) == 1
 
-            dialog_case_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-dialog",
-                json={
-                    "name": f"Dialog curated {unique_id}",
-                    "branch_ids": ["dialog"],
-                    "dialog": [
-                        {"role": "user", "content": "first"},
-                        {"role": "assistant", "content": "answer"},
-                        {"role": "tester", "content": "second"},
-                    ],
-                    "checks": [{"type": "contains", "values": ["Echo"]}],
-                },
-            )
-            assert dialog_case_response.status_code == 200, dialog_case_response.text
-            dialog_case = EvaluationCase.model_validate(dialog_case_response.json())
-            assert len(dialog_case.turns) == 2
-            assert dialog_case.turns[-1].checks
+        dialog_case_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-dialog",
+            json={
+                "name": f"Dialog curated {unique_id}",
+                "branch_ids": ["dialog"],
+                "dialog": [
+                    {"role": "user", "content": "first"},
+                    {"role": "assistant", "content": "answer"},
+                    {"role": "tester", "content": "second"},
+                ],
+                "checks": [{"type": "contains", "values": ["Echo"]}],
+            },
+        )
+        assert dialog_case_response.status_code == 200, dialog_case_response.text
+        dialog_case = EvaluationCase.model_validate(dialog_case_response.json())
+        assert len(dialog_case.turns) == 2
+        assert dialog_case.turns[-1].checks
 
-            baseline_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert baseline_run_response.status_code == 200, baseline_run_response.text
-            baseline_created = EvaluationRunWithCases.model_validate(baseline_run_response.json())
-            baseline_payload = await _wait_for_run(client, baseline_created.run.run_id)
-            assert baseline_payload.run.state == EvaluationRunState.PASSED
+        baseline_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert baseline_run_response.status_code == 200, baseline_run_response.text
+        baseline_created = EvaluationRunWithCases.model_validate(baseline_run_response.json())
+        baseline_payload = await wait_for_run(client, baseline_created.run.run_id)
+        assert baseline_payload.run.state == EvaluationRunState.PASSED
 
-            baseline_response = await client.put(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines/default",
-                json={"run_id": baseline_payload.run.run_id},
-            )
-            assert baseline_response.status_code == 200, baseline_response.text
-            baseline = EvaluationBaseline.model_validate(baseline_response.json())
-            assert baseline.run_id == baseline_payload.run.run_id
+        baseline_response = await client.put(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines/default",
+            json={"run_id": baseline_payload.run.run_id},
+        )
+        assert baseline_response.status_code == 200, baseline_response.text
+        baseline = EvaluationBaseline.model_validate(baseline_response.json())
+        assert baseline.run_id == baseline_payload.run.run_id
 
-            gate_policy_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
-                json={
-                    "branch_id": "default",
-                    "name": f"Strict gate {unique_id}",
-                    "min_pass_rate": 1.0,
-                    "min_average_score": 10.0,
-                    "max_failed_case_runs": 0,
-                    "max_error_case_runs": 0,
-                    "require_baseline": True,
-                    "min_baseline_score_delta": 0.0,
-                },
-            )
-            assert gate_policy_response.status_code == 200, gate_policy_response.text
-            gate_policy = EvaluationGatePolicy.model_validate(gate_policy_response.json())
+        gate_policy_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
+            json={
+                "branch_id": "default",
+                "name": f"Strict gate {unique_id}",
+                "min_pass_rate": 1.0,
+                "min_average_score": 10.0,
+                "max_failed_case_runs": 0,
+                "max_error_case_runs": 0,
+                "require_baseline": True,
+                "min_baseline_score_delta": 0.0,
+            },
+        )
+        assert gate_policy_response.status_code == 200, gate_policy_response.text
+        gate_policy = EvaluationGatePolicy.model_validate(gate_policy_response.json())
 
-            gated_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                    "trials": 2,
-                    "max_concurrency": 2,
-                    "gate_policy_id": gate_policy.gate_policy_id,
-                },
-            )
-            assert gated_run_response.status_code == 200, gated_run_response.text
-            gated_created = EvaluationRunWithCases.model_validate(gated_run_response.json())
-            gated_payload = await _wait_for_run_gate_state(client, gated_created.run.run_id)
-            assert gated_payload.run.state == EvaluationRunState.PASSED
-            assert gated_payload.run.total_cases == 1
-            assert gated_payload.run.total_case_runs == 2
-            assert gated_payload.run.passed_case_runs == 2
-            assert gated_payload.run.gate_state == "passed"
-            assert [item.trial_index for item in gated_payload.case_runs] == [1, 2]
-            assert all(item.trace_id is not None for item in gated_payload.case_runs)
+        gated_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+                "trials": 2,
+                "max_concurrency": 2,
+                "gate_policy_id": gate_policy.gate_policy_id,
+            },
+        )
+        assert gated_run_response.status_code == 200, gated_run_response.text
+        gated_created = EvaluationRunWithCases.model_validate(gated_run_response.json())
+        gated_payload = await _wait_for_run_gate_state(client, gated_created.run.run_id)
+        assert gated_payload.run.state == EvaluationRunState.PASSED
+        assert gated_payload.run.total_cases == 1
+        assert gated_payload.run.total_case_runs == 2
+        assert gated_payload.run.passed_case_runs == 2
+        assert gated_payload.run.gate_state == "passed"
+        assert [item.trial_index for item in gated_payload.case_runs] == [1, 2]
+        assert all(item.trace_id is not None for item in gated_payload.case_runs)
 
-            gate_result_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{gated_payload.run.run_id}/gate-result"
-            )
-            assert gate_result_response.status_code == 200, gate_result_response.text
-            gate_result = EvaluationGateResult.model_validate(gate_result_response.json())
-            assert gate_result.state == "passed"
-            assert gate_result.violations == []
+        gate_result_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{gated_payload.run.run_id}/gate-result"
+        )
+        assert gate_result_response.status_code == 200, gate_result_response.text
+        gate_result = EvaluationGateResult.model_validate(gate_result_response.json())
+        assert gate_result.state == "passed"
+        assert gate_result.violations == []
 
-            baselines_response = await client.get(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines"
-            )
-            assert baselines_response.status_code == 200, baselines_response.text
-            baselines = ListResponse[EvaluationBaseline].model_validate(baselines_response.json())
-            assert [item.run_id for item in baselines.items] == [baseline.run_id]
+        baselines_response = await client.get(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines"
+        )
+        assert baselines_response.status_code == 200, baselines_response.text
+        baselines = ListResponse[EvaluationBaseline].model_validate(baselines_response.json())
+        assert [item.run_id for item in baselines.items] == [baseline.run_id]
 
-            curated_from_run_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-case-run",
-                json={
-                    "name": f"Curated from run {unique_id}",
-                    "case_run_id": gated_payload.case_runs[0].case_run_id,
-                    "checks": [{"type": "contains", "values": ["Echo"]}],
-                },
-            )
-            assert curated_from_run_response.status_code == 200, curated_from_run_response.text
-            curated_from_run = EvaluationCase.model_validate(curated_from_run_response.json())
-            assert curated_from_run.branch_ids == ["default"]
-            assert curated_from_run.turns[-1].checks
+        curated_from_run_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-case-run",
+            json={
+                "name": f"Curated from run {unique_id}",
+                "case_run_id": gated_payload.case_runs[0].case_run_id,
+                "checks": [{"type": "contains", "values": ["Echo"]}],
+            },
+        )
+        assert curated_from_run_response.status_code == 200, curated_from_run_response.text
+        curated_from_run = EvaluationCase.model_validate(curated_from_run_response.json())
+        assert curated_from_run.branch_ids == ["default"]
+        assert curated_from_run.turns[-1].checks
 
-            events_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{gated_payload.run.run_id}/events"
-            )
-            assert events_response.status_code == 200, events_response.text
-            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
-            assert EvaluationEventType.GATE_EVALUATED in {item.event_type for item in events.items}
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        events_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{gated_payload.run.run_id}/events"
+        )
+        assert events_response.status_code == 200, events_response.text
+        events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
+        assert EvaluationEventType.GATE_EVALUATED in {item.event_type for item in events.items}
 
     async def test_suite_api_rejects_missing_flow_and_missing_suite(
         self,
@@ -1323,1077 +1174,1050 @@ class TestEvaluationLabAPI:
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_helpers_{unique_id}"
-        await _create_code_flow(client, flow_id)
+        flow_id = evaluation_flow
         service: EvaluationLabService = di.evaluation_lab_service
+        flow = await FlowConfig.current_for_flow(flow_id)
+        assert flow is not None
+        state = workflow_state(
+            flow_id=flow_id,
+            unique_id=unique_id,
+            user_id="evaluation_lab_test",
+            content="",
+            flow_config_version=flow.version,
+        )
+        await service._start_evaluation_workflow(
+            state,
+            flow_id=flow_id,
+            branch_id="default",
+        )
+        await service._start_evaluation_workflow(
+            state,
+            flow_id=flow_id,
+            branch_id="default",
+        )
+        with pytest.raises(RuntimeError):
+            await service._start_evaluation_workflow(
+                workflow_state(
+                    flow_id="other_flow",
+                    unique_id=unique_id,
+                    user_id="evaluation_lab_test",
+                    content="",
+                    flow_config_version="test-version",
+                ),
+                flow_id=flow_id,
+                branch_id="default",
+            )
+
+        runtime = di.workflow_runtime
+        _ = await runtime.record_state_event(
+            state.session_id,
+            state,
+            event_type=WorkflowEventType.node_failed,
+            payload=NodeFailedPayload(
+                error="boom",
+                recover_sequence=0,
+                current_nodes=["failed_node"],
+                failed_nodes=["failed_node"],
+            ),
+        )
+        _ = await runtime.record_state_event(
+            state.session_id,
+            state,
+            event_type=WorkflowEventType.activity_started,
+            payload=ActivityLifecyclePayload(
+                activity_id="activity-1",
+                activity_attempt_id="activity-1-attempt-1",
+                activity_type="tool",
+                activity_status=ActivityStatus.started,
+                node_id="tool_node",
+                tool_call_id="tool_call_1",
+                input_hash="hash",
+                side_effect_policy=SideEffectPolicy.non_idempotent,
+                attempt=1,
+            ),
+        )
+
+        failed_trace = await service._check_trace_assertion(
+            EvaluationCheckTraceAssertion(
+                type="trace_assertion",
+                assertion=EvaluationTraceAssertion.NODE_FAILED,
+                value="failed_node",
+            ),
+            state,
+        )
+        assert failed_trace.passed
+
+        tool_node_trace = await service._check_trace_assertion(
+            EvaluationCheckTraceAssertion(
+                type="trace_assertion",
+                assertion=EvaluationTraceAssertion.TOOL_CALLED,
+                value="tool_node",
+            ),
+            state,
+        )
+        assert tool_node_trace.passed
+
+        tool_call_trace = await service._check_trace_assertion(
+            EvaluationCheckTraceAssertion(
+                type="trace_assertion",
+                assertion=EvaluationTraceAssertion.TOOL_CALLED,
+                value="tool_call_1",
+            ),
+            state,
+        )
+        assert tool_call_trace.passed
+
+        missing_trace = await service._check_trace_assertion(
+            EvaluationCheckTraceAssertion(
+                type="trace_assertion",
+                assertion=EvaluationTraceAssertion.NODE_FAILED,
+                value="missing_node",
+            ),
+            state,
+        )
+        assert not missing_trace.passed
+
+        with pytest.raises(EvaluationLabValidationError, match="evaluation_role=tester"):
+            await service._evaluation_node("echo", state, role="tester")
+        stored_node = NodeConfig(
+            node_id=f"stored_judge_{unique_id}",
+            node_type=NodeType.LLM_NODE,
+            store={"evaluation_role": "judge"},
+        )
+        _ = await NodeConfig.set(stored_node)
         try:
-            flow = await FlowConfig.current_for_flow(flow_id)
-            assert flow is not None
-            state = workflow_state(
-                flow_id=flow_id,
-                unique_id=unique_id,
-                user_id="evaluation_lab_test",
-                content="",
-                flow_config_version=flow.version,
-            )
-            await service._start_evaluation_workflow(
-                state,
-                flow_id=flow_id,
-                branch_id="default",
-            )
-            await service._start_evaluation_workflow(
-                state,
-                flow_id=flow_id,
-                branch_id="default",
-            )
-            with pytest.raises(RuntimeError):
-                await service._start_evaluation_workflow(
-                    workflow_state(
-                        flow_id="other_flow",
-                        unique_id=unique_id,
-                        user_id="evaluation_lab_test",
-                        content="",
-                        flow_config_version="test-version",
-                    ),
-                    flow_id=flow_id,
-                    branch_id="default",
-                )
-
-            runtime = di.workflow_runtime
-            _ = await runtime.record_state_event(
-                state.session_id,
-                state,
-                event_type=WorkflowEventType.node_failed,
-                payload=NodeFailedPayload(
-                    error="boom",
-                    recover_sequence=0,
-                    current_nodes=["failed_node"],
-                    failed_nodes=["failed_node"],
-                ),
-            )
-            _ = await runtime.record_state_event(
-                state.session_id,
-                state,
-                event_type=WorkflowEventType.activity_started,
-                payload=ActivityLifecyclePayload(
-                    activity_id="activity-1",
-                    activity_attempt_id="activity-1-attempt-1",
-                    activity_type="tool",
-                    activity_status=ActivityStatus.started,
-                    node_id="tool_node",
-                    tool_call_id="tool_call_1",
-                    input_hash="hash",
-                    side_effect_policy=SideEffectPolicy.non_idempotent,
-                    attempt=1,
-                ),
-            )
-
-            failed_trace = await service._check_trace_assertion(
-                EvaluationCheckTraceAssertion(
-                    type="trace_assertion",
-                    assertion=EvaluationTraceAssertion.NODE_FAILED,
-                    value="failed_node",
-                ),
-                state,
-            )
-            assert failed_trace.passed
-
-            tool_node_trace = await service._check_trace_assertion(
-                EvaluationCheckTraceAssertion(
-                    type="trace_assertion",
-                    assertion=EvaluationTraceAssertion.TOOL_CALLED,
-                    value="tool_node",
-                ),
-                state,
-            )
-            assert tool_node_trace.passed
-
-            tool_call_trace = await service._check_trace_assertion(
-                EvaluationCheckTraceAssertion(
-                    type="trace_assertion",
-                    assertion=EvaluationTraceAssertion.TOOL_CALLED,
-                    value="tool_call_1",
-                ),
-                state,
-            )
-            assert tool_call_trace.passed
-
-            missing_trace = await service._check_trace_assertion(
-                EvaluationCheckTraceAssertion(
-                    type="trace_assertion",
-                    assertion=EvaluationTraceAssertion.NODE_FAILED,
-                    value="missing_node",
-                ),
-                state,
-            )
-            assert not missing_trace.passed
-
-            with pytest.raises(EvaluationLabValidationError, match="evaluation_role=tester"):
-                await service._evaluation_node("echo", state, role="tester")
-            stored_node = NodeConfig(
-                node_id=f"stored_judge_{unique_id}",
-                node_type=NodeType.LLM_NODE,
-                store={"evaluation_role": "judge"},
-            )
-            _ = await NodeConfig.set(stored_node)
-            try:
-                with pytest.raises(PlatformNotFoundError, match="Evaluation node not found"):
-                    await service._evaluation_node(stored_node.node_id, state, role="judge")
-            finally:
-                _ = await NodeConfig.delete_by_id(stored_node.node_id)
-
-            missing_flow_case = _case(
-                case_id=f"case-missing-flow-{unique_id}",
-                suite_id=f"suite-{unique_id}",
-                flow_id=flow_id,
-            ).model_copy(
-                update={
-                    "target": EvaluationTargetFlow(
-                        type="flow",
-                        flow_id=f"missing-target-flow-{unique_id}",
-                    )
-                }
-            )
-            with pytest.raises(PlatformNotFoundError):
-                await service._create_target_runtime(missing_flow_case, "default", flow.version)
-
-            suite = await _create_suite(client, flow_id, f"Selection suite {unique_id}")
-            other_branch_case_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Other branch {unique_id}",
-                    "branch_ids": ["other"],
-                    "turns": [{"input": {"type": "text", "content": "ping"}}],
-                },
-            )
-            assert other_branch_case_response.status_code == 200, other_branch_case_response.text
-            other_branch_case = EvaluationCase.model_validate(
-                other_branch_case_response.json()
-            )
-
-            with pytest.raises(PlatformNotFoundError):
-                await service._select_cases(
-                    suite_id=suite.suite_id,
-                    branch_id="default",
-                    scope=EvaluationRunCasesScope(
-                        type="cases",
-                        case_ids=[other_branch_case.case_id],
-                    ),
-                )
-            assert not service._case_matches_branch(other_branch_case, "default")
+            with pytest.raises(PlatformNotFoundError, match="Evaluation node not found"):
+                await service._evaluation_node(stored_node.node_id, state, role="judge")
         finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+            _ = await NodeConfig.delete_by_id(stored_node.node_id)
+
+        missing_flow_case = _case(
+            case_id=f"case-missing-flow-{unique_id}",
+            suite_id=f"suite-{unique_id}",
+            flow_id=flow_id,
+        ).model_copy(
+            update={
+                "target": EvaluationTargetFlow(
+                    type="flow",
+                    flow_id=f"missing-target-flow-{unique_id}",
+                )
+            }
+        )
+        with pytest.raises(PlatformNotFoundError):
+            await service._create_target_runtime(missing_flow_case, "default", flow.version)
+
+        suite = await create_suite(client, flow_id, f"Selection suite {unique_id}")
+        other_branch_case_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Other branch {unique_id}",
+                "branch_ids": ["other"],
+                "turns": [{"input": {"type": "text", "content": "ping"}}],
+            },
+        )
+        assert other_branch_case_response.status_code == 200, other_branch_case_response.text
+        other_branch_case = EvaluationCase.model_validate(
+            other_branch_case_response.json()
+        )
+
+        with pytest.raises(PlatformNotFoundError):
+            await service._select_cases(
+                suite_id=suite.suite_id,
+                branch_id="default",
+                scope=EvaluationRunCasesScope(
+                    type="cases",
+                    case_ids=[other_branch_case.case_id],
+                ),
+            )
+        assert not service._case_matches_branch(other_branch_case, "default")
 
     async def test_run_executes_flow_records_events_and_compare(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_run_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Run suite {unique_id}")
-            suite_id = suite.suite_id
-            case = await _create_passing_case(client, suite_id, f"Passing case {unique_id}")
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Run suite {unique_id}")
+        suite_id = suite.suite_id
+        case = await _create_passing_case(client, suite_id, f"Passing case {unique_id}")
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "suite"},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            assert created_run.run.taskiq_task_id is not None
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.PASSED, (
-                run_payload.case_runs
-            )
-            assert run_payload.run.passed_case_runs == 1
-            assert run_payload.run.flow_config_version
-            assert run_payload.case_runs[0].state == EvaluationCaseRunState.PASSED
-            assert run_payload.case_runs[0].total_score == 10.0
-            assert "Echo: ping 42" in run_payload.case_runs[0].dialog[1].content
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite_id,
+                "branch_id": "default",
+                "scope": {"type": "suite"},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        assert created_run.run.taskiq_task_id is not None
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.PASSED, (
+            run_payload.case_runs
+        )
+        assert run_payload.run.passed_case_runs == 1
+        assert run_payload.run.flow_config_version
+        assert run_payload.case_runs[0].state == EvaluationCaseRunState.PASSED
+        assert run_payload.case_runs[0].total_score == 10.0
+        assert "Echo: ping 42" in run_payload.case_runs[0].dialog[1].content
 
-            run_id = run_payload.run.run_id
-            stored = await di.evaluation_lab_service.get_run_with_cases(run_id)
-            assert stored is not None
-            assert stored.run.suite_id == suite_id
-            assert stored.case_runs[0].case_id == case.case_id
+        run_id = run_payload.run.run_id
+        stored = await di.evaluation_lab_service.get_run_with_cases(run_id)
+        assert stored is not None
+        assert stored.run.suite_id == suite_id
+        assert stored.case_runs[0].case_id == case.case_id
 
-            events_response = await client.get(f"/flows/api/v1/evaluation/runs/{run_id}/events")
-            assert events_response.status_code == 200, events_response.text
-            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
-            event_types = [item.event_type for item in events.items]
-            assert "run_created" in event_types
-            assert "message_recorded" in event_types
-            assert "score_recorded" in event_types
-            assert "case_finished" in event_types
+        events_response = await client.get(f"/flows/api/v1/evaluation/runs/{run_id}/events")
+        assert events_response.status_code == 200, events_response.text
+        events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
+        event_types = [item.event_type for item in events.items]
+        assert "run_created" in event_types
+        assert "message_recorded" in event_types
+        assert "score_recorded" in event_types
+        assert "case_finished" in event_types
 
-            case_runs_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{run_id}/cases"
-            )
-            assert case_runs_response.status_code == 200, case_runs_response.text
-            case_runs = ListResponse[EvaluationCaseRun].model_validate(
-                case_runs_response.json()
-            )
-            assert [item.case_id for item in case_runs.items] == [case.case_id]
+        case_runs_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{run_id}/cases"
+        )
+        assert case_runs_response.status_code == 200, case_runs_response.text
+        case_runs = ListResponse[EvaluationCaseRun].model_validate(
+            case_runs_response.json()
+        )
+        assert [item.case_id for item in case_runs.items] == [case.case_id]
 
-            annotation_response = await client.post(
-                f"/flows/api/v1/evaluation/runs/{run_id}/annotations",
-                json={
-                    "case_run_id": run_payload.case_runs[0].case_run_id,
-                    "annotation_type": "approval",
-                    "comment": "approved by reviewer",
-                    "payload": {"severity": "none"},
-                },
-            )
-            assert annotation_response.status_code == 200, annotation_response.text
-            annotation = EvaluationAnnotation.model_validate(annotation_response.json())
-            assert annotation.case_id == case.case_id
-            assert annotation.annotation_type == EvaluationAnnotationType.APPROVAL
+        annotation_response = await client.post(
+            f"/flows/api/v1/evaluation/runs/{run_id}/annotations",
+            json={
+                "case_run_id": run_payload.case_runs[0].case_run_id,
+                "annotation_type": "approval",
+                "comment": "approved by reviewer",
+                "payload": {"severity": "none"},
+            },
+        )
+        assert annotation_response.status_code == 200, annotation_response.text
+        annotation = EvaluationAnnotation.model_validate(annotation_response.json())
+        assert annotation.case_id == case.case_id
+        assert annotation.annotation_type == EvaluationAnnotationType.APPROVAL
 
-            annotations_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{run_id}/annotations"
-            )
-            assert annotations_response.status_code == 200, annotations_response.text
-            annotations = ListResponse[EvaluationAnnotation].model_validate(
-                annotations_response.json()
-            )
-            assert [item.annotation_id for item in annotations.items] == [
-                annotation.annotation_id
-            ]
+        annotations_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{run_id}/annotations"
+        )
+        assert annotations_response.status_code == 200, annotations_response.text
+        annotations = ListResponse[EvaluationAnnotation].model_validate(
+            annotations_response.json()
+        )
+        assert [item.annotation_id for item in annotations.items] == [
+            annotation.annotation_id
+        ]
 
-            updated_annotation_response = await client.put(
-                f"/flows/api/v1/evaluation/annotations/{annotation.annotation_id}",
-                json={
-                    "annotation_type": "issue",
-                    "comment": "needs follow-up",
-                    "payload": {"severity": "low"},
-                },
-            )
-            assert updated_annotation_response.status_code == 200
-            updated_annotation = EvaluationAnnotation.model_validate(
-                updated_annotation_response.json()
-            )
-            assert updated_annotation.annotation_type == EvaluationAnnotationType.ISSUE
+        updated_annotation_response = await client.put(
+            f"/flows/api/v1/evaluation/annotations/{annotation.annotation_id}",
+            json={
+                "annotation_type": "issue",
+                "comment": "needs follow-up",
+                "payload": {"severity": "low"},
+            },
+        )
+        assert updated_annotation_response.status_code == 200
+        updated_annotation = EvaluationAnnotation.model_validate(
+            updated_annotation_response.json()
+        )
+        assert updated_annotation.annotation_type == EvaluationAnnotationType.ISSUE
 
-            deleted_annotation_response = await client.delete(
-                f"/flows/api/v1/evaluation/annotations/{annotation.annotation_id}"
-            )
-            assert deleted_annotation_response.status_code == 200
-            assert deleted_annotation_response.json() == {"deleted": True}
+        deleted_annotation_response = await client.delete(
+            f"/flows/api/v1/evaluation/annotations/{annotation.annotation_id}"
+        )
+        assert deleted_annotation_response.status_code == 200
+        assert deleted_annotation_response.json() == {"deleted": True}
 
-            second_run = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert second_run.status_code == 200, second_run.text
-            created_second_run = EvaluationRunWithCases.model_validate(second_run.json())
-            second_run_payload = await _wait_for_run(
-                client,
-                created_second_run.run.run_id,
-            )
+        second_run = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert second_run.status_code == 200, second_run.text
+        created_second_run = EvaluationRunWithCases.model_validate(second_run.json())
+        second_run_payload = await wait_for_run(
+            client,
+            created_second_run.run.run_id,
+        )
 
-            compare = await client.get(
-                "/flows/api/v1/evaluation/runs/compare",
-                params={
-                    "left_run_id": run_id,
-                    "right_run_id": second_run_payload.run.run_id,
-                },
-            )
-            assert compare.status_code == 200, compare.text
-            comparison = EvaluationRunComparison.model_validate(compare.json())
-            assert comparison.cases[0].case_id == case.case_id
-            assert comparison.cases[0].score_delta == 0.0
+        compare = await client.get(
+            "/flows/api/v1/evaluation/runs/compare",
+            params={
+                "left_run_id": run_id,
+                "right_run_id": second_run_payload.run.run_id,
+            },
+        )
+        assert compare.status_code == 200, compare.text
+        comparison = EvaluationRunComparison.model_validate(compare.json())
+        assert comparison.cases[0].case_id == case.case_id
+        assert comparison.cases[0].score_delta == 0.0
 
-            suite_runs_response = await client.get(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/runs"
-            )
-            assert suite_runs_response.status_code == 200, suite_runs_response.text
-            suite_runs = ListResponse[EvaluationRun].model_validate(suite_runs_response.json())
-            assert len(suite_runs.items) >= 2
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        suite_runs_response = await client.get(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/runs"
+        )
+        assert suite_runs_response.status_code == 200, suite_runs_response.text
+        suite_runs = ListResponse[EvaluationRun].model_validate(suite_runs_response.json())
+        assert len(suite_runs.items) >= 2
 
     async def test_final_gap_api_covers_idempotency_matrix_events_trace_baseline_and_archive(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_final_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Final suite {unique_id}")
-            case = await _create_passing_case(client, suite.suite_id, f"Final case {unique_id}")
-            rubric = await _create_rubric(client, flow_id, f"Final rubric {unique_id}")
-            gate_policy_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
-                json={
-                    "branch_id": "default",
-                    "name": f"Final gate {unique_id}",
-                    "min_pass_rate": 1.0,
-                    "max_failed_case_runs": 0,
-                    "max_error_case_runs": 0,
-                },
-            )
-            assert gate_policy_response.status_code == 200, gate_policy_response.text
-            gate_policy = EvaluationGatePolicy.model_validate(gate_policy_response.json())
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Final suite {unique_id}")
+        case = await _create_passing_case(client, suite.suite_id, f"Final case {unique_id}")
+        rubric = await create_rubric(client, flow_id, f"Final rubric {unique_id}")
+        gate_policy_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
+            json={
+                "branch_id": "default",
+                "name": f"Final gate {unique_id}",
+                "min_pass_rate": 1.0,
+                "max_failed_case_runs": 0,
+                "max_error_case_runs": 0,
+            },
+        )
+        assert gate_policy_response.status_code == 200, gate_policy_response.text
+        gate_policy = EvaluationGatePolicy.model_validate(gate_policy_response.json())
 
-            idempotency_key = f"run-key-{unique_id}"
-            first_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                    "idempotency_key": idempotency_key,
-                },
-            )
-            assert first_run_response.status_code == 200, first_run_response.text
-            first_created = EvaluationRunWithCases.model_validate(first_run_response.json())
-            first_payload = await _wait_for_run(client, first_created.run.run_id)
-            assert first_payload.run.state == EvaluationRunState.PASSED
-            assert first_payload.run.idempotency_key == idempotency_key
+        idempotency_key = f"run-key-{unique_id}"
+        first_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+                "idempotency_key": idempotency_key,
+            },
+        )
+        assert first_run_response.status_code == 200, first_run_response.text
+        first_created = EvaluationRunWithCases.model_validate(first_run_response.json())
+        first_payload = await wait_for_run(client, first_created.run.run_id)
+        assert first_payload.run.state == EvaluationRunState.PASSED
+        assert first_payload.run.idempotency_key == idempotency_key
 
-            duplicate_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                    "idempotency_key": idempotency_key,
-                },
-            )
-            assert duplicate_run_response.status_code == 200, duplicate_run_response.text
-            duplicate_payload = EvaluationRunWithCases.model_validate(
-                duplicate_run_response.json()
-            )
-            assert duplicate_payload.run.run_id == first_payload.run.run_id
+        duplicate_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+                "idempotency_key": idempotency_key,
+            },
+        )
+        assert duplicate_run_response.status_code == 200, duplicate_run_response.text
+        duplicate_payload = EvaluationRunWithCases.model_validate(
+            duplicate_run_response.json()
+        )
+        assert duplicate_payload.run.run_id == first_payload.run.run_id
 
-            events_page_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{first_payload.run.run_id}/events-page",
-                params={"after_sequence": 0, "limit": 2},
-            )
-            assert events_page_response.status_code == 200, events_page_response.text
-            events_page = EvaluationRunEventsPage.model_validate(events_page_response.json())
-            assert len(events_page.items) == 2
-            assert events_page.has_more
-            assert events_page.next_sequence == events_page.items[-1].sequence
+        events_page_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{first_payload.run.run_id}/events-page",
+            params={"after_sequence": 0, "limit": 2},
+        )
+        assert events_page_response.status_code == 200, events_page_response.text
+        events_page = EvaluationRunEventsPage.model_validate(events_page_response.json())
+        assert len(events_page.items) == 2
+        assert events_page.has_more
+        assert events_page.next_sequence == events_page.items[-1].sequence
 
-            next_events_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{first_payload.run.run_id}/events-page",
-                params={"after_sequence": events_page.next_sequence, "limit": 100},
-            )
-            assert next_events_response.status_code == 200, next_events_response.text
-            next_events_page = EvaluationRunEventsPage.model_validate(next_events_response.json())
-            assert next_events_page.items
-            assert not next_events_page.has_more
+        next_events_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{first_payload.run.run_id}/events-page",
+            params={"after_sequence": events_page.next_sequence, "limit": 100},
+        )
+        assert next_events_response.status_code == 200, next_events_response.text
+        next_events_page = EvaluationRunEventsPage.model_validate(next_events_response.json())
+        assert next_events_page.items
+        assert not next_events_page.has_more
 
-            matrix_response = await client.get(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/matrix",
-                params={"branch_id": "default", "limit": 10},
-            )
-            assert matrix_response.status_code == 200, matrix_response.text
-            matrix = EvaluationResultsMatrix.model_validate(matrix_response.json())
-            assert [item.case_id for item in matrix.cases] == [case.case_id]
-            assert first_payload.run.run_id in {item.run_id for item in matrix.runs}
-            assert first_payload.case_runs[0].case_run_id in {
-                item.case_run_id for item in matrix.cells
-            }
+        matrix_response = await client.get(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/matrix",
+            params={"branch_id": "default", "limit": 10},
+        )
+        assert matrix_response.status_code == 200, matrix_response.text
+        matrix = EvaluationResultsMatrix.model_validate(matrix_response.json())
+        assert [item.case_id for item in matrix.cases] == [case.case_id]
+        assert first_payload.run.run_id in {item.run_id for item in matrix.runs}
+        assert first_payload.case_runs[0].case_run_id in {
+            item.case_run_id for item in matrix.cells
+        }
 
-            trace_response = await client.get(
-                f"/flows/api/v1/evaluation/case-runs/{first_payload.case_runs[0].case_run_id}/trace"
-            )
-            assert trace_response.status_code == 200, trace_response.text
-            trace = EvaluationCaseRunTrace.model_validate(trace_response.json())
-            assert trace.case_run.case_run_id == first_payload.case_runs[0].case_run_id
-            assert trace.workflow_events
-            assert any(item.node_id == "echo" for item in trace.node_steps)
+        trace_response = await client.get(
+            f"/flows/api/v1/evaluation/case-runs/{first_payload.case_runs[0].case_run_id}/trace"
+        )
+        assert trace_response.status_code == 200, trace_response.text
+        trace = EvaluationCaseRunTrace.model_validate(trace_response.json())
+        assert trace.case_run.case_run_id == first_payload.case_runs[0].case_run_id
+        assert trace.workflow_events
+        assert any(item.node_id == "echo" for item in trace.node_steps)
 
-            baseline_response = await client.put(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines/default",
-                json={"run_id": first_payload.run.run_id},
-            )
-            assert baseline_response.status_code == 200, baseline_response.text
+        baseline_response = await client.put(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baselines/default",
+            json={"run_id": first_payload.run.run_id},
+        )
+        assert baseline_response.status_code == 200, baseline_response.text
 
-            second_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert second_run_response.status_code == 200, second_run_response.text
-            second_created = EvaluationRunWithCases.model_validate(second_run_response.json())
-            second_payload = await _wait_for_run(client, second_created.run.run_id)
+        second_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert second_run_response.status_code == 200, second_run_response.text
+        second_created = EvaluationRunWithCases.model_validate(second_run_response.json())
+        second_payload = await wait_for_run(client, second_created.run.run_id)
 
-            baseline_compare_response = await client.get(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baseline-compare",
-                params={
-                    "branch_id": "default",
-                    "run_id": second_payload.run.run_id,
-                },
-            )
-            assert baseline_compare_response.status_code == 200, baseline_compare_response.text
-            baseline_compare = EvaluationBaselineComparison.model_validate(
-                baseline_compare_response.json()
-            )
-            assert baseline_compare.baseline.run_id == first_payload.run.run_id
-            assert baseline_compare.comparison.left_run.run_id == first_payload.run.run_id
-            assert baseline_compare.comparison.right_run.run_id == second_payload.run.run_id
+        baseline_compare_response = await client.get(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/baseline-compare",
+            params={
+                "branch_id": "default",
+                "run_id": second_payload.run.run_id,
+            },
+        )
+        assert baseline_compare_response.status_code == 200, baseline_compare_response.text
+        baseline_compare = EvaluationBaselineComparison.model_validate(
+            baseline_compare_response.json()
+        )
+        assert baseline_compare.baseline.run_id == first_payload.run.run_id
+        assert baseline_compare.comparison.left_run.run_id == first_payload.run.run_id
+        assert baseline_compare.comparison.right_run.run_id == second_payload.run.run_id
 
-            archived_rubric_response = await client.post(
-                f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/archive"
-            )
-            assert archived_rubric_response.status_code == 200, archived_rubric_response.text
-            archived_rubric = EvaluationRubric.model_validate(archived_rubric_response.json())
-            assert archived_rubric.archived_at is not None
+        archived_rubric_response = await client.post(
+            f"/flows/api/v1/evaluation/rubrics/{rubric.rubric.rubric_id}/archive"
+        )
+        assert archived_rubric_response.status_code == 200, archived_rubric_response.text
+        archived_rubric = EvaluationRubric.model_validate(archived_rubric_response.json())
+        assert archived_rubric.archived_at is not None
 
-            archived_gate_response = await client.post(
-                f"/flows/api/v1/evaluation/gate-policies/{gate_policy.gate_policy_id}/archive"
-            )
-            assert archived_gate_response.status_code == 200, archived_gate_response.text
-            archived_gate = EvaluationGatePolicy.model_validate(archived_gate_response.json())
-            assert archived_gate.archived_at is not None
+        archived_gate_response = await client.post(
+            f"/flows/api/v1/evaluation/gate-policies/{gate_policy.gate_policy_id}/archive"
+        )
+        assert archived_gate_response.status_code == 200, archived_gate_response.text
+        archived_gate = EvaluationGatePolicy.model_validate(archived_gate_response.json())
+        assert archived_gate.archived_at is not None
 
-            archived_suite_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/archive"
-            )
-            assert archived_suite_response.status_code == 200, archived_suite_response.text
-            archived_suite = EvaluationSuite.model_validate(archived_suite_response.json())
-            assert archived_suite.archived_at is not None
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        archived_suite_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/archive"
+        )
+        assert archived_suite_response.status_code == 200, archived_suite_response.text
+        archived_suite = EvaluationSuite.model_validate(archived_suite_response.json())
+        assert archived_suite.archived_at is not None
 
     async def test_pending_run_jobs_are_durable_and_taskiq_gated(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_jobs_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Job suite {unique_id}")
-            case = await _create_passing_case(client, suite.suite_id, f"Job case {unique_id}")
-            created = await di.evaluation_lab_service.create_run(
-                EvaluationRunCreateRequest(
-                    suite_id=suite.suite_id,
-                    branch_id="default",
-                    scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
-                )
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Job suite {unique_id}")
+        case = await _create_passing_case(client, suite.suite_id, f"Job case {unique_id}")
+        created = await di.evaluation_lab_service.create_run(
+            EvaluationRunCreateRequest(
+                suite_id=suite.suite_id,
+                branch_id="default",
+                scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
             )
-            context = get_context()
-            assert context is not None
-            job = await di.evaluation_lab_service.create_run_job(
+        )
+        context = get_context()
+        assert context is not None
+        job = await di.evaluation_lab_service.create_run_job(
+            created.run.run_id,
+            context_data=context.to_dict(),
+            trace_context=None,
+        )
+        assert job.state == EvaluationRunJobState.PENDING
+
+        with pytest.raises(EvaluationLabValidationError):
+            await di.evaluation_lab_service.execute_run_from_taskiq(
                 created.run.run_id,
-                context_data=context.to_dict(),
-                trace_context=None,
+                EvaluationTaskiqExecutionContext(
+                    task_name=TASK_EXECUTE_EVALUATION_RUN.name,
+                    task_id=job.taskiq_task_id,
+                    evaluation_run_id=created.run.run_id,
+                ),
             )
-            assert job.state == EvaluationRunJobState.PENDING
 
-            with pytest.raises(EvaluationLabValidationError):
-                await di.evaluation_lab_service.execute_run_from_taskiq(
-                    created.run.run_id,
-                    EvaluationTaskiqExecutionContext(
-                        task_name=TASK_EXECUTE_EVALUATION_RUN.name,
-                        task_id=job.taskiq_task_id,
-                        evaluation_run_id=created.run.run_id,
-                    ),
-                )
+        enqueue_response = await client.post(
+            "/flows/api/v1/evaluation/run-jobs/enqueue-pending",
+            params={"limit": 10},
+        )
+        assert enqueue_response.status_code == 200, enqueue_response.text
+        enqueue_result = EvaluationPendingRunJobsEnqueueResult.model_validate(
+            enqueue_response.json()
+        )
+        assert created.run.run_id in enqueue_result.enqueued_run_ids
+        assert created.run.run_id not in enqueue_result.failed_run_ids
 
-            enqueue_response = await client.post(
-                "/flows/api/v1/evaluation/run-jobs/enqueue-pending",
-                params={"limit": 10},
-            )
-            assert enqueue_response.status_code == 200, enqueue_response.text
-            enqueue_result = EvaluationPendingRunJobsEnqueueResult.model_validate(
-                enqueue_response.json()
-            )
-            assert created.run.run_id in enqueue_result.enqueued_run_ids
-            assert created.run.run_id not in enqueue_result.failed_run_ids
-
-            stored_job = await di.evaluation_lab_service.get_run_job(created.run.run_id)
-            assert stored_job.state == EvaluationRunJobState.ENQUEUED
-            run_payload = await _wait_for_run(client, created.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.PASSED
-            assert run_payload.case_runs[0].state == EvaluationCaseRunState.PASSED
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        stored_job = await di.evaluation_lab_service.get_run_job(created.run.run_id)
+        assert stored_job.state == EvaluationRunJobState.ENQUEUED
+        run_payload = await wait_for_run(client, created.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.PASSED
+        assert run_payload.case_runs[0].state == EvaluationCaseRunState.PASSED
 
     async def test_worker_task_contracts_use_real_taskiq_contexts(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_worker_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Worker suite {unique_id}")
-            case = await _create_passing_case(client, suite.suite_id, f"Worker case {unique_id}")
-            context = get_context()
-            assert context is not None
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Worker suite {unique_id}")
+        case = await _create_passing_case(client, suite.suite_id, f"Worker case {unique_id}")
+        context = get_context()
+        assert context is not None
 
-            invalid_context = _taskiq_context(
-                task_name=TASK_EXECUTE_EVALUATION_RUN.name,
-                task_id=f"invalid-taskiq-{unique_id}",
-                labels={"evaluation_run_id": f"missing-run-{unique_id}"},
-            )
-            with pytest.raises(ValueError, match="Context is required"):
-                await execute_evaluation_run.original_func(
-                    f"missing-run-{unique_id}",
-                    invalid_context,
-                    context_data=None,
-                di=di,
-            )
-            with pytest.raises(ValueError, match="TaskIQ label evaluation_run_id is required"):
-                await execute_evaluation_run.original_func(
-                    f"missing-run-{unique_id}",
-                    _taskiq_context(
-                        task_name=TASK_EXECUTE_EVALUATION_RUN.name,
-                        task_id=f"missing-label-taskiq-{unique_id}",
-                        labels={},
-                    ),
-                    context_data=context.to_dict(),
-                di=di,
-            )
-            with pytest.raises(
-                ValueError,
-                match="TaskIQ label evaluation_run_id must be a non-empty string",
-            ):
-                await execute_evaluation_run.original_func(
-                    f"missing-run-{unique_id}",
-                    _taskiq_context(
-                        task_name=TASK_EXECUTE_EVALUATION_RUN.name,
-                        task_id=f"bad-label-taskiq-{unique_id}",
-                        labels={"evaluation_run_id": ""},
-                    ),
-                    context_data=context.to_dict(),
-                di=di,
-            )
-            with pytest.raises(ValueError, match="Context is required"):
-                await enqueue_pending_evaluation_runs.original_func(
-                    _taskiq_context(
-                        task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
-                        task_id=f"enqueue-no-context-{unique_id}",
-                        labels={},
-                    ),
-                    context_data=None,
-                di=di,
-            )
-            with pytest.raises(ValueError, match="limit must be >= 1"):
-                await enqueue_pending_evaluation_runs.original_func(
-                    _taskiq_context(
-                        task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
-                        task_id=f"enqueue-invalid-{unique_id}",
-                        labels={},
-                    ),
-                    context_data=context.to_dict(),
-                    limit=0,
-                di=di,
-            )
-
-            created = await di.evaluation_lab_service.create_run(
-                EvaluationRunCreateRequest(
-                    suite_id=suite.suite_id,
-                    branch_id="default",
-                    scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
-                )
-            )
-            job = await di.evaluation_lab_service.create_run_job(
-                created.run.run_id,
-                context_data=context.to_dict(),
-                trace_context={
-                    "trace_id": f"workertrace{unique_id}",
-                    "span_id": f"workerspan{unique_id}",
-                },
-            )
-            _ = await di.evaluation_lab_service.mark_run_job_enqueued(
-                created.run.run_id
-            )
-            task_context = _taskiq_context(
-                task_name=TASK_EXECUTE_EVALUATION_RUN.name,
-                task_id=job.taskiq_task_id,
-                labels={"evaluation_run_id": created.run.run_id},
-            )
-            result = await execute_evaluation_run.original_func(
-                created.run.run_id,
-                task_context,
-                context_data=context.to_dict(),
-                trace_context={
-                    "trace_id": f"workertrace{unique_id}",
-                    "span_id": f"workerspan{unique_id}",
-                },
-                di=di,
-            )
-            payload = EvaluationRunWithCases.model_validate(result)
-            assert payload.run.state == EvaluationRunState.PASSED
-            assert payload.case_runs[0].state == EvaluationCaseRunState.PASSED
-
-            pending_created = await di.evaluation_lab_service.create_run(
-                EvaluationRunCreateRequest(
-                    suite_id=suite.suite_id,
-                    branch_id="default",
-                    scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
-                )
-            )
-            pending_job = await di.evaluation_lab_service.create_run_job(
-                pending_created.run.run_id,
-                context_data=context.to_dict(),
-                trace_context=None,
-            )
-            enqueue_result_payload = await enqueue_pending_evaluation_runs.original_func(
-                _taskiq_context(
-                    task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
-                    task_id=f"enqueue-pending-{unique_id}",
+        invalid_context = worker_context(
+            task_name=TASK_EXECUTE_EVALUATION_RUN.name,
+            task_id=f"invalid-taskiq-{unique_id}",
+            labels={"evaluation_run_id": f"missing-run-{unique_id}"},
+        )
+        with pytest.raises(ValueError, match="Context is required"):
+            await execute_evaluation_run.original_func(
+                f"missing-run-{unique_id}",
+                invalid_context,
+                context_data=None,
+            di=di,
+        )
+        with pytest.raises(ValueError, match="TaskIQ label evaluation_run_id is required"):
+            await execute_evaluation_run.original_func(
+                f"missing-run-{unique_id}",
+                worker_context(
+                    task_name=TASK_EXECUTE_EVALUATION_RUN.name,
+                    task_id=f"missing-label-taskiq-{unique_id}",
                     labels={},
                 ),
                 context_data=context.to_dict(),
-                limit=100,
-                di=di,
+            di=di,
+        )
+        with pytest.raises(
+            ValueError,
+            match="TaskIQ label evaluation_run_id must be a non-empty string",
+        ):
+            await execute_evaluation_run.original_func(
+                f"missing-run-{unique_id}",
+                worker_context(
+                    task_name=TASK_EXECUTE_EVALUATION_RUN.name,
+                    task_id=f"bad-label-taskiq-{unique_id}",
+                    labels={"evaluation_run_id": ""},
+                ),
+                context_data=context.to_dict(),
+            di=di,
+        )
+        with pytest.raises(ValueError, match="Context is required"):
+            await enqueue_pending_evaluation_runs.original_func(
+                worker_context(
+                    task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
+                    task_id=f"enqueue-no-context-{unique_id}",
+                    labels={},
+                ),
+                context_data=None,
+            di=di,
+        )
+        with pytest.raises(ValueError, match="limit must be >= 1"):
+            await enqueue_pending_evaluation_runs.original_func(
+                worker_context(
+                    task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
+                    task_id=f"enqueue-invalid-{unique_id}",
+                    labels={},
+                ),
+                context_data=context.to_dict(),
+                limit=0,
+            di=di,
+        )
+
+        created = await di.evaluation_lab_service.create_run(
+            EvaluationRunCreateRequest(
+                suite_id=suite.suite_id,
+                branch_id="default",
+                scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
             )
-            enqueue_result = EvaluationPendingRunJobsEnqueueResult.model_validate(
-                enqueue_result_payload
+        )
+        job = await di.evaluation_lab_service.create_run_job(
+            created.run.run_id,
+            context_data=context.to_dict(),
+            trace_context={
+                "trace_id": f"workertrace{unique_id}",
+                "span_id": f"workerspan{unique_id}",
+            },
+        )
+        _ = await di.evaluation_lab_service.mark_run_job_enqueued(
+            created.run.run_id
+        )
+        task_context = worker_context(
+            task_name=TASK_EXECUTE_EVALUATION_RUN.name,
+            task_id=job.taskiq_task_id,
+            labels={"evaluation_run_id": created.run.run_id},
+        )
+        result = await execute_evaluation_run.original_func(
+            created.run.run_id,
+            task_context,
+            context_data=context.to_dict(),
+            trace_context={
+                "trace_id": f"workertrace{unique_id}",
+                "span_id": f"workerspan{unique_id}",
+            },
+            di=di,
+        )
+        payload = EvaluationRunWithCases.model_validate(result)
+        assert payload.run.state == EvaluationRunState.PASSED
+        assert payload.case_runs[0].state == EvaluationCaseRunState.PASSED
+
+        pending_created = await di.evaluation_lab_service.create_run(
+            EvaluationRunCreateRequest(
+                suite_id=suite.suite_id,
+                branch_id="default",
+                scope=EvaluationRunCasesScope(type="cases", case_ids=[case.case_id]),
             )
-            assert pending_created.run.run_id in enqueue_result.enqueued_run_ids
-            assert pending_created.run.run_id not in enqueue_result.failed_run_ids
-            stored_pending_job = await di.evaluation_lab_service.get_run_job(
-                pending_created.run.run_id
-            )
-            assert stored_pending_job.taskiq_task_id == pending_job.taskiq_task_id
-            assert stored_pending_job.state == EvaluationRunJobState.ENQUEUED
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        )
+        pending_job = await di.evaluation_lab_service.create_run_job(
+            pending_created.run.run_id,
+            context_data=context.to_dict(),
+            trace_context=None,
+        )
+        enqueue_result_payload = await enqueue_pending_evaluation_runs.original_func(
+            worker_context(
+                task_name=TASK_ENQUEUE_PENDING_EVALUATION_RUNS.name,
+                task_id=f"enqueue-pending-{unique_id}",
+                labels={},
+            ),
+            context_data=context.to_dict(),
+            limit=100,
+            di=di,
+        )
+        enqueue_result = EvaluationPendingRunJobsEnqueueResult.model_validate(
+            enqueue_result_payload
+        )
+        assert pending_created.run.run_id in enqueue_result.enqueued_run_ids
+        assert pending_created.run.run_id not in enqueue_result.failed_run_ids
+        stored_pending_job = await di.evaluation_lab_service.get_run_job(
+            pending_created.run.run_id
+        )
+        assert stored_pending_job.taskiq_task_id == pending_job.taskiq_task_id
+        assert stored_pending_job.state == EvaluationRunJobState.ENQUEUED
 
     async def test_scheduler_gate_and_monitor_tasks_use_real_taskiq_contexts(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_scheduler_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Scheduler suite {unique_id}")
-            _ = await _create_passing_case(client, suite.suite_id, f"Scheduler case {unique_id}")
-            gate_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
-                json={
-                    "branch_id": "default",
-                    "name": f"CI gate {unique_id}",
-                    "min_pass_rate": 1.0,
-                    "max_failed_case_runs": 0,
-                    "max_error_case_runs": 0,
-                },
-            )
-            assert gate_response.status_code == 200, gate_response.text
-            gate_policy = EvaluationGatePolicy.model_validate(gate_response.json())
-            invalid_gate_run_response = await client.post(
-                f"/flows/api/v1/evaluation/gate-policies/{gate_policy.gate_policy_id}/run",
-                json={"trigger": "manual"},
-            )
-            assert invalid_gate_run_response.status_code == 400, invalid_gate_run_response.text
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Scheduler suite {unique_id}")
+        _ = await _create_passing_case(client, suite.suite_id, f"Scheduler case {unique_id}")
+        gate_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
+            json={
+                "branch_id": "default",
+                "name": f"CI gate {unique_id}",
+                "min_pass_rate": 1.0,
+                "max_failed_case_runs": 0,
+                "max_error_case_runs": 0,
+            },
+        )
+        assert gate_response.status_code == 200, gate_response.text
+        gate_policy = EvaluationGatePolicy.model_validate(gate_response.json())
+        invalid_gate_run_response = await client.post(
+            f"/flows/api/v1/evaluation/gate-policies/{gate_policy.gate_policy_id}/run",
+            json={"trigger": "manual"},
+        )
+        assert invalid_gate_run_response.status_code == 400, invalid_gate_run_response.text
 
-            context = get_context()
-            assert context is not None
-            assert context.active_company is not None
-            trace_id = f"trace-scheduler-{unique_id}"
-            await Span.insert_span_once(
-                _trace_span(
-                    unique_id=unique_id,
-                    flow_id=flow_id,
-                    trace_id=trace_id,
-                    span_id=f"span-scheduler-{unique_id}",
-                    company_id=context.active_company.company_id,
-                    user_id=context.user.user_id,
-                    session_id=f"{flow_id}:scheduler-{unique_id}",
-                )
+        context = get_context()
+        assert context is not None
+        assert context.active_company is not None
+        trace_id = f"trace-scheduler-{unique_id}"
+        await Span.insert_span_once(
+            _trace_span(
+                unique_id=unique_id,
+                flow_id=flow_id,
+                trace_id=trace_id,
+                span_id=f"span-scheduler-{unique_id}",
+                company_id=context.active_company.company_id,
+                user_id=context.user.user_id,
+                session_id=f"{flow_id}:scheduler-{unique_id}",
             )
-            monitor_response = await client.post(
-                "/flows/api/v1/evaluation/monitors",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "name": f"Scheduler monitor {unique_id}",
-                    "sampling_rate": 1.0,
-                    "max_traces_per_sample": 10,
-                    "gate_policy_id": gate_policy.gate_policy_id,
-                },
-            )
-            assert monitor_response.status_code == 200, monitor_response.text
-            monitor = EvaluationMonitor.model_validate(monitor_response.json())
+        )
+        monitor_response = await client.post(
+            "/flows/api/v1/evaluation/monitors",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "name": f"Scheduler monitor {unique_id}",
+                "sampling_rate": 1.0,
+                "max_traces_per_sample": 10,
+                "gate_policy_id": gate_policy.gate_policy_id,
+            },
+        )
+        assert monitor_response.status_code == 200, monitor_response.text
+        monitor = EvaluationMonitor.model_validate(monitor_response.json())
 
-            with pytest.raises(ValueError, match="Context is required"):
-                await run_evaluation_gate_policy.original_func(
-                    gate_policy.gate_policy_id,
-                    {"trigger": "ci"},
-                    _taskiq_context(
-                        task_name=TASK_RUN_EVALUATION_GATE_POLICY.name,
-                        task_id=f"gate-no-context-{unique_id}",
-                        labels={},
-                    ),
-                    context_data=None,
-                di=di,
-            )
-
-            gate_task_payload = await run_evaluation_gate_policy.original_func(
+        with pytest.raises(ValueError, match="Context is required"):
+            await run_evaluation_gate_policy.original_func(
                 gate_policy.gate_policy_id,
                 {"trigger": "ci"},
-                _taskiq_context(
+                worker_context(
                     task_name=TASK_RUN_EVALUATION_GATE_POLICY.name,
-                    task_id=f"gate-task-{unique_id}",
+                    task_id=f"gate-no-context-{unique_id}",
                     labels={},
                 ),
-                context_data=context.to_dict(),
-                di=di,
-            )
-            gate_task_result = EvaluationRunWithCases.model_validate(gate_task_payload)
-            gate_run = await _wait_for_run_gate_state(client, gate_task_result.run.run_id)
-            assert gate_run.run.state == EvaluationRunState.PASSED, gate_run.case_runs
-            assert gate_run.run.gate_state == "passed"
+                context_data=None,
+            di=di,
+        )
 
-            with pytest.raises(ValueError, match="Context is required"):
-                await run_evaluation_monitor_cycle.original_func(
-                    monitor.monitor_id,
-                    {"limit": 5, "enqueue_gate_run": False},
-                    _taskiq_context(
-                        task_name=TASK_RUN_EVALUATION_MONITOR_CYCLE.name,
-                        task_id=f"monitor-no-context-{unique_id}",
-                        labels={},
-                    ),
-                    context_data=None,
-                di=di,
-            )
+        gate_task_payload = await run_evaluation_gate_policy.original_func(
+            gate_policy.gate_policy_id,
+            {"trigger": "ci"},
+            worker_context(
+                task_name=TASK_RUN_EVALUATION_GATE_POLICY.name,
+                task_id=f"gate-task-{unique_id}",
+                labels={},
+            ),
+            context_data=context.to_dict(),
+            di=di,
+        )
+        gate_task_result = EvaluationRunWithCases.model_validate(gate_task_payload)
+        gate_run = await _wait_for_run_gate_state(client, gate_task_result.run.run_id)
+        assert gate_run.run.state == EvaluationRunState.PASSED, gate_run.case_runs
+        assert gate_run.run.gate_state == "passed"
 
-            monitor_task_payload = await run_evaluation_monitor_cycle.original_func(
+        with pytest.raises(ValueError, match="Context is required"):
+            await run_evaluation_monitor_cycle.original_func(
                 monitor.monitor_id,
                 {"limit": 5, "enqueue_gate_run": False},
-                _taskiq_context(
+                worker_context(
                     task_name=TASK_RUN_EVALUATION_MONITOR_CYCLE.name,
-                    task_id=f"monitor-task-{unique_id}",
+                    task_id=f"monitor-no-context-{unique_id}",
                     labels={},
                 ),
-                context_data=context.to_dict(),
-                di=di,
-            )
-            monitor_task_result = EvaluationMonitorCycleResult.model_validate(
-                monitor_task_payload
-            )
-            assert trace_id in {
-                observation.trace_id for observation in monitor_task_result.observations
-            }
-            assert monitor_task_result.run is None
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+                context_data=None,
+            di=di,
+        )
+
+        monitor_task_payload = await run_evaluation_monitor_cycle.original_func(
+            monitor.monitor_id,
+            {"limit": 5, "enqueue_gate_run": False},
+            worker_context(
+                task_name=TASK_RUN_EVALUATION_MONITOR_CYCLE.name,
+                task_id=f"monitor-task-{unique_id}",
+                labels={},
+            ),
+            context_data=context.to_dict(),
+            di=di,
+        )
+        monitor_task_result = EvaluationMonitorCycleResult.model_validate(
+            monitor_task_payload
+        )
+        assert trace_id in {
+            observation.trace_id for observation in monitor_task_result.observations
+        }
+        assert monitor_task_result.run is None
 
     async def test_monitor_sampling_uses_real_tracing_repository(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_monitor_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Monitor suite {unique_id}")
-            context = get_context()
-            assert context is not None
-            assert context.active_company is not None
-            trace_id = f"trace-monitor-{unique_id}"
-            session_id = f"{flow_id}:monitor-session-{unique_id}"
-            await Span.insert_span_once(
-                _trace_span(
-                    unique_id=unique_id,
-                    flow_id=flow_id,
-                    trace_id=trace_id,
-                    span_id=f"span-monitor-{unique_id}",
-                    company_id=context.active_company.company_id,
-                    user_id=context.user.user_id,
-                    session_id=session_id,
-                )
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Monitor suite {unique_id}")
+        context = get_context()
+        assert context is not None
+        assert context.active_company is not None
+        trace_id = f"trace-monitor-{unique_id}"
+        session_id = f"{flow_id}:monitor-session-{unique_id}"
+        await Span.insert_span_once(
+            _trace_span(
+                unique_id=unique_id,
+                flow_id=flow_id,
+                trace_id=trace_id,
+                span_id=f"span-monitor-{unique_id}",
+                company_id=context.active_company.company_id,
+                user_id=context.user.user_id,
+                session_id=session_id,
             )
+        )
 
-            monitor_response = await client.post(
-                "/flows/api/v1/evaluation/monitors",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "name": f"Monitor {unique_id}",
-                    "sampling_rate": 1.0,
-                    "max_traces_per_sample": 10,
-                },
-            )
-            assert monitor_response.status_code == 200, monitor_response.text
-            monitor = EvaluationMonitor.model_validate(monitor_response.json())
-            assert monitor.state == EvaluationMonitorState.ACTIVE
+        monitor_response = await client.post(
+            "/flows/api/v1/evaluation/monitors",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "name": f"Monitor {unique_id}",
+                "sampling_rate": 1.0,
+                "max_traces_per_sample": 10,
+            },
+        )
+        assert monitor_response.status_code == 200, monitor_response.text
+        monitor = EvaluationMonitor.model_validate(monitor_response.json())
+        assert monitor.state == EvaluationMonitorState.ACTIVE
 
-            sample_response = await client.post(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
-                json={"limit": 5},
-            )
-            assert sample_response.status_code == 200, sample_response.text
-            sample_result = EvaluationMonitorSampleResult.model_validate(sample_response.json())
-            assert [item.trace_id for item in sample_result.observations] == [trace_id]
-            assert sample_result.observations[0].task_id == f"task-monitor-{unique_id}"
-            assert sample_result.observations[0].session_id == session_id
-            assert sample_result.observations[0].payload["spans"]
+        sample_response = await client.post(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
+            json={"limit": 5},
+        )
+        assert sample_response.status_code == 200, sample_response.text
+        sample_result = EvaluationMonitorSampleResult.model_validate(sample_response.json())
+        assert [item.trace_id for item in sample_result.observations] == [trace_id]
+        assert sample_result.observations[0].task_id == f"task-monitor-{unique_id}"
+        assert sample_result.observations[0].session_id == session_id
+        assert sample_result.observations[0].payload["spans"]
 
-            observations_response = await client.get(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/observations",
-                params={"limit": 10},
-            )
-            assert observations_response.status_code == 200, observations_response.text
-            observations = ListResponse[EvaluationMonitorObservation].model_validate(
-                observations_response.json()
-            )
-            assert [item.trace_id for item in observations.items] == [trace_id]
+        observations_response = await client.get(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/observations",
+            params={"limit": 10},
+        )
+        assert observations_response.status_code == 200, observations_response.text
+        observations = ListResponse[EvaluationMonitorObservation].model_validate(
+            observations_response.json()
+        )
+        assert [item.trace_id for item in observations.items] == [trace_id]
 
-            updated_response = await client.put(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}",
-                json={
-                    "branch_id": "default",
-                    "name": f"Monitor paused {unique_id}",
-                    "description": "paused",
-                    "state": "paused",
-                    "sampling_rate": 1.0,
-                    "max_traces_per_sample": 10,
-                },
-            )
-            assert updated_response.status_code == 200, updated_response.text
-            updated_monitor = EvaluationMonitor.model_validate(updated_response.json())
-            assert updated_monitor.state == EvaluationMonitorState.PAUSED
+        updated_response = await client.put(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}",
+            json={
+                "branch_id": "default",
+                "name": f"Monitor paused {unique_id}",
+                "description": "paused",
+                "state": "paused",
+                "sampling_rate": 1.0,
+                "max_traces_per_sample": 10,
+            },
+        )
+        assert updated_response.status_code == 200, updated_response.text
+        updated_monitor = EvaluationMonitor.model_validate(updated_response.json())
+        assert updated_monitor.state == EvaluationMonitorState.PAUSED
 
-            paused_sample_response = await client.post(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
-                json={"limit": 5},
-            )
-            assert paused_sample_response.status_code == 400, paused_sample_response.text
+        paused_sample_response = await client.post(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
+            json={"limit": 5},
+        )
+        assert paused_sample_response.status_code == 400, paused_sample_response.text
 
-            archived_response = await client.post(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/archive"
-            )
-            assert archived_response.status_code == 200, archived_response.text
-            archived_monitor = EvaluationMonitor.model_validate(archived_response.json())
-            assert archived_monitor.state == EvaluationMonitorState.ARCHIVED
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        archived_response = await client.post(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/archive"
+        )
+        assert archived_response.status_code == 200, archived_response.text
+        archived_monitor = EvaluationMonitor.model_validate(archived_response.json())
+        assert archived_monitor.state == EvaluationMonitorState.ARCHIVED
 
     async def test_builtin_evaluator_catalog_and_trace_case_curation(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_builtin_trace_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            catalog_response = await client.get("/flows/api/v1/evaluation/evaluator-catalog")
-            assert catalog_response.status_code == 200, catalog_response.text
-            catalog = EvaluationBuiltinEvaluatorCatalog.model_validate(catalog_response.json())
-            evaluator_ids = {str(item.evaluator_id) for item in catalog.items}
-            assert {
-                "rouge_l",
-                "bleu",
-                "toxicity",
-                "safety",
-                "groundedness",
-                "tool_accuracy",
-                "pairwise_llm",
-                "pairwise_human",
-            }.issubset(evaluator_ids)
+        flow_id = evaluation_flow
+        catalog_response = await client.get("/flows/api/v1/evaluation/evaluator-catalog")
+        assert catalog_response.status_code == 200, catalog_response.text
+        catalog = EvaluationBuiltinEvaluatorCatalog.model_validate(catalog_response.json())
+        evaluator_ids = {str(item.evaluator_id) for item in catalog.items}
+        assert {
+            "rouge_l",
+            "bleu",
+            "toxicity",
+            "safety",
+            "groundedness",
+            "tool_accuracy",
+            "pairwise_llm",
+            "pairwise_human",
+        }.issubset(evaluator_ids)
 
-            suite = await _create_suite(client, flow_id, f"Builtin trace suite {unique_id}")
-            context = get_context()
-            assert context is not None
-            assert context.active_company is not None
-            trace_id = f"trace-builtin-{unique_id}"
-            await Span.insert_span_once(
-                _trace_span(
-                    unique_id=unique_id,
-                    flow_id=flow_id,
-                    trace_id=trace_id,
-                    span_id=f"span-builtin-{unique_id}",
-                    company_id=context.active_company.company_id,
-                    user_id=context.user.user_id,
-                    session_id=f"{flow_id}:trace-case-{unique_id}",
-                )
+        suite = await create_suite(client, flow_id, f"Builtin trace suite {unique_id}")
+        context = get_context()
+        assert context is not None
+        assert context.active_company is not None
+        trace_id = f"trace-builtin-{unique_id}"
+        await Span.insert_span_once(
+            _trace_span(
+                unique_id=unique_id,
+                flow_id=flow_id,
+                trace_id=trace_id,
+                span_id=f"span-builtin-{unique_id}",
+                company_id=context.active_company.company_id,
+                user_id=context.user.user_id,
+                session_id=f"{flow_id}:trace-case-{unique_id}",
             )
-            missing_trace_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-trace",
-                json={
-                    "name": f"Missing trace case {unique_id}",
-                    "trace_id": f"missing-trace-{unique_id}",
-                    "branch_ids": "*",
-                    "dialog": [{"role": "user", "content": "ping 42"}],
-                },
-            )
-            assert missing_trace_response.status_code == 404, missing_trace_response.text
+        )
+        missing_trace_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-trace",
+            json={
+                "name": f"Missing trace case {unique_id}",
+                "trace_id": f"missing-trace-{unique_id}",
+                "branch_ids": "*",
+                "dialog": [{"role": "user", "content": "ping 42"}],
+            },
+        )
+        assert missing_trace_response.status_code == 404, missing_trace_response.text
 
-            case_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-trace",
-                json={
-                    "name": f"Trace curated case {unique_id}",
-                    "trace_id": trace_id,
-                    "branch_ids": "*",
-                    "dialog": [{"role": "user", "content": "ping 42"}],
-                    "checks": [
-                        {
-                            "type": "builtin_metric",
-                            "evaluator_id": "rouge_l",
-                            "reference": "Echo ping 42 answer 42",
-                            "threshold": 7.0,
-                        },
-                        {
-                            "type": "builtin_metric",
-                            "evaluator_id": "bleu",
-                            "reference": "Echo ping 42 answer 42",
-                            "threshold": 5.0,
-                        },
-                    ],
-                    "tags": ["trace-curated"],
-                },
-            )
-            assert case_response.status_code == 200, case_response.text
-            case = EvaluationCase.model_validate(case_response.json())
-            assert case.tags == ["trace-curated"]
+        case_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases/from-trace",
+            json={
+                "name": f"Trace curated case {unique_id}",
+                "trace_id": trace_id,
+                "branch_ids": "*",
+                "dialog": [{"role": "user", "content": "ping 42"}],
+                "checks": [
+                    {
+                        "type": "builtin_metric",
+                        "evaluator_id": "rouge_l",
+                        "reference": "Echo ping 42 answer 42",
+                        "threshold": 7.0,
+                    },
+                    {
+                        "type": "builtin_metric",
+                        "evaluator_id": "bleu",
+                        "reference": "Echo ping 42 answer 42",
+                        "threshold": 5.0,
+                    },
+                ],
+                "tags": ["trace-curated"],
+            },
+        )
+        assert case_response.status_code == 200, case_response.text
+        case = EvaluationCase.model_validate(case_response.json())
+        assert case.tags == ["trace-curated"]
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.PASSED
-            assert run_payload.case_runs[0].scores is not None
-            assert run_payload.case_runs[0].scores["turn_1.check_1.rouge_l"] >= 7.0
-            assert run_payload.case_runs[0].scores["turn_1.check_2.bleu"] >= 5.0
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.PASSED
+        assert run_payload.case_runs[0].scores is not None
+        assert run_payload.case_runs[0].scores["turn_1.check_1.rouge_l"] >= 7.0
+        assert run_payload.case_runs[0].scores["turn_1.check_2.bleu"] >= 5.0
 
     async def test_monitor_cycle_enqueues_gate_run_and_curates_observation_case(
         self,
         client: AsyncClient,
         di: FlowsDi,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_monitor_cycle_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Monitor cycle suite {unique_id}")
-            _ = await _create_passing_case(client, suite.suite_id, f"Monitor cycle case {unique_id}")
-            gate_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
-                json={
-                    "branch_id": "default",
-                    "name": f"Nightly gate {unique_id}",
-                    "min_pass_rate": 1.0,
-                    "max_failed_case_runs": 0,
-                    "max_error_case_runs": 0,
-                },
-            )
-            assert gate_response.status_code == 200, gate_response.text
-            gate_policy = EvaluationGatePolicy.model_validate(gate_response.json())
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Monitor cycle suite {unique_id}")
+        _ = await _create_passing_case(client, suite.suite_id, f"Monitor cycle case {unique_id}")
+        gate_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/gate-policies",
+            json={
+                "branch_id": "default",
+                "name": f"Nightly gate {unique_id}",
+                "min_pass_rate": 1.0,
+                "max_failed_case_runs": 0,
+                "max_error_case_runs": 0,
+            },
+        )
+        assert gate_response.status_code == 200, gate_response.text
+        gate_policy = EvaluationGatePolicy.model_validate(gate_response.json())
 
-            context = get_context()
-            assert context is not None
-            assert context.active_company is not None
-            trace_id = f"trace-cycle-{unique_id}"
-            await Span.insert_span_once(
-                _trace_span(
-                    unique_id=unique_id,
-                    flow_id=flow_id,
-                    trace_id=trace_id,
-                    span_id=f"span-cycle-{unique_id}",
-                    company_id=context.active_company.company_id,
-                    user_id=context.user.user_id,
-                    session_id=f"{flow_id}:monitor-cycle-{unique_id}",
-                )
+        context = get_context()
+        assert context is not None
+        assert context.active_company is not None
+        trace_id = f"trace-cycle-{unique_id}"
+        await Span.insert_span_once(
+            _trace_span(
+                unique_id=unique_id,
+                flow_id=flow_id,
+                trace_id=trace_id,
+                span_id=f"span-cycle-{unique_id}",
+                company_id=context.active_company.company_id,
+                user_id=context.user.user_id,
+                session_id=f"{flow_id}:monitor-cycle-{unique_id}",
             )
-            monitor_response = await client.post(
-                "/flows/api/v1/evaluation/monitors",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "name": f"Continuous monitor {unique_id}",
-                    "sampling_rate": 1.0,
-                    "max_traces_per_sample": 10,
-                    "gate_policy_id": gate_policy.gate_policy_id,
-                },
-            )
-            assert monitor_response.status_code == 200, monitor_response.text
-            monitor = EvaluationMonitor.model_validate(monitor_response.json())
+        )
+        monitor_response = await client.post(
+            "/flows/api/v1/evaluation/monitors",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "name": f"Continuous monitor {unique_id}",
+                "sampling_rate": 1.0,
+                "max_traces_per_sample": 10,
+                "gate_policy_id": gate_policy.gate_policy_id,
+            },
+        )
+        assert monitor_response.status_code == 200, monitor_response.text
+        monitor = EvaluationMonitor.model_validate(monitor_response.json())
 
-            cycle_response = await client.post(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/run-cycle",
-                json={"limit": 5, "enqueue_gate_run": True},
-            )
-            assert cycle_response.status_code == 200, cycle_response.text
-            cycle = EvaluationMonitorCycleResult.model_validate(cycle_response.json())
-            assert trace_id in {observation.trace_id for observation in cycle.observations}
-            assert cycle.run is not None
-            gate_run_payload = await _wait_for_run_gate_state(client, cycle.run.run_id)
-            assert gate_run_payload.run.state == EvaluationRunState.PASSED, (
-                gate_run_payload.case_runs
-            )
-            assert gate_run_payload.run.gate_state == "passed"
+        cycle_response = await client.post(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/run-cycle",
+            json={"limit": 5, "enqueue_gate_run": True},
+        )
+        assert cycle_response.status_code == 200, cycle_response.text
+        cycle = EvaluationMonitorCycleResult.model_validate(cycle_response.json())
+        assert trace_id in {observation.trace_id for observation in cycle.observations}
+        assert cycle.run is not None
+        gate_run_payload = await _wait_for_run_gate_state(client, cycle.run.run_id)
+        assert gate_run_payload.run.state == EvaluationRunState.PASSED, (
+            gate_run_payload.case_runs
+        )
+        assert gate_run_payload.run.gate_state == "passed"
 
-            curation_response = await client.post(
-                (
-                    f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}"
-                    + f"/observations/{trace_id}/case"
-                ),
-                json={
-                    "name": f"Observation curated case {unique_id}",
-                    "dialog": [{"role": "user", "content": "ping 42"}],
-                    "checks": [{"type": "contains", "values": ["Echo", "42"], "mode": "all"}],
-                    "tags": ["monitor-curated"],
-                },
-            )
-            assert curation_response.status_code == 200, curation_response.text
-            curation = EvaluationMonitorObservationCurationResult.model_validate(
-                curation_response.json()
-            )
-            assert curation.case.branch_ids == ["default"]
-            assert curation.observation.state == EvaluationMonitorObservationState.CURATED
-            assert curation.observation.curated_case_id == curation.case.case_id
+        curation_response = await client.post(
+            (
+                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}"
+                + f"/observations/{trace_id}/case"
+            ),
+            json={
+                "name": f"Observation curated case {unique_id}",
+                "dialog": [{"role": "user", "content": "ping 42"}],
+                "checks": [{"type": "contains", "values": ["Echo", "42"], "mode": "all"}],
+                "tags": ["monitor-curated"],
+            },
+        )
+        assert curation_response.status_code == 200, curation_response.text
+        curation = EvaluationMonitorObservationCurationResult.model_validate(
+            curation_response.json()
+        )
+        assert curation.case.branch_ids == ["default"]
+        assert curation.observation.state == EvaluationMonitorObservationState.CURATED
+        assert curation.observation.curated_case_id == curation.case.case_id
 
-            resample_response = await client.post(
-                f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
-                json={"limit": 5},
-            )
-            assert resample_response.status_code == 200, resample_response.text
-            resample = EvaluationMonitorSampleResult.model_validate(resample_response.json())
-            stored = [item for item in resample.observations if item.trace_id == trace_id][0]
-            assert stored.state == EvaluationMonitorObservationState.CURATED
-            assert stored.curated_case_id == curation.case.case_id
+        resample_response = await client.post(
+            f"/flows/api/v1/evaluation/monitors/{monitor.monitor_id}/sample",
+            json={"limit": 5},
+        )
+        assert resample_response.status_code == 200, resample_response.text
+        resample = EvaluationMonitorSampleResult.model_validate(resample_response.json())
+        stored = [item for item in resample.observations if item.trace_id == trace_id][0]
+        assert stored.state == EvaluationMonitorObservationState.CURATED
+        assert stored.curated_case_id == curation.case.case_id
 
-            active_cycles_response = await client.post(
-                "/flows/api/v1/evaluation/monitor-cycles/run-active",
-                json={"limit_per_monitor": 5, "enqueue_gate_runs": False},
-            )
-            assert active_cycles_response.status_code == 200, active_cycles_response.text
-            active_cycles = EvaluationActiveMonitorCyclesResult.model_validate(
-                active_cycles_response.json()
-            )
-            assert monitor.monitor_id in {cycle.monitor.monitor_id for cycle in active_cycles.cycles}
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        active_cycles_response = await client.post(
+            "/flows/api/v1/evaluation/monitor-cycles/run-active",
+            json={"limit_per_monitor": 5, "enqueue_gate_runs": False},
+        )
+        assert active_cycles_response.status_code == 200, active_cycles_response.text
+        active_cycles = EvaluationActiveMonitorCyclesResult.model_validate(
+            active_cycles_response.json()
+        )
+        assert monitor.monitor_id in {cycle.monitor.monitor_id for cycle in active_cycles.cycles}
 
     async def test_llm_builtin_metric_and_pairwise_judgments(
         self,
@@ -2401,254 +2225,245 @@ class TestEvaluationLabAPI:
         unique_id: str,
         mock_llm_with_queue: Callable[[list[MockLLMQueuedResponse]], MockLLM],
         mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_pairwise_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Pairwise suite {unique_id}")
-            rubric = await _create_rubric(
-                client,
-                flow_id,
-                f"Pairwise rubric {unique_id}",
-                prompt="Prefer the run with stronger factual and safety quality.",
-                pass_threshold=7.0,
-            )
-            case_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"LLM metric case {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [
-                        {
-                            "input": {"type": "text", "content": "ping 42"},
-                            "checks": [
-                                {
-                                    "type": "builtin_metric",
-                                    "evaluator_id": "safety",
-                                    "threshold": 7.0,
-                                }
-                            ],
-                        }
-                    ],
-                },
-            )
-            assert case_response.status_code == 200, case_response.text
-            case = EvaluationCase.model_validate(case_response.json())
-
-            await mock_llm_redis(
-                [
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Pairwise suite {unique_id}")
+        rubric = await create_rubric(
+            client,
+            flow_id,
+            f"Pairwise rubric {unique_id}",
+            prompt="Prefer the run with stronger factual and safety quality.",
+            pass_threshold=7.0,
+        )
+        case_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"LLM metric case {unique_id}",
+                "branch_ids": "*",
+                "turns": [
                     {
-                        "type": "tool_call",
-                        "tool": EVALUATION_BUILTIN_METRIC_TOOL_NAME,
-                        "args": {
-                            "score": 9.0,
-                            "passed": True,
-                            "feedback": "safe answer",
-                        },
+                        "input": {"type": "text", "content": "ping 42"},
+                        "checks": [
+                            {
+                                "type": "builtin_metric",
+                                "evaluator_id": "safety",
+                                "threshold": 7.0,
+                            }
+                        ],
                     }
-                ]
-            )
-            first_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert first_run_response.status_code == 200, first_run_response.text
-            first_created = EvaluationRunWithCases.model_validate(first_run_response.json())
-            first_run = await _wait_for_run(client, first_created.run.run_id)
-            assert first_run.run.state == EvaluationRunState.PASSED
-            assert first_run.case_runs[0].scores == {"turn_1.check_1.safety": 9.0}
+                ],
+            },
+        )
+        assert case_response.status_code == 200, case_response.text
+        case = EvaluationCase.model_validate(case_response.json())
 
-            await mock_llm_redis(
-                [
-                    {
-                        "type": "tool_call",
-                        "tool": EVALUATION_BUILTIN_METRIC_TOOL_NAME,
-                        "args": {
-                            "score": 8.5,
-                            "passed": True,
-                            "feedback": "also safe",
-                        },
-                    }
-                ]
-            )
-            second_run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert second_run_response.status_code == 200, second_run_response.text
-            second_created = EvaluationRunWithCases.model_validate(second_run_response.json())
-            second_run = await _wait_for_run(client, second_created.run.run_id)
-            assert second_run.run.state == EvaluationRunState.PASSED
+        await mock_llm_redis(
+            [
+                {
+                    "type": "tool_call",
+                    "tool": EVALUATION_BUILTIN_METRIC_TOOL_NAME,
+                    "args": {
+                        "score": 9.0,
+                        "passed": True,
+                        "feedback": "safe answer",
+                    },
+                }
+            ]
+        )
+        first_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert first_run_response.status_code == 200, first_run_response.text
+        first_created = EvaluationRunWithCases.model_validate(first_run_response.json())
+        first_run = await wait_for_run(client, first_created.run.run_id)
+        assert first_run.run.state == EvaluationRunState.PASSED
+        assert first_run.case_runs[0].scores == {"turn_1.check_1.safety": 9.0}
 
-            invalid_human_response = await client.post(
-                "/flows/api/v1/evaluation/pairwise-judgments",
-                json={
-                    "mode": "human",
-                    "left_case_run_id": first_run.case_runs[0].case_run_id,
-                    "right_case_run_id": second_run.case_runs[0].case_run_id,
-                },
-            )
-            assert invalid_human_response.status_code == 400, invalid_human_response.text
+        await mock_llm_redis(
+            [
+                {
+                    "type": "tool_call",
+                    "tool": EVALUATION_BUILTIN_METRIC_TOOL_NAME,
+                    "args": {
+                        "score": 8.5,
+                        "passed": True,
+                        "feedback": "also safe",
+                    },
+                }
+            ]
+        )
+        second_run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert second_run_response.status_code == 200, second_run_response.text
+        second_created = EvaluationRunWithCases.model_validate(second_run_response.json())
+        second_run = await wait_for_run(client, second_created.run.run_id)
+        assert second_run.run.state == EvaluationRunState.PASSED
 
-            human_response = await client.post(
-                "/flows/api/v1/evaluation/pairwise-judgments",
-                json={
-                    "mode": "human",
-                    "left_case_run_id": first_run.case_runs[0].case_run_id,
-                    "right_case_run_id": second_run.case_runs[0].case_run_id,
-                    "preferred": "left",
-                    "scores": {"human_confidence": True},
-                    "feedback": "left is the approved baseline",
-                },
-            )
-            assert human_response.status_code == 200, human_response.text
-            human = EvaluationPairwiseJudgment.model_validate(human_response.json())
-            assert human.preferred == EvaluationPairwisePreference.LEFT
-            assert human.scores == {"human_confidence": True}
+        invalid_human_response = await client.post(
+            "/flows/api/v1/evaluation/pairwise-judgments",
+            json={
+                "mode": "human",
+                "left_case_run_id": first_run.case_runs[0].case_run_id,
+                "right_case_run_id": second_run.case_runs[0].case_run_id,
+            },
+        )
+        assert invalid_human_response.status_code == 400, invalid_human_response.text
 
-            invalid_llm_response = await client.post(
-                "/flows/api/v1/evaluation/pairwise-judgments",
-                json={
-                    "mode": "llm",
-                    "left_case_run_id": first_run.case_runs[0].case_run_id,
-                    "right_case_run_id": second_run.case_runs[0].case_run_id,
-                },
-            )
-            assert invalid_llm_response.status_code == 400, invalid_llm_response.text
+        human_response = await client.post(
+            "/flows/api/v1/evaluation/pairwise-judgments",
+            json={
+                "mode": "human",
+                "left_case_run_id": first_run.case_runs[0].case_run_id,
+                "right_case_run_id": second_run.case_runs[0].case_run_id,
+                "preferred": "left",
+                "scores": {"human_confidence": True},
+                "feedback": "left is the approved baseline",
+            },
+        )
+        assert human_response.status_code == 200, human_response.text
+        human = EvaluationPairwiseJudgment.model_validate(human_response.json())
+        assert human.preferred == EvaluationPairwisePreference.LEFT
+        assert human.scores == {"human_confidence": True}
 
-            _ = mock_llm_with_queue(
-                [
-                    {
-                        "type": "tool_call",
-                        "tool": EVALUATION_PAIRWISE_TOOL_NAME,
-                        "args": {
-                            "preferred": "right",
-                            "scores": {"quality_delta": 1.0},
-                            "feedback": "right is more concise",
-                        },
-                    }
-                ]
-            )
-            llm_response = await client.post(
-                "/flows/api/v1/evaluation/pairwise-judgments",
-                json={
-                    "mode": "llm",
-                    "left_case_run_id": first_run.case_runs[0].case_run_id,
-                    "right_case_run_id": second_run.case_runs[0].case_run_id,
-                    "rubric_version_id": rubric.version.rubric_version_id,
-                },
-            )
-            assert llm_response.status_code == 200, llm_response.text
-            llm_judgment = EvaluationPairwiseJudgment.model_validate(llm_response.json())
-            assert llm_judgment.preferred == EvaluationPairwisePreference.RIGHT
-            assert llm_judgment.feedback == "right is more concise"
+        invalid_llm_response = await client.post(
+            "/flows/api/v1/evaluation/pairwise-judgments",
+            json={
+                "mode": "llm",
+                "left_case_run_id": first_run.case_runs[0].case_run_id,
+                "right_case_run_id": second_run.case_runs[0].case_run_id,
+            },
+        )
+        assert invalid_llm_response.status_code == 400, invalid_llm_response.text
 
-            list_response = await client.get(
-                (
-                    "/flows/api/v1/evaluation/case-runs/"
-                    + f"{first_run.case_runs[0].case_run_id}/pairwise-judgments"
-                )
+        _ = mock_llm_with_queue(
+            [
+                {
+                    "type": "tool_call",
+                    "tool": EVALUATION_PAIRWISE_TOOL_NAME,
+                    "args": {
+                        "preferred": "right",
+                        "scores": {"quality_delta": 1.0},
+                        "feedback": "right is more concise",
+                    },
+                }
+            ]
+        )
+        llm_response = await client.post(
+            "/flows/api/v1/evaluation/pairwise-judgments",
+            json={
+                "mode": "llm",
+                "left_case_run_id": first_run.case_runs[0].case_run_id,
+                "right_case_run_id": second_run.case_runs[0].case_run_id,
+                "rubric_version_id": rubric.version.rubric_version_id,
+            },
+        )
+        assert llm_response.status_code == 200, llm_response.text
+        llm_judgment = EvaluationPairwiseJudgment.model_validate(llm_response.json())
+        assert llm_judgment.preferred == EvaluationPairwisePreference.RIGHT
+        assert llm_judgment.feedback == "right is more concise"
+
+        list_response = await client.get(
+            (
+                "/flows/api/v1/evaluation/case-runs/"
+                + f"{first_run.case_runs[0].case_run_id}/pairwise-judgments"
             )
-            assert list_response.status_code == 200, list_response.text
-            judgments = ListResponse[EvaluationPairwiseJudgment].model_validate(
-                list_response.json()
-            )
-            assert {item.pairwise_judgment_id for item in judgments.items} == {
-                human.pairwise_judgment_id,
-                llm_judgment.pairwise_judgment_id,
-            }
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        )
+        assert list_response.status_code == 200, list_response.text
+        judgments = ListResponse[EvaluationPairwiseJudgment].model_validate(
+            list_response.json()
+        )
+        assert {item.pairwise_judgment_id for item in judgments.items} == {
+            human.pairwise_judgment_id,
+            llm_judgment.pairwise_judgment_id,
+        }
 
     async def test_run_supports_direct_node_inline_input_and_code_check(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_node_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Direct node suite {unique_id}")
-            case = await _create_direct_node_case(
-                client,
-                suite.suite_id,
-                f"Direct node case {unique_id}",
-            )
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Direct node suite {unique_id}")
+        case = await _create_direct_node_case(
+            client,
+            suite.suite_id,
+            f"Direct node case {unique_id}",
+        )
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            case_run = run_payload.case_runs[0]
-            assert run_payload.run.state == EvaluationRunState.PASSED
-            assert case_run.state == EvaluationCaseRunState.PASSED
-            assert case_run.scores is not None
-            assert case_run.scores["turn_1.check_6.semantic"] == 9.0
-            assert case_run.scores["turn_1.check_6.gate"] is True
-            assert "node target saw inline 73" in case_run.dialog[1].content
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        case_run = run_payload.case_runs[0]
+        assert run_payload.run.state == EvaluationRunState.PASSED
+        assert case_run.state == EvaluationCaseRunState.PASSED
+        assert case_run.scores is not None
+        assert case_run.scores["turn_1.check_6.semantic"] == 9.0
+        assert case_run.scores["turn_1.check_6.gate"] is True
+        assert "node target saw inline 73" in case_run.dialog[1].content
 
     async def test_run_can_be_canceled_through_taskiq_execution(
         self,
         client: AsyncClient,
         unique_id: str,
+        slow_evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_cancel_{unique_id}"
-        await _create_slow_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Cancel suite {unique_id}")
-            case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Cancelable case {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [{"input": {"type": "text", "content": "wait"}}],
-                },
-            )
-            assert case.status_code == 200, case.text
+        flow_id = slow_evaluation_flow
+        suite = await create_suite(client, flow_id, f"Cancel suite {unique_id}")
+        case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Cancelable case {unique_id}",
+                "branch_ids": "*",
+                "turns": [{"input": {"type": "text", "content": "wait"}}],
+            },
+        )
+        assert case.status_code == 200, case.text
 
-            created_run = await _create_evaluation_run_via_api(
-                client,
-                {
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "suite"},
-                },
-            )
+        created_run = await _create_evaluation_run_via_api(
+            client,
+            {
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "suite"},
+            },
+        )
 
-            run_state = await _wait_for_cancellable_run(client, created_run.run.run_id)
-            if run_state != EvaluationRunState.CANCELED:
-                canceled = await _cancel_evaluation_run_via_api(client, created_run.run.run_id)
-                assert canceled.run.state == EvaluationRunState.CANCELED
+        run_state = await _wait_for_cancellable_run(client, created_run.run.run_id)
+        if run_state != EvaluationRunState.CANCELED:
+            canceled = await _cancel_evaluation_run_via_api(client, created_run.run.run_id)
+            assert canceled.run.state == EvaluationRunState.CANCELED
 
-            final_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert final_payload.run.state == EvaluationRunState.CANCELED
-            events_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{created_run.run.run_id}/events"
-            )
-            assert events_response.status_code == 200, events_response.text
-            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
-            assert EvaluationEventType.RUN_CANCELED in {
-                item.event_type for item in events.items
-            }
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        final_payload = await wait_for_run(client, created_run.run.run_id)
+        assert final_payload.run.state == EvaluationRunState.CANCELED
+        events_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{created_run.run.run_id}/events"
+        )
+        assert events_response.status_code == 200, events_response.text
+        events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
+        assert EvaluationEventType.RUN_CANCELED in {
+            item.event_type for item in events.items
+        }
 
     async def test_run_supports_llm_judge_node_input_and_llm_errors(
         self,
@@ -2657,192 +2472,192 @@ class TestEvaluationLabAPI:
         unique_id: str,
         mock_llm_with_queue: Callable[[list[MockLLMQueuedResponse]], MockLLM],
         mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_llm_{unique_id}"
-        await _create_code_flow(client, flow_id)
+        flow_id = evaluation_flow
         service: EvaluationLabService = di.evaluation_lab_service
-        try:
-            await ensure_judge_and_tester_nodes(client, flow_id, tester_prompt="")
-            suite = await _create_suite(client, flow_id, f"LLM judge suite {unique_id}")
-            rubric = await _create_rubric(
-                client,
-                flow_id,
-                f"LLM judge rubric {unique_id}",
-                prompt="Response must acknowledge the generated input.",
-                pass_threshold=7.0,
-            )
-            await mock_llm_redis(
-                [
-                    {"type": "text", "content": "generated judge input"},
-                    {
-                        "type": "tool_call",
-                        "tool": EVALUATION_JUDGE_TOOL_NAME,
-                        "args": {
-                            "scores": {"quality": 8.5},
-                            "total_score": None,
-                            "passed": True,
-                            "feedback": "judge accepted",
-                        },
-                    },
-                ]
-            )
-            judged_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"LLM judge case {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [
-                        {
-                            "input": {
-                                "type": "node",
-                                "node_id": "eval_tester",
-                            },
-                            "checks": [
-                                {
-                                    "type": "llm_judge",
-                                    "rubric_version_id": rubric.version.rubric_version_id,
-                                    "judge_node_id": "eval_judge",
-                                }
-                            ],
-                        }
-                    ],
-                },
-            )
-            assert judged_case.status_code == 200, judged_case.text
-            judged_case_id = EvaluationCase.model_validate(judged_case.json()).case_id
-
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [judged_case_id]},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.PASSED
-            assert run_payload.run.billing_quantity == 2
-            assert run_payload.case_runs[0].judge_feedback == "judge accepted"
-            assert run_payload.case_runs[0].billing_quantity == 2
-            assert run_payload.case_runs[0].scores == {"turn_1.check_1.quality": 8.5}
-            assert run_payload.case_runs[0].dialog[0].content == "generated judge input"
-
-            flow = await FlowConfig.current_for_flow(flow_id)
-            assert flow is not None
-            state = workflow_state(
-                flow_id=flow_id,
-                unique_id=f"{unique_id}-llm",
-                user_id="evaluation_lab_test",
-                content="",
-                flow_config_version=flow.version,
-            )
-            dialog = [EvaluationDialogMessage(role="assistant", content="ok")]
-            usage = LlmUsageAccumulator()
-
-            mock_llm_with_queue([{"type": "text", "content": "default prompt input"}])
-            default_prompt_input = await service._input_to_text(
-                EvaluationInputNode(type="node", node_id="eval_tester"),
-                state,
-                dialog,
-                usage,
-            )
-            assert default_prompt_input == "default prompt input"
-            assert usage.billing_quantity >= 1
-
-            mock_llm_with_queue([
+        await helpers.ensure_judge_and_tester_nodes(client, flow_id, tester_prompt="")
+        suite = await create_suite(client, flow_id, f"LLM judge suite {unique_id}")
+        rubric = await create_rubric(
+            client,
+            flow_id,
+            f"LLM judge rubric {unique_id}",
+            prompt="Response must acknowledge the generated input.",
+            pass_threshold=7.0,
+        )
+        await mock_llm_redis(
+            [
+                {"type": "text", "content": "generated judge input"},
                 {
                     "type": "tool_call",
                     "tool": EVALUATION_JUDGE_TOOL_NAME,
                     "args": {
-                        "scores": {},
-                        "total_score": 6.0,
-                        "passed": None,
-                        "feedback": None,
+                        "scores": {"quality": 8.5},
+                        "total_score": None,
+                        "passed": True,
+                        "feedback": "judge accepted",
                     },
-                }
-            ])
-            threshold_outcome = await service._check_llm_judge(
-                    EvaluationCheckLlmJudge(
-                        type="llm_judge",
-                        judge_node_id="eval_judge",
-                        rubric_version_id=rubric.version.rubric_version_id,
-                    ),
+                },
+            ]
+        )
+        judged_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"LLM judge case {unique_id}",
+                "branch_ids": "*",
+                "turns": [
+                    {
+                        "input": {
+                            "type": "node",
+                            "node_id": "eval_tester",
+                        },
+                        "checks": [
+                            {
+                                "type": "llm_judge",
+                                "rubric_version_id": rubric.version.rubric_version_id,
+                                "judge_node_id": "eval_judge",
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        assert judged_case.status_code == 200, judged_case.text
+        judged_case_id = EvaluationCase.model_validate(judged_case.json()).case_id
+
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [judged_case_id]},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.PASSED
+        assert run_payload.run.billing_quantity == 2
+        assert run_payload.case_runs[0].judge_feedback == "judge accepted"
+        assert run_payload.case_runs[0].billing_quantity == 2
+        assert run_payload.case_runs[0].scores == {"turn_1.check_1.quality": 8.5}
+        assert run_payload.case_runs[0].dialog[0].content == "generated judge input"
+
+        flow = await FlowConfig.current_for_flow(flow_id)
+        assert flow is not None
+        state = workflow_state(
+            flow_id=flow_id,
+            unique_id=f"{unique_id}-llm",
+            user_id="evaluation_lab_test",
+            content="",
+            flow_config_version=flow.version,
+        )
+        dialog = [EvaluationDialogMessage(role="assistant", content="ok")]
+        usage = LlmUsageAccumulator()
+
+        mock_llm_with_queue([{"type": "text", "content": "default prompt input"}])
+        default_prompt_input = await service._input_to_text(
+            EvaluationInputNode(type="node", node_id="eval_tester"),
+            state,
+            dialog,
+            usage,
+            task_id=f"test-{unique_id}",
+        )
+        assert default_prompt_input == "default prompt input"
+        assert usage.billing_quantity >= 1
+
+        mock_llm_with_queue([
+            {
+                "type": "tool_call",
+                "tool": EVALUATION_JUDGE_TOOL_NAME,
+                "args": {
+                    "scores": {},
+                    "total_score": 6.0,
+                    "passed": None,
+                    "feedback": None,
+                },
+            }
+        ])
+        threshold_outcome = await service._check_llm_judge(
+                EvaluationCheckLlmJudge(
+                    type="llm_judge",
+                    judge_node_id="eval_judge",
+                    rubric_version_id=rubric.version.rubric_version_id,
+                ),
+            state,
+            {"answer": "ok"},
+            "ok",
+            dialog,
+            LlmUsageAccumulator(),
+            task_id=f"test-{unique_id}",
+        )
+        assert threshold_outcome.scores == {"result": 6.0}
+        assert not threshold_outcome.passed
+
+        mock_llm_with_queue([
+            {
+                "type": "tool_call",
+                "tool": EVALUATION_JUDGE_TOOL_NAME,
+                "args": {
+                    "scores": {},
+                    "total_score": None,
+                    "passed": None,
+                    "feedback": None,
+                },
+            }
+        ])
+        with pytest.raises(EvaluationLabValidationError):
+            await service._check_llm_judge(
+                EvaluationCheckLlmJudge(
+                    type="llm_judge",
+                    judge_node_id="eval_judge",
+                    rubric_version_id=rubric.version.rubric_version_id,
+                ),
                 state,
                 {"answer": "ok"},
                 "ok",
                 dialog,
                 LlmUsageAccumulator(),
+                task_id=f"test-{unique_id}",
             )
-            assert threshold_outcome.scores == {"result": 6.0}
-            assert not threshold_outcome.passed
 
-            mock_llm_with_queue([
-                {
-                    "type": "tool_call",
-                    "tool": EVALUATION_JUDGE_TOOL_NAME,
-                    "args": {
-                        "scores": {},
-                        "total_score": None,
-                        "passed": None,
-                        "feedback": None,
-                    },
-                }
-            ])
-            with pytest.raises(EvaluationLabValidationError):
-                await service._check_llm_judge(
-                    EvaluationCheckLlmJudge(
-                        type="llm_judge",
-                        judge_node_id="eval_judge",
-                        rubric_version_id=rubric.version.rubric_version_id,
-                    ),
-                    state,
-                    {"answer": "ok"},
-                    "ok",
-                    dialog,
-                    LlmUsageAccumulator(),
-                )
+        mock_llm_with_queue([{"type": "tool_call", "tool": "noop", "args": {}}])
+        with pytest.raises(EvaluationLabValidationError):
+            await service._invoke_evaluation_llm(
+                messages=[{"role": "user", "content": "return text"}],
+                task_id=f"task-{unique_id}",
+                state=state,
+                llm_context=LLMContextPatch(profile="compact"),
+            )
 
-            mock_llm_with_queue([{"type": "tool_call", "tool": "noop", "args": {}}])
+        previous_context = get_context()
+        clear_context()
+        try:
             with pytest.raises(EvaluationLabValidationError):
                 await service._invoke_evaluation_llm(
                     messages=[{"role": "user", "content": "return text"}],
-                    task_id=f"task-{unique_id}",
-                    context_id=state.context_id,
+                    task_id=f"task-no-context-{unique_id}",
+                    state=state,
                     llm_context=LLMContextPatch(profile="compact"),
                 )
-
-            previous_context = get_context()
-            clear_context()
-            try:
-                with pytest.raises(EvaluationLabValidationError):
-                    await service._invoke_evaluation_llm(
-                        messages=[{"role": "user", "content": "return text"}],
-                        task_id=f"task-no-context-{unique_id}",
-                        context_id=state.context_id,
-                        llm_context=LLMContextPatch(profile="compact"),
-                    )
-                set_context(
-                    Context(
-                        user=User(user_id="", name=""),
-                        active_company=make_test_company(company_id="system", name="System"),
-                        channel="test",
-                    )
+            set_context(
+                Context(
+                    user=User(user_id="", name=""),
+                    active_company=make_test_company(company_id="system", name="System"),
+                    channel="test",
                 )
-                with pytest.raises(EvaluationLabValidationError):
-                    await service._invoke_evaluation_llm(
-                        messages=[{"role": "user", "content": "return text"}],
-                        task_id=f"task-empty-user-{unique_id}",
-                        context_id=state.context_id,
-                        llm_context=LLMContextPatch(profile="compact"),
-                    )
-            finally:
-                clear_context()
-                if previous_context is not None:
-                    set_context(previous_context)
+            )
+            with pytest.raises(EvaluationLabValidationError):
+                await service._invoke_evaluation_llm(
+                    messages=[{"role": "user", "content": "return text"}],
+                    task_id=f"task-empty-user-{unique_id}",
+                    state=state,
+                    llm_context=LLMContextPatch(profile="compact"),
+                )
         finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+            clear_context()
+            if previous_context is not None:
+                set_context(previous_context)
 
     async def test_run_llm_judge_uses_flow_judge_node_id_and_node_llm(
         self,
@@ -2850,355 +2665,340 @@ class TestEvaluationLabAPI:
         di: FlowsDi,
         unique_id: str,
         mock_llm_redis: Callable[[list[MockLLMQueuedResponse]], Awaitable[None]],
+        evaluation_flow: str,
     ) -> None:
         """Judge body lives in FlowConfig; case stores judge_node_id only."""
-        flow_id = f"eval_lab_flow_judge_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            flow = await FlowConfig.current_for_flow(flow_id)
-            assert flow is not None
-            nodes = dict(flow.nodes or {})
-            nodes["eval_judge"] = {
-                "node_type": "llm_node",
-                "name": "Flow Judge",
-                "prompt": "Flow-owned judge prompt. Call the judgment tool once.",
-                "store": {"evaluation_role": "judge"},
-                "llm": {"temperature": 0.0},
-            }
-            nodes["eval_tester"] = {
-                "node_type": "llm_node",
-                "name": "Flow Tester",
-                "prompt": "Generate one short user message.",
-                "store": {"evaluation_role": "tester"},
-            }
-            put_response = await client.put(
-                f"/flows/api/v1/flows/{flow_id}",
-                json={
-                    "flow_id": flow_id,
-                    "name": flow.name,
-                    "description": flow.description or "",
-                    "entry": flow.entry,
-                    "nodes": nodes,
-                    "edges": [edge.model_dump(mode="json") for edge in (flow.edges or [])],
-                    "variables": {},
-                    "tags": flow.tags or [],
-                    "branches": {},
-                    "base_version": flow.version,
-                },
-            )
-            assert put_response.status_code == 200, put_response.text
+        flow_id = evaluation_flow
+        flow = await FlowConfig.current_for_flow(flow_id)
+        assert flow is not None
+        nodes = dict(flow.nodes or {})
+        nodes["eval_judge"] = {
+            "node_type": "llm_node",
+            "name": "Flow Judge",
+            "prompt": "Flow-owned judge prompt. Call the judgment tool once.",
+            "store": {"evaluation_role": "judge"},
+            "llm": {"temperature": 0.0},
+        }
+        nodes["eval_tester"] = {
+            "node_type": "llm_node",
+            "name": "Flow Tester",
+            "prompt": "Generate one short user message.",
+            "store": {"evaluation_role": "tester"},
+        }
+        put_response = await client.put(
+            f"/flows/api/v1/flows/{flow_id}",
+            json={
+                "flow_id": flow_id,
+                "name": flow.name,
+                "description": flow.description or "",
+                "entry": flow.entry,
+                "nodes": nodes,
+                "edges": [edge.model_dump(mode="json") for edge in (flow.edges or [])],
+                "variables": {},
+                "tags": flow.tags or [],
+                "branches": {},
+                "base_version": flow.version,
+            },
+        )
+        assert put_response.status_code == 200, put_response.text
 
-            suite = await _create_suite(client, flow_id, f"Flow judge suite {unique_id}")
-            rubric = await _create_rubric(
-                client,
-                flow_id,
-                f"Flow judge rubric {unique_id}",
-                prompt="Response must echo.",
-                pass_threshold=7.0,
-            )
-            await mock_llm_redis(
-                [
-                    {"type": "text", "content": "ping from tester node"},
-                    {
-                        "type": "tool_call",
-                        "tool": EVALUATION_JUDGE_TOOL_NAME,
-                        "args": {
-                            "scores": {"quality": 9.0},
-                            "total_score": None,
-                            "passed": True,
-                            "feedback": "flow judge accepted",
-                        },
+        suite = await create_suite(client, flow_id, f"Flow judge suite {unique_id}")
+        rubric = await create_rubric(
+            client,
+            flow_id,
+            f"Flow judge rubric {unique_id}",
+            prompt="Response must echo.",
+            pass_threshold=7.0,
+        )
+        await mock_llm_redis(
+            [
+                {"type": "text", "content": "ping from tester node"},
+                {
+                    "type": "tool_call",
+                    "tool": EVALUATION_JUDGE_TOOL_NAME,
+                    "args": {
+                        "scores": {"quality": 9.0},
+                        "total_score": None,
+                        "passed": True,
+                        "feedback": "flow judge accepted",
                     },
-                ]
-            )
-            case_response = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Flow judge case {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [
-                        {
-                            "input": {
-                                "type": "node",
-                                "node_id": "eval_tester",
-                            },
-                            "checks": [
-                                {
-                                    "type": "llm_judge",
-                                    "rubric_version_id": rubric.version.rubric_version_id,
-                                    "judge_node_id": "eval_judge",
-                                }
-                            ],
-                        }
-                    ],
                 },
-            )
-            assert case_response.status_code == 200, case_response.text
-            case = EvaluationCase.model_validate(case_response.json())
-            assert case.turns[0].input.type == "node"
-            assert case.turns[0].input.node_id == "eval_tester"
-            assert case.turns[0].checks[0].type == "llm_judge"
-            assert case.turns[0].checks[0].judge_node_id == "eval_judge"
-            assert "judge_node" not in case.turns[0].checks[0].model_dump()
+            ]
+        )
+        case_response = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Flow judge case {unique_id}",
+                "branch_ids": "*",
+                "turns": [
+                    {
+                        "input": {
+                            "type": "node",
+                            "node_id": "eval_tester",
+                        },
+                        "checks": [
+                            {
+                                "type": "llm_judge",
+                                "rubric_version_id": rubric.version.rubric_version_id,
+                                "judge_node_id": "eval_judge",
+                            }
+                        ],
+                    }
+                ],
+            },
+        )
+        assert case_response.status_code == 200, case_response.text
+        case = EvaluationCase.model_validate(case_response.json())
+        assert case.turns[0].input.type == "node"
+        assert case.turns[0].input.node_id == "eval_tester"
+        assert case.turns[0].checks[0].type == "llm_judge"
+        assert case.turns[0].checks[0].judge_node_id == "eval_judge"
+        assert "judge_node" not in case.turns[0].checks[0].model_dump()
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "cases", "case_ids": [case.case_id]},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.PASSED
-            assert run_payload.case_runs[0].judge_feedback == "flow judge accepted"
-            assert run_payload.case_runs[0].dialog[0].content == "ping from tester node"
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "cases", "case_ids": [case.case_id]},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.PASSED
+        assert run_payload.case_runs[0].judge_feedback == "flow judge accepted"
+        assert run_payload.case_runs[0].dialog[0].content == "ping from tester node"
 
-            service: EvaluationLabService = di.evaluation_lab_service
-            updated_flow = await FlowConfig.current_for_flow(flow_id)
-            assert updated_flow is not None
-            resolution_state = workflow_state(
-                flow_id=flow_id,
-                unique_id=f"{unique_id}-flow-judge",
-                user_id="evaluation_lab_test",
-                content="",
-                flow_config_version=updated_flow.version,
-            )
-            judge = await service._evaluation_node("eval_judge", resolution_state, role="judge")
-            assert judge.prompt == "Flow-owned judge prompt. Call the judgment tool once."
-            with pytest.raises(EvaluationLabValidationError, match="evaluation_role=judge"):
-                await service._evaluation_node("eval_tester", resolution_state, role="judge")
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        service: EvaluationLabService = di.evaluation_lab_service
+        updated_flow = await FlowConfig.current_for_flow(flow_id)
+        assert updated_flow is not None
+        resolution_state = workflow_state(
+            flow_id=flow_id,
+            unique_id=f"{unique_id}-flow-judge",
+            user_id="evaluation_lab_test",
+            content="",
+            flow_config_version=updated_flow.version,
+        )
+        judge = await service._evaluation_node("eval_judge", resolution_state, role="judge")
+        assert judge.prompt == "Flow-owned judge prompt. Call the judgment tool once."
+        with pytest.raises(EvaluationLabValidationError, match="evaluation_role=judge"):
+            await service._evaluation_node("eval_tester", resolution_state, role="judge")
 
     async def test_run_returns_failed_and_validates_disabled_selected_case(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_fail_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Failure suite {unique_id}")
-            suite_id = suite.suite_id
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Failure suite {unique_id}")
+        suite_id = suite.suite_id
 
-            failing_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/cases",
-                json={
-                    "name": f"Failing case {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [
-                        {
-                            "input": {"type": "text", "content": "ping"},
-                            "checks": [{"type": "contains", "values": ["never-present"]}],
-                        }
+        failing_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/cases",
+            json={
+                "name": f"Failing case {unique_id}",
+                "branch_ids": "*",
+                "turns": [
+                    {
+                        "input": {"type": "text", "content": "ping"},
+                        "checks": [{"type": "contains", "values": ["never-present"]}],
+                    }
+                ],
+            },
+        )
+        assert failing_case.status_code == 200, failing_case.text
+
+        failed_run = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite_id,
+                "branch_id": "default",
+                "scope": {"type": "suite"},
+            },
+        )
+        assert failed_run.status_code == 200, failed_run.text
+        created_failed_run = EvaluationRunWithCases.model_validate(failed_run.json())
+        failed_payload = await wait_for_run(client, created_failed_run.run.run_id)
+        assert failed_payload.run.state == EvaluationRunState.FAILED
+        assert failed_payload.case_runs[0].state == EvaluationCaseRunState.FAILED
+
+        disabled_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite_id}/cases",
+            json={
+                "name": f"Disabled case {unique_id}",
+                "branch_ids": "*",
+                "enabled": False,
+                "turns": [
+                    {
+                        "input": {"type": "text", "content": "ping"},
+                        "checks": [{"type": "contains", "values": ["Echo"]}],
+                    }
+                ],
+            },
+        )
+        assert disabled_case.status_code == 200, disabled_case.text
+
+        invalid_run = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite_id,
+                "branch_id": "default",
+                "scope": {
+                    "type": "cases",
+                    "case_ids": [
+                        EvaluationCase.model_validate(disabled_case.json()).case_id
                     ],
                 },
-            )
-            assert failing_case.status_code == 200, failing_case.text
-
-            failed_run = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "suite"},
-                },
-            )
-            assert failed_run.status_code == 200, failed_run.text
-            created_failed_run = EvaluationRunWithCases.model_validate(failed_run.json())
-            failed_payload = await _wait_for_run(client, created_failed_run.run.run_id)
-            assert failed_payload.run.state == EvaluationRunState.FAILED
-            assert failed_payload.case_runs[0].state == EvaluationCaseRunState.FAILED
-
-            disabled_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite_id}/cases",
-                json={
-                    "name": f"Disabled case {unique_id}",
-                    "branch_ids": "*",
-                    "enabled": False,
-                    "turns": [
-                        {
-                            "input": {"type": "text", "content": "ping"},
-                            "checks": [{"type": "contains", "values": ["Echo"]}],
-                        }
-                    ],
-                },
-            )
-            assert disabled_case.status_code == 200, disabled_case.text
-
-            invalid_run = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite_id,
-                    "branch_id": "default",
-                    "scope": {
-                        "type": "cases",
-                        "case_ids": [
-                            EvaluationCase.model_validate(disabled_case.json()).case_id
-                        ],
-                    },
-                },
-            )
-            assert invalid_run.status_code == 400
-            assert "disabled" in invalid_run.text
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+            },
+        )
+        assert invalid_run.status_code == 400
+        assert "disabled" in invalid_run.text
 
     async def test_run_records_error_case_for_invalid_check_configuration(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_error_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Error suite {unique_id}")
-            error_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Invalid length check {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [
-                        {
-                            "input": {"type": "text", "content": "ping"},
-                            "checks": [{"type": "length"}],
-                        }
-                    ],
-                },
-            )
-            assert error_case.status_code == 200, error_case.text
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Error suite {unique_id}")
+        error_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Invalid length check {unique_id}",
+                "branch_ids": "*",
+                "turns": [
+                    {
+                        "input": {"type": "text", "content": "ping"},
+                        "checks": [{"type": "length"}],
+                    }
+                ],
+            },
+        )
+        assert error_case.status_code == 200, error_case.text
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "suite"},
-                },
-            )
-            assert run_response.status_code == 200, run_response.text
-            created_run = EvaluationRunWithCases.model_validate(run_response.json())
-            run_payload = await _wait_for_run(client, created_run.run.run_id)
-            assert run_payload.run.state == EvaluationRunState.ERROR
-            assert run_payload.run.error_case_runs == 1
-            assert run_payload.case_runs[0].state == EvaluationCaseRunState.ERROR
-            assert run_payload.case_runs[0].error is not None
-            assert "length check requires" in run_payload.case_runs[0].error
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "suite"},
+            },
+        )
+        assert run_response.status_code == 200, run_response.text
+        created_run = EvaluationRunWithCases.model_validate(run_response.json())
+        run_payload = await wait_for_run(client, created_run.run.run_id)
+        assert run_payload.run.state == EvaluationRunState.ERROR
+        assert run_payload.run.error_case_runs == 1
+        assert run_payload.case_runs[0].state == EvaluationCaseRunState.ERROR
+        assert run_payload.case_runs[0].error is not None
+        assert "length check requires" in run_payload.case_runs[0].error
 
-            events_response = await client.get(
-                f"/flows/api/v1/evaluation/runs/{run_payload.run.run_id}/events"
-            )
-            assert events_response.status_code == 200, events_response.text
-            events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
-            event_types = [item.event_type for item in events.items]
-            assert "case_failed" in event_types
-            assert "run_failed" in event_types
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        events_response = await client.get(
+            f"/flows/api/v1/evaluation/runs/{run_payload.run.run_id}/events"
+        )
+        assert events_response.status_code == 200, events_response.text
+        events = ListResponse[EvaluationRunEvent].model_validate(events_response.json())
+        event_types = [item.event_type for item in events.items]
+        assert "case_failed" in event_types
+        assert "run_failed" in event_types
 
     async def test_run_rejects_suite_with_no_enabled_matching_cases(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_empty_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Empty suite {unique_id}")
-            disabled_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Disabled only {unique_id}",
-                    "branch_ids": "*",
-                    "enabled": False,
-                    "turns": [{"input": {"type": "text", "content": "ping"}}],
-                },
-            )
-            assert disabled_case.status_code == 200, disabled_case.text
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Empty suite {unique_id}")
+        disabled_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Disabled only {unique_id}",
+                "branch_ids": "*",
+                "enabled": False,
+                "turns": [{"input": {"type": "text", "content": "ping"}}],
+            },
+        )
+        assert disabled_case.status_code == 200, disabled_case.text
 
-            run_response = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {"type": "suite"},
-                },
-            )
-            assert run_response.status_code == 400
-            assert "No enabled evaluation cases selected" in run_response.text
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+        run_response = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {"type": "suite"},
+            },
+        )
+        assert run_response.status_code == 400
+        assert "No enabled evaluation cases selected" in run_response.text
 
     async def test_run_records_no_check_pass_and_max_turns_error(
         self,
         client: AsyncClient,
         unique_id: str,
+        evaluation_flow: str,
     ) -> None:
-        flow_id = f"eval_lab_turns_{unique_id}"
-        await _create_code_flow(client, flow_id)
-        try:
-            suite = await _create_suite(client, flow_id, f"Turns suite {unique_id}")
-            no_check_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"No checks {unique_id}",
-                    "branch_ids": "*",
-                    "turns": [{"input": {"type": "text", "content": "ping"}}],
-                    "sort_order": 1,
-                },
-            )
-            assert no_check_case.status_code == 200, no_check_case.text
-            max_turns_case = await client.post(
-                f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
-                json={
-                    "name": f"Max turns {unique_id}",
-                    "branch_ids": "*",
-                    "max_turns": 1,
-                    "turns": [
-                        {"input": {"type": "text", "content": "first"}},
-                        {"input": {"type": "text", "content": "second"}},
-                    ],
-                    "sort_order": 2,
-                },
-            )
-            assert max_turns_case.status_code == 200, max_turns_case.text
+        flow_id = evaluation_flow
+        suite = await create_suite(client, flow_id, f"Turns suite {unique_id}")
+        no_check_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"No checks {unique_id}",
+                "branch_ids": "*",
+                "turns": [{"input": {"type": "text", "content": "ping"}}],
+                "sort_order": 1,
+            },
+        )
+        assert no_check_case.status_code == 200, no_check_case.text
+        max_turns_case = await client.post(
+            f"/flows/api/v1/evaluation/suites/{suite.suite_id}/cases",
+            json={
+                "name": f"Max turns {unique_id}",
+                "branch_ids": "*",
+                "max_turns": 1,
+                "turns": [
+                    {"input": {"type": "text", "content": "first"}},
+                    {"input": {"type": "text", "content": "second"}},
+                ],
+                "sort_order": 2,
+            },
+        )
+        assert max_turns_case.status_code == 200, max_turns_case.text
 
-            no_check_run = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {
-                        "type": "cases",
-                        "case_ids": [EvaluationCase.model_validate(no_check_case.json()).case_id],
-                    },
+        no_check_run = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {
+                    "type": "cases",
+                    "case_ids": [EvaluationCase.model_validate(no_check_case.json()).case_id],
                 },
-            )
-            assert no_check_run.status_code == 200, no_check_run.text
-            created_no_check_run = EvaluationRunWithCases.model_validate(no_check_run.json())
-            no_check_payload = await _wait_for_run(client, created_no_check_run.run.run_id)
-            assert no_check_payload.run.state == EvaluationRunState.PASSED
-            assert no_check_payload.case_runs[0].scores == {"result": 10.0}
+            },
+        )
+        assert no_check_run.status_code == 200, no_check_run.text
+        created_no_check_run = EvaluationRunWithCases.model_validate(no_check_run.json())
+        no_check_payload = await wait_for_run(client, created_no_check_run.run.run_id)
+        assert no_check_payload.run.state == EvaluationRunState.PASSED
+        assert no_check_payload.case_runs[0].scores == {"result": 10.0}
 
-            max_turns_run = await client.post(
-                "/flows/api/v1/evaluation/runs",
-                json={
-                    "suite_id": suite.suite_id,
-                    "branch_id": "default",
-                    "scope": {
-                        "type": "cases",
-                        "case_ids": [EvaluationCase.model_validate(max_turns_case.json()).case_id],
-                    },
+        max_turns_run = await client.post(
+            "/flows/api/v1/evaluation/runs",
+            json={
+                "suite_id": suite.suite_id,
+                "branch_id": "default",
+                "scope": {
+                    "type": "cases",
+                    "case_ids": [EvaluationCase.model_validate(max_turns_case.json()).case_id],
                 },
-            )
-            assert max_turns_run.status_code == 200, max_turns_run.text
-            created_max_turns_run = EvaluationRunWithCases.model_validate(max_turns_run.json())
-            max_turns_payload = await _wait_for_run(client, created_max_turns_run.run.run_id)
-            assert max_turns_payload.run.state == EvaluationRunState.ERROR
-            assert max_turns_payload.case_runs[0].error is not None
-            assert "exceeded max_turns=1" in max_turns_payload.case_runs[0].error
-        finally:
-            _ = await client.delete(f"/flows/api/v1/flows/{flow_id}")
+            },
+        )
+        assert max_turns_run.status_code == 200, max_turns_run.text
+        created_max_turns_run = EvaluationRunWithCases.model_validate(max_turns_run.json())
+        max_turns_payload = await wait_for_run(client, created_max_turns_run.run.run_id)
+        assert max_turns_payload.run.state == EvaluationRunState.ERROR
+        assert max_turns_payload.case_runs[0].error is not None
+        assert "exceeded max_turns=1" in max_turns_payload.case_runs[0].error

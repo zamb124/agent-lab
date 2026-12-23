@@ -187,7 +187,7 @@ class MetaSearchService:
             return list(pool)
         settings = get_settings()
         resolution = rerank_options(None, None, settings)
-        if not resolution.enabled or resolution.url is None:
+        if not resolution.enabled:
             raise ValueError("serp refine: reranker is not configured")
         passages = [f"{item.title}\n{item.snippet}".strip() for item in pool]
         async with traced_operation(
@@ -199,14 +199,11 @@ class MetaSearchService:
             },
         ) as span:
             scores = await score_rerank_passages(
-                url=resolution.url,
                 resolution=resolution,
-                settings=settings,
                 score_cache=self._rerank_score_cache,
                 query=query,
                 passages=passages,
                 timeout_seconds=PUBLIC_SEARCH_WALL_TIME_SECONDS,
-                cost_origin="platform",
             )
             span.set_attribute("platform.search.refine_scored", len(scores))
         ordered = sorted(

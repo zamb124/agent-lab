@@ -480,9 +480,9 @@ async def test_lara_is_attached_in_all_platform_spa_shells(
     worktracker_ui: AppUI,
 ) -> None:
     page = ui_page_system
-    # LitServe UI — только company system (AuthMiddleware); worker-компании UI E2E сюда не входят.
     matrix = [
         (frontend_ui, "frontend-app", "console", "/settings"),
+        (frontend_ui, "frontend-app", "console", "/ai-router"),
         (networkle_ui, "networkle-app", "networkle", None),
         (flows_ui, "flows-app", "flows", "/flows/"),
         (sync_ui, "sync-app", "sync", None),

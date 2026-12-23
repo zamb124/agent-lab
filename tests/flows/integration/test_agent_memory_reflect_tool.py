@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """Strict-цепь reflect-tool: agent_memory ресурс → networkle_memory_reflect в tools ноды.
 
-Без моков вовсе: инъекция — детерминированная резолюция ресурсов, LLM не нужен.
+MockLLM задаёт только ответ на финальный запрос Networkle.
 (1) банк с reflect_enabled по умолчанию обязан дать tool в ноде;
 (2) reflect_enabled=false обязан убрать tool;
 (3) нода без memory-ресурса tool не получает;
@@ -10,41 +10,25 @@
 
 from __future__ import annotations
 
-from typing import cast
-
 import pytest
-from fastapi import FastAPI
 
 from apps.flows.src.models.enums import NodeType
 from apps.flows.src.models.node_config import NodeConfig, NodeLLMConfig
+from apps.flows.src.models.resource import ResourceReference
 from apps.flows.src.runtime.nodes import LlmNode
-from core.config import get_settings
-from core.types import JsonObject
+from core.types import require_json_object
 from tests.flows.agent_skills_harness import company_scope
+from tests.flows.fixtures.nodes import configured_node
 from tests.flows.fixtures.state import workflow_state
+from tests.networkle.memory_prompt import (
+    CaptureModel,
+    QueueModel,
+    all_messages_text,
+    queue_response,
+    reflect_response,
+)
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(180)]
-
-
-def _build_node(node_config: NodeConfig, di) -> LlmNode:
-    return LlmNode(
-        node_id=node_config.node_id,
-        config=cast(JsonObject, node_config.model_dump(mode="json")),
-        execution=di.node_constructor.execution_context,
-        redis_client=di.node_constructor.redis_client,
-        flow_factory=di.flow_factory,
-        networkle_client=di.node_constructor.networkle_client,
-        rag_client=di.node_constructor.rag_client,
-        namespace_service=di.node_constructor.namespace_service,
-        authz_service=di.node_constructor.authz_service,
-        tool_registry=di.tool_registry,
-        workflow_runtime=di.workflow_runtime,
-        text_transform_service=di.node_constructor.text_transform_service,
-        emitter_factory=di.node_constructor.emitter_factory,
-        llm_runtime=di.node_constructor.llm_runtime,
-        llm_models_service=di.node_constructor.llm_models_service,
-        image_gen=get_settings().image_gen,
-    )
 
 
 def _config_with_memory(unique_id: str, namespace: str, *, reflect_enabled: bool | None) -> NodeConfig:
@@ -60,16 +44,20 @@ def _config_with_memory(unique_id: str, namespace: str, *, reflect_enabled: bool
         tools=[],
         llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         resources={
-            "memory": {
+            "memory": ResourceReference.model_validate({
                 "resource_type": "agent_memory",
                 "config": memory_config,
-            },
+            }),
         },
     )
 
 
+@pytest.mark.real_taskiq
+@pytest.mark.no_test_doubles(allow_mock_llm=True)
+@pytest.mark.usefixtures("networkle_service")
 async def test_reflect_tool_injected_by_default_removed_when_disabled(
-    app: FastAPI,
+    mock_llm_redis: QueueModel,
+    mock_llm_capture: CaptureModel,
     unique_id: str,
     di,
     networkle_di,
@@ -78,14 +66,14 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
     flow_id = f"reflect_flow_{unique_id}"
     namespace = f"reflect-mem-{unique_id}"
 
-    async with company_scope(company_id, unique_id, di=di):
+    async with company_scope(company_id, unique_id, di=di) as actor:
         _ = await networkle_di.namespace_template_service.ensure_namespace_from_template(
             namespace, None, "agent_memory"
         )
-        state = workflow_state(flow_id=flow_id, unique_id=unique_id, content="привет")
+        state = workflow_state(flow_id=flow_id, unique_id=unique_id, user_id=actor.user_id, content="привет")
 
         # (1) дефолт: reflect_enabled не задан — tool обязан быть
-        node_default = _build_node(_config_with_memory(unique_id, namespace, reflect_enabled=None), di)
+        node_default = configured_node(di, LlmNode, _config_with_memory(unique_id, namespace, reflect_enabled=None))
         tools_default = await node_default.get_tools(state)
         names_default = {tool.name for tool in tools_default}
         assert "networkle_memory_reflect" in names_default, (
@@ -93,7 +81,7 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
         )
 
         # (2) reflect_enabled=false — tool обязан исчезнуть
-        node_off = _build_node(_config_with_memory(unique_id, namespace, reflect_enabled=False), di)
+        node_off = configured_node(di, LlmNode, _config_with_memory(unique_id, namespace, reflect_enabled=False))
         tools_off = await node_off.get_tools(state)
         names_off = {tool.name for tool in tools_off}
         assert "networkle_memory_reflect" not in names_off, (
@@ -110,40 +98,26 @@ async def test_reflect_tool_injected_by_default_removed_when_disabled(
             tools=[],
             llm=NodeLLMConfig(provider="mock", model="mock-gpt-4"),
         )
-        node_bare = _build_node(bare_config, di)
+        node_bare = configured_node(di, LlmNode, bare_config)
         tools_bare = await node_bare.get_tools(state)
         names_bare = {tool.name for tool in tools_bare}
         assert "networkle_memory_reflect" not in names_bare, (
             f"networkle_memory_reflect протёк в ноду без memory-ресурса; tools={sorted(names_bare)}"
         )
 
-        # (4) strict исполнение: tool доходит до реального NETWORKLE reflect endpoint —
-        # перехват метода класса клиента доказывает связку wrapper→client→REST
-        from core.clients.networkle_client import NetworkleClient
-
-        reflect_calls: list[dict] = []
-        original_reflect = NetworkleClient.reflect_namespace
-
-        async def spy_reflect(self, payload):
-            reflect_calls.append(payload if isinstance(payload, dict) else payload.model_dump(mode="json"))
-            raise RuntimeError("probe-stop-before-real-a2a")
-
-        NetworkleClient.reflect_namespace = spy_reflect  # type: ignore[assignment]
-        try:
-            tool = next(t for t in tools_default if t.name == "networkle_memory_reflect")
-            try:
-                await tool.run(
-                    {"namespace": namespace, "query": "что известно о регламенте?"},
-                    state,
-                )
-            except RuntimeError as exc:
-                assert "probe-stop-before-real-a2a" in str(exc), f"неожиданная ошибка tool: {exc}"
-        finally:
-            NetworkleClient.reflect_namespace = original_reflect  # type: ignore[assignment]
-
-        assert len(reflect_calls) == 1, f"reflect не дошёл до клиента; calls={len(reflect_calls)}"
-        assert reflect_calls[0]["namespace"] == namespace
-        assert reflect_calls[0]["query"] == "что известно о регламенте?"
+        query = f"Что известно о регламенте {unique_id}?"
+        answer = f"В банке {unique_id} нет сведений."
+        await queue_response(mock_llm_redis, reflect_response(answer, [], confidence=0.0, insufficient=True))
+        tool = next(t for t in tools_default if t.name == "networkle_memory_reflect")
+        result = require_json_object(await tool.run({"namespace": namespace, "query": query}, state))
+        assert result["namespace"] == namespace
+        assert result["answer"] == answer
+        assert result["insufficient_evidence"] is True
+        assert result["citations"] == []
+        assert result["retrieved_count"] == 0
+        calls = await mock_llm_capture()
+        assert len(calls) == 1
+        assert query in all_messages_text(dict(calls[0])).splitlines()
 
 
 @pytest.mark.no_test_doubles
@@ -155,11 +129,11 @@ async def test_read_only_publication_does_not_enable_reflect(di) -> None:
         prompt="Answer.",
         tools=[],
         resources={
-            "knowledge": {
+            "knowledge": ResourceReference.model_validate({
                 "resource_type": "agent_memory",
                 "config": {"publication_id": "handbook", "revision": 1},
-            },
+            }),
         },
     )
-    node = _build_node(config, di)
+    node = configured_node(di, LlmNode, config)
     assert "networkle_memory_reflect" not in {tool.name for tool in await node.get_tools()}

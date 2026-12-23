@@ -1,6 +1,6 @@
 """E2E realtime-сценарии sync через настоящий WebSocket.
 
-Все тесты идут через `sync_service` (uvicorn на 127.0.0.1:9005) и
+Все тесты идут через `sync_service` (Granian на 127.0.0.1:9005) и
 `sync_worker` (TaskIQ); никаких моков, monkeypatch или подмен внутренностей.
 
 Для каждого сценария:

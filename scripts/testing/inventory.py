@@ -15,52 +15,19 @@ from pydantic import BaseModel, Field, TypeAdapter
 _TEST = re.compile(rb"(?m)^\s*(?:async\s+)?def\s+test_")
 
 
-def required_full_steps() -> set[str]:
-    """Independent acceptance criteria, including jobs that never submitted a result."""
-    from scripts.gates.registry import GATES
+def functional_steps() -> set[str]:
+    """All test suites and receipts required for the functional time budget."""
     from scripts.testing.profiles import device_cases
 
     required = {
-        "stack-wait",
-        "resources",
-        "stack",
-        "pytest",
-        "evidence",
-        "cleanup",
-        "coverage-reset",
-        "coverage",
-        "files-matrix",
-        "desktop-matrix",
-        "sandbox-matrix",
-        "sandbox-kit",
-        "web-prepare",
-        "ui-typecheck",
-        "sdk-build",
-        "sdk-test",
-        "desktop-prepare",
-        "desktop-binary",
-        "desktop-updater",
-        "ruff",
-        "basedpyright",
-        "lint-router",
-        "lint-sandbox",
-        "capabilities",
-        "wire",
-        "lighthouse",
-        "k6-smoke",
-        "k6-local",
-        "k6-hard",
-        "kata_load",
-        "sandbox_load",
-        "latency-hot",
-        "latency-transport",
+        "stack", "pytest", "evidence", "desktop-matrix", "sandbox-matrix", "sandbox-kit",
+        "web-prepare", "mobile-prepare", "ios-driver", "sdk-build", "sdk-test", "desktop-prepare", "desktop-binary",
+        "desktop-updater", "android-fcm",
     }
     for target in ("sandbox-rust", "router-rust", "desktop-rust", "desktop-doc"):
         required.update((target, f"{target}-list", f"{target}-evidence"))
-    for suite in ("node", "unit", "browser", "touch", "worktracker-load"):
+    for suite in ("node", "unit", "browser", "touch"):
         required.update((suite, f"{suite}-evidence"))
-    # MobileDiscoveryTest is part of the pytest collection.
-    required.update(f"gate-{gate.name}" for gate in GATES if gate.name != "repo.mobile_stores")
     for platform in ("ios", "android"):
         for case in device_cases(platform):
             name = f"{platform}-{case.name}"
@@ -70,10 +37,84 @@ def required_full_steps() -> set[str]:
     return required
 
 
+def required_full_steps() -> set[str]:
+    """Load, audits and reporting remain mandatory for a full pass."""
+    from scripts.gates.registry import GATES
+    from scripts.testing.profiles import STRESS_PROFILES
+
+    required = functional_steps() | {
+        "stack-wait", "resources", "cleanup", "coverage-reset", "coverage", "files-matrix",
+        "ui-typecheck", "ruff", "basedpyright", "lint-router", "lint-sandbox", "capabilities", "wire",
+        "lighthouse", "worktracker-load", "worktracker-load-evidence", "k6-build",
+        *(f"k6-{profile}{suffix}" for profile in STRESS_PROFILES for suffix in ("", "-evidence")),
+        "kata_load", "sandbox_load", "latency-hot", "latency-transport",
+    }
+    # MobileDiscoveryTest is part of the pytest collection.
+    required.update(f"gate-{gate.name}" for gate in GATES if gate.name != "repo.mobile_stores")
+    return required
+
+
+class StressMetric(BaseModel):
+    values: dict[str, float]
+
+
+class StressReport(BaseModel):
+    stress_cases: list[str]
+    metrics: dict[str, StressMetric]
+
+
+def verify_stress(path: Path) -> int:
+    report = StressReport.model_validate_json(path.read_bytes(), strict=True)
+    metrics = report.metrics
+    branches = set(report.stress_cases)
+    if not branches or "" in branches or len(branches) != len(report.stress_cases):
+        raise ValueError("invalid k6 case inventory")
+
+    def count(name: str) -> int:
+        if name not in metrics:
+            return 0
+        value = metrics[name].values.get("count")
+        if value is None or not value.is_integer() or value < 0:
+            raise ValueError(f"invalid k6 count for {name}")
+        return int(value)
+
+    started = count("stress_a2a_started")
+    completed = count("stress_a2a_completed")
+    iterations = count("iterations")
+    dropped = count("dropped_iterations")
+    outcomes = ("submit_error", "unexpected_state", "timeout")
+    prefixes = tuple(f"stress_{kind}__" for kind in ("started", "completed", *outcomes))
+    observed = {
+        name.split("__", 1)[1] for name in metrics if name.startswith(prefixes)
+    }
+    explanations: list[str] = []
+    branch_starts = 0
+    problems = [f"unexpected={branch}" for branch in sorted(observed - branches)]
+    for branch in sorted(branches):
+        sent = count(f"stress_started__{branch}")
+        done = count(f"stress_completed__{branch}")
+        branch_starts += sent
+        failures = {kind: count(f"stress_{kind}__{branch}") for kind in outcomes}
+        remaining = sent - done - sum(failures.values())
+        if not sent or done != sent or remaining:
+            problems.append(f"{branch}={done}/{sent}")
+            failures["unfinished" if remaining >= 0 else "excess"] = abs(remaining)
+            breakdown = ",".join(f"{key}={value}" for key, value in failures.items() if value)
+            if breakdown:
+                explanations.append(f"{branch}({breakdown})")
+    if branch_starts != started:
+        problems.append(f"branch starts={branch_starts}/{started}")
+    if problems or not started or dropped or started != completed or started != iterations:
+        detail = " ".join(problems + explanations)
+        raise ValueError(f"k6 {started=} {completed=} {iterations=} {dropped=} {detail}".rstrip())
+    return completed
+
+
 class Receipt(BaseModel):
     collected: int
     executed: int
     failed: list[str]
+    lost_workers: list[str]
     missing: list[str]
     complete: bool
     duplicates: int
@@ -82,14 +123,49 @@ class Receipt(BaseModel):
     subtests: dict[str, list[str]]
 
 
+def _interrupted_progress(directory: Path, ids: list[str]) -> str:
+    """Worker timings diagnose an interrupted run. They can never certify it."""
+    event = TypeAdapter(dict[str, object])
+    seen: set[str] = set()
+    finished: set[str] = set()
+    damaged = 0
+    for log in directory.glob("platform_test_timing_*/*.jsonl"):
+        if log.name.endswith(".waits.jsonl"):
+            continue
+        with log.open("rb") as stream:
+            for line in stream:
+                try:
+                    row = event.validate_json(line, strict=True)
+                except ValueError:
+                    damaged += 1
+                    continue
+                node = row.get("nodeid")
+                if row.get("kind") != "phase" or not isinstance(node, str):
+                    continue
+                seen.add(node)
+                if row.get("phase") == "teardown":
+                    finished.add(node)
+    expected = set(ids)
+    return (
+        f"Missing results.json. Worker logs: collected={len(ids)} teardown={len(expected & finished)} "
+        f"unfinished={len((expected & seen) - finished)} unseen={len(expected - seen)} "
+        f"unexpected={len(seen - expected)} malformed={damaged}"
+    )
+
+
 def verify_pytest(root: Path, directory: Path, inventory: PytestInventory) -> Receipt:
     """Check the controller, collected IDs and independent JUnit output together."""
     from scripts.testing.evidence import NODE_PROPERTY, SUBTEST_PROPERTY, failed_nodes
 
-    summary = Receipt.model_validate_json((directory / "results.json").read_bytes(), strict=True)
     ids = TypeAdapter(list[str]).validate_json(
         (directory / "collected.json").read_bytes(), strict=True
     )
+    receipt = directory / "results.json"
+    if not receipt.is_file():
+        raise ValueError(_interrupted_progress(directory, ids))
+    summary = Receipt.model_validate_json(receipt.read_bytes(), strict=True)
+    if summary.lost_workers:
+        raise ValueError(f"Lost pytest workers: {summary.lost_workers}")
     inventory.require_unchanged(root)
     missing = inventory.missing(ids)
     if missing:
@@ -318,11 +394,11 @@ def expected_web(root: Path, name: str) -> set[tuple[str, str]]:
         return {("chromium", path) for path in sources}
     if name != "touch":
         raise ValueError(name)
-    touch = _files(root, "tests/frontend_core/touch") | {
-        "tests/ui/design-system/components/platform-field-array/contract.spec.ts",
-        "tests/frontend_core/browser/office/document-editor-stage.spec.ts",
-        "tests/frontend_core/browser/stock/tsd-commit-opacity.spec.ts",
-    }
+    shared = TypeAdapter(list[str]).validate_json(Path(__file__).with_name("touch-shared.json").read_bytes(), strict=True)
+    touch = _files(root, "tests/frontend_core/touch")
+    if not shared or len(shared) != len(set(shared)) or touch.intersection(shared):
+        raise ValueError("Empty or duplicate touch spec inventory")
+    touch.update(shared)
     return {(browser, path) for browser in ("chromium", "webkit") for path in touch}
 
 

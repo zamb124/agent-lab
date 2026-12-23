@@ -1,4 +1,4 @@
-"""Нарезка FileExtract (Chonkie + fixed-token tiktoken strategy)."""
+"""Нарезка FileExtract (tiktoken и tree-sitter)."""
 
 from .split import (
     resolve_split_config,

@@ -16,8 +16,6 @@
     "main": {
       "node_id": "example_main_agent",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -25,8 +23,6 @@
     "direct_subflow": {
       "node_id": "example_subflow",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -34,8 +30,6 @@
     "explicit_loop": {
       "node_id": "explicit_finish_agent",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -43,8 +37,6 @@
     "explicit_relaxed": {
       "node_id": "explicit_relaxed_agent",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -154,9 +146,7 @@
             "ask_user"
           ],
           "llm": {
-            "model": "auto",
-            "temperature": 0.3,
-            "provider": "linnex_llm"
+            "temperature": 0.3
           },
           "node_type": "llm_node"
         }
@@ -192,8 +182,6 @@
         "hitl_tool_main": {
           "node_id": "example_hitl_tool_agent",
           "llm": {
-            "provider": "linnex_llm",
-            "model": "auto",
             "temperature": 0.2
           },
           "node_type": "llm_node"
@@ -245,8 +233,6 @@
         "gdocs_main": {
           "node_id": "example_gdocs_agent",
           "llm": {
-            "provider": "linnex_llm",
-            "model": "auto",
             "temperature": 0.2
           },
           "node_type": "llm_node"

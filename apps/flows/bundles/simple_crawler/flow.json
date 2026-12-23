@@ -1,7 +1,7 @@
 {
   "flow_id": "simple_crawler",
   "name": "Simple crawler (rag-first, browser snapshot)",
-  "description": "RAG-first: namespace и первичный поиск до браузера. Если в RAG уже есть релевантные чанки — сразу финальный ответ (LLM с инструментом `simple_crawler_rag_search` в session namespace) без DuckDuckGo и краула. Иначе — LLM-план запросов; веб-этап вызывает platform tools `browser_duckduckgo_links_batch` и `browser_page_snapshot`, затем `rag_add_text` индексирует собранные markdown-документы; после этого тот же финальный LLM вызывает поиск в том же namespace. Семантические эмбеддинги для pgvector ожидаются от локального LitServe: в конфигурации процессов `rag` и `rag_worker` задайте `rag.embedding.provider` = `provider_litserve`, `rag.embedding.api.model` и размерность как в `variables` бандла (`rag_embedding_model`, `rag_embedding_dimension`), URL LitServe — `server.provider_litserve_service_url` (канон локальной разработки: порт 8014).",
+  "description": "RAG-first: namespace и первичный поиск до браузера. Если в RAG уже есть релевантные чанки — сразу финальный ответ (LLM с инструментом `simple_crawler_rag_search` в session namespace) без DuckDuckGo и краула. Иначе — LLM-план запросов; веб-этап вызывает platform tools `browser_duckduckgo_links_batch` и `browser_page_snapshot`, затем `rag_add_text` индексирует собранные markdown-документы; после этого тот же финальный LLM вызывает поиск в том же namespace. Семантические эмбеддинги для pgvector ожидаются от локального Inference: в конфигурации процессов `rag` и `rag_worker` задайте `rag.embedding.provider` = `inference`, `rag.embedding.api.model` и размерность как в `variables` бандла (`rag_embedding_model`, `rag_embedding_dimension`). Запросы к модели проходят через Router.",
   "tags": [
     "crawler",
     "browser",
@@ -15,14 +15,12 @@
   "entry": "bootstrap_session",
   "nodes": {
     "bootstrap_session": {
-      "code": "async def run(args, state):\n    session_id = state.session_id\n    if not isinstance(session_id, str) or session_id.strip() == \"\":\n        raise ValueError(\"session_id обязателен для simple_crawler\")\n    sid = session_id.strip()\n    merged_vars = dict(state.variables or {})\n    merged_vars.setdefault(\"rag_embedding_provider\", \"provider_litserve\")\n    merged_vars.setdefault(\"rag_embedding_model\", \"qwen/qwen3-embedding-0.6b\")\n    merged_vars.setdefault(\"rag_embedding_dimension\", 1024)\n    state.variables = merged_vars\n    state[\"rag_namespace_id\"] = f\"simple_crawler:{sid}\"\n    state[\"rag_collection_id\"] = \"session\"\n    state[\"search_links\"] = []\n    state[\"search_queries\"] = []\n    return state",
+      "code": "async def run(args, state):\n    session_id = state.session_id\n    if not isinstance(session_id, str) or session_id.strip() == \"\":\n        raise ValueError(\"session_id обязателен для simple_crawler\")\n    sid = session_id.strip()\n    merged_vars = dict(state.variables or {})\n    merged_vars.setdefault(\"rag_embedding_provider\", \"inference\")\n    merged_vars.setdefault(\"rag_embedding_model\", \"qwen/qwen3-embedding-0.6b\")\n    merged_vars.setdefault(\"rag_embedding_dimension\", 1024)\n    state.variables = merged_vars\n    state[\"rag_namespace_id\"] = f\"simple_crawler:{sid}\"\n    state[\"rag_collection_id\"] = \"session\"\n    state[\"search_links\"] = []\n    state[\"search_queries\"] = []\n    return state",
       "node_type": "code"
     },
     "plan_queries": {
       "prompt": "Сгенерируй ровно 3 поисковых запроса по вопросу пользователя. Верни строго JSON без markdown: {\"queries\":[\"...\",\"...\",\"...\"]}",
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -76,8 +74,6 @@
         }
       ],
       "llm": {
-        "provider": "linnex_llm",
-        "model": "auto",
         "temperature": 0.2
       },
       "node_type": "llm_node"
@@ -146,7 +142,7 @@
     "crawl_pages_limit": 5,
     "search_links_per_query": 5,
     "search_queries_count": 3,
-    "rag_embedding_provider": "provider_litserve",
+    "rag_embedding_provider": "inference",
     "rag_embedding_model": "qwen/qwen3-embedding-0.6b",
     "rag_embedding_dimension": 1024
   }

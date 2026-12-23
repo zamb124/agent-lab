@@ -11,7 +11,8 @@ from core.files.create_spec import FileCreateSpec
 from core.files.models import FileRecord
 from core.files.object_storage import PLATFORM_STORAGE_ID, ObjectStorage
 from core.files.object_store.ssrf import assert_company_endpoint
-from tests.files.object_storage import bind_company, ensure_bucket
+from tests.files.object_storage import bind_company
+from tests.fixtures.s3 import ensure_bucket
 
 
 def _spec(kind: str) -> FileCreateSpec:

@@ -67,6 +67,9 @@ class RouterEgress:
         self.pool: ProxyPool = pool
         self.preference: EgressRoutePreference = preference
 
+    def inference_path(self) -> NetworkPath:
+        return NetworkPath(network=self.network, origin=_digest("router:inference"))
+
     async def select(
         self, endpoint: str, approved: Sequence[str] | None, *, previous: NetworkPath | None = None,
     ) -> tuple[NetworkPath, JsonObject]:

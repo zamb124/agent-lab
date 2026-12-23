@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import time
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlparse
@@ -15,9 +15,9 @@ import httpx2
 from docx import Document
 from playwright.async_api import Locator, Page, expect
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
 
+from core.models.flow_ui_share import FlowUIShareGrant
+from core.utils.time import utcnow
 from tests.ui.e2e.ui_e2e_pwa import ui_e2e_dismiss_pwa_install_banner
 from tests.ui.harness import AppUI, ui_click_and_wait_bus_op, ui_set_platform_field
 from tests.ui.scenario_doc import ELEMENT_IS_PAINTED_JS, LOADING_SELECTOR
@@ -33,9 +33,21 @@ def flows_doc_flow_id(prefix: str, unique_id: str) -> str:
     return f"{prefix}_{safe}"
 
 
+def flows_loopback(origin: str) -> tuple[str, dict[str, str]]:
+    """Keep the test tenant in Host without resolving a public wildcard DNS name."""
+    url = urlparse(origin)
+    if url.scheme == "http" and url.port and url.hostname and (
+        url.hostname in {"localhost", "lvh.me"} or url.hostname.endswith((".localhost", ".lvh.me"))
+    ):
+        return f"http://127.0.0.1:{url.port}", {"Host": url.netloc}
+    return origin, {}
+
+
 def _flows_client(origin: str, auth_token: str) -> httpx2.AsyncClient:
+    base_url, headers = flows_loopback(origin)
     return httpx2.AsyncClient(
-        base_url=origin,
+        base_url=base_url,
+        headers=headers,
         cookies={"auth_token": auth_token},
         timeout=60.0,
     )
@@ -797,27 +809,11 @@ async def flows_chat_create_share(
 
 async def flows_expire_share_grant(grant_id: str) -> None:
     """Mark grant expired in real flows DB (no mocks)."""
-    database_url = os.environ.get("DATABASE__FLOWS_URL")
-    if not isinstance(database_url, str) or database_url.strip() == "":
-        raise AssertionError("DATABASE__FLOWS_URL required to expire Flow UI share grant")
-    engine = create_async_engine(database_url)
-    try:
-        async with engine.begin() as connection:
-            result = await connection.execute(
-                text(
-                    "UPDATE flow_ui_share_grants "
-                    "SET expires_at = NOW() - INTERVAL '1 minute' "
-                    "WHERE grant_id = :grant_id AND revoked_at IS NULL"
-                ),
-                {"grant_id": grant_id},
-            )
-            if result.rowcount != 1:
-                raise AssertionError(
-                    f"flow_ui_share_grants expire updated {result.rowcount} rows "
-                    f"for grant_id={grant_id!r}"
-                )
-    finally:
-        await engine.dispose()
+    updated = await FlowUIShareGrant.objects.filter(grant_id=grant_id, revoked_at=None).update(
+        expires_at=utcnow() - timedelta(minutes=1),
+    )
+    if updated != 1:
+        raise AssertionError(f"Expected to expire exactly one active grant {grant_id!r}, updated {updated}")
 
 
 INTERFACE_PAGE_TAB_SELECTOR = 'flows-interface-pages-tabs .tab[role="tab"]'
@@ -1153,32 +1149,16 @@ async def flows_drop_node(
     return node_id
 
 
-async def flows_select_canvas_node(page: Page, node_id: str) -> None:
-    """Выбирает ноду через editor.selectNode (SVG data-node-id может отставать)."""
+async def flows_select_canvas_node(page: Page, node_id: str) -> Locator:
+    """Select once. A second click on the canvas can hit the newly opened inspector."""
     await flows_e2e_switch_editor_layout(page, "canvas")
     canvas = page.locator("flows-flow-canvas").first
     await expect(canvas).to_be_visible(timeout=5_000)
-    await canvas.evaluate(
-        """
-        (el, selectedNodeId) => {
-            if (!el || !el._editor || typeof el._editor.selectNode !== 'function') {
-                throw new Error('flows-flow-canvas.selectNode unavailable');
-            }
-            if (typeof el._branchData === 'function') {
-                const data = el._branchData();
-                const nodes = data && data.nodes && typeof data.nodes === 'object' ? data.nodes : {};
-                if (!Object.prototype.hasOwnProperty.call(nodes, selectedNodeId)) {
-                    throw new Error(`node ${selectedNodeId} missing in branchData`);
-                }
-            }
-            el._editor.selectNode({ nodeId: selectedNodeId });
-        }
-        """,
-        node_id,
-    )
-    node = page.locator(f"flows-flow-canvas g.node[data-node-id='{node_id}']").first
-    if await node.count() > 0 and await node.is_visible():
-        await node.dblclick(force=True)
+    await flows_wait_node_in_branch_data(page, node_id)
+    await canvas.evaluate("(el, nodeId) => el._editor.selectNode({ nodeId })", node_id)
+    floating = page.locator(f"flows-floating-panel[panel-id='{node_id}'][show-backdrop]")
+    await expect(floating).to_be_visible(timeout=5_000)
+    return floating
 
 
 async def flows_canvas_node_ids(page: Page) -> list[str]:
@@ -1378,42 +1358,6 @@ async def flows_wait_node_in_branch_data(
     )
 
 
-async def _flows_expand_collapsed_node_panel(page: Page, node_id: str) -> None:
-    """Если floating-панель ноды свернута — восстанавливает (иначе editor slot пуст)."""
-    collapsed = page.locator(f"flows-floating-panel[panel-id='{node_id}'][data-collapsed]").first
-    if await collapsed.count() == 0 or not await collapsed.is_visible():
-        return
-    restore = collapsed.locator(
-        'platform-button[aria-label*="restore" i], '
-        'platform-button[aria-label*="Restore" i], '
-        'platform-button[aria-label*="Развернуть"], '
-        'platform-button[aria-label*="восстанов"]'
-    ).first
-    if await restore.count() > 0:
-        await restore.evaluate("(el) => el.click()")
-    else:
-        await page.locator("flows-flow-canvas").first.evaluate(
-            """
-            (el, selectedNodeId) => {
-                if (!el || !el._editor || typeof el._editor.selectNode !== 'function') {
-                    throw new Error('flows-flow-canvas.selectNode unavailable');
-                }
-                el._editor.selectNode({ nodeId: selectedNodeId });
-                if (typeof el._editor.setPropertyPanelLayout === 'function') {
-                    el._editor.setPropertyPanelLayout({
-                        nodeId: selectedNodeId,
-                        layout: { collapsed: false },
-                    });
-                }
-            }
-            """,
-            node_id,
-        )
-    await expect(
-        page.locator(f"flows-floating-panel[panel-id='{node_id}'][show-backdrop]").first
-    ).to_be_visible(timeout=5_000)
-
-
 async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
     """Открывает редактор ноды: Agent Focus studio или floating-панель на канве."""
     await flows_dismiss_blocking_overlays(page)
@@ -1453,9 +1397,7 @@ async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
             except AssertionError:
                 await flows_e2e_switch_editor_layout(page, "canvas")
 
-    await flows_e2e_switch_editor_layout(page, "canvas")
-    await flows_wait_node_in_branch_data(page, node_id)
-    floating = page.locator(f"flows-floating-panel[panel-id='{node_id}'][show-backdrop]").first
+    floating = await flows_select_canvas_node(page, node_id)
     node_editor = floating.locator(
         "flows-llm-node-editor, "
         "flows-reflection-node-editor, "
@@ -1469,23 +1411,6 @@ async def flows_open_node_editor(page: Page, node_id: str) -> Locator:
         "flows-resource-node-editor, "
         "flows-base-node-editor"
     ).first
-    if await floating.count() > 0 and await floating.is_visible() and await node_editor.count() > 0:
-        await expect(node_editor).to_be_visible(timeout=2_000)
-        return floating
-    await flows_close_floating_panel(page)
-    deadline = time.monotonic() + 8.0
-    while time.monotonic() < deadline:
-        await flows_select_canvas_node(page, node_id)
-        await _flows_expand_collapsed_node_panel(page, node_id)
-        await asyncio.sleep(0.15)
-        if (
-            await floating.count() > 0
-            and await floating.is_visible()
-            and await node_editor.count() > 0
-            and await node_editor.is_visible()
-        ):
-            return floating
-    await expect(floating).to_be_visible(timeout=5_000)
     await expect(node_editor).to_be_visible(timeout=5_000)
     return floating
 
@@ -2214,9 +2139,14 @@ async def flows_open_durable_history_modal(page: Page) -> Locator:
     return modal
 
 
-async def flows_chat_wait_reply(page: Page, text_pattern: str) -> None:
-    reply = page.get_by_text(re.compile(text_pattern)).first
-    await expect(reply).to_be_visible(timeout=120_000)
+async def flows_chat_wait_reply(chat: Locator, text: str, *, timeout: float) -> Locator:
+    reply = chat.get_by_text(text, exact=True)
+    failure = chat.locator('.bubble.error[role="alert"]:visible')
+    await expect(reply.or_(failure).first).to_be_visible(timeout=timeout)
+    if await failure.count():
+        raise AssertionError(f"Chat reported a failed turn while waiting for {text!r}")
+    await expect(reply).to_be_visible()
+    return reply
 
 
 async def flows_open_evaluation_from_editor(page: Page, flows_ui: AppUI, flow_id: str) -> None:

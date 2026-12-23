@@ -38,14 +38,12 @@ class ToolTagGroup(PlatformModel):
 
     @classmethod
     async def list_by_tag_asc(cls, *, limit: int = 200, offset: int = 0) -> list[Self]:
-        """Окно групп, после чтения сортировка по tag ASC. limit < 1 и offset < 0 — ValueError."""
+        """Сначала сортируем по уникальному тегу, затем извлекаем страницу."""
         if limit < 1:
             raise ValueError("limit must be >= 1")
         if offset < 0:
             raise ValueError("offset must be >= 0")
-        groups = await cls.objects.limit(limit).offset(offset).all()
-        groups.sort(key=lambda item: item.tag)
-        return groups
+        return await cls.objects.order_by("tag").limit(limit).offset(offset).all()
 
 
 class ToolTagGroupDescribeResult(BaseModel):

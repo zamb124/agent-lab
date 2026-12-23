@@ -11,14 +11,11 @@ from __future__ import annotations
 import pytest
 
 from apps.flows.tools.files.files import read_file
-from core.clients.sandbox_client import SandboxClient
-from core.clients.service_client import ServiceClient
 from core.files.reader import FileReader
 from core.files.reader.models import ReadFileArgs
 from core.types import JsonObject, require_json_object
 from tests.core.files.corpus.e2e_helpers import (
     assert_files_read_envelope_body,
-    bind_persisted_user,
     capability_files_read_request,
     read_file_kwargs_for_entry,
 )
@@ -26,10 +23,8 @@ from tests.core.files.corpus.helpers import require_heic_entry_supported
 from tests.core.files.corpus.manifest import POSITIVE, CorpusFile
 from tests.core.files.corpus.read_helpers import require_corpus_bytes, store_corpus_in_files_service
 from tests.fixtures.s3 import require_s3_configured
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
 
 _MOCK_VISION_TEXT = "MOCK_VISION"
 
@@ -41,12 +36,11 @@ _POSITIVE_E2E: tuple[CorpusFile, ...] = tuple(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", _POSITIVE_E2E, ids=lambda entry: entry.relative_path)
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_capability_files_read_corpus_file(
     sandbox_client,
     frontend_di,
     system_user_id: str,
-    unique_id: str,
     mock_llm_redis,
     entry: CorpusFile,
 ) -> None:
@@ -56,11 +50,7 @@ async def test_capability_files_read_corpus_file(
     if entry.uses_vision_llm:
         await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
-    file_ref = await store_corpus_in_files_service(
-        frontend_di,
-        entry,
-        unique_id=unique_id,
-    )
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
     assert file_ref.file_id is not None
 
     read_kwargs = read_file_kwargs_for_entry(entry)
@@ -81,27 +71,22 @@ async def test_capability_files_read_corpus_file(
 @pytest.mark.asyncio
 @pytest.mark.parametrize("entry", _POSITIVE_E2E, ids=lambda entry: entry.relative_path)
 @pytest.mark.timeout(300)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_read_file_tool_corpus_file(
+    builtin_tool: BuiltinTool,
     frontend_di,
-    system_user_id: str,
-    unique_id: str,
+    signed_tool_actor: str,
     mock_llm_redis,
     entry: CorpusFile,
 ) -> None:
     """read_file tool на каждом файле корпуса через ExecutionState.files."""
-    bind_persisted_user(system_user_id)
     require_s3_configured()
     require_heic_entry_supported(entry.relative_path)
     if entry.uses_vision_llm:
         await mock_llm_redis([{"type": "text", "content": _MOCK_VISION_TEXT}] * 8)
 
-    file_ref = await store_corpus_in_files_service(
-        frontend_di,
-        entry,
-        unique_id=unique_id,
-    )
-    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=system_user_id)
+    file_ref = await store_corpus_in_files_service(frontend_di, entry)
+    state = workflow_state(flow_id="files_read_e2e_flow", files=[file_ref], user_id=signed_tool_actor)
     read_kwargs = read_file_kwargs_for_entry(entry)
     tool_payload: JsonObject = {
         "names": [file_ref.original_name],
@@ -111,7 +96,7 @@ async def test_read_file_tool_corpus_file(
         tool_payload["vision_prompt"] = read_kwargs.vision_prompt
         tool_payload["image_mode"] = "describe"
     payload = require_json_object(
-        await read_file.with_dependencies(_PEER_CLIENTS).run(tool_payload, state),
+        await builtin_tool(read_file.name).run(tool_payload, state),
         "read_file.result",
     )
 
@@ -121,7 +106,7 @@ async def test_read_file_tool_corpus_file(
 
 @pytest.mark.asyncio
 @pytest.mark.timeout(60)
-@pytest.mark.usefixtures("file_reader_billing_service")
+@pytest.mark.usefixtures("office_app")
 async def test_empty_corpus_file_read_without_storage(
     unique_id: str,
 ) -> None:

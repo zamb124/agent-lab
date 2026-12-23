@@ -8,14 +8,17 @@ from core.authz.models import AuthzObject, AuthzSubject
 from core.authz.types import AuthzConsistency, AuthzRelation
 from core.clients.mail_client import MailClient
 from core.config import get_settings
-from core.config.models import MailConfig, MailTlsConfig
+from core.config.models import MailConfig, MailLivePersonalConfig, MailTlsConfig
 from core.context import set_context
 from core.mail.models import (
     CompanyMailConnectionUpsertPayload,
     MailboxBinding,
     MailboxBindingCreatePayload,
     MailboxBindingKind,
+    MailboxSecret,
     MailProvider,
+    PersonalMailboxConnectPayload,
+    PersonalMailboxHealthcheckPayload,
 )
 from core.mail.service import MailService
 from core.models.context_models import Context
@@ -30,6 +33,20 @@ from tests.core.mail.greenmail import (
     greenmail_create_user,
 )
 from tests.fixtures.auth import set_test_company_member_roles
+
+
+def personal_payload[P: (PersonalMailboxConnectPayload, PersonalMailboxHealthcheckPayload)](
+    payload: type[P], config: MailLivePersonalConfig, secret: MailboxSecret,
+) -> P:
+    return payload(
+        email_address=secret.email_address,
+        password=secret.password,
+        imap_host=config.imap_host,
+        imap_port=config.imap_port,
+        smtp_host=config.smtp_host,
+        smtp_port=config.smtp_port,
+        use_ssl=config.use_ssl,
+    )
 
 
 async def seed_mail_company_member(
@@ -111,6 +128,17 @@ async def bind_greenmail_user(
     )
     await greenmail_create_user(binding.email_address, password)
     return GreenMailbox(company, user, service, binding, password)
+
+
+def live_mail_service(di: FlowsDi, mail: MailConfig) -> MailService:
+    """Use the app's authorization and namespace without indexing personal mail."""
+    settings = get_settings()
+    if settings.database.shared_url is None:
+        raise RuntimeError("DATABASE__SHARED_URL обязателен для mail live tests")
+    return MailService(
+        authz=di.authz_service, namespace_service=di.namespace_service,
+        mail_config=mail, calendar_sync=settings.calendar_sync,
+    )
 
 
 async def greenmail_owner(di: FlowsDi, unique_id: str, *, prefix: str) -> GreenMailbox:

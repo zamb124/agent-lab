@@ -40,27 +40,10 @@ async def networkle_http_startup(
     integration_registry: IntegrationRegistry,
     task_service: TaskService,
 ) -> None:
-    startup_context = set_context(
-        Context(
-            user=User(user_id="system", name="System"),
-            active_company=Company(company_id="system", name="System"),
-            channel="lifespan",
-        )
-    )
-    # В тест-контуре reseed+reconcile делает test-up один раз
-    # (scripts.testing.service_seed до спауна стека): каждый granian-воркер
-    # и in-process lifespan идут insert-only fast-path по CompanyMapping без
-    # очереди на pg_advisory_lock (~50s сериализовано на процесс → hang_guard)
-    # и без перетирания active-задач соседних процессов.
+    # Test workers share the single seed published after Router and Inference are ready.
     test_mode = is_testing() or in_xdist_worker()
-    try:
-        init_result = await company_init_service.initialize_company(
-            "system",
-            reseed=not test_mode,
-        )
-        logger.info("networkle.entities.system", result=init_result)
-    finally:
-        reset_context(startup_context)
+    if not test_mode:
+        await seed_system_company(company_init_service)
 
     async def _on_oauth_credential_saved(credential: IntegrationCredential) -> None:
         oauth_context = set_context(
@@ -90,9 +73,8 @@ async def networkle_http_startup(
             )
 
 
-async def networkle_test_stack_seed(company_init_service: CompanyInitService) -> None:
-    """Reseed системной компании в ``test-up``: один процесс до спауна стека
-    вместо полного reseed под ``pg_advisory_lock`` в каждом granian-воркере."""
+async def seed_system_company(company_init_service: CompanyInitService) -> None:
+    """Инициализация системной компании с индексацией через RAG и Router."""
     seed_context = set_context(
         Context(
             user=User(user_id="system", name="System"),

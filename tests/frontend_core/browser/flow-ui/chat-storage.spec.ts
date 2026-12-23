@@ -2,7 +2,7 @@ import { expect } from '../helpers/render.js';
 import { ChatStorage } from '@platform/lib/utils/chat-storage.js';
 import { platformStorageKey } from '@platform/lib/utils/storage-keys.js';
 import { flushChatStorage, prepareChatStorage, storageGet, storageRemove, storageSet } from '@platform/lib/utils/platform-storage.js';
-import { chatProfileKey, persistLlmSelection, storedLlmSelection } from '@platform/lib/flow-ui/runtime/llm-selection.js';
+import { chatProfileKey, persistLlmSelection, storedLlmSelection } from '@platform/lib/components/llm/llm-selection.js';
 
 describe('состояние диалога в IndexedDB', () => {
     const route = platformStorageKey('core', 'flow_ui.mobile_chat');

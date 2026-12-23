@@ -651,6 +651,10 @@ async def _setup_llm_context(_ctx: LiveCtx) -> JsonObject:
     return {"llm_context_resource_key": None, "flow_resources": {}, "node_resources": {}}
 
 
+async def _setup_registry_models(_ctx: LiveCtx) -> JsonObject:
+    return {"capability": "llm_chat", "provider": "openai"}
+
+
 async def _setup_prompt(_ctx: LiveCtx) -> JsonObject:
     return {"prompt": "Hello {name}", "variables": {"name": "live"}}
 
@@ -1773,7 +1777,7 @@ _CASES: dict[str, OpCase[LiveCtx]] = {
         "GET", f"{_API}/registry/providers/values", "query", empty_payload, same=True,
     ),
     "flows/registry/models_list_requested": _op(
-        "GET", f"{_API}/registry/models/values", "query", empty_payload, same=True,
+        "GET", f"{_API}/registry/models/values", "query", _setup_registry_models, same=True,
     ),
     "flows/resources/list_requested": _op("GET", f"{_API}/resources/", "query", _list_with_item(_setup_resource_item), same=True),
     "flows/resources/item_requested": _op(

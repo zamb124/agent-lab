@@ -1,9 +1,6 @@
 """Изолированные тесты TTS-клиентов.
 
-Без mocks/monkeypatching: реальный `aiohttp` сервер на свободном порту,
-TTS-клиенты ходят туда через настоящий `httpx2.AsyncClient`. Stubs
-(`YandexTTSClient`, `SberTTSClient`) проверяются на `NotImplementedError`,
-`MockTTSClient` — что отдаёт WAV-заглушку.
+HTTP-клиенты используют локальный aiohttp-сервер.
 """
 
 from __future__ import annotations
@@ -12,13 +9,11 @@ import pytest
 from aiohttp import web
 
 from core.clients.tts_client import (
-    CloudRuTTSClient,
-    LitserveTTSClient,
+    InferenceTTSClient,
     MockTTSClient,
-    SberTTSClient,
-    TTSLitserveHttpError,
+    OpenAICompatibleTTSClient,
+    TTSInferenceHttpError,
     TTSResult,
-    YandexTTSClient,
 )
 from core.utils.text_sanitize import sanitize_text_for_speech_backend
 
@@ -36,7 +31,7 @@ def _wav_header(sample_rate: int = 24000) -> bytes:
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_returns_audio_bytes(
+async def test_inference_tts_client_returns_audio_bytes(
     fake_speech_server: FakeSpeechServer, unique_id: str
 ) -> None:
     expected_audio = _wav_header() + bytes(range(64))
@@ -51,8 +46,7 @@ async def test_litserve_tts_client_returns_audio_bytes(
 
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url,
+    client = InferenceTTSClient(
         model="qwen3-tts-1.7b-customvoice-ru",
         default_voice="alloy",
         default_response_format="wav",
@@ -62,7 +56,7 @@ async def test_litserve_tts_client_returns_audio_bytes(
     result = await client.synthesize(text=f"hello {unique_id}")
 
     assert isinstance(result, TTSResult)
-    assert result.provider == "litserve"
+    assert result.provider == "inference"
     assert result.audio_bytes == expected_audio
     assert result.mime_type == "audio/wav"
     assert result.sample_rate == 24000
@@ -72,7 +66,7 @@ async def test_litserve_tts_client_returns_audio_bytes(
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_sends_utf16_sanitized_input(
+async def test_inference_tts_client_sends_utf16_sanitized_input(
     fake_speech_server: FakeSpeechServer,
 ) -> None:
     captured: dict[str, str] = {}
@@ -85,8 +79,7 @@ async def test_litserve_tts_client_sends_utf16_sanitized_input(
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
     raw = "a" + chr(0xD800) + "b"
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url,
+    client = InferenceTTSClient(
         model="qwen3-tts-1.7b-customvoice-ru",
         default_voice="alloy",
         default_response_format="wav",
@@ -98,7 +91,7 @@ async def test_litserve_tts_client_sends_utf16_sanitized_input(
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_sanitizes_voice_in_payload(
+async def test_inference_tts_client_sanitizes_voice_in_payload(
     fake_speech_server: FakeSpeechServer,
 ) -> None:
     captured: dict[str, str] = {}
@@ -110,8 +103,7 @@ async def test_litserve_tts_client_sanitizes_voice_in_payload(
 
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url,
+    client = InferenceTTSClient(
         model="qwen3-tts-1.7b-customvoice-ru",
         default_voice="alloy\u200b",
         default_response_format="wav",
@@ -124,7 +116,7 @@ async def test_litserve_tts_client_sanitizes_voice_in_payload(
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_http_error_includes_upstream_detail(
+async def test_inference_tts_client_http_error_redacts_upstream_detail(
     fake_speech_server: FakeSpeechServer, unique_id: str
 ) -> None:
     async def _handler(request: web.Request) -> web.StreamResponse:
@@ -133,52 +125,53 @@ async def test_litserve_tts_client_http_error_includes_upstream_detail(
 
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url,
+    client = InferenceTTSClient(
         model="qwen3-tts-1.7b-customvoice-ru",
         default_voice="alloy",
         default_response_format="wav",
         default_sample_rate=24000,
         timeout=10.0,
     )
-    with pytest.raises(TTSLitserveHttpError, match=f"tts-fail-{unique_id}") as excinfo:
+    with pytest.raises(TTSInferenceHttpError, match="Router HTTP 500") as excinfo:
         await client.synthesize(text=f"hello {unique_id}")
     assert excinfo.value.status_code == 500
+    assert unique_id not in str(excinfo.value)
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_platform_internal_error_appends_log_hint(
+async def test_inference_tts_client_platform_internal_error_includes_attempt(
     fake_speech_server: FakeSpeechServer, unique_id: str
 ) -> None:
     async def _handler(request: web.Request) -> web.StreamResponse:
         _ = await request.json()
         return web.json_response(
             {"detail": "Internal Server Error", "code": "internal_error"},
+            headers={"x-linnex-attempt": "a"*32},
             status=500,
         )
 
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url,
+    client = InferenceTTSClient(
         model="qwen3-tts-1.7b-customvoice-ru",
         default_voice="alloy",
         default_response_format="wav",
         default_sample_rate=24000,
         timeout=10.0,
     )
-    with pytest.raises(TTSLitserveHttpError, match=r"http_unhandled_exception"):
+    with pytest.raises(TTSInferenceHttpError, match="attempt " + "a"*32):
         await client.synthesize(text=f"hello {unique_id}")
 
 
 @pytest.mark.asyncio
-async def test_cloud_ru_tts_client_sends_authorization_and_returns_bytes(
+async def test_cloud_ru_tts_client_routes_without_supplier_key_and_returns_bytes(
     fake_speech_server: FakeSpeechServer, unique_id: str
 ) -> None:
     expected_audio = b"\xfa\xce" + unique_id.encode()
 
     async def _handler(request: web.Request) -> web.StreamResponse:
-        assert request.headers.get("Authorization") == "Bearer cloud-ru-token"
+        assert request.headers["Authorization"].startswith("Bearer ")
+        assert "cloud-ru-token" not in request.headers["Authorization"]
         body = await request.json()
         assert body["voice"] == "alloy"
         assert body["model"] == "openai/tts-1"
@@ -187,9 +180,8 @@ async def test_cloud_ru_tts_client_sends_authorization_and_returns_bytes(
 
     fake_speech_server.route("POST", "/v1/audio/speech", _handler)
 
-    client = CloudRuTTSClient(
-        api_key="cloud-ru-token",
-        base_url=f"{fake_speech_server.base_url}/v1/audio/speech",
+    client = OpenAICompatibleTTSClient(
+        byok=False,
         model="openai/tts-1",
         default_voice="alloy",
         default_response_format="mp3",
@@ -204,58 +196,39 @@ async def test_cloud_ru_tts_client_sends_authorization_and_returns_bytes(
     assert result.response_format == "mp3"
 
 
-def test_litserve_tts_client_constructor_validation() -> None:
-    with pytest.raises(ValueError, match="base_url"):
-        LitserveTTSClient(
-            base_url="", model="m", default_voice=None,
-            default_response_format="wav", default_sample_rate=24000, timeout=1.0,
-        )
+def test_inference_tts_client_constructor_validation() -> None:
     with pytest.raises(ValueError, match="model"):
-        LitserveTTSClient(
-            base_url="http://x", model="", default_voice=None,
+        InferenceTTSClient(
+            model="", default_voice=None,
             default_response_format="wav", default_sample_rate=24000, timeout=1.0,
         )
     with pytest.raises(ValueError, match="response_format"):
-        LitserveTTSClient(
-            base_url="http://x", model="m", default_voice=None,
+        InferenceTTSClient(
+            model="m", default_voice=None,
             default_response_format="", default_sample_rate=24000, timeout=1.0,
         )
     with pytest.raises(ValueError, match="sample_rate"):
-        LitserveTTSClient(
-            base_url="http://x", model="m", default_voice=None,
+        InferenceTTSClient(
+            model="m", default_voice=None,
             default_response_format="wav", default_sample_rate=0, timeout=1.0,
         )
     with pytest.raises(ValueError, match="timeout"):
-        LitserveTTSClient(
-            base_url="http://x", model="m", default_voice=None,
+        InferenceTTSClient(
+            model="m", default_voice=None,
             default_response_format="wav", default_sample_rate=24000, timeout=0.0,
         )
 
 
 @pytest.mark.asyncio
-async def test_litserve_tts_client_rejects_empty_text(
+async def test_inference_tts_client_rejects_empty_text(
     fake_speech_server: FakeSpeechServer,
 ) -> None:
-    client = LitserveTTSClient(
-        base_url=fake_speech_server.base_url, model="m", default_voice=None,
+    client = InferenceTTSClient(
+        model="m", default_voice=None,
         default_response_format="wav", default_sample_rate=24000, timeout=10.0,
     )
     with pytest.raises(ValueError, match="text is empty"):
         await client.synthesize(text="")
-
-
-@pytest.mark.asyncio
-async def test_yandex_tts_client_is_stub() -> None:
-    client = YandexTTSClient(api_key=None, folder_id=None)
-    with pytest.raises(NotImplementedError, match="yandex"):
-        await client.synthesize(text="ping")
-
-
-@pytest.mark.asyncio
-async def test_sber_tts_client_is_stub() -> None:
-    client = SberTTSClient(client_id=None, client_secret=None, scope="x")
-    with pytest.raises(NotImplementedError, match="sber"):
-        await client.synthesize(text="ping")
 
 
 @pytest.mark.asyncio

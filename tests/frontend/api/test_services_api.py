@@ -8,7 +8,7 @@ Integration тесты для API проверки статуса сервисо
 import pytest
 from httpx2 import AsyncClient
 
-EXPECTED_SERVICES = {"flows", "networkle", "rag", "sync", "office", "provider_litserve", "worktracker", "secrets"}
+EXPECTED_SERVICES = {"flows", "networkle", "rag", "sync", "office", "worktracker", "secrets"}
 
 
 @pytest.mark.asyncio
@@ -160,7 +160,7 @@ class TestServicesAPI:
         assert services_dict["rag"]["url"] == "/rag"
         assert services_dict["sync"]["url"] == "/sync"
         assert services_dict["office"]["url"] == "/office"
-        assert services_dict["provider_litserve"]["url"] == "/litserve"
+        assert "inference" not in services_dict
         assert services_dict["worktracker"]["url"] == "/worktracker"
         assert services_dict["secrets"]["url"] == "/secrets"
 

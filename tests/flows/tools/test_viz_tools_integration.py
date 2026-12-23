@@ -9,15 +9,12 @@ import pytest
 from apps.flows.src.state import ExecutionState
 from apps.flows.tools.viz.viz import create_viz, export_viz, update_viz, viz_open_file
 from core.clients.files_client import FilesClient
-from core.clients.sandbox_client import SandboxClient
 from core.clients.service_client import ServiceClient
 from core.types import require_json_object
 from core.viz.models import VIZ_CONTENT_TYPE, VizDocument, parse_viz_document_bytes
 from tests.fixtures.s3 import require_s3_configured
+from tests.fixtures.sandbox import BuiltinTool
 from tests.flows.fixtures.state import workflow_state
-
-_PEER_CLIENTS = (SandboxClient(ServiceClient()),)
-
 
 pytestmark = [pytest.mark.asyncio]
 
@@ -36,14 +33,14 @@ async def _assert_viz_on_s3(di, file_id: str) -> VizDocument:
     return document
 
 
-async def test_create_viz_mermaid_persists(app, di, unique_id: str) -> None:
+async def test_create_viz_mermaid_persists(builtin_tool: BuiltinTool, app, di, unique_id: str) -> None:
     _ = app
     require_s3_configured()
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
     title = f"Funnel {unique_id}"
     source = "flowchart TD\n  A[Start]-->B[End]"
     out = require_json_object(
-        await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(create_viz.name).run(
             {"kind": "flowchart", "title": title, "source": source},
             state,
         ),
@@ -69,7 +66,7 @@ async def test_create_viz_mermaid_persists(app, di, unique_id: str) -> None:
     assert document.spec.get("source") == source
 
 
-async def test_create_viz_echarts_persists(app, di, unique_id: str) -> None:
+async def test_create_viz_echarts_persists(builtin_tool: BuiltinTool, app, di, unique_id: str) -> None:
     _ = app
     require_s3_configured()
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
@@ -80,7 +77,7 @@ async def test_create_viz_echarts_persists(app, di, unique_id: str) -> None:
         "series": [{"type": "bar", "data": [1, 2]}],
     }
     out = require_json_object(
-        await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(create_viz.name).run(
             {"kind": "chart", "title": title, "option": option},
             state,
         ),
@@ -99,23 +96,23 @@ async def test_create_viz_echarts_persists(app, di, unique_id: str) -> None:
     assert document.spec.get("option") == option
 
 
-async def test_create_viz_rejects_invalid(app, unique_id: str) -> None:
+async def test_create_viz_rejects_invalid(builtin_tool: BuiltinTool, app, unique_id: str) -> None:
     _ = app
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
     with pytest.raises(ValueError, match="source|mermaid"):
-        _ = await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        _ = await builtin_tool(create_viz.name).run(
             {"kind": "flowchart", "title": f"Bad {unique_id}", "source": ""},
             state,
         )
     assert state.files == []
 
 
-async def test_update_viz_creates_new_version(app, di, unique_id: str) -> None:
+async def test_update_viz_creates_new_version(builtin_tool: BuiltinTool, app, di, unique_id: str) -> None:
     _ = app
     require_s3_configured()
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
     created = require_json_object(
-        await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(create_viz.name).run(
             {
                 "kind": "flowchart",
                 "title": f"V1 {unique_id}",
@@ -130,7 +127,7 @@ async def test_update_viz_creates_new_version(app, di, unique_id: str) -> None:
     assert isinstance(previous_file_id, str)
     updated_source = "flowchart TD\n  A-->B-->C"
     updated = require_json_object(
-        await update_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(update_viz.name).run(
             {"file_id": previous_file_id, "source": updated_source, "title": f"V2 {unique_id}"},
             state,
         ),
@@ -150,13 +147,13 @@ async def test_update_viz_creates_new_version(app, di, unique_id: str) -> None:
     assert previous_body != updated_body
 
 
-async def test_export_viz_svg_and_json(app, di, unique_id: str) -> None:
+async def test_export_viz_svg_and_json(builtin_tool: BuiltinTool, app, di, unique_id: str) -> None:
     _ = app
     require_s3_configured()
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
     title = f"ExportMe {unique_id}"
     created = require_json_object(
-        await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(create_viz.name).run(
             {
                 "kind": "flowchart",
                 "title": title,
@@ -170,7 +167,7 @@ async def test_export_viz_svg_and_json(app, di, unique_id: str) -> None:
     assert isinstance(file_id, str)
 
     svg_out = require_json_object(
-        await export_viz.with_dependencies(_PEER_CLIENTS).run({"file_id": file_id, "format": "svg"}, state),
+        await builtin_tool(export_viz.name).run({"file_id": file_id, "format": "svg"}, state),
         "export_viz.svg",
     )
     assert svg_out["success"] is True
@@ -184,7 +181,7 @@ async def test_export_viz_svg_and_json(app, di, unique_id: str) -> None:
     assert "<svg" in svg_text
 
     json_out = require_json_object(
-        await export_viz.with_dependencies(_PEER_CLIENTS).run({"file_id": file_id, "format": "json"}, state),
+        await builtin_tool(export_viz.name).run({"file_id": file_id, "format": "json"}, state),
         "export_viz.json",
     )
     assert json_out["success"] is True
@@ -197,12 +194,12 @@ async def test_export_viz_svg_and_json(app, di, unique_id: str) -> None:
     _ = await di.files_service.get(json_file_id)
 
 
-async def test_viz_open_file_returns_blocks(app, di, unique_id: str) -> None:
+async def test_viz_open_file_returns_blocks(builtin_tool: BuiltinTool, app, di, unique_id: str) -> None:
     _ = app
     require_s3_configured()
     state = workflow_state(flow_id="viz-flow", unique_id=unique_id, user_id="system", files=[])
     created = require_json_object(
-        await create_viz.with_dependencies(_PEER_CLIENTS).run(
+        await builtin_tool(create_viz.name).run(
             {
                 "kind": "sequence",
                 "title": f"Open {unique_id}",
@@ -216,7 +213,7 @@ async def test_viz_open_file_returns_blocks(app, di, unique_id: str) -> None:
     assert isinstance(file_id, str)
     files_before = list(_file_ids(state))
     opened = require_json_object(
-        await viz_open_file.with_dependencies(_PEER_CLIENTS).run({"file_id": file_id}, state),
+        await builtin_tool(viz_open_file.name).run({"file_id": file_id}, state),
         "viz_open_file.result",
     )
     assert opened["success"] is True

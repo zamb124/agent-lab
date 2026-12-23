@@ -16,6 +16,7 @@ function validItem() {
         model_id: 'meta/llama',
         capability: 'llm_chat',
         score: 12.5,
+        chat_health: null, chat_samples: null, chat_failures: null, chat_p90_ms: null,
         enabled: true,
         editorial_prior: 0,
         note: null,
@@ -62,10 +63,28 @@ describe('normalizeLlmModelScoreList', () => {
         expect(normalized.providers[0]?.provider).toBe('openrouter');
     });
 
+    it('keeps chat evidence distinct from quality and rejects impossible counts', () => {
+        const item = { ...validItem(), chat_health: 'degraded', chat_samples: 31, chat_failures: 5, chat_p90_ms: 432 };
+        const payload = { items: [item], providers: [validProvider()] };
+        expect(normalizeLlmModelScoreList(payload).items[0]).toMatchObject(item);
+        item.chat_failures = 32;
+        expect(() => normalizeLlmModelScoreList(payload)).toThrow('inconsistent');
+    });
+
     it('бросает без providers', () => {
         expect(() => normalizeLlmModelScoreList({
             items: [validItem()],
         })).toThrow(/providers must be an array/);
+    });
+
+    it('отклоняет другую задачу и противоречивые измерения чата', () => {
+        const parse = (patch: Record<string, unknown>) => normalizeLlmModelScoreList({
+            items: [{ ...validItem(), ...patch }], providers: [validProvider()],
+        });
+        expect(() => parse({ capability: 'image_gen' })).toThrow(/expected llm_chat/);
+        expect(() => parse({ chat_health: 'ok' })).toThrow(/unknown chat health/);
+        expect(() => parse({ chat_health: 'measured', chat_samples: 20, chat_failures: 21 })).toThrow(/inconsistent/);
+        expect(() => parse({ chat_p90_ms: 1 })).toThrow(/inconsistent/);
     });
 
     it('бросает без items', () => {

@@ -63,10 +63,12 @@ def _dependencies(node: ast.Import | ast.ImportFrom, package: str) -> list[str]:
 def test_fixture_bodies_have_one_owner() -> None:
     tests = Path(__file__).resolve().parents[1]
     constructors = {
+        "LlmNode": tests / "flows/fixtures/nodes.py",
         "router_binary": tests / "router/conftest.py",
         "EditorCode": tests / "flows/fixtures/editor.py",
         "EditorExamples": tests / "flows/fixtures/editor.py",
         "EditorTemplates": tests / "flows/fixtures/editor.py",
+        "SandboxClient": tests / "fixtures/sandbox.py",
         "SandboxSdk": tests / "sandbox/conftest.py",
         "ToolVm": tests / "sandbox/conftest.py",
         "GeoRoutingEngine": tests / "geo/conftest.py",
@@ -80,6 +82,16 @@ def test_fixture_bodies_have_one_owner() -> None:
         "sync_playwright": tests / "fixtures/chromium.py",
         "Browsers": tests / "fixtures/chromium.py",
         "Pages": tests / "ui/conftest.py",
+    }
+    scope_owners = {
+        "builtin_tool": {tests / "fixtures/sandbox.py"},
+        "signed_tool_actor": {tests / "fixtures/auth.py"},
+        "corpus_reader": {tests / "fixtures/file_reader.py"},
+        "read_corpus_file": {tests / "fixtures/file_reader.py"},
+        "platform_test_scope": {tests / "conftest.py", tests / "ui/conftest.py"},
+        "mock_llm_redis": {tests / "conftest.py"},
+        "mock_llm_with_queue": {tests / "conftest.py"},
+        "mock_llm_capture": {tests / "conftest.py"},
     }
     bypasses: list[str] = []
     publishers: dict[str, list[str]] = defaultdict(list)
@@ -95,7 +107,7 @@ def test_fixture_bodies_have_one_owner() -> None:
             cases.add(module)
         package = module.rpartition(".")[0]
         module_scope = set(tree.body)
-        names = {name: {name} for name in ("ExecutionState", "workflow_state", "SharedFixture", *constructors)}
+        names = {name: {name} for name in ("ExecutionState", "workflow_state", "SharedFixture", "CodeNode", *constructors)}
         nodes = list(ast.walk(tree))
         for statement in nodes:
             if isinstance(statement, (ast.Import, ast.ImportFrom)):
@@ -111,6 +123,15 @@ def test_fixture_bodies_have_one_owner() -> None:
         }
         publishing_fixtures: dict[ast.AST, str] = {}
         for node in nodes:
+            if (
+                isinstance(node, ast.Subscript)
+                and isinstance(node.value, ast.Attribute) and node.value.attr == "hex"
+                and isinstance(node.value.value, ast.Call) and _name(node.value.value.func) == "uuid7"
+                and isinstance(node.slice, ast.Slice) and node.slice.lower is None
+                and isinstance(node.slice.upper, ast.Constant) and isinstance(node.slice.upper.value, int)
+                and 0 < node.slice.upper.value <= 12
+            ):
+                bypasses.append(f"{path.relative_to(tests)}:{node.lineno} UUIDv7 timestamp prefix, use unique_id")
             if (
                 isinstance(node, (ast.Call, ast.Subscript))
                 and any(
@@ -141,13 +162,18 @@ def test_fixture_bodies_have_one_owner() -> None:
                     elif isinstance(step, ast.Constant) and step.value in SharedFixture:
                         bypasses.append(f"{module}:{node.lineno} use SharedFixture for {step.value}")
                 owner = constructor_owners.get(_name(call))
+                # The strictness test deliberately constructs a node without a runtime.
+                if _name(call) in names["CodeNode"] and any(k.arg == "execution" for k in node.keywords):
+                    owner = tests / "flows/fixtures/nodes.py"
+                if isinstance(call, ast.Attribute) and call.attr == "build" and _name(call.value) == "node_constructor":
+                    owner = tests / "flows/fixtures/nodes.py"
                 lifespan = (
                     isinstance(call, ast.Attribute)
                     and call.attr == "lifespan_context"
                     and isinstance(call.value, ast.Attribute)
                     and isinstance(call.value.value, ast.Name)
                     and call.value.value.id.endswith("_app")
-                    and call.value.value.id not in {"voice_app", "browser_app"}
+                    and call.value.value.id != "voice_app"
                 )
                 if lifespan or (owner and path != owner) or _manual_state(node, names["ExecutionState"]):
                     bypasses.append(f"{path.relative_to(tests)}:{node.lineno} {ast.unparse(call)}")
@@ -164,7 +190,15 @@ def test_fixture_bodies_have_one_owner() -> None:
                 and bool(statements)
                 and (len(statements) >= 2 or (node.end_lineno or node.lineno) - statements[0].lineno >= 4)
             )
-            fixture = any(fixture_decorator(decorator) for decorator in node.decorator_list)
+            fixture = next((d for d in node.decorator_list if fixture_decorator(d)), None)
+            if fixture:
+                name = node.name
+                if isinstance(fixture, ast.Call):
+                    for arg in fixture.keywords:
+                        if arg.arg == "name" and isinstance(arg.value, ast.Constant) and isinstance(arg.value.value, str):
+                            name = arg.value.value
+                if name in scope_owners and path not in scope_owners[name]:
+                    bypasses.append(f"{module}:{node.lineno} overrides shared {name}")
             dependencies = {arg.arg for arg in node.args.args + node.args.kwonlyargs} if fixture else set()
             if "sandbox_client" in dependencies and node.name not in GUEST_FIXTURES and node.name not in {
                 SharedFixture.sdk_manifest.name, SharedFixture.sdk_documentation.name,

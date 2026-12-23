@@ -41,6 +41,7 @@ def get_task_response(task: Dict[str, Any]) -> str:
     return ""
 
 
+@pytest.mark.sandbox_vm
 class TestCodeNodeE2E:
     """E2E тесты CodeNode через A2A API."""
 
