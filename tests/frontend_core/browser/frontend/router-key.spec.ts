@@ -619,6 +619,9 @@ describe('Router application grants', function () {
                 if (opts.type === 'frontend/router_project_limits/update_requested') {
                     updates.push(opts.payload);
                     project.revision++;
+                    project.byok_daily_requests = 150;
+                    project.byok_remaining = 119;
+                    if (updates.length === 2) return Promise.resolve(project);
                     return Promise.reject(new WsTransportError('Changed', 'router_limits_changed'));
                 }
                 if (!isPlainRecord(opts.payload)) throw new TypeError('Expected list payload');
@@ -652,14 +655,26 @@ describe('Router application grants', function () {
             const guide = qs(shadow(page), '.secret-banner .quickstart');
             qs(guide, 'summary').click();
             const client = qs(guide, 'platform-segmented-control');
-            for (const [value, method] of [['bash', '/models'], ['python', 'client.models.list()'], ['javascript', 'client.models.list()']]) {
-                client.dispatchEvent(new CustomEvent('change', { detail: { value } }));
+            const segments = shadow(client).querySelectorAll<HTMLButtonElement>('button.segment');
+            expect(segments).to.have.length(3);
+            for (const [index, method] of ['/models', 'from openai import OpenAI', 'import OpenAI from'].entries()) {
+                const segment = segments[index]!;
+                segment.click();
                 await elementUpdated(page);
+                await elementUpdated(client);
+                expect(segment.getAttribute('aria-pressed')).to.equal('true');
                 const code = qs(guide, 'pre').textContent;
                 expect(code).to.include(method).and.to.include('ROUTER_API_KEY').and.to.include('ROUTER_BASE_URL');
                 expect(code).not.to.include('once');
                 expect(page.scrollWidth).to.be.at.most(width + 1);
             }
+            await aTimeout(300);
+            const copy = qs(shadow(qs(guide, 'platform-button')), 'button');
+            expect(copy.getBoundingClientRect().width).to.be.greaterThan(0);
+            guide.scrollIntoView({ block: 'center' });
+            await executeServerCommand('review-screenshot', {
+                path: `/tmp/router-guide-${width}.png`, x: 0, y: 0, width, height: 844,
+            });
             qs(guide, 'summary').click();
             const details = qs(shadow(page), '.router-access details');
             qs(details, 'summary').click();
@@ -1010,8 +1025,28 @@ describe('Router application grants', function () {
                 project_id: 'support', revision: 1, byok_daily_requests: 80, managed_daily_limit_rub: '1.00000001',
             }]);
             expect(editor._quota).to.equal('80');
-            expect(qs(form, '[role=alert]').textContent).to.include((locale === 'ru' ? ru : en).router_limits.conflict);
-            editor.closeAfterSave();
+            await waitUntil(() => Boolean(form.querySelector('[data-action=keep-draft]')));
+            const conflict = qs(form, '[role=alert]');
+            expect(conflict.textContent).to.include('150');
+            expect(qs(form, 'form').textContent).not.to.include('{reset}');
+            await editor._performSave();
+            expect(updates).to.have.length(1);
+            if (width === 390) {
+                qs(conflict, '[data-action=accept-current]').click();
+                await elementUpdated(editor);
+                expect(editor._quota).to.equal('150');
+                expect(editor.isDirty).to.equal(false);
+                editor.closeAfterSave();
+            } else {
+                qs(conflict, '[data-action=keep-draft]').click();
+                await elementUpdated(editor);
+                expect(editor._quota).to.equal('80');
+                expect(updates).to.have.length(1);
+                await editor._performSave();
+                expect(updates[1]).to.deep.equal({
+                    project_id: 'support', revision: 2, byok_daily_requests: 80, managed_daily_limit_rub: '1.00000001',
+                });
+            }
             await elementUpdated(stack);
             await openSection('ai-router-keys');
             qs(shadow(page), `[data-mode="${mode}"]`).click();

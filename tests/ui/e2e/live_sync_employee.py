@@ -8,6 +8,7 @@ from playwright.async_api import expect
 
 from core.identity.employee_turn import EMPLOYEE_CALL_PREFIX, employee_admission_key
 from core.test_scope import sync_session_test_scope
+from core.worktracker.models import WorkItem
 from tests.sync.api._realtime_helpers import http_owner
 from tests.sync.employee_helpers import CREATE, assert_created, create_task_script, employee_flow
 from tests.sync.employee_rtc import (
@@ -62,6 +63,7 @@ async def test_employee_worktracker_receipt_before_audio(
                 speaker, confirmation="Задача создана. Проверьте каталог перед встречей."
             )
         )
+        existing = frozenset(item.work_item_id for item in await WorkItem.list_created_desc(company))
         async with connected(http, call_id, accept=True) as member, microphone(member) as mic:
             await wait_phase(member, uid, "idle")
             assert await command(member, uid, "start") == "ok"
@@ -80,7 +82,7 @@ async def test_employee_worktracker_receipt_before_audio(
                 re.compile("Готовлю аудио|Preparing audio")
             )
             assert json.loads(member.remote_participants[uid].metadata)["phase"] == "synthesizing"
-            item_id = await assert_created(company, uid, speaker)
+            item_id = await assert_created(company, uid, speaker, existing=existing)
             assert item_id not in await tile.inner_text()
             await page.screenshot(path=tmp_path / "receipt-synthesizing.png")
             assert prior and await stop.bounding_box() == prior
@@ -103,4 +105,4 @@ async def test_employee_worktracker_receipt_before_audio(
             await expect(receipt).to_have_count(0)
             assert await command(member, uid, "stop") == "ok"
             await wait_phase(member, uid, "idle")
-            assert await assert_created(company, uid, speaker) == item_id
+            assert await assert_created(company, uid, speaker, existing=existing) == item_id

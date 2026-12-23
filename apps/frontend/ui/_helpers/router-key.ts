@@ -1,5 +1,6 @@
 import { html, nothing } from 'lit';
 import type { PlatformElement } from '@platform/lib/platform-element/index.js';
+import { formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/utils/format-platform-number.js';
 import {
     RouterMethodGroups, RouterMethodValues, type Money, type RouterDailyBudget, type RouterKeyPolicy,
@@ -10,6 +11,10 @@ import { requireUtcInstant } from '@platform/lib/utils/instant.js';
 
 export const MAX_ROUTER_MODELS = 256;
 const methods = new Set<string>(RouterMethodValues);
+
+export function routerLimitWindow(host: PlatformElement, locale: string, project: RouterProjectBudget) {
+    return host.t('router_limits.shared', { reset: formatPlatformDateTime(project.managed.resets_at, locale) });
+}
 
 /** Show the same server quote before and after opening a key draft. */
 export function routerOfferTerms(host: PlatformElement, locale: string, offer: RouterProjectMethod) {

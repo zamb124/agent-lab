@@ -481,16 +481,19 @@ class Run:
         if name == "pytest" and not await self.stack_stage_available("readiness", starting=not self.profile):
             self.result(name, "BLOCKED stack")
             return
-        _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
         try:
-            summary = await asyncio.to_thread(verify_pytest, ROOT, directory, inventory)
-        except (OSError, SyntaxError, ValueError, ParseError) as exc:
-            self.result(evidence, f"FAILED {str(exc)[:500]}")
-        else:
-            self.result(evidence, "OK")
-            subtests = sum(map(len, summary.subtests.values()))
-            suffix = f"  + {subtests} subtests" if subtests else ""
-            print(f"{evidence}  {summary.executed} / {summary.collected}{suffix}")
+            _ = await self.step(name, *command, fd=fd, extra=extra, timeout=timeout)
+        finally:
+            # SIGINT stops the child too. Preserve partial evidence without swallowing cancellation.
+            try:
+                summary = await asyncio.to_thread(verify_pytest, ROOT, directory, inventory)
+            except (OSError, SyntaxError, ValueError, ParseError) as exc:
+                self.result(evidence, f"FAILED {str(exc)[:500]}")
+            else:
+                self.result(evidence, "OK")
+                subtests = sum(map(len, summary.subtests.values()))
+                suffix = f"  + {subtests} subtests" if subtests else ""
+                print(f"{evidence}  {summary.executed} / {summary.collected}{suffix}")
 
     async def python(self, fd: int) -> None:
         profile = (*_PYTHON, "scripts.testing.db_profile")

@@ -9,7 +9,7 @@ from core.mail.exceptions import MailTransportError
 from core.mail.models import MailboxSecret, MailProvider
 from core.mail.providers.generic_imap_smtp import GenericImapSmtpMailServerPort
 from core.mail.providers.health import mail_health
-from core.mail.transport.imap_smtp import ImapSmtpTransport
+from core.mail.transport.imap_smtp import ImapSmtpTransport, _imap_exchange
 from tests.core.mail.greenmail import (
     GREENMAIL_IMAP_HOST,
     GREENMAIL_IMAP_PORT,
@@ -68,6 +68,18 @@ async def test_stalled_smtp_cannot_restart_the_connection_budget(connections: Co
     transport, _, smtp, _ = connections
     async with asyncio.timeout(2):
         with pytest.raises(MailTransportError, match="SMTP connect failed: timeout") as error:
-            await transport._connect_smtp(timeout=0.25)
+            _ = await transport._connect_smtp(timeout=0.25)
     assert isinstance(error.value.__cause__, TimeoutError)
     assert smtp.connections == 1
+
+
+async def test_imap_disconnect_wakes_pending_command(connections: Connections) -> None:
+    transport, imap, smtp, _ = connections
+    smtp.connected.set()
+    client = await transport._connect_imap()
+    async with asyncio.timeout(2):
+        with pytest.raises(ConnectionError, match="IMAP connection closed"):
+            async with _imap_exchange(client):
+                imap.break_network()
+                _ = await client.login("probe", "unused")
+    assert imap.connections == 1

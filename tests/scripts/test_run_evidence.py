@@ -1,6 +1,8 @@
 """Проверка полноты по исходным nodeid контроллера, без разбора имён JUnit."""
 
 import asyncio
+import socket
+import sys
 from pathlib import Path
 
 import pytest
@@ -337,7 +339,6 @@ def test_time_goal_requires_success_of_all_suites(
 
 @pytest.mark.timeout(10)
 async def test_step_kills_child_and_reports_timeout(tmp_path: Path) -> None:
-    import sys
     from time import monotonic
 
     from scripts.testing.run import Run
@@ -450,6 +451,30 @@ def test_interrupted_workers_report_progress_without_certifying_a_run(tmp_path: 
     with pytest.raises(ValueError, match="collected=3 teardown=1 unfinished=1 unseen=1 unexpected=1 malformed=1"):
         _ = verify_pytest(tmp_path, tmp_path, inventory)
     assert not (tmp_path / "results.json").exists()
+
+
+async def test_cancelled_suite_reports_missing_results(tmp_path: Path) -> None:
+    from scripts.testing.run import Run
+
+    run = Run("", reports=tmp_path)
+    case = "tests/ui/e2e/native_resume.py::test_resume"
+    Evidence(run.root).collect([case])
+    reader, writer = socket.socketpair()
+    with reader, writer:
+        reader.setblocking(False)
+        fd = writer.fileno()
+        async with asyncio.TaskGroup() as jobs:
+            suite = jobs.create_task(run.pytest_suite(
+                "android-resume", run.root, (case,), sys.executable, "-c",
+                f"import os, signal; os.write({fd}, b'1'); signal.pause()", fd=fd,
+            ))
+            async with asyncio.timeout(10):
+                assert await asyncio.get_running_loop().sock_recv(reader, 1) == b"1"
+            assert suite.cancel()
+    assert suite.cancelled()
+    assert run.status["android-resume"].startswith("INTERRUPTED")
+    assert "collected=1 teardown=0 unfinished=0 unseen=1" in run.status["android-resume-evidence"]
+    assert not (run.root / "results.json").exists()
 
 
 def test_interrupted_heartbeat_identifies_workers_before_phase_reports(tmp_path: Path) -> None:

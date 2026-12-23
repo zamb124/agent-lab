@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from core.mail.exceptions import MailTransportError
@@ -23,7 +25,15 @@ async def test_check_imap_login_error_message_is_not_empty(
     raised: Exception,
     expected: str,
 ) -> None:
+    closed = False
+
+    def close() -> None:
+        nonlocal closed
+        closed = True
+
     class _FailingClient:
+        protocol: SimpleNamespace = SimpleNamespace(conn_lost_cb=None, transport=SimpleNamespace(close=close))
+
         async def login(self, _user: str, _password: str) -> None:
             raise raised
 
@@ -43,3 +53,4 @@ async def test_check_imap_login_error_message_is_not_empty(
         await transport.check_imap_login(
             MailboxSecret(email_address="user@example.com", password="x")
         )
+    assert closed

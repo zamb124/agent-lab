@@ -5,12 +5,12 @@ from contextlib import asynccontextmanager
 
 from apps.flows.src.models import FlowConfig
 from apps.flows.src.models.flow_config import BranchConfig
-from core.models.flow_speech_settings import FlowSpeechSettings, FlowSpeechTtsBlock
 from core.identity.flow_employee import (
     deactivate_flow_employee,
     ensure_flow_employee,
     flow_employee_user_id,
 )
+from core.models.flow_speech_settings import FlowSpeechSettings, FlowSpeechTtsBlock
 from core.models.identity_models import Company, User
 from core.worktracker.models import UserActor, UsersAssignment, WorkItem
 from tests.flows.agent_skills_harness import text_response, tool_call
@@ -137,8 +137,12 @@ def create_task_script(speaker: str, *, confirmation: str = DONE):
     ]
 
 
-async def assert_created(company_id: str, employee: str, speaker: str) -> str:
-    [task] = await WorkItem.list_created_desc(company_id)
+async def assert_created(
+    company_id: str, employee: str, speaker: str, *, existing: frozenset[str] = frozenset(),
+) -> str:
+    created = [item for item in await WorkItem.list_created_desc(company_id) if item.work_item_id not in existing]
+    assert len(created) == 1, f"Expected exactly one new task, found {len(created)}"
+    task = created[0]
     assert task.title == TITLE
     assert isinstance(task.created_by, UserActor) and task.created_by.user_id == employee
     assert isinstance(task.assignment, UsersAssignment) and task.assignment.user_ids == [speaker]

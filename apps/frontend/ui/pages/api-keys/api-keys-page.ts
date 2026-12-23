@@ -377,10 +377,10 @@ export class FrontendApiKeysPage extends PlatformPage {
                     aria-label=${this.t('router_console.client')}
                     @change=${(event: CustomEvent<{ value: string }>) => { this._example = event.detail.value; }}>
                 </platform-segmented-control>
-                <platform-button density="compact" variant="ghost" icon="copy"
+                <platform-button density="compact" variant="ghost" icon="copy" aria-label=${this.t('router_console.copy_example')}
                     @click=${() => this.copyToClipboard(code, {
                         success_i18n_key: 'embed_code_modal.toast_copied', error_i18n_key: 'embed_code_modal.err_copy_failed',
-                    })}>${this.t('router_console.copy_example')}</platform-button>
+                    })}></platform-button>
             </div>
             <pre dir="ltr">${code}</pre>
         </details>`;
@@ -870,7 +870,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 : busy || !rows ? html`<platform-empty-state loading></platform-empty-state>`
                 : !rows.length ? html`<p role="status">${this.t(this._lookupId ? 'router_console.no_request'
                     : this._activityKey ? 'router_console.key_activity_empty' : 'router_console.activity_empty')}</p>
-                    ${this._activityKey && !this._lookupId && this._activityKey !== this._visibleKey ? this._quickstart() : nothing}`
+                    ${this._activityKey && !this._lookupId && this._activityKey !== this._keys.state.lastSecret?.key_id ? this._quickstart() : nothing}`
                 : html`<p>${this.t('router_console.activity_hint')}</p>
                     <ul>${rows.map(row => html`<li>
                         <div class="receipt-head">

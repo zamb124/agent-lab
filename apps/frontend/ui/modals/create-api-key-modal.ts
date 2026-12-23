@@ -14,10 +14,11 @@ import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
 import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
+import { randomUuid } from '@platform/lib/utils/uuid.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
-import { MAX_ROUTER_MODELS, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
+import { MAX_ROUTER_MODELS, routerLimitWindow, routerOfferSearch, routerOfferTerms, validDailyAmount } from '../_helpers/router-key.js';
 
 type SelectedOffer = { model: string; method: RouterMethod; offer_id: string };
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
@@ -119,7 +120,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this._keys = this.useResource('frontend/api_keys');
     }
     // Keep both fields stable if the server commits before the transport times out.
-    private readonly _issuanceId = crypto.randomUUID();
+    private readonly _issuanceId = randomUuid();
     private _expiresAt: RouterKeyPolicy['expires_at'] | undefined;
     private _keys: ResourceController;
     private readonly _catalog = this.useResource('frontend/router_project_models');
@@ -366,7 +367,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 : money(remaining)} / ${this._mode === 'byok' ? total : money(Number(total))}
             ${this._mode === 'managed' && Number(project.managed.held_rub) > 0 ? html`
                 · ${this.t('api_keys_page.held')} ${money(project.managed.held_rub)}` : nothing}
-            <br>${this.t('router_limits.shared')}
+            <br>${routerLimitWindow(this, this.platformLocale, project)}
         </div>`;
     }
 

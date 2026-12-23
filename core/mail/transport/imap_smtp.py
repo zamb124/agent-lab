@@ -100,6 +100,34 @@ _logger = get_logger(__name__)
 _LOGOUT_TIMEOUT_SECONDS = 2.0
 
 
+@asynccontextmanager
+async def _imap_exchange(client: aioimaplib.IMAP4_SSL, *, timeout: float | None = None) -> AsyncGenerator[None]:
+    """Wake the waiting command on EOF. aioimaplib only notifies its callback."""
+    protocol = _imap_sdk(client).protocol
+    previous = protocol.conn_lost_cb
+    deadline = asyncio.timeout(timeout)
+    disconnected = False
+
+    def on_close(error: Exception | None) -> None:
+        nonlocal disconnected
+        disconnected = True
+        if not deadline.expired():
+            deadline.reschedule(0)
+        if previous is not None:
+            previous(error)
+
+    try:
+        async with deadline:
+            protocol.conn_lost_cb = on_close
+            yield
+    except TimeoutError as exc:
+        if disconnected:
+            raise ConnectionError("IMAP connection closed") from exc
+        raise
+    finally:
+        protocol.conn_lost_cb = previous
+
+
 async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
     """LOGOUT после уже завершённой IMAP-операции.
 
@@ -111,33 +139,18 @@ async def close_imap(client: aioimaplib.IMAP4_SSL) -> None:
     transport = protocol.transport
     if transport is None or transport.is_closing():
         return
-    previous = protocol.conn_lost_cb
-    deadline = asyncio.timeout(_LOGOUT_TIMEOUT_SECONDS)
-    disconnected = False
-
-    def on_close(error: Exception | None) -> None:
-        # aioimaplib не завершает ожидание команды при connection_lost.
-        nonlocal disconnected
-        disconnected = True
-        if not deadline.expired():
-            deadline.reschedule(0)
-        if previous is not None:
-            previous(error)
-
     try:
-        async with deadline:
-            protocol.conn_lost_cb = on_close
+        async with _imap_exchange(client, timeout=_LOGOUT_TIMEOUT_SECONDS):
             _ = await client.logout()
+    except ConnectionError:
+        return
     except (TimeoutError, OSError) as exc:
-        if disconnected:
-            return
         _logger.info(
             "imap.logout_closed",
             error_type=type(exc).__name__,
             detail=_io_error_detail(exc),
         )
     finally:
-        protocol.conn_lost_cb = previous
         transport.close()
 
 
@@ -514,7 +527,8 @@ class ImapSmtpTransport:
             )
             _imap_sdk(client).timeout = timeout
             try:
-                await client.wait_hello_from_server()
+                async with _imap_exchange(client):
+                    await client.wait_hello_from_server()
             except (OSError, asyncio.CancelledError):
                 _abort_imap(client)
                 raise
@@ -525,14 +539,13 @@ class ImapSmtpTransport:
     async def _login_imap(self, binding_secret: MailboxSecret) -> aioimaplib.IMAP4_SSL:
         client = await self._connect_imap()
         try:
-            login_response = await client.login(
-                binding_secret.email_address,
-                binding_secret.password,
-            )
+            async with _imap_exchange(client):
+                login_response = await client.login(binding_secret.email_address, binding_secret.password)
         except asyncio.CancelledError:
             _abort_imap(client)
             raise
-        except (TimeoutError, OSError) as exc:
+        except OSError as exc:
+            _abort_imap(client)
             raise MailTransportError(
                 f"IMAP login failed for {binding_secret.email_address}: {_io_error_detail(exc)}"
             ) from exc
