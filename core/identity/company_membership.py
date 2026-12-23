@@ -31,35 +31,49 @@ def _normalize_roles(roles: Sequence[str]) -> list[str]:
 class _Membership:
     company_roles: list[str] | None
     user_roles: list[str] | None
-    active_company_id: str
+    active_company_id: str | None = None
 
-    @classmethod
-    def current(cls, company: Company, user: User) -> _Membership:
-        return cls(company.members.get(user.user_id), user.companies.get(company.company_id), user.active_company_id)
-
-    async def store(self, company: Company, user: User) -> None:
-        """Commit both sides together. Publish the new in-memory state only after commit."""
-        companies = dict(user.companies)
-        if self.user_roles is None:
-            _ = companies.pop(company.company_id, None)
-        else:
-            companies[company.company_id] = list(self.user_roles)
-        updated = user.model_copy(update={
-            "companies": companies, "active_company_id": self.active_company_id, "updated_at": utcnow(),
-        })
+    async def store(
+        self, company: Company, user: User, *, allow_empty: bool = True,
+    ) -> _Membership:
+        """Merge just this membership. Never hold a row lock over an OpenFGA call."""
+        cid = company.company_id
         async with atomic(using="shared"):
+            updated = await User.for_membership_update(user, create=self.user_roles is not None)
+            previous = _Membership(company.members.get(user.user_id), updated.companies.get(cid), updated.active_company_id)
+            if self.user_roles is None:
+                _ = updated.companies.pop(cid, None)
+                if updated.active_company_id == cid and previous.user_roles is not None:
+                    updated.active_company_id = next(iter(updated.companies), "")
+                    if not updated.active_company_id and not allow_empty:
+                        raise ValueError(f"user {user.user_id} has no companies after leaving {cid}")
+            else:
+                updated.companies[cid] = list(self.user_roles)
+            if self.active_company_id is not None:
+                updated.active_company_id = self.active_company_id
             if self.company_roles is not None:
-                stored = await Company.put_member_roles(company.company_id, user.user_id, self.company_roles)
-            elif user.user_id in company.members:
-                stored = await Company.discard_member(company.company_id, user.user_id)
+                stored = await Company.put_member_roles(cid, user.user_id, self.company_roles)
+            elif previous.company_roles is not None:
+                stored = await Company.discard_member(cid, user.user_id)
             else:
                 stored = company
-            _ = await User.set(updated)
+            await _save_roster(updated)
         company.members = stored.members
         company.updated_at = stored.updated_at
         user.companies = updated.companies
+        user.groups = updated.groups
         user.active_company_id = updated.active_company_id
         user.updated_at = updated.updated_at
+        return previous
+
+
+async def _save_roster(user: User) -> None:
+    fields = ["companies", "active_company_id", "updated_at"]
+    if user.user_id == SYSTEM_ACTOR_USER_ID:
+        user.groups = list(dict.fromkeys([*user.groups, *_SYSTEM_ACTOR_GROUPS]))
+        fields.append("groups")
+    user.updated_at = utcnow()
+    _ = await user.save(update_fields=fields)
 
 
 async def set_company_member_roles(
@@ -71,8 +85,8 @@ async def set_company_member_roles(
 ) -> list[str]:
     """Пишет обе стороны членства и восстанавливает их при ошибке OpenFGA."""
     normalized = _normalize_roles(roles)
-    previous = _Membership.current(company, user)
-    await _Membership(normalized, normalized, user.active_company_id).store(company, user)
+    activate = company.company_id if user.active_company_id == company.company_id else None
+    previous = await _Membership(normalized, normalized, activate).store(company, user)
     try:
         await sync_company_member_roles(
             authz, company_id=company.company_id, user_id=user.user_id, roles=normalized,
@@ -92,20 +106,11 @@ async def remove_company_membership(
     allow_empty_companies: bool = False,
 ) -> None:
     """Снимает членство с обеих сторон и удаляет OpenFGA tuples."""
-    previous = _Membership.current(company, user)
-    active = user.active_company_id
-    if previous.user_roles is not None and active == company.company_id:
-        active = next((key for key in user.companies if key != company.company_id), "")
-        if not active and not allow_empty_companies:
-            raise ValueError(f"user {user.user_id} has no companies after leaving {company.company_id}")
-    changed = previous.company_roles is not None or previous.user_roles is not None
-    if changed:
-        await _Membership(None, None, active).store(company, user)
+    previous = await _Membership(None, None).store(company, user, allow_empty=allow_empty_companies)
     try:
         await remove_company_member(authz, company_id=company.company_id, user_id=user.user_id)
     except AuthzUnavailable:
-        if changed:
-            await previous.store(company, user)
+        await previous.store(company, user)
         raise
     await get_membership_revocation_registry().revoke(user.user_id, company.company_id)
 
@@ -152,13 +157,11 @@ async def ensure_system_actor_membership(*, authz: AuthzService, company_id: str
             emails=[],
             attributes={"kind": "internal_platform_context", "runtime_identity": True},
         )
-    merged_groups = list(dict.fromkeys([*user.groups, *_SYSTEM_ACTOR_GROUPS]))
-    if merged_groups != user.groups:
-        user.groups = merged_groups
     if company is None:
-        user.companies[company_id] = list(_SYSTEM_ACTOR_ROLES)
-        user.updated_at = utcnow()
-        _ = await User.set(user)
+        async with atomic(using="shared"):
+            current = await User.for_membership_update(user, create=True)
+            current.companies[company_id] = list(_SYSTEM_ACTOR_ROLES)
+            await _save_roster(current)
         await sync_company_member_roles(
             authz,
             company_id=company_id,

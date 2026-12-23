@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import ClassVar
+from typing import ClassVar, Self
 
 from oxyde import Field as DbField
-from oxyde import execute_raw
+from oxyde import atomic, execute_raw
+from oxyde.exceptions import UniqueViolationError
 from pydantic import ConfigDict, Field
 
 from core.models.identity_models.contracts import (
@@ -133,6 +134,25 @@ class User(PlatformModel):
         description="Время последнего обновления",
         json_schema_extra={"readonly": True},
     )
+
+    @classmethod
+    async def for_membership_update(cls, user: Self, *, create: bool) -> Self:
+        """Lock the current roster in the caller's shared transaction, including first bootstrap."""
+        query = cls.objects.filter(user_id=user.user_id).for_update()
+        current = await query.get_or_none()
+        if current is not None:
+            return current
+        if not create:
+            raise ValueError(f"User {user.user_id} not found")
+        # Two first-time company initializations may create the system actor together.
+        try:
+            async with atomic(using="shared"):
+                return await cls.objects.create(instance=user.model_copy(deep=True))
+        except UniqueViolationError:
+            current = await query.get_or_none()
+            if current is None:
+                raise
+            return current
 
     @classmethod
     async def find_first_by_user_id_for_email_ci(cls, email: str) -> User | None:

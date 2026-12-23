@@ -32,6 +32,7 @@ from core.push.delivery import PushReport, deliver_push
 from core.push.message import PushMessage
 from core.push.models import PushSubscription
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
+from core.utils.chunked_async import run_bounded_map
 from tests.core.push.receipts import require_provider_acceptance
 from tests.realtime.centrifugo_ws import connect_centrifugo
 from tests.realtime.flow_notifications import (
@@ -191,14 +192,17 @@ async def model_choices(client: ClientSession) -> list[list[str]]:
                 result.append(value)
             return result
 
-    choices: list[list[str]] = []
+    async def models(provider: str) -> list[list[str]]:
+        return [
+            [provider, model] for model in await values("models", provider=provider)
+            if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL)
+        ]
+
     providers = await values("providers")
     assert providers
-    for provider in providers:
-        for model in await values("models", provider=provider):
-            if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL):
-                choices.append([provider, model])
-    return choices
+    # Keep the independent per-provider contract and its original catalog order.
+    groups = await run_bounded_map(providers, models, max_concurrent=4)
+    return [choice for group in groups for choice in group]
 
 
 async def select_first_model(device: Device, view: PageView, choices: list[list[str]], out: Path) -> None:
