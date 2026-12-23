@@ -45,6 +45,7 @@ class SharedFixture(StrEnum):
     mail_personal_health = "mail-personal-health"
     networkle_companies_initialized = "networkle-companies"
     search_worker_prerequisites = "runet"
+    synced_live_catalog = "synced-live-catalog"
     live_crawl_llm = "crawl-free-models"
     storefront_loopback = "storefront-loopback"
     zoned_shop = "zoned-shop"
@@ -72,7 +73,7 @@ class SharedFixture(StrEnum):
 
 
 type CatalogStep = Literal[
-    SharedFixture.corpus_reader, SharedFixture.mail_personal_health,
+    SharedFixture.corpus_reader, SharedFixture.mail_personal_health, SharedFixture.synced_live_catalog,
     SharedFixture.cross_language_tools, SharedFixture.artificial_analysis, SharedFixture.discover_live_catalog,
     SharedFixture.editor_templates, SharedFixture.sdk_documentation, SharedFixture.tool_sources, SharedFixture.sdk_manifest,
 ]

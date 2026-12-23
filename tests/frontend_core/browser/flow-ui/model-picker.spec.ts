@@ -130,7 +130,7 @@ describe('flow-ui-model-picker', () => {
         const el = await pickerFixture();
         const catalog = (empty: boolean) => chatModelOptions({ items: [{
             provider: { value: 'linnex_llm', label: 'Linnex' },
-            models: [{ value: 'free', label: 'Auto · Free', unavailable_reason: empty ? 'no_models' : null }],
+            models: [{ value: 'free', label: 'Free', unavailable_reason: empty ? 'no_models' : null }],
         }] });
         el.options = catalog(false);
         const sent: unknown[] = [];

@@ -8,6 +8,7 @@ from apps.worker_manifest.runtime import wire_worker
 from core.clients.redis_client import RedisClient
 from core.config import get_settings
 from core.search.index_models import SearchIndexCrawlTaxonomy
+from tests.fixtures.live_catalog import SyncCatalog
 from tests.fixtures.search_platform import open_search_di
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
@@ -25,14 +26,14 @@ _TEST_CRAWL_TAXONOMY = SearchIndexCrawlTaxonomy(
 
 @pytest_asyncio.fixture
 async def live_crawl_llm(
-    pytestconfig: pytest.Config, shared_setup: SharedSetup, idle_worker_di, frontend_client_http, auth_headers_system,
+    pytestconfig: pytest.Config, shared_setup: SharedSetup, synced_live_catalog: SyncCatalog,
+    frontend_client_http, auth_headers_system,
 ) -> None:
     if not pytestconfig.getoption("--crawl-live-llm"):
         pytest.skip("Run make test ONLY=crawl to enable live Linnex LLM enrichment")
 
     async def refresh_catalog() -> None:
-        synced = await idle_worker_di.llm_models_service.sync_all_providers()
-        assert sum(synced.values()) > 0, "No model catalog available through Router"
+        _ = await synced_live_catalog()
         response = await frontend_client_http.post(
             "/frontend/api/platform/llm-model-scores/refresh-cache",
             headers=auth_headers_system, timeout=150.0,

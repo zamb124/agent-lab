@@ -7,7 +7,7 @@ export const disclosureStyles = css`
         display: flex;
         align-items: center;
         gap: var(--space-2, 8px);
-        min-block-size: 36px;
+        min-block-size: var(--control-height-compact, 36px);
         list-style: none;
         cursor: pointer;
         overflow-wrap: anywhere;
@@ -62,8 +62,8 @@ export const disclosureStyles = css`
             text-underline-offset: 0.22em;
         }
     }
-    @media (pointer: coarse), (max-width: 600px) {
-        details > summary { min-block-size: 44px; }
+    @media (pointer: coarse), (hover: none) {
+        details > summary { min-block-size: var(--control-min-tap-target, 48px); }
     }
     @media (prefers-reduced-motion: no-preference) {
         details > summary::after {

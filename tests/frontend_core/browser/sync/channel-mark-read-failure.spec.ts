@@ -3,7 +3,7 @@
  */
 
 import { useChannel } from './channel-fixture.js';
-import { shot } from './fixtures.js';
+import { shot } from '../helpers/screenshot.js';
 import { expect, elementUpdated, waitUntil } from '../helpers/render.js';
 import { getPlatformBus } from '@platform/lib/events/index.js';
 import { SYNC_MESSAGE_CREATED } from '../../../../apps/sync/ui/events/types.js';

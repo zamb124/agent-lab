@@ -18,6 +18,7 @@ from core.billing.service import COST_ORIGIN_PLATFORM, BillingService
 from core.config import get_settings
 from core.context import reset_context, set_context
 from core.context.job_context import build_job_context, pick_company_billing_user
+from core.db.advisory_lock import session_advisory_lock
 from core.logging import get_logger
 from core.models.identity_models import Company
 from core.rag.constants import RAG_IN_PROCESS_PROVIDER_ID
@@ -98,86 +99,89 @@ async def _run_reembed_round(
     if batch_size <= 0:
         raise ValueError('_run_reembed_round: batch_size must be > 0')
 
-    overrides = await Company.embedding_space_overrides()
-    rows = await VectorDocument.stale_chunks_by_company_rank_asc(
-        company_spaces=overrides,
-        limit=batch_size,
-        target_space=target_space,
-    )
-    if not rows:
-        return 0, {}
-
-    groups: dict[str, list[ReembedChunk]] = defaultdict(list)
-    for row in rows:
-        groups[row.company_id].append(row)
-
-    total_written = 0
-    by_company_written: dict[str, int] = defaultdict(int)
-
-    for cid in sorted(groups.keys()):
-        chunks = groups[cid]
-        company = await Company.get(cid)
-        if company is None:
-            logger.warning(
-                "reembed_stale.company_missing_skip",
-                company_id=cid,
-                chunk_count=len(chunks),
-            )
-            continue
-
-        try:
-            bill_user = await pick_company_billing_user(
-                company=company,
-            )
-        except ValueError:
-            logger.error(
-                "reembed_stale.billing_user_missing_skip",
-                company_id=cid,
-                chunk_count=len(chunks),
-            )
-            continue
-
-        tid = f"reembed:{schedule_task_id}:{cid}"
-        ctx = build_job_context(
-            company=company,
-            user=bill_user,
-            host="reembed_job",
-            trace_id=tid,
-            session_id=tid,
-            channel=channel,
+    # Rounds share a global queue. The next reader must see published vectors
+    # before it selects work, otherwise Router can bill the same input twice.
+    async with session_advisory_lock(get_settings().database.rag_url, "rag-reembed", wait_timeout=300):
+        overrides = await Company.embedding_space_overrides()
+        rows = await VectorDocument.stale_chunks_by_company_rank_asc(
+            company_spaces=overrides,
+            limit=batch_size,
+            target_space=target_space,
         )
-        token = set_context(ctx)
-        try:
-            target = overrides.get(cid, target_space)
-            try:
-                active = get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing_service)
-            except ValueError:
-                logger.warning("reembed_stale.invalid_connection", company_id=cid)
-                continue
-            if not isinstance(active, PgVectorProvider) or active.embedding_space != target:
-                logger.info("reembed_stale.target_changed", company_id=cid)
-                continue
-            embedding_client = active.embedding_client
-            texts = [chunk.content for chunk in chunks if not chunk.ready]
-            if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
-                await billing_service.company_may_incur_billable_operation_charge(cid)
-            ):
-                logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(chunks))
-                continue
-            try:
-                embeddings = await embedding_client.generate_embeddings(texts) if texts else []
-            except BillingBalanceBlockedError:
-                # Между проверкой и резервированием в Router баланс мог измениться.
-                logger.info("reembed_stale.charge_declined", company_id=cid, chunk_count=len(chunks))
-                continue
-            current = await Company.get(cid)
-            if current is None or current.metadata.get(METADATA_KEY) != company.metadata.get(METADATA_KEY):
-                logger.info("reembed_stale.connection_changed", company_id=cid)
-                continue
-            written = await VectorDocument.stage_embeddings(chunks, embeddings, target, company_id=cid)
-            total_written += written
-            by_company_written[cid] += written
-        finally:
-            reset_context(token)
+        if not rows:
+            return 0, {}
 
-    return total_written, dict(by_company_written)
+        groups: dict[str, list[ReembedChunk]] = defaultdict(list)
+        for row in rows:
+            groups[row.company_id].append(row)
+
+        total_written = 0
+        by_company_written: dict[str, int] = defaultdict(int)
+
+        for cid in sorted(groups.keys()):
+            chunks = groups[cid]
+            company = await Company.get(cid)
+            if company is None:
+                logger.warning(
+                    "reembed_stale.company_missing_skip",
+                    company_id=cid,
+                    chunk_count=len(chunks),
+                )
+                continue
+
+            try:
+                bill_user = await pick_company_billing_user(
+                    company=company,
+                )
+            except ValueError:
+                logger.error(
+                    "reembed_stale.billing_user_missing_skip",
+                    company_id=cid,
+                    chunk_count=len(chunks),
+                )
+                continue
+
+            tid = f"reembed:{schedule_task_id}:{cid}"
+            ctx = build_job_context(
+                company=company,
+                user=bill_user,
+                host="reembed_job",
+                trace_id=tid,
+                session_id=tid,
+                channel=channel,
+            )
+            token = set_context(ctx)
+            try:
+                target = overrides.get(cid, target_space)
+                try:
+                    active = get_rag_provider(RAG_IN_PROCESS_PROVIDER_ID, billing_service=billing_service)
+                except ValueError:
+                    logger.warning("reembed_stale.invalid_connection", company_id=cid)
+                    continue
+                if not isinstance(active, PgVectorProvider) or active.embedding_space != target:
+                    logger.info("reembed_stale.target_changed", company_id=cid)
+                    continue
+                embedding_client = active.embedding_client
+                texts = [chunk.content for chunk in chunks if not chunk.ready]
+                if texts and embedding_client.cost_origin == COST_ORIGIN_PLATFORM and not (
+                    await billing_service.company_may_incur_billable_operation_charge(cid)
+                ):
+                    logger.info("reembed_stale.skipped_low_balance", company_id=cid, chunk_count=len(chunks))
+                    continue
+                try:
+                    embeddings = await embedding_client.generate_embeddings(texts) if texts else []
+                except BillingBalanceBlockedError:
+                    # Между проверкой и резервированием в Router баланс мог измениться.
+                    logger.info("reembed_stale.charge_declined", company_id=cid, chunk_count=len(chunks))
+                    continue
+                current = await Company.get(cid)
+                if current is None or current.metadata.get(METADATA_KEY) != company.metadata.get(METADATA_KEY):
+                    logger.info("reembed_stale.connection_changed", company_id=cid)
+                    continue
+                written = await VectorDocument.stage_embeddings(chunks, embeddings, target, company_id=cid)
+                total_written += written
+                by_company_written[cid] += written
+            finally:
+                reset_context(token)
+
+        return total_written, dict(by_company_written)

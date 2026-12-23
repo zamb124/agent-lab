@@ -43,6 +43,7 @@ from core.scheduler.models import (
     PlatformScheduleType,
     ScheduledTaskStatus,
 )
+from tests.fixtures.live_catalog import SyncCatalog
 from tests.flows.fixtures.llm_runner import make_llm_runner
 
 
@@ -466,7 +467,7 @@ class TestLLMModelsServiceRealAPI:
         print(f"В БД сохранено {len(saved_models)} моделей")
 
     @pytest.mark.asyncio
-    async def test_sync_all_providers_real_api(self, di: FlowsDi) -> None:
+    async def test_sync_all_providers_real_api(self, synced_live_catalog: SyncCatalog) -> None:
         """
         Синхронизация моделей от ВСЕХ настроенных провайдеров.
         """
@@ -484,14 +485,7 @@ class TestLLMModelsServiceRealAPI:
             "Нет настроенных провайдеров (bothub/openrouter/openai)"
         )
 
-        service = di.llm_models_service
-
-        # Синхронизируем ВСЕ провайдеры
-        results = await service.sync_all_providers()
-
-        assert isinstance(results, dict)
-        total = sum(results.values())
-        assert total > 0, "Должны синхронизироваться модели хотя бы от одного провайдера"
+        results = await synced_live_catalog()
 
         # Репозиторий только upsert; записи снятые с API не удаляются — в БД может быть больше строк.
         for provider, count in results.items():

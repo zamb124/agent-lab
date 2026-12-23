@@ -191,7 +191,7 @@ make test ONLY=web  # сборка, типы, гейты, Vitest и WTR
 make test ONLY=kit  # web и Playwright для компонентов
 make test ONLY=ui   # web и весь tests/ui
 # Только для выборочного сетевого запуска. Полный make test уже выбирает auto.
-TEST_LIVE_MODEL=auto make test ONLY=tests/ui/e2e/
+TEST_LIVE_MODEL=free make test ONLY=tests/ui/e2e/
 make doc-screenshots
 ```
 

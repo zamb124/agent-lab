@@ -251,12 +251,11 @@ export class FrontendApiKeysPage extends PlatformPage {
                 font-size: var(--text-sm); color: var(--text-primary);
                 overflow-wrap: anywhere; user-select: all;
             }
-            .secret .btn { height: auto; min-height: var(--control-height); }
+            .secret .btn { height: auto; }
             .secret .btn platform-icon { flex: none; }
             @container (max-width: 28rem) {
                 .secret-banner { padding-inline: var(--space-4); padding-top: var(--space-3); }
-                .secret-banner .secret { gap: var(--space-2); align-items: center; }
-                .secret code { box-sizing: border-box; min-height: var(--control-height); }
+                .secret-banner .secret { gap: var(--space-2); }
                 .secret .btn { width: var(--control-height); padding-inline: 0; }
                 .secret .btn span { display: none; }
             }

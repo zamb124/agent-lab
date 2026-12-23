@@ -1,7 +1,6 @@
 import { css, html } from 'lit';
 import type { CSSResultGroup, PropertyDeclarations, PropertyValues, TemplateResult } from 'lit';
 import { PlatformElement } from '../platform-element/index.js';
-import { surfaceActionStyles } from '../styles/shared/button.styles.js';
 import { isValidEmail } from '../utils/validators.js';
 import type { ControllerFor } from '../base/use-resource.js';
 import './fields/platform-field.js';
@@ -15,14 +14,8 @@ export class PlatformAccountDeletion extends PlatformElement {
         _confirmed: { state: true },
         _status: { state: true },
     };
-    static override styles: CSSResultGroup = [PlatformElement.styles, surfaceActionStyles, css`
+    static override styles: CSSResultGroup = [PlatformElement.styles, css`
         :host { display: block; color: var(--text-primary); }
-        summary {
-            --_surface-hover: var(--glass-tint-medium);
-            background: var(--glass-tint-subtle);
-            border: 1px solid var(--glass-border-subtle);
-            box-shadow: var(--platform-btn-edge);
-        }
         [role="status"] { padding-block: var(--space-3); }
         form { display: grid; gap: var(--space-3); padding-block: var(--space-2); }
         p { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }
@@ -73,8 +66,8 @@ export class PlatformAccountDeletion extends PlatformElement {
     override render(): TemplateResult {
         const pending = this._pending !== null;
         return html`
-            <details>
-                <summary class="surface-action">${this.t('account_deletion.title')}</summary>
+            <details class="disclosure-row">
+                <summary>${this.t('account_deletion.title')}</summary>
                 ${this._status === 'accepted'
                     ? html`<p role="status">${this.t('account_deletion.accepted')}</p>`
                     : html`

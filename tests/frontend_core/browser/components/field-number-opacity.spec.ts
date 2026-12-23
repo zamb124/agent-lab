@@ -215,6 +215,18 @@ describe('field number disabled opacity', function () {
         expect(shown(field('Порог'))).to.equal('Не задано');
 
         const dense = field('Плотное');
+        if (matchMedia('(pointer: coarse), (hover: none)').matches) {
+            for (const target of [quantity, dense]) {
+                const box = pill(target).getBoundingClientRect();
+                expect(box.height).to.equal(48);
+                for (const direction of ['up', 'down'] as const) {
+                    const button = spin(target, direction).getBoundingClientRect();
+                    expect(button.width).to.equal(48);
+                    expect(button.height).to.equal(box.height);
+                    expect(button.top).to.equal(box.top);
+                }
+            }
+        }
         expect(pill(dense).classList.contains('field-pill--dense')).to.equal(true);
         expect(pill(dense).classList.contains('field-pill--compact')).to.equal(true);
         expectDisabledTone(pill(dense));

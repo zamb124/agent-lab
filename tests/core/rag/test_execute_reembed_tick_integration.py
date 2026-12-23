@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
@@ -388,8 +389,12 @@ async def test_reembed_keeps_company_model_with_zero_balance_and_restores_contex
         return {"data": [{"index": 0, "embedding": [1.0] + [0.0] * 1023}]}
 
     with emulator_server.serve(supplier) as origin:
-        await _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_id, origin)
-        assert len(requests) == 1
+        try:
+            await _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_id, origin)
+            assert len(requests) == 1
+        finally:
+            for prefix in ("private", "managed"):
+                await VectorDocument.delete_by_namespace(f"ns_{prefix}_{unique_id}")
 
 
 async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_id, origin: str) -> None:
@@ -411,10 +416,13 @@ async def _exercise_company_reembed(frontend_di, rag_provider_pgvector, unique_i
         await _insert_stale_chunk(
             chunk_id=f"chunk_{cid}", namespace_id=f"ns_{cid}", company_id=cid, content="company document",
         )
-    _ = await _run_reembed_round(
-        batch_size=10000, target_space=target,
-        schedule_task_id=f"test_{unique_id}", channel="test_worker", billing_service=billing,
-    )
+    _ = await asyncio.gather(*(
+        _run_reembed_round(
+            batch_size=10000, target_space=target,
+            schedule_task_id=f"test_{unique_id}_{worker}", channel="test_worker", billing_service=billing,
+        )
+        for worker in range(2)
+    ))
     assert get_context() is initial
     private_id = f"chunk_{companies[0]}"
     private_space = EmbeddingSpace(provider="openrouter", model="private/batch", dimension=1024).space_id

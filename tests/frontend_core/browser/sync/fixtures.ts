@@ -1,5 +1,4 @@
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
-import { executeServerCommand } from '@web/test-runner-commands';
 import syncEn from '../../../../core/i18n/translations/en/sync.json' with { type: 'json' };
 
 export function seedSyncTranslations() {
@@ -15,9 +14,4 @@ export function seedSyncTranslations() {
         { locale: 'en', default_namespace: 'sync' },
         { source: 'system' },
     );
-}
-
-export function shot(stage: Element, path: string) {
-    const { x, y, width, height } = stage.getBoundingClientRect();
-    return executeServerCommand('review-screenshot', { path, x, y, width, height });
 }

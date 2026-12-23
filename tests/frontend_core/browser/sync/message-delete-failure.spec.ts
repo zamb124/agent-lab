@@ -20,7 +20,8 @@ import {
     messagesTranscribeCallOp,
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
-import { seedSyncTranslations, shot } from './fixtures.js';
+import { shot } from '../helpers/screenshot.js';
+import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import '../../../../apps/sync/ui/components/sync-selection-bar.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';

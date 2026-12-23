@@ -161,6 +161,8 @@ def test_fixture_bodies_have_one_owner() -> None:
                     and path != tests / "fixtures/sandbox.py"
                 ):
                     bypasses.append(f"{module}:{node.lineno} use the shared Sandbox catalog")
+                if _name(call) == "sync_all_providers" and publishing_fixtures.get(node) != SharedFixture.synced_live_catalog.name:
+                    bypasses.append(f"{module}:{node.lineno} use synced_live_catalog")
                 if _name(call) in {"once", "program_id", "catalog"}:
                     step = node.args[0] if node.args else next((k.value for k in node.keywords if k.arg == "step"), None)
                     if isinstance(step, ast.Attribute) and _name(step.value) in names["SharedFixture"]:

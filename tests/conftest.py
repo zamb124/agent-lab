@@ -48,6 +48,7 @@ pytest_plugins = [
     "tests.fixtures.service_processes",
     "tests.fixtures.chromium",
     "tests.fixtures.crawl_page",
+    "tests.fixtures.live_catalog",
     "tests.fixtures.router_billing",
     "tests.fixtures.auth",
     "tests.fixtures.networkle_test_setup",

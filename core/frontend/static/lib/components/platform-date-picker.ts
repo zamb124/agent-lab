@@ -367,13 +367,6 @@ export class PlatformDatePicker extends PlatformElement {
                 font-weight: var(--field-pill-compact-input-weight);
             }
 
-            @media (pointer: coarse), (hover: none) {
-                :host(:not([embedded])) .trigger,
-                :host([compact]:not([embedded])) .trigger {
-                    min-height: calc(var(--control-min-tap-target) - 2px);
-                }
-            }
-
             :host([disabled]) .trigger {
                 opacity: 0.6;
                 cursor: not-allowed;

@@ -325,7 +325,7 @@ export class FlowsSessionsModal extends PlatformModal {
                 <td class="flows-sessions-col-session" data-label=${this.t('sessions_modal.col_session')}>
                     ${id ? html`
                         <details class="record-details">
-                            <summary dir="auto">${firstMessage || this.t('sessions_modal.conversation')}</summary>
+                            <summary><span dir="auto">${firstMessage || this.t('sessions_modal.conversation')}</span></summary>
                             <code class="record-key">${id}</code>
                         </details>` : nothing}
                     ${route ? nothing : html`<div>${this.t('sessions_modal.incomplete')}</div>`}

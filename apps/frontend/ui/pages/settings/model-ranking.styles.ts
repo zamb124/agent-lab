@@ -78,7 +78,7 @@ export const modelRankingStyles = css`
     .rank-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); border-block: 1px solid var(--line); padding-block: var(--space-3); }
     .rank-metrics > div + div { padding-left: var(--space-3); border-left: 1px solid var(--line); }
     .rank-metrics strong { display: block; font-size: var(--text-lg); font-weight: 600; margin-top: var(--space-1); }
-    .ranking summary { cursor: pointer; color: var(--violet); font-weight: 550; }
+    .rank-detail summary { color: var(--violet); font-weight: 550; }
     .rank-detail .between { padding-top: var(--space-2); font-size: var(--text-xs); }
     .rank-settings { display: grid; gap: var(--space-3); border-top: 1px solid var(--line); padding-top: var(--space-3); }
     .rank-settings platform-field { min-width: 0; }
@@ -109,7 +109,7 @@ export const modelRankingStyles = css`
         .rank-score { grid-column: 2; grid-row: 1; justify-content: end; }
         .rank-score meter { width: 45px; }
         .rank-grid > :last-child { color: var(--text-secondary); font-size: var(--text-xs); }
-        .ranking summary { min-height: 40px; line-height: 40px; }
+        .rank-detail summary { min-height: var(--control-height); }
         .rank-title .cluster {
             display: grid; width: 100%; gap: var(--space-1);
             grid-template-columns: auto auto auto;

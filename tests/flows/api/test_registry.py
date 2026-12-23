@@ -136,7 +136,7 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
     assert await platform_redis_client.set(platform_free_cache_key, payload, ttl=120)
     chat = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
     assert chat[LINNEX_LLM_PROVIDER] == [
-        {"value": "free", "label": "Auto · Free", "kind": "free"},
+        {"value": "free", "label": "Free", "kind": "free"},
         {
             "value": f"openrouter:{model_id}",
             "label": f"OpenRouter / {model_id}",
@@ -158,7 +158,7 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
     async def assert_empty_pool() -> None:
         groups = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
         assert groups[LINNEX_LLM_PROVIDER] == [
-            {"value": "free", "label": "Auto · Free", "kind": "free", "unavailable_reason": "no_models"},
+            {"value": "free", "label": "Free", "kind": "free", "unavailable_reason": "no_models"},
         ]
 
     blocked = AIModelRecord(provider="openrouter", model_id=model_id, availability_status="disabled")

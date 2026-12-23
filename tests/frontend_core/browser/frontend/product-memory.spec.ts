@@ -91,7 +91,20 @@ describe('Linnex Memory', function () {
                 expect(getComputedStyle(qs(root, '.graph .downlink')).display === 'none').to.equal(width > 760);
                 expect(page.scrollWidth).to.be.at.most(page.clientWidth + 1);
             }
-            expect(root.querySelectorAll('.marketing-faq-list > details')).to.have.length(6);
+            const items = root.querySelectorAll<HTMLDetailsElement>('.marketing-faq-list > details');
+            expect(items).to.have.length(6);
+            for (const item of items) {
+                const trigger = qs(item, 'summary');
+                expect(getComputedStyle(item).borderTopWidth).to.equal('1px');
+                expect(getComputedStyle(item).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+                expect(getComputedStyle(trigger).listStyleType).to.equal('none');
+                expect(trigger.getBoundingClientRect().height).to.be.at.least(44);
+                trigger.click();
+                expect(item.open).to.equal(true);
+                expect(qs(item, 'p').getBoundingClientRect().height).to.be.greaterThan(0);
+                trigger.click();
+                expect(item.open).to.equal(false);
+            }
             const question = qs(root, '.timeline h2').textContent;
             const modes = root.querySelectorAll<HTMLElement>('.compare platform-button');
             expect(modes).to.have.length(2);

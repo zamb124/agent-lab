@@ -4,7 +4,7 @@
  */
 
 import { useChannel } from './channel-fixture.js';
-import { shot } from './fixtures.js';
+import { shot } from '../helpers/screenshot.js';
 import { fixture, html, expect, waitUntil } from '../helpers/render.js';
 import { q, shadow, type TestEl } from '../helpers/dom.js';
 

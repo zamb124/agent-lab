@@ -5,6 +5,7 @@ import { isPlainRecord } from '@platform/lib/events/payload.js';
 import { platformWs, WsTransportError } from '@platform/lib/events/effects/ws.effect.js';
 import { setDefaultI18nNamespace } from '@platform/lib/utils/i18n-namespace.js';
 import { waitUntil, fixture, fixtureCleanup, html, expect, elementUpdated, aTimeout } from '../helpers/render.js';
+import { shot } from '../helpers/screenshot.js';
 import { ensureTokensLoaded, qs, shadow, type TestEl } from '../helpers/dom.js';
 import { bootstrapTestBus, resetPlatformState } from '../helpers/reset.js';
 import '@platform/lib/components/platform-modal-stack.js';
@@ -436,6 +437,7 @@ describe('Router application grants', function () {
                     'test/Speech': [{ ...otherTerms, offer_id: '6'.repeat(64), method: 'audio/speech', provider: mode === 'managed' ? 'custom:audio' : 'openai', provider_label: mode === 'managed' ? 'Lab West' : 'OpenAI' }],
                 } }], total: 1,
             });
+            const issuedSecret = 'lnxr_demo_' + 'example'.repeat(5) + '123';
             const requests: unknown[] = [];
             platformWs.request = opts => {
                 if (opts.type === 'frontend/router_project_models/list_requested') {
@@ -451,7 +453,7 @@ describe('Router application grants', function () {
                 requests.push(opts.payload);
                 if (requests.length === 1) return Promise.reject(new WsTransportError('Offline'));
                 return Promise.resolve({
-                    ...opts.payload, key_id: 'sample', paused: false, revision: 0, key_prefix: 'lnxr_prefix', secret: 'once',
+                    ...opts.payload, key_id: 'sample', paused: false, revision: 0, key_prefix: 'lnxr_prefix', secret: issuedSecret,
                     created_at: '2026-12-21T08:00:00Z', last_used: null,
                 });
             };
@@ -543,7 +545,7 @@ describe('Router application grants', function () {
             expect(record.router_policy?.grants).to.deep.equal({ 'test/Chat': ['chat/completions', 'responses'] });
             expect(record.router_policy?.daily_limit_rub).to.equal(mode === 'managed' ? '20.50' : undefined);
             expect(record).not.to.have.property('secret');
-            expect(state.lastSecret?.secret).to.equal('once');
+            expect(state.lastSecret?.secret).to.equal(issuedSecret);
             await aTimeout(300);
             const router_budget = mode === 'managed' ? {
                 charged_rub: '0.105', held_rub: '1', remaining_rub: '19.395', resets_at: '2027-01-01T00:00:00Z',
@@ -663,6 +665,8 @@ describe('Router application grants', function () {
             const guideToggle = qs<HTMLElement>(guide, 'summary');
             const keyBox = qs(shadow(page), '.secret code').getBoundingClientRect();
             const copyBox = qs(shadow(page), '.secret .btn').getBoundingClientRect();
+            expect(copyBox.right).to.be.at.most(width);
+            expect(qs(shadow(page), '.secret code').textContent).to.equal(issuedSecret);
             expect(copyBox.left - keyBox.right).to.be.at.least(8);
             expect(Math.abs(copyBox.height - keyBox.height)).to.be.below(1);
             expect(guideToggle.getBoundingClientRect().top - keyBox.bottom).to.be.at.least(16);
@@ -690,7 +694,15 @@ describe('Router application grants', function () {
             } finally {
                 await emulateMedia({ reducedMotion: 'no-preference' });
             }
+            const banner = qs(shadow(page), '.secret-banner');
+            guideToggle.blur();
+            banner.scrollIntoView({ block: 'center' });
+            await shot(banner, `/tmp/router-issued-${width}.png`);
             guideToggle.click();
+            await settleDisclosure(guide);
+            banner.scrollIntoView({ block: 'center' });
+            await shot(banner, `/tmp/router-guide-${width}.png`);
+            guideToggle.focus();
             await sendKeys({ press: 'Tab' });
             const client = qs(guide, 'platform-segmented-control');
             const segments = shadow(client).querySelectorAll<HTMLButtonElement>('button.segment');
@@ -703,16 +715,12 @@ describe('Router application grants', function () {
                 expect(segment.getAttribute('aria-pressed')).to.equal('true');
                 const code = qs(guide, 'pre').textContent;
                 expect(code).to.include(method).and.to.include('ROUTER_API_KEY').and.to.include('ROUTER_BASE_URL');
-                expect(code).not.to.include('once');
+                expect(code).not.to.include(issuedSecret);
                 expect(page.scrollWidth).to.be.at.most(width + 1);
             }
             await aTimeout(300);
             const copy = qs(shadow(qs(guide, 'platform-button')), 'button');
             expect(copy.getBoundingClientRect().width).to.be.greaterThan(0);
-            guide.scrollIntoView({ block: 'center' });
-            await executeServerCommand('review-screenshot', {
-                path: `/tmp/router-guide-${width}.png`, x: 0, y: 0, width, height: 844,
-            });
             guideToggle.click();
             await settleDisclosure(guideToggle);
             const details = qs(shadow(page), '.router-access details');
@@ -722,7 +730,7 @@ describe('Router application grants', function () {
             expect(details.textContent).to.include('test/Chat');
             await settleDisclosure(modelsToggle);
             await sendKeys({ press: 'Tab' });
-            qs(shadow(page), '.secret-banner').scrollIntoView({ block: 'start' });
+            banner.scrollIntoView({ block: 'start' });
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-key-list-${width}.png`, x: 0, y: 0, width, height: 844,
             });
@@ -764,7 +772,7 @@ describe('Router application grants', function () {
             const recovered = qs(shadow(page), '[data-recovered]');
             expect(recovered.textContent).to.include(record.key_prefix);
             expect(recovered.querySelector('code')).to.equal(null);
-            expect(recovered.textContent).not.to.include('once');
+            expect(recovered.textContent).not.to.include(issuedSecret);
             platformWs.request = previousRequest;
             bus.dispatch(apiKeysResource.events.REMOVED, { key_id: record.key_id }, { source: 'system' });
             expect(apiKeysResource.selectors.slice(bus.getState()).lastSecret).to.equal(null);

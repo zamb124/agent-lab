@@ -1358,7 +1358,7 @@ export class FrontendSettingsPage extends PlatformPage {
                 </div>
                 ${creating || selected ? this._rankEditor(items, creating ? undefined : selected) : nothing}
             </div>
-            <details class="rank-info"><summary>${this.t('settings_page.model_scoring.method')}</summary><p>${this.t('settings_page.model_scoring.help')}</p><p>${this.t('settings_page.model_scoring.providers_help')}</p></details>
+            <details class="rank-info disclosure-row"><summary>${this.t('settings_page.model_scoring.method')}</summary><p>${this.t('settings_page.model_scoring.help')}</p><p>${this.t('settings_page.model_scoring.providers_help')}</p></details>
         </section>`;
     }
 

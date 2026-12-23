@@ -21,7 +21,8 @@ import {
     messagesTranscribeVideoOp,
 } from '../../../../apps/sync/ui/events/resources/messages.resource.js';
 import { callAcceptOp } from '../../../../apps/sync/ui/events/resources/calls.resource.js';
-import { seedSyncTranslations, shot } from './fixtures.js';
+import { shot } from '../helpers/screenshot.js';
+import { seedSyncTranslations } from './fixtures.js';
 import '../../../../apps/sync/ui/components/sync-message-bubble.js';
 import { ensureTokensLoaded, q, shadow, type TestEl } from '../helpers/dom.js';
 

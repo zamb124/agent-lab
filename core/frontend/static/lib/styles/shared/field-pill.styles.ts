@@ -454,6 +454,10 @@ export const fieldPillStyles = css`
     }
 
     @media (pointer: coarse), (hover: none) {
+        .field-pill-number-spin {
+            /* Область нажатия занимает всю высоту поля, включая отступ и границу. */
+            margin-block: calc(-1px - var(--field-pill-padding-y));
+        }
         .field-pill-number-spin-btn {
             inline-size: var(--control-min-tap-target);
             block-size: var(--control-min-tap-target);

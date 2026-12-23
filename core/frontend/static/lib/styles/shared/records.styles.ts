@@ -197,16 +197,13 @@ export const responsiveTableStyles = css`
         min-width: 0;
     }
     .record-details summary {
-        cursor: pointer;
         color: var(--text-primary);
-        font-weight: var(--font-medium);
+        padding-block: var(--space-1);
+    }
+    .record-details:not([open]) summary > span {
         overflow: hidden;
         white-space: nowrap;
         text-overflow: ellipsis;
-        padding-block: var(--space-1);
-    }
-    .record-details[open] summary {
-        white-space: normal;
     }
     .record-key {
         box-sizing: border-box;

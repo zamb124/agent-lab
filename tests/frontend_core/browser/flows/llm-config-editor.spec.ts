@@ -57,7 +57,7 @@ describe('flows-llm-config-editor', () => {
             }
             if (opts.type === 'flows/registry/models_list_requested') {
                 if (isPlainRecord(opts.payload) && opts.payload.provider === 'linnex_llm') {
-                    return { items: [{ value: 'free', label: 'Auto · Free' }, 'test-model'] };
+                    return { items: [{ value: 'free', label: 'Free' }, 'test-model'] };
                 }
                 return { items: ['test-model'] };
             }

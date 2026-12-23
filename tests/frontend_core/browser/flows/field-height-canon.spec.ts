@@ -67,6 +67,6 @@ describe('flows filters field height canon', () => {
         ];
         const heights = controls.map((control) => control.getBoundingClientRect().height);
         const delta = Math.max(...heights) - Math.min(...heights);
-        expect(delta).to.be.lessThan(1);
+        expect(delta, `combobox, field, date picker: ${heights.join(', ')}`).to.be.lessThan(1);
     });
 });

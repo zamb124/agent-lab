@@ -114,10 +114,11 @@ describe('System model ranking', () => {
             expect(active.height).to.be.greaterThan(0);
             expect(active.left).to.be.at.least(0);
             expect(active.right).to.be.at.most(width);
-            expect(realButton.getBoundingClientRect().height).to.equal(44);
+            const controlHeight = matchMedia('(pointer: coarse), (hover: none)').matches ? 48 : 44;
+            expect(realButton.getBoundingClientRect().height).to.equal(controlHeight);
             for (const action of board.querySelectorAll('.rank-title platform-button')) {
                 const inner = qs(shadow(action), 'button');
-                expect(inner.getBoundingClientRect().height).to.equal(44);
+                expect(inner.getBoundingClientRect().height).to.equal(controlHeight);
                 expect(inner.scrollWidth).to.be.at.most(inner.clientWidth);
                 expect(inner.getBoundingClientRect().top).to.equal(realButton.getBoundingClientRect().top);
             }
