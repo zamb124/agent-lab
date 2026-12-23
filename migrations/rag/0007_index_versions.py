@@ -6,6 +6,9 @@ depends_on = "0006_instants"
 
 
 def upgrade(ctx: MigrationContext) -> None:
+    # Rebuilding HNSW in parallel can exceed the container shared memory limit.
+    if ctx.dialect == "postgres":
+        ctx.execute("SET LOCAL max_parallel_maintenance_workers = 0")
     ctx.execute("""
         ALTER TABLE vector_documents
         ALTER COLUMN embedding_model TYPE text USING (

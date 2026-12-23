@@ -41,6 +41,12 @@ Set two environment variables on your application server.
 - `ROUTER_BASE_URL` — your deployment’s Router address ending in `/v1` without a trailing slash. Ask your platform administrator for this address.
 - `ROUTER_API_KEY` — the application secret starting with `lnxr_`. Keep the upstream key in provider settings.
 
+### How to stop requests temporarily
+
+Open [Application keys](/ai-router/keys) and choose **Pause** in the key’s row. Once the status reads **Paused**, the key cannot start requests or list models. Requests already accepted can still complete and incur charges.
+
+Choose **Resume** to use the same key again. Its expiration date, allowed methods and accumulated spend stay the same. If another administrator changed its status, check the refreshed row. If you lost the key, choose **Revoke** and issue a new one. Revocation is permanent.
+
 ## 3. Check access without generation
 
 Choose cURL or the OpenAI SDK. Install `openai` with pip for Python or npm for Node.js. Save the Node.js example as a `.mjs` file.

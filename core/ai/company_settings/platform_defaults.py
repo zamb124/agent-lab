@@ -6,7 +6,7 @@ from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
     FREE_POOL_CAPABILITIES,
     IMAGE_CAPABILITIES,
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     AICapability,
 )
@@ -22,7 +22,7 @@ def platform_default_model(capability: AICapability, provider: str | None = None
             return route_model
         return None
     if capability in FREE_POOL_CAPABILITIES and provider in (None, LINNEX_LLM_PROVIDER):
-        return LINNEX_LLM_AUTO_MODEL
+        return LINNEX_LLM_FREE_MODEL
     return None
 
 

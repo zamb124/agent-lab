@@ -352,27 +352,7 @@ export class ShopSettingsPage extends PlatformPage {
             .qr { border-radius: var(--radius-sm); background: var(--media-paper); padding: var(--space-1); }
             .qr-info { display: flex; flex-direction: column; gap: var(--space-2); flex: 1; min-width: 200px; }
             .hint { font-size: var(--text-xs); color: var(--text-tertiary); line-height: 1.5; }
-            .advanced {
-                border: 1px solid var(--glass-border-subtle);
-                border-radius: var(--radius-lg);
-                background: var(--bg-surface);
-            }
-            .advanced summary {
-                display: flex;
-                align-items: center;
-                gap: var(--space-2);
-                padding: var(--space-3) var(--space-4);
-                font-size: var(--text-sm);
-                font-weight: var(--font-medium);
-                color: var(--text-secondary);
-                cursor: pointer;
-                list-style: none;
-            }
-            .advanced summary::-webkit-details-marker { display: none; }
-            .advanced summary .chevron { transition: transform var(--motion-duration-micro); }
-            .advanced[open] summary .chevron { transform: rotate(90deg); }
             .advanced-body {
-                padding: 0 var(--space-4) var(--space-4);
                 display: flex;
                 flex-direction: column;
                 gap: var(--space-4);
@@ -942,9 +922,8 @@ export class ShopSettingsPage extends PlatformPage {
                     </div>`
                 : nothing}
 
-            <details class="advanced">
+            <details class="disclosure-row">
                 <summary>
-                    <platform-icon class="chevron" name="chevron-right" size="14"></platform-icon>
                     ${this.t('settings.advanced_title')}
                 </summary>
                 <div class="advanced-body">

@@ -198,10 +198,6 @@ export const workspaceStyles = css`
         .repo-file:has(.file-tools) summary { margin-inline-end: 48px; }
         .repo-file:has([data-action=repo-transfer]) summary { margin-inline-end: 96px; }
     }
-    .repo-file summary::-webkit-details-marker { display: none; }
-    .repo-file summary::before { content: ""; width: 6px; height: 6px; flex: none;
-        border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
-    .repo-file details[open] summary::before { transform: rotate(45deg); }
     .repo-file summary:hover { background: var(--bg-secondary); border-radius: var(--radius-md); }
     .repo-file summary span:first-child { flex: 1; min-width: 0; }
     .repo-file summary span:not(:first-child) { font: var(--text-sm) var(--font-mono); }

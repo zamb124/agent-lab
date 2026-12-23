@@ -26,17 +26,19 @@ from core.config.models import (
     OpenRouterProviderConfig,
     ProxyConfig,
 )
-from core.models.api_key import ApiKeyRecord, RouterKeyChange
+from core.models.api_key import ApiKeyRecord
 from core.models.billing_models import TariffPlan
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.exchange_rate import ExchangeRate
 from core.models.identity_models import Company, User, UserStatus
 from core.models.router_key import RouterMethod
+from core.models.router_key_change import RouterKeyChange
 from core.models.router_operation import RouterOperation
 from core.pagination import OffsetPage
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from scripts.testing.router_console import project_pair
 from tests.fixtures.auth import Principal, set_test_company_member_roles
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
     CUSTOM,
@@ -47,7 +49,7 @@ from tests.router.application import (
     policy,
     seed_application_key,
 )
-from tests.router.client import SERVICE_TOKEN, Router, sdk
+from tests.router.client import Router, sdk
 from tests.router.media import PNG, WAV
 from tests.router.native import (
     GENERATE,
@@ -64,7 +66,7 @@ async def test_private_control_protocol(
     frontend_client: AsyncClient, frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     auth_headers: dict[str, str], control: RouterControl, application_url: str,
 ) -> None:
-    service = ("x-linnex-service", SERVICE_TOKEN)
+    service = ("x-linnex-service", TEST_ROUTER_CONTROL_TOKEN)
     user = ("authorization", "Bearer lnxr_unissued")
     ready = f"{CONTROL}/ready"
     disabled = await frontend_client.post(ready, headers=[service], json={})
@@ -81,10 +83,10 @@ async def test_private_control_protocol(
     )
     access = application_access(target, frontend_di, control)
     with pytest.raises(ValidationError, match="Ambiguous Router route"):
-        _ = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=[target, target])
+        _ = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=[target, target])
     other = target.model_copy(update={"model_id": "other"})
     responses = target.model_copy(update={"methods": ["responses"]})
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=[other, target, responses])
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=[other, target, responses])
     assert list(deployment.for_scope(("company", "issuer", "support", "platform"), ["test/chat"])) == [target, responses]
     assert not list(deployment.for_scope(("company", "issuer", "support", "company")))
     assert not list(deployment.for_scope(("company", "issuer", "private", "platform")))
@@ -104,7 +106,7 @@ async def test_private_control_protocol(
         assert "no-store" in response.headers["cache-control"]
         error = parse_json_object(response.content)
         assert set(error) == {"request_id", "trace_id", "service"} and error["service"] == "frontend"
-        assert SERVICE_TOKEN not in response.text and user[1] not in response.text
+        assert TEST_ROUTER_CONTROL_TOKEN not in response.text and user[1] not in response.text
     for content, status in ((b"{ }", 200), (b'{"price":1}', 400), (b"[]", 400), (b" " * 65537, 413)):
         response = await frontend_client.post(ready, headers=[service, ("content-type", "application/json")], content=content)
         assert response.status_code == status
@@ -220,7 +222,9 @@ async def test_offer_confirmation_is_scoped_and_read_only(
                 model=model.id, messages=[{"role": "user", "content": "token-price"}],
             )
             assert len(sends) == before + 1
-            await check_project_receipt(frontend_client, headers, target, response.headers["x-request-id"])
+            await check_project_receipt(
+                frontend_client, headers, target, response.headers["x-request-id"], llm_multiplier=Decimal(1),
+            )
             key_path = f"{KEYS}/{results[0].key_id}"
             pause = f"{key_path}/pause"
             concurrent = await gather(*(
@@ -235,7 +239,9 @@ async def test_offer_confirmation_is_scoped_and_read_only(
             resume = await frontend_client.put(pause, headers=headers, json={"paused": False, "revision": 1})
             assert resume.status_code == 200 and secret not in resume.text
             assert [entry.id for entry in (await client.models.list()).data] == [model.id]
-            await check_project_receipt(frontend_client, headers, target, response.headers["x-request-id"])
+            await check_project_receipt(
+                frontend_client, headers, target, response.headers["x-request-id"], llm_multiplier=Decimal(1),
+            )
             again = await frontend_client.put(pause, headers=headers, json={"paused": True, "revision": 2})
             assert again.status_code == 200
         revoked = await frontend_client.delete(key_path, headers=headers)
@@ -380,7 +386,7 @@ async def test_application_key_lifecycle(
     )
     access = application_access(target, frontend_di, control)
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    ready = await frontend_client.post(f"{CONTROL}/ready", json={}, headers={"x-linnex-service": SERVICE_TOKEN})
+    ready = await frontend_client.post(f"{CONTROL}/ready", json={}, headers={"x-linnex-service": TEST_ROUTER_CONTROL_TOKEN})
     assert ready.status_code == 200
     await attach_chat_provider(frontend_client, auth_headers, target)
 
@@ -477,7 +483,7 @@ async def test_application_key_lifecycle(
             ]},
             "byok" if managed else "managed": {},
         }]
-        assert not any(value in preview.text for value in (secret, SERVICE_TOKEN, origin, "client-key", "provider-key"))
+        assert not any(value in preview.text for value in (secret, TEST_ROUTER_CONTROL_TOKEN, origin, "client-key", "provider-key"))
         models = (await client.models.list()).data
         assert [model.id for model in models] == ["test/chat"]
         assert models[0].to_dict()["allowed_methods"] == ["chat/completions"]
@@ -952,7 +958,7 @@ async def test_invalid_policy(
     assert response.status_code in (400, 422)
 
 
-@pytest.mark.parametrize("change", ["withdraw", "revoke"])
+@pytest.mark.parametrize("change", ["withdraw", "revoke", "pause"])
 async def test_authority_change_during_network_selection(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, change: str, monkeypatch: pytest.MonkeyPatch,
@@ -974,6 +980,11 @@ async def test_authority_change_during_network_selection(
         selected = await fastest(scope, routes)
         if change == "withdraw":
             access.proxy.proxies = ["https://new.test"]
+        elif change == "pause":
+            paused = await frontend_client.put(
+                f"{KEYS}/{record.key_id}/pause", headers=auth_headers, json={"paused": True, "revision": 0},
+            )
+            assert paused.status_code == 200
         else:
             revoked = await frontend_client.delete(f"{KEYS}/{record.key_id}", headers=auth_headers)
             assert revoked.status_code == 200
@@ -987,14 +998,14 @@ async def test_authority_change_during_network_selection(
     )
     with pytest.raises(RouterAccessDenied if change == "withdraw" else InvalidRouterKey):
         _ = await access.admit(secret, call, AdmissionTiming())
-    if change == "withdraw":
+    if change != "revoke":
         after = await ApiKeyRecord.get(record.key_id)
         assert after is not None and after.last_used == record.last_used
     assert await RouterOperation.get(str(call.operation_id)) is None
     assert await RouterOperation.held_for_company(record.company_id) == 0
 
 
-@pytest.mark.parametrize("reason", ["revoked", "demoted", "expired"])
+@pytest.mark.parametrize("reason", ["revoked", "demoted", "expired", "paused"])
 async def test_lost_authority_does_not_strand_a_reservation(
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi,
     control: RouterControl, reason: str, monkeypatch: pytest.MonkeyPatch,
@@ -1022,14 +1033,23 @@ async def test_lost_authority_does_not_strand_a_reservation(
     if reason == "revoked":
         response = await frontend_client.delete(f"{KEYS}/{key_id}", headers=auth_headers)
         assert response.status_code == 200
+    elif reason == "paused":
+        paused = await frontend_client.put(
+            f"{KEYS}/{key_id}/pause", headers=auth_headers, json={"paused": True, "revision": 0},
+        )
+        assert paused.status_code == 200
     elif reason == "expired":
         _ = await ApiKeyRecord.objects.filter(key_id=key_id).update(
             router_policy={**record.router_policy, "expires_at": "2020-01-01T00:00:00Z"},
         )
-    else:
+    elif reason == "demoted":
         await set_test_company_member_roles(
             frontend_di.authz_service, company_id=record.company_id, user_id=record.created_by, roles=["member"],
         )
+        blocked = await frontend_client.put(
+            f"{KEYS}/{key_id}/pause", headers=auth_headers, json={"paused": True, "revision": 0},
+        )
+        assert blocked.status_code == 403
         listed = await frontend_client.get(KEYS, headers=auth_headers)
         assert listed.status_code == 200
         page = parse_json_object(listed.content)
@@ -1051,7 +1071,7 @@ async def test_lost_authority_does_not_strand_a_reservation(
     assert await RouterOperation.get(str(retry.operation_id)) is None
     access.deployment.draining = True
     monkeypatch.setattr(frontend_di.router_http, "access", access)
-    service = {"x-linnex-service": SERVICE_TOKEN}
+    service = {"x-linnex-service": TEST_ROUTER_CONTROL_TOKEN}
     for action in ("ready", "catalog", "admit", "reconnect"):
         reply = await frontend_client.post(f"{CONTROL}/{action}", headers=service, json={})
         assert reply.status_code == 503

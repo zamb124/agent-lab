@@ -172,7 +172,7 @@ def test_free_chat_pool_cannot_be_used_as_an_image_provider(task: AICapability) 
     assert provider_supports_capability("linnex_llm", AICapability.LLM_VISION)
     assert provider_supports_capability("openrouter", task)
     with pytest.raises(ValidationError, match="does not support capability"):
-        _ = CompanyAIProviders.model_validate({task.value: {"provider": "linnex_llm", "model": "auto"}})
+        _ = CompanyAIProviders.model_validate({task.value: {"provider": "linnex_llm", "model": "free"}})
 
 
 def test_llm_chat_catalog_includes_google() -> None:

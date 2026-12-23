@@ -38,6 +38,7 @@
 import { LitElement } from 'lit';
 import type { CSSResultGroup } from 'lit';
 import { StyleCache } from '../utils/style-cache.js';
+import { disclosureStyles } from '../styles/shared/disclosure.styles.js';
 import { baseStyles } from './styles.js';
 import { glassStyles } from '../styles/shared/glass.styles.js';
 import { formStyles } from '../styles/shared/form.styles.js';
@@ -124,7 +125,7 @@ export class PlatformElement extends LitElement {
 
     // Leaf controls can replace static styles. Install the preference in every shadow root.
     protected static override finalizeStyles(styles?: CSSResultGroup) {
-        return super.finalizeStyles([styles ?? [], reducedMotionStyles]);
+        return super.finalizeStyles([disclosureStyles, styles ?? [], reducedMotionStyles]);
     }
     // serializable — DSD-снапшоты публичных страниц (documentElement.getHTML
     // с serializableShadowRoots). Флаг влияет только на сериализацию.

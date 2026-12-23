@@ -171,15 +171,6 @@ export class FlowsChannelNodeEditor extends PlatformElement {
         css`
             :host { display: block; height: 100%; min-height: 0; }
             .field { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-2); }
-            details {
-                margin-top: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                display: flex;
-                flex-direction: column;
-                gap: var(--space-3);
-            }
-            summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--font-semibold); }
             .grid {
                 display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2);
             }
@@ -1172,7 +1163,7 @@ export class FlowsChannelNodeEditor extends PlatformElement {
                             @change=${this._onAction}
                         ></platform-field>
                     </div>
-                    <details class="glass-subtle" open>
+                    <details class="disclosure-row" open>
                         <summary>${this.t('channel_node_editor.channel_config')}</summary>
                         ${this._renderChannelBody(channel, cfg)}
                     </details>

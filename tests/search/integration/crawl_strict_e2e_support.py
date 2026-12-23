@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from httpx2 import AsyncClient
 
 
-CRAWL_STRICT_ENRICHMENT_MODEL = "auto"
+CRAWL_STRICT_ENRICHMENT_MODEL = "free"
 
 
 @dataclass(frozen=True)

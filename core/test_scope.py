@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.config import get_settings, is_testing
 from core.logging.attributes import LOG_TEST_SCOPE
 from core.logging.context import bind_log_context, get_log_context
@@ -74,11 +74,11 @@ def live_test_model() -> tuple[str, str] | None:
         return None
     if re.fullmatch(r"test_e2e_live[0-9a-f]{32}", scope) is None:
         raise ValueError("A live model requires a dedicated test scope")
-    if route == LINNEX_LLM_AUTO_MODEL:
-        return LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
+    if route == LINNEX_LLM_FREE_MODEL:
+        return LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL
     provider, _, model = route.partition(":")
     if not provider or provider == LINNEX_LLM_PROVIDER or not model or model.startswith("mock-"):
-        raise ValueError("Specify auto or a live provider:model pair")
+        raise ValueError("Specify free or a live provider:model pair")
     return provider, model
 
 

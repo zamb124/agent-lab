@@ -877,7 +877,6 @@ export class PublicSearchPage extends PlatformPage {
                                 <platform-icon name="chat" size="16"></platform-icon>
                                 ${this.t('search_page.context')}
                                 <span class="turn-count">${this._trail.length}</span>
-                                <platform-icon name="chevron-down" size="14"></platform-icon>
                             </summary>
                             <ol>
                                 ${this._trail.map((item, index) => html`

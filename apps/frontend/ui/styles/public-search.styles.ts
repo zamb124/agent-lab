@@ -211,9 +211,7 @@ export const publicSearchPageStyles = css`
         cursor: pointer;
         list-style: none;
     }
-    .conversation summary::-webkit-details-marker { display: none; }
     .conversation summary:hover, .conversation[open] summary { color: var(--accent); }
-    .conversation[open] summary platform-icon:last-child { transform: rotate(180deg); }
     .turn-count {
         display: grid;
         place-items: center;

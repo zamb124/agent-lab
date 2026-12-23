@@ -30,7 +30,7 @@ from core.ai.company_settings.platform_defaults import (
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CUSTOM_PROVIDER_SLUG,
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     AICapability,
     CompanyAIProviders,
@@ -285,7 +285,7 @@ def resolve_company_llm(
         model = (
             override.model
             or platform_default_model(capability, override.provider)
-            or LINNEX_LLM_AUTO_MODEL
+            or LINNEX_LLM_FREE_MODEL
         )
         resolved = CompanyResolvedLLM(
             provider=LINNEX_LLM_PROVIDER,

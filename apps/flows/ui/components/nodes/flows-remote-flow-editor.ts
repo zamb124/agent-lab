@@ -119,17 +119,6 @@ export class FlowsRemoteFlowEditor extends PlatformElement {
                 gap: var(--space-5);
                 margin-bottom: var(--space-5);
             }
-            details.metadata-block {
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-                margin-bottom: var(--space-5);
-            }
-            details.metadata-block summary {
-                cursor: pointer;
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-            }
             .field-hint {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -283,7 +272,7 @@ export class FlowsRemoteFlowEditor extends PlatformElement {
                             @change=${this._onSkillId}
                         ></platform-field>
                     </div>
-                    <details class="glass-subtle metadata-block" open data-testid="remote-flow-metadata">
+                    <details class="disclosure-row" open data-testid="remote-flow-metadata">
                         <summary>${this.t('remote_flow_editor.metadata')}</summary>
                         <p class="field-hint">${this.t('remote_flow_editor.metadata_hint')}</p>
                         <platform-json-editor

@@ -12,7 +12,7 @@ from core.ai.free_pool import (
 )
 from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.models import AIModelRecord
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER, AICapability
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER, AICapability
 from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
 from core.clients.llm.platform_pool import (
@@ -94,12 +94,12 @@ async def test_auto_empty_redis_without_fallbacks_raises(
     _ = platform_free_cache_key
     settings = _expand_settings(openrouter_key=configured)
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         None,
         free_models=make_test_free_models(),
         settings=settings,
     )
-    with pytest.raises(RuntimeError, match="linnex_llm auto: нет кандидатов"):
+    with pytest.raises(RuntimeError, match="linnex_llm free: нет кандидатов"):
         _ = await resolver()
 
 
@@ -113,7 +113,7 @@ async def test_auto_empty_redis_uses_authored_fallback(
         assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([]), ttl=120)
     settings = _expand_settings(openrouter_key=configured)
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         [
             LLMCallConfig(
                 provider="openai",
@@ -135,9 +135,9 @@ async def test_empty_linnex_fallback_skips_to_openai(
     _ = platform_free_cache_key
     settings = _expand_settings(openrouter_key=False)
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         [
-            LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+            LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
             LLMCallConfig(
                 provider="openai",
                 model="gpt-4o-mini",
@@ -202,12 +202,12 @@ async def test_records_without_api_key_are_skipped(
     assert wrote is True
     settings = _expand_settings(openrouter_key=False, groq_key=None)
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         None,
         free_models=make_test_free_models(),
         settings=settings,
     )
-    with pytest.raises(RuntimeError, match="linnex_llm auto: нет кандидатов"):
+    with pytest.raises(RuntimeError, match="linnex_llm free: нет кандидатов"):
         _ = await resolver()
 
 
@@ -242,7 +242,7 @@ async def test_auto_rechecks_availability_without_refreshing_redis(
     item = _groq_record(unique_id=unique_id)
     assert await platform_redis_client.set(platform_free_cache_key, serialize_platform_free_models([item]), ttl=120)
     resolve = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         None, free_models=make_test_free_models(),
         settings=_expand_settings(openrouter_key=True, groq_key="sk-main"),
     )
@@ -252,7 +252,7 @@ async def test_auto_rechecks_availability_without_refreshing_redis(
     )
     try:
         _ = await AIModelRecord.set(record)
-        with pytest.raises(RuntimeError, match="linnex_llm auto: нет кандидатов"):
+        with pytest.raises(RuntimeError, match="linnex_llm free: нет кандидатов"):
             _ = await resolve()
     finally:
         _ = await AIModelRecord.delete_by_id(record.ai_model_id)
@@ -274,7 +274,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
             "testing": False,
             "llm": LLMConfig(
                 provider=LINNEX_LLM_PROVIDER,
-                default_model=LINNEX_LLM_AUTO_MODEL,
+                default_model=LINNEX_LLM_FREE_MODEL,
                 openai=OpenAIProviderConfig(
                     api_key="sk-openai",
                     base_url=openai_api.base_url,
@@ -288,7 +288,7 @@ async def test_empty_redis_authored_fallback_http_only_openai(
         with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
-                model_name=LINNEX_LLM_AUTO_MODEL,
+                model_name=LINNEX_LLM_FREE_MODEL,
                 fallback_models=[
                     LLMCallConfig(
                         provider="openai",
@@ -312,7 +312,7 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
     assert wrote is True
     settings = _expand_settings(openrouter_key=False)
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         [
             LLMCallConfig(
                 provider="openai",
@@ -353,7 +353,7 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
         testing=False,
         llm=LLMConfig(
             provider=LINNEX_LLM_PROVIDER,
-            default_model=LINNEX_LLM_AUTO_MODEL,
+            default_model=LINNEX_LLM_FREE_MODEL,
             platform_free_pool=PlatformFreePoolConfig(enabled=True),
         ),
     )
@@ -363,7 +363,7 @@ def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
             with pytest.raises(ValueError, match="linnex_llm is unavailable"):
                 _ = make_test_llm_client_factory().create(
                     provider=LINNEX_LLM_PROVIDER,
-                    model_name=LINNEX_LLM_AUTO_MODEL,
+                    model_name=LINNEX_LLM_FREE_MODEL,
                 )
     finally:
         set_settings(original_settings)
@@ -375,7 +375,7 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
         testing=False,
         llm=LLMConfig(
             provider=LINNEX_LLM_PROVIDER,
-            default_model=LINNEX_LLM_AUTO_MODEL,
+            default_model=LINNEX_LLM_FREE_MODEL,
             openai=OpenAIProviderConfig(
                 api_key="sk-openai",
                 base_url="https://api.openai.example/v1",
@@ -388,7 +388,7 @@ def test_constructor_without_pool_uses_authored_fallback() -> None:
         with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
-                model_name=LINNEX_LLM_AUTO_MODEL,
+                model_name=LINNEX_LLM_FREE_MODEL,
                 fallback_models=[
                     LLMCallConfig(
                         provider="openai",
@@ -428,7 +428,7 @@ async def test_auto_skips_mandatory_reasoning_only_when_disabled(
     )
     config = LLMCallConfig(
         provider=LINNEX_LLM_PROVIDER,
-        model=LINNEX_LLM_AUTO_MODEL,
+        model=LINNEX_LLM_FREE_MODEL,
         reasoning_effort="none" if disable_reasoning else None,
     )
     resolver = _make_linnex_llms_candidate_chain_resolver(
@@ -462,7 +462,7 @@ async def test_auto_expands_one_model_per_connection(
         groq_api_keys=["sk-extra-a", "sk-extra-b"],
     )
     resolver = _make_linnex_llms_candidate_chain_resolver(
-        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
         None,
         free_models=make_test_free_models(),
         settings=settings,

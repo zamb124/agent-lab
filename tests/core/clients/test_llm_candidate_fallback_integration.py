@@ -26,7 +26,7 @@ from a2a.types.a2a_pb2 import (
 
 from core.a2a.codec import mapping_from_struct
 from core.ai.llm_config import LLMCallConfig, router_connection_id
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.billing.service import COST_ORIGIN_COMPANY
 from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
@@ -810,7 +810,7 @@ def test_create_transport_llm_client_without_model_uses_platform_default_pool_in
         set_settings(original_settings)
 
     assert isinstance(client, LLMClient)
-    assert client.model == LINNEX_LLM_AUTO_MODEL
+    assert client.model == LINNEX_LLM_FREE_MODEL
     assert client.candidate_resolver is not None
     assert client.static_candidates == ()
     assert client.platform_default_free_pool is True
@@ -844,7 +844,7 @@ def test_linnex_llm_provider_uses_dynamic_pool_independent_of_default_strategy()
         with production_llm_env():
             client = make_test_llm_client_factory().create(
                 provider=LINNEX_LLM_PROVIDER,
-                model_name=LINNEX_LLM_AUTO_MODEL,
+                model_name=LINNEX_LLM_FREE_MODEL,
             )
     finally:
         set_settings(original_settings)
@@ -862,7 +862,7 @@ def test_create_transport_llm_client_uses_linnex_default_provider_as_platform_ro
         llm=LLMConfig(
             provider=LINNEX_LLM_PROVIDER,
             default_strategy="configured",
-            default_model=LINNEX_LLM_AUTO_MODEL,
+            default_model=LINNEX_LLM_FREE_MODEL,
             temperature=0.2,
             timeout=10.0,
             openrouter=OpenRouterProviderConfig(
@@ -948,7 +948,7 @@ def test_explicit_platform_provider_accepts_linnex_llms_fallback() -> None:
                 fallback_models=[
                     LLMCallConfig(
                         provider=LINNEX_LLM_PROVIDER,
-                        model=LINNEX_LLM_AUTO_MODEL,
+                        model=LINNEX_LLM_FREE_MODEL,
                     )
                 ],
             )

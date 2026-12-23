@@ -21,11 +21,12 @@ from apps.flows.src.llm_proxy.completion import (
 from apps.flows.src.llm_proxy.lara_bridge import list_lara_branch_model_ids
 from core.ai.models import AIModelRecord, ResolvedAIModel
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     AICapability,
 )
 from core.clients.llm.openai_api_codec import build_chat_completion_chunk, sse_data_line
+from core.office.ai_settings import PLATFORM_AUTO_MODEL_ID
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from core.websocket import WsCommandError
 
@@ -37,7 +38,7 @@ def test_catalog_advertises_only_configured_lara_branches() -> None:
 
 
 def test_validate_requested_agent_model_rejects_unknown_model() -> None:
-    allowed = {LINNEX_LLM_AUTO_MODEL, "openrouter:qwen/qwen3-coder:free"}
+    allowed = {PLATFORM_AUTO_MODEL_ID, "openrouter:qwen/qwen3-coder:free"}
     with pytest.raises(WsCommandError) as exc_info:
         _ = validate_requested_model("anthropic:claude-3.5-sonnet", allowed)
     assert exc_info.value.code == "ws_invalid_payload"
@@ -45,8 +46,8 @@ def test_validate_requested_agent_model_rejects_unknown_model() -> None:
 
 
 def test_validate_requested_agent_model_accepts_auto() -> None:
-    allowed = {LINNEX_LLM_AUTO_MODEL}
-    assert validate_requested_model("auto", allowed) == LINNEX_LLM_AUTO_MODEL
+    allowed = {PLATFORM_AUTO_MODEL_ID}
+    assert validate_requested_model("auto", allowed) == PLATFORM_AUTO_MODEL_ID
 
 
 @pytest.mark.asyncio
@@ -78,7 +79,7 @@ async def test_read_llm_proxy_model_ids_uses_catalog_and_llm_models_service(
             _ = await stored.delete()
 
     assert len(model_ids) == len(set(model_ids))
-    assert model_ids[0] == LINNEX_LLM_AUTO_MODEL
+    assert model_ids[0] == PLATFORM_AUTO_MODEL_ID
     assert "image-auto" in model_ids
     assert "lara:documents" in model_ids
     assert f"openrouter:{model_id}" in model_ids
@@ -87,7 +88,7 @@ async def test_read_llm_proxy_model_ids_uses_catalog_and_llm_models_service(
 @pytest.mark.parametrize(
     ("requested", "use_mock_auto", "provider", "model"),
     [
-        ("auto", False, LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL),
+        ("auto", False, LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL),
         ("auto", True, "mock", "mock-gpt-4"),
         ("openrouter:qwen/qwen3-coder:free", False, "openrouter", "qwen/qwen3-coder:free"),
         ("openrouter:qwen/qwen3-coder:free", True, "openrouter", "qwen/qwen3-coder:free"),

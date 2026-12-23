@@ -208,9 +208,6 @@ export const responsiveTableStyles = css`
     .record-details[open] summary {
         white-space: normal;
     }
-    .record-details summary::marker {
-        color: var(--text-tertiary);
-    }
     .record-key {
         box-sizing: border-box;
         display: inline-flex;

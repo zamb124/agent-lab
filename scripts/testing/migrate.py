@@ -21,10 +21,6 @@ for _env_key, _env_value in TEST_DATABASE_ENV.items():
     _ = os.environ.setdefault(_env_key, _env_value)
 _ = os.environ.setdefault("TESTING", "true")
 
-from core.db.postgres_service_databases import (  # noqa: E402
-    ensure_postgres_service_databases_async,
-)
-
 
 async def _seed_system_company() -> None:
     from core.identity.system_bootstrap import ensure_system_company_exists
@@ -36,9 +32,6 @@ async def _run() -> int:
     from core.db.migration_manifest import bootstrap_migration_registry
     from core.db.migrations import run_migrations_async
     from scripts.testing.instant_schema import check_databases
-
-    shared_db_url = os.environ["DATABASE__SHARED_URL"]
-    await ensure_postgres_service_databases_async(reference_shared_url=shared_db_url)
 
     bootstrap_migration_registry()
     await run_migrations_async()

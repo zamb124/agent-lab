@@ -335,7 +335,7 @@ export class FrontendAiCustomProviderModal extends PlatformFormModal {
                         `)}
                     </div>
                 ` : ''}
-                <details>
+                <details class="disclosure-row">
                     <summary>${this.t('settings_page.ai_providers.custom_modal_advanced')}</summary>
                 <div class="caps-block">
                     <platform-field

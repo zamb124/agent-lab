@@ -16,6 +16,7 @@ from scripts.gates.repo.rules_drift import (
     pair_errors,
     path_patterns,
     rule_frontmatter_errors,
+    scan_code,
     script_name_errors,
     section_errors,
     stop_word_errors,
@@ -24,6 +25,24 @@ from scripts.gates.repo.rules_drift import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+def test_inventory_collects_names_and_references_in_their_own_scopes(tmp_path: Path) -> None:
+    for directory in ("apps", "apps/node_modules", ".cursor", "blog", "conf"):
+        (tmp_path / directory).mkdir()
+    _ = (tmp_path / "apps/component.ts").write_text("const ButtonLabel = 'ok'")
+    _ = (tmp_path / "apps/guide.md").write_text("`testing.mdc` § «Канон»")
+    _ = (tmp_path / "apps/node_modules/ignored.ts").write_text("ExternalCode")
+    for directory in (".cursor", "blog", "conf"):
+        _ = (tmp_path / directory / f"{directory}.md").write_text("NonCode main.mdc")
+
+    scan = scan_code(tmp_path)
+    assert scan.basenames == {"component.ts", "guide.md", ".cursor.md", "blog.md", "conf.md"}
+    assert scan.ts_names == {"component.ts"}
+    assert "ButtonLabel" in scan.idents
+    assert scan.idents.isdisjoint({"NonCode", "ExternalCode"})
+    assert scan.mdc_refs == (("apps/guide.md", "testing.mdc"),)
+    assert scan.section_refs == (("apps/guide.md", "testing.mdc", "Канон"),)
 
 
 def test_inference_port_is_read_from_its_owner() -> None:

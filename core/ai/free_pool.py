@@ -15,7 +15,6 @@ from core.ai.models.model_record import model_is_blocked
 from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     FREE_POOL_CAPABILITIES,
-    LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_FREE_MODEL,
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
@@ -467,13 +466,9 @@ def free_options_for_capability(
             pin for pin in pins
             if isinstance(inputs := pin.get("input_modalities"), list) and "image" in inputs
         ]
-    selector: JsonObject
-    if surface == "company":
-        selector = {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"}
-    elif capability == AICapability.LLM_CHAT:
-        selector = {"value": LINNEX_LLM_FREE_MODEL, "label": "Auto · Free", "kind": "free"}
-    else:
+    if surface == "node" and capability != AICapability.LLM_CHAT:
         return pins
+    selector: JsonObject = {"value": LINNEX_LLM_FREE_MODEL, "label": "Free", "kind": "free"}
     if not any(not pin.get("unavailable_reason") for pin in pins):
         selector["unavailable_reason"] = "no_models"
     return [selector, *pins]

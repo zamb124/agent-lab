@@ -98,10 +98,10 @@ def test_image_gen_client_rejects_non_positive_timeout() -> None:
 @pytest.mark.parametrize(
     ("model_cfg", "message"),
     [
-        ("google:", "image_gen.model must be 'auto' or 'provider:model', got 'google:'"),
-        (":gemini", "image_gen.model must be 'auto' or 'provider:model', got ':gemini'"),
-        ("openai", "image_gen.model must be 'auto' or 'provider:model', got 'openai'"),
-        ("", "image_gen.model must be 'auto' or 'provider:model', got ''"),
+        ("google:", "image_gen.model must be 'free' or 'provider:model', got 'google:'"),
+        (":gemini", "image_gen.model must be 'free' or 'provider:model', got ':gemini'"),
+        ("openai", "image_gen.model must be 'free' or 'provider:model', got 'openai'"),
+        ("", "image_gen.model must be 'free' or 'provider:model', got ''"),
     ],
 )
 def test_image_gen_model_rejects_a_broken_route(model_cfg: str, message: str) -> None:
@@ -109,28 +109,28 @@ def test_image_gen_model_rejects_a_broken_route(model_cfg: str, message: str) ->
         _ = ImageGenConfig(model=model_cfg)
 
 
-def test_auto_route_is_not_rewritten_to_a_gemini_id() -> None:
-    assert parse_image_gen_model("auto") == (LINNEX_LLM_PROVIDER, "auto")
-    assert parse_image_gen_model("  auto  ") == (LINNEX_LLM_PROVIDER, "auto")
-    assert ImageGenConfig(model="  auto  ").model == "auto"
+def test_free_route_is_not_rewritten_to_a_gemini_id() -> None:
+    assert parse_image_gen_model("free") == (LINNEX_LLM_PROVIDER, "free")
+    assert parse_image_gen_model("  free  ") == (LINNEX_LLM_PROVIDER, "free")
+    assert ImageGenConfig(model="  free  ").model == "free"
     settings = get_settings()
     install_ai_platform(
         ai_platform_config(
             settings.llm,
             settings.rag,
             settings.server,
-            ImageGenConfig(model="auto", enabled=True, timeout=30),
+            ImageGenConfig(model="free", enabled=True, timeout=30),
         )
     )
     try:
         assert (
             platform_default_provider_for_capability(AICapability.IMAGE_GEN) == LINNEX_LLM_PROVIDER
         )
-        assert platform_default_model(AICapability.IMAGE_GEN) == "auto"
+        assert platform_default_model(AICapability.IMAGE_GEN) == "free"
         assert (
             platform_default_provider_for_capability(AICapability.IMAGE_EDIT) == LINNEX_LLM_PROVIDER
         )
-        assert platform_default_model(AICapability.IMAGE_EDIT) == "auto"
+        assert platform_default_model(AICapability.IMAGE_EDIT) == "free"
     finally:
         install_ai_platform(
             ai_platform_config(settings.llm, settings.rag, settings.server, settings.image_gen)

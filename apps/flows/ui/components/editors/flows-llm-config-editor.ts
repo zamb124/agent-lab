@@ -121,59 +121,6 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                 min-width: 0;
                 box-sizing: border-box;
             }
-            .advanced-wrap {
-                margin: 0;
-                padding-top: var(--space-3);
-                border-top: 1px solid var(--glass-border-subtle);
-                width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-            }
-            details.advanced {
-                margin: 0;
-                padding: 0;
-                border: none;
-                border-radius: 0;
-                background: transparent;
-                width: 100%;
-                min-width: 0;
-                box-sizing: border-box;
-            }
-            summary.advanced-summary {
-                cursor: pointer;
-                font-size: var(--text-xs);
-                font-weight: var(--font-medium);
-                letter-spacing: 0.02em;
-                text-transform: uppercase;
-                color: var(--text-secondary);
-                user-select: none;
-                padding: 2px 0;
-                list-style: none;
-                display: flex;
-                align-items: center;
-                gap: 6px;
-            }
-            summary.advanced-summary::-webkit-details-marker {
-                display: none;
-            }
-            summary.advanced-summary::before {
-                content: '';
-                display: inline-block;
-                width: 0;
-                height: 0;
-                margin-top: 1px;
-                border-style: solid;
-                border-width: 4px 0 4px 6px;
-                border-color: transparent transparent transparent var(--text-tertiary);
-                transition: transform var(--motion-duration-micro) ease;
-            }
-            details.advanced[open] summary.advanced-summary::before {
-                transform: rotate(90deg);
-            }
-            details.advanced[open] summary.advanced-summary {
-                color: var(--text-primary);
-                margin-bottom: var(--space-3);
-            }
             .extra {
                 margin-top: var(--space-1);
             }
@@ -223,28 +170,13 @@ export class FlowsLlmConfigEditor extends PlatformElement {
             }
             .fallback-summary {
                 display: grid;
-                grid-template-columns: auto auto minmax(0, 1fr) auto;
+                grid-template-columns: auto minmax(0, 1fr) auto auto;
                 align-items: center;
                 gap: var(--space-2);
                 padding: var(--space-2);
                 cursor: pointer;
                 list-style: none;
                 min-width: 0;
-            }
-            .fallback-summary::-webkit-details-marker {
-                display: none;
-            }
-            .fallback-summary::before {
-                content: '';
-                width: 0;
-                height: 0;
-                border-style: solid;
-                border-width: 4px 0 4px 6px;
-                border-color: transparent transparent transparent var(--text-tertiary);
-                transition: transform var(--motion-duration-micro) ease;
-            }
-            .fallback-item[open] > .fallback-summary::before {
-                transform: rotate(90deg);
             }
             .fallback-drag-handle {
                 display: inline-flex;
@@ -681,262 +613,260 @@ export class FlowsLlmConfigEditor extends PlatformElement {
                     </div>
                 </div>
 
-                <div class="advanced-wrap">
-                    <details
-                        class="advanced"
-                        ?open=${this._showAdvanced}
-                        @toggle=${(e: Event) => {
-                            const target = e.target;
-                            if (!(target instanceof HTMLDetailsElement)) {
-                                throw new Error('flows-llm-config-editor: details required');
-                            }
-                            this._showAdvanced = target.open;
-                        }}
-                    >
-                        <summary class="advanced-summary">${this.t('llm_config_editor.advanced')}</summary>
-                        <div class="grid">
-                            ${this.allowFallbacks && (!imageNode || fallbackModels.length > 0)
-                                ? html`
-                                      <div class="field full">
-                                          <div class="fallbacks">
-                                              <div class="fallbacks-head">
-                                                  <div class="fallbacks-title">
-                                                      ${this.t('llm_config_editor.fallback_models')}
-                                                      <platform-help-hint
-                                                          .text=${this.t('llm_config_editor.fallback_models_hint')}
-                                                      ></platform-help-hint>
-                                                  </div>
-                                                  ${this.readOnly || imageNode
-                                                      ? ''
-                                                      : html`
-                                                            <platform-button
-                                                                variant="ghost"
-                                                                density="compact"
-                                                                ?disabled=${!completeFallbacks(fallbackModels)}
-                                                              @click=${() => this._addFallbackModel()}
-                                                            >
-                                                                <platform-icon name="plus"></platform-icon>
-                                                                ${this.t('llm_config_editor.fallback_add')}
-                                                            </platform-button>
-                                                        `}
+                <details
+                    class="disclosure-row"
+                    ?open=${this._showAdvanced}
+                    @toggle=${(e: Event) => {
+                        const target = e.target;
+                        if (!(target instanceof HTMLDetailsElement)) {
+                            throw new Error('flows-llm-config-editor: details required');
+                        }
+                        this._showAdvanced = target.open;
+                    }}
+                >
+                    <summary>${this.t('llm_config_editor.advanced')}</summary>
+                    <div class="grid">
+                        ${this.allowFallbacks && (!imageNode || fallbackModels.length > 0)
+                            ? html`
+                                  <div class="field full">
+                                      <div class="fallbacks">
+                                          <div class="fallbacks-head">
+                                              <div class="fallbacks-title">
+                                                  ${this.t('llm_config_editor.fallback_models')}
+                                                  <platform-help-hint
+                                                      .text=${this.t('llm_config_editor.fallback_models_hint')}
+                                                  ></platform-help-hint>
                                               </div>
-                                              ${imageNode ? html`<div role="alert">${this.t('llm_config_editor.fallback_image')}</div>` : ''}
-                                              ${fallbackModels.length === 0
-                                                  ? html`
-                                                        <div class="fallback-empty">
-                                                            ${this.t('llm_config_editor.fallback_empty')}
-                                                        </div>
-                                                    `
+                                              ${this.readOnly || imageNode
+                                                  ? ''
                                                   : html`
-                                                        <div class="fallbacks-list">
-                                                            ${fallbackModels.map(
-                                                                (item, idx) => html`
-                                                                    <details
-                                                                        class="fallback-item"
-                                                                        @dragover=${(e: Event) => this._onFallbackDragOver(e)}
-                                                                        @dragleave=${(e: Event) => this._onFallbackDragLeave(e)}
-                                                                        @drop=${(e: Event) => this._onFallbackDrop(idx, e)}
-                                                                    >
-                                                                        <summary class="fallback-summary">
-                                                                            <span
-                                                                                class="fallback-drag-handle"
-                                                                                title=${this.t('llm_config_editor.fallback_drag')}
-                                                                                .draggable=${!this.readOnly}
-                                                                                @click=${(e: Event) => e.stopPropagation()}
-                                                                                @dragstart=${(e: Event) => this._onFallbackDragStart(idx, e)}
-                                                                                @dragend=${() => this._onFallbackDragEnd()}
-                                                                            >
-                                                                                <platform-icon name="drag-handle"></platform-icon>
-                                                                            </span>
-                                                                            <span class="fallback-label">
-                                                                                <span class="fallback-label-main">
-                                                                                    ${this._fallbackTitle(item, idx)}
-                                                                                </span>
-                                                                                <span class="fallback-label-sub">
-                                                                                    ${this._fallbackProviderLabel(item)}
-                                                                                </span>
-                                                                            </span>
-                                                                            ${this.readOnly
-                                                                                ? ''
-                                                                                : html`
-                                                                                      <span class="fallback-actions">
-                                                                                          <platform-button
-                                                                                              variant="ghost"
-                                                                                              icon-only
-                                                                                              density="dense"
-                                                                                              title=${this.t('llm_config_editor.fallback_move_up')}
-                                                                                              ?disabled=${idx === 0}
-                                                                                              @click=${(e: Event) => {
-                                                                                                  e.preventDefault();
-                                                                                                  e.stopPropagation();
-                                                                                                  this._moveFallbackModel(idx, idx - 1);
-                                                                                              }}
-                                                                                          >
-                                                                                              <platform-icon name="arrow-up" .size=${15}></platform-icon>
-                                                                                          </platform-button>
-                                                                                          <platform-button
-                                                                                              variant="ghost"
-                                                                                              icon-only
-                                                                                              density="dense"
-                                                                                              title=${this.t('llm_config_editor.fallback_move_down')}
-                                                                                              ?disabled=${idx === fallbackModels.length - 1}
-                                                                                              @click=${(e: Event) => {
-                                                                                                  e.preventDefault();
-                                                                                                  e.stopPropagation();
-                                                                                                  this._moveFallbackModel(idx, idx + 1);
-                                                                                              }}
-                                                                                          >
-                                                                                              <platform-icon name="arrow-down" .size=${15}></platform-icon>
-                                                                                          </platform-button>
-                                                                                          <platform-button
-                                                                                              variant="ghost"
-                                                                                              icon-only
-                                                                                              density="dense"
-                                                                                              danger
-                                                                                              title=${this.t('llm_config_editor.fallback_remove')}
-                                                                                              @click=${(e: CustomEvent) => {
-                                                                                                  e.preventDefault();
-                                                                                                  e.stopPropagation();
-                                                                                                  this._removeFallbackModel(idx);
-                                                                                              }}
-                                                                                          >
-                                                                                              <platform-icon name="trash" .size=${15}></platform-icon>
-                                                                                          </platform-button>
-                                                                                      </span>
-                                                                                  `}
-                                                                        </summary>
-                                                                        <div class="fallback-body">
-                                                                            <flows-llm-config-editor
-                                                                                .config=${item}
-                                                                                .capability=${this.capability}
-                                                                                .readOnly=${this.readOnly}
-                                                                                .allowFallbacks=${false} .primaryRoute=${route}
-                                                                                @change=${(e: CustomEvent) => {
-                                                                                    e.stopPropagation();
-                                                                                    this._updateFallbackModel(idx, e.detail.config);
-                                                                                }}
-                                                                            ></flows-llm-config-editor>
-                                                                        </div>
-                                                                    </details>
-                                                                `,
-                                                            )}
-                                                        </div>
+                                                        <platform-button
+                                                            variant="ghost"
+                                                            density="compact"
+                                                            ?disabled=${!completeFallbacks(fallbackModels)}
+                                                          @click=${() => this._addFallbackModel()}
+                                                        >
+                                                            <platform-icon name="plus"></platform-icon>
+                                                            ${this.t('llm_config_editor.fallback_add')}
+                                                        </platform-button>
                                                     `}
                                           </div>
+                                          ${imageNode ? html`<div role="alert">${this.t('llm_config_editor.fallback_image')}</div>` : ''}
+                                          ${fallbackModels.length === 0
+                                              ? html`
+                                                    <div class="fallback-empty">
+                                                        ${this.t('llm_config_editor.fallback_empty')}
+                                                    </div>
+                                                `
+                                              : html`
+                                                    <div class="fallbacks-list">
+                                                        ${fallbackModels.map(
+                                                            (item, idx) => html`
+                                                                <details
+                                                                    class="fallback-item"
+                                                                    @dragover=${(e: Event) => this._onFallbackDragOver(e)}
+                                                                    @dragleave=${(e: Event) => this._onFallbackDragLeave(e)}
+                                                                    @drop=${(e: Event) => this._onFallbackDrop(idx, e)}
+                                                                >
+                                                                    <summary class="fallback-summary">
+                                                                        <span
+                                                                            class="fallback-drag-handle"
+                                                                            title=${this.t('llm_config_editor.fallback_drag')}
+                                                                            .draggable=${!this.readOnly}
+                                                                            @click=${(e: Event) => e.stopPropagation()}
+                                                                            @dragstart=${(e: Event) => this._onFallbackDragStart(idx, e)}
+                                                                            @dragend=${() => this._onFallbackDragEnd()}
+                                                                        >
+                                                                            <platform-icon name="drag-handle"></platform-icon>
+                                                                        </span>
+                                                                        <span class="fallback-label">
+                                                                            <span class="fallback-label-main">
+                                                                                ${this._fallbackTitle(item, idx)}
+                                                                            </span>
+                                                                            <span class="fallback-label-sub">
+                                                                                ${this._fallbackProviderLabel(item)}
+                                                                            </span>
+                                                                        </span>
+                                                                        ${this.readOnly
+                                                                            ? ''
+                                                                            : html`
+                                                                                  <span class="fallback-actions">
+                                                                                      <platform-button
+                                                                                          variant="ghost"
+                                                                                          icon-only
+                                                                                          density="dense"
+                                                                                          title=${this.t('llm_config_editor.fallback_move_up')}
+                                                                                          ?disabled=${idx === 0}
+                                                                                          @click=${(e: Event) => {
+                                                                                              e.preventDefault();
+                                                                                              e.stopPropagation();
+                                                                                              this._moveFallbackModel(idx, idx - 1);
+                                                                                          }}
+                                                                                      >
+                                                                                          <platform-icon name="arrow-up" .size=${15}></platform-icon>
+                                                                                      </platform-button>
+                                                                                      <platform-button
+                                                                                          variant="ghost"
+                                                                                          icon-only
+                                                                                          density="dense"
+                                                                                          title=${this.t('llm_config_editor.fallback_move_down')}
+                                                                                          ?disabled=${idx === fallbackModels.length - 1}
+                                                                                          @click=${(e: Event) => {
+                                                                                              e.preventDefault();
+                                                                                              e.stopPropagation();
+                                                                                              this._moveFallbackModel(idx, idx + 1);
+                                                                                          }}
+                                                                                      >
+                                                                                          <platform-icon name="arrow-down" .size=${15}></platform-icon>
+                                                                                      </platform-button>
+                                                                                      <platform-button
+                                                                                          variant="ghost"
+                                                                                          icon-only
+                                                                                          density="dense"
+                                                                                          danger
+                                                                                          title=${this.t('llm_config_editor.fallback_remove')}
+                                                                                          @click=${(e: CustomEvent) => {
+                                                                                              e.preventDefault();
+                                                                                              e.stopPropagation();
+                                                                                              this._removeFallbackModel(idx);
+                                                                                          }}
+                                                                                      >
+                                                                                          <platform-icon name="trash" .size=${15}></platform-icon>
+                                                                                      </platform-button>
+                                                                                  </span>
+                                                                              `}
+                                                                    </summary>
+                                                                    <div class="fallback-body">
+                                                                        <flows-llm-config-editor
+                                                                            .config=${item}
+                                                                            .capability=${this.capability}
+                                                                            .readOnly=${this.readOnly}
+                                                                            .allowFallbacks=${false} .primaryRoute=${route}
+                                                                            @change=${(e: CustomEvent) => {
+                                                                                e.stopPropagation();
+                                                                                this._updateFallbackModel(idx, e.detail.config);
+                                                                            }}
+                                                                        ></flows-llm-config-editor>
+                                                                    </div>
+                                                                </details>
+                                                            `,
+                                                        )}
+                                                    </div>
+                                                `}
                                       </div>
-                                  `
-                                : ''}
-                            <div class="field">
-                                <platform-field
-                                    type="number"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.top_p')}
-                                    .hint=${this._hint('top_p')}
-                                    .placeholder=${this.t('llm_config_editor.placeholder_top_p')}
-                                    .value=${this._readNumberField('top_p')}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onNumberField('top_p', e.detail.value)}
-                                ></platform-field>
-                            </div>
-                            <div class="field">
-                                <platform-field
-                                    type="integer"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.top_k')}
-                                    .hint=${this._hint('top_k')}
-                                    .placeholder=${this.t('llm_config_editor.placeholder_top_k')}
-                                    .value=${this._readNumberField('top_k')}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onNumberField('top_k', e.detail.value)}
-                                ></platform-field>
-                            </div>
-                            <div class="field">
-                                <platform-field
-                                    type="number"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.frequency_penalty')}
-                                    .hint=${this._hint('frequency_penalty')}
-                                    .placeholder=${this.t('llm_config_editor.placeholder_frequency_penalty')}
-                                    .value=${this._readNumberField('frequency_penalty')}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onNumberField('frequency_penalty', e.detail.value)}
-                                ></platform-field>
-                            </div>
-                            <div class="field">
-                                <platform-field
-                                    type="number"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.presence_penalty')}
-                                    .hint=${this._hint('presence_penalty')}
-                                    .placeholder=${this.t('llm_config_editor.placeholder_presence_penalty')}
-                                    .value=${this._readNumberField('presence_penalty')}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onNumberField('presence_penalty', e.detail.value)}
-                                ></platform-field>
-                            </div>
-                            <div class="field">
-                                <platform-field
-                                    type="integer"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.seed')}
-                                    .hint=${this._hint('seed')}
-                                    .placeholder=${this.t('llm_config_editor.placeholder_seed')}
-                                    .value=${this._readNumberField('seed')}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onNumberField('seed', e.detail.value)}
-                                ></platform-field>
-                            </div>
-                            <div class="field">
-                                <platform-field
-                                    type="enum"
-                                    mode=${fieldMode}
-                                    .label=${this.t('llm_config_editor.reasoning_effort')}
-                                    .hint=${this._hint('reasoning_effort')}
-                                    .value=${reasoning}
-                                    .config=${{ values: reasoningEnumValues }}
-                                    @change=${this.readOnly
-                                        ? nothing
-                                        : (e: CustomEvent) => this._onString('reasoning_effort', typeof e.detail.value === 'string' ? e.detail.value : '')}
-                                ></platform-field>
-                            </div>
-                            ${this.readOnly || linnexLlm
-                                ? ''
-                                : html`
-                                      <div class="field full extra">
-                                          <p class="extra">${this.t('llm_config_editor.merge_layers_hint')}</p>
-                                      </div>
-                                  `}
-                            ${linnexLlm || (!provider && !cfg.extra_request_body)
-                                ? ''
-                                : html`
-                                      <div class="field full extra">
-                                          <span class="extra-label-wrap">
-                                              <span>${this.t('llm_config_editor.extra_request_body')}</span>
-                                              <platform-help-hint
-                                                  .text=${this.t('llm_config_editor.extra_request_body_hint')}
-                                              ></platform-help-hint>
-                                          </span>
-                                          <platform-json-editor validate-json .showToolbar=${false}
-                                              .value=${extraJson}
-                                              .readonly=${this.readOnly}
-                                              @change=${this.readOnly
-                                                  ? nothing
-                                                  : (e: CustomEvent) => {
-                                                      if (e.detail && 'parsed' in e.detail) {
-                                                          this._onJson('extra_request_body', e.detail.parsed);
-                                                      }
-                                                  }}
-                                          ></platform-json-editor>
-                                      </div>
-                                  `}
+                                  </div>
+                              `
+                            : ''}
+                        <div class="field">
+                            <platform-field
+                                type="number"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.top_p')}
+                                .hint=${this._hint('top_p')}
+                                .placeholder=${this.t('llm_config_editor.placeholder_top_p')}
+                                .value=${this._readNumberField('top_p')}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onNumberField('top_p', e.detail.value)}
+                            ></platform-field>
                         </div>
-                    </details>
-                </div>
+                        <div class="field">
+                            <platform-field
+                                type="integer"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.top_k')}
+                                .hint=${this._hint('top_k')}
+                                .placeholder=${this.t('llm_config_editor.placeholder_top_k')}
+                                .value=${this._readNumberField('top_k')}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onNumberField('top_k', e.detail.value)}
+                            ></platform-field>
+                        </div>
+                        <div class="field">
+                            <platform-field
+                                type="number"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.frequency_penalty')}
+                                .hint=${this._hint('frequency_penalty')}
+                                .placeholder=${this.t('llm_config_editor.placeholder_frequency_penalty')}
+                                .value=${this._readNumberField('frequency_penalty')}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onNumberField('frequency_penalty', e.detail.value)}
+                            ></platform-field>
+                        </div>
+                        <div class="field">
+                            <platform-field
+                                type="number"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.presence_penalty')}
+                                .hint=${this._hint('presence_penalty')}
+                                .placeholder=${this.t('llm_config_editor.placeholder_presence_penalty')}
+                                .value=${this._readNumberField('presence_penalty')}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onNumberField('presence_penalty', e.detail.value)}
+                            ></platform-field>
+                        </div>
+                        <div class="field">
+                            <platform-field
+                                type="integer"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.seed')}
+                                .hint=${this._hint('seed')}
+                                .placeholder=${this.t('llm_config_editor.placeholder_seed')}
+                                .value=${this._readNumberField('seed')}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onNumberField('seed', e.detail.value)}
+                            ></platform-field>
+                        </div>
+                        <div class="field">
+                            <platform-field
+                                type="enum"
+                                mode=${fieldMode}
+                                .label=${this.t('llm_config_editor.reasoning_effort')}
+                                .hint=${this._hint('reasoning_effort')}
+                                .value=${reasoning}
+                                .config=${{ values: reasoningEnumValues }}
+                                @change=${this.readOnly
+                                    ? nothing
+                                    : (e: CustomEvent) => this._onString('reasoning_effort', typeof e.detail.value === 'string' ? e.detail.value : '')}
+                            ></platform-field>
+                        </div>
+                        ${this.readOnly || linnexLlm
+                            ? ''
+                            : html`
+                                  <div class="field full extra">
+                                      <p class="extra">${this.t('llm_config_editor.merge_layers_hint')}</p>
+                                  </div>
+                              `}
+                        ${linnexLlm || (!provider && !cfg.extra_request_body)
+                            ? ''
+                            : html`
+                                  <div class="field full extra">
+                                      <span class="extra-label-wrap">
+                                          <span>${this.t('llm_config_editor.extra_request_body')}</span>
+                                          <platform-help-hint
+                                              .text=${this.t('llm_config_editor.extra_request_body_hint')}
+                                          ></platform-help-hint>
+                                      </span>
+                                      <platform-json-editor validate-json .showToolbar=${false}
+                                          .value=${extraJson}
+                                          .readonly=${this.readOnly}
+                                          @change=${this.readOnly
+                                              ? nothing
+                                              : (e: CustomEvent) => {
+                                                  if (e.detail && 'parsed' in e.detail) {
+                                                      this._onJson('extra_request_body', e.detail.parsed);
+                                                  }
+                                              }}
+                                      ></platform-json-editor>
+                                  </div>
+                              `}
+                    </div>
+                </details>
             </div>
         `;
     }

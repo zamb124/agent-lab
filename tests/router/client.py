@@ -8,9 +8,8 @@ from openai import AsyncOpenAI, DefaultAsyncHttpx2Client
 
 from core.types import JsonObject, parse_json_value, require_json_array, require_json_object
 from tests.fixtures.process import spawn_tool
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 
-REPLICA_TOKEN = "test-only-router-inference-replica-token"
-SERVICE_TOKEN = "test-only-router-control-service-token"
 Router = tuple[str, list[str], list[JsonObject]]
 
 
@@ -66,10 +65,10 @@ async def running_router(binary: Path, url: str, *, replica: str | None = None) 
         str(binary.resolve()),
         stderr=asyncio.subprocess.PIPE,
         env={
-            **({"ROUTER_INFERENCE_URL": replica, "ROUTER_INFERENCE_TOKEN": REPLICA_TOKEN} if replica else {}),
+            **({"ROUTER_INFERENCE_URL": replica, "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN} if replica else {}),
             "ROUTER_LISTEN": "127.0.0.1:0",
             "ROUTER_CONTROL_URL": url,
-            "ROUTER_CONTROL_TOKEN": SERVICE_TOKEN,
+            "ROUTER_CONTROL_TOKEN": TEST_ROUTER_CONTROL_TOKEN,
         },
     )
     try:

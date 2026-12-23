@@ -1,7 +1,6 @@
 import { isPlainRecord } from '../../events/payload.js';
 
 export const LINNEX_LLM_PROVIDER = 'linnex_llm';
-export const LINNEX_LLM_AUTO_MODEL = 'auto';
 export const LINNEX_LLM_FREE_MODEL = 'free';
 
 export function isModelIdentifier(value: unknown): value is string {

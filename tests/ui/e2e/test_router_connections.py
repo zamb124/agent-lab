@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Awaitable, Callable
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -243,7 +244,8 @@ async def _exercise_project(
         )
         request_id = response.headers["x-request-id"]
     assert len(sends) == before + 1
-    await check_project_receipt(http, issuer.headers, target, request_id)
+    # The real Frontend applies the FREE company plan to the token catalog.
+    await check_project_receipt(http, issuer.headers, target, request_id, llm_multiplier=Decimal("1.5"))
     _ = await page.reload(wait_until="domcontentloaded")
     row = keys.locator("tbody tr").filter(has_text=name)
     await expect(row).to_be_visible(timeout=30_000)
@@ -278,6 +280,14 @@ async def _exercise_project(
     await expect(row).to_contain_text("chat/completions")
     if mode == "managed":
         await expect(row).to_contain_text(re.compile(r"12[,.]75"))
+    await row.locator("[data-action=pause]").click()
+    await expect(row.locator(".paused")).to_be_visible()
+    async with sdk(peer, secret) as second:
+        with pytest.raises(AuthenticationError):
+            _ = await second.models.list()
+        await row.locator("[data-action=resume]").click()
+        await expect(row.locator("[data-action=pause]")).to_be_visible()
+        assert [model.id for model in (await second.models.list()).data] == [target.model_id]
     await row.locator("button.btn-danger").click()
     await page.locator("platform-confirm-modal .confirm-actions button").last.click()
     await expect(row).to_have_count(0, timeout=15_000)

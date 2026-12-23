@@ -102,7 +102,7 @@ class TestLLMTransportWithCustomCredentials:
     def test_fallback_requires_its_own_provider(self, primary: str) -> None:
         with transport_mode(), pytest.raises(ValueError, match=r"fallback_models\[0\].provider"):
             _ = _factory(LLMConfig()).create(
-                provider=primary, model_name="auto" if primary == "linnex_llm" else "gpt-4",
+                provider=primary, model_name="free" if primary == "linnex_llm" else "gpt-4",
                 fallback_models=[{"model": "backup"}],
             )
 

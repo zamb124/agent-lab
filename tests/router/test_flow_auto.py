@@ -47,6 +47,7 @@ from core.utils.time import utcnow
 from tests.fixtures.auth import seed_principal
 from tests.fixtures.llm_runtime import production_llm_env
 from tests.fixtures.messages import text_message
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.flows.durable_runtime_harness import ensure_workflow_started, run_node
 from tests.flows.fixtures.llm_runner import make_llm_runner
 from tests.flows.fixtures.reflection import reflection_node_config
@@ -56,14 +57,14 @@ from tests.flows.llm_proxy._helpers import (
     execution_bearer,
     office_editor_bearer,
 )
-from tests.router.client import SERVICE_TOKEN, Router
+from tests.router.client import Router
 
 
 async def _pool_factory(
     pool: FlowPoolGrant, provider: str, origin: str, platform_free_cache_key: str, frontend_di: FrontendDi,
     control: RouterControl, platform_redis_client: RedisClient, application_url: str, monkeypatch: pytest.MonkeyPatch,
 ) -> LLMClientFactory:
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=[pool])
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", flow_pools=[pool])
     assert deployment.projects_for(pool.company_id, pool.user_id) == []
     # Every catalog provider must work with only its own credentials.
     llm = LLMConfig.model_validate({provider: {"api_key": "free-key", "base_url": origin + "/v1"}})

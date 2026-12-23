@@ -47,7 +47,7 @@ import { COMPANIES_EVENTS } from '@platform/lib/events/reducers/companies.js';
 import { platformFileCreateOp } from '@platform/lib/events/factories/platform-file-create.js';
 
 import { linnexLocalModelsResource, linnexLocalModelRetryOp, linnexLocalModelCancelOp } from '../events/resources/inference.resource.js';
-import { apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../events/resources/api-keys.resource.js';
+import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../events/resources/api-keys.resource.js';
 import { secretsVariablesResource } from '@platform/lib/events/resources/secrets-variables.resource.js';
 import { secretsVariablesResolveOp } from '@platform/lib/events/resources/secrets-variables-resolve.resource.js';
 import { secretsVariableVersionsLoadOp } from '@platform/lib/events/resources/secrets-variable-versions.resource.js';
@@ -269,6 +269,7 @@ export class FrontendApp extends PlatformApp {
         linnexLocalModelCancelOp,
         apiKeysResource,
         routerActivityOp,
+        routerKeyPauseOp,
         routerCatalogResource,
         routerProjectsResource,
         updateRouterLimitsOp,

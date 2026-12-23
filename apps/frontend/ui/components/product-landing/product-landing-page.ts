@@ -473,7 +473,7 @@ export class ProductLandingPage extends PlatformPage {
                 <h2 class="marketing-faq-title">${title}</h2>
                 <div class="marketing-faq-list">
                     ${this._faqItems().map(({ question, answer }) => html`
-                            <details class="marketing-faq-item">
+                            <details class="disclosure-row">
                                 <summary>${question}</summary>
                                 <p class="marketing-faq-answer">${answer}</p>
                             </details>

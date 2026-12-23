@@ -1,4 +1,4 @@
-import { executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
+import { emulateMedia, executeServerCommand, setViewport, sendKeys } from '@web/test-runner-commands';
 import type { PlatformLlmConfigEditor } from '@platform/lib/components/llm/llm-config-editor.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { isPlainRecord } from '@platform/lib/events/payload.js';
@@ -14,7 +14,7 @@ import formRu from '../../../../core/i18n/translations/ru/form_modal.json' with 
 import formEn from '../../../../core/i18n/translations/en/form_modal.json' with { type: 'json' };
 import ru from '../../../../core/i18n/translations/ru/frontend.json' with { type: 'json' };
 import en from '../../../../core/i18n/translations/en/frontend.json' with { type: 'json' };
-import { apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
+import { apiKeysResource, routerActivityOp, routerKeyPauseOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp } from '../../../../apps/frontend/ui/events/resources/api-keys.resource.js';
 import '../../../../apps/frontend/ui/pages/api-keys/api-keys-page.js';
 
 import {
@@ -35,7 +35,7 @@ describe('Router application grants', function () {
     beforeEach(async () => {
         resetPlatformState();
         setDefaultI18nNamespace('frontend');
-        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
+        bootstrapTestBus({ factories: [apiKeysResource, routerActivityOp, routerKeyPauseOp, routerCatalogResource, routerProjectsResource, updateRouterLimitsOp,
             aiProvidersLoadOp, aiProviderCapabilityPutOp, aiProviderCapabilityDeleteOp,
             aiProviderLlmContextPutOp, aiProviderLlmContextDeleteOp, aiCustomProviderDeleteOp] });
         await ensureTokensLoaded();
@@ -552,7 +552,14 @@ describe('Router application grants', function () {
             let activityRequests = 0;
             const keyRequests: unknown[] = [];
             const updates: unknown[] = [];
+            let revision = 0;
             platformWs.request = opts => {
+                if (opts.type === 'frontend/api_keys/pause_requested') {
+                    const paused = revision === 0;
+                    expect(opts.payload).to.deep.equal({ key_id: record.key_id, revision, paused });
+                    revision++;
+                    return Promise.resolve({ ...record, router_budget, paused, revision });
+                }
                 if (opts.type === 'frontend/router_project_limits/list_requested') return projects();
                 if (opts.type === 'frontend/router_project_models/list_requested') return catalog();
                 if (opts.type === 'frontend/router_project_activity/load_requested') {
@@ -652,8 +659,39 @@ describe('Router application grants', function () {
                 await elementUpdated(page);
                 expect(shadow(page).querySelectorAll('tbody tr')).to.have.length(count);
             }
-            const guide = qs(shadow(page), '.secret-banner .quickstart');
-            qs(guide, 'summary').click();
+            const guide = qs<HTMLDetailsElement>(shadow(page), '.secret-banner .quickstart');
+            const guideToggle = qs<HTMLElement>(guide, 'summary');
+            const keyBox = qs(shadow(page), '.secret code').getBoundingClientRect();
+            const copyBox = qs(shadow(page), '.secret .btn').getBoundingClientRect();
+            expect(copyBox.left - keyBox.right).to.be.at.least(8);
+            expect(Math.abs(copyBox.height - keyBox.height)).to.be.below(1);
+            expect(guideToggle.getBoundingClientRect().top - keyBox.bottom).to.be.at.least(16);
+            expect(guideToggle.getBoundingClientRect().height).to.be.at.least(44);
+            expect(getComputedStyle(guideToggle).listStyleType).to.equal('none');
+            expect(getComputedStyle(guideToggle).backgroundColor).to.equal('rgba(0, 0, 0, 0)');
+            expect(getComputedStyle(guide).borderTopWidth).to.equal('1px');
+            const marker = () => getComputedStyle(guideToggle, '::after');
+            const settleDisclosure = (summary: Element) => waitUntil(() =>
+                summary.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished'));
+            const closed = marker().transform;
+            expect(closed).not.to.equal('none');
+            guideToggle.focus();
+            await sendKeys({ press: 'Enter' });
+            await waitUntil(() => guide.open);
+            await settleDisclosure(guideToggle);
+            expect(marker().transform).not.to.equal(closed);
+            try {
+                await emulateMedia({ reducedMotion: 'reduce' });
+                expect(parseFloat(marker().transitionDuration)).to.equal(0);
+                await sendKeys({ press: 'Space' });
+                await waitUntil(() => !guide.open);
+                expect(shadow(page).activeElement).to.equal(guideToggle);
+                expect(marker().transform).to.equal(closed);
+            } finally {
+                await emulateMedia({ reducedMotion: 'no-preference' });
+            }
+            guideToggle.click();
+            await sendKeys({ press: 'Tab' });
             const client = qs(guide, 'platform-segmented-control');
             const segments = shadow(client).querySelectorAll<HTMLButtonElement>('button.segment');
             expect(segments).to.have.length(3);
@@ -675,13 +713,34 @@ describe('Router application grants', function () {
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-guide-${width}.png`, x: 0, y: 0, width, height: 844,
             });
-            qs(guide, 'summary').click();
+            guideToggle.click();
+            await settleDisclosure(guideToggle);
             const details = qs(shadow(page), '.router-access details');
-            qs(details, 'summary').click();
+            const modelsToggle = qs<HTMLElement>(details, 'summary');
+            modelsToggle.focus();
+            modelsToggle.click();
             expect(details.textContent).to.include('test/Chat');
+            await settleDisclosure(modelsToggle);
+            await sendKeys({ press: 'Tab' });
+            qs(shadow(page), '.secret-banner').scrollIntoView({ block: 'start' });
             await executeServerCommand('review-screenshot', {
                 path: `/tmp/router-key-list-${width}.png`, x: 0, y: 0, width, height: 844,
             });
+            const pause = qs(shadow(page), '[data-action=pause]');
+            for (const action of shadow(page).querySelectorAll('.record-actions button')) {
+                expect(action.scrollWidth).to.be.at.most(action.clientWidth + 1);
+                expect(action.getBoundingClientRect().height).to.be.at.most(48);
+            }
+            pause.focus();
+            pause.click();
+            await waitUntil(() => Boolean(shadow(page).querySelector('[data-action=resume]')));
+            expect(shadow(page).querySelector('.paused')).to.exist;
+            expect(shadow(page).activeElement).to.equal(pause);
+            expect(page.scrollWidth).to.be.at.most(width + 1);
+            pause.click();
+            await waitUntil(() => Boolean(shadow(page).querySelector('[data-action=pause]')));
+            expect(shadow(page).querySelector('.paused')).to.equal(null);
+            expect(offsets).to.deep.equal([0, 200]);
             const showRequests = qs(shadow(page), '[data-action=key-activity]');
             showRequests.click();
             await waitUntil(() => Boolean(shadow(page).querySelector('.activity [role=status]')));

@@ -14,7 +14,7 @@ from core.ai.free_pool import (
 )
 from core.ai.llm_config import LLMCallConfig, ReasoningEffort, validate_fallback_model_configs
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
 )
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
@@ -95,7 +95,7 @@ class LLMClientFactory:
             provider, model_name = selection
             if provider == LINNEX_LLM_PROVIDER:
                 if not _platform_default_pool_is_configured(settings):
-                    raise RuntimeError("TEST_LIVE_MODEL=auto requires a configured platform free pool")
+                    raise RuntimeError("TEST_LIVE_MODEL=free requires a configured platform free pool")
             connection_id = base_url = folder_id = None
             fallback_models = None
             extra_request_body = None
@@ -113,7 +113,7 @@ class LLMClientFactory:
         model = model_name
         if provider is None:
             if settings.llm.default_strategy == "platform_free_pool":
-                provider, model = LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
+                provider, model = LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL
             else:
                 provider, model = settings.llm.provider, settings.llm.default_model
 

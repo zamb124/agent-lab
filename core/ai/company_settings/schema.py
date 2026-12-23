@@ -23,7 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from core.ai.llm_config import LLMCallConfig, router_connection_id, validate_fallback_model_configs
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     PLATFORM_LLM_PROVIDER_ORDER,
     PROVIDER_INFERENCE,
@@ -171,11 +171,11 @@ class CompanyLLMOverride(BaseModel):
                 )
             if (
                 self.model
-                and self.model != LINNEX_LLM_AUTO_MODEL
+                and self.model != LINNEX_LLM_FREE_MODEL
                 and split_linnex_llms_model_ref(self.model) is None
             ):
                 raise ValueError(
-                    "provider=linnex_llm supports model='auto' or "
+                    "provider=linnex_llm supports model='free' or "
                     + "provider-prefixed free-pool model '<provider>:<model_id>'"
                 )
         self.fallback_models = validate_fallback_model_configs(self.fallback_models)
@@ -183,12 +183,12 @@ class CompanyLLMOverride(BaseModel):
             if fallback.provider is None:
                 raise ValueError(f"fallback_models[{idx}].provider is required")
             if fallback.provider == LINNEX_LLM_PROVIDER and (
-                fallback.model != LINNEX_LLM_AUTO_MODEL
+                fallback.model != LINNEX_LLM_FREE_MODEL
                 and split_linnex_llms_model_ref(fallback.model) is None
             ):
                 raise ValueError(
                     f"fallback_models[{idx}]: provider=linnex_llm supports "
-                    + "model='auto' or a provider-prefixed free-pool model '<provider>:<model_id>'"
+                    + "model='free' or a provider-prefixed free-pool model '<provider>:<model_id>'"
                 )
             _ = _validate_provider_ref(fallback.provider, allow_custom=True)
             secret_fields = {
@@ -617,7 +617,7 @@ __all__ = [
     "CompanyVoiceOverride",
     "CUSTOM_PROVIDER_REF_PREFIX",
     "CUSTOM_PROVIDER_SLUG",
-    "LINNEX_LLM_AUTO_MODEL",
+    "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "METADATA_KEY",
     "PLATFORM_LLM_PROVIDERS",

@@ -5,7 +5,8 @@
  * контракт, на который эти компоненты будут опираться.
  */
 
-import { fixture, html, expect, oneEvent, elementUpdated, aTimeout, nextFrame } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated, nextFrame } from '../helpers/render.js';
+import { dismissPopoverOutside } from '../helpers/popover.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-popover.js';
 import { qs, shadow, type TestEl } from '../helpers/dom.js';
@@ -123,14 +124,7 @@ describe('platform-popover', () => {
     it('клик мимо закрывает слой', async () => {
         const { popover } = await mountPopover();
         popover.open = true;
-        await elementUpdated(popover);
-        await new Promise(requestAnimationFrame);
-
-        const dismissed = oneEvent(popover, 'popover-dismiss');
-        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
-        const event = await dismissed;
-
-        expect((event as CustomEvent).detail.reason).to.equal('outside');
+        await dismissPopoverOutside(popover);
         expect(popover.open).to.be.false;
     });
 
@@ -141,7 +135,7 @@ describe('platform-popover', () => {
 
         document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
         await elementUpdated(popover);
-        await aTimeout(50);
+        await nextFrame();
 
         expect(popover.open).to.be.true;
         expect(popover.matches(':popover-open')).to.be.true;

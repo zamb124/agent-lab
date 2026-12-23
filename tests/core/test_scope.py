@@ -72,12 +72,12 @@ def test_live_model_requires_explicit_isolated_scope(monkeypatch: pytest.MonkeyP
         assert live_test_model() is None
         bind_log_context(**{LOG_TEST_SCOPE: scope})
         assert live_test_model() == ("groq", "openai/gpt-oss-120b")
-        monkeypatch.setattr(settings, "test_live_routes", {scope: "auto"})
-        assert live_test_model() == ("linnex_llm", "auto")
+        monkeypatch.setattr(settings, "test_live_routes", {scope: "free"})
+        assert live_test_model() == ("linnex_llm", "free")
         monkeypatch.setattr(settings, "test_live_routes", {scope: "groq:mock-test"})
         with pytest.raises(ValueError, match="provider:model"):
             _ = live_test_model()
-        monkeypatch.setattr(settings, "test_live_routes", {"test_e2e_gw0": "auto"})
+        monkeypatch.setattr(settings, "test_live_routes", {"test_e2e_gw0": "free"})
         bind_log_context(**{LOG_TEST_SCOPE: "test_e2e_gw0"})
         with pytest.raises(ValueError, match="dedicated"):
             _ = live_test_model()
@@ -107,7 +107,7 @@ def test_live_auto_uses_only_dynamic_pool(monkeypatch: pytest.MonkeyPatch) -> No
 
     settings = get_settings()
     scope = "test_e2e_live" + "b" * 32
-    monkeypatch.setattr(settings, "test_live_routes", {scope: "auto"})
+    monkeypatch.setattr(settings, "test_live_routes", {scope: "free"})
     monkeypatch.setattr(settings.llm.openrouter, "api_key", "test-only")
     pool = settings.llm.platform_free_pool
     monkeypatch.setattr(pool, "enabled", True)

@@ -80,7 +80,7 @@ async def test_explicit_free_precedes_paid_company_and_chat_without_changing_aut
         node, LLMSelection(provider="custom:corp", model="corp-chat"), llm_models_service=di.llm_models_service,
     )
     assert node.llm and node.llm.model_choice == "free" and node.llm.model == "free"
-    assert (effective.config.provider, effective.config.model) == (LINNEX_LLM_PROVIDER, "auto")
+    assert (effective.config.provider, effective.config.model) == (LINNEX_LLM_PROVIDER, "free")
     assert effective.config.temperature == 0.4 and not effective.config.fallback_models
     assert not effective.config.has_connection_overrides and effective.billing_resource_name is None
 
@@ -201,7 +201,7 @@ async def test_company_fallback_cannot_switch_payer(
                 llm_chat=CompanyLLMOverride(
                     provider=primary,
                     base_url=base_url,
-                    model="auto" if primary == LINNEX_LLM_PROVIDER else "company/primary",
+                    model="free" if primary == LINNEX_LLM_PROVIDER else "company/primary",
                     fallback_models=[LLMCallConfig(provider=fallback, model="company/fallback")],
                 ),
             ).to_metadata_dict()
@@ -296,7 +296,7 @@ async def test_locked_and_specialized_steps_keep_their_automatic_route(
         llm_models_service=di.llm_models_service,
     )
     assert effective.source == "platform_default"
-    assert (effective.config.provider, effective.config.model) == (LINNEX_LLM_PROVIDER, "auto")
+    assert (effective.config.provider, effective.config.model) == (LINNEX_LLM_PROVIDER, "free")
 
 
 @pytest.mark.parametrize(

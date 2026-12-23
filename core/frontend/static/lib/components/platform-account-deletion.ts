@@ -23,7 +23,6 @@ export class PlatformAccountDeletion extends PlatformElement {
             border: 1px solid var(--glass-border-subtle);
             box-shadow: var(--platform-btn-edge);
         }
-        summary::marker { color: var(--text-secondary); }
         [role="status"] { padding-block: var(--space-3); }
         form { display: grid; gap: var(--space-3); padding-block: var(--space-2); }
         p { margin: 0; font-size: var(--text-sm); color: var(--text-secondary); }

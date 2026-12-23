@@ -116,6 +116,22 @@ export const routerProjectsResource = createResourceCollection<RouterProjectBudg
     mapItem: readRouterProject,
 });
 
+export const routerKeyPauseOp = createAsyncOp({
+    name: 'frontend/router_key_pause',
+    transport: 'ws',
+    wsTimeoutMs: 8_000,
+    commandType: 'frontend/api_keys/pause_requested',
+    restMirror: { method: 'PUT', path: '/frontend/api/api-keys/:key_id/pause' },
+    successToastKey: 'frontend:api_keys_page.status_saved',
+    errorToastKey: 'frontend:api_keys_page.status_failed',
+    onSuccess: (ctx, item, event) => {
+        ctx.dispatch(apiKeysResource.events.UPDATED, { item }, { causation_id: event.id, source: 'ws' });
+    },
+    onFailure: (ctx) => {
+        ctx.dispatch(apiKeysResource.events.LIST_REQUESTED, null, { source: 'local' });
+    },
+});
+
 export const routerActivityOp = createAsyncOp({
     name: 'frontend/router_project_activity',
     transport: 'ws',
@@ -140,6 +156,7 @@ export const updateRouterLimitsOp = createAsyncOp({
 
 declare module '@platform/lib/events/factory-registry.js' {
     interface PlatformFactoryRegistry {
+        'frontend/router_key_pause': typeof routerKeyPauseOp;
         'frontend/router_project_activity': typeof routerActivityOp;
         'frontend/router_project_models': typeof routerCatalogResource;
         'frontend/router_project_limits': typeof routerProjectsResource;

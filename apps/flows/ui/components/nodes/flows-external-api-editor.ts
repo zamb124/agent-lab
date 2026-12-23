@@ -64,11 +64,6 @@ export class FlowsExternalApiEditor extends PlatformElement {
                 flex-direction: column;
                 gap: var(--space-4);
             }
-            details {
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-            }
-            summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--font-semibold); }
             .field { display: flex; flex-direction: column; gap: var(--space-1); margin-bottom: var(--space-2); }
             .field-label {
                 font-size: var(--text-xs);
@@ -244,7 +239,7 @@ export class FlowsExternalApiEditor extends PlatformElement {
                     ${method === 'GET'
                         ? nothing
                         : html`
-                            <details class="glass-subtle">
+                            <details class="disclosure-row">
                                 <summary>${this.t('external_api_editor.body_template')}</summary>
                                 <p class="field-hint">${this.t('external_api_editor.body_template_hint')}</p>
                                 <platform-json-editor
@@ -260,7 +255,7 @@ export class FlowsExternalApiEditor extends PlatformElement {
                                 ></platform-json-editor>
                             </details>
                         `}
-                    <details class="glass-subtle" open>
+                    <details class="disclosure-row" open>
                         <summary>${this.t('external_api_editor.headers')}</summary>
                         <flows-http-headers-editor
                             .value=${headers}

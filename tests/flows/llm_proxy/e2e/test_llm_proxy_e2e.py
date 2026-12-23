@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Sequence
 import pytest
 from httpx2 import AsyncClient
 
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL
+from core.office.ai_settings import PLATFORM_AUTO_MODEL_ID
 from core.types import JsonObject, parse_json_object, require_json_array, require_json_object
 from tests.flows.llm_proxy._helpers import (
     LLM_CHAT_COMPLETIONS_PATH,
@@ -30,7 +30,7 @@ async def test_e2e_llm_proxy_models_list_auto(
     body = parse_json_object(response.content)
     assert body["object"] == "list"
     model_ids = [require_json_object(item)["id"] for item in require_json_array(body["data"])]
-    assert LINNEX_LLM_AUTO_MODEL in model_ids
+    assert PLATFORM_AUTO_MODEL_ID in model_ids
     assert all(isinstance(model_id, str) and model_id for model_id in model_ids)
 
 

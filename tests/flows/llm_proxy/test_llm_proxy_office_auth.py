@@ -9,8 +9,11 @@ from __future__ import annotations
 import pytest
 from httpx2 import AsyncClient
 
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL
-from core.office.ai_settings import IMAGE_AUTO_MODEL_ID, LARA_DOCUMENTS_MODEL_ID
+from core.office.ai_settings import (
+    IMAGE_AUTO_MODEL_ID,
+    LARA_DOCUMENTS_MODEL_ID,
+    PLATFORM_AUTO_MODEL_ID,
+)
 from tests.flows.llm_proxy._helpers import (
     LLM_CHAT_COMPLETIONS_PATH,
     LLM_MODELS_PATH,
@@ -30,7 +33,7 @@ async def test_llm_proxy_office_jwt_lists_models(
     )
     assert response.status_code == 200
     model_ids = {item["id"] for item in response.json()["data"] if isinstance(item, dict)}
-    assert LINNEX_LLM_AUTO_MODEL in model_ids
+    assert PLATFORM_AUTO_MODEL_ID in model_ids
     assert IMAGE_AUTO_MODEL_ID in model_ids
     assert LARA_DOCUMENTS_MODEL_ID in model_ids
 

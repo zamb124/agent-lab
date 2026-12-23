@@ -18,6 +18,7 @@ from core.ai.router_routes import RouterDeployment, RouterTarget
 from core.models.billing_resource_price import BillingResourcePrice
 from core.models.identity_models import Company
 from tests.fixtures.emulators import EmulatorServer
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import (
     CONTROL,
     KEYS,
@@ -26,7 +27,7 @@ from tests.router.application import (
     policy,
     seed_application_key,
 )
-from tests.router.client import SERVICE_TOKEN, Router, running_router, sdk
+from tests.router.client import Router, running_router, sdk
 from tests.router.native import claude_payload
 from tests.router.provider_events import install_messages_provider
 
@@ -42,7 +43,7 @@ def test_matching_alias_and_version_do_not_establish_equivalence() -> None:
     })
     for routes in ([first, second], [second, first]):
         with pytest.raises(ValidationError, match="Ambiguous Router route"):
-            _ = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=routes)
+            _ = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=routes)
 
 
 async def test_new_project_methods_do_not_expand_grants(

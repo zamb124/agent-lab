@@ -21,7 +21,7 @@ from core.models.router_key import ROUTER_SCOPE, RouterKeyPolicy
 from core.types import JsonObject
 from core.utils.time import format_instant, utcnow
 from tests.fixtures.auth import Principal
-from tests.router.client import SERVICE_TOKEN
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 
 KEYS = "/frontend/api/api-keys"
 CONTROL = "/frontend/api/internal/router"
@@ -41,7 +41,7 @@ async def attach_chat_provider(
 
 
 def application_access(target: RouterTarget, di: FrontendDi, control: RouterControl) -> RouterApplicationAccess:
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=[target])
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", routes=[target])
     llm = LLMConfig(openai=OpenAIProviderConfig(api_key="provider-key", base_url=target.endpoint))
     return RouterApplicationAccess(di.authz_service, control, deployment, llm, ProxyConfig())
 
@@ -54,7 +54,7 @@ def policy(mode: str) -> JsonObject:
 
 
 async def check_project_receipt(
-    http: AsyncClient, headers: dict[str, str], target: RouterTarget, request_id: str,
+    http: AsyncClient, headers: dict[str, str], target: RouterTarget, request_id: str, *, llm_multiplier: Decimal,
 ) -> None:
     history = await http.get(f"{KEYS}/project-activity", headers=headers, params={
         "operation_id": request_id, "project_id": target.project_id,
@@ -64,7 +64,9 @@ async def check_project_receipt(
     assert entry.request_id == request_id and entry.model_id == target.model_id and entry.state == "settled"
     own = target.cost_origin == "company"
     assert entry.billing_mode == ("byok" if own else "managed")
-    assert entry.charged_rub == (0 if own else Decimal("0.105"))
+    # Emulator reports 100 input (including cache) + 5 output. Count each token once.
+    expected = Decimal(0) if own else Decimal("0.001") * 105 * llm_multiplier
+    assert entry.charged_rub == expected, (entry.charged_rub, expected)
 
 
 async def seed_application_key(

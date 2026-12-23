@@ -60,12 +60,6 @@ export class FlowsMcpNodeEditor extends PlatformElement {
                 height: 100%;
                 min-height: 0;
             }
-            details {
-                margin-bottom: var(--space-3);
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-            }
-            summary { cursor: pointer; font-size: var(--text-sm); font-weight: var(--font-semibold); }
             .mcp-control-row {
                 display: flex;
                 flex-wrap: wrap;
@@ -411,7 +405,7 @@ export class FlowsMcpNodeEditor extends PlatformElement {
                         </div>
                     </div>
                     ${schema ? html`
-                        <details class="glass-subtle">
+                        <details class="disclosure-row">
                             <summary>${this.t('mcp_node_editor.args_preview')}</summary>
                             <flows-parameters-schema-form
                                 .schema=${schema}
@@ -420,7 +414,7 @@ export class FlowsMcpNodeEditor extends PlatformElement {
                             ></flows-parameters-schema-form>
                         </details>
                     ` : ''}
-                    <details class="glass-subtle" open>
+                    <details class="disclosure-row" open>
                         <summary>${this.t('mcp_node_editor.headers')}</summary>
                         <flows-http-headers-editor
                             .value=${headers}

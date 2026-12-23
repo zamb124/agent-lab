@@ -16,7 +16,7 @@ from pydantic import (
 )
 
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     LLM_PROVIDER_DEFAULT_BASE_URLS,
     LLM_PROVIDER_DEFAULT_MODELS_URLS,
@@ -31,7 +31,7 @@ from core.types import JsonObject, JsonValue, SpeechProvider, VadProvider
 from core.utils.tts_input_steps import TTS_INPUT_STEP_IDS
 
 __all__ = [
-    "LINNEX_LLM_AUTO_MODEL",
+    "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
 ]
 
@@ -736,20 +736,20 @@ class TelegramConfig(BaseModel):
 
 
 def parse_image_gen_model(model_cfg: str) -> tuple[str, str]:
-    """`auto` → платформенный виртуальный провайдер; иначе `provider:model`."""
+    """`free` → платформенный виртуальный провайдер; иначе `provider:model`."""
     stripped = model_cfg.strip()
-    if stripped == LINNEX_LLM_AUTO_MODEL:
-        return LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
+    if stripped == LINNEX_LLM_FREE_MODEL:
+        return LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL
     if ":" not in stripped:
         raise ValueError(
-            "image_gen.model must be 'auto' or 'provider:model', " + f"got {model_cfg!r}"
+            "image_gen.model must be 'free' or 'provider:model', " + f"got {model_cfg!r}"
         )
     provider, model = stripped.split(":", 1)
     provider = provider.strip()
     model = model.strip()
     if provider == "" or model == "":
         raise ValueError(
-            "image_gen.model must be 'auto' or 'provider:model', " + f"got {model_cfg!r}"
+            "image_gen.model must be 'free' or 'provider:model', " + f"got {model_cfg!r}"
         )
     return provider, model
 
@@ -764,8 +764,8 @@ class ImageGenConfig(BaseModel):
     @model_validator(mode="after")
     def _model_route(self) -> Self:
         provider, model = parse_image_gen_model(self.model)
-        if provider == LINNEX_LLM_PROVIDER and model == LINNEX_LLM_AUTO_MODEL:
-            self.model = LINNEX_LLM_AUTO_MODEL
+        if provider == LINNEX_LLM_PROVIDER and model == LINNEX_LLM_FREE_MODEL:
+            self.model = LINNEX_LLM_FREE_MODEL
         else:
             self.model = f"{provider}:{model}"
         return self
@@ -2054,7 +2054,7 @@ class LLMConfig(BaseModel):
             "zai, sambanova, deepinfra, caila, aitunnel, cloud_ru"
         ),
     )
-    default_model: str = Field(default=LINNEX_LLM_AUTO_MODEL)
+    default_model: str = Field(default=LINNEX_LLM_FREE_MODEL)
     temperature: float = Field(default=0.2)
     max_tokens: int | None = Field(default=None)
     timeout: float = Field(default=300.0)

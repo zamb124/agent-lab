@@ -13,7 +13,7 @@ from core.ai.company_settings import (
 from core.ai.company_settings.resolver import load_company_ai_providers, resolve_llm_fallback_models
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import ResolvedAIModel
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, AICapability, split_linnex_llms_model_ref
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, AICapability, split_linnex_llms_model_ref
 from core.ai.requirements import AISelection, LLMSelection
 from core.ai.resolver import (
     COST_ORIGIN_COMPANY,
@@ -105,7 +105,7 @@ def _explicit_free(
     if base.has_connection_overrides:
         raise ValueError(f"LlmNode {node_id}: Free cannot use connection overrides")
     return EffectiveLLMConfig(
-        config=base.model_copy(update={"provider": LINNEX_LLM_PROVIDER, "model": LINNEX_LLM_AUTO_MODEL}),
+        config=base.model_copy(update={"provider": LINNEX_LLM_PROVIDER, "model": LINNEX_LLM_FREE_MODEL}),
         capability=capability, cost_origin=COST_ORIGIN_PLATFORM, billing_resource_name=None, source=source,
     )
 

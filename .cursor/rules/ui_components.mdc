@@ -161,6 +161,7 @@ alwaysApply: false
 | палитра редактора и панель инструментов над холстом | `workspacePaletteStyles`, `floatingToolbarStyles` из `styles/shared/panel-shell.styles.ts`. |
 | вкладки редактируемых страниц | `workspaceTabStyles` из `styles/shared/panel-shell.styles.ts`. |
 | список с деталями, панель и её действия | `masterDetailStyles`, `workspacePanelStyles`, `inspectorPanelStyles` (инспектор с закреплённым заголовком), `panelActionStyles` из `styles/shared/panel-shell.styles.ts`. |
+| раскрытие содержимого на месте | Нативные `details > summary` со стилем `disclosureStyles` из `styles/shared/disclosure.styles.ts`. В `PlatformElement` подключён автоматически, в самостоятельном Lit-компоненте добавляй в `styles`. Для отдельной строки с разделителем задай `details.disclosure-row`. Не добавляй второй маркер, локальное вращение и дублирующий обработчик клавиатуры. |
 | таблица с компактным представлением строки | `responsiveTableStyles` из `styles/shared/records.styles.ts`. |
 | метрика, сумма или период | `platform-metric-card`, число в `.value`, готовый текст в `.displayValue`, пояснение в основном слоте. |
 | индикатор прогресса | `renderProgress(label, percent, tone)` и `progressStyles` из `components/progress.ts`. При неизвестном проценте передаём `null`. |

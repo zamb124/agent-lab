@@ -27,7 +27,7 @@ import '@platform/lib/components/platform-button.js';
 
 import { availableFirst, catalogChoice, catalogChoices, flowUIText } from '../../flow-ui/utils/text.js';
 import {
-    catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER,
+    catalogOption, completeFallbacks, fallbackDrafts, LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER,
     matchesFallbackPayer, modelEnumConfig, usesCompanyConnection, type FallbackDraft,
 } from './model-choice.js';
 
@@ -394,8 +394,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
     }
 
     _modelHint(provider: string, model: unknown): string {
-        if (this._isLinnexLlmProvider(provider) && model === LINNEX_LLM_AUTO_MODEL) {
-            return this.t('settings_page.ai_providers.linnex_llms_auto_tooltip');
+        if (this._isLinnexLlmProvider(provider) && model === LINNEX_LLM_FREE_MODEL) {
+            return this.t('settings_page.ai_providers.linnex_llms_free_tooltip');
         }
         if (this.capability === 'voice_stt' || this.capability === 'voice_tts' || this.capability === 'voice_vad') {
             return this.t('settings_page.ai_providers.voice_model_help');

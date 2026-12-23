@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from core.ai.company_settings import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     METADATA_KEY,
     CompanyAIProviders,
@@ -98,7 +98,7 @@ def test_resolve_linnex_llm_company_override_is_platform_virtual_provider():
 
     assert resolved is not None
     assert resolved.provider == LINNEX_LLM_PROVIDER
-    assert resolved.model == LINNEX_LLM_AUTO_MODEL
+    assert resolved.model == LINNEX_LLM_FREE_MODEL
     assert resolved.api_key is None
     assert resolved.base_url is None
     assert resolved.cost_origin == "platform"
@@ -114,7 +114,7 @@ def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
                     provider=LINNEX_LLM_PROVIDER,
                     model="openrouter:qwen/qwen3-coder:free",
                     fallback_models=[
-                        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL),
+                        LLMCallConfig(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL),
                     ],
                 )
             ).to_metadata_dict()
@@ -129,7 +129,7 @@ def test_resolve_linnex_llms_concrete_free_model_and_fallback_policy():
     assert resolved.provider == LINNEX_LLM_PROVIDER
     assert resolved.model == "openrouter:qwen/qwen3-coder:free"
     assert resolved.fallback_models[0].provider == LINNEX_LLM_PROVIDER
-    assert resolved.fallback_models[0].model == LINNEX_LLM_AUTO_MODEL
+    assert resolved.fallback_models[0].model == LINNEX_LLM_FREE_MODEL
 
 
 def test_resolve_llm_platform_default_is_linnex_auto():
@@ -140,7 +140,7 @@ def test_resolve_llm_platform_default_is_linnex_auto():
 
     assert resolved is not None
     assert resolved.provider == LINNEX_LLM_PROVIDER
-    assert resolved.model == LINNEX_LLM_AUTO_MODEL
+    assert resolved.model == LINNEX_LLM_FREE_MODEL
     assert resolved.cost_origin == "platform"
 
 
@@ -161,7 +161,7 @@ def test_linnex_llm_company_override_supports_vision_capability():
 
     assert resolved is not None
     assert resolved.provider == LINNEX_LLM_PROVIDER
-    assert resolved.model == LINNEX_LLM_AUTO_MODEL
+    assert resolved.model == LINNEX_LLM_FREE_MODEL
 
 
 @pytest.mark.parametrize("provider", ["openai", "custom:corp"])
@@ -206,7 +206,7 @@ def test_text_transform_uses_linnex_default_without_company_override():
     )
 
     assert resolved.provider == LINNEX_LLM_PROVIDER
-    assert resolved.model == LINNEX_LLM_AUTO_MODEL
+    assert resolved.model == LINNEX_LLM_FREE_MODEL
     assert resolved.api_key is None
     assert resolved.base_url is None
     assert resolved.headers == {}

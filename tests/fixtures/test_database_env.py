@@ -26,6 +26,8 @@ def _service_port(name: str, default: int) -> int:
     return port
 
 
+TEST_ROUTER_CONTROL_TOKEN = "test-only-router-control-service-token"
+TEST_ROUTER_INFERENCE_TOKEN = "test-only-router-inference-replica-token"
 TEST_ROUTER_PROVIDER_PORT = _service_port("ROUTER_PROVIDER", 19031)
 TEST_RAG_PORT = _service_port("RAG", 9002)
 TEST_NETWORKLE_PORT = _service_port("NETWORKLE", 9003)

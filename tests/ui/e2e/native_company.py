@@ -22,7 +22,7 @@ from apps.flows.src.tasks.scheduled_tasks import (
     scheduled_completion_notification,
 )
 from apps.frontend.di import FrontendDi
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER
+from core.ai.providers import LINNEX_LLM_FREE_MODEL, LINNEX_LLM_PROVIDER
 from core.calendar.reminders import meeting_reminder
 from core.config import get_settings
 from core.identity.company_membership import remove_company_membership
@@ -204,7 +204,7 @@ async def model_choices(client: ClientSession) -> ModelCatalog:
         return [
             ([provider, model], enabled and available)
             for model, available in await values("models", provider=provider)
-            if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL)
+            if (provider, model) != (LINNEX_LLM_PROVIDER, LINNEX_LLM_FREE_MODEL)
         ]
 
     providers = await values("providers")

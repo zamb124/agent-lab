@@ -13,9 +13,12 @@ import pytest
 from httpx2 import AsyncClient
 
 from apps.flows.src.models.a2a_projection import A2ATaskProjection
-from core.ai.providers import LINNEX_LLM_AUTO_MODEL
 from core.context import reset_context, set_context
-from core.office.ai_settings import IMAGE_AUTO_MODEL_ID, LARA_DOCUMENTS_MODEL_ID
+from core.office.ai_settings import (
+    IMAGE_AUTO_MODEL_ID,
+    LARA_DOCUMENTS_MODEL_ID,
+    PLATFORM_AUTO_MODEL_ID,
+)
 from core.types import JsonObject, require_json_object
 from tests.flows.agent_skills_harness import seed_lara_skills
 from tests.flows.llm_proxy._helpers import (
@@ -85,7 +88,7 @@ async def test_contract_models_openai_list_shape(
     assert body["object"] == "list"
     assert isinstance(body["data"], list)
     model_ids = {item["id"] for item in body["data"] if isinstance(item, dict)}
-    assert LINNEX_LLM_AUTO_MODEL in model_ids
+    assert PLATFORM_AUTO_MODEL_ID in model_ids
     assert IMAGE_AUTO_MODEL_ID in model_ids
     assert LARA_DOCUMENTS_MODEL_ID in model_ids
     for item in body["data"]:
@@ -312,7 +315,7 @@ async def test_contract_onlyoffice_proxy_unwrap_models(
     assert body["object"] == "list"
     model_ids = {item["id"] for item in body["data"] if isinstance(item, dict)}
     assert LARA_DOCUMENTS_MODEL_ID in model_ids
-    assert LINNEX_LLM_AUTO_MODEL in model_ids
+    assert PLATFORM_AUTO_MODEL_ID in model_ids
 
 
 @pytest.mark.real_taskiq

@@ -9,8 +9,7 @@ from __future__ import annotations
 
 PROVIDER_OPENROUTER = "openrouter"
 LINNEX_LLM_PROVIDER = "linnex_llm"
-LINNEX_LLM_AUTO_MODEL = "auto"
-LINNEX_LLM_FREE_MODEL = "free"  # Explicit authoring choice. Execution uses the same verified Auto pool.
+LINNEX_LLM_FREE_MODEL = "free"
 LINNEX_LLMS_DISPLAY_LABEL = "Linnex LLMs"
 
 LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER: dict[str, str] = {
@@ -167,7 +166,6 @@ def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
 
 __all__ = [
     "ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS",
-    "LINNEX_LLM_AUTO_MODEL",
     "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "LINNEX_LLMS_DISPLAY_LABEL",

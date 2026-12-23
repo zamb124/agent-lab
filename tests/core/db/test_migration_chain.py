@@ -721,3 +721,31 @@ async def test_router_key_grants_require_owner_review_for_ambiguous_pairs(chain_
         """)
     finally:
         await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_company_free_route_preserves_fallback_order_and_other_providers(chain_database: ChainDatabase) -> None:
+    migration = _migration("migrations.shared.0052_free_model")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE companies(metadata jsonb);
+            INSERT INTO companies VALUES ('{"ai_providers":{
+                "llm_chat":{"provider":"linnex_llm","model":"auto","fallback_models":[
+                    {"provider":"custom:a","model":"auto"},
+                    {"provider":"linnex_llm","model":"auto","temperature":0.4},
+                    {"provider":"linnex_llm","model":"groq:pin"}]},
+                "llm_vision":{"provider":"other","model":"auto"},
+                "unrelated":{"provider":"linnex_llm","model":"auto"}}}');
+        """)
+        before = await connection.fetchval("SELECT metadata FROM companies")
+        for _ in range(2):
+            await _apply_sql(connection, migration.upgrade)
+            assert await connection.fetchval("""
+                SELECT metadata = jsonb_set(jsonb_set($1::jsonb,
+                    '{ai_providers,llm_chat,model}', '"free"'),
+                    '{ai_providers,llm_chat,fallback_models,1,model}', '"free"')
+                FROM companies
+            """, before)
+    finally:
+        await connection.close()

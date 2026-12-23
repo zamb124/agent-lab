@@ -557,7 +557,7 @@ async def test_patch_crawl_profile_updates_filters_and_limits(
             "exclude_url_patterns": ["/private(/|$)"],
             "exclude_extensions": ["pdf", "mp4"],
             "llm_enrichment_enabled": True,
-            "enrichment_model": "auto",
+            "enrichment_model": "free",
         },
     )
     assert response.status_code == 200

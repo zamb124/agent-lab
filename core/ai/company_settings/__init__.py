@@ -14,7 +14,7 @@ from core.ai.company_settings.crypto import (
 from core.ai.company_settings.schema import (
     CUSTOM_PROVIDER_REF_PREFIX,
     CUSTOM_PROVIDER_SLUG,
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     METADATA_KEY,
     PLATFORM_LLM_PROVIDERS,
@@ -43,7 +43,7 @@ __all__ = [
     "override_cost_origin",
     "CUSTOM_PROVIDER_REF_PREFIX",
     "CUSTOM_PROVIDER_SLUG",
-    "LINNEX_LLM_AUTO_MODEL",
+    "LINNEX_LLM_FREE_MODEL",
     "LINNEX_LLM_PROVIDER",
     "METADATA_KEY",
     "PLATFORM_LLM_PROVIDERS",

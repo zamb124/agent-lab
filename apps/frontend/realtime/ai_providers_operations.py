@@ -408,7 +408,7 @@ def _build_llm_override(
         if payload.model is None or not payload.model.strip():
             raise_invalid(ValueError((
                     f"capability {capability.value}: model is required for provider={provider!r}; "
-                    + f"auto is available only via {_llms_display_label_for_context()}"
+                    + f"Free is available only via {_llms_display_label_for_context()}"
                 )))
     return CompanyLLMOverride(
         provider=provider,
@@ -654,7 +654,7 @@ async def _check_model_choices(
         model = (raw_model or "").strip()
         if provider == LINNEX_LLM_PROVIDER:
             if not model:
-                raise ValueError("Select a free model or auto.")
+                raise ValueError("Select Free or a specific model from the free pool.")
             free_choices.add(model)
         elif provider and model and not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
             candidates.add(f"{provider}:{model}")

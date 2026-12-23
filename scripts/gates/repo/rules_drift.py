@@ -211,7 +211,7 @@ def section_errors(name: str, body: str) -> list[str]:
     if name in OUTSIDE_TEMPLATE:
         return []
     allowed = CROSS_SECTIONS if name in CROSS_CUTTING else DOMAIN_SECTIONS
-    sections = H2_RE.findall(FENCE_RE.sub("", body))
+    sections = captures(H2_RE, FENCE_RE.sub("", body))
     errors: list[str] = []
     unknown = [section for section in sections if section not in allowed]
     if unknown:
@@ -234,13 +234,17 @@ def path_patterns(candidate: str) -> list[str]:
     return [GLOB_PLACEHOLDER_RE.sub("*", candidate).replace("NNNN", "[0-9][0-9][0-9][0-9]")]
 
 
+def glob_exists(root: Path, pattern: str) -> bool:
+    return next(glob.iglob(str(root / pattern), recursive=True), None) is not None
+
+
 def path_exists(root: Path, raw: str) -> bool:
     candidate = raw.rstrip(".,:;)").split("::")[0]
     if candidate in EXAMPLE_PATHS or any(char in candidate for char in OPAQUE_PATH_CHARS):
         return True
     for pattern in path_patterns(candidate):
         if any(char in pattern for char in "*?["):
-            if glob.glob(str(root / pattern), recursive=True):
+            if glob_exists(root, pattern):
                 return True
         elif (root / pattern).exists():
             return True
@@ -308,7 +312,7 @@ def _name_shaped(part: str) -> bool:
 def symbol_errors(label: str, text: str, idents: frozenset[str]) -> list[str]:
     errors: list[str] = []
     seen: set[str] = set()
-    for span in BACKTICK_CAPTURE_RE.findall(FENCE_RE.sub("", text)):
+    for span in captures(BACKTICK_CAPTURE_RE, FENCE_RE.sub("", text)):
         if any(char in PLACEHOLDER_CHARS for char in span) or "/" in span or span.startswith(("http", "-", ".", "@")):
             continue
         if FILE_EXT_RE.search(span) or (" " in span.strip() and not CALL_RE.match(span)):
@@ -350,7 +354,7 @@ def pair_errors(root: Path, label: str, text: str) -> list[str]:
 
 def js_mask_errors(label: str, text: str, js_names: frozenset[str], ts_names: frozenset[str]) -> list[str]:
     errors: list[str] = []
-    for span in BACKTICK_CAPTURE_RE.findall(FENCE_RE.sub("", text)):
+    for span in captures(BACKTICK_CAPTURE_RE, FENCE_RE.sub("", text)):
         for match in JS_TOKEN_RE.finditer(span):
             token = match.group(0)
             if token.startswith(("/", "./", "../", "@platform/")) or token == "index.js":
@@ -441,7 +445,7 @@ def default_ports(models_text: str) -> dict[str, int]:
     match = DEFAULT_PORTS_RE.search(models_text)
     if match is None:
         return {}
-    ports = {name: int(port) for name, port in re.findall(r'"([a-z_]+)":\s*(\d+)', match.group(1))}
+    ports = {entry[1]: int(entry[2]) for entry in re.finditer(r'"([a-z_]+)":\s*(\d+)', match.group(1))}
     # Inference listens on a private port and is not a client destination.
     inference = re.search(r"^class InferenceInfraConfig\(BaseModel\):\n((?:[ \t].*\n|\n)*)", models_text, re.M)
     if inference and (port := re.search(r"^    gateway_port: int = (\d+)$", inference.group(1), re.M)):
@@ -494,7 +498,7 @@ def table_errors(main_text: str, ports: Mapping[str, int], core_names: Iterable[
         errors.append(f"main.mdc: `core/{name}` из списка не существует")
     for name in sorted(actual - set(listed)):
         errors.append(f"main.mdc: `core/{name}` отсутствует в списке модулей core")
-    nav = re.findall(r"^\| `([a-z0-9_]+\.mdc)` \|", section_text(main_text, "Навигация"), re.M)
+    nav = captures(re.compile(r"^\| `([a-z0-9_]+\.mdc)` \|", re.M), section_text(main_text, "Навигация"))
     expected = set(rule_names) - {"main.mdc"}
     for name in sorted(expected - set(nav)):
         errors.append(f"main.mdc: правило `{name}` отсутствует в «Навигации»")
@@ -520,7 +524,7 @@ def rule_frontmatter_errors(root: Path, name: str, text: str, meta: Mapping[str,
     if name not in ALWAYS and name not in CROSS_CUTTING and not globs:
         errors.append(f"{name}: доменное правило без globs")
     for pattern in globs:
-        if pattern and not glob.glob(str(root / pattern), recursive=True):
+        if pattern and not glob_exists(root, pattern):
             errors.append(f"{name}: glob без совпадений: {pattern}")
     size_bytes = len(text.encode("utf-8"))
     lines = text.count("\n") + 1
@@ -535,16 +539,26 @@ def rule_frontmatter_errors(root: Path, name: str, text: str, meta: Mapping[str,
     return errors
 
 
+def section_refs(text: str) -> Iterable[tuple[str, str]]:
+    if "§" in text:
+        for match in SECTION_REF_RE.finditer(text):
+            yield match[1], match[2].strip()
+
+
 def scan_code(root: Path) -> CodeScan:
     acc = _ScanAcc()
     files: list[Path] = [root / name for name in ROOT_FILES if (root / name).is_file()]
-    for top in CODE_ROOTS:
+    basenames = {path.name for path in files}
+    for top in BASENAME_ROOTS:
         base = root / top
         if not base.is_dir():
             continue
         for current, dirs, names in os.walk(base):
             dirs[:] = [directory for directory in dirs if directory not in SKIP_DIRS]
-            files.extend(Path(current) / name for name in names)
+            basenames.update(names)
+            if top in CODE_ROOTS:
+                base_path = Path(current)
+                files.extend(base_path / name for name in names)
     for path in files:
         suffix = path.suffix
         acc.idents.add(path.stem)
@@ -560,32 +574,23 @@ def scan_code(root: Path) -> CodeScan:
         except (UnicodeDecodeError, OSError):
             continue
         acc.idents.update(IDENT_RE.findall(text))
-        if suffix not in REF_SUFFIXES:
+        if suffix not in REF_SUFFIXES or ".mdc" not in text:
             continue
         relative = path.relative_to(root).as_posix()
-        acc.mdc_refs.extend((relative, ref) for ref in MDC_RE.findall(text))
-        acc.section_refs.extend((relative, target, section.strip()) for target, section in SECTION_REF_RE.findall(text))
+        acc.mdc_refs.extend((relative, ref) for ref in captures(MDC_RE, text))
+        acc.section_refs.extend((relative, target, section) for target, section in section_refs(text))
     return CodeScan(
         frozenset(acc.idents), tuple(acc.mdc_refs), tuple(acc.section_refs),
-        frozenset(acc.js_names), frozenset(acc.ts_names), repo_basenames(root),
+        frozenset(acc.js_names), frozenset(acc.ts_names), frozenset(basenames),
     )
-
-
-def repo_basenames(root: Path) -> frozenset[str]:
-    names = {name for name in ROOT_FILES if (root / name).is_file()}
-    for top in BASENAME_ROOTS:
-        for _current, dirs, files in os.walk(root / top):
-            dirs[:] = [directory for directory in dirs if directory not in SKIP_DIRS]
-            names.update(files)
-    return frozenset(names)
 
 
 def ref_errors(
     label: str, text: str, rule_names: frozenset[str], headings: Mapping[str, Sequence[str]],
 ) -> list[str]:
-    errors = [f"{label}: ссылка на несуществующее правило {ref}" for ref in MDC_RE.findall(text) if ref not in rule_names]
-    for target, section in SECTION_REF_RE.findall(text):
-        errors.extend(_section_ref_error(label, target, section.strip(), headings))
+    errors = [f"{label}: ссылка на несуществующее правило {ref}" for ref in captures(MDC_RE, text) if ref not in rule_names]
+    for target, section in section_refs(text):
+        errors.extend(_section_ref_error(label, target, section, headings))
     return errors
 
 
@@ -626,7 +631,7 @@ def collect(root: Path = REPO_ROOT) -> tuple[list[str], list[str]]:
     rule_names = frozenset(rule_texts)
     scan = scan_code(root)
     targets = make_targets(root)
-    headings = {name: HEADING_RE.findall(FENCE_RE.sub("", text)) for name, text in rule_texts.items()}
+    headings = {name: captures(HEADING_RE, FENCE_RE.sub("", text)) for name, text in rule_texts.items()}
     no_gate_total = 0
     for name, text in rule_texts.items():
         meta, body = frontmatter(text)

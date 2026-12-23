@@ -19,7 +19,6 @@ from urllib.parse import parse_qs, unquote, urlparse
 import asyncpg
 from asyncpg.exceptions import InvalidPasswordError
 
-from core.config import get_settings
 from core.db.migration_manifest import load_migration_manifest
 from core.logging import get_logger
 
@@ -144,7 +143,7 @@ async def _apply_extensions(
 
 async def ensure_postgres_service_databases_async(
     *,
-    reference_shared_url: str | None = None,
+    reference_shared_url: str,
 ) -> None:
     """
     Подключение к служебной базе ``postgres``: имена из postgres.databases
@@ -156,19 +155,7 @@ async def ensure_postgres_service_databases_async(
     vector_dbs = list(postgres_config.vector_extensions)
     postgis_dbs = list(postgres_config.postgis_extensions)
 
-    if reference_shared_url is not None:
-        shared_str = reference_shared_url.strip()
-        if shared_str == "":
-            raise ValueError("ensure_postgres_service_databases: reference_shared_url is empty")
-    else:
-        settings = get_settings()
-        shared_url = settings.database.shared_url
-        if shared_url is None or shared_url.strip() == "":
-            raise ValueError(
-                "ensure_postgres_service_databases: set database.shared_url (DATABASE__SHARED_URL)"
-            )
-        shared_str = shared_url.strip()
-
+    shared_str = reference_shared_url.strip()
     target = _connect_args(shared_str)
     role = target[2]
     shared_db_name = target[4]

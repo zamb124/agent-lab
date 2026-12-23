@@ -3,7 +3,8 @@
  */
 
 import { sendKeys } from '@web/test-runner-commands';
-import { fixture, html, expect, elementUpdated, aTimeout } from '../helpers/render.js';
+import { fixture, html, expect, elementUpdated } from '../helpers/render.js';
+import { dismissPopoverOutside } from '../helpers/popover.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import { CoreEvents, getPlatformBus } from '@platform/lib/events/index.js';
 import { PWA_EVENTS } from '@platform/lib/events/effects/pwa.effect.js';
@@ -150,10 +151,7 @@ describe('platform-notification-manager', () => {
         const el = await mountManager();
         bellOf(el).click();
         await elementUpdated(el);
-        // Outside-dismiss вешается после rAF и игнорирует жест открытия (~320ms).
-        await aTimeout(400);
-
-        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+        await dismissPopoverOutside(qs(shadow(el), 'platform-popover'));
         await elementUpdated(el);
 
         expect(panelOf(el)).to.be.null;

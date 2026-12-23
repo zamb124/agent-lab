@@ -1,3 +1,4 @@
+import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { chromeIconButtonStyles } from './chrome-icon-button.styles.js';
 import { LitElement, css, html, nothing, type PropertyValues } from 'lit';
 import type { FlowUIClient } from '../runtime/flow-ui-client.js';
@@ -20,7 +21,7 @@ export class FlowUISkills extends LitElement {
     private declare _query: string;
     private _request?: AbortController;
 
-    static override styles = [chromeIconButtonStyles, css`
+    static override styles = [disclosureStyles, chromeIconButtonStyles, css`
         :host { display: block; pointer-events: auto; }
         .fu-glyph { filter: var(--flow-ui-glyph-filter); }
         summary:focus-visible { outline: var(--flow-ui-focus-outline); }
@@ -35,7 +36,6 @@ export class FlowUISkills extends LitElement {
         details { border-bottom: 1px solid var(--flow-ui-border); }
         summary { cursor: pointer; min-height: 44px; }
         summary span { flex: 1; }
-        details[open] summary .fu-glyph { transform: rotate(180deg); }
         code { display: inline-block; max-width: 100%; margin: 0 var(--space-1) var(--space-1) 0;
             padding: var(--space-1); border-radius: var(--radius-sm); background: var(--flow-ui-surface-hover); }
     `];
@@ -94,7 +94,7 @@ export class FlowUISkills extends LitElement {
                         .value=${this._query} @change=${(event: CustomEvent<{value: string}>) => { this._query = event.detail.value; }}></platform-field>
                     ${!skills.length ? html`<p>${skillText('skills_empty')}</p>` : nothing}
                     ${skills.map(skill => html`<details>
-                        <summary><span>${skill.name}</span>${skill.actions.length} ${flowUIGlyph('chevron-down')}</summary>
+                        <summary><span>${skill.name}</span>${skill.actions.length}</summary>
                         ${skill.actions.map(name => html`<code>${name}</code>`)}
                         ${skill.restricted ? html`<p>${skillText('skills_restricted', skill.restricted)}</p>` : nothing}
                         ${skill.unresolved ? html`<p>${skillText('skills_unresolved', skill.unresolved)}</p>` : nothing}

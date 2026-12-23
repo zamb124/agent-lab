@@ -414,36 +414,17 @@ export const marketingFaqStyles = css`
     }
 
     .marketing-faq-list {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
+        border-bottom: 1px solid var(--glass-border-medium);
     }
 
-    details.marketing-faq-item {
-        border: 1px solid var(--glass-border-medium);
-        border-radius: var(--radius-lg);
-        padding: 0 var(--space-5);
-        background: var(--glass-bg-subtle);
-    }
-
-    details.marketing-faq-item summary {
-        cursor: pointer;
-        font-weight: var(--font-semibold);
+    .marketing-faq-list summary {
         font-size: var(--text-base);
-        padding: var(--space-4) 0;
-        list-style: none;
-        color: var(--text-primary);
-    }
-
-    details.marketing-faq-item summary::-webkit-details-marker {
-        display: none;
     }
 
     .marketing-faq-answer {
         font-size: var(--text-base);
         line-height: var(--leading-relaxed);
         color: var(--text-secondary);
-        padding: 0 0 var(--space-4);
         margin: 0;
     }
 `;

@@ -463,7 +463,7 @@
       "folder_id": "b1go18q7gmbn3vmrqp0f",
       "base_url": "https://llm.api.cloud.yandex.net/v1"
     },
-    "default_model": "auto",
+    "default_model": "free",
     "default_strategy": "platform_free_pool",
     "platform_free_pool": {
       "enabled": true,
@@ -689,7 +689,7 @@
       ],
       "llm": {
         "provider": "linnex_llm",
-        "default_model": "auto",
+        "default_model": "free",
         "default_strategy": "platform_free_pool",
         "platform_free_pool": {
           "enabled": true,
@@ -937,7 +937,7 @@
         ],
         "enrichment": {
           "provider": "linnex_llm",
-          "model": "auto",
+          "model": "free",
           "timeout_seconds": 120.0,
           "prompt_version": "structured",
           "max_input_chars": 12000

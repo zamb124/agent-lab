@@ -7,6 +7,7 @@ from typing import ClassVar, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from core.ai.providers import LINNEX_LLM_FREE_MODEL
 from core.config import BaseSettings
 from core.config.loader import get_project_root
 from core.config.service_settings import ServiceSettingsCache
@@ -70,7 +71,7 @@ class SearchCrawlEnrichmentConfig(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="forbid")
 
     provider: str = Field(default="linnex_llm", min_length=1)
-    model: str = Field(default="auto", min_length=1)
+    model: str = Field(default=LINNEX_LLM_FREE_MODEL, min_length=1)
     timeout_seconds: float = Field(default=120.0, ge=1.0, le=600.0)
     prompt_version: str = Field(default="structured", min_length=1, max_length=32)
     max_input_chars: int = Field(default=12000, ge=512, le=200_000)

@@ -78,13 +78,13 @@ def _taxonomy() -> SearchIndexCrawlTaxonomy:
 
 def test_resolve_enrichment_llm_structured_output_requirements() -> None:
     service = CrawlPageEnrichmentService(
-        SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
+        SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="free"),
         make_test_llm_runtime(),
     )
     resolved_mock = ResolvedAIModel(
         capability=AICapability.LLM_CHAT,
         provider=LINNEX_LLM_PROVIDER,
-        model="auto",
+        model="free",
         cost_origin="platform",
     )
     with patch(
@@ -103,7 +103,7 @@ def test_resolve_enrichment_llm_structured_output_requirements() -> None:
     selection = call_kwargs["selection"]
     assert isinstance(selection, AISelection)
     assert selection.provider == LINNEX_LLM_PROVIDER
-    assert selection.model == "auto"
+    assert selection.model == "free"
     assert call_kwargs["include_platform_default"] is False
     assert resolved.provider == LINNEX_LLM_PROVIDER
 
@@ -112,13 +112,13 @@ def test_resolve_enrichment_llm_structured_output_requirements() -> None:
 async def test_enrich_markdown_uses_signed_system_route() -> None:
     llm_runtime = make_test_llm_runtime()
     service = CrawlPageEnrichmentService(
-        SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="auto"),
+        SearchCrawlEnrichmentConfig(provider=LINNEX_LLM_PROVIDER, model="free"),
         llm_runtime,
     )
     resolved_mock = ResolvedAIModel(
         capability=AICapability.LLM_CHAT,
         provider=LINNEX_LLM_PROVIDER,
-        model="auto",
+        model="free",
         cost_origin="platform",
     )
     llm_output = CrawlEnrichedPageLLMOutput(

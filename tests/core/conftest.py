@@ -39,7 +39,7 @@ from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
 from tests.fixtures.router_gateway import serve_router_control
 from tests.fixtures.shared_setup import SharedFixture, SharedSetup
-from tests.router.client import SERVICE_TOKEN
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 
 __all__ = ["_live_tests_use_conf_local_llm_keys"]
 
@@ -134,7 +134,7 @@ async def live_router_chat(
         for provider in configured_free_pool_providers()
     ]
     deployment = RouterDeployment(
-        service_token=SecretStr(SERVICE_TOKEN), network="test", flow_pools=pools, inference_project="inference",
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", flow_pools=pools, inference_project="inference",
     )
     access = RouterApplicationAccess(
         authz_service, control, deployment, settings.llm, ProxyConfig(enabled=False),

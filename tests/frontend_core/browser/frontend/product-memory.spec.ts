@@ -91,7 +91,7 @@ describe('Linnex Memory', function () {
                 expect(getComputedStyle(qs(root, '.graph .downlink')).display === 'none').to.equal(width > 760);
                 expect(page.scrollWidth).to.be.at.most(page.clientWidth + 1);
             }
-            expect(root.querySelectorAll('.marketing-faq-item')).to.have.length(6);
+            expect(root.querySelectorAll('.marketing-faq-list > details')).to.have.length(6);
             const question = qs(root, '.timeline h2').textContent;
             const modes = root.querySelectorAll<HTMLElement>('.compare platform-button');
             expect(modes).to.have.length(2);

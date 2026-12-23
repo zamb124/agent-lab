@@ -373,18 +373,18 @@ def test_linnex_llms_model_options_contain_only_provider_prefixed_pins() -> None
 def test_free_pool_projects_only_eligible_pins_before_adding_the_selector() -> None:
     vision: JsonObject = {"value": "vision", "input_modalities": ["image", "text"]}
     pins: list[JsonObject] = [{"value": "unknown"}, {"value": "plain", "input_modalities": ["text"]}, vision]
-    auto: JsonObject = {"value": "auto", "label": "auto", "kind": "auto"}
-    assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="company") == [auto, vision]
+    free: JsonObject = {"value": "free", "label": "Free", "kind": "free"}
+    assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="company") == [free, vision]
     assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="node") == [vision]
     assert free_options_for_capability(pins[:-1], AICapability.LLM_VISION, surface="company") == [
-        {**auto, "unavailable_reason": "no_models"},
+        {**free, "unavailable_reason": "no_models"},
     ]
-    assert free_options_for_capability(pins, AICapability.LLM_CHAT, surface="company") == [auto, *pins]
+    assert free_options_for_capability(pins, AICapability.LLM_CHAT, surface="company") == [free, *pins]
     for blocked in ([], [{**vision, "unavailable_reason": "disabled"}]):
         for surface in ("node", "company"):
             options = free_options_for_capability(blocked, AICapability.LLM_CHAT, surface=surface)
             assert options[0]["unavailable_reason"] == "no_models"
-            assert options[0]["value"] == ("free" if surface == "node" else "auto")
+            assert options[0] == {**free, "unavailable_reason": "no_models"}
     for task in (AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT):
         assert free_options_for_capability(pins, task, surface="company") == []
     assert len(pins) == 3

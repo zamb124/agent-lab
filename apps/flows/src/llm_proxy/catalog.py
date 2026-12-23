@@ -9,7 +9,7 @@ from apps.flows.src.llm_proxy.lara_bridge import (
 from core.ai.llm_models_service import LLMModelsService, selectable_model_ids
 from core.ai.models import ResolvedAIModel
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
     AICapability,
@@ -21,16 +21,17 @@ from core.ai.resolver import resolve_ai_model
 from core.office.ai_settings import (
     IMAGE_AUTO_MODEL_ID,
     LARA_MODEL_PREFIX,
+    PLATFORM_AUTO_MODEL_ID,
     parse_lara_branch_model_id,
 )
 from core.websocket import WsCommandError
 
 
 def _selection(requested_model: str, *, use_mock_auto: bool) -> AISelection:
-    if requested_model == LINNEX_LLM_AUTO_MODEL:
+    if requested_model == PLATFORM_AUTO_MODEL_ID:
         if use_mock_auto:
             return AISelection(provider="mock", model="mock-gpt-4")
-        return AISelection(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_AUTO_MODEL)
+        return AISelection(provider=LINNEX_LLM_PROVIDER, model=LINNEX_LLM_FREE_MODEL)
     if requested_model == IMAGE_AUTO_MODEL_ID:
         raise WsCommandError(
             "ws_invalid_payload",
@@ -81,7 +82,7 @@ async def read_llm_proxy_model_ids(
     llm_models_service: LLMModelsService, *, requested: str | None = None,
 ) -> list[str]:
     """List all models for discovery, or only the relevant source for admission."""
-    model_ids = [LINNEX_LLM_AUTO_MODEL, IMAGE_AUTO_MODEL_ID]
+    model_ids = [PLATFORM_AUTO_MODEL_ID, IMAGE_AUTO_MODEL_ID]
     if requested is not None:
         requested = requested.strip()
         if not requested or requested in model_ids:

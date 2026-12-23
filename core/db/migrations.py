@@ -12,6 +12,7 @@ import asyncio
 import importlib
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from _oxyde_core import migration_compute_diff
 from asyncpg.exceptions import UndefinedTableError
@@ -25,15 +26,17 @@ from oxyde.models.registry import assert_no_pending_models, iter_tables
 
 from core.config import get_settings
 from core.config.loader import get_project_root
+from core.db.advisory_lock import session_advisory_lock
 from core.db.migration_manifest import load_migration_manifest, register_migration_services
 from core.db.oxyde_runtime import init_oxyde_databases
-from core.db.parallel import across_databases
-from core.db.postgres_service_databases import open_postgres_connection
+from core.db.postgres_service_databases import (
+    ensure_postgres_service_databases_async,
+    open_postgres_connection,
+)
 from core.db.service_registry import (
     ServiceDBConfig,
     get_all_services,
     get_service_by_name,
-    get_unique_db_urls,
 )
 from core.logging import get_logger
 from core.models.platform_model import PlatformModel
@@ -320,19 +323,15 @@ async def run_migrations_async(service: str | None = None) -> None:
     shared_url = settings.database.shared_url
     if shared_url is None or shared_url == "":
         raise ValueError("database.shared_url is not set")
-    await init_oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True)
-    root = get_project_root()
-    if service is not None:
-        svc = get_service_by_name(service)
-        await apply_service_migrations(svc, svc.get_db_url(), str(root / svc.migrations_dir))
-        return
-
-    by_url = get_unique_db_urls()
-
-    async def migrate_database(url: str) -> None:
-        # Миграции одной физической базы разделяют журнал и advisory lock.
-        for name in by_url[url]:
-            svc = get_service_by_name(name)
-            await apply_service_migrations(svc, url, str(root / svc.migrations_dir))
-
-    _ = await across_databases(by_url, migrate_database)
+    # The shared database may not exist yet. Serialize bootstrap and schema changes on
+    # the maintenance database before opening any pools, including for single-service runs.
+    admin_url = urlsplit(shared_url)._replace(path="/postgres").geturl()
+    async with session_advisory_lock(admin_url, "platform-migrations", wait_timeout=1800):
+        await ensure_postgres_service_databases_async(reference_shared_url=shared_url)
+        await init_oxyde_databases(default_url=shared_url, shared_url=shared_url, all_aliases=True)
+        root = get_project_root()
+        # Oxyde commits DDL before writing the receipt. A failing sibling must never
+        # cancel a migration between those two operations.
+        services = [get_service_by_name(service)] if service is not None else get_all_services()
+        for svc in services:
+            await apply_service_migrations(svc, svc.get_db_url(), str(root / svc.migrations_dir))

@@ -15,10 +15,24 @@ from typing import Protocol, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = ROOT / "desktop"
-BINARIES = DESKTOP / "src-tauri" / "binaries"
+TAURI_CONF = DESKTOP / "src-tauri" / "tauri.conf.json"
+BINARIES = TAURI_CONF.parent / "binaries"
 PACKAGE = "linnex-agent"
 UNIVERSAL_MACOS = "universal-apple-darwin"
 MACOS_SLICES = ("aarch64-apple-darwin", "x86_64-apple-darwin")
+
+
+def macos_deployment_target() -> str:
+    """Match Tauri's deployment target across Cargo, the window and the signed updater."""
+    from core.types import parse_json_object, require_json_object
+
+    config = parse_json_object(TAURI_CONF.read_bytes(), TAURI_CONF.name)
+    bundle = require_json_object(config["bundle"], "bundle")
+    macos = require_json_object(bundle["macOS"], "bundle.macOS")
+    version = macos["minimumSystemVersion"]
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError(f"{TAURI_CONF}: expected bundle.macOS.minimumSystemVersion")
+    return version
 
 
 def host_triple() -> str:

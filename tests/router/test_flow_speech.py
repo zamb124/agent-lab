@@ -85,8 +85,9 @@ from core.websocket import WsCommandError
 from tests.fixtures.audio_bytes import minimal_wav_silence, mp4_with_audio
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import admission
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 from tests.flows.fixtures.state import workflow_state
-from tests.router.client import REPLICA_TOKEN, SERVICE_TOKEN, running_router
+from tests.router.client import running_router
 
 
 @pytest.mark.timeout(90)
@@ -122,7 +123,7 @@ async def test_flow_voice_execution(
     ctx = Context(user=user, active_company=company, channel="test")
     token = set_context(ctx)
     deployment = RouterDeployment(
-        service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference"
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference"
     )
     access = RouterApplicationAccess(
         authz_service, control, deployment, settings.llm, ProxyConfig()
@@ -131,7 +132,7 @@ async def test_flow_voice_execution(
     components.update(authz_service=authz_service, billing_service=control.billing)
     voice_di = VoiceDi(**components, session_providers=VoiceSessionProviders(get_voice_settings()))
     runtime = Runtime(
-        InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(REPLICA_TOKEN)
+        InferenceInfraConfig(accelerator="cpu"), replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN)
     )
     worker = asyncio.create_task(runtime.queue.serve())
     calls = []
@@ -747,9 +748,9 @@ async def test_router_speech_snapshots(
         "embedding": {"*": 0.0}, "rerank": {"*": 0.0},
     })
     cfg = InferenceInfraConfig(accelerator="cpu")
-    runtime = Runtime(cfg, replica_token=SecretStr(REPLICA_TOKEN))
+    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     settings = get_settings()
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
     app, origin = emulator_server.app, emulator_server.origin
     start = len(app.router.routes)

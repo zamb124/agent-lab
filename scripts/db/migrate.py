@@ -22,7 +22,6 @@ from pathlib import Path
 from core.db.instant_reconciliation import reconcile_evidence
 from core.db.migration_manifest import bootstrap_migration_registry, get_migration_service_names
 from core.db.migrations import generate_migration_files, run_migrations_async
-from core.db.postgres_service_databases import ensure_postgres_service_databases_async
 
 _SERVICE_CHOICES = tuple(sorted(get_migration_service_names()))
 
@@ -87,11 +86,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
 
     if args.command == "upgrade":
-        async def _upgrade() -> None:
-            await ensure_postgres_service_databases_async()
-            await run_migrations_async(service=args.service)
-
-        asyncio.run(_upgrade())
+        asyncio.run(run_migrations_async(service=args.service))
         _exit_zero_after_k8s_init_migrate()
 
     if args.command == "makemigrations":

@@ -15,8 +15,7 @@ from pathlib import Path
 from scripts.build import desktop_sidecar
 from scripts.gates.kit import REPO_ROOT, report
 
-DESKTOP = REPO_ROOT / "desktop"
-TAURI_CONF = DESKTOP / "src-tauri" / "tauri.conf.json"
+DESKTOP = desktop_sidecar.DESKTOP
 LIFECYCLE = DESKTOP / "src-tauri" / "src" / "lifecycle.rs"
 INHERITED_KEYS = ("version", "edition")
 DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
@@ -108,7 +107,7 @@ def main() -> int:
     if pinned is None or PINNED_CHANNEL.fullmatch(pinned.group(1)) is None:
         errors.append("desktop/rust-toolchain.toml: channel — точная версия `X.Y.Z`")
 
-    conf = TAURI_CONF.read_text(encoding="utf-8")
+    conf = desktop_sidecar.TAURI_CONF.read_text(encoding="utf-8")
     if re.search(r'"version"\s*:', conf) is not None:
         errors.append(
             "desktop/src-tauri/tauri.conf.json: `version` — версия только в desktop/Cargo.toml"

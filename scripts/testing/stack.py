@@ -73,6 +73,8 @@ from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
     TEST_NETWORKLE_PORT,
     TEST_RAG_PORT,
+    TEST_ROUTER_CONTROL_TOKEN,
+    TEST_ROUTER_INFERENCE_TOKEN,
     TEST_SANDBOX_PORT,
     configure_test_process,
     ensure_local_no_proxy,
@@ -117,7 +119,7 @@ COMMON_TEST_ENV: dict[str, str] = {
     # В TESTING генерация картинок идёт через MockLLM — фича обязана быть включена
     # независимо от машинного conf.local.json разработчика (ENV выше его в каскаде).
     "IMAGE_GEN__ENABLED": "true",
-    "IMAGE_GEN__MODEL": "auto",
+    "IMAGE_GEN__MODEL": "free",
     "SERVER__DOCUMENT_SERVER_DEV_UPSTREAM_URL": TEST_DATABASE_ENV["OFFICE__DOCUMENT_SERVER_PUBLIC_URL"],
     "CALLS__LIVEKIT_PUBLIC_URL": "http://localhost:7890",
     # Реальный GreenMail MTA (docker-compose): IMAPS-cert — self-signed из образа,
@@ -292,7 +294,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         env={
             **fcm_env,
             "ROUTER_CONTROL": '{"inference_project":"inference","network":"test"}',
-            "ROUTER_CONTROL__SERVICE_TOKEN": "test-only-router-control-service-token",
+            "ROUTER_CONTROL__SERVICE_TOKEN": TEST_ROUTER_CONTROL_TOKEN,
             "HOSTNAME": "frontend-e2e-pod",
         },
     ),
@@ -324,9 +326,9 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         env={
             "ROUTER_LISTEN": "127.0.0.1:9030",
             "ROUTER_CONTROL_URL": "http://127.0.0.1:9004/frontend/api/internal/router",
-            "ROUTER_CONTROL_TOKEN": "test-only-router-control-service-token",
+            "ROUTER_CONTROL_TOKEN": TEST_ROUTER_CONTROL_TOKEN,
             "ROUTER_INFERENCE_URL": "http://127.0.0.1:9014",
-            "ROUTER_INFERENCE_TOKEN": "test-only-router-inference-replica-token",
+            "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
         },
     ),
     GranianService(
@@ -335,7 +337,7 @@ def build_granian_services(pytest_workers: int | None = None) -> tuple[GranianSe
         port=9014,
         readiness_timeout=max(240.0, STACK_READINESS_TIMEOUT_SEC),
         env={
-            "ROUTER_INFERENCE_TOKEN": "test-only-router-inference-replica-token",
+            "ROUTER_INFERENCE_TOKEN": TEST_ROUTER_INFERENCE_TOKEN,
             "INFERENCE__INFRA__ENABLED_WORKERS": os.environ.get(
                 "INFERENCE__INFRA__ENABLED_WORKERS", '["embedding","rerank","vad"]',
             ),

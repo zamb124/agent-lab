@@ -411,16 +411,6 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                 gap: var(--space-2);
                 align-items: end;
             }
-            details.metadata-block {
-                padding: var(--space-2) var(--space-3);
-                border-radius: var(--radius-md);
-            }
-            details.metadata-block summary {
-                cursor: pointer;
-                font-size: var(--text-sm);
-                font-weight: var(--font-semibold);
-                color: var(--text-secondary);
-            }
             .field-hint {
                 font-size: var(--text-xs);
                 color: var(--text-tertiary);
@@ -1415,7 +1405,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 @change=${this._onListenPort}
                             ></platform-field>
                         ` : nothing}
-                        <details class="glass-subtle metadata-block" data-testid="code-agent-advanced">
+                        <details class="disclosure-row" data-testid="code-agent-advanced">
                             <summary>${this.t('code_agent_editor.advanced')}</summary>
                             <platform-field
                                 data-testid="code-agent-source-sha"
@@ -1427,7 +1417,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                 .value=${sourceSha}
                                 @change=${this._onSourceSha}
                             ></platform-field>
-                            <details class="glass-subtle metadata-block" data-testid="code-agent-guest-env">
+                            <details class="disclosure-row" data-testid="code-agent-guest-env">
                                 <summary>${this.t('code_agent_editor.guest_env')}</summary>
                                 <p class="field-hint">${this.t('code_agent_editor.guest_env_hint')}</p>
                                 <flows-state-mapping-editor
@@ -1450,7 +1440,7 @@ export class FlowsCodeAgentEditor extends PlatformElement {
                                     @change=${this._onGuestEnvMapping}
                                 ></flows-state-mapping-editor>
                             </details>
-                            <details class="glass-subtle metadata-block" data-testid="code-agent-metadata">
+                            <details class="disclosure-row" data-testid="code-agent-metadata">
                                 <summary>${this.t('code_agent_editor.metadata')}</summary>
                                 <p class="field-hint">${this.t('code_agent_editor.metadata_hint')}</p>
                                 <platform-json-editor

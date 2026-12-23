@@ -46,13 +46,14 @@ from core.types import JsonObject
 from tests.fixtures.audio_bytes import minimal_wav_silence
 from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_billing import admission
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN, TEST_ROUTER_INFERENCE_TOKEN
 from tests.rag.semantic_retrieval import assert_semantic_paraphrases
-from tests.router.client import REPLICA_TOKEN, SERVICE_TOKEN, running_router
+from tests.router.client import running_router
 
 
 def test_inference_proxy_origins_are_exact_and_unique() -> None:
     origin = "https://provider.example:443"
-    token = SecretStr(SERVICE_TOKEN)
+    token = SecretStr(TEST_ROUTER_CONTROL_TOKEN)
     policy = RouterDeployment(service_token=token, network="test", inference_project="vectors",
                               inference_proxy_origins=[origin])
     assert policy.requires_inference_proxy("https://PROVIDER.example/v1/embeddings")
@@ -151,7 +152,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     ))
     scope = SimpleNamespace(user=SimpleNamespace(user_id=principal), active_company=SimpleNamespace(company_id=company))
     deployment = RouterDeployment(
-        service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference",
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
     )
     access = RouterApplicationAccess(authz, ledger, deployment, get_settings().llm, ProxyConfig())
     control = RouterControlHttp(access)
@@ -159,7 +160,7 @@ async def _exercise_gateway(router_executable: Path, emulator_server: EmulatorSe
     cfg = InferenceInfraConfig(
         backend="transformers" if real_weights else "placeholder", accelerator="cpu",
     )
-    runtime = Runtime(cfg, replica_token=SecretStr(REPLICA_TOKEN))
+    runtime = Runtime(cfg, replica_token=SecretStr(TEST_ROUTER_INFERENCE_TOKEN))
     row = InferenceModel(model_id="placement", kind="embedding", api_model_id="local/embedding",
                          hf_model_id=cfg.embedding_models[0].hf_model_id if real_weights else "test/model",
                          status="warming", params={"dimension": dimension, "context_length": 64},
@@ -410,7 +411,7 @@ async def test_router_cloud_speech(
     user = await User.get(system_user_id)
     assert company and user
     settings = get_settings()
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
     requests = []
     wav = minimal_wav_silence(duration_sec=1.0)
@@ -532,7 +533,7 @@ async def test_router_company_text_models(
     cid = company.company_id
     await sync_company_member_roles(authz_service, company_id=cid, user_id=system_user_id, roles=["owner"])
     settings = get_settings()
-    deployment = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference")
+    deployment = RouterDeployment(service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference")
     access = RouterApplicationAccess(authz_service, control, deployment, settings.llm, ProxyConfig())
     origin = emulator_server.origin
     app = emulator_server.app
@@ -633,7 +634,7 @@ async def test_router_company_text_models(
 
 async def _check_inference_proxy(access: RouterApplicationAccess, origin: str, cid: str) -> None:
     access.deployment = RouterDeployment(
-        service_token=SecretStr(SERVICE_TOKEN), network="test", inference_project="inference",
+        service_token=SecretStr(TEST_ROUTER_CONTROL_TOKEN), network="test", inference_project="inference",
         inference_proxy_origins=[origin],
     )
     body: JsonObject = {"model": "vectors", "input": ["first", "second"]}

@@ -5,9 +5,11 @@
  */
 
 import { css } from 'lit';
+import { disclosureStyles } from '../../styles/shared/disclosure.styles.js';
 import { timeChoiceStyles } from '../../utils/time-choice.js';
 
 export const blockStyles = css`
+    ${disclosureStyles}
     .fu-block {
         min-width: 0;
         box-sizing: border-box;
@@ -227,14 +229,8 @@ export const blockStyles = css`
     .fu-activity > summary, .fu-chip:not(details), details.fu-chip summary, .typing {
         display: flex; align-items: center; gap: var(--flow-ui-space-2); min-height: 34px;
     }
-    .fu-activity summary, details.fu-chip summary { cursor: pointer; list-style: none; border-radius: var(--flow-ui-radius-sm); }
-    .fu-activity summary::-webkit-details-marker, details.fu-chip summary::-webkit-details-marker { display: none; }
+    .fu-activity summary, details.fu-chip summary { border-radius: var(--flow-ui-radius-sm); }
     .fu-activity summary:focus-visible, details.fu-chip summary:focus-visible { outline: var(--flow-ui-focus-outline); }
-    .fu-activity summary::after, details.fu-chip summary::after {
-        content: ''; flex: none; width: 6px; height: 6px; margin: 0 5px 3px 2px;
-        border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); transition: var(--flow-ui-transition);
-    }
-    .fu-activity[open] > summary::after, details.fu-chip[open] summary::after { transform: rotate(225deg); margin-block: 3px 0; }
     .step-marks { display: flex; padding-inline-start: 5px; color: var(--flow-ui-accent); }
     .step-marks span {
         display: grid; place-items: center; width: 22px; height: 22px; margin-inline-start: -5px;
@@ -247,7 +243,7 @@ export const blockStyles = css`
     }
     .fu-activity[open] > .fu-chips {
         width: auto; border-inline-start: 1px solid var(--flow-ui-border); margin-inline-start: 9px;
-        padding-inline-start: var(--flow-ui-space-4); animation: fu-reveal var(--flow-ui-enter);
+        padding-inline-start: var(--flow-ui-space-4);
     }
     .fu-chip { min-width: 0; max-width: 100%; box-sizing: border-box; }
     .fu-chip[data-status='running'], .typing, .fu-chip .brain-icon, .devicon { color: var(--flow-ui-accent); }
@@ -259,7 +255,7 @@ export const blockStyles = css`
     .fu-chip pre { white-space: pre-wrap; }
     .fu-chip pre, .memory-detail {
         font: inherit; margin: 0; padding: var(--flow-ui-space-3);
-        background: var(--flow-ui-card); border-radius: var(--flow-ui-radius-md); animation: fu-reveal var(--flow-ui-enter);
+        background: var(--flow-ui-card); border-radius: var(--flow-ui-radius-md);
     }
     .typing { font-weight: 550; }
     .wave { display: inline-flex; flex: none; align-items: center; gap: 2px; height: 18px; }
@@ -307,8 +303,7 @@ export const blockStyles = css`
     .fu-trace .kind { color: var(--flow-ui-muted); min-width: 92px; font-family: var(--font-mono); font-size: 11.5px; }
     .fu-trace ol { margin: 0; padding: 0; list-style: none; }
     @media (prefers-reduced-motion: reduce) {
-        .fu-activity[open] > .fu-chips, .memory-detail, .fu-chip pre, .phase, .wave i { animation: none; }
-        .fu-activity summary::after, details.fu-chip summary::after { transition: none; }
+        .phase, .wave i { animation: none; }
         .fu-tabs > nav button, .fu-field input, .fu-field textarea, .fu-field select, .fu-switch-track, .fu-switch-track::after, .fu-upload, .fu-button, .fu-file, .fu-prompts button { transition: none; }
     }
 `;

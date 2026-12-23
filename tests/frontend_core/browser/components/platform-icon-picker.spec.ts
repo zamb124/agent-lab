@@ -2,7 +2,8 @@
  * platform-icon-picker — выбор иконки, слой панели, клавиатура.
  */
 
-import { fixture, html, expect, oneEvent, elementUpdated, aTimeout } from '../helpers/render.js';
+import { fixture, html, expect, oneEvent, elementUpdated } from '../helpers/render.js';
+import { dismissPopoverOutside } from '../helpers/popover.js';
 import { resetPlatformState, bootstrapTestBus } from '../helpers/reset.js';
 import '@platform/lib/components/platform-icon-picker.js';
 import { qs, qsa, shadow, type TestEl } from '../helpers/dom.js';
@@ -112,10 +113,7 @@ describe('platform-icon-picker', () => {
         const el = await mountPicker();
         triggerOf(el).click();
         await elementUpdated(el);
-        // Outside-dismiss вешается после rAF и игнорирует жест открытия (~320ms).
-        await aTimeout(400);
-
-        document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+        await dismissPopoverOutside(qs(shadow(el), 'platform-popover'));
         await elementUpdated(el);
 
         expect(optionsOf(el).length).to.equal(0);

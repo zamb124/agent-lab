@@ -13,6 +13,7 @@ import { formatPlatformCurrencyRub, formatPlatformNumber } from '@platform/lib/u
 import { instantMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformDate, formatPlatformDateTime } from '@platform/lib/utils/format-platform-date.js';
 import '@platform/lib/components/platform-button.js';
+import '@platform/lib/components/platform-icon.js';
 import '@platform/lib/components/platform-segmented-control.js';
 import examples from '../../../../../core/ai/router_quickstart.json' with { type: 'json' };
 import '@platform/lib/components/platform-filter-bar.js';
@@ -60,6 +61,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     declare _requestId: string;
     declare _lookupId: string;
     declare _activityCursors: string[];
+    private readonly _pause = this.useOp('frontend/router_key_pause');
     private readonly _activity = this.useOp('frontend/router_project_activity');
     declare _catalogQuery: string;
     declare _catalogTask: string;
@@ -214,41 +216,81 @@ export class FrontendApiKeysPage extends PlatformPage {
             .info-banner strong { color: var(--text-primary); margin-right: var(--space-1); }
 
             .secret-banner {
-                display: flex; flex-direction: column; gap: var(--space-2);
-                padding: var(--space-4);
-                background: color-mix(in srgb, var(--info) 8%, transparent);
-                border: 1px solid color-mix(in srgb, var(--info) 40%, transparent);
-                border-radius: var(--radius-lg);
-                margin-bottom: var(--space-4);
-            }
-            .secret-banner .head {
-                display: flex; align-items: center; justify-content: space-between;
-                color: var(--text-primary); font-weight: var(--font-semibold);
-            }
-            .secret-banner .warning { color: var(--warning); font-size: var(--text-xs); }
-            .secret-banner .secret {
-                display: flex; align-items: center; gap: var(--space-2);
-                padding: var(--space-2) var(--space-3);
-                background: var(--glass-solid-strong);
+                display: grid; grid-template-columns: minmax(0, 1fr);
+                padding: var(--space-4) var(--space-5) var(--space-5);
+                background: var(--bg-primary);
                 border: 1px solid var(--glass-border-medium);
+                border-radius: var(--radius-lg);
+                margin-bottom: var(--space-5);
+            }
+            .secret-banner:has(.quickstart) { padding-bottom: 0; }
+            .secret-banner .head {
+                display: flex; gap: var(--space-2); align-items: center;
+                color: var(--text-primary); font-size: var(--text-base); font-weight: var(--font-semibold);
+            }
+            .secret-banner .head button { margin-inline-start: auto; margin-inline-end: calc(-1 * var(--space-2)); }
+            .secret-banner .success-mark {
+                display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none;
+                color: var(--success); background: color-mix(in srgb, var(--success) 12%, transparent);
+                border-radius: 50%;
+            }
+            .secret-banner .warning {
+                margin: var(--space-1) 0 var(--space-4);
+                color: var(--text-secondary); font: inherit; font-size: var(--text-sm); line-height: 1.5;
+            }
+            .secret-banner .secret {
+                display: grid; grid-template-columns: minmax(0, 1fr) auto;
+                align-items: stretch; gap: var(--space-3);
+            }
+            .secret code {
+                display: flex; align-items: center; min-width: 0;
+                padding: var(--space-2) var(--space-3);
+                background: var(--glass-solid-medium);
+                border: 1px solid var(--glass-border-subtle);
                 border-radius: var(--radius-md);
-                font-family: var(--font-mono); font-size: var(--text-sm);
-                color: var(--text-primary);
-                word-break: break-all;
+                font-size: var(--text-sm); color: var(--text-primary);
+                overflow-wrap: anywhere; user-select: all;
+            }
+            .secret .btn { height: auto; min-height: var(--control-height); }
+            .secret .btn platform-icon { flex: none; }
+            @container (max-width: 28rem) {
+                .secret-banner { padding-inline: var(--space-4); padding-top: var(--space-3); }
+                .secret-banner .secret { gap: var(--space-2); align-items: center; }
+                .secret code { box-sizing: border-box; min-height: var(--control-height); }
+                .secret .btn { width: var(--control-height); padding-inline: 0; }
+                .secret .btn span { display: none; }
             }
             .secret-banner .actions, .quickstart .tools { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-            .quickstart { min-width: 0; overflow-wrap: anywhere; }
-            .quickstart summary { cursor: pointer; padding-block: var(--space-3); color: var(--accent); }
-            .quickstart p { color: var(--text-secondary); font-size: var(--text-sm); margin: 0 0 var(--space-3); }
+            .quickstart { margin-block-start: var(--space-5); overflow-wrap: anywhere; }
+            .quickstart p { color: var(--text-secondary); font-size: var(--text-sm); line-height: 1.55; margin: var(--space-1) 0 var(--space-3); }
             .quickstart .tools { align-items: center; justify-content: space-between; }
             .quickstart pre { margin: var(--space-2) 0 0; padding: var(--space-3); background: var(--glass-solid-medium);
                 font: var(--text-xs)/1.6 var(--font-mono); border-radius: var(--radius-md); white-space: pre-wrap; }
 
+            [data-field=key-search] { display: block; margin-bottom: var(--space-3); }
             .records-table td { font-size: var(--text-sm); }
             code { font-family: var(--font-mono); color: var(--text-secondary); }
 
             platform-empty-state { margin-top: var(--space-4); }
 
+            .router-access .paused {
+                display: inline-flex; align-items: center; gap: var(--space-1);
+                color: var(--warning);
+            }
+            .router-access .paused::before {
+                content: ''; inline-size: 0.55em; block-size: 0.8em; box-sizing: border-box;
+                border-inline: 0.18em solid currentColor;
+            }
+            .record-actions:has([data-action=key-activity]) {
+                display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .record-actions .btn { min-height: var(--control-height); padding-inline: var(--space-2); white-space: normal; }
+            @container (min-width: 768px) {
+                .records-table th:last-child { width: 17rem; }
+            }
+            @container (max-width: 18rem) {
+                .record-actions:has([data-action=key-activity]) { grid-template-columns: 1fr; }
+            }
             .router-access { display: grid; gap: var(--space-1); overflow-wrap: anywhere; }
             .router-access summary { cursor: pointer; color: var(--text-primary); padding-block: var(--space-2); }
             .router-access small, .records-table td > small { display: block; color: var(--text-secondary); }
@@ -369,7 +411,7 @@ export class FrontendApiKeysPage extends PlatformPage {
         const example = examples.find(item => item.language === this._example);
         if (!example) throw new Error('Invalid Router example');
         const code = example.code.join('\n');
-        return html`<details class="quickstart">
+        return html`<details class="quickstart disclosure-row">
             <summary>${this.t('router_console.verify_models')}</summary>
             <p>${this.t('router_console.verify_hint')}</p>
             <div class="tools">
@@ -377,7 +419,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                     aria-label=${this.t('router_console.client')}
                     @change=${(event: CustomEvent<{ value: string }>) => { this._example = event.detail.value; }}>
                 </platform-segmented-control>
-                <platform-button density="compact" variant="ghost" icon="copy" aria-label=${this.t('router_console.copy_example')}
+                <platform-button density="compact" variant="ghost" icon-only icon="copy" aria-label=${this.t('router_console.copy_example')} title=${this.t('router_console.copy_example')}
                     @click=${() => this.copyToClipboard(code, {
                         success_i18n_key: 'embed_code_modal.toast_copied', error_i18n_key: 'embed_code_modal.err_copy_failed',
                     })}></platform-button>
@@ -390,9 +432,12 @@ export class FrontendApiKeysPage extends PlatformPage {
         return html`
             <div class="secret-banner" ?data-recovered=${secret === null}>
                 <div class="head">
+                    ${secret === null ? nothing : html`<span class="success-mark" aria-hidden="true">
+                        <platform-icon name="check" size="16"></platform-icon>
+                    </span>`}
                     <span>${this.t(secret === null ? 'api_key_modal.already_issued' : 'api_key_modal.success_title')}</span>
                     <button class="btn btn-ghost" aria-label=${this.t('api_keys_page.hide')}
-                        @click=${this._dismissSecret}>×</button>
+                        @click=${this._dismissSecret}><platform-icon name="close" size="16"></platform-icon></button>
                 </div>
                 ${secret === null ? html`
                     <strong>${key.name} · ${key.key_prefix}</strong>
@@ -402,14 +447,13 @@ export class FrontendApiKeysPage extends PlatformPage {
                         <button class="btn btn-primary" @click=${this._dismissSecret}>${this.t('api_keys_page.hide')}</button>
                     </div>
                 ` : html`
-                    <div class="warning">
-                        <strong>${this.t('api_keys_page.info_lead')}</strong>
-                        ${this.t('api_keys_page.info_body')}
-                    </div>
-                    <div class="secret"><code>${secret}</code></div>
-                    <div class="actions">
-                        <button class="btn btn-primary" @click=${() => this._copySecret(secret)}>
-                            ${this.t('api_keys_page.copy_title')}
+                    <p class="warning">${this.t('api_keys_page.save_now')}</p>
+                    <div class="secret">
+                        <code dir="ltr">${secret}</code>
+                        <button class="btn btn-primary" @click=${() => this._copySecret(secret)}
+                            aria-label=${this.t('api_keys_page.copy_title')} title=${this.t('api_keys_page.copy_title')}>
+                            <platform-icon name="copy" size="16"></platform-icon>
+                            <span>${this.t('api_keys_page.copy_title')}</span>
                         </button>
                     </div>
                     ${key.router_policy ? this._quickstart() : nothing}
@@ -552,6 +596,7 @@ export class FrontendApiKeysPage extends PlatformPage {
 
     _renderRow(k: ApiKeyListItem) {
         const policy = k.router_policy;
+        const expired = policy && instantMilliseconds(policy.expires_at) <= Date.now();
         return html`
             <tr>
                 <td data-label=${this.t('api_keys_page.col_name')}>${k.name}</td>
@@ -559,8 +604,10 @@ export class FrontendApiKeysPage extends PlatformPage {
                 <td data-label=${this.t('api_keys_page.col_scopes')}>
                     ${policy ? html`<div class="router-access">
                         <strong>${this.t('api_key_modal.' + policy.billing_mode)} · ${policy.project_id}</strong>
-                        <small>${this.t(instantMilliseconds(policy.expires_at) > Date.now()
-                            ? 'api_key_modal.expires' : 'api_key_modal.expired')}
+                        ${k.paused && !expired ? html`<strong class="paused" role="status">
+                            ${this.t('api_keys_page.paused')}
+                        </strong>` : nothing}
+                        <small>${this.t(expired ? 'api_key_modal.expired' : 'api_key_modal.expires')}
                             ${formatPlatformDateTime(policy.expires_at, this.platformLocale)}</small>
                         ${this._budget(k)}
                         <details>
@@ -586,6 +633,10 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 this._activityKey = this._activityKey === k.key_id ? null : k.key_id;
                                 if (this._activityKey) this._loadActivity(policy.project_id);
                             }}>${this.t(this._activityKey === k.key_id ? 'router_console.hide' : 'router_console.activity')}</button>` : nothing}
+                        ${policy && !expired ? html`<button class="btn btn-ghost" data-action=${k.paused ? 'resume' : 'pause'}
+                            ?disabled=${this._pause.busy}
+                            @click=${() => this._pause.run({ key_id: k.key_id, revision: k.revision, paused: !k.paused })}
+                        >${this.t(k.paused ? 'api_keys_page.resume' : 'api_keys_page.pause')}</button>` : nothing}
                         <button class="btn btn-ghost" @click=${() => this._rename(k)}>
                             ${this.t('api_keys_page.edit_title')}
                         </button>

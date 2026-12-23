@@ -23,8 +23,9 @@ from tests.fixtures.emulators import EmulatorServer
 from tests.fixtures.router_gateway import catalog_router as catalog_router
 from tests.fixtures.router_gateway import control as control
 from tests.fixtures.router_gateway import router_executable as router_executable
+from tests.fixtures.test_database_env import TEST_ROUTER_CONTROL_TOKEN
 from tests.router.application import CONTROL
-from tests.router.client import SERVICE_TOKEN, Router, running_router
+from tests.router.client import Router, running_router
 from tests.router.media import PNG, REFERENCE_PNG, WAV
 from tests.router.provider_events import (
     gemini_events,
@@ -70,7 +71,7 @@ async def router_control_url(
 
         @app.post("/catalog")
         async def catalog(request: Request) -> JsonObject:
-            assert request.headers["x-linnex-service"] == SERVICE_TOKEN
+            assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
             entry: JsonObject = {
                 "id": "test/chat", "created": 123, "owned_by": "test",
                 "capabilities": ["llm_chat", "llm_vision"], "input_modalities": ["text", "image"],
@@ -84,7 +85,7 @@ async def router_control_url(
 
         @app.post("/admit")
         async def admit(request: Request) -> Response:
-            assert request.headers["x-linnex-service"] == SERVICE_TOKEN
+            assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
             body = parse_json_object(await request.body(), "admission")
             call = RouterCall.model_validate(body)
             admissions.append(call)
@@ -212,7 +213,7 @@ async def router_control_url(
 
         @app.post("/finish")
         async def finish(request: Request) -> JsonObject:
-            assert request.headers["x-linnex-service"] == SERVICE_TOKEN
+            assert request.headers["x-linnex-service"] == TEST_ROUTER_CONTROL_TOKEN
             assert "authorization" not in request.headers
             receipt = parse_json_object(await request.body(), "outcome")
             receipts.append(receipt)

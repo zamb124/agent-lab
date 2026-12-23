@@ -12,7 +12,7 @@ from core.ai.free_pool import (
 )
 from core.ai.llm_config import LLMCallConfig, router_connection_id
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     split_linnex_llms_model_ref,
 )
@@ -106,12 +106,12 @@ def _authoring_overrides(config: LLMCallConfig) -> dict[str, object]:
 def _pool_pin(config: LLMCallConfig) -> tuple[str, str] | None:
     if not config.model:
         raise ValueError("linnex_llm requires an explicit model")
-    if config.model == LINNEX_LLM_AUTO_MODEL:
+    if config.model == LINNEX_LLM_FREE_MODEL:
         return None
     parsed = split_linnex_llms_model_ref(config.model)
     if parsed is None:
         raise ValueError(
-            "linnex_llm model must be 'auto' or a provider-prefixed "
+            "linnex_llm model must be 'free' or a provider-prefixed "
             + "free-pool model '<provider>:<model_id>'"
         )
     return parsed
@@ -187,7 +187,7 @@ def _linnex_empty_chain_error(
             + f"{provider}:{model_id}. Обновите llm.platform_free_pool cache."
         )
     return RuntimeError(
-        "linnex_llm auto: нет кандидатов в free-pool. Проверьте актуальность "
+        "linnex_llm free: нет кандидатов в free-pool. Проверьте актуальность "
         + "каталога, требования к модели и доступность ключей провайдеров."
     )
 

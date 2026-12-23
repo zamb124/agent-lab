@@ -17,7 +17,7 @@ from uuid import uuid4
 from xml.etree.ElementTree import ParseError
 
 from core.python_runtime import require_free_threading
-from scripts.build.desktop_sidecar import DESKTOP
+from scripts.build.desktop_sidecar import DESKTOP, macos_deployment_target
 from scripts.dev.process_env import child_environment
 from scripts.gates.registry import GATES, Gate
 from scripts.testing.corpus import CORPUS_SNAPSHOT
@@ -147,14 +147,14 @@ class Run:
             self.env["PUSH_PROFILE"] = "test"
             _ = self.env.pop("PUSH_TEST_FCM_FILE", None)
             if not self.env.get("TEST_LIVE_MODEL"):
-                self.env["TEST_LIVE_MODEL"] = "auto"
+                self.env["TEST_LIVE_MODEL"] = "free"
             _ = self.env.pop("TEST_STACK_ONLY", None)
             _ = self.env.pop("UI_E2E_WORKER", None)
             for key in list(self.env):
                 if key.startswith(("LINNEX_SIM_", "K6_", "STRESS_")):
                     del self.env[key]
         if only == "crawl":
-            self.env["TEST_LIVE_MODEL"] = "auto"
+            self.env["TEST_LIVE_MODEL"] = "free"
         if self.env.get("TEST_LIVE_MODEL") and (only == "crawl" or intersects(self.paths, "tests/ui/e2e")):
             self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
         routes: dict[str, str] = {}
@@ -307,6 +307,10 @@ class Run:
         timeout: float = 5400,
     ) -> bool:
         env = self.env.copy()
+        if sys.platform == "darwin" and name.startswith("desktop-"):
+            # Tauri sets this for the updater. Changing it between Cargo calls
+            # invalidates the shared native dependencies of the whole workspace.
+            env["MACOSX_DEPLOYMENT_TARGET"] = macos_deployment_target()
         if extra:
             env.update(extra)
         if fd is not None:
