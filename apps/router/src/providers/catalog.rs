@@ -26,14 +26,10 @@ impl Catalog {
     }
 
     pub(crate) fn normalize(self, body: Vec<u8>) -> Option<Vec<u8>> {
-        if matches!(self, Self::Authenticated) {
-            return Some(body);
-        }
-        let raw: Value = serde_json::from_slice(&body).ok()?;
         let rows = match self {
-            Self::CloudRu => cloud_ru(&raw)?,
-            Self::AiTunnel => aitunnel(&raw)?,
-            Self::Authenticated => return None,
+            Self::Authenticated => return Some(body),
+            Self::CloudRu => cloud_ru(&serde_json::from_slice(&body).ok()?)?,
+            Self::AiTunnel => aitunnel(&serde_json::from_slice(&body).ok()?)?,
         };
         // One ID denotes one route. Never merge capabilities across ambiguous records.
         let mut seen = HashSet::new();
@@ -91,7 +87,12 @@ fn cloud_ru(raw: &Value) -> Option<Vec<Value>> {
             .as_array()?
             .iter()
             .any(|e| e["method"] == "POST" && e["path"] == path)
-            && (method != "chat/completions" || contains(&meta["output_modalities"], "text"));
+            && contains(&meta["input_modalities"], "text")
+            && match method {
+                "chat/completions" => contains(&meta["output_modalities"], "text"),
+                "embeddings" => contains(&meta["output_modalities"], "embedding"),
+                _ => true,
+            };
         let mut parameters = Vec::new();
         if method == "chat/completions" {
             for (field, name) in [
@@ -136,6 +137,7 @@ fn aitunnel(raw: &Value) -> Option<Vec<Value>> {
             let active = ["hidden", "unavailable"]
                 .iter()
                 .all(|k| meta.get(k).is_none_or(|v| v == false))
+                && (group != "images" || meta["supports_generation"] == true)
                 && contains(&modalities["output"], output)
                 && contains(&modalities["input"], "text");
             let mut parameters = Vec::new();
@@ -163,6 +165,21 @@ fn aitunnel(raw: &Value) -> Option<Vec<Value>> {
             {
                 rates["cache_read_discount"] = meta["cache_discount"].clone();
             }
+            if let Some(tiers) = meta["price_tiers"].as_array() {
+                let mut bands = Vec::new();
+                for tier in tiers {
+                    let mut band = pricing(
+                        tier,
+                        &[
+                            ("prompt_cost", "input_per_million"),
+                            ("completion_cost", "output_per_million"),
+                        ],
+                    );
+                    band["min_input_tokens"] = tier["min_prompt_tokens"].as_u64()?.into();
+                    bands.push(band);
+                }
+                rates["tiers"] = Value::Array(bands);
+            }
             rows.push(json!({
                 "id":id, "endpoints":active.then_some(method).into_iter().collect::<Vec<_>>(),
                 "architecture":{"input_modalities":modalities["input"],"output_modalities":modalities["output"]},
@@ -172,4 +189,50 @@ fn aitunnel(raw: &Value) -> Option<Vec<Value>> {
         }
     }
     Some(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_grants_reject_unknown_profiles_headers_and_query() {
+        for grant in [
+            json!({"headers": {}, "query": ""}),
+            json!({"public_catalog":"other", "headers":{}, "query":""}),
+            json!({"public_catalog":"cloud_ru","headers":{"authorization":"test"}, "query":""}),
+            json!({"public_catalog":"aitunnel","headers":{}, "query":"token=test"}),
+        ] {
+            assert!(Catalog::from_grant(&grant).is_none());
+        }
+    }
+
+    #[test]
+    fn reject_ambiguous_ids_and_unrecognized_envelopes() {
+        for raw in [
+            json!({"chat":{"same":{}},"embeddings":{"same":{}}}),
+            json!({"chat":{" x":{}}}),
+            json!({"data":[{"id":"x"}]}),
+            json!({"chat":[]}),
+        ] {
+            assert!(
+                Catalog::AiTunnel
+                    .normalize(raw.to_string().into_bytes())
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn cloud_requires_a_matching_post_even_for_a_known_type() {
+        let raw = json!({"data":[
+            {"id":"guard","metadata":{"type":"guard"}},
+            {"id":"chat","metadata":{"type":"llm","input_modalities":["text"],"output_modalities":["text"],
+              "endpoints":[{"method":"GET","path":"/v1/chat/completions"},{"method":"POST","path":"/v1/embeddings"}]}}
+        ]});
+        let rows = cloud_ru(&raw).expect("valid catalog");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["endpoints"], json!([]));
+        assert!(rows[0]["pricing"].get("input_per_million").is_none());
+    }
 }

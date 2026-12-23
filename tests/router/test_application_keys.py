@@ -190,7 +190,9 @@ async def test_byok_application_uses_only_requested_backups(
     assert after["router_proxy_replacements_total"] == before["router_proxy_replacements_total"]
 
 
+@pytest.mark.parametrize("provider", ["openai", "cloud_ru", "aitunnel"])
 async def test_builtin_byok_catalog_respects_status_and_method_context(
+    provider: str,
     frontend_client: AsyncClient, auth_headers: dict[str, str], frontend_di: FrontendDi, monkeypatch: pytest.MonkeyPatch,
     application_url: str, router_control_url: Router, control: RouterControl,
 ) -> None:
@@ -199,7 +201,7 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
         frontend_client, auth_headers, {**policy("byok"), "methods": ["chat/completions", "responses"]},
     )
     item = AIModelRecord(
-        provider="openai", model_id=uuid4().hex, availability_status="disabled",
+        provider=provider, model_id=uuid4().hex, availability_status="disabled",
         capabilities=(AICapability.LLM_CHAT,), context_length=131072,
     )
     target = RouterTarget(
@@ -221,6 +223,8 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
         return require_json_object(require_json_object(rows[0])["byok"])
 
     try:
+        if provider != "openai":
+            assert not await preview()
         _ = await AIModelRecord.set(item)
         async with sdk(application_url, secret) as client:
             assert not await preview()
