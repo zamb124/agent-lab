@@ -4,8 +4,21 @@ from __future__ import annotations
 
 from core.clients.documents_client import DocumentsClient
 from core.clients.files_client import FilesClient
+from core.context import require_active_company, require_context, resolve_namespace_or_raise
+from core.documents.placement import DocumentEnsureResult
+from core.documents.tree_service import DocumentTreeService
+from core.files.create_spec import FileSourceKind, FileSourceRef
 from core.sandbox.guest.models import CodeAgentSourceFile
 from core.types import require_json_object
+
+
+async def ensure_code_agent_root(tree: DocumentTreeService, ref: FileSourceRef) -> DocumentEnsureResult:
+    """The project and its upload budget share the node root, even for nested files."""
+    return await tree.ensure_source_path(
+        company_id=require_active_company().company_id, namespace=resolve_namespace_or_raise(),
+        user_id=require_context().user.user_id, source_kind=FileSourceKind.CODE_AGENT_SOURCE,
+        source_ref=ref.model_copy(update={"relative_dir": None}),
+    )
 
 
 async def walk_code_agent_catalog(

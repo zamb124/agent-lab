@@ -98,7 +98,6 @@ export class FrontendApiKeysPage extends PlatformPage {
             .methods { min-width: 0; align-items: flex-end; }
             .method { display: grid; gap: var(--space-1); min-width: 0; }
             .method small { font-variant-numeric: tabular-nums; }
-            .method platform-button { width: 100%; }
             .image-options { flex-basis: 100%; min-width: 0; font-size: var(--text-sm); }
             .image-options summary { color: var(--accent); cursor: pointer; padding-block: var(--space-3); }
             .image-options dl {
@@ -771,7 +770,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                             ${row.request_id !== row.operation_id ? html`<small>${this.t('router_console.model_retry')} · ${row.operation_id}</small>` : ''}
                             ${row.proxy_replaced ? html`<small>${this.t('router_console.proxy_retry')}</small>` : ''}
                             ${row.request_id !== row.operation_id && this._lookupId !== row.request_id ? html`
-                                <platform-button variant="ghost" density="compact" data-action="attempts"
+                                <platform-button variant="ghost" data-action="attempts"
                                     @click=${() => this._loadActivity(project, row.request_id)}>
                                     ${this.t('router_console.all_attempts')}
                                 </platform-button>` : ''}
@@ -794,7 +793,7 @@ export class FrontendApiKeysPage extends PlatformPage {
         return html`<section class="projects" aria-busy=${busy}>
             <header>
                 <h2>${this.t('router_limits.heading')}</h2>
-                <platform-button density="compact" variant="secondary" .disabled=${busy}
+                <platform-button variant="secondary" .disabled=${busy}
                     @click=${() => { this._projects.load(); this._keys.load(); }}>
                     ${this.t('router_limits.refresh')}
                 </platform-button>
@@ -830,7 +829,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                                 + ' / ' + this._amount(item.managed_daily_limit_rub)}</small>
                     </div>
                     <div class="project-actions">
-                        <platform-button density="compact" variant="secondary" data-action="limits" .disabled=${busy}
+                        <platform-button variant="secondary" data-action="limits" .disabled=${busy}
                             @click=${() => this.openModal(RouterProjectLimitsModal, { item })}>
                             ${this.t('router_limits.edit')}
                         </platform-button>

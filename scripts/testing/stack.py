@@ -68,6 +68,7 @@ from scripts.testing.process_preflight_cleanup import TEST_HTTP_HOST, ProcessCat
 from scripts.testing.processes import is_live
 from scripts.testing.resources import FlowSeedStage, stack_stage
 from scripts.testing.stack_lock import acquire_stack
+from tests.fixtures.crawl_indexes import crawl_taxonomy_files
 from tests.fixtures.test_database_env import (
     TEST_DATABASE_ENV,
     TEST_NETWORKLE_PORT,
@@ -461,6 +462,7 @@ def build_taskiq_worker_services(pytest_workers: int | None = None) -> tuple[Tas
     environments = {
         "search": {
             "CRAWL__MIN_EXTRACT_CHARS": "50",
+            "CRAWL__TAXONOMY_FILES": json.dumps(crawl_taxonomy_files()),
             "CRAWL__BOOTSTRAP_TRANCO_ON_EMPTY": "false",
         },
         "sync": {

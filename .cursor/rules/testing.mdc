@@ -41,6 +41,7 @@ alwaysApply: false
 
 | Фикстура или фабрика | Назначение |
 |---|---|
+| `mail_personal_health`, `mail_personal_bindings` | Общая проверка двух постоянных ящиков. Привязки и сообщения изолируй на тест. |
 | `mail_live_mailbox`, `mail_live_pair`, `mail_live_recipient` | Для live ISPmanager бери один ящик, пару или получателя с реальной привязкой к компании. Удаление принадлежит `mail_quota_sweeper`. |
 | `ensureTokensLoaded()`, `ensureTokensLoaded('flow')` | Перед измерением геометрии в WTR дождись токенов и шрифта через `browser/helpers/dom.ts`. |
 | `corpus_reader(entry)` | Полное чтение одного документа OCR один раз за прогон. Для вызова инструмента используй `read_corpus_file`. |

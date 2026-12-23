@@ -15,7 +15,10 @@ from core.ai.models import AIModelRecord
 from core.ai.providers import LINNEX_LLM_AUTO_MODEL, LINNEX_LLM_PROVIDER, AICapability
 from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.client import LLMClient
-from core.clients.llm.platform_pool import _make_linnex_llms_candidate_chain_resolver
+from core.clients.llm.platform_pool import (
+    _make_linnex_llms_candidate_chain_resolver,
+    llm_call_configs_for_provider_model,
+)
 from core.clients.redis_client import RedisClient
 from core.config import BaseSettings, get_settings, set_settings
 from core.config.models import (
@@ -323,6 +326,27 @@ async def test_corrupt_cache_raises_and_does_not_use_fallback(
         _ = await resolver()
 
 
+def test_free_default_never_selects_a_configured_paid_route_or_mock_by_name() -> None:
+    factory = make_test_llm_client_factory()
+    factory.llm = LLMConfig(
+        provider="openai", default_model="configured/paid", default_strategy="platform_free_pool",
+        platform_free_pool=PlatformFreePoolConfig(enabled=False),
+        openai=OpenAIProviderConfig(api_key="test-key", base_url="https://api.openai.example/v1"),
+    )
+    with production_llm_env():
+        with pytest.raises(ValueError, match="linnex_llm is unavailable"):
+            _ = factory.create()
+        with pytest.raises(ValueError, match="provider-prefixed"):
+            _ = factory.create(
+                provider=LINNEX_LLM_PROVIDER, model_name="openrouter: malformed",
+                fallback_models=[LLMCallConfig(provider="openai", model="configured/paid")],
+            )
+        client = factory.create(provider="openai", model_name="mock-example")
+    assert isinstance(client, LLMClient)
+    assert client.model == "mock-example"
+    assert client.static_candidates[0].connection_id == router_connection_id("openai", "test-key")
+
+
 def test_constructor_without_pool_and_without_fallbacks_raises() -> None:
     original_settings = get_settings()
     settings = BaseSettings(
@@ -452,3 +476,7 @@ async def test_auto_expands_one_model_per_connection(
         router_connection_id("groq", key) for key in ("sk-main", "sk-extra-a", "sk-extra-b")
     ]
     assert all(row.provider == "groq" and row.model == record.id for row in candidates)
+    probes = llm_call_configs_for_provider_model(provider="groq", model_id=record.id, settings=settings)
+    assert [(row.connection_id, row.base_url) for row in probes] == [
+        (row.connection_id, row.base_url) for row in candidates
+    ]

@@ -103,11 +103,12 @@ describe('flows-llm-config-editor', () => {
             await sendKeys({ press: 'Enter' });
         }
         await waitUntil(() => opened);
-        window.dispatchEvent(new Event('focus'));
-        await waitUntil(() => loads > before);
         link.blur();
         input.blur();
         await aTimeout(220);
+        expect(link.isConnected).to.equal(false);
+        window.dispatchEvent(new Event('focus'));
+        await waitUntil(() => loads > before);
         expect(input.value).to.equal('OpenAI');
         expect(changes).to.deep.equal([]);
         expect(el.config).to.deep.equal(config);
@@ -341,6 +342,7 @@ describe('flows-llm-config-editor', () => {
             const child = qs<TestEl>(shadow(el), 'flows-llm-config-editor');
             await waitUntil(() => !field(child, 1).disabled && !!shadow(child).querySelector('.connection platform-icon'));
             const choices = field(child, 1).config.values;
+            expect(field(child, 1).config.disabledActions.has(blocked)).to.equal(false);
             expect(choices.find((item: {value: string}) => item.value === blocked).disabledReason).to.be.ok;
             expect(choices.find((item: {value: string}) => item.value === allowed).disabledReason).to.be.undefined;
             expect(field(child, 2).disabled).to.equal(true);

@@ -1,6 +1,7 @@
 """Parallel readers must observe completed setup or a failure, never partial data."""
 
 import asyncio
+import json
 from pathlib import Path
 
 import pytest
@@ -189,23 +190,30 @@ async def test_queue_observes_a_new_owner_without_losing_its_turn(
     import os
 
     from scripts.testing import stack_lock
+    from scripts.testing.run import Run
 
     monkeypatch.setattr(stack_lock, "_LOCK_PATH", str(tmp_path / "queue.lock"))
     monkeypatch.setattr(stack_lock, "_WAIT_REPORT_SECONDS", 0.01)
     admitted = asyncio.Event()
+    run = Run("tests/scripts", reports=tmp_path)
+    run.result("stack-wait", "RUNNING")
 
     async def queue() -> None:
-        async with stack_lock.stack_lease(wait=True):
+        async with stack_lock.stack_lease(wait=True, observe=run.observe_stack_owner):
             admitted.set()
 
     async with asyncio.timeout(5), asyncio.TaskGroup() as jobs:
         with stack_lock.acquire_stack() as owner:
             _ = jobs.create_task(queue())
             await asyncio.sleep(0)
-            _ = os.pwrite(owner.fileno(), b"                   12345", 0)
-            while "owner_pid=12345 " not in capsys.readouterr().err:
+            _ = os.pwrite(owner.fileno(), f"{os.getpid() + 1:24d}".encode(), 0)
+            while f"owner_pid={os.getpid() + 1} " not in capsys.readouterr().err:
                 await asyncio.sleep(0.01)
             assert not admitted.is_set()
+            report = json.loads((run.root / "summary.json").read_text())
+            assert report["controller_pid"] == os.getpid()
+            assert report["stack_wait_owner_pids"] == [os.getpid(), os.getpid() + 1]
+            assert report["steps"] == {"stack-wait": "RUNNING"}
     assert admitted.is_set()
 
 
@@ -547,6 +555,23 @@ async def test_catalog_published_once_per_key(tmp_path: Path, step: CatalogStep,
             _ = await consume(invalid)
 
 
+def test_crawl_worker_knows_each_live_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.testing.stack import build_taskiq_worker_services
+    from tests.fixtures.crawl_indexes import CrawlIndex
+
+    monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/001122334455")
+    workers = build_taskiq_worker_services(2)
+    (search,) = [worker for worker in workers if worker.stream_name == "search"]
+    files = json.loads(search.env["CRAWL__TAXONOMY_FILES"])
+    indexes = {case.slug for case in CrawlIndex}
+    assert len(indexes) == len(CrawlIndex)
+    assert set(files) == {"runet", *indexes}
+    assert all(files[index] == files["runet"] for index in indexes)
+    assert Path(files["runet"]).is_file()
+    monkeypatch.setenv("TEST_RUN_DIR", "reports/tests/112233445566")
+    assert indexes.isdisjoint(case.slug for case in CrawlIndex)
+
+
 def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.testing.profiles import needs_live_catalog, selection
     from scripts.testing.stack import _build_process_env
@@ -554,6 +579,7 @@ def test_live_catalog_configuration_is_scoped_to_frontend(monkeypatch: pytest.Mo
 
     assert needs_live_catalog(selection(""))
     assert needs_live_catalog(selection("router"))
+    assert needs_live_catalog(selection("crawl"))
     assert not needs_live_catalog(selection("ui"))
     flag = "TEST_LIVE_CATALOG"
     key = "LLM__OPENROUTER__API_KEY"

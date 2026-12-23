@@ -135,6 +135,7 @@ class ChunkedUploadService:
         await assert_code_agent_source_upload_fits(
             spec,
             documents=self._documents,
+            tree=self._tree,
             incoming_bytes=file_size,
             max_bytes=self._max_source_bytes,
         )

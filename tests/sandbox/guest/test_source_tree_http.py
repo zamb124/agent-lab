@@ -82,6 +82,7 @@ async def test_code_agent_ensure_source_binds_documents_tree(
         params={"branch_id": "default"},
     )
     assert status.status_code == 200, status.text
+    assert status.json()["catalog_id"] == catalog_id
     files = status.json()["files"]
     paths = {item["relative_path"] for item in files}
     assert "main.py" in paths

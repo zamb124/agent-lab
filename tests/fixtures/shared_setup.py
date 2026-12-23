@@ -43,6 +43,7 @@ class SharedFixture(StrEnum):
     embed_stream = "embed-program"
     geo_directory_ready = "geo"
     overture_release = "overture-release"
+    mail_personal_health = "mail-personal-health"
     networkle_companies_initialized = "networkle-companies"
     search_worker_prerequisites = "runet"
     storefront_loopback = "storefront-loopback"
@@ -71,7 +72,7 @@ class SharedFixture(StrEnum):
 
 
 type CatalogStep = Literal[
-    SharedFixture.corpus_reader,
+    SharedFixture.corpus_reader, SharedFixture.mail_personal_health,
     SharedFixture.cross_language_tools, SharedFixture.artificial_analysis, SharedFixture.discover_live_catalog,
     SharedFixture.editor_templates, SharedFixture.sdk_documentation, SharedFixture.tool_sources, SharedFixture.sdk_manifest,
 ]

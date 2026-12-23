@@ -24,7 +24,7 @@
  */
 
 import { inlineAlert, inlineNotice } from '@platform/lib/styles/shared/records.styles.js';
-import '@platform/lib/components/llm/provider-settings-link.js';
+import { watchProviderSettings } from '@platform/lib/components/llm/provider-settings-link.js';
 import { availableFirst, catalogChoice, flowUIText } from '@platform/lib/flow-ui/utils/text.js';
 import { catalogKey } from '../../events/llm-catalog.js';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
@@ -334,6 +334,8 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         }
     }
 
+    private readonly _watchSettings = watchProviderSettings(this, () => this._reloadCatalog(false));
+
     private _reloadCatalog(errorsOnly: boolean) {
         if (this.readOnly) return;
         const capability = this.capability;
@@ -587,7 +589,7 @@ export class FlowsLlmConfigEditor extends PlatformElement {
         const showIssue = reason && !loading && !error;
         const connectionLink = (id: string, label?: string) => html`<provider-settings-link
             .capability=${this.capability} .provider=${id} .connectionLabel=${label} .locale=${this.platformLocale}
-            @provider-settings-return=${() => this._reloadCatalog(false)}></provider-settings-link>`;
+            @provider-settings-open=${this._watchSettings}></provider-settings-link>`;
         const settingsLink = this.readOnly ? nothing : connectionLink(providerRow ? provider : '');
         const disabledGroup = flowUIText(this.platformLocale, 'model_locked_group');
         const disabledActions = new Map<string, TemplateResult>();

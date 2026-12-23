@@ -9,6 +9,7 @@ from core.config.models import MailConfig, MailLivePersonalConfig
 from core.context import set_context
 from core.mail.models import (
     INBOX_FOLDER,
+    CompanyMailConnection,
     MailAttachment,
     MailboxBinding,
     MailboxSecret,
@@ -21,11 +22,11 @@ from core.mail.models import (
     MailMessageSearchPayload,
     MailMessageStarPayload,
     MailSendPayload,
+    MailServerHealth,
     MailSyncNowPayload,
     MailThreadPayload,
     OutboundMailMessage,
     PersonalMailboxConnectPayload,
-    PersonalMailboxHealthcheckPayload,
 )
 from core.mail.ports import MailServerPort
 from core.mail.service import MailService
@@ -66,30 +67,10 @@ async def _find_local_by_subject(
     return matched
 
 
-@pytest.mark.asyncio
-async def test_personal_healthcheck_a_and_b(
-    mail_personal_service: MailService,
-    mail_personal_cfg: MailLivePersonalConfig,
-    mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
-    mail_personal_company_ctx: tuple[str, str, Company, User],
-) -> None:
-    company_id, _user_id, company, user = mail_personal_company_ctx
-    set_context(
-        Context(
-            user=user,
-            active_company=company,
-            user_companies=[company],
-            channel="test",
-        )
-    )
-    secret_a, secret_b = mail_personal_pair
-    for secret in (secret_a, secret_b):
-        health = await mail_personal_service.healthcheck_personal_credentials(
-            personal_payload(PersonalMailboxHealthcheckPayload, mail_personal_cfg, secret)
-        )
-        assert health.imap_ok is True, f"imap_ok failed for {secret.email_address}"
-        assert health.smtp_ok is True, f"smtp_ok failed for {secret.email_address}"
-    _ = company_id
+def test_personal_healthcheck_a_and_b(mail_personal_health: tuple[MailServerHealth, MailServerHealth]) -> None:
+    for account, health in zip("AB", mail_personal_health, strict=True):
+        assert health.imap_ok is True, f"imap_ok failed for account {account}"
+        assert health.smtp_ok is True, f"smtp_ok failed for account {account}"
 
 
 @pytest.mark.asyncio
@@ -1012,7 +993,7 @@ async def test_personal_unbind_a(
         binding.mailbox_binding_id,
         company_id=company_id,
     )
-    assert await mail_personal_service._connection_repository.get(connection_id) is None
+    assert await CompanyMailConnection.get(connection_id) is None
     candidates = await mail_personal_service.list_sync_candidates(
         limit=100,
         auth_error_cooldown_seconds=0,

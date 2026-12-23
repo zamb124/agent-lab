@@ -181,11 +181,10 @@ class TestSettingsAPI:
         )
         assert linnex_item["kind"] == "virtual"
         assert linnex_item["label"] == LINNEX_LLMS_DISPLAY_LABEL
-        assert _rows(linnex_item["models"])[0] == {
-            "value": "auto",
-            "label": "auto",
-            "kind": "auto",
-        }
+        pool = _rows(linnex_item["models"])
+        assert pool[0]["value"] == pool[0]["label"] == pool[0]["kind"] == "auto"
+        expected_reason = "no_models" if len(pool) == 1 else None
+        assert pool[0].get("unavailable_reason") == linnex_item.get("unavailable_reason") == expected_reason
         openrouter_item = next(item for item in prov_items if item["value"] == "openrouter")
         assert {"value": openrouter_model_id, "label": openrouter_model_id, "kind": "provider_model"} in _rows(openrouter_item["models"])
         assert {"value": vision_model_id, "label": vision_model_id, "kind": "provider_model"} not in _rows(openrouter_item["models"])
@@ -434,6 +433,20 @@ class TestSettingsAPI:
                 assert model.ai_model_id in _detail(response)
         finally:
             _ = await AIModelRecord.delete_by_id(model.ai_model_id)
+
+    async def test_free_choice_must_still_exist_when_saved(
+        self, frontend_client: AsyncClient, auth_headers: dict[str, str], unique_id: str,
+    ) -> None:
+        path = "/frontend/api/settings/ai-providers/llm_chat"
+        missing = f"openrouter:unit/{unique_id}:free"
+        choice = {"provider": "linnex_llm", "model": missing}
+        for payload in (choice, {"provider": "openrouter", "model": "active", "fallback_models": [choice]}):
+            response = await frontend_client.put(path, headers=auth_headers, json=payload)
+            assert response.status_code == 400
+            assert missing in _detail(response)
+        incomplete = await frontend_client.put(path, headers=auth_headers, json={"provider": "linnex_llm"})
+        assert incomplete.status_code == 400
+        assert "Select a free model" in _detail(incomplete)
 
     async def test_ai_provider_platform_llm_requires_explicit_model(
         self,

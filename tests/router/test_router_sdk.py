@@ -1,6 +1,7 @@
 """Official SDK → compiled Router → HTTP control and provider, with no external calls."""
 
 import asyncio
+from pathlib import Path
 
 import httpx2
 import pytest
@@ -13,8 +14,9 @@ from openai import (
     PermissionDeniedError,
 )
 
-from core.types import require_json_object
-from tests.router.client import Router, sdk
+from core.ai.router_control import RouterCall
+from core.types import JsonObject, require_json_object
+from tests.router.client import Router, running_router, sdk
 from tests.router.media import PNG, REFERENCE_PNG, WAV
 
 
@@ -37,18 +39,44 @@ async def test_sdk_stream_and_chat_keep_payer_and_cache_usage(
         assert answer.usage and answer.usage.prompt_tokens_details
         assert answer.usage.prompt_tokens_details.cached_tokens == 80
     async with sdk(url, "managed") as client:
-        stream = await client.chat.completions.create(
-            model="test/chat",
-            messages=[{"role": "user", "content": "example"}],
-            stream=True,
-        )
-        chunks = [item async for item in stream]
-        assert chunks[0].choices[0].delta.content == "ok"
-        assert chunks[-1].usage and chunks[-1].usage.prompt_tokens_details
-        assert chunks[-1].usage.prompt_tokens_details.cached_tokens == 80
+        await _stream_chat(client)
     assert sends == ["Bearer client-key", "Bearer provider-key"]
     assert len(receipts) == 2
     assert receipts[0]["operation_id"] != receipts[1]["operation_id"]
+    _check_chat_receipts(receipts)
+
+
+async def _stream_chat(client: AsyncOpenAI) -> None:
+    async with await client.chat.completions.create(
+        model="test/chat", messages=[{"role": "user", "content": "example"}], stream=True,
+    ) as stream:
+        chunks = [item async for item in stream]
+    assert chunks[0].choices[0].delta.content == "ok"
+    assert any(choice.finish_reason == "stop" for chunk in chunks for choice in chunk.choices)
+    assert chunks[-1].usage and chunks[-1].usage.prompt_tokens_details
+    assert chunks[-1].usage.prompt_tokens_details.cached_tokens == 80
+
+
+async def test_concurrent_streams_account_once_across_replicas(
+    router_executable: Path, router_control_url: Router, router_url: Router, admissions: list[RouterCall],
+) -> None:
+    first, sends, receipts = router_url
+    async with (
+        running_router(router_executable, router_control_url[0]) as (second, _),
+        sdk(first, "personal") as first_byok, sdk(first, "managed") as first_managed,
+        sdk(second, "personal") as second_byok, sdk(second, "managed") as second_managed,
+    ):
+        clients = (first_byok, first_managed, second_byok, second_managed) * 2
+        _ = await asyncio.gather(*(_stream_chat(client) for client in clients))
+    assert len(admissions) == len(sends) == len(receipts) == len(clients)
+    assert sends.count("Bearer client-key") == sends.count("Bearer provider-key") == len(clients) // 2
+    expected = {str(call.operation_id) for call in admissions}
+    assert len(expected) == len(clients)
+    assert {key for row in receipts if isinstance(key := row["operation_id"], str)} == expected
+    _check_chat_receipts(receipts)
+
+
+def _check_chat_receipts(receipts: list[JsonObject]) -> None:
     for record in receipts:
         assert record["outcome"] == "completed"
         usage = require_json_object(record["usage"], "usage")

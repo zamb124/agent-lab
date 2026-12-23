@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from oxyde import atomic
+
 from core.authz.models import AuthzObject, AuthzSubject, AuthzTuple
 from core.authz.service import AuthzService
 from core.authz.types import AuthzRelation
@@ -21,7 +23,7 @@ from core.documents.authz.tuples import (
 from core.documents.catalog import DocumentCatalog
 from core.documents.names import split_catalog_path, validate_original_name
 from core.documents.paths import SourceAnchor, placed_path, source_anchor, source_object_key
-from core.documents.placement import DocumentPlacement
+from core.documents.placement import DocumentEnsureResult, DocumentPlacement
 from core.errors.boundary import (
     PlatformAccessDeniedError,
     PlatformConflictError,
@@ -96,32 +98,40 @@ class DocumentTreeService:
         catalog_path: list[str],
         company_visible: bool,
     ) -> DocumentCatalog:
-        segments = split_catalog_path(catalog_path)
-        if not segments:
-            raise ValueError("catalog_path is required")
-        created: list[DocumentCatalog] = []
-        parent_id = parent_catalog_id
-        last: DocumentCatalog | None = None
-        for index, segment in enumerate(segments):
-            visible = company_visible and parent_id is None and index == 0
-            catalog, was_created = await DocumentCatalog.ensure_child(
-                company_id=company_id,
-                namespace=namespace,
-                parent_catalog_id=parent_id,
-                title=segment,
-                owner_user_id=user_id,
-                managed=False,
-                source_object=None,
-                company_visible=visible,
+        return await self._ensure_catalog(
+            company_id=company_id, namespace=namespace, user_id=user_id,
+            parent_catalog_id=parent_catalog_id, segments=split_catalog_path(catalog_path),
+            anchor=SourceAnchor(0, None, company_visible and parent_catalog_id is None), managed=False,
+        )
+
+    async def ensure_source_path(
+        self, *, company_id: str, namespace: str, user_id: str,
+        source_kind: FileSourceKind, source_ref: FileSourceRef,
+    ) -> DocumentEnsureResult:
+        """Resolve path and access from a typed source before the first upload."""
+        anchor = source_anchor(source_kind, source_ref, company_id=company_id)
+        await self._require_source_edit(anchor, user_id)
+        segments = placed_path(source_kind, source_ref)
+        catalog = await self._ensure_catalog(
+            company_id=company_id, namespace=namespace, user_id=user_id,
+            parent_catalog_id=None, segments=segments,
+            anchor=anchor, managed=True,
+        )
+        return DocumentEnsureResult(catalog_id=catalog.catalog_id, catalog_path=segments)
+
+    async def _ensure_catalog(
+        self, *, company_id: str, namespace: str, user_id: str, parent_catalog_id: str | None,
+        segments: list[str], anchor: SourceAnchor, managed: bool,
+    ) -> DocumentCatalog:
+        async with atomic(using="shared"):
+            catalog, created = await DocumentCatalog.ensure_chain(
+                company_id=company_id, namespace=namespace, user_id=user_id, segments=segments,
+                start_catalog_id=parent_catalog_id, managed=managed, anchor_index=anchor.index,
+                anchor_source_object=source_object_key(anchor.source) if anchor.source else None,
+                anchor_company_visible=anchor.company_visible,
             )
-            if was_created:
-                created.append(catalog)
-            parent_id = catalog.catalog_id
-            last = catalog
-        if last is None:
-            raise RuntimeError("ensure_path produced no catalog")
-        await self._sync_created(created, source=None)
-        return last
+        await self._sync_created(created, source=anchor.source)
+        return catalog
 
     async def _place_office(
         self,
@@ -262,6 +272,9 @@ class DocumentTreeService:
             await self.require_catalog_edit(placement.catalog_id, user_id)
             return
         anchor = source_anchor(source_kind, source_ref, company_id=company_id)
+        await self._require_source_edit(anchor, user_id)
+
+    async def _require_source_edit(self, anchor: SourceAnchor, user_id: str) -> None:
         if anchor.source is None:
             return
         allowed = await self._authz.can_edit(anchor.source, user_id=user_id)

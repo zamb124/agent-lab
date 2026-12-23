@@ -8,8 +8,6 @@ construct side-effect nodes without a runtime di and must not call
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
 from apps.flows.di import FlowsDi
@@ -66,7 +64,7 @@ class TestCodeNode:
             unique_id=unique_id,
         )
 
-        assert result.result == 30
+        assert result["result"] == 30
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -155,7 +153,7 @@ class TestCodeNode:
             user={"name": "Иван"},
         )
 
-        assert result.greeting == "Привет, Иван!"
+        assert result["greeting"] == "Привет, Иван!"
 
     @pytest.mark.asyncio
     async def test_tool_node_scalar_result_goes_to_result_field(
@@ -179,7 +177,7 @@ class TestCodeNode:
             unique_id=unique_id,
         )
 
-        assert result.result == 3
+        assert result["result"] == 3
 
     @pytest.mark.asyncio
     async def test_tool_node_preserves_existing_state(
@@ -205,9 +203,9 @@ class TestCodeNode:
             another=123,
         )
 
-        assert result.existing_field == "value"
-        assert result.another == 123
-        assert result.result == 3
+        assert result["existing_field"] == "value"
+        assert result["another"] == 123
+        assert result["result"] == 3
 
 
 class TestInlineCodeNode:
@@ -233,7 +231,7 @@ class TestInlineCodeNode:
             unique_id=unique_id,
         )
 
-        assert result.sum == 300
+        assert result["sum"] == 300
 
     @pytest.mark.asyncio
     async def test_inline_tool_with_state_access(
@@ -258,7 +256,7 @@ class TestInlineCodeNode:
             secret="my_secret_value",
         )
 
-        assert result.secret_value == "my_secret_value"
+        assert result["secret_value"] == "my_secret_value"
 
     @pytest.mark.asyncio
     async def test_inline_tool_with_var_mapping(
@@ -290,7 +288,7 @@ class TestInlineCodeNode:
             variables={"company_name": "Acme Corp"},
         )
 
-        assert result.message == "Добро пожаловать в Acme Corp, Мария!"
+        assert result["message"] == "Добро пожаловать в Acme Corp, Мария!"
 
 
 class TestCreateNodeTool:
@@ -320,7 +318,7 @@ class TestCreateNodeTool:
             node=node,
             state=workflow_state(flow_id="double_node_flow", unique_id=unique_id),
         )
-        assert result.doubled == 10
+        assert result["doubled"] == 10
 
     @pytest.mark.asyncio
     async def test_create_node_inline_tool_with_mapping(
@@ -349,117 +347,69 @@ class TestCreateNodeTool:
             ),
         )
 
-        assert result.formatted_order == "ORD-12345"
+        assert result["formatted_order"] == "ORD-12345"
+
+
+_SUM_XY = 'def run(args, state):\n    return {"result": args.get("x", 10) + args.get("y", 20)}'
 
 
 class TestCodeNodeNamedArguments:
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
-        ("case_id", "code", "input_mapping", "state_extra", "expected"),
+        ("code", "input_mapping", "state_extra", "expected"),
         [
-            (
-                "defaults",
-                'def run(x=10, y=20, state=None):\n    return {"result": x + y}',
-                {},
-                {},
-                30,
+            pytest.param(_SUM_XY, {}, {}, {"result": 30}, id="defaults"),
+            pytest.param(_SUM_XY, {"x": 5, "y": 15}, {}, {"result": 20}, id="explicit-values"),
+            pytest.param(
+                'def run(args, state):\n    return {"result": args.get("x", 10) + args.get("y", 20) + args.get("z", 30)}',
+                {"x": 5}, {}, {"result": 55}, id="partial-defaults",
             ),
-            (
-                "explicit-values",
-                'def run(x=10, y=20, state=None):\n    return {"result": x + y}',
-                {"x": 5, "y": 15},
-                {},
-                20,
+            pytest.param(
+                _SUM_XY, {"x": "@state:value_x", "y": "@state:value_y"},
+                {"value_x": 7, "value_y": 13}, {"result": 20}, id="state-values",
             ),
-            (
-                "partial-defaults",
-                'def run(x=10, y=20, z=30, state=None):\n    return {"result": x + y + z}',
-                {"x": 5},
-                {},
-                55,
-            ),
-            (
-                "state-values",
-                'def run(x=10, y=20, state=None):\n    return {"result": x + y}',
-                {"x": "@state:value_x", "y": "@state:value_y"},
-                {"value_x": 7, "value_y": 13},
-                20,
-            ),
-            (
-                "state-and-var-values",
-                (
-                    "def run(x=10, y=20, z=30, multiplier=1, state=None):\n"
-                    '    return {"result": (x + y + z) * multiplier}'
-                ),
+            pytest.param(
+                'def run(args, state):\n'
+                '    total = args.get("x", 10) + args.get("y", 20) + args.get("z", 30)\n'
+                '    return {"result": total * args.get("multiplier", 1)}',
                 {"x": "@state:value_x", "y": "@var:value_y", "z": 100},
-                {"value_x": 5, "variables": {"value_y": 15}},
-                120,
+                {"value_x": 5, "variables": {"value_y": 15}}, {"result": 120}, id="state-and-var-values",
             ),
-            (
-                "message-result",
-                (
-                    'def run(greeting="Hello", name="World", state=None):\n'
-                    '    return {"message": f"{greeting}, {name}!"}'
-                ),
-                {"name": "@state:user_name"},
-                {"user_name": "Иван"},
-                "Hello, Иван!",
+            pytest.param(
+                'def run(args, state):\n'
+                '    greeting = args.get("greeting", "Hello")\n'
+                '    name = args.get("name", "World")\n'
+                '    return {"message": f"{greeting}, {name}!"}',
+                {"name": "@state:user_name"}, {"user_name": "Иван"}, {"message": "Hello, Иван!"}, id="message-result",
             ),
-            (
-                "list-result",
-                (
-                    'def run(items=None, prefix="Item", state=None):\n'
-                    "    if items is None:\n"
-                    "        items = []\n"
-                    '    return {"formatted": [f"{prefix}: {item}" for item in items]}'
-                ),
-                {"items": "@state:item_list"},
-                {"item_list": ["apple", "banana"]},
-                ["Item: apple", "Item: banana"],
+            pytest.param(
+                'def run(args, state):\n'
+                '    items = args.get("items")\n'
+                '    if items is None:\n'
+                '        items = []\n'
+                '    prefix = args.get("prefix", "Item")\n'
+                '    return {"formatted": [f"{prefix}: {item}" for item in items]}',
+                {"items": "@state:item_list"}, {"item_list": ["apple", "banana"]},
+                {"formatted": ["Item: apple", "Item: banana"]}, id="list-result",
             ),
-            (
-                "dict-result",
-                (
-                    'def run(config=None, key="default", state=None):\n'
-                    "    if config is None:\n"
-                    "        config = {}\n"
-                    '    return {"value": config[key]}'
-                ),
-                {"config": "@state:user_config"},
-                {"user_config": {"default": "found", "other": "value"}},
-                "found",
+            pytest.param(
+                'def run(args, state):\n'
+                '    config = args.get("config")\n'
+                '    if config is None:\n'
+                '        config = {}\n'
+                '    key = args.get("key", "default")\n'
+                '    return {"value": config[key]}',
+                {"config": "@state:user_config"}, {"user_config": {"default": "found", "other": "value"}},
+                {"value": "found"}, id="dict-result",
             ),
         ],
     )
     async def test_named_arguments(
-        self,
-        di: FlowsDi,
-        unique_id: str,
-        case_id: str,
-        code: str,
-        input_mapping: JsonObject,
-        state_extra: dict[str, object],
-        expected: Any,
+        self, di: FlowsDi, unique_id: str, code: str,
+        input_mapping: JsonObject, state_extra: dict[str, object], expected: JsonObject,
     ) -> None:
-        node = runtime_code_node(
-            di,
-            "named_args_node",
-            {"code": code, "input_mapping": input_mapping},
-        )
-
+        node = runtime_code_node(di, "named_args_node", {"code": code, "input_mapping": input_mapping})
         result = await execute_node(
-            di=di,
-            node=node,
-            flow_id="code_node_named_args",
-            unique_id=f"{unique_id}-{case_id}",
-            **state_extra,
+            di=di, node=node, flow_id="code_node_named_args", unique_id=unique_id, **state_extra,
         )
-
-        if "message" in result:
-            assert result.message == expected
-        elif "formatted" in result:
-            assert result.formatted == expected
-        elif "value" in result:
-            assert result.value == expected
-        else:
-            assert result.result == expected
+        assert {key: result[key] for key in expected} == expected

@@ -18,7 +18,10 @@ from core.ai.providers import (
 )
 from core.clients.llm.candidates import FreeCandidate
 from core.clients.llm.deployment import LlmDeployment
-from core.clients.llm.provider_resolution import _resolve_llm_call_config
+from core.clients.llm.provider_resolution import (
+    _platform_default_pool_is_configured,
+    _resolve_llm_call_config,
+)
 from core.config.llm_openai_compat import (
     collect_provider_api_keys,
     llm_provider_block,
@@ -26,12 +29,16 @@ from core.config.llm_openai_compat import (
 )
 
 
-def _api_keys_for_free_pool_provider(settings: LlmDeployment, provider: str) -> list[str]:
-    """Ключи для кандидата free-pool; пустой список = провайдер недоступен локально."""
+def _bind_pool_connections(candidate: FreeCandidate, settings: LlmDeployment) -> list[LLMCallConfig]:
+    """Probes and model calls share the connection order and identity."""
+    provider = candidate.provider
+    if not provider:
+        raise ValueError("Free candidate requires a provider")
     cfg = llm_provider_block(settings.llm, provider)
-    if cfg is None:
+    if cfg is None or not (keys := collect_provider_api_keys(cfg)):
         return []
-    return collect_provider_api_keys(cfg)
+    url = resolve_provider_openai_v1_base_url(settings.llm, provider)
+    return [candidate.with_connection(router_connection_id(provider, key), base_url=url) for key in keys]
 
 
 def llm_call_configs_for_provider_model(
@@ -40,13 +47,7 @@ def llm_call_configs_for_provider_model(
     model_id: str,
     settings: LlmDeployment,
 ) -> list[LLMCallConfig]:
-    """Use the same connection identity as the signed turn and cooldown store."""
-    return [
-        FreeCandidate(provider=provider, model=model_id).with_connection(
-            router_connection_id(provider, key), base_url=resolve_provider_openai_v1_base_url(settings.llm, provider),
-        )
-        for key in _api_keys_for_free_pool_provider(settings, provider)
-    ]
+    return _bind_pool_connections(FreeCandidate(provider=provider, model=model_id), settings)
 
 
 class PoolCandidate(FreeCandidate):
@@ -67,11 +68,9 @@ class PoolCandidate(FreeCandidate):
 def _candidate_from_platform_free_record(
     record: PlatformFreeModelRecord,
     *,
-    settings: LlmDeployment,
-    api_key: str,
     pool_slot: int,
     automatic: bool,
-) -> LLMCallConfig:
+) -> PoolCandidate:
     return PoolCandidate(
         pool_slot=pool_slot, record=record, automatic=automatic,
         provider=record.provider, model=record.id,
@@ -80,9 +79,6 @@ def _candidate_from_platform_free_record(
         output_modalities=frozenset(record.output_modalities),
         context_length=record.context_length,
         capability_metadata_verified=True,
-    ).with_connection(
-        router_connection_id(record.provider, api_key),
-        base_url=resolve_provider_openai_v1_base_url(settings.llm, record.provider),
     )
 
 
@@ -107,14 +103,12 @@ def _authoring_overrides(config: LLMCallConfig) -> dict[str, object]:
     })
 
 
-def _linnex_llms_model(config: LLMCallConfig) -> str:
+def _pool_pin(config: LLMCallConfig) -> tuple[str, str] | None:
     if not config.model:
         raise ValueError("linnex_llm requires an explicit model")
-    return config.model
-
-
-def _linnex_llms_ref_or_raise(model: str) -> tuple[str, str]:
-    parsed = split_linnex_llms_model_ref(model)
+    if config.model == LINNEX_LLM_AUTO_MODEL:
+        return None
+    parsed = split_linnex_llms_model_ref(config.model)
     if parsed is None:
         raise ValueError(
             "linnex_llm model must be 'auto' or a provider-prefixed "
@@ -123,11 +117,20 @@ def _linnex_llms_ref_or_raise(model: str) -> tuple[str, str]:
     return parsed
 
 
-def bootstrap_linnex_llms_config(config: LLMCallConfig, *, settings: LlmDeployment) -> LLMCallConfig:
-    model = _linnex_llms_model(config)
-    if model == LINNEX_LLM_AUTO_MODEL:
+def bootstrap_linnex_llms_config(
+    config: LLMCallConfig, fallback_models: Sequence[LLMCallConfig] | None, *, settings: LlmDeployment,
+) -> LLMCallConfig:
+    pin = _pool_pin(config)
+    if not _platform_default_pool_is_configured(settings):
+        for fallback in fallback_models or ():
+            if fallback.provider != LINNEX_LLM_PROVIDER:
+                return _resolve_llm_call_config(fallback, settings=settings, source="fallback")
+        raise ValueError(
+            "linnex_llm is unavailable: enable llm.platform_free_pool and configure a free-pool provider"
+        )
+    if pin is None:
         return config
-    provider, model_id = _linnex_llms_ref_or_raise(model)
+    provider, model_id = pin
     return config.model_copy(update={"provider": provider, "model": model_id}).with_connection(
         None, base_url=resolve_provider_openai_v1_base_url(settings.llm, provider),
     )
@@ -148,33 +151,23 @@ def _expand_linnex_llms_config(
     records: Sequence[PlatformFreeModelRecord],
 ) -> list[LLMCallConfig]:
     overrides = _authoring_overrides(config)
+    pin = _pool_pin(config)
     if not settings.llm.platform_free_pool.enabled:
         return []
-    model = _linnex_llms_model(config)
-    automatic = model == LINNEX_LLM_AUTO_MODEL
-    if not automatic:
-        provider, model_id = _linnex_llms_ref_or_raise(model)
+    automatic = pin is None
+    if pin is not None:
+        provider, model_id = pin
         pinned = _find_platform_free_record(records, provider=provider, model_id=model_id)
         if pinned is None:
             return []
         records = [pinned]
-    return [
-        _candidate_from_platform_free_record(
-            record, settings=settings, api_key=key, pool_slot=slot, automatic=automatic,
-        ).model_copy(update=overrides)
-        for record in records
-        if not (automatic and config.reasoning_effort == "none" and record.reasoning_mandatory)
-        for key in _api_keys_for_free_pool_provider(settings, record.provider)
-    ]
-
-
-def _first_non_linnex_fallback(
-    fallback_models: Sequence[LLMCallConfig] | None,
-) -> LLMCallConfig | None:
-    for fallback in fallback_models or ():
-        if fallback.provider != LINNEX_LLM_PROVIDER:
-            return fallback
-    return None
+    candidates: list[LLMCallConfig] = []
+    for record in records:
+        if automatic and config.reasoning_effort == "none" and record.reasoning_mandatory:
+            continue
+        candidate = _candidate_from_platform_free_record(record, pool_slot=slot, automatic=automatic)
+        candidates.extend(_bind_pool_connections(candidate.model_copy(update=overrides), settings))
+    return candidates
 
 
 def _linnex_empty_chain_error(
@@ -187,16 +180,12 @@ def _linnex_empty_chain_error(
             "linnex_llm: нет кандидатов после primary и fallback_models — "
             + "пустой free-pool cache и fallbacks не дали конфигов."
         )
-    if primary_config.provider == LINNEX_LLM_PROVIDER:
-        model = _linnex_llms_model(primary_config)
-        if model != LINNEX_LLM_AUTO_MODEL:
-            parsed = split_linnex_llms_model_ref(model)
-            if parsed is not None:
-                provider, model_id = parsed
-                return RuntimeError(
-                    "linnex_llm model не найден в verified free-pool cache: "
-                    + f"{provider}:{model_id}. Обновите llm.platform_free_pool cache."
-                )
+    if primary_config.provider == LINNEX_LLM_PROVIDER and (pin := _pool_pin(primary_config)) is not None:
+        provider, model_id = pin
+        return RuntimeError(
+            "linnex_llm model не найден в verified free-pool cache: "
+            + f"{provider}:{model_id}. Обновите llm.platform_free_pool cache."
+        )
     return RuntimeError(
         "linnex_llm auto: нет кандидатов в free-pool. Проверьте актуальность "
         + "каталога, требования к модели и доступность ключей провайдеров."
@@ -250,7 +239,6 @@ def select_flow_models(candidates: list[LLMCallConfig]) -> list[LLMCallConfig]:
 __all__ = [
     "PoolCandidate",
     "select_flow_models",
-    "_first_non_linnex_fallback",
     "_make_linnex_llms_candidate_chain_resolver",
     "bootstrap_linnex_llms_config",
     "candidate_chain_uses_linnex_llms",

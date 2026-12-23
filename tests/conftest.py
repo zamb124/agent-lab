@@ -386,7 +386,7 @@ def unique_id() -> str:
 
 
 @pytest.fixture(autouse=True)
-def platform_test_scope() -> Generator[str, None, None]:
+def platform_test_scope(request: pytest.FixtureRequest) -> Generator[str, None, None]:
     """
     Уникальный test scope на каждый тест — адресная маршрутизация MockLLM.
 
@@ -399,7 +399,10 @@ def platform_test_scope() -> Generator[str, None, None]:
     from core.logging import bind_log_context, unbind_log_context
     from core.test_scope import LOG_TEST_SCOPE
 
-    scope = f"test_{uuid.uuid4().hex[:12]}"
+    if "live_crawl_llm" in request.fixturenames and request.config.getoption("--crawl-live-llm"):
+        scope = os.environ["TEST_LIVE_SCOPE"]
+    else:
+        scope = f"test_{uuid.uuid4().hex[:12]}"
     bind_log_context(**{LOG_TEST_SCOPE: scope})
     yield scope
     unbind_log_context(LOG_TEST_SCOPE)

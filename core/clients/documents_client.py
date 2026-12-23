@@ -15,7 +15,6 @@ from core.clients.documents_models import (
     DocumentsCopyArgs,
     DocumentsCreateCatalogArgs,
     DocumentsCreateEmptyArgs,
-    DocumentsEnsureCatalogPathArgs,
     DocumentsFileIdArgs,
     DocumentsFindArgs,
     DocumentsFromFileArgs,
@@ -34,7 +33,6 @@ from core.clients.documents_models import (
 )
 from core.clients.service_client import NAMESPACE_HEADER, ServiceClient
 from core.context import resolve_namespace_or_raise
-from core.documents.placement import DocumentEnsureRequest, DocumentEnsureResult
 from core.errors.boundary import InvalidOperationArguments
 from core.rag.models import RAGFileSelections
 from core.rag.rag_http_namespace_search import build_namespace_search_json_body
@@ -115,26 +113,6 @@ class DocumentsClient:
             "office", "POST", f"{_API}/documents/{quote(file_id, safe='')}/render-pdf",
             params={"checksum": checksum}, headers=self._ns_headers(), timeout=150.0,
         )
-
-    async def ensure_catalog_path(
-        self, path_segments: list[str] | DocumentsEnsureCatalogPathArgs
-    ) -> DocumentEnsureResult:
-        if isinstance(path_segments, DocumentsEnsureCatalogPathArgs):
-            segments = path_segments.path_segments
-        else:
-            segments = path_segments
-        if not segments:
-            raise ValueError("catalog_path is required")
-        body = DocumentEnsureRequest(catalog_path=segments)
-        raw = await self._http.post(
-            "office",
-            f"{_API}/catalogs/ensure-path",
-            json=body.model_dump(mode="json"),
-            headers=self._ns_headers(),
-            timeout=30.0,
-        )
-        payload = require_json_object(raw, "documents.ensure_catalog_path")
-        return DocumentEnsureResult.model_validate(payload)
 
     async def list_catalog_items(self, catalog_id: str | DocumentsCatalogIdArgs) -> JsonObject:
         cid = self._catalog_id(catalog_id)

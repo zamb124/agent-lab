@@ -235,7 +235,7 @@ def test_inference_workers_match_the_selected_suite(
         assert env["VOICE__STT__INFERENCE__ENABLED"] == env["VOICE__TTS__INFERENCE__ENABLED"] == "true"
 
 
-def test_live_scope_is_private_to_a_ui_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_live_scope_is_private_to_live_runs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts.testing.run import Run
 
     monkeypatch.setenv("TEST_LIVE_SCOPE", "test_e2e_live" + "a" * 32)
@@ -245,6 +245,10 @@ def test_live_scope_is_private_to_a_ui_run(monkeypatch: pytest.MonkeyPatch, tmp_
     assert ui.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{ui.id}"
     monkeypatch.delenv("TEST_LIVE_MODEL")
     assert "TEST_LIVE_SCOPE" not in Run("ui", reports=tmp_path).env
+    crawl = Run("crawl", reports=tmp_path)
+    assert crawl.env["TEST_LIVE_MODEL"] == "auto"
+    assert crawl.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{crawl.id}"
+    assert "TEST_LIVE_SCOPE" not in Run("tests/search/integration/test_crawl_real_http.py", reports=tmp_path).env
     full = Run("", reports=tmp_path)
     assert full.env["TEST_LIVE_MODEL"] == "auto"
     assert full.env["TEST_LIVE_SCOPE"] == f"test_e2e_live{full.id}"

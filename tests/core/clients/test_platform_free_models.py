@@ -334,7 +334,7 @@ def test_compute_platform_free_record_scores_requires_catalog() -> None:
         )
 
 
-def test_linnex_llms_model_options_are_auto_plus_provider_prefixed_free_models() -> None:
+def test_linnex_llms_model_options_contain_only_provider_prefixed_pins() -> None:
     options = linnex_llms_model_options_from_records(
         [
             PlatformFreeModelRecord(
@@ -361,23 +361,33 @@ def test_linnex_llms_model_options_are_auto_plus_provider_prefixed_free_models()
         ]
     )
 
-    assert options[0] == {"value": "auto", "label": "auto", "kind": "auto"}
-    assert options[1]["value"] == "openrouter:qwen/qwen3-coder:free"
-    assert options[1]["provider"] == "openrouter"
-    assert options[1]["model_id"] == "qwen/qwen3-coder:free"
-    assert options[1]["supported_parameters"] == ["tools", "response_format"]
-    assert options[2]["value"] == "groq:llama-3.1-8b-instant"
-    assert options[2]["free_reason"] == "account_free_tier"
+    first, second = options
+    assert first["value"] == "openrouter:qwen/qwen3-coder:free"
+    assert first["provider"] == "openrouter"
+    assert first["model_id"] == "qwen/qwen3-coder:free"
+    assert first["supported_parameters"] == ["tools", "response_format"]
+    assert second["value"] == "groq:llama-3.1-8b-instant"
+    assert second["free_reason"] == "account_free_tier"
 
 
-def test_free_pool_filters_pins_by_input_without_promising_image_generation() -> None:
-    auto: JsonObject = {"value": "auto"}
+def test_free_pool_projects_only_eligible_pins_before_adding_the_selector() -> None:
     vision: JsonObject = {"value": "vision", "input_modalities": ["image", "text"]}
-    options: list[JsonObject] = [auto, {"value": "unknown"}, {"value": "plain", "input_modalities": ["text"]}, vision]
-    assert free_options_for_capability(options, AICapability.LLM_VISION) == [auto, vision]
-    assert free_options_for_capability(options, AICapability.IMAGE_GEN) == []
-    assert free_options_for_capability(options, AICapability.IMAGE_EDIT) == []
-    assert len(free_options_for_capability(options, AICapability.LLM_CHAT)) == 4
+    pins: list[JsonObject] = [{"value": "unknown"}, {"value": "plain", "input_modalities": ["text"]}, vision]
+    auto: JsonObject = {"value": "auto", "label": "auto", "kind": "auto"}
+    assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="company") == [auto, vision]
+    assert free_options_for_capability(pins, AICapability.LLM_VISION, surface="node") == [vision]
+    assert free_options_for_capability(pins[:-1], AICapability.LLM_VISION, surface="company") == [
+        {**auto, "unavailable_reason": "no_models"},
+    ]
+    assert free_options_for_capability(pins, AICapability.LLM_CHAT, surface="company") == [auto, *pins]
+    for blocked in ([], [{**vision, "unavailable_reason": "disabled"}]):
+        for surface in ("node", "company"):
+            options = free_options_for_capability(blocked, AICapability.LLM_CHAT, surface=surface)
+            assert options[0]["unavailable_reason"] == "no_models"
+            assert options[0]["value"] == ("free" if surface == "node" else "auto")
+    for task in (AICapability.IMAGE_GEN, AICapability.IMAGE_EDIT):
+        assert free_options_for_capability(pins, task, surface="company") == []
+    assert len(pins) == 3
 
 
 def test_parse_platform_free_models_empty_cache_is_empty() -> None:

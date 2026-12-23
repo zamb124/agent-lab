@@ -22,7 +22,6 @@ from core.ai.free_pool import (
 from core.ai.llm_models_service import LLMModelsService
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     LINNEX_LLMS_DISPLAY_LABEL,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
@@ -56,7 +55,6 @@ from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from core.types import (
     JsonArray,
-    JsonObject,
     parse_json_object,
     require_json_array,
     require_json_object,
@@ -148,15 +146,9 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
     llm = LLMConfig(openrouter=OpenRouterProviderConfig(api_key="test-key"))
     service = _models_service(llm, redis=platform_redis_client)
     assert await platform_redis_client.set(platform_free_cache_key, payload, ttl=120)
-    assert await service.get_model_ids_by_provider_capability(
-        LINNEX_LLM_PROVIDER,
-        AICapability.LLM_CHAT,
-    ) == [
-        {
-            "value": LINNEX_LLM_AUTO_MODEL,
-            "label": LINNEX_LLM_AUTO_MODEL,
-            "kind": "auto",
-        },
+    chat = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
+    assert chat[LINNEX_LLM_PROVIDER] == [
+        {"value": "free", "label": "Auto · Free", "kind": "free"},
         {
             "value": f"openrouter:{model_id}",
             "label": f"OpenRouter / {model_id}",
@@ -175,29 +167,20 @@ async def test_linnex_llm_snapshot_respects_disablement_before_refresh(
     vision = await service.company_model_groups(AICapability.LLM_VISION, [LINNEX_LLM_PROVIDER])
     assert vision[LINNEX_LLM_PROVIDER] == []
 
-    async def free_option() -> JsonObject:
+    async def assert_empty_pool() -> None:
         groups = await service.company_model_groups(AICapability.LLM_CHAT, [LINNEX_LLM_PROVIDER])
-        assert all(
-            isinstance(entry, dict) and entry.get("value") != "auto" for entry in groups[LINNEX_LLM_PROVIDER]
-        )
-        option = groups[LINNEX_LLM_PROVIDER][0]
-        assert isinstance(option, dict) and option["value"] == "free"
-        return option
+        assert groups[LINNEX_LLM_PROVIDER] == [
+            {"value": "free", "label": "Auto · Free", "kind": "free", "unavailable_reason": "no_models"},
+        ]
 
-    assert "unavailable_reason" not in await free_option()
     blocked = AIModelRecord(provider="openrouter", model_id=model_id, availability_status="disabled")
     try:
         _ = await AIModelRecord.set(blocked)
-        assert (await free_option())["unavailable_reason"] == "no_models"
-        assert await service.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, AICapability.LLM_CHAT) == [
-            {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"},
-        ]
+        await assert_empty_pool()
     finally:
         _ = await AIModelRecord.delete_by_id(blocked.ai_model_id)
     llm.platform_free_pool.enabled = False
-    assert await service.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, AICapability.LLM_CHAT) == [
-        {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"},
-    ]
+    await assert_empty_pool()
 
 
 def _models_service(llm: LLMConfig, *, redis: RedisClient | None = None) -> LLMModelsService:

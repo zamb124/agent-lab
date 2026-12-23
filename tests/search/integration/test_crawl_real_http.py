@@ -1,6 +1,5 @@
 """Real HTTP crawl integration: sitemap discovery, fetch, RAG ingest, index search."""
 
-import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -9,15 +8,16 @@ from apps.search.config import get_search_settings
 from apps.search.models import (
     CrawlDomain,
     CrawlDomainSeed,
-    CrawlJob,
     CrawlProfile,
     CrawlProfileCreateRequest,
     CrawlUrl,
 )
-from apps.search.tasks.crawl_tasks import crawl_discover_domain, crawl_fetch_url
 from core.search.index_models import SearchIndexCreateRequest
 from tests.search.conftest import make_search_index_slug
-from tests.search.integration.snippet_support import strip_snippet_highlight
+from tests.search.integration.crawl_strict_e2e_support import (
+    index_example_domain,
+    poll_index_search_hits,
+)
 
 pytestmark = [pytest.mark.timeout(180, func_only=True), pytest.mark.network]
 
@@ -87,94 +87,18 @@ async def test_crawl_fetch_indexes_example_com_and_search_finds_content(
     search_client,
     rag_worker,
     inference_service,
-    crawl_search_di,
+    search_worker,
     search_system_context,
     unique_id,
 ):
-    search_di = crawl_search_di
-    _ = rag_worker, inference_service
-    search_index_id = make_search_index_slug(unique_id)
-    crawl_profile_id = f"cr_{search_index_id}"[:64]
-    rag_namespace_id = f"{search_index_id}:ns"
-
-    await search_di.search_index_service.create(
-        SearchIndexCreateRequest(
-            search_index_id=search_index_id,
-            display_name=f"Crawl index {unique_id}",
-            rag_namespace_id=rag_namespace_id,
-            rag_collection_id=search_index_id,
-        )
+    search_index_id, _, _, _ = await index_example_domain(search_client, make_search_index_slug(unique_id), enrich=False)
+    hit = await poll_index_search_hits(
+        search_client,
+        search_index_id=search_index_id,
+        query=REAL_CRAWL_QUERY,
+        url_domain=REAL_CRAWL_DOMAIN,
+        content_marker=REAL_CRAWL_QUERY,
+        timeout_seconds=90.0,
     )
-    await search_di.crawl_service.create_profile(
-        CrawlProfileCreateRequest(
-            crawl_profile_id=crawl_profile_id,
-            search_index_id=search_index_id,
-            seed_source="manual",
-            max_urls_per_domain_per_tick=1,
-            browser_fallback_enabled=False,
-        )
-    )
-    await CrawlDomain.upsert_seed_batch(
-        crawl_profile_id,
-        [CrawlDomainSeed(domain=REAL_CRAWL_DOMAIN, category="docs", domain_rank=1)],
-        next_crawl_after=datetime.now(UTC),
-    )
-    due = await CrawlDomain.list_due_by_next_crawl_after_asc(
-        crawl_profile_id,
-        now=datetime.now(UTC),
-        limit=1,
-    )
-    assert due
-    domain = due[0]
-    job = await CrawlJob.start(
-        crawl_profile_id,
-        "manual",
-        schedule_task_id=None,
-    )
-
-    discover_result = await crawl_discover_domain(
-        domain.crawl_domain_id,
-        job.crawl_job_id,
-        crawl_profile_id,
-        di=search_di,
-    )
-    assert discover_result["status"] == "discovered"
-
-    fetch_result = await crawl_fetch_url(
-        domain.crawl_domain_id,
-        job.crawl_job_id,
-        crawl_profile_id,
-        1,
-        di=search_di,
-    )
-    assert fetch_result["status"] == "fetched"
-
-    job_after = await CrawlJob.get(job.crawl_job_id)
-    assert job_after.urls_indexed >= 1
-
-    deadline = datetime.now(UTC).timestamp() + 90.0
-    search_payload = None
-    while datetime.now(UTC).timestamp() < deadline:
-        response = await search_client.post(
-            "/search/api/v1/search",
-            json={
-                "query": REAL_CRAWL_QUERY,
-                "limit": 5,
-                "providers": ["index"],
-                "index_ids": [search_index_id],
-            },
-        )
-        if response.status_code == 200 and response.json().get("results"):
-            search_payload = response.json()
-            break
-        await asyncio.sleep(1.0)
-
-    assert search_payload is not None
-    assert search_payload["providers"]["index"]["ok"] is True
-    top = search_payload["results"][0]
-    assert top["search_index_id"] == search_index_id
-    assert top["source_type"] == "platform_index"
-    assert REAL_CRAWL_DOMAIN in top["url"]
-    snippet = strip_snippet_highlight(top.get("snippet", ""))
-    title = top.get("title", "")
-    assert REAL_CRAWL_QUERY.lower() in snippet.lower() or REAL_CRAWL_QUERY.lower() in title.lower()
+    assert hit["search_index_id"] == search_index_id
+    assert hit["source_type"] == "platform_index"

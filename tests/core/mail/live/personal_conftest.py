@@ -8,6 +8,7 @@ from contextlib import AsyncExitStack, suppress
 from datetime import datetime, timezone
 
 import pytest
+from pydantic import TypeAdapter
 
 from apps.flows.di import FlowsDi
 from core.config import get_settings
@@ -24,7 +25,9 @@ from core.mail.models import (
     MailConnectionStatus,
     MailFetchQuery,
     MailProvider,
+    MailServerHealth,
     PersonalMailboxConnectPayload,
+    PersonalMailboxHealthcheckPayload,
     StoredMailboxFolder,
     StoredMailMessage,
 )
@@ -33,7 +36,9 @@ from core.mail.service import MailService
 from core.models.context_models import Context
 from core.models.identity_models import Company, User
 from tests.core.mail.accounts import live_mail_service, personal_payload, seed_mail_company_member
+from tests.fixtures.shared_setup import SharedFixture, SharedSetup
 
+_HEALTH_PAIR = TypeAdapter(tuple[MailServerHealth, MailServerHealth])
 _SWEEP_FOLDERS = ("INBOX", "Sent", "Drafts", "Trash", "Spam", "Junk", "Archive")
 
 
@@ -205,12 +210,45 @@ async def mail_subject_marker(
 
 
 @pytest.fixture()
+async def mail_personal_health(
+    shared_setup: SharedSetup,
+    mail_personal_service: MailService,
+    mail_personal_cfg: MailLivePersonalConfig,
+    mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
+    mail_personal_company_ctx: tuple[str, str, Company, User],
+) -> tuple[MailServerHealth, MailServerHealth]:
+    """Probe the fixed pair once. Keep credentials and server messages out of the receipt."""
+    async def probe(secret: MailboxSecret) -> MailServerHealth:
+        return await mail_personal_service.healthcheck_personal_credentials(
+            personal_payload(PersonalMailboxHealthcheckPayload, mail_personal_cfg, secret)
+        )
+
+    async def check_pair() -> str:
+        _, _, company, user = mail_personal_company_ctx
+        _ = set_context(Context(user=user, active_company=company, user_companies=[company], channel="test"))
+        a, b = mail_personal_pair
+        async with asyncio.TaskGroup() as checks:
+            first = checks.create_task(probe(a))
+            second = checks.create_task(probe(b))
+        return _HEALTH_PAIR.dump_json(
+            (first.result(), second.result()), exclude={"__all__": {"detail"}},
+        ).decode()
+
+    result = await shared_setup.catalog(SharedFixture.mail_personal_health, check_pair)
+    return _HEALTH_PAIR.validate_json(result, strict=True)
+
+
+@pytest.fixture()
 async def mail_personal_bindings(
+    mail_personal_health: tuple[MailServerHealth, MailServerHealth],
     mail_personal_service: MailService,
     mail_personal_cfg: MailLivePersonalConfig,
     mail_personal_pair: tuple[MailboxSecret, MailboxSecret],
     mail_personal_company_ctx: tuple[str, str, Company, User],
 ) -> AsyncGenerator[tuple[str, MailboxBinding, MailboxBinding]]:
+    for account, health in zip("AB", mail_personal_health, strict=True):
+        if not (health.imap_ok and health.smtp_ok):
+            raise RuntimeError(f"Personal mail {account} unavailable: IMAP={health.imap_ok}, SMTP={health.smtp_ok}")
     company_id, _, company, user = mail_personal_company_ctx
     context = Context(user=user, active_company=company, user_companies=[company], channel="test")
 

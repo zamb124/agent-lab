@@ -6,7 +6,7 @@
 import { css, html, LitElement, nothing, type PropertyValues, type TemplateResult } from 'lit';
 import type { ChatPreference } from '../../components/llm/llm-selection.js';
 import { computeFloatingPosition, readViewportSize } from '../../utils/floating-position.js';
-import '../../components/llm/provider-settings-link.js';
+import { watchProviderSettings } from '../../components/llm/provider-settings-link.js';
 import { LINNEX_LLM_PROVIDER } from '../../components/llm/model-choice.js';
 import { filterOptions, nextSelectableOption } from '../../components/combobox-navigation.js';
 import {
@@ -268,9 +268,12 @@ export class FlowUiModelPicker extends LitElement {
         };
     };
 
+    private readonly _refreshCatalog = () => { this.dispatchEvent(new CustomEvent('model-catalog-refresh')); };
+    private readonly _watchSettings = watchProviderSettings(this, this._refreshCatalog);
+
     private _openMenu(focusSearch = true) {
         if (this.disabled) return;
-        this.dispatchEvent(new CustomEvent('model-catalog-refresh'));
+        this._refreshCatalog();
         this._focusSearch = focusSearch;
         this._positionMenu();
         window.addEventListener('resize', this._positionMenu);
@@ -388,7 +391,7 @@ export class FlowUiModelPicker extends LitElement {
             chatPickerView(this.options, this.selected, this.locale, this._open ? this._matches() : [],
                 !!this._query.trim(), this._availableOnly);
         const activeIndex = this._activeIndex;
-        const settingsLink = html`<provider-settings-link capability="llm_chat" .provider=${settingsProvider ?? ''}
+        const settingsLink = html`<provider-settings-link capability="llm_chat" .provider=${settingsProvider ?? ''} @provider-settings-open=${this._watchSettings}
             .locale=${this.locale} .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`;
         const activeDescendant = items[activeIndex] && !items[activeIndex]?.disabledReason
             ? `${this._id}-option-${activeIndex}` : nothing;
@@ -455,7 +458,7 @@ export class FlowUiModelPicker extends LitElement {
                                 <div class="locked-row">
                                     ${this._renderOption(item, enabledCount + index, false)}
                                     ${item.providerId && item.providerId !== LINNEX_LLM_PROVIDER && item.providerId !== settingsProvider
-                                        ? html`<provider-settings-link capability="llm_chat" .provider=${item.providerId}
+                                        ? html`<provider-settings-link capability="llm_chat" .provider=${item.providerId} @provider-settings-open=${this._watchSettings}
                                             .connectionLabel=${item.provider || item.label} .locale=${this.locale}
                                             .platformUiOrigin=${this.platformUiOrigin}></provider-settings-link>`
                                         : nothing}

@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
 
 from apps.search.models import (
     CrawlDomain,
@@ -18,14 +15,10 @@ from apps.search.models import (
     SitemapEntry,
 )
 from core.search.index_models import SearchIndexCreateRequest
+from core.tasks import TaskSpec
 from tests.fixtures.taskiq_capture import taskiq_task_name
 from tests.search.conftest import make_search_index_slug
-from tests.search.integration.snippet_support import strip_snippet_highlight
 from tests.search.unit.crawl_enrichment_fixtures import sample_enriched_page
-
-if TYPE_CHECKING:
-    from httpx2 import AsyncClient
-
 
 REAL_CRAWL_DOMAIN = "example.com"
 REAL_CRAWL_QUERY = "documentation examples"
@@ -113,6 +106,7 @@ async def run_layer1_fetch(
         crawl_domain_id, job.crawl_job_id, crawl_profile_id, 1, di=search_di
     )
     job_after = await CrawlJob.get(job.crawl_job_id)
+    assert job_after is not None
     assert job_after.urls_indexed >= 1
     url_page = await CrawlUrl.page_for_profile_by_updated_at_desc(
         crawl_profile_id=crawl_profile_id,
@@ -157,53 +151,12 @@ async def run_layer2_enrich(
         clear_context()
 
 
-async def poll_index_search(
-    search_client: AsyncClient,
-    *,
-    search_index_id: str,
-    query: str,
-    url_domain: str,
-    content_marker: str,
-    timeout_seconds: float,
-) -> dict:
-    deadline = time.monotonic() + timeout_seconds
-    last_status: int | None = None
-    while time.monotonic() < deadline:
-        response = await search_client.post(
-            "/search/api/v1/search",
-            json={
-                "query": query,
-                "limit": 5,
-                "providers": ["index"],
-                "index_ids": [search_index_id],
-            },
-        )
-        last_status = response.status_code
-        if response.status_code == 200:
-            payload = response.json()
-            if payload.get("results"):
-                for item in payload["results"]:
-                    url = item.get("url", "")
-                    if url_domain not in url:
-                        continue
-                    snippet = strip_snippet_highlight(item.get("snippet", ""))
-                    haystack = f"{snippet} {item.get('title', '')}".lower()
-                    if content_marker.lower() in haystack:
-                        return item
-                    return item
-        await asyncio.sleep(1.0)
-    raise AssertionError(
-        f"index search timeout index={search_index_id!r} domain={url_domain!r} "
-        f"marker={content_marker!r} last_status={last_status}"
-    )
-
-
 def install_enqueue_recorder(
     monkeypatch,
 ) -> list[tuple[object, ...]]:
     recorded: list[tuple[object, ...]] = []
 
-    async def _record(task: object, *args: object, **kwargs: object) -> None:
+    async def _record(task: TaskSpec | str, *args: object, **kwargs: object) -> None:
         _ = kwargs
         recorded.append((taskiq_task_name(task), *args))
 

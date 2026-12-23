@@ -315,6 +315,40 @@ class DocumentCatalog(PlatformModel):
             )
 
     @classmethod
+    async def ensure_chain(
+        cls,
+        *,
+        company_id: str,
+        namespace: str,
+        user_id: str,
+        segments: list[str],
+        start_catalog_id: str | None,
+        managed: bool,
+        anchor_index: int | None,
+        anchor_source_object: str | None,
+        anchor_company_visible: bool,
+    ) -> tuple[Self, list[DocumentCatalog]]:
+        """Use the same source identity for empty folders and the first file placed inside."""
+        parent_id = start_catalog_id
+        if parent_id is not None and await cls.catalog_in_namespace(parent_id, company_id, namespace) is None:
+            raise PlatformNotFoundError(f"catalog not found: {parent_id}")
+        created: list[DocumentCatalog] = []
+        catalog = None
+        for index, segment in enumerate(segments):
+            catalog, was_created = await cls.ensure_child(
+                company_id=company_id, namespace=namespace, parent_catalog_id=parent_id,
+                title=segment, owner_user_id=user_id, managed=managed,
+                source_object=anchor_source_object if index == anchor_index else None,
+                company_visible=index == anchor_index and anchor_company_visible,
+            )
+            if was_created:
+                created.append(catalog)
+            parent_id = catalog.catalog_id
+        if catalog is None:
+            raise ValueError("catalog_path is required")
+        return catalog, created
+
+    @classmethod
     async def place_record(
         cls,
         record: FileRecord,
@@ -334,32 +368,16 @@ class DocumentCatalog(PlatformModel):
     ) -> tuple[FileRecord, list[DocumentCatalog]]:
         """Создаёт цепочку каталогов и занимает имя файла в одной транзакции."""
         original_name = record.original_name
-        created: list[DocumentCatalog] = []
         async with atomic(using="shared"):
             parent_id = start_catalog_id
-            if parent_id is not None and segments:
-                parent = await cls.catalog_in_namespace(parent_id, company_id, namespace)
-                if parent is None:
-                    raise PlatformNotFoundError(f"catalog not found: {parent_id}")
-            for index, segment in enumerate(segments):
-                source_object = None
-                company_visible = False
-                if anchor_index is not None and index == anchor_index:
-                    source_object = anchor_source_object
-                    company_visible = anchor_company_visible
-                catalog, was_created = await cls.ensure_child(
-                    company_id=company_id,
-                    namespace=namespace,
-                    parent_catalog_id=parent_id,
-                    title=segment,
-                    owner_user_id=user_id,
-                    managed=managed,
-                    source_object=source_object,
-                    company_visible=company_visible,
+            created: list[DocumentCatalog] = []
+            if segments:
+                parent, created = await cls.ensure_chain(
+                    company_id=company_id, namespace=namespace, user_id=user_id, segments=segments,
+                    start_catalog_id=start_catalog_id, managed=managed, anchor_index=anchor_index,
+                    anchor_source_object=anchor_source_object, anchor_company_visible=anchor_company_visible,
                 )
-                if was_created:
-                    created.append(catalog)
-                parent_id = catalog.catalog_id
+                parent_id = parent.catalog_id
             if parent_id is None:
                 raise ValueError("document requires a catalog")
             chosen = await cls.assign_file(

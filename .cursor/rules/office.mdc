@@ -49,7 +49,7 @@ Documents (`apps/office`) — каталог файлов компании по�
 - Anonymous маршруты (`route_config`): `/documents/api/v1/office-download`, `/onlyoffice/callback`, `/public/*`, `/viewer-stream|viewer-frame|viewer-save`; остальной `/documents/api/v1/*` — сессия.
 - Общие фабрики для других сервисов: `office-catalog-items.resource.ts` (`office/catalog_items`), `office-documents-browse.resource.ts` (browse для `platform.file_picker`); BFF-клонов во flows и wiki нет.
 - Tools flows и Lara — `ServiceClient("office")` → `/documents/api/v1/...` + `X-Platform-Namespace` (`apps/flows/tools/documents/`) → `tools.mdc`, `agent_skills.mdc`.
-- `POST /documents/api/v1/catalogs/ensure-path` — дерево исходников `code_agent` (маршрут до `/{catalog_id}`) → `sandbox.mdc`.
+- `POST /documents/api/v1/catalogs/ensure-path` создаёт обычные каталоги. Для исходников `code_agent` используй `ensure_code_agent_root`. До первой загрузки `DocumentTreeService.ensure_source_path` проверяет право редактирования Flow и закрепляет источник по тем же правилам, что и размещение файла.
 
 ## Интеграции
 

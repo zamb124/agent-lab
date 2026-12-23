@@ -165,6 +165,11 @@ export default {
                 if (!(session.browser instanceof PlaywrightLauncher)) {
                     throw new Error('review-screenshot: playwright page required');
                 }
+                // Shared specs run concurrently in desktop Chromium, touch Chromium and WebKit.
+                const output = receipt
+                    ? path.join(path.dirname(receipt), 'screenshots', path.basename(receipt, '.json'),
+                        session.browser.name, path.basename(session.testFile), path.basename(payload.path))
+                    : payload.path;
                 const page = session.browser.getPage(session.id);
                 if (
                     'x' in payload && 'y' in payload && 'width' in payload && 'height' in payload
@@ -174,13 +179,13 @@ export default {
                     && typeof payload.height === 'number'
                 ) {
                     await page.screenshot({
-                        path: payload.path,
+                        path: output,
                         clip: { x: payload.x, y: payload.y, width: payload.width, height: payload.height },
                     });
                 } else {
-                    await page.screenshot({ path: payload.path });
+                    await page.screenshot({ path: output });
                 }
-                return payload.path;
+                return output;
             },
         } satisfies TestRunnerPlugin,
     ],

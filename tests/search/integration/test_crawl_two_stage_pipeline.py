@@ -16,13 +16,13 @@ import pytest
 
 from apps.search.crawl.enrichment_skip import compute_enriched_content_hash
 from apps.search.models import CrawlJob, CrawlUrl
+from tests.search.integration.crawl_strict_e2e_support import poll_index_search_hits
 from tests.search.integration.crawl_two_stage_support import (
     REAL_CRAWL_DOMAIN,
     REAL_CRAWL_MARKER,
     REAL_CRAWL_QUERY,
     deterministic_enriched_page,
     install_enqueue_recorder,
-    poll_index_search,
     run_layer1_fetch,
     run_layer2_enrich,
     setup_example_com_crawl,
@@ -62,6 +62,7 @@ async def test_layer1_indexes_and_search_before_enrichment_with_llm_flag_enabled
     )
 
     crawl_url = await CrawlUrl.get(crawl_url_id)
+    assert crawl_url is not None
     assert crawl_url.crawl_status == "indexed"
     assert crawl_url.document_id is not None
     assert crawl_url.enriched_content_hash is None
@@ -79,7 +80,7 @@ async def test_layer1_indexes_and_search_before_enrichment_with_llm_flag_enabled
     assert len(enrich_tasks) == 1
     assert enrich_tasks[0][1:] == (crawl_url_id, job_id, crawl_profile_id)
 
-    hit = await poll_index_search(
+    hit = await poll_index_search_hits(
         search_client,
         search_index_id=search_index_id,
         query=REAL_CRAWL_QUERY,
@@ -151,15 +152,17 @@ async def test_layer2_enrich_uses_stored_markdown_without_http_refetch(
     assert len(stored_markdown.strip()) >= 50
 
     crawl_url = await CrawlUrl.get(crawl_url_id)
+    assert crawl_url is not None
     assert crawl_url.crawl_status == "indexed"
     assert crawl_url.enriched_content_hash == compute_enriched_content_hash(enriched_page)
     assert crawl_url.enrichment_model == enriched_page.enrichment_model
 
     job_after = await CrawlJob.get(job_id)
+    assert job_after is not None
     assert job_after.urls_enriched >= 1
 
     marker = f"TWO_STAGE_ENRICH_{unique_id}"
-    hit = await poll_index_search(
+    hit = await poll_index_search_hits(
         search_client,
         search_index_id=search_index_id,
         query=marker,
@@ -214,6 +217,7 @@ async def test_layer2_enrichment_failure_preserves_layer1_index_and_search(
         )
 
     crawl_url = await CrawlUrl.get(crawl_url_id)
+    assert crawl_url is not None
     assert crawl_url.crawl_status == "indexed"
     assert crawl_url.document_id is not None
     assert crawl_url.enriched_content_hash is None
@@ -221,9 +225,10 @@ async def test_layer2_enrichment_failure_preserves_layer1_index_and_search(
     assert "simulated enrichment failure" in crawl_url.last_error
 
     job_after = await CrawlJob.get(job_id)
+    assert job_after is not None
     assert job_after.urls_enrichment_failed >= 1
 
-    hit = await poll_index_search(
+    hit = await poll_index_search_hits(
         search_client,
         search_index_id=search_index_id,
         query=REAL_CRAWL_QUERY,
@@ -260,7 +265,7 @@ async def test_full_two_stage_pipeline_search_after_raw_then_after_enriched(
         crawl_domain_id=crawl_domain_id,
     )
 
-    await poll_index_search(
+    await poll_index_search_hits(
         search_client,
         search_index_id=search_index_id,
         query=REAL_CRAWL_QUERY,
@@ -284,7 +289,7 @@ async def test_full_two_stage_pipeline_search_after_raw_then_after_enriched(
     )
 
     marker = f"TWO_STAGE_ENRICH_{unique_id}"
-    hit = await poll_index_search(
+    hit = await poll_index_search_hits(
         search_client,
         search_index_id=search_index_id,
         query=marker,
@@ -295,5 +300,6 @@ async def test_full_two_stage_pipeline_search_after_raw_then_after_enriched(
     assert REAL_CRAWL_DOMAIN in hit["url"]
 
     crawl_url = await CrawlUrl.get(crawl_url_id)
+    assert crawl_url is not None
     assert crawl_url.enriched_content_hash is not None
     assert crawl_url.crawl_status == "indexed"

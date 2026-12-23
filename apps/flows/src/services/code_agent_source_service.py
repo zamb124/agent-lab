@@ -18,7 +18,7 @@ from core.clients.files_client import FilesClient
 from core.clients.sandbox_client import SandboxClient
 from core.config.models import SandboxGuestConfig
 from core.context import require_active_company, require_context
-from core.documents.paths import source_catalog_path
+from core.documents.tree_service import DocumentTreeService
 from core.files.create_spec import FileCreateSpec, FileSourceKind, FileSourceRef
 from core.files.registry import default_retention_for_source
 from core.files.service import FilesService
@@ -45,7 +45,11 @@ from core.sandbox.guest.providers import detect_language
 from core.sandbox.guest.source_budget import (
     assert_source_bytes_within_cap,
 )
-from core.sandbox.guest.source_tree import read_code_agent_files, walk_code_agent_catalog
+from core.sandbox.guest.source_tree import (
+    ensure_code_agent_root,
+    read_code_agent_files,
+    walk_code_agent_catalog,
+)
 from core.types import JsonObject, require_json_object
 from core.utils.process_env import child_process_env
 
@@ -100,12 +104,14 @@ class CodeAgentSourceService:
         files_service: FilesService,
         files_client: FilesClient,
         documents_client: DocumentsClient,
+        document_tree_service: DocumentTreeService,
         sandbox_client: SandboxClient,
         sandbox_guest: SandboxGuestConfig,
     ) -> None:
         self._files: FilesService = files_service
         self._file_bytes: FilesClient = files_client
         self._documents: DocumentsClient = documents_client
+        self._tree: DocumentTreeService = document_tree_service
         self._sandbox: SandboxClient = sandbox_client
         self._max_source_bytes: int = sandbox_guest.max_source_bytes
 
@@ -296,7 +302,7 @@ class CodeAgentSourceService:
         self, *, flow_id: str, node_id: str, branch_id: str
     ) -> CodeAgentNodeStatusResponse:
         node = _project_node(await self._require_flow(flow_id), branch_id, node_id)
-        ensured = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
+        ensured = await ensure_code_agent_root(self._tree, _source_ref(flow_id, branch_id, node_id))
         files = await self.list_files(catalog_id=ensured.catalog_id)
         return CodeAgentNodeStatusResponse(
             catalog_id=ensured.catalog_id,
@@ -414,7 +420,7 @@ class CodeAgentSourceService:
     ) -> None:
         flow = await self._require_flow(flow_id)
         node = _project_node(flow, branch_id, node_id)
-        catalog = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
+        catalog = await ensure_code_agent_root(self._tree, _source_ref(flow_id, branch_id, node_id))
         if catalog_id is not None and catalog_id != catalog.catalog_id:
             raise ValueError("catalog does not belong to this project")
         if node is not None and _node_string(node, "catalog_id") not in (None, catalog.catalog_id):
@@ -480,12 +486,7 @@ class CodeAgentSourceService:
         spec = FileCreateSpec(
             keep_exact_name=True,
             source_kind=FileSourceKind.CODE_AGENT_SOURCE,
-            source_ref=FileSourceRef(
-                flow_id=flow_id,
-                node_id=node_id,
-                branch_id=branch_id,
-                relative_dir=relative_dir,
-            ),
+            source_ref=_source_ref(flow_id, branch_id, node_id, relative_dir=relative_dir),
             retention=default_retention_for_source(FileSourceKind.CODE_AGENT_SOURCE),
         )
         suffix = Path(filename).suffix.lower()
@@ -523,7 +524,7 @@ class CodeAgentSourceService:
         _ = require_active_company()
         flow = await self._require_flow(flow_id)
         node = _project_node(flow, branch_id, node_id)
-        ensured = await self._documents.ensure_catalog_path(_source_path(flow_id, branch_id, node_id))
+        ensured = await ensure_code_agent_root(self._tree, _source_ref(flow_id, branch_id, node_id))
         # Дерево исходников создаётся и до сохранения ноды в графе (редактор ещё не нажал
         # «сохранить»): catalog_id закрепляем на ноде только когда она уже в конфиге.
         if node is not None and _node_string(node, "catalog_id") != ensured.catalog_id:
@@ -600,11 +601,8 @@ def _split_relative_path(relative_path: str) -> tuple[str | None, str]:
     return (parent if parent else None, filename)
 
 
-def _source_path(flow_id: str, branch_id: str, node_id: str) -> list[str]:
-    return source_catalog_path(
-        FileSourceKind.CODE_AGENT_SOURCE,
-        FileSourceRef(flow_id=flow_id, branch_id=branch_id, node_id=node_id),
-    )
+def _source_ref(flow_id: str, branch_id: str, node_id: str, *, relative_dir: str | None = None) -> FileSourceRef:
+    return FileSourceRef(flow_id=flow_id, branch_id=branch_id, node_id=node_id, relative_dir=relative_dir)
 
 
 def _project_id(flow_id: str, branch_id: str, node_id: str) -> str:

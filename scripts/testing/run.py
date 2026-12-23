@@ -96,6 +96,8 @@ class Run:
         self.cov = ROOT / "reports" / "coverage" / self.id
         self.codes: dict[str, int] = {}
         self.stack_ready = asyncio.Event()
+        self.stack_owners: list[int] = []
+        self.interrupted_by: str | None = None
         self.taskiq = TaskiqTrace()
         memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
         self.native_jobs = native_capacity(cpus=os.process_cpu_count() or 1, memory=memory)
@@ -143,7 +145,9 @@ class Run:
             for key in list(self.env):
                 if key.startswith(("LINNEX_SIM_", "K6_", "STRESS_")):
                     del self.env[key]
-        if self.env.get("TEST_LIVE_MODEL") and intersects(self.paths, "tests/ui/e2e"):
+        if only == "crawl":
+            self.env["TEST_LIVE_MODEL"] = "auto"
+        if self.env.get("TEST_LIVE_MODEL") and (only == "crawl" or intersects(self.paths, "tests/ui/e2e")):
             self.env["TEST_LIVE_SCOPE"] = f"test_e2e_live{self.id}"
         if needs_live_speech(self.paths):
             self.env.update(
@@ -161,7 +165,6 @@ class Run:
             self.durations[name] = round(now - self.starts.pop(name), 2)
         elapsed = round(now - self.started, 2)
         print(f"{elapsed:8.2f}s  {name:25} {status}", flush=True)
-        full_passed = not self.only and self.status.get("overall") == "OK"
         if name == "stack" and status == "OK":
             self.ready_at = now
         if name == "cleanup" and status == "RUNNING":
@@ -171,11 +174,19 @@ class Run:
         }:
             # Independent jobs (web, Rust and gates) can outlive the stack.
             self.completed_at = now
-        active = None if self.ready_at is None else (self.completed_at or now) - self.ready_at
         if name in self.functional and self.ready_at is not None and self.functional_seconds is None:
             if all(self.status.get(step, "RUNNING") != "RUNNING" for step in self.functional):
                 self.functional_seconds = now - self.ready_at
                 print(f"Функциональные тесты и UI завершены за {self.functional_seconds:.2f} с после готовности стека")
+        self._summary(now)
+
+    def observe_stack_owner(self, pid: int) -> None:
+        if not self.stack_owners or self.stack_owners[-1] != pid:
+            self.stack_owners.append(pid)
+        self._summary(monotonic())
+
+    def _summary(self, now: float) -> None:
+        active = None if self.ready_at is None else (self.completed_at or now) - self.ready_at
         functional_passed = (
             self.functional_seconds is not None
             and self.status.get("network-ui", "OK") == "OK"
@@ -184,10 +195,12 @@ class Run:
         )
         summary = {
             "sha": self.sha,
+            "controller_pid": os.getpid(),
+            "stack_wait_owner_pids": self.stack_owners,
             "only": self.only,
             "workers": self.workers,
             "native_jobs": self.native_jobs,
-            "elapsed": elapsed,
+            "elapsed": round(now - self.started, 2),
             "after_stack_seconds": None if active is None else round(active, 3),
             "functional_seconds": None if self.functional_seconds is None else round(self.functional_seconds, 3),
             "functional_passed": functional_passed,
@@ -196,7 +209,7 @@ class Run:
             "steps": self.status,
             "seconds": self.durations,
             "missing_steps": sorted(self.required - self.status.keys()),
-            "full_passed": full_passed,
+            "full_passed": not self.only and self.status.get("overall") == "OK",
         }
         pending = self.root / "summary.tmp"
         _ = pending.write_text(json.dumps(summary, ensure_ascii=False, indent=2))
@@ -641,7 +654,7 @@ class Run:
     async def platform(self) -> None:
         self.result("stack-wait", "RUNNING")
         try:
-            async with stack_lease(wait=self.env.get("WAIT_FOR_STACK") == "1") as lease:
+            async with stack_lease(wait=self.env.get("WAIT_FOR_STACK") == "1", observe=self.observe_stack_owner) as lease:
                 self.result("stack-wait", "OK")
                 if self.only == "desktop-rust":
                     if await self.step("desktop-prepare", *_MAKE, "desktop-prepare"):
@@ -727,7 +740,11 @@ class Run:
         )
         controller = asyncio.current_task()
         if controller is not None:
-            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, controller.cancel)
+            def terminate() -> None:
+                self.interrupted_by = "SIGTERM"
+                _ = controller.cancel()
+
+            asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, terminate)
         async with asyncio.TaskGroup() as preparation:
             fingerprint = None
             if self.coverage:
@@ -834,9 +851,13 @@ class Run:
 def main() -> int:
     require_free_threading()
     try:
-        return asyncio.run(Run(os.environ.get("ONLY", "").strip()).execute())
-    except KeyboardInterrupt, asyncio.CancelledError:
-        return 130
+        run = Run(os.environ.get("ONLY", "").strip())
+        try:
+            return asyncio.run(run.execute())
+        except (KeyboardInterrupt, asyncio.CancelledError) as error:
+            reason = run.interrupted_by or ("SIGINT" if isinstance(error, KeyboardInterrupt) else "cancelled")
+            run.result("overall", f"INTERRUPTED {reason}")
+            return 130
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2

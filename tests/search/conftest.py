@@ -36,7 +36,7 @@ def crawl_taxonomy_for_search_tests(request: pytest.FixtureRequest) -> None:
     параметром фикстуры: иначе он попадает в ``fixturenames`` всех тестов
     worker'а и ломает ``no_test_doubles``.
     """
-    if request.node.get_closest_marker("no_test_doubles") is not None:
+    if "live_crawl_llm" in request.fixturenames or request.node.get_closest_marker("no_test_doubles") is not None:
         return
 
     monkeypatch = request.getfixturevalue("monkeypatch")

@@ -34,10 +34,10 @@ from core.ai.company_settings.platform_defaults import (
 )
 from core.ai.company_settings.resolver import resolve_llm_fallback_models
 from core.ai.company_settings.speech import speech_models, validate_speech_selection
-from core.ai.free_pool import free_options_for_capability
+from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
+from core.ai.llm_models_service import selectable_model_ids
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
-    LINNEX_LLM_AUTO_MODEL,
     LINNEX_LLM_PROVIDER,
     LLM_CAPABILITIES,
     PROVIDER_INFERENCE,
@@ -289,7 +289,7 @@ def _provider_catalog(
         for spec in platform_provider_specs_for_capability(cap):
             p = spec.provider
             models = (
-                free_options_for_capability(linnex_llms_models, cap)
+                free_options_for_capability(linnex_llms_models, cap, surface="company")
                 if p == LINNEX_LLM_PROVIDER else models_by_task.get(cap.value, {}).get(p)
             )
             if cap == AICapability.EMBEDDING and spec.kind == "platform" and not models:
@@ -303,6 +303,8 @@ def _provider_catalog(
             if models:
                 item["models"] = list(models)
             if p == LINNEX_LLM_PROVIDER:
+                if not selectable_model_ids(models or []):
+                    item["unavailable_reason"] = "no_models"
                 item["tooltip_key"] = "settings_page.ai_providers.linnex_llms_provider_tooltip"
             items.append(item)
         for cp in aip.custom_providers:
@@ -639,23 +641,31 @@ async def op_ai_providers_llm_context_remove(
     return AIProvidersMutationResult()
 
 
-async def _check_model_choices(payload: AIProvidersCapabilityUpdate, capability: AICapability) -> None:
-    """Validate a stale editor snapshot in one read, including ordered fallbacks."""
+async def _check_model_choices(
+    payload: AIProvidersCapabilityUpdate, capability: AICapability, free_models: PlatformFreeModelsCache,
+) -> None:
+    """Validate the primary and ordered fallbacks against the same catalogs as the editor."""
     choices = [(payload.provider, payload.model)]
     choices.extend((item.provider, item.model) for item in payload.fallback_models or [])
     candidates: set[str] = set()
+    free_choices: set[str] = set()
     for raw_provider, raw_model in choices:
         provider = (raw_provider or "").strip()
         model = (raw_model or "").strip()
-        if not provider or not model or provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
-            continue
         if provider == LINNEX_LLM_PROVIDER:
-            if model != LINNEX_LLM_AUTO_MODEL:
-                candidates.add(model)
-        else:
+            if not model:
+                raise ValueError("Select a free model or auto.")
+            free_choices.add(model)
+        elif provider and model and not provider.startswith(CUSTOM_PROVIDER_REF_PREFIX):
             candidates.add(f"{provider}:{model}")
-    catalog = await AIModelRecord.catalog_entries_by_id_unordered(candidates)
-    blocked = {key for key, entry in catalog.items() if not entry.usable_for(capability)}
+    blocked: set[str] = set()
+    if free_choices:
+        pins = await free_models.read_linnex_llms_model_options()
+        options = free_options_for_capability(pins, capability, surface="company")
+        blocked = free_choices.difference(selectable_model_ids(options))
+    if candidates:
+        catalog = await AIModelRecord.catalog_entries_by_id_unordered(candidates)
+        blocked.update(key for key, entry in catalog.items() if not entry.usable_for(capability))
     if blocked:
         raise ValueError(f"Model {min(blocked)} is unavailable. Choose another model.")
 
@@ -669,7 +679,7 @@ async def op_ai_providers_capability_update(
     aip = _load_aip(company)
     try:
         if cap not in VOICE_CAPABILITIES and not (cap == AICapability.RERANK and payload.enabled is False):
-            await _check_model_choices(payload, cap)
+            await _check_model_choices(payload, cap, di.platform_free_models_cache)
         previous = aip.get_capability_override(cap)
         if previous and previous.provider != (payload.provider or "").strip():
             previous = None

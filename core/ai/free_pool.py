@@ -6,6 +6,7 @@ import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from typing import Literal
 
 from core.ai.adapters.model_catalog import create_model_catalog_adapter_registry
 from core.ai.adapters.openrouter import OpenRouterModelCatalogAdapter
@@ -15,6 +16,7 @@ from core.ai.providers import (
     ACCOUNT_FREE_TIER_LLM_PROVIDER_SLUGS,
     FREE_POOL_CAPABILITIES,
     LINNEX_LLM_AUTO_MODEL,
+    LINNEX_LLM_FREE_MODEL,
     LLM_FREE_MODEL_DISCOVERY_POLICY_BY_PROVIDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS,
@@ -454,30 +456,34 @@ def parse_platform_free_models(raw_cache_payload: str | None) -> list[PlatformFr
     return records
 
 
-def free_options_for_capability(options: list[JsonObject], capability: AICapability) -> list[JsonObject]:
-    """Keep the system selector, but only offer vision pins with confirmed image input."""
+def free_options_for_capability(
+    pins: list[JsonObject], capability: AICapability, *, surface: Literal["company", "node"],
+) -> list[JsonObject]:
+    """Project verified pins once. Virtual choices never count towards availability."""
     if capability not in FREE_POOL_CAPABILITIES:
         return []
-    if capability != AICapability.LLM_VISION:
-        return options
-    return [
-        option for option in options
-        if option["value"] == LINNEX_LLM_AUTO_MODEL
-        or (isinstance(inputs := option.get("input_modalities"), list) and "image" in inputs)
-    ]
+    if capability == AICapability.LLM_VISION:
+        pins = [
+            pin for pin in pins
+            if isinstance(inputs := pin.get("input_modalities"), list) and "image" in inputs
+        ]
+    selector: JsonObject
+    if surface == "company":
+        selector = {"value": LINNEX_LLM_AUTO_MODEL, "label": LINNEX_LLM_AUTO_MODEL, "kind": "auto"}
+    elif capability == AICapability.LLM_CHAT:
+        selector = {"value": LINNEX_LLM_FREE_MODEL, "label": "Auto · Free", "kind": "free"}
+    else:
+        return pins
+    if not any(not pin.get("unavailable_reason") for pin in pins):
+        selector["unavailable_reason"] = "no_models"
+    return [selector, *pins]
 
 
 def linnex_llms_model_options_from_records(
     records: Iterable[PlatformFreeModelRecord],
 ) -> list[JsonObject]:
-    items: list[JsonObject] = [
-        {
-            "value": LINNEX_LLM_AUTO_MODEL,
-            "label": LINNEX_LLM_AUTO_MODEL,
-            "kind": "auto",
-        }
-    ]
-    seen: set[str] = {LINNEX_LLM_AUTO_MODEL}
+    items: list[JsonObject] = []
+    seen: set[str] = set()
     for record in sort_platform_free_records(list(records), max_candidates=0):
         value = linnex_llms_model_ref(record.provider, record.id)
         if value in seen:

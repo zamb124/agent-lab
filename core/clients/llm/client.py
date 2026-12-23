@@ -154,24 +154,24 @@ class LLMClient:
         self.timeout: float = timeout
         self.llm_provider: str = llm_provider
         self.llm_source: str = llm_source or "explicit"
-        base_candidate = LLMCallConfig(
-            provider=self.llm_provider,
-            model=self.model,
-            temperature=self.temperature,
-            max_tokens=self.max_tokens,
-            top_p=top_p,
-            top_k=top_k,
-            frequency_penalty=frequency_penalty,
-            presence_penalty=presence_penalty,
-            seed=seed,
-            reasoning_effort=reasoning_effort,
-            extra_request_body=dict(extra_request_body) if extra_request_body else None,
-            context_length=context_length,
-            source=self.llm_source,
-        ).with_connection(self.connection_id, base_url=base_url)
-        self.static_candidates: tuple[LLMCallConfig, ...] = (
-            tuple(candidates) if candidates is not None else (base_candidate,)
-        )
+        if candidates is None:
+            base_candidate = LLMCallConfig(
+                provider=self.llm_provider,
+                model=self.model,
+                temperature=self.temperature,
+                max_tokens=self.max_tokens,
+                top_p=top_p,
+                top_k=top_k,
+                frequency_penalty=frequency_penalty,
+                presence_penalty=presence_penalty,
+                seed=seed,
+                reasoning_effort=reasoning_effort,
+                extra_request_body=dict(extra_request_body) if extra_request_body else None,
+                context_length=context_length,
+                source=self.llm_source,
+            ).with_connection(self.connection_id, base_url=base_url)
+            candidates = [base_candidate]
+        self.static_candidates: tuple[LLMCallConfig, ...] = tuple(candidates)
         self.candidate_resolver: Callable[[], Awaitable[list[LLMCallConfig]]] | None = (
             candidate_resolver
         )

@@ -127,6 +127,12 @@ LIVE_SPEECH = (
     "tests/ui/e2e/live_sync_employee.py",
 )
 
+LIVE_CRAWL = (
+    "tests/search/integration/test_crawl_enrichment_e2e.py",
+    "tests/search/integration/test_crawl_enrichment_skip_e2e.py",
+    "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_two_layer_parse_search_then_llm_strict",
+)
+
 _SLICES = {
     "": ("tests",),
     "ui": ("tests/ui",),
@@ -162,9 +168,7 @@ _SLICES = {
         "tests/flows/core/resources/test_llm_context_runtime.py",
     ),
     "crawl": (
-        "tests/search/integration/test_crawl_enrichment_e2e.py",
-        "tests/search/integration/test_crawl_enrichment_skip_e2e.py",
-        "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_two_layer_parse_search_then_llm_strict",
+        *LIVE_CRAWL,
         "tests/search/integration/test_crawl_multi_site_two_layer_strict_e2e.py::test_crawl_multi_site_layer1_parse_and_index_search_strict",
     ),
     "kata": (
@@ -198,6 +202,7 @@ def needs_live_catalog(paths: tuple[str, ...]) -> bool:
         "tests/core/clients/test_llm_provider_live_report.py",
         "tests/flows/core/clients/test_llm_providers.py::TestLLMModelsServiceRealAPI",
         "tests/router/test_flow_auto.py",
+        *LIVE_CRAWL,
     ))
 
 

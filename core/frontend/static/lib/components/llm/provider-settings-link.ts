@@ -1,10 +1,15 @@
-import { css, html, nothing } from 'lit';
+import { css, html, nothing, type ReactiveControllerHost } from 'lit';
 import { PlatformElement } from '../../platform-element/index.js';
 import { flowUIGlyph } from '../../flow-ui/utils/glyph.js';
 import { flowUIText } from '../../flow-ui/utils/text.js';
 import { isBuiltinProvider, providerSettingsPath } from './model-choice.js';
 
-/** A return to the original tab refreshes only the catalog, never the draft. */
+/** The editor owns the return trip, even when closing a menu removes the link. */
+export function watchProviderSettings(host: ReactiveControllerHost, refresh: () => void) {
+    host.addController({ hostDisconnected: () => window.removeEventListener('focus', refresh) });
+    return () => window.addEventListener('focus', refresh, { once: true });
+}
+
 export class ProviderSettingsLink extends PlatformElement {
     static override properties = {
         capability: {}, provider: {}, connectionLabel: {}, locale: {}, platformUiOrigin: { attribute: false },
@@ -34,15 +39,6 @@ export class ProviderSettingsLink extends PlatformElement {
         .fu-glyph { filter: var(--flow-ui-glyph-filter); }
     `;
 
-    private readonly _returned = () => {
-        this.dispatchEvent(new CustomEvent('provider-settings-return', { bubbles: true, composed: true }));
-    };
-
-    override disconnectedCallback() {
-        window.removeEventListener('focus', this._returned);
-        super.disconnectedCallback();
-    }
-
     override render() {
         const origin = this.platformUiOrigin?.trim();
         const base = origin ? URL.parse(origin) : null;
@@ -52,7 +48,7 @@ export class ProviderSettingsLink extends PlatformElement {
         const label = this.connectionLabel ? action + ' · ' + this.connectionLabel : nothing;
         return html`<a href=${href} target="_blank" rel="noopener noreferrer"
             class=${this.connectionLabel ? 'compact' : nothing} aria-label=${label} title=${label}
-            @click=${() => window.addEventListener('focus', this._returned, { once: true })}>
+            @click=${() => this.dispatchEvent(new CustomEvent('provider-settings-open'))}>
             ${flowUIGlyph('settings', 15, base?.origin)}
             ${this.connectionLabel ? nothing : html`${action}<span aria-hidden="true">↗</span>`}
         </a>`;

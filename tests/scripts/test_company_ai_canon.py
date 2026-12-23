@@ -74,6 +74,25 @@ def test_only_runtime_constructs_model_transports() -> None:
         assert not check_inference_boundary("core/ai/runtime.py", source)
 
 
+def test_only_the_factory_binds_chat_routes_and_only_the_client_opens_streams() -> None:
+    from scripts.gates.ai.company_ai_canon import check_inference_boundary
+
+    for source in (
+        "LLMClient()", "client.LLMClient()",
+        "from core.clients.llm import LLMClient as Client\nClient()",
+    ):
+        assert check_inference_boundary("core/clients/llm/provider_runtime_status.py", source)
+        assert check_inference_boundary("apps/flows/task.py", source)
+        assert not check_inference_boundary("core/clients/llm/runtime.py", source)
+    for source in (
+        "from core.clients.llm.transport import stream_once as stream",
+        "from core.clients.llm import transport",
+        "import core.clients.llm.transport",
+    ):
+        assert check_inference_boundary("apps/flows/task.py", source)
+        assert not check_inference_boundary("core/clients/llm/client.py", source)
+
+
 def test_chat_clients_carry_the_signed_router_turn() -> None:
     from scripts.gates.ai.company_ai_canon import check_inference_boundary
 

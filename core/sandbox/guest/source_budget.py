@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from core.clients.documents_client import DocumentsClient
-from core.documents.paths import source_catalog_path
+from core.documents.tree_service import DocumentTreeService
 from core.files.create_spec import FileCreateSpec, FileSourceKind
-from core.sandbox.guest.source_tree import walk_code_agent_catalog
+from core.sandbox.guest.source_tree import ensure_code_agent_root, walk_code_agent_catalog
 
 
 def assert_source_bytes_within_cap(
@@ -29,6 +29,7 @@ async def assert_code_agent_source_upload_fits(
     spec: FileCreateSpec,
     *,
     documents: DocumentsClient,
+    tree: DocumentTreeService,
     incoming_bytes: int,
     max_bytes: int,
 ) -> None:
@@ -40,11 +41,7 @@ async def assert_code_agent_source_upload_fits(
         raise ValueError("CODE_AGENT_SOURCE flow_id is required")
     if node_id is None or node_id.strip() == "":
         raise ValueError("CODE_AGENT_SOURCE node_id is required")
-    segments = source_catalog_path(
-        FileSourceKind.CODE_AGENT_SOURCE,
-        spec.source_ref,
-    )
-    ensured = await documents.ensure_catalog_path(segments)
+    ensured = await ensure_code_agent_root(tree, spec.source_ref)
     existing_files = await walk_code_agent_catalog(documents, ensured.catalog_id)
     existing_bytes = sum(item.file_size for item in existing_files)
     assert_source_bytes_within_cap(

@@ -372,30 +372,38 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
     product = path.startswith(("core/", "apps/", "scripts/"))
     engine = path.startswith("apps/inference/")
     check_imports = product and "import" in source and (
-        "inference" in source or any(name in source for name in _MODEL_IMPORT_ROOTS)
+        "inference" in source or "transport" in source or any(name in source for name in _MODEL_IMPORT_ROOTS)
     )
     check_turns = path.startswith(("apps/", "core/")) and (
         ".chat" in source or ".stream" in source or ".invoke" in source
     )
     routed = path in _ROUTED_MODEL_CLIENTS or path.startswith("core/ai/adapters/")
+    transports = _MODEL_TRANSPORTS | {"LLMClient"} if product else _MODEL_TRANSPORTS
     if path.endswith(".py") and (
-        check_imports or routed or check_turns or any(name in source for name in _MODEL_TRANSPORTS)
+        check_imports or routed or check_turns or any(name in source for name in transports)
     ):
         tree = ast.parse(source)
-        constructors = set(_MODEL_TRANSPORTS)
+        constructors = {name: name for name in transports}
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom):
-                constructors.update(item.asname for item in node.names if item.asname and item.name in _MODEL_TRANSPORTS)
+                for item in node.names:
+                    if item.asname and item.name in transports:
+                        constructors[item.asname] = item.name
 
-        def is_transport(expr: ast.expr) -> bool:
-            return (
-                isinstance(expr, ast.Name) and expr.id in constructors
-                or isinstance(expr, ast.Attribute) and expr.attr in _MODEL_TRANSPORTS
-            )
+        def transport_name(expr: ast.expr) -> str | None:
+            if isinstance(expr, ast.Name):
+                return constructors.get(expr.id)
+            if isinstance(expr, ast.Attribute) and expr.attr in transports:
+                return expr.attr
+            return None
 
         for node in ast.walk(tree):
             if check_imports and isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)):
                 for module in _model_imports(node):
+                    if path != "core/clients/llm/client.py" and (
+                        module == "core.clients.llm.transport" or module.startswith("core.clients.llm.transport.")
+                    ):
+                        return [f"{path}:{node.lineno}: use LLMClient for signed streams"]
                     root = module.split(".", 1)[0]
                     package = ".".join(module.split(".")[:2])
                     if root in _PROVIDER_MODULES or package in _PROVIDER_MODULES:
@@ -417,10 +425,12 @@ def check_inference_boundary(path: str, source: str) -> list[str]:
                 ):
                     if not any(k.arg == "flow_turn" and not isinstance(k.value, ast.Constant) for k in node.keywords):
                         return [f"{path}:{node.lineno}: model calls require an explicit Router turn"]
-            if isinstance(node, ast.ClassDef) and any(is_transport(base) for base in node.bases):
+            if isinstance(node, ast.ClassDef) and any(transport_name(base) for base in node.bases):
                 return [f"{path}:{node.lineno}: model implementations belong to Inference"]
-            if path != "core/ai/runtime.py" and isinstance(node, ast.Call) and is_transport(node.func):
-                return [f"{path}:{node.lineno}: construct model transports through core.ai.runtime"]
+            if isinstance(node, ast.Call) and (name := transport_name(node.func)):
+                owner = "core/clients/llm/runtime.py" if name == "LLMClient" else "core/ai/runtime.py"
+                if path != owner:
+                    return [f"{path}:{node.lineno}: construct {name} through {owner}"]
             if routed and isinstance(node, (ast.Import, ast.ImportFrom, ast.Call)) and _direct_network_use(node):
                 return [f"{path}:{node.lineno}: model and catalog requests must use Router"]
     if not product or engine or path.startswith("apps/router/") or path in _INFERENCE_WIRING:

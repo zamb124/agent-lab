@@ -114,6 +114,12 @@ LLM_PROVIDER_SMOKE_MODELS: dict[str, str] = {
 }
 
 
+def _registered_pair(provider: str, model: str, allowed: frozenset[str]) -> tuple[str, str] | None:
+    if provider not in allowed or not model or model != model.strip():
+        return None
+    return provider, model
+
+
 def split_provider_prefixed_model(
     provider: str | None, model: str | None
 ) -> tuple[str | None, str | None]:
@@ -127,34 +133,23 @@ def split_provider_prefixed_model(
     if model is None:
         return None, None
     prefix, _, identifier = model.partition(":")
-    if prefix not in LLM_ROUTING_PROVIDER_SLUGS or not identifier or identifier != identifier.strip():
+    pair = _registered_pair(prefix, identifier, LLM_ROUTING_PROVIDER_SLUGS)
+    if pair is None:
         raise ValueError("Expected a registered provider:model reference")
-    return prefix, identifier
+    return pair
 
 
 def linnex_llms_model_ref(provider: str, model_id: str) -> str:
-    resolved_provider = provider.strip()
-    resolved_model_id = model_id.strip()
-    if not resolved_provider or not resolved_model_id:
-        raise ValueError("Linnex LLMs model ref requires provider and model_id")
-    if resolved_provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
-        raise ValueError(f"Linnex LLMs model provider is not a free-pool provider: {provider!r}")
-    return f"{resolved_provider}:{resolved_model_id}"
+    if _registered_pair(provider, model_id, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS) is None:
+        raise ValueError("Expected a registered free-pool provider and an exact model ID")
+    return f"{provider}:{model_id}"
 
 
 def split_linnex_llms_model_ref(model: str | None) -> tuple[str, str] | None:
     if model is None:
         return None
-    raw_model = str(model).strip()
-    if not raw_model or raw_model == LINNEX_LLM_AUTO_MODEL:
-        return None
-    provider, separator, model_id = raw_model.partition(":")
-    if not separator or not provider.strip() or not model_id.strip():
-        return None
-    provider = provider.strip()
-    if provider not in PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS:
-        return None
-    return provider, model_id.strip()
+    provider, _, model_id = model.partition(":")
+    return _registered_pair(provider, model_id, PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_SLUGS)
 
 
 __all__ = [

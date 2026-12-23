@@ -593,7 +593,7 @@ export class FlowUIConversation extends LitElement {
     private _modelPicker(host: FlowUiConversationHost, busy: boolean) {
         return html`<flow-ui-model-picker class="composer-model" locale=${this._locale}
             .platformUiOrigin=${host.platformUiOrigin} .options=${host.modelOptions} .selected=${host.llmSelection}
-            @provider-settings-return=${() => host.refreshChatModels()} @model-catalog-refresh=${() => host.refreshChatModels()}
+            @model-catalog-refresh=${() => host.refreshChatModels()}
             ?disabled=${busy} @model-select=${(event: Event) => host.selectLlm(modelPickerSelection(event))}></flow-ui-model-picker>`;
     }
 

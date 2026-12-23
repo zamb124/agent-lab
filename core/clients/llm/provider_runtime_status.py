@@ -25,9 +25,9 @@ from core.clients.llm.candidate_cooldown import (
     CandidateCooldownStore,
 )
 from core.clients.llm.candidates import candidate_key
-from core.clients.llm.client import LLMClient
 from core.clients.llm.platform_pool import llm_call_configs_for_provider_model
 from core.clients.llm.pool_ranking import evidence_key, rank_positions
+from core.clients.llm.runtime import client_for_route
 from core.clients.redis_client import RedisClient, RedisOperationError
 from core.config.llm_openai_compat import (
     provider_is_configured_for_free_pool,
@@ -301,25 +301,15 @@ class LLMRuntimeStatusService:
         candidate = candidates[0]
         if candidate.base_url is None:
             raise ValueError(f"probe: base_url is required for {provider}")
-        pool = self.llm.platform_free_pool
-        client = LLMClient(
-            model=smoke_model,
-            connection_id=candidate.connection_id,
-            base_url=candidate.base_url,
-            llm_provider=provider,
-            candidates=[candidate],
-            timeout=PROBE_TIMEOUT_SECONDS,
-            first_token_timeout=PROBE_TIMEOUT_SECONDS,
-            candidate_cooldown_seconds=pool.candidate_cooldown_seconds,
-            max_tokens=PROBE_SMOKE_MAX_TOKENS,
-            cooldowns=self._cooldowns,
+        probe = candidate.model_copy(update={"temperature": 0.2, "max_tokens": PROBE_SMOKE_MAX_TOKENS})
+        client = client_for_route(
+            probe, llm=self.llm, cooldowns=self._cooldowns, timeout=PROBE_TIMEOUT_SECONDS,
         )
         try:
             _ = await asyncio.wait_for(
                 client.chat(
                     [new_text_message("ping", role=Role.ROLE_USER)],
                     flow_turn=turn,
-                    max_tokens=PROBE_SMOKE_MAX_TOKENS,
                 ),
                 timeout=PROBE_TIMEOUT_SECONDS,
             )

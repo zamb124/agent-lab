@@ -74,9 +74,12 @@ describe('flow-ui-model-picker', () => {
         expect(link.target).to.equal('_blank');
         expect(link.relList.contains('noopener')).to.equal(true);
         let refreshes = 0;
-        el.addEventListener('provider-settings-return', () => refreshes++);
+        el.addEventListener('model-catalog-refresh', () => refreshes++);
         link.addEventListener('click', event => event.preventDefault(), { once: true });
         link.click();
+        qs(shadow(el), '.trigger').click();
+        await elementUpdated(el);
+        expect(link.isConnected).to.equal(false);
         expect(refreshes).to.equal(0);
         window.dispatchEvent(new Event('focus'));
         window.dispatchEvent(new Event('focus'));

@@ -57,13 +57,15 @@ curl --include --fail-with-body "$ROUTER_BASE_URL/chat/completions" \
 
 Read the generated text in `choices[0].message.content`. Check model counters under `usage`.
 
-## Images, speech and search
+## Choose a model by task and context window
 
 In the [console](/ai-router), open **Project models** and select **Model task**. On mobile, the task selector is below the search box. Choose a method in the model row to create a key for that method. Check `allowed_methods` and `capabilities` in `GET /v1/models` for the permissions of that specific key.
 
 **For a long conversation**, set **Min. context (tokens)**. Only methods with a known window at least that large will appear. Choose **Any** to include models whose context window is unknown.
 
 One model ID can use different connections for different methods. The console shows each known limit next to its method. The model list and detail APIs include `context_length` only if every method available to your key has the same known window. The provider may limit the reply to fewer tokens.
+
+## Images, speech and search
 
 <div class="docs-api-strip">
   <div><span>Generate an image from text</span><strong><code>images/generations</code></strong><span>image_gen</span></div>

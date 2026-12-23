@@ -59,6 +59,10 @@ def test_linnex_llms_model_ref_is_provider_prefixed_free_pool_model():
         "openrouter",
         "qwen/qwen3-coder:free",
     )
+    for provider, model in [(" openrouter", "x"), ("openrouter ", "x"), ("openrouter", " x"), ("openrouter", "x ")]:
+        assert split_linnex_llms_model_ref(f"{provider}:{model}") is None
+        with pytest.raises(ValueError):
+            _ = linnex_llms_model_ref(provider, model)
     assert split_linnex_llms_model_ref("auto") is None
     assert split_linnex_llms_model_ref("deepinfra:deepseek-ai/DeepSeek-V3") is None
 
@@ -126,7 +130,7 @@ def test_candidate_key_requires_resolved_connection():
     assert "sk-key" not in candidate_key(first)
     assert "openrouter:https://example.com/v1:model-a:" in candidate_key(first)
     with pytest.raises(ValueError, match="connection"):
-        candidate_key(draft)
+        _ = candidate_key(draft)
 
 
 def test_resolve_provider_api_keys_collects_main_and_extra_keys():
@@ -514,6 +518,6 @@ def test_provider_root_preserves_versions_and_enforces_explicit_v1_contract() ->
     assert normalize_openai_v1_base_url(" https://provider.example/api/v1/ ") == "https://provider.example/api/v1"
     assert openai_compat_http_root(" https://provider.example/v4/ ") == "https://provider.example/v4"
     with pytest.raises(ValueError, match="must end with /v1"):
-        normalize_openai_v1_base_url("https://provider.example/v4")
+        _ = normalize_openai_v1_base_url("https://provider.example/v4")
     with pytest.raises(ValueError, match="Non-empty"):
-        openai_compat_http_root("  ")
+        _ = openai_compat_http_root("  ")

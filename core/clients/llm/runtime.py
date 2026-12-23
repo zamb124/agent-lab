@@ -6,7 +6,7 @@ Stream-first: all internal transport calls create ``LLMClient`` and use ``LLMCli
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 
 from core.ai.free_pool import (
     PLATFORM_FREE_MODEL_SOURCE,
@@ -19,34 +19,17 @@ from core.ai.providers import (
 )
 from core.clients.llm.candidate_cooldown import CandidateCooldownStore
 from core.clients.llm.client import LLMClient
-from core.clients.llm.errors import LLMStreamIdleTimeoutError, LLMStreamUserCancelledError
-from core.clients.llm.messages import (
-    MessageInput,
-    StreamEvent,
-)
-from core.clients.llm.messages import (
-    message_to_openai as _message_to_openai,
-)
-from core.clients.llm.messages import (
-    messages_to_openai as _messages_to_openai,
-)
 from core.clients.llm.mock import (
     MockLLM,
     MockLLMQueuedResponse,
-    get_global_mock_llm,
     get_or_create_global_mock_llm,
 )
-from core.clients.llm.openai_compat import (
-    merge_openai_compatible_usage_into_usage_data as _merge_openai_compatible_usage_into_usage_data,
-)
 from core.clients.llm.platform_pool import (
-    _first_non_linnex_fallback,
     _make_linnex_llms_candidate_chain_resolver,
     bootstrap_linnex_llms_config,
     candidate_chain_uses_linnex_llms,
 )
 from core.clients.llm.provider_resolution import (
-    _get_default_base_url,
     _platform_default_pool_is_configured,
     _resolve_llm_call_config,
     _resolved_llm_configs,
@@ -128,113 +111,21 @@ class LLMClientFactory:
             for item in fallback_models or ()
         ])
         model = model_name
-        if (
-            provider is None and not testing and settings.llm.default_strategy == "platform_free_pool"
-            and _platform_default_pool_is_configured(settings)
-        ):
-            provider = LINNEX_LLM_PROVIDER
-            model = LINNEX_LLM_AUTO_MODEL
-
-        elif provider is None:
-            provider = settings.llm.provider
-            model = settings.llm.default_model
-
-        if testing and provider == LINNEX_LLM_PROVIDER:
-            logger.warning(
-                "llm.testing_linnex_replaced",
-                original_provider=LINNEX_LLM_PROVIDER,
-                original_model=model,
-                replacement_model="mock-gpt-4",
-            )
-            provider = None
-            model = "mock-gpt-4"
-
-        if provider == LINNEX_LLM_PROVIDER:
-            if any(
-                value is not None and str(value).strip()
-                for value in (connection_id, base_url, folder_id)
-            ):
-                raise ValueError(
-                    "linnex_llm: connection_id/base_url/folder_id are not set — this is a virtual "
-                    + "platform provider"
-                )
-            pool_configured = _platform_default_pool_is_configured(settings)
-            authored_fallback = _first_non_linnex_fallback(fallback_models)
-            resolved_temperature = temperature if temperature is not None else settings.llm.temperature
-            resolved_max_tokens = max_tokens if max_tokens is not None else settings.llm.max_tokens
-            primary_config = LLMCallConfig(
-                provider=LINNEX_LLM_PROVIDER,
-                model=model,
-                temperature=resolved_temperature,
-                max_tokens=resolved_max_tokens,
-                top_p=top_p,
-                top_k=top_k,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                seed=seed,
-                reasoning_effort=reasoning_effort,
-                extra_request_body=extra_request_body,
-                source=PLATFORM_FREE_MODEL_SOURCE,
-            )
-            if pool_configured:
-                primary_candidate = bootstrap_linnex_llms_config(primary_config, settings=settings)
-            elif authored_fallback is None:
-                raise ValueError(
-                    "linnex_llm is unavailable: enable llm.platform_free_pool and configure "
-                    + "credentials for at least one free-pool provider from core.ai.providers"
-                )
+        if provider is None:
+            if settings.llm.default_strategy == "platform_free_pool":
+                provider, model = LINNEX_LLM_PROVIDER, LINNEX_LLM_AUTO_MODEL
             else:
-                primary_candidate = _resolve_llm_call_config(
-                    authored_fallback,
-                    settings=settings,
-                    source="fallback",
-                )
-            return LLMClient(
-                model=str(primary_candidate.model),
-                connection_id=primary_candidate.connection_id,
-                base_url=primary_candidate.base_url,
-                temperature=resolved_temperature,
-                max_tokens=resolved_max_tokens,
-                timeout=settings.llm.timeout,
-                llm_provider=primary_candidate.provider,
-                candidates=[primary_candidate] if primary_candidate.connection_id else [],
-                candidate_resolver=_make_linnex_llms_candidate_chain_resolver(
-                    primary_config,
-                    fallback_models,
-                    free_models=self._free_models,
-                    settings=settings,
-                ),
-                first_token_timeout=settings.llm.platform_free_pool.first_token_timeout_seconds,
-                candidate_cooldown_seconds=settings.llm.platform_free_pool.candidate_cooldown_seconds,
-                max_candidates_total=settings.llm.platform_free_pool.max_candidates_total,
-                platform_default_free_pool=True,
-                top_p=top_p,
-                top_k=top_k,
-                frequency_penalty=frequency_penalty,
-                presence_penalty=presence_penalty,
-                seed=seed,
-                reasoning_effort=reasoning_effort,
-                extra_request_body=extra_request_body,
-                context_length=primary_candidate.context_length,
-                cooldowns=self._cooldowns,
-            )
+                provider, model = settings.llm.provider, settings.llm.default_model
 
         if not model:
             raise ValueError("LLM model is required")
-        if testing and model and not model.startswith("mock-"):
-            logger.warning("llm.testing_model_replaced", original_model=model, replacement_model="mock-gpt-4")
-            model = "mock-gpt-4"
+        if testing:
+            return get_or_create_global_mock_llm(model if model.startswith("mock-") else "mock-gpt-4")
 
-        if model.startswith("mock-"):
-            logger.warning(
-                "llm.mock_client_selected",
-                model=model,
-                provider=provider,
-                testing=testing,
-            )
-            return get_or_create_global_mock_llm(model)
-
-        model_config = settings.llm.models.get(model)
+        free_primary = provider == LINNEX_LLM_PROVIDER
+        if free_primary and any(value is not None for value in (connection_id, base_url, folder_id)):
+            raise ValueError("linnex_llm: connection_id/base_url/folder_id are not set — this is a virtual platform provider")
+        model_config = None if free_primary else settings.llm.models.get(model)
         resolved_temperature = (
             temperature
             if temperature is not None
@@ -245,7 +136,6 @@ class LLMClientFactory:
             if max_tokens is not None
             else (model_config.max_tokens if model_config else settings.llm.max_tokens)
         )
-        timeout = settings.llm.timeout
 
         primary_config = LLMCallConfig(
             provider=provider,
@@ -260,16 +150,14 @@ class LLMClientFactory:
             reasoning_effort=reasoning_effort,
             extra_request_body=extra_request_body,
             context_length=model_config.context_length if model_config else None,
-            source="explicit",
+            source=PLATFORM_FREE_MODEL_SOURCE if free_primary else "explicit",
         ).with_connection(connection_id, base_url=base_url, folder_id=folder_id)
         if candidate_chain_uses_linnex_llms(primary_config, fallback_models):
-            candidates = [
-                _resolve_llm_call_config(
-                    primary_config,
-                    settings=settings,
-                    source=primary_config.source,
-                )
-            ]
+            if free_primary:
+                primary_candidate = bootstrap_linnex_llms_config(primary_config, fallback_models, settings=settings)
+            else:
+                primary_candidate = _resolve_llm_call_config(primary_config, settings=settings, source=primary_config.source)
+            candidates = [primary_candidate] if primary_candidate.connection_id else []
             candidate_resolver = _make_linnex_llms_candidate_chain_resolver(
                 primary_config,
                 fallback_models,
@@ -283,31 +171,40 @@ class LLMClientFactory:
                 settings=settings,
             )
             candidate_resolver = None
-        primary_candidate = candidates[0]
+            primary_candidate = candidates[0]
 
-        return LLMClient(
-            model=str(primary_candidate.model),
-            connection_id=primary_candidate.connection_id,
-            base_url=primary_candidate.base_url,
-            temperature=resolved_temperature,
-            max_tokens=resolved_max_tokens,
-            timeout=timeout,
-            llm_provider=primary_candidate.provider,
-            candidates=candidates,
-            candidate_resolver=candidate_resolver,
-            first_token_timeout=settings.llm.platform_free_pool.first_token_timeout_seconds,
-            candidate_cooldown_seconds=settings.llm.platform_free_pool.candidate_cooldown_seconds,
-            max_candidates_total=settings.llm.platform_free_pool.max_candidates_total,
-            top_p=top_p,
-            top_k=top_k,
-            frequency_penalty=frequency_penalty,
-            presence_penalty=presence_penalty,
-            seed=seed,
-            reasoning_effort=reasoning_effort,
-            extra_request_body=extra_request_body,
-            context_length=primary_candidate.context_length,
-            cooldowns=self._cooldowns,
+        return client_for_route(
+            primary_candidate, candidates=candidates, defaults=primary_config, candidate_resolver=candidate_resolver,
+            cooldowns=self._cooldowns, llm=settings.llm,
         )
+
+
+def client_for_route(
+    primary: LLMCallConfig, *, candidates: list[LLMCallConfig] | None = None, defaults: LLMCallConfig | None = None,
+    llm: LLMConfig, cooldowns: CandidateCooldownStore,
+    candidate_resolver: Callable[[], Awaitable[list[LLMCallConfig]]] | None = None,
+    timeout: float | None = None,
+) -> LLMClient:
+    """Bind a resolved route for both user traffic and signed provider probes."""
+    if defaults is None:
+        defaults = primary
+    if not primary.model or defaults.temperature is None:
+        raise ValueError("A resolved route requires a model and temperature")
+    pool = llm.platform_free_pool
+    return LLMClient(
+        model=primary.model, llm_provider=primary.provider,
+        connection_id=primary.connection_id, base_url=primary.base_url,
+        candidates=[primary] if candidates is None else candidates, candidate_resolver=candidate_resolver,
+        platform_default_free_pool=defaults.provider == LINNEX_LLM_PROVIDER,
+        timeout=llm.timeout if timeout is None else timeout,
+        first_token_timeout=pool.first_token_timeout_seconds if timeout is None else timeout,
+        candidate_cooldown_seconds=pool.candidate_cooldown_seconds,
+        max_candidates_total=pool.max_candidates_total, cooldowns=cooldowns,
+        temperature=defaults.temperature, max_tokens=defaults.max_tokens,
+        top_p=defaults.top_p, top_k=defaults.top_k, frequency_penalty=defaults.frequency_penalty,
+        presence_penalty=defaults.presence_penalty, seed=defaults.seed, reasoning_effort=defaults.reasoning_effort,
+        extra_request_body=defaults.extra_request_body, context_length=primary.context_length,
+    )
 
 
 def setup_mock_responses(
@@ -318,11 +215,7 @@ def setup_mock_responses(
     model_name: str = "mock-gpt-4",
 ) -> MockLLM:
     """Настройка mock ответов для тестов (локальная очередь)."""
-    _ = get_or_create_global_mock_llm(model_name)
-    mock_llm = get_global_mock_llm(model_name)
-    if mock_llm is None:
-        raise RuntimeError(f"Mock LLM is not registered: {model_name}")
-
+    mock_llm = get_or_create_global_mock_llm(model_name)
     mock_llm.reset()
     _ = mock_llm.configure(
         response_queue=response_queue,
@@ -334,17 +227,4 @@ def setup_mock_responses(
     return mock_llm
 
 
-__all__ = [
-    "LLMClient",
-    "LLMClientFactory",
-    "LLMStreamIdleTimeoutError",
-    "LLMStreamUserCancelledError",
-    "MessageInput",
-    "MockLLM",
-    "StreamEvent",
-    "setup_mock_responses",
-    "_get_default_base_url",
-    "_merge_openai_compatible_usage_into_usage_data",
-    "_message_to_openai",
-    "_messages_to_openai",
-]
+__all__ = ["LLMClientFactory", "client_for_route", "setup_mock_responses"]

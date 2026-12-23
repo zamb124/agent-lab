@@ -219,7 +219,8 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         const value = e.detail.value;
         const currentProvider = textOrEmpty(this.config?.provider);
         const patch: Record<string, unknown> = { provider: value };
-        if (this.providerFixed || value === currentProvider || !this._catalog().some(item => item.value === value)) return;
+        if (this.readOnly || this.providerFixed || value === currentProvider
+            || !this._providerEnumConfig().values.some(item => item.value === value && !item.disabledReason)) return;
         // Provider-specific settings and credentials must never follow a new destination.
         patch.api_key = null;
         patch.base_url = null;
@@ -293,9 +294,11 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         return Array.isArray(this.providerCatalog) ? this.providerCatalog : [];
     }
 
-    _providerEnumConfig(): { values: Array<{ value: string; label: string }> } {
-        const items = this._catalog().map(catalogOption);
-        return { values: items };
+    _providerEnumConfig() {
+        return {
+            values: catalogChoices(this._catalog().map(catalogOption), this.platformLocale),
+            disabledGroup: flowUIText(this.platformLocale, 'model_locked_group'),
+        };
     }
 
     _selectedProviderCatalogItem(): ProviderCatalogItem | null {
@@ -422,6 +425,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
         const showByok = byokAllowed && !isCustom && !isLinnexLlm;
         const showFallbackPolicy = this._supportsFallbackPolicy();
         const modelValue = typeof this.config?.model === 'string' ? this.config.model : '';
+        const disabledGroup = flowUIText(this.platformLocale, 'model_locked_group');
         const modelOptions = this._modelOptionsForProvider(provider);
         const hasModels = modelOptions.length > 0;
         const fallbackModels = this._fallbackModels();
@@ -486,7 +490,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                     label=${this.t('settings_page.ai_providers.model_override_label')}
                     .hint=${modelOptions.find(item => item.value === modelValue)?.disabledReason ?? this._modelHint(provider, modelValue)}
                     .value=${modelValue}
-                    .config=${modelEnumConfig(provider, modelOptions)}
+                    .config=${{ ...modelEnumConfig(provider, modelOptions), disabledGroup }}
                     ?disabled=${this.readOnly || !hasModels}
                     @change=${this._onModelChange}
                 ></platform-field>
@@ -575,7 +579,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                                                 mode="edit"
                                                                 label=${this.t('settings_page.ai_providers.fallback_provider_label')}
                                                                 .value=${item.provider ?? ''}
-                                                                .config=${{ values: fallbackProviderOptions, allowBlank: false }}
+                                                                .config=${{ values: fallbackProviderOptions, disabledGroup, allowBlank: false }}
                                                                 ?disabled=${this.readOnly}
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackProviderChange(index, e)}
                                                             ></platform-field>
@@ -584,7 +588,7 @@ export class PlatformLlmConfigEditor extends PlatformElement {
                                                                 mode="edit"
                                                                 label=${this.t('settings_page.ai_providers.fallback_model_label')}
                                                                 .value=${item.model ?? ''}
-                                                                .config=${{ values: fallbackOptions, allowBlank: false }}
+                                                                .config=${{ values: fallbackOptions, disabledGroup, allowBlank: false }}
                                                                 ?disabled=${this.readOnly || !fallbackOptions.length}
                                                                 .hint=${!item.provider || selected?.disabledReason || fallbackOptions.length ? '' : this.t('settings_page.ai_providers.no_models')}
                                                                 @change=${(e: CustomEvent<FieldChangeDetail>) => this._onFallbackModelChange(index, e)}

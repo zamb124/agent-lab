@@ -40,7 +40,6 @@ export class PlatformButton extends PlatformElement {
             justify-content: flex-start;
             white-space: normal;
             text-align: left;
-            border-radius: var(--radius-md);
             overflow: hidden;
         }
 

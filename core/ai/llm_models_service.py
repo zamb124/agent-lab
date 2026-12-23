@@ -1,6 +1,7 @@
 """Persistence and scheduling service for the canonical AI model catalog."""
 
 import asyncio
+from collections.abc import Sequence
 
 from core.ai.adapters import AIProviderAdapter, create_model_catalog_adapter_registry
 from core.ai.company_settings import (
@@ -11,9 +12,6 @@ from core.ai.company_settings import (
 from core.ai.free_pool import PlatformFreeModelsCache, free_options_for_capability
 from core.ai.models import AIModelRecord
 from core.ai.providers import (
-    FREE_POOL_CAPABILITIES,
-    LINNEX_LLM_AUTO_MODEL,
-    LINNEX_LLM_FREE_MODEL,
     LINNEX_LLM_PROVIDER,
     OPENAI_COMPATIBLE_LLM_PROVIDER_ORDER,
     PLATFORM_FREE_MODEL_CANDIDATE_PROVIDER_ORDER,
@@ -55,7 +53,7 @@ def _catalog_model_value(entry: str | JsonObject) -> str:
     return value
 
 
-def selectable_model_ids(entries: list[str | JsonObject]) -> list[str]:
+def selectable_model_ids(entries: Sequence[str | JsonObject]) -> list[str]:
     return [_catalog_model_value(entry) for entry in entries if isinstance(entry, str) or not entry.get("unavailable_reason")]
 
 
@@ -159,19 +157,6 @@ class LLMModelsService:
         logger.info("ai.event", total=total, results=results)
         return results
 
-    async def get_model_ids_by_provider_capability(
-        self,
-        provider: str,
-        capability: AICapability,
-    ) -> list[str | JsonObject]:
-        """Read model ids for one provider and one AI capability from storage."""
-        if provider == LINNEX_LLM_PROVIDER:
-            if capability not in FREE_POOL_CAPABILITIES:
-                return []
-            options = await self._free_models.read_linnex_llms_model_options()
-            return list(free_options_for_capability(options, capability))
-        return (await AIModelRecord.model_ids_by_providers_asc([provider], capability))[provider]
-
     def get_configured_providers(self) -> list[str]:
         """Configured providers from the canonical adapter registry.
 
@@ -248,15 +233,8 @@ class LLMModelsService:
         platform = [p for p in providers if p != LINNEX_LLM_PROVIDER and not p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
         groups = await AIModelRecord.model_ids_by_providers_asc(platform, capability)
         if LINNEX_LLM_PROVIDER in providers:
-            options = await self.get_model_ids_by_provider_capability(LINNEX_LLM_PROVIDER, capability)
-            # The execution pool identifier is not an authoring choice.
-            options = [option for option in options if _catalog_model_value(option) != LINNEX_LLM_AUTO_MODEL]
-            if capability == AICapability.LLM_CHAT:
-                free: JsonObject = {"value": LINNEX_LLM_FREE_MODEL, "label": "Auto · Free", "kind": "free"}
-                if not selectable_model_ids(options):
-                    free["unavailable_reason"] = "no_models"
-                options.insert(0, free)
-            groups[LINNEX_LLM_PROVIDER] = options
+            pins = await self._free_models.read_linnex_llms_model_options()
+            groups[LINNEX_LLM_PROVIDER] = list(free_options_for_capability(pins, capability, surface="node"))
         custom_refs = [p for p in providers if p.startswith(CUSTOM_PROVIDER_REF_PREFIX)]
         if custom_refs:
             company_ai = CompanyAIProviders.from_metadata(require_active_company().metadata)

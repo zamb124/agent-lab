@@ -6,17 +6,18 @@ import asyncio
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from apps.search.models import (
     CrawlDomain,
     CrawlDomainSeed,
     CrawlJob,
     CrawlProfile,
+    CrawlStatusCount,
     CrawlUrl,
     SitemapEntry,
 )
-from tests.search.conftest import make_search_index_slug
+from core.logging import enter_request_scope, exit_request_scope
 from tests.search.integration.snippet_support import strip_snippet_highlight
 
 if TYPE_CHECKING:
@@ -52,19 +53,17 @@ CRAWL_STRICT_E2E_SITES: tuple[CrawlStrictE2ESite, ...] = (
 
 async def create_search_index_and_profile(
     search_client: AsyncClient,
-    search_di,
     *,
-    unique_id: str,
+    search_index_id: str,
     llm_enrichment_enabled: bool = False,
 ) -> tuple[str, str]:
-    search_index_id = make_search_index_slug(f"crawl_strict_{unique_id}")
     crawl_profile_id = f"cr_{search_index_id}"[:64]
 
     create_index = await search_client.post(
         "/search/api/v1/search-indexes",
         json={
             "search_index_id": search_index_id,
-            "display_name": f"Crawl strict {unique_id}",
+            "display_name": f"Crawl strict {search_index_id}",
             "rag_namespace_id": f"{search_index_id}:ns",
             "rag_collection_id": search_index_id,
         },
@@ -95,7 +94,6 @@ async def create_search_index_and_profile(
 
 
 async def seed_strict_sites(
-    search_di,
     crawl_profile_id: str,
 ) -> None:
     seeds = [
@@ -138,7 +136,6 @@ async def queue_crawl_orchestrator_tick(search_client: AsyncClient, crawl_profil
 
 async def queue_crawl_fetch_for_all_domains(
     search_client: AsyncClient,
-    search_di,
     crawl_profile_id: str,
 ) -> None:
     domain_page = await CrawlDomain.page_by_domain_asc(
@@ -147,19 +144,49 @@ async def queue_crawl_fetch_for_all_domains(
         limit=50,
         offset=0,
     )
+    assert domain_page.items
     for domain in domain_page.items:
-        response = await search_client.post(
-            f"/search/api/v1/crawl/domains/{domain.crawl_domain_id}/run",
-            params={"crawl_profile_id": crawl_profile_id},
-        )
-        assert response.status_code == 202
-        payload = response.json()
-        assert payload["status"] == "queued"
-        assert payload["action"] in ("fetch", "discover")
+        await queue_domain(search_client, crawl_profile_id, domain.crawl_domain_id)
+
+
+async def queue_domain(search_client: AsyncClient, profile_id: str, domain_id: str) -> str:
+    response = await search_client.post(
+        f"/search/api/v1/crawl/domains/{domain_id}/run",
+        params={"crawl_profile_id": profile_id},
+    )
+    assert response.status_code == 202
+    payload = response.json()
+    assert payload["status"] == "queued"
+    assert payload["action"] in ("fetch", "discover")
+    assert payload["crawl_domain_id"] == domain_id
+    assert payload["crawl_profile_id"] == profile_id
+    assert payload["crawl_job_id"]
+    return payload["crawl_job_id"]
+
+
+async def index_example_domain(
+    search_client: AsyncClient, search_index_id: str, *, enrich: bool,
+) -> tuple[str, str, str, str]:
+    index_id, profile_id = await create_search_index_and_profile(
+        search_client, search_index_id=search_index_id, llm_enrichment_enabled=enrich,
+    )
+    now = datetime.now(UTC)
+    await CrawlDomain.upsert_seed_batch(
+        profile_id,
+        [CrawlDomainSeed(domain="example.com", category="docs", domain_rank=1)],
+        next_crawl_after=now,
+    )
+    domain, = await CrawlDomain.list_due_by_next_crawl_after_asc(profile_id, now=now, limit=1)
+    job_id = await queue_domain(search_client, profile_id, domain.crawl_domain_id)
+    await poll_crawl_job_metric(
+        search_client, crawl_profile_id=profile_id, crawl_job_id=job_id,
+        metric="urls_indexed", min_value=1, timeout_seconds=90.0,
+    )
+    return index_id, profile_id, domain.crawl_domain_id, job_id
 
 
 def _indexed_count_from_status_counts(
-    status_counts: list,
+    status_counts: list[CrawlStatusCount],
 ) -> int:
     for row in status_counts:
         if row.status == "indexed":
@@ -169,13 +196,12 @@ def _indexed_count_from_status_counts(
 
 async def poll_indexed_url_count(
     search_client: AsyncClient,
-    search_di,
     *,
     crawl_profile_id: str,
     min_indexed: int,
     timeout_seconds: float,
     retry_ticks: int = 2,
-) -> list[dict]:
+) -> list[dict[str, object]]:
     deadline = time.monotonic() + timeout_seconds
     last_total = 0
     ticks_sent = 0
@@ -210,7 +236,6 @@ async def poll_indexed_url_count(
         if ticks_sent < retry_ticks and time.monotonic() + 30.0 < deadline:
             await queue_crawl_fetch_for_all_domains(
                 search_client,
-                search_di,
                 crawl_profile_id,
             )
             ticks_sent += 1
@@ -228,27 +253,33 @@ async def poll_crawl_job_metric(
     search_client: AsyncClient,
     *,
     crawl_profile_id: str,
+    crawl_job_id: str,
     metric: str,
     min_value: int,
     timeout_seconds: float,
-) -> dict:
+) -> dict[str, object]:
     deadline = time.monotonic() + timeout_seconds
     last_seen = 0
     while time.monotonic() < deadline:
-        response = await search_client.get(
-            "/search/api/v1/crawl/jobs",
-            params={"crawl_profile_id": crawl_profile_id, "limit": 5},
-        )
+        response = await search_client.get(f"/search/api/v1/crawl/jobs/{crawl_job_id}")
         assert response.status_code == 200
-        jobs = response.json()["items"]
-        if jobs:
-            last_seen = int(jobs[0].get(metric, 0))
-            if last_seen >= min_value:
-                return jobs[0]
+        job = response.json()
+        assert job["crawl_job_id"] == crawl_job_id
+        assert job["crawl_profile_id"] == crawl_profile_id
+        assert job["errors"] == 0, job
+        last_seen = int(job[metric])
+        if last_seen >= min_value:
+            return job
         await asyncio.sleep(2.0)
     raise AssertionError(
-        f"crawl job metric timeout: {metric}>={min_value}, last={last_seen}"
+        f"crawl job {crawl_job_id} metric timeout: {metric}>={min_value}, last={last_seen}"
     )
+
+
+class SearchHit(TypedDict):
+    url: str
+    source_type: str
+    search_index_id: str
 
 
 async def poll_index_search_hits(
@@ -259,7 +290,7 @@ async def poll_index_search_hits(
     url_domain: str,
     content_marker: str,
     timeout_seconds: float,
-) -> dict:
+) -> SearchHit:
     deadline = time.monotonic() + timeout_seconds
     last_status: int | None = None
     while time.monotonic() < deadline:
@@ -286,7 +317,6 @@ async def poll_index_search_hits(
                     haystack = f"{snippet} {title}".lower()
                     if content_marker.lower() in haystack:
                         return item
-                    return item
         await asyncio.sleep(1.0)
     raise AssertionError(
         f"index search timeout index={search_index_id!r} domain={url_domain!r} "
@@ -294,14 +324,16 @@ async def poll_index_search_hits(
     )
 
 
-async def assert_layer1_urls_without_enrichment(indexed_urls: list[dict]) -> None:
+async def assert_layer1_urls_without_enrichment(indexed_urls: list[dict[str, object]]) -> None:
     domains_seen: set[str] = set()
     for item in indexed_urls:
         assert item["crawl_status"] == "indexed"
         assert item["document_id"] is not None
         assert item["enriched_content_hash"] is None
         assert item["enrichment_model"] is None
-        domains_seen.add(item["domain"])
+        domain = item["domain"]
+        assert isinstance(domain, str)
+        domains_seen.add(domain)
     for site in CRAWL_STRICT_E2E_SITES:
         assert site.domain in domains_seen
 
@@ -325,11 +357,15 @@ async def enable_llm_enrichment_layer(
         "manual",
         schedule_task_id=None,
     )
-    enqueued = await search_di.crawl_orchestrator_service.enqueue_enrichment_backfill(
-        crawl_profile_id,
-        backfill_job.crawl_job_id,
-        limit=missing_count,
+    scope = enter_request_scope(
+        request_id=backfill_job.crawl_job_id, trace_id=backfill_job.crawl_job_id, service_name="search",
     )
+    try:
+        enqueued = await search_di.crawl_orchestrator_service.enqueue_enrichment_backfill(
+            crawl_profile_id, backfill_job.crawl_job_id, limit=missing_count,
+        )
+    finally:
+        exit_request_scope(scope)
     if enqueued < 1:
         raise AssertionError(f"expected enrichment tasks enqueued, got {enqueued}")
     return enqueued
@@ -341,7 +377,7 @@ async def poll_enriched_urls(
     crawl_profile_id: str,
     min_enriched: int,
     timeout_seconds: float,
-) -> list[dict]:
+) -> list[dict[str, object]]:
     deadline = time.monotonic() + timeout_seconds
     last_count = 0
     while time.monotonic() < deadline:

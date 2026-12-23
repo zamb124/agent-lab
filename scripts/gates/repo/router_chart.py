@@ -46,6 +46,36 @@ def index_manifests(documents: Iterable[object]) -> dict[tuple[str, str], JsonOb
     return manifests
 
 
+def check_router_tokens(chart: Path) -> None:
+    command = [
+        "helm", "template", "router-check", str(chart),
+        "--show-only", "templates/01-platform-secrets.yaml",
+        "--set", "image.tag=lint,platformSecrets.create=true",
+    ]
+
+    def render(*values: str) -> tuple[str, str]:
+        result = subprocess.check_output([*command, *values])
+        data = section(require_json_object(yaml.safe_load(result)), "stringData")
+        return identifier(data, "router-control-token"), identifier(data, "router-inference-token")
+
+    control, inference = render()
+    require(control != inference, "У двух каналов Router один токен")
+    for token in (control, inference):
+        require(len(token) >= 32 and token.isascii() and token.isalnum(), "Некорректный токен Router")
+    supplied = ["--set-string", f"platformSecrets.routerControlToken={control}"]
+    require(render(*supplied)[0] == control, "Потерян заданный токен управления")
+    require(
+        render(*supplied, "--set-string", f"platformSecrets.routerInferenceToken={inference}") == (control, inference),
+        "Helm изменил токены Router при повторном выпуске",
+    )
+    for invalid in ("short", control):
+        result = subprocess.run(
+            [*command, *supplied, "--set-string", f"platformSecrets.routerInferenceToken={invalid}"],
+            capture_output=True,
+        )
+        require(result.returncode != 0 and b"Router requires" in result.stderr, "Helm принял неверную пару токенов")
+
+
 def check(chart: Path, accelerator: str | None) -> None:
     local = accelerator is not None
     print(f"Router · Inference {accelerator or 'off'}")
@@ -216,5 +246,6 @@ def check(chart: Path, accelerator: str | None) -> None:
 
 
 if __name__ == "__main__":
+    check_router_tokens(Path(sys.argv[1]))
     for device in ("cuda", "cpu", None):
         check(Path(sys.argv[1]), device)

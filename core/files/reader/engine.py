@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import base64
 from collections.abc import Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
 from opentelemetry.trace import Span
@@ -381,6 +382,8 @@ async def _persist_page_assets(
         return []
     if source_file_id is None or not source_file_id.strip():
         raise ValueError("index persist requires source file_id")
+    if not assets:
+        return []
     async with traced_operation(
         "core.files.reader.persist_assets",
         operation_category="files",
@@ -425,7 +428,9 @@ async def _materialize_read_page(
     forced_lane: ReadLane | None,
     include_nested: bool,
 ) -> tuple[UniversalPage, bool]:
-    async with traced_operation(
+    # The extract span already records page count, text size and lane. Only pages
+    # with assets can trigger additional storage or recognition work.
+    operation = traced_operation(
         "core.files.reader.page",
         operation_category="files",
         extra_attributes={
@@ -435,7 +440,8 @@ async def _materialize_read_page(
             tattr.ATTR_FILES_LANE: (forced_lane.value if forced_lane is not None else None),
             tattr.ATTR_FILES_CHARS: len(page.text),
         },
-    ) as span:
+    ) if page.assets else nullcontext()
+    async with operation as span:
         materialized, vision_used = await _materialize_read_page_inner(
             page,
             kind=kind,
@@ -448,7 +454,8 @@ async def _materialize_read_page(
             forced_lane=forced_lane,
             include_nested=include_nested,
         )
-        span.set_attribute(tattr.ATTR_FILES_LANE, materialized.content_mode.value)
+        if span is not None:
+            span.set_attribute(tattr.ATTR_FILES_LANE, materialized.content_mode.value)
         return materialized, vision_used
 
 

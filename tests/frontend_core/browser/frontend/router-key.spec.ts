@@ -105,6 +105,8 @@ describe('Router application grants', function () {
                     catalog: { llm_chat: [{ value: 'openai', label: 'OpenAI', kind: 'platform',
                         models: [{ value: 'old', label: 'Archive', unavailable_reason: 'disabled' }, 'current'] },
                         { value: 'openrouter', label: 'OpenRouter', kind: 'platform', models: ['vendor/chat'] },
+                        { value: 'linnex_llm', label: 'Free', kind: 'virtual', unavailable_reason: 'no_models',
+                            models: [{ value: 'auto', label: 'Auto', unavailable_reason: 'no_models' }] },
                         { value: 'custom:support', label: 'Support', kind: 'custom', models: ['internal'] }] },
                     custom_capabilities: ['llm_chat'],
                     capabilities: [{ capability: 'llm_chat', configured: true, cost_origin: 'company', key_masked: '***42', provider: 'openai' }],
@@ -125,6 +127,10 @@ describe('Router application grants', function () {
             expect(qs(root, 'dd').textContent).to.include('support/instruct');
             const catalogEditor = qs<PlatformLlmConfigEditor>(root, 'platform-llm-config-editor');
             expect(catalogEditor.costOrigin).to.equal('company');
+            const virtual = catalogEditor._providerEnumConfig().values.at(-1);
+            expect(virtual?.value).to.equal('linnex_llm');
+            expect(virtual?.disabledReason).to.be.ok;
+            expect(catalogEditor._modelOptionsForProvider('linnex_llm')[0]?.disabledReason).to.equal(virtual?.disabledReason);
             const options = catalogEditor._modelOptionsForProvider('openai');
             expect(options.map(item => item.value)).to.deep.equal(['current', 'old']);
             expect(options[1]?.disabledReason).to.equal(locale === 'ru' ? 'Модель отключена' : 'Model disabled');
@@ -526,6 +532,13 @@ describe('Router application grants', function () {
                 path: `/tmp/router-catalog-${width}.png`, x: 0, y: 0, width, height: 844,
             });
             expect(page.scrollWidth).to.be.at.most(width + 1);
+            const shell = qs(shadow(qs(shadow(searchModels), 'platform-field-shell')), '.field-pill');
+            for (const selector of ['.catalog [data-method]', '.projects header platform-button',
+                '.project-actions [data-action=limits]', '.project-actions [data-action=activity]']) {
+                const button = qs(shadow(qs(shadow(page), selector)), 'button');
+                expect(button.getBoundingClientRect().height, selector).to.equal(shell.getBoundingClientRect().height);
+                expect(getComputedStyle(button).borderRadius, selector).to.equal(getComputedStyle(shell).borderRadius);
+            }
             const context = qs(shadow(page), '[data-field=model-context]');
             context.dispatchEvent(new CustomEvent('change', { detail: { value: '131072' } }));
             await elementUpdated(page);
