@@ -6,7 +6,7 @@ import asyncio
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import final
+from typing import Protocol, final
 from uuid import uuid4
 
 import httpx2
@@ -62,6 +62,7 @@ from tests.fixtures.llm_runtime import (
     provider_probe_model,
 )
 from tests.fixtures.messages import text_message
+from tests.fixtures.shared_setup import SharedSetup
 
 EXPECTED_CHAT_MARKER = "PONG42"
 SMOKE_MAX_TOKENS = 32
@@ -181,6 +182,12 @@ async def live_catalog[T](provider: str, load: Callable[[str], Awaitable[T]]) ->
 
 
 type LiveCatalog = Callable[[str], Awaitable[list[AIModelRecord]]]
+
+
+class CatalogReader(Protocol):
+    async def __call__(
+        self, provider: str, *, setup: SharedSetup = ..., load: LiveCatalog = ...,
+    ) -> list[AIModelRecord]: ...
 
 
 @dataclass(frozen=True, slots=True)

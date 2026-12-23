@@ -24,6 +24,7 @@ from core.config.loader import get_config_paths, load_json_config, merge_configs
 from core.models.identity_models import SYSTEM_COMPANY_ID
 from core.types import JsonObject, require_json_object
 from tests.core.clients.live_llm_provider_helpers import (
+    CatalogReader,
     LiveCatalog,
     LiveRouterChat,
     catalog_snapshot,
@@ -101,20 +102,17 @@ def _live_tests_use_conf_local_llm_keys(request: pytest.FixtureRequest) -> Itera
 
 
 @pytest.fixture
-def catalog_source() -> LiveCatalog:
+def discover_live_catalog(shared_setup: SharedSetup) -> CatalogReader:
+    """One discovery per provider and run. Readers get independent model objects."""
     async def fetch(provider: str) -> list[AIModelRecord]:
         _ = configured_provider(provider)
         return await make_test_llm_models_service().discover_model_records_by_provider(provider)
 
-    return fetch
-
-
-@pytest.fixture
-def discover_live_catalog(shared_setup: SharedSetup, catalog_source: LiveCatalog) -> LiveCatalog:
-    """One discovery per provider and run. Readers get independent model objects."""
-    async def discover(provider: str) -> list[AIModelRecord]:
-        snapshot = await shared_setup.catalog(
-            SharedFixture.discover_live_catalog, lambda: catalog_snapshot(provider, catalog_source), provider=provider,
+    async def discover(
+        provider: str, *, setup: SharedSetup = shared_setup, load: LiveCatalog = fetch,
+    ) -> list[AIModelRecord]:
+        snapshot = await setup.catalog(
+            SharedFixture.discover_live_catalog, lambda: catalog_snapshot(provider, load), provider=provider,
         )
         return read_catalog_snapshot(snapshot)
 
