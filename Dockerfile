@@ -56,23 +56,32 @@ RUN --mount=type=cache,id=linnex-sandbox-uv,target=/var/cache/sdk-python,sharing
     && python -c "import hashlib, pathlib; src=pathlib.Path('apps/sandbox/sdk/package.json').read_bytes()+pathlib.Path('apps/sandbox/sdk/package-lock.json').read_bytes(); pathlib.Path('/opt/sandbox/sandbox-node-modules/.package.sha256').write_text(hashlib.sha256(src).hexdigest())" \
     && chmod -R a+rX /opt/sandbox
 
-COPY core/ ./core/
-COPY mobile/config/products.json ./mobile/config/products.json
-COPY apps/ ./apps/
-COPY scripts/ ./scripts/
+# Обновления приложения не должны пересобирать gopls и повторно скачивать LSP.
 COPY apps/sandbox/lsp/package*.json /opt/sandbox/sandbox-node-lsp-modules/
-RUN n=0; until ( \
-      npm ci --ignore-scripts --omit=dev --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
+RUN --mount=type=cache,target=/root/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/root/.nuget/packages \
+    --mount=type=cache,id=linnex-sandbox-npm,target=/var/cache/sdk-node,sharing=locked \
+    n=0; until ( \
+      npm ci --cache /var/cache/sdk-node --prefer-offline --ignore-scripts --omit=dev \
+        --prefix /opt/sandbox/sandbox-node-lsp-modules --no-audit --no-fund \
+        --registry "${NPM_REGISTRY}" --replace-registry-host=npmjs \
       && rm -rf /opt/sandbox/sandbox-csharp-lsp \
-      && python -c 'from pathlib import Path; from core.capabilities.lsp_commands import python_lsp_interpreter; python_lsp_interpreter(Path("/opt/sandbox"))' \
       && GOBIN=/opt/sandbox/sandbox-go-lsp/bin go install golang.org/x/tools/gopls@v0.24.0 \
       && dotnet tool install csharp-ls --version 0.28.0 --tool-path /opt/sandbox/sandbox-csharp-lsp \
-      && chmod -R a+rX /opt/sandbox \
+      && chmod -R a+rX /opt/sandbox/sandbox-*-lsp* \
     ); do \
       n=$((n + 1)); \
       if [ "$n" -ge 5 ]; then exit 1; fi; \
       sleep $((n * 15)); \
     done
+COPY core/ ./core/
+COPY mobile/config/products.json ./mobile/config/products.json
+RUN --mount=type=cache,target=/root/.cache/uv \
+    UV_HTTP_TIMEOUT=300 UV_LINK_MODE=copy python -c 'from pathlib import Path; from core.capabilities.lsp_commands import python_lsp_interpreter; python_lsp_interpreter(Path("/opt/sandbox"))' \
+    && chmod -R a+rX /opt/sandbox/sandbox-python-lsp-venv
+COPY apps/ ./apps/
+COPY scripts/ ./scripts/
 COPY migrations/ ./migrations/
 COPY conf/ ./conf/
 COPY tests/ui/design-system/catalog.yaml ./tests/ui/design-system/catalog.yaml

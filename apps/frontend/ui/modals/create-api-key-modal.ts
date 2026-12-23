@@ -108,9 +108,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     private readonly _projects = this.useResource('frontend/router_project_limits');
 
 
-    override connectedCallback(): void {
-        super.connectedCallback();
-        if (this.hasUpdated) return;
+    private _applyPreset() {
         if (this.preset === 'memory') {
             this._name = 'Memory';
             this._scopes = new Set(['networkle:read']);
@@ -126,6 +124,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
 
     override willUpdate(changed: PropertyValues<this>): void {
         super.willUpdate(changed);
+        // Portal attachment can reconnect the element during the initial update.
+        if (!this.hasUpdated) this._applyPreset();
         this.title = this.t('api_key_modal.header_create');
         if (this.preset && this.preset !== 'memory') this.title += ' · ' + this.t('router_console.' + this.preset);
         const errors = this.validateForm();

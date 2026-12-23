@@ -108,6 +108,7 @@ describe('Router application grants', function () {
         const el = qs(document, 'frontend-create-api-key-modal');
         const root = shadow(el);
         await waitUntil(() => Boolean(root.querySelector('[role=alert] platform-button')));
+        expect(reads).to.equal(1);
         qs(root, 'platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'Support' } }));
         await elementUpdated(el);
         expect(el.validateForm()).to.have.property('grants');
