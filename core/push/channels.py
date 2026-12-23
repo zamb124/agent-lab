@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import httpx2
+
 from core.clients.process_store import ProcessStore
 from core.config import BaseSettings
 from core.config.models import PushConfig
@@ -125,6 +127,7 @@ def fcm_push_from_credentials(
         client_email=credentials.client_email,
         private_key_pem=credentials.private_key_pem,
         token_uri=credentials.token_uri,
+        client_factory=lambda: httpx2.AsyncClient(timeout=30.0),
     )
 
 

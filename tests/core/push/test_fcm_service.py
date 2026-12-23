@@ -8,12 +8,14 @@ FcmPushService: успешная доставка, истекший токен, 
 
 from __future__ import annotations
 
+import asyncio
 import json
-from unittest.mock import patch
+from collections.abc import AsyncIterator
+from contextlib import aclosing, asynccontextmanager
+from dataclasses import dataclass, field
 
 import httpx2
 import pytest
-from cryptography.hazmat.backends import default_backend
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -28,10 +30,9 @@ def _subscription(token: str) -> PushSubscription:
     return PushSubscription(push_subscription_id="id", user_id="u", endpoint="fcm:" + token, keys={"device_token": token})
 
 
-
 @pytest.fixture(scope="module")
 def rsa_pem() -> str:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048, backend=default_backend())
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = key.private_bytes(
         encoding=serialization.Encoding.PEM,
         format=serialization.PrivateFormat.PKCS8,
@@ -40,98 +41,77 @@ def rsa_pem() -> str:
     return pem.decode("utf-8")
 
 
-_ORIGINAL_ASYNC_CLIENT = httpx2.AsyncClient
+@dataclass
+class FcmExchange:
+    response: httpx2.Response
+    deliveries: list[httpx2.Request] = field(default_factory=list)
+    authorizations: int = 0
+    simultaneous: asyncio.Barrier | None = None
+
+    async def request(self, request: httpx2.Request) -> httpx2.Response:
+        if request.url.host == "oauth2.googleapis.com":
+            self.authorizations += 1
+            # Let all concurrent callers reach the cold token cache.
+            await asyncio.sleep(0)
+            return httpx2.Response(
+                200, json={"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"},
+            )
+        assert request.url.host == "fcm.googleapis.com"
+        assert request.headers["authorization"] == "Bearer ya29.fake"
+        self.deliveries.append(request)
+        if self.simultaneous is not None:
+            await self.simultaneous.wait()
+        return httpx2.Response(self.response.status_code, content=self.response.content)
 
 
-def _make_async_client_factory(handler):
-    transport = httpx2.MockTransport(handler)
-
-    def factory(*args, **kwargs):
-        kwargs.setdefault("transport", transport)
-        return _ORIGINAL_ASYNC_CLIENT(*args, **kwargs)
-
-    return factory
-
-
-def _build_service(rsa_pem: str) -> FcmPushService:
-    return FcmPushService(
+@asynccontextmanager
+async def _service(rsa_pem: str, exchange: FcmExchange) -> AsyncIterator[FcmPushService]:
+    service = FcmPushService(
         project_id="linnex-app",
         client_email="firebase-adminsdk-x@linnex-app.iam.gserviceaccount.com",
         private_key_pem=rsa_pem,
         token_uri="https://oauth2.googleapis.com/token",
+        client_factory=lambda: httpx2.AsyncClient(transport=httpx2.MockTransport(exchange.request)),
     )
+    async with aclosing(service):
+        yield service
 
 
 @pytest.mark.asyncio
-async def test_send_alert_delivers_via_fcm(rsa_pem):
-    calls: list[httpx2.Request] = []
-
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        calls.append(request)
-        if "oauth2.googleapis.com" in str(request.url):
-            return httpx2.Response(
-                200,
-                json={"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"},
-            )
-        if "fcm.googleapis.com" in str(request.url):
-            assert request.headers.get("authorization") == "Bearer ya29.fake"
-            payload = json.loads(request.content)
-            assert payload["message"]["token"] == "fake-token-aaaaaaaaaaaaaaaaaa"
-            assert payload["message"]["notification"]["title"] == "Привет"
-            assert payload["message"]["data"] == MESSAGE.metadata()
-            assert payload["message"]["android"]["notification"] == {"tag": "evt-2", "sound": "default"}
-            return httpx2.Response(200, json={"name": "projects/linnex-app/messages/123"})
-        raise AssertionError(f"unexpected url {request.url}")
-
-    service = _build_service(rsa_pem)
-    with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
-        result = await service.send(_subscription("fake-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
-    assert result == PushOutcome.ACCEPTED
-    assert len(calls) == 2
+@pytest.mark.parametrize("count", [1, 3])
+async def test_send_alert_delivers_via_fcm(rsa_pem: str, count: int) -> None:
+    exchange = FcmExchange(
+        httpx2.Response(200, json={"name": "projects/linnex-app/messages/123"}),
+        simultaneous=asyncio.Barrier(count),
+    )
+    tokens = ["fake-token-aaaaaaaaaaaaaaaaaa", "second-token-aaaaaaaaaaaaaaaaaa", "third-token-aaaaaaaaaaaaaaaaaa"][:count]
+    async with _service(rsa_pem, exchange) as service, asyncio.timeout(5):
+        results = await asyncio.gather(*(service.send(_subscription(token), MESSAGE) for token in tokens))
+    assert results == [PushOutcome.ACCEPTED] * count
+    assert exchange.authorizations == 1
+    messages = [json.loads(request.content)["message"] for request in exchange.deliveries]
+    assert sorted(message["token"] for message in messages) == tokens
+    for message in messages:
+        assert message["notification"]["title"] == "Привет"
+        assert message["data"] == MESSAGE.metadata()
+        assert message["android"]["notification"] == {"tag": "evt-2", "sound": "default"}
 
 
 @pytest.mark.asyncio
-async def test_send_alert_drops_unregistered_token(rsa_pem):
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if "oauth2.googleapis.com" in str(request.url):
-            return httpx2.Response(
-                200,
-                json={"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"},
-            )
-        return httpx2.Response(
-            404,
-            json={
-                "error": {
-                    "code": 404,
-                    "status": "NOT_FOUND",
-                    "details": [
-                        {
-                            "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError",
-                            "errorCode": "UNREGISTERED",
-                        }
-                    ],
-                }
-            },
-        )
-
-    service = _build_service(rsa_pem)
-    with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
+async def test_send_alert_drops_unregistered_token(rsa_pem: str) -> None:
+    exchange = FcmExchange(httpx2.Response(404, json={"error": {
+        "code": 404, "status": "NOT_FOUND",
+        "details": [{"@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": "UNREGISTERED"}],
+    }}))
+    async with _service(rsa_pem, exchange) as service:
         result = await service.send(_subscription("dead-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
     assert result == PushOutcome.EXPIRED
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("code,status", [(500, "INTERNAL"), (400, "INVALID_ARGUMENT"), (404, "NOT_FOUND")])
-async def test_send_alert_keeps_subscription_on_server_error(rsa_pem, code, status):
-    def handler(request: httpx2.Request) -> httpx2.Response:
-        if "oauth2.googleapis.com" in str(request.url):
-            return httpx2.Response(
-                200,
-                json={"access_token": "ya29.fake", "expires_in": 3600, "token_type": "Bearer"},
-            )
-        return httpx2.Response(code, json={"error": {"code": code, "status": status}})
-
-    service = _build_service(rsa_pem)
-    with patch("core.push.fcm_service.httpx2.AsyncClient", _make_async_client_factory(handler)):
+async def test_send_alert_keeps_subscription_on_server_error(rsa_pem: str, code: int, status: str) -> None:
+    exchange = FcmExchange(httpx2.Response(code, json={"error": {"code": code, "status": status}}))
+    async with _service(rsa_pem, exchange) as service:
         result = await service.send(_subscription("another-token-aaaaaaaaaaaaaaaaaa"), MESSAGE)
     assert result == PushOutcome.FAILED

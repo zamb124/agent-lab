@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Callable
 from typing import Literal, NotRequired, Required, TypedDict
 
 import httpx2
@@ -76,6 +77,7 @@ class FcmPushService:
         client_email: str,
         private_key_pem: str,
         token_uri: str,
+        client_factory: Callable[[], httpx2.AsyncClient],
     ) -> None:
         if not project_id or not client_email or not private_key_pem or not token_uri:
             raise ValueError(
@@ -86,6 +88,7 @@ class FcmPushService:
         self._private_key_pem: str = private_key_pem
         self._token_uri: str = token_uri
         self._send_url: str = f"{FCM_HOST}/v1/projects/{project_id}/messages:send"
+        self._client_factory = client_factory
         self._token_lock = asyncio.Lock()
         self._access_token: str | None = None
         self._access_token_expires_at: float = 0.0
@@ -101,7 +104,7 @@ class FcmPushService:
     def _get_http_client(self) -> httpx2.AsyncClient:
         client = self._http_client
         if client is None:
-            client = httpx2.AsyncClient(timeout=30.0)
+            client = self._client_factory()
             self._http_client = client
         return client
 
