@@ -1270,6 +1270,7 @@
     "save": "Сохранить лимиты"
   },
   "router_console": {
+    "today": "Сегодня · UTC",
     "overview": "Обзор",
     "catalog": "Каталог",
     "keys": "Ключи",

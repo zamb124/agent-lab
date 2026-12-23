@@ -10,7 +10,6 @@ from playwright.async_api import Page, expect
 
 from tests.fixtures.auth import Principal
 from tests.router.application import KEYS, policy
-
 from tests.ui.harness import AppUI, ui_set_platform_field
 
 

@@ -86,6 +86,65 @@ describe('Router application grants', function () {
         expect(calls).not.to.include('frontend/router_project_activity/load_requested');
     });
 
+    it('keeps exact permissions through catalog errors, search and keyboard navigation', async () => {
+        await setViewport({ width: 320, height: 844 });
+        const bus = getPlatformBus();
+        const model = 'team/' + 'a'.repeat(240);
+        const offer = { method: 'responses', provider: 'custom:team', provider_label: 'Team West' };
+        const offers = Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['team/' + i, [offer]]));
+        const project = { project_id: 'support', byok: { ...offers, [model]: [offer] }, managed: {} };
+        let reads = 0;
+        platformWs.request = opts => {
+            if (opts.type === 'frontend/router_project_limits/list_requested') return Promise.resolve({ items: [], total: 0 });
+            if (opts.type !== 'frontend/router_project_models/list_requested') throw new Error('Unexpected key creation');
+            if (!reads++) return Promise.reject(new WsTransportError('Offline'));
+            return Promise.resolve({ items: [project], total: 1 });
+        };
+        const stack = await fixture<TestEl>(html`<platform-modal-stack></platform-modal-stack>`);
+        bus.dispatch(CoreEvents.UI_MODAL_OPEN, { kind: 'frontend.api_key_create', props: {
+            preset: 'byok', route: { project: 'support', model, method: 'responses' },
+        } });
+        await elementUpdated(stack);
+        const el = qs(document, 'frontend-create-api-key-modal');
+        const root = shadow(el);
+        await waitUntil(() => Boolean(root.querySelector('[role=alert] platform-button')));
+        qs(root, 'platform-field').dispatchEvent(new CustomEvent('change', { detail: { value: 'Support' } }));
+        await elementUpdated(el);
+        expect(el.validateForm()).to.have.property('grants');
+        qs(root, '[role=alert] platform-button').click();
+        await waitUntil(() => root.querySelectorAll('.grant').length === 20);
+        expect(el.validateForm()).to.deep.equal({});
+        qs(root, '.offers platform-button').click();
+        await elementUpdated(el);
+        expect(root.querySelectorAll('.grant')).to.have.length(25);
+        const list = qs(root, '.offers');
+        expect(list.scrollWidth).to.be.at.most(list.clientWidth + 1);
+        const search = qs(root, '[data-field=grant-search]');
+        search.dispatchEvent(new CustomEvent('change', { detail: { value: 'West team/19 responses' } }));
+        await elementUpdated(el);
+        expect(root.querySelectorAll('.grant')).to.have.length(1);
+        const row = qs(root, '.grant');
+        row.focus();
+        await sendKeys({ press: 'Space' });
+        await elementUpdated(el);
+        expect(el._grants).to.deep.equal({ [model]: ['responses'], 'team/19': ['responses'] });
+        qs(root, '[data-selected-only]').click();
+        await elementUpdated(el);
+        expect(root.querySelectorAll('.grant')).to.have.length(2);
+        bus.dispatch(routerCatalogResource.events.LIST_LOADED, {
+            items: [{ ...project, byok: offers }], total: 1,
+        }, { source: 'system' });
+        await elementUpdated(el);
+        expect(el.formErrors).to.have.property('grants');
+        await el._performSave();
+        expect(el._grants[model]).to.deep.equal(['responses']);
+        qs(root, '.access header platform-button').click();
+        await elementUpdated(el);
+        expect(el._grants).to.deep.equal({});
+        expect(el.validateForm()).to.have.property('grants');
+        expect(reads).to.equal(2);
+    });
+
     for (const [mode, width, locale, theme] of [
         ['byok', 390, 'ru', 'light'], ['managed', 1200, 'ru', 'dark'], ['managed', 320, 'en', 'dark'],
     ] as const) {

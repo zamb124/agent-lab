@@ -14,14 +14,8 @@ import type { RouterRoute } from '@platform/lib/events/reducers/router.js';
 /** Маршрут frontend: контракт роутера плюс владение document meta самой страницей. */
 export interface FrontendRoute extends RouterRoute {
     ownsDocumentMeta?: boolean;
+    routerTab?: boolean;
 }
-
-export const ROUTER_WORKSPACE = [
-    { key: 'ai-router', path: 'ai-router', parent: 'dashboard', titleKey: 'routes.product-ai-router' },
-    { key: 'ai-router-catalog', path: 'ai-router/catalog', parent: 'ai-router', titleKey: 'router_console.catalog' },
-    { key: 'ai-router-keys', path: 'ai-router/keys', parent: 'ai-router', titleKey: 'router_console.keys' },
-    { key: 'ai-router-projects', path: 'ai-router/projects', parent: 'ai-router', titleKey: 'router_console.projects' },
-] as const satisfies readonly FrontendRoute[];
 
 export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'landing',                 path: '',                                                titleKey: 'routes.landing' },
@@ -61,7 +55,10 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'team',                    path: 'team',                     parent: 'dashboard',   titleKey: 'routes.team' },
     { key: 'access',                  path: 'access',                   parent: 'dashboard',   titleKey: 'routes.access' },
     { key: 'namespaces',              path: 'namespaces',               parent: 'dashboard',   titleKey: 'routes.namespaces' },
-    ...ROUTER_WORKSPACE,
+    { key: 'ai-router', path: 'ai-router', parent: 'dashboard', titleKey: 'routes.product-ai-router', routerTab: true },
+    { key: 'ai-router-catalog', path: 'ai-router/catalog', parent: 'ai-router', titleKey: 'router_console.catalog', routerTab: true },
+    { key: 'ai-router-keys', path: 'ai-router/keys', parent: 'ai-router', titleKey: 'router_console.keys', routerTab: true },
+    { key: 'ai-router-projects', path: 'ai-router/projects', parent: 'ai-router', titleKey: 'router_console.projects', routerTab: true },
     { key: 'ai-router-models', path: 'ai-router/models', parent: 'ai-router', titleKey: 'console_sidebar.inference_service' },
     { key: 'ai-router-providers',     path: 'ai-router/providers',      parent: 'ai-router',   titleKey: 'settings_page.tab_ai_providers' },
     { key: 'api-keys',                path: 'api-keys',                 parent: 'dashboard',   titleKey: 'routes.api-keys' },
@@ -76,6 +73,10 @@ export const FRONTEND_ROUTES: FrontendRoute[] = [
     { key: 'crawl-report',            path: 'crawl-report',             parent: 'dashboard',   titleKey: 'routes.crawl-report' },
     { key: 'platform-billing',        path: 'platform-billing',         parent: 'dashboard',   titleKey: 'routes.platform-billing' },
 ];
+
+export const ROUTER_WORKSPACE = FRONTEND_ROUTES.filter(
+    (route): route is FrontendRoute & { titleKey: string } => route.routerTab === true && !!route.titleKey,
+);
 
 /**
  * Корневой предок маршрута по цепочке parent. Неизвестный parent — падение:

@@ -12,7 +12,7 @@ description: "Choose a project model, issue a BYOK or Managed key and check acce
 
 ## 1. Choose a model and method
 
-As a company admin, open [Linnex AI Router](/ai-router). Under **Project models**, set **Payment** to **BYOK · Your key** or **Managed · Company balance**. Search by connection name, provider ID or project. For this guide, select **chat/completions** next to the model.
+As a company admin, open [Linnex AI Router](/ai-router/catalog). Under **Project models**, set **Payment** to **BYOK · Your key** or **Managed · Company balance**. Search by connection name, provider ID or project. For this guide, select **chat/completions** next to the model.
 
 The same model ID can appear more than once. Check the project, provider and method on the same row. For BYOK, select a connection to open its details. You can also search by connection ID.
 
@@ -23,6 +23,10 @@ Combine search terms. For example, `support BYOK chat` finds chat methods with `
 Select a saved connection name to open its own page. Share that link with a teammate who administers the same company. Keep the provider key private.
 
 ## 2. Issue an application key
+
+Starting from [application keys](/ai-router/keys)? Choose a billing mode and project. Under **Model access**, search for a model or provider and select each method you need. For example, select `chat/completions` for one model and `embeddings` for another. The key gets exactly those two permissions.
+
+Select **Selected** to review the entire selection, including rows hidden by search. Changing the project or billing mode clears permissions and the spending limit. If the catalog is empty, open **All connections** and check the route. You must choose a method to issue a key.
 
 Name the key and review the project, model, method and expiry. Confirm creation. The secret is shown once. Save it in your application’s secret store.
 
@@ -59,7 +63,7 @@ Read the generated text in `choices[0].message.content`. Check model counters un
 
 ## Choose a model by task and context window
 
-In the [console](/ai-router), open **Project models** and select **Model task**. On mobile, the task selector is below the search box. Choose a method in the model row to create a key for that method. Check `allowed_methods` and `capabilities` in `GET /v1/models` for the permissions of that specific key.
+In the [console](/ai-router/catalog), open **Project models** and select **Model task**. On mobile, the task selector is below the search box. Choose a method in the model row to create a key for that method. Check `allowed_methods` and `capabilities` in `GET /v1/models` for the permissions of that specific key.
 
 **For a long conversation**, set **Min. context (tokens)**. Only methods with a known window at least that large will appear. Choose **Any** to include models whose context window is unknown.
 

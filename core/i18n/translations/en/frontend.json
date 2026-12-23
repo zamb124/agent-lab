@@ -1270,6 +1270,7 @@
     "save": "Save limits"
   },
   "router_console": {
+    "today": "Today · UTC",
     "overview": "Overview",
     "catalog": "Catalog",
     "keys": "Keys",

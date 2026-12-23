@@ -34,6 +34,16 @@ function readImageParameter(name: string, rule: unknown): RouterImageParameter {
     throw new TypeError('Invalid Router image parameter');
 }
 
+/** All query words may match across different fields of one offer. */
+export function routerOfferSearch(query: string) {
+    const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return (...fields: string[]) => {
+        if (!terms.length) return true;
+        const text = fields.join(' ').toLowerCase();
+        return terms.every(term => text.includes(term));
+    };
+}
+
 export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatalog {
     const { project_id } = row;
     if (typeof project_id !== 'string' || !project_id) throw new TypeError('Missing Router project');

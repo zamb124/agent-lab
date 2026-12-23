@@ -10,14 +10,14 @@ import { html, css, nothing } from 'lit';
 import { PlatformFormModal } from '@platform/lib/components/glass-form-modal.js';
 import { registerModalKind } from '@platform/lib/utils/modal-registry.js';
 import '@platform/lib/components/fields/platform-field.js';
-import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
+import type { CSSResultGroup, PropertyDeclarations, PropertyValues } from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
 import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
 import { PROVIDER_SETTINGS_PATH } from '@platform/lib/components/llm/model-choice.js';
-import { validDailyAmount } from '../_helpers/router-key.js';
+import { routerOfferSearch, validDailyAmount } from '../_helpers/router-key.js';
 
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
 
@@ -39,7 +39,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         css`
             .router-form { display: grid; gap: var(--space-3); overflow-wrap: anywhere; }
             .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
-            .key-terms > * { min-width: 0; }
+            .key-terms > * { min-width: 0; margin-block: 0; }
             .access { display: grid; gap: var(--space-2); min-width: 0; }
             .access header, .grant { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
             .access header { justify-content: space-between; color: var(--text-secondary); font-size: var(--text-sm); }
@@ -96,14 +96,11 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this._name = '';
         this._mode = 'platform';
         this._project = '';
-        this._grants = {};
-        this._query = '';
-        this._selectedOnly = false;
-        this._visible = 20;
+        this._clearAccess();
         this._limit = '';
         this._days = '30';
         this._scopes = new Set();
-        this.size = 'md';
+        this.size = 'lg';
         this._keys = this.useResource('frontend/api_keys');
     }
     private _keys: ResourceController;
@@ -131,7 +128,15 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         super.willUpdate(changed);
         this.title = this.t('api_key_modal.header_create');
         if (this.preset && this.preset !== 'memory') this.title += ' · ' + this.t('router_console.' + this.preset);
-        if (Object.keys(this.formErrors).length) this.formErrors = this.validateForm();
+        const errors = this.validateForm();
+        const feedback: Record<string, string> = {};
+        for (const [field, error] of Object.entries(errors)) {
+            if (this.formErrors[field] || field === 'limit'
+                || (field === 'grants' && Object.keys(this._grants).length && !this._catalog.refreshing)) {
+                feedback[field] = error;
+            }
+        }
+        this.formErrors = feedback;
     }
 
     private _clearAccess() {
@@ -232,15 +237,12 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             <a href=${PROVIDER_SETTINGS_PATH} target="_blank" rel="noopener">${this.t('router_console.connections')}</a>
             <platform-button variant="ghost" @click=${() => this._catalog.load()}>${this.t('router_limits.refresh')}</platform-button>
         </div>`;
-        const terms = this._query.toLowerCase().split(/\s+/).filter(Boolean);
+        const matches = routerOfferSearch(this._query);
         const selected = (model: string, method: RouterMethod) =>
             Object.hasOwn(this._grants, model) && this._grants[model]?.includes(method);
         const rows = offers.flatMap(([model, methods]) => methods
             .filter(item => !this._selectedOnly || selected(model, item.method))
-            .filter(item => {
-                const text = [model, item.method, item.provider_label, item.provider].join(' ').toLowerCase();
-                return terms.every(term => text.includes(term));
-            })
+            .filter(item => matches(model, item.method, item.provider_label, item.provider))
             .map(item => ({ model, ...item })));
         const count = Object.values(this._grants).reduce((total, permissions) => total + permissions.length, 0);
         return html`<section class="access">
@@ -256,7 +258,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                 ${count ? html`<platform-button density="compact" variant="ghost"
                     @click=${() => { this._clearAccess(); this.isDirty = true; }}>${this.t('api_key_modal.clear')}</platform-button>` : nothing}
             </header>
-            ${offers.length > 1 || offers.some(([, methods]) => methods.length > 5) ? html`<platform-field data-field="grant-search" type="string" input-type="search" mode="edit"
+            ${this._query || offers.length > 1 || offers.some(([, methods]) => methods.length > 5) ? html`
+                <platform-field data-field="grant-search" type="string" input-type="search" mode="edit"
                 .placeholder=${this.t('api_key_modal.search')} .value=${this._query}
                 @change=${(event: CustomEvent<{ value: string }>) => {
                     this._query = event.detail.value;
@@ -337,40 +340,42 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     override renderBody() {
         return html`
             <form class=${this._mode === 'platform' ? '' : 'form-grid router-form'} @submit=${this._onSubmit}>
-                <div class="form-group">
-                    <platform-field
-                        type="string"
-                        mode="edit"
-                        label=${this.t('api_key_modal.label_name')}
-                        placeholder=${this.t('api_key_modal.placeholder_name')}
-                        .value=${this._name}
-                        .error=${this.fieldError('name')}
-                        @change=${(e: CustomEvent) => {
-                            if (!e.detail || typeof e.detail.value !== 'string') {
-                                throw new Error('api-key-create: name expects detail.value string');
-                            }
-                            this._name = e.detail.value;
-                            this.isDirty = true;
-                        }}
-                    ></platform-field>
+                <div class="key-terms">
+                    <div class="form-group">
+                        <platform-field
+                            type="string"
+                            mode="edit"
+                            label=${this.t('api_key_modal.label_name')}
+                            placeholder=${this.t('api_key_modal.placeholder_name')}
+                            .value=${this._name}
+                            .error=${this.fieldError('name')}
+                            @change=${(e: CustomEvent) => {
+                                if (!e.detail || typeof e.detail.value !== 'string') {
+                                    throw new Error('api-key-create: name expects detail.value string');
+                                }
+                                this._name = e.detail.value;
+                                this.isDirty = true;
+                            }}
+                        ></platform-field>
+                    </div>
+                    ${this.preset ? nothing : html`<div class="form-group">
+                        <platform-field type="enum" mode="edit" data-field="mode"
+                            .label=${this.t('api_key_modal.mode')} .value=${this._mode}
+                            .config=${{ values: ['platform', 'byok', 'managed'].map(value => ({
+                                value, label: this.t('api_key_modal.' + value),
+                            })) }}
+                            @change=${(e: CustomEvent<{ value: KeyMode }>) => {
+                                if (this._mode === 'platform' && e.detail.value !== 'platform') this._loadProjects();
+                                if (this._mode !== e.detail.value) {
+                                    this._clearAccess();
+                                    this._project = '';
+                                    this._limit = '';
+                                }
+                                this._mode = e.detail.value;
+                                this.isDirty = true;
+                            }}></platform-field>
+                    </div>`}
                 </div>
-                ${this.preset ? nothing : html`<div class="form-group">
-                    <platform-field type="enum" mode="edit" data-field="mode"
-                        .label=${this.t('api_key_modal.mode')} .value=${this._mode}
-                        .config=${{ values: ['platform', 'byok', 'managed'].map(value => ({
-                            value, label: this.t('api_key_modal.' + value),
-                        })) }}
-                        @change=${(e: CustomEvent<{ value: KeyMode }>) => {
-                            if (this._mode === 'platform' && e.detail.value !== 'platform') this._loadProjects();
-                            if (this._mode !== e.detail.value) {
-                                this._clearAccess();
-                                this._project = '';
-                                this._limit = '';
-                            }
-                            this._mode = e.detail.value;
-                            this.isDirty = true;
-                        }}></platform-field>
-                </div>`}
                 ${this._mode !== 'platform' ? this._routerFields() : html`<div class="form-group">
                     <label class="form-label">${this.t('api_key_modal.label_scopes')}</label>
                     <div class="scopes-list">

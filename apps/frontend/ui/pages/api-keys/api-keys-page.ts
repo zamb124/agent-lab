@@ -28,6 +28,7 @@ import type { CSSResultGroup, PropertyValues, TemplateResult } from 'lit';
 import type { ControllerFor } from '@platform/lib/base/use-resource.js';
 import { RouterMethodGroups, type ApiKeyListItem, type RouterActivityItem, type Money, type RouterMethod, type RouterProjectMethod } from '@platform/lib/events/wire/frontend.gen.js';
 
+import { routerOfferSearch } from '../../_helpers/router-key.js';
 import { ROUTER_WORKSPACE } from '../../app/frontend-routes.js';
 
 const PROJECT_PAGE_SIZE = 6;
@@ -61,7 +62,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     private readonly _catalog = this.useResource('frontend/router_project_models');
     declare _projectQuery: string;
     declare _projectCount: number;
-    declare section: typeof ROUTER_WORKSPACE[number]['key'] | 'api-keys';
+    declare section: 'ai-router' | 'ai-router-catalog' | 'ai-router-keys' | 'ai-router-projects' | 'api-keys';
     declare _keyQuery: string;
 
     static override styles: CSSResultGroup = [
@@ -82,6 +83,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                 margin-block: var(--space-4);
             }
             .key-modes article {
+                min-width: 0; overflow-wrap: anywhere;
                 display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3);
                 padding: var(--space-5);
                 background: var(--glass-solid-medium);
@@ -550,7 +552,6 @@ export class FrontendApiKeysPage extends PlatformPage {
                     <a href=${'/' + path} aria-current=${this.section === key ? 'page' : nothing}>
                         ${this.t(key === 'ai-router' ? 'router_console.overview' : titleKey)}
                     </a>`)}
-                <a href=${PROVIDER_SETTINGS_PATH}>${this.t('router_console.connections')}</a>
             </nav>`;
     }
 
@@ -561,15 +562,22 @@ export class FrontendApiKeysPage extends PlatformPage {
                 <article>
                     <h2>${this.t('router_console.start')}</h2>
                     <p>${this.t('router_console.select_method')}</p>
-                    <a class="btn btn-primary" href="/ai-router/catalog">${this.t('router_console.models')}</a>
+                    <div class="mode-actions">
+                        <a class="btn btn-primary" href="/ai-router/catalog">${this.t('router_console.catalog')}</a>
+                        <a href=${PROVIDER_SETTINGS_PATH}>${this.t('router_console.connections')}</a>
+                    </div>
                 </article>
                 <article>
-                    <h2>${this.t('router_limits.heading')}</h2>
+                    <h2>${this.t('router_console.today')}</h2>
                     ${error ? html`<p role="alert">${this.t('router_limits.load_failed')}</p>`
                         : loading ? html`<platform-empty-state loading></platform-empty-state>`
                         : items.length ? items.slice(0, 3).map(project => html`
-                            <p><strong>${project.project_id}</strong> · BYOK ${project.byok_admissions}
-                                · Managed ${this._amount(project.managed.charged_rub)}</p>`)
+                            <div>
+                                <strong>${project.project_id}</strong>
+                                <p>BYOK · ${this.t('router_limits.admitted')} · ${project.byok_admissions}</p>
+                                <p>Managed · ${this.t('api_keys_page.charged')} · ${this._amount(project.managed.charged_rub)}
+                                    · ${this.t('api_keys_page.held')} · ${this._amount(project.managed.held_rub)}</p>
+                            </div>`)
                         : html`<p>${this.t('router_console.no_projects')}</p>`}
                     <a class="btn btn-secondary" href="/ai-router/projects">${this.t('router_console.projects')}</a>
                 </article>
@@ -621,7 +629,7 @@ export class FrontendApiKeysPage extends PlatformPage {
     private _modelCatalog() {
         const { items, loading, refreshing, error } = this._catalog;
         const busy = loading || refreshing;
-        const terms = this._catalogQuery.toLowerCase().split(/\s+/).filter(Boolean);
+        const search = routerOfferSearch(this._catalogQuery);
         const task = (method: RouterMethod) => this.t('settings_page.ai_providers.cap_' + RouterMethodGroups[method]);
         const models = items.flatMap(row => (['byok', 'managed'] as const).flatMap(preset =>
             Object.entries(row[preset]).flatMap(([model, offers]) => {
@@ -642,13 +650,11 @@ export class FrontendApiKeysPage extends PlatformPage {
         if (minimum) contexts.add(minimum);
         const matches = models.flatMap(({ project, preset, model, provider, label, connection, methods }) => {
             if (this._catalogMode && preset !== this._catalogMode) return [];
-            const scope = [project, preset, model, provider, label].join(' ').toLowerCase();
             const available = methods.filter(({ method, context_length }) => {
                 if (context_length) contexts.add(context_length);
                 if (minimum && (!context_length || context_length < minimum)) return false;
                 if (this._catalogTask && RouterMethodGroups[method] !== this._catalogTask) return false;
-                const text = [scope, method, task(method)].join(' ').toLowerCase();
-                return terms.every(term => text.includes(term));
+                return search(project, preset, model, provider, label, method, task(method));
             });
             return available.length ? [{ project, preset, model, provider, label, connection, methods: available }] : [];
         });
@@ -716,7 +722,7 @@ export class FrontendApiKeysPage extends PlatformPage {
                     </platform-filter-bar>
                     ${matches.length ? '' : html`<div class="empty-action">
                         <p role="status">${this.t(!models.length ? 'router_console.activation'
-                            : terms.length || this._catalogMode || minimum ? 'router_console.no_models' : 'router_console.no_task_models')}</p>
+                            : this._catalogQuery.trim() || this._catalogMode || minimum ? 'router_console.no_models' : 'router_console.no_task_models')}</p>
                         <a href=${providerSettingsPath(this._catalogTask)}>${this.t('router_console.view_connections')}</a>
                         ${this._catalogTask || this._catalogQuery || this._catalogMode || minimum ? html`
                             <platform-button variant="ghost" data-action="clear-model-search"
