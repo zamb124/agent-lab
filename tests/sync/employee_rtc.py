@@ -138,7 +138,7 @@ async def wait_phase(
     speaker: str = "",
     *,
     timeout: int = 12,
-    after_replay: bool = False,
+    from_undelivered: bool = False,
 ) -> None:
     state = {}
     try:
@@ -152,7 +152,12 @@ async def wait_phase(
                         assert state["speaker"] == speaker
                         return
                     assert state["phase"] != "failed", state
-                    assert after_replay or state["phase"] != "undelivered", state
+                    # RPC completion can precede the first metadata update on this participant.
+                    # Once it changes, returning to undelivered is a new failure.
+                    if state["phase"] == "undelivered":
+                        assert from_undelivered, state
+                    else:
+                        from_undelivered = False
                 await asyncio.sleep(0.04)
     except TimeoutError as exc:
         raise AssertionError(f"{uid} expected {phase}, last state {state}") from exc

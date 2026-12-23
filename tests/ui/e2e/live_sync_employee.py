@@ -67,7 +67,7 @@ async def test_employee_worktracker_receipt_before_audio(
         async with connected(http, call_id, accept=True) as member, microphone(member) as mic:
             await wait_phase(member, uid, "idle")
             assert await command(member, uid, "start") == "ok"
-            await wait_phase(member, uid, "listening", speaker)
+            await wait_phase(member, uid, "listening", speaker, from_undelivered=True)
             tile = overlay.locator(f'[data-tile-key="{uid}"]')
             stop = tile.locator('.employee-actions button:has(platform-icon[name="stop"])')
             await expect(stop).to_be_visible()

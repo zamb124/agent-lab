@@ -166,6 +166,7 @@ Postgres теста: `max_connections=800`, `shm_size: 1g`, данные в name
 
 - **Полный E2E flows** (webhook → `process_flow_task` → LLM → channel HTTP): без `real_taskiq`; `sync_tools` исполняет доставку `FlowDispatch` in-process, ответы — `mock_llm_redis`. Доставку через брокер и webhook проверять с `real_taskiq` и реальным HTTP.
 - **Воркер с MockLLM** (`@pytest.mark.real_taskiq` + `mock_llm_redis`): воркер читает FIFO после `init_worker_testing_mock_llm` (`core/tasks/worker_bootstrap.py`) на старте; пример — `tests/rag/test_index_file_extract_e2e.py` (+ `rag_worker`).
+- **Консоль Router**. Сохрани отдельный тест пустого каталога. Для сквозного пути проведи браузер и Rust через один Frontend, сверь каталог SDK с выбором в форме, квитанцию по ID запроса и отсутствие отправки после отзыва. Не добавляй тестовых маршрутов в продукт.
 - **Эмбеддинги RAG** проходят через Router с контекстом участника компании. Фикстура `rag_provider_pgvector` использует `Principal.context()`. Тестовый Inference с `backend=placeholder` вычисляет детерминированные векторы без внешнего API.
 - **Исполняемый `llm_node` с MockLLM** — эталон `tests/flows/core/tools/test_google_docs_emulator_llm.py`.
 - **Handoff** — матрица и порядок очереди MockLLM → `handoff.mdc`; Flow UI conformance → `flow_ui.mdc`; A2A conformance (`tests/flows/a2a_conformance/`) → `a2a.mdc`.

@@ -197,7 +197,7 @@ async def speak_and_listen(
             assert await command(room, uid, "replay", reply_id="stale") == "unavailable"
             assert await command(room, uid, "replay", reply_id=reply_id) == "ok"
             assert await command(room, uid, "replay", reply_id=reply_id) == "busy"
-            await wait_phase(room, uid, "synthesizing", speaker, after_replay=True)
+            await wait_phase(room, uid, "synthesizing", speaker, from_undelivered=True)
             phases["replay"] = round(monotonic() - sent, 2)
         await wait_phase(room, uid, "speaking", speaker, timeout=150)
         assert json.loads(room.remote_participants[uid].metadata)["created_count"] == created_count
@@ -422,7 +422,7 @@ async def test_interrupted_task_reply_replays_without_repeating_action(
             async with observe_reply(host, uid) as repeated:
                 started = monotonic()
                 assert await command(member, uid, "replay", reply_id=reply_id) == "ok"
-                await wait_phase(member, uid, "speaking", sync_user2_id, after_replay=True)
+                await wait_phase(member, uid, "speaking", sync_user2_id, from_undelivered=True)
                 await wait_phase(member, uid, "idle", timeout=30)
             assert repeated.first is not None
             received = repeated.wav()
@@ -463,8 +463,8 @@ async def test_interrupted_task_reply_replays_without_repeating_action(
             result = await sync_client_http.post(path, json={"guest_name": "Sync test user2"})
             data = result.raise_for_status().json()
             async with livekit_room(data["livekit_url"], data["livekit_token"]) as visitor:
-                await wait_phase(member, uid, expected_phase, after_replay=True)
-                await wait_phase(visitor, uid, expected_phase, after_replay=True)
+                await wait_phase(member, uid, expected_phase, from_undelivered=True)
+                await wait_phase(visitor, uid, expected_phase, from_undelivered=True)
                 assert not visitor.remote_participants[uid].track_publications
                 assert json.loads(visitor.remote_participants[uid].metadata)["created_count"] == 0
                 assert await command(visitor, uid, "replay", reply_id=reply_id) == "forbidden"
