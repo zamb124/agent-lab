@@ -12,7 +12,8 @@ from apps.inference.catalog import sync_seed_entries
 from apps.inference.inference_http_schemas import VADSegmentsResponseBody
 from apps.inference.runtime import Runtime
 from apps.inference.worker_registry import resolved_enabled_workers
-from core.ai.inference import KINDS, Method, invoke, wait_for_router
+from core.ai.inference import invoke, wait_for_router
+from core.ai.inference_contracts import KINDS, Method
 from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody, RerankResponseBody
 from core.logging import get_logger
 from core.models.inference_model import InferenceModel, InferenceModelStatus

@@ -10,7 +10,7 @@ from transformers import Qwen3Config, Qwen3ForCausalLM
 
 from apps.inference.runtime import Runtime
 from apps.inference.scheduler import Overloaded
-from core.ai.inference import Intent, Method, Permit, Purpose
+from core.ai.inference_contracts import Intent, Method, Permit, Purpose
 from core.ai.retrieval_contracts import OpenAIEmbeddingsResponseBody
 from core.config.models import InferenceInfraConfig, InferenceTextModelEntry
 from core.types import parse_json_object

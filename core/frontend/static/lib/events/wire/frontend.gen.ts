@@ -2107,8 +2107,7 @@ export interface RouterImageParameter {
 export interface RouterKeyPolicy {
     "project_id": RouterProjectId;
     "billing_mode": "byok" | "managed";
-    "models": ModelName[];
-    "methods": RouterMethod[];
+    "grants": Record<string, RouterMethod[]>;
     "expires_at": string;
     "daily_limit_rub"?: RouterDailyLimit | null | undefined;
     [key: string]: unknown;

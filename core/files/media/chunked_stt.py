@@ -8,7 +8,7 @@ from pathlib import Path
 
 import httpx2
 
-from core.ai.inference import MAX_AUDIO_BYTES
+from core.ai.inference_contracts import MAX_AUDIO_BYTES
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
 from core.clients.voice_logging import log_voice_stt_response
 from core.config import get_settings

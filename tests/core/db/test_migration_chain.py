@@ -688,3 +688,36 @@ async def test_router_graph_transport_migration(chain_database: ChainDatabase) -
         assert original == await connection.fetchval("SELECT xmin::text FROM flows")
     finally:
         await connection.close()
+
+
+@pytest.mark.asyncio
+async def test_router_key_grants_require_owner_review_for_ambiguous_pairs(chain_database: ChainDatabase) -> None:
+    from asyncpg.exceptions import RaiseError
+
+    migration = _migration("migrations.shared.0050_router_key_grants")
+    connection = await open_postgres_connection(chain_database.url, command_timeout=_COMMAND_TIMEOUT_SECONDS)
+    try:
+        _ = await connection.execute("""
+            CREATE TABLE api_keys (id int PRIMARY KEY, router_policy jsonb, revoked bool NOT NULL DEFAULT false);
+            INSERT INTO api_keys (id, router_policy) VALUES
+                (1, NULL),
+                (2, '{"models":["a","b"],"methods":["responses"],"project_id":"support"}'),
+                (3, '{"models":["a"],"methods":["responses","embeddings"]}'),
+                (4, '{"models":["a","b"],"methods":["responses","embeddings"]}');
+        """)
+        with pytest.raises(RaiseError, match="Review multi-model"):
+            await _apply_sql(connection, migration.upgrade)
+        assert await connection.fetchval("SELECT router_policy ? 'models' FROM api_keys WHERE id=2")
+        _ = await connection.execute("UPDATE api_keys SET revoked=true WHERE id=4")
+        await _apply_sql(connection, migration.upgrade)
+        await _apply_sql(connection, migration.upgrade)
+        assert await connection.fetchval("""
+            SELECT bool_and(CASE id
+                WHEN 1 THEN router_policy IS NULL
+                WHEN 2 THEN router_policy='{"grants":{"a":["responses"],"b":["responses"]},"project_id":"support"}'
+                WHEN 3 THEN router_policy='{"grants":{"a":["responses","embeddings"]}}'
+                WHEN 4 THEN revoked AND router_policy ? 'grants'
+            END) FROM api_keys
+        """)
+    finally:
+        await connection.close()

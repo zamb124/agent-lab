@@ -149,7 +149,9 @@ async def test_byok_application_uses_only_requested_backups(
     origin, sends, _ = router_control_url
     before = await _application_counts(application_url)
     models = ["test/busy", "test/chat"]
-    record, secret = await issue_application_key(frontend_client, auth_headers, {**policy("byok"), "models": models})
+    record, secret = await issue_application_key(
+        frontend_client, auth_headers, {**policy("byok"), "grants": {name: ["chat/completions"] for name in models}},
+    )
     backup = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
         model_id=models[1], methods=["chat/completions"], revision="backup",
@@ -198,7 +200,7 @@ async def test_builtin_byok_catalog_respects_status_and_method_context(
 ) -> None:
     origin, sends, _ = router_control_url
     record, secret = await issue_application_key(
-        frontend_client, auth_headers, {**policy("byok"), "methods": ["chat/completions", "responses"]},
+        frontend_client, auth_headers, {**policy("byok"), "grants": {"test/chat": ["chat/completions", "responses"]}},
     )
     item = AIModelRecord(
         provider=provider, model_id=uuid4().hex, availability_status="disabled",
@@ -553,7 +555,7 @@ async def test_managed_image_catalog_and_billing(
     origin, sends, _ = router_control_url
     model = "test/image"
     owner, secret = await issue_application_key(frontend_client, auth_headers, {
-        **policy("managed"), "models": [model], "methods": ["images/generations", "images/edits"],
+        **policy("managed"), "grants": {model: ["images/generations", "images/edits"]},
     })
     _ = await Company.objects.filter(company_id=owner.company_id).update(
         tariff_plan=TariffPlan.BASIC, balance=10, monthly_budget=0,
@@ -693,7 +695,7 @@ async def test_native_byok_connection(
     model = "test/opus" if claude else "custom-gemini"
     methods: list[RouterMethod] = ["messages"] if claude else ["generateContent", "streamGenerateContent"]
     record, secret = await issue_application_key(
-        frontend_client, auth_headers, {**policy("byok"), "models": [model], "methods": methods},
+        frontend_client, auth_headers, {**policy("byok"), "grants": {model: methods}},
     )
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
@@ -746,7 +748,7 @@ async def test_custom_media_connection_lifecycle(
     assert saved.status_code == 200
     model = "lab/media"
     record, secret = await issue_application_key(
-        frontend_client, auth_headers, {**policy("byok"), "models": [model], "methods": methods},
+        frontend_client, auth_headers, {**policy("byok"), "grants": {model: methods}},
     )
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by,
@@ -793,7 +795,9 @@ async def test_custom_media_connection_lifecycle(
 
 
 @pytest.mark.parametrize("change", [
-    {"models": []}, {"models": ["*"]}, {"models": ["a", "a"]}, {"methods": ["unknown"]},
+    {"grants": {" a": ["responses"]}}, {"grants": {}}, {"grants": {"*": ["responses"]}}, {"grants": {"a": []}},
+    {"grants": {"a": ["responses", "responses"]}}, {"grants": {"a": ["unknown"]}},
+    {"models": ["test/chat"], "methods": ["responses"]},
     {"project_id": ""}, {"daily_limit_rub": 1}, {"expires_at": "2020-01-01T00:00:00Z"},
 ])
 async def test_invalid_policy(

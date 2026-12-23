@@ -65,7 +65,7 @@ def test_embeddings_require_finite_values(invalid: object) -> None:
 async def test_company_embeddings_sign_owner_and_preserve_input_order(
     emulator_server: EmulatorServer, provider: str, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from core.ai.inference import Intent, wire_digest
+    from core.ai.inference_contracts import Intent, wire_digest
     from core.capabilities.tokens import verify_execution_claims
 
     app = FastAPI()

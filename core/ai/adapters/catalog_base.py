@@ -10,7 +10,8 @@ from typing import Literal, override
 from httpx2 import HTTPError
 
 from core.ai.adapters.base import AIProviderAdapter
-from core.ai.inference import dimension_probe, invoke, router_root
+from core.ai.inference import invoke, router_root
+from core.ai.inference_contracts import dimension_probe
 from core.ai.models import AIModelRecord
 from core.ai.platform_config import AiPlatformConfig
 from core.ai.provider_error import router_error_code

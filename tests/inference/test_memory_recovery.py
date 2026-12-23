@@ -13,7 +13,7 @@ from apps.inference.embedding.engines import LocalEmbeddingEngine
 from apps.inference.model_ops import report_memory_failures
 from apps.inference.runtime import Runtime
 from apps.inference.scheduler import Overloaded
-from core.ai.inference import Intent, Permit
+from core.ai.inference_contracts import Intent, Permit
 from core.config.models import InferenceInfraConfig
 from core.models.inference_model import InferenceModel
 

@@ -6,7 +6,14 @@ from urllib.parse import quote, urlencode
 from uuid import UUID
 
 from core.ai.company_settings.schema import CompanyAIProviders
-from core.ai.inference import KINDS, Intent, Permit, dimension_probe, json_body, wire_digest
+from core.ai.inference_contracts import (
+    KINDS,
+    Intent,
+    Permit,
+    dimension_probe,
+    json_body,
+    wire_digest,
+)
 from core.ai.platform_config import require_ai_platform
 from core.ai.providers import (
     EMBEDDING_PROVIDER_SLUGS,

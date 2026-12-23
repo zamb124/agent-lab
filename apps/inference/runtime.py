@@ -26,7 +26,7 @@ from apps.inference.shared import InputTooLong, resolve_torch_device
 from apps.inference.stt.engines import LocalSTTEngine, STTTranscriptionInput
 from apps.inference.tts.engines import LocalTTSEngine, parse_tts_body
 from apps.inference.vad.engines import LocalVADEngine, VADDetectionInput
-from core.ai.inference import KINDS, Permit
+from core.ai.inference_contracts import KINDS, Permit
 from core.config.models import InferenceInfraConfig, InferenceSTTModelEntry
 from core.models.inference_model import (
     INFERENCE_MODEL_KINDS,

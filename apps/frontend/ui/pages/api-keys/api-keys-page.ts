@@ -500,9 +500,9 @@ export class FrontendApiKeysPage extends PlatformPage {
                             ${formatPlatformDateTime(policy.expires_at, this.platformLocale)}</small>
                         ${this._budget(k)}
                         <details>
-                            <summary>${this.t('api_keys_page.access')} (${policy.models.length} / ${policy.methods.length})</summary>
-                            <div>${policy.methods.join(', ')}</div>
-                            <div>${policy.models.join(', ')}</div>
+                            <summary>${this.t('api_keys_page.access')} (${Object.keys(policy.grants).length})</summary>
+                            ${Object.entries(policy.grants).map(([model, methods]) => html`
+                                <div><strong>${model}</strong><small>${methods.join(' · ')}</small></div>`)}
                         </details>
                     </div>` : html`<div class="scopes-cell">
                         ${k.scopes.map(s => html`<span class="scope-tag">${s}</span>`)}

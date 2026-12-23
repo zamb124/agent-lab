@@ -350,24 +350,35 @@ describe('Router application grants', function () {
             }
             await change('name', 'Support');
             await change('mode', 'managed');
+            await waitUntil(() => Boolean(root.querySelector('[data-field=project]')));
+            await change('project', 'support');
             await change('limit', '20,50');
             await change('mode', mode);
+            expect(qs(root, '[data-field=project]').type).to.equal('enum');
+            expect(qs(root, '[data-field=project]').config.values).to.deep.equal(['support']);
             await change('project', 'support');
             await waitUntil(() => root.textContent?.includes(mode === 'byok' ? '69' : '46') === true);
-            expect(qs(root, '[data-field=project]').suggestions).to.include('support');
-            await change('models', 'test/Chat, ve');
-            expect(qs(root, '[data-field=models]').suggestions).to.deep.equal([
-                { value: 'test/Chat, test/Vector', label: 'embeddings' },
-            ]);
-            await change('models', '*');
+            expect(root.querySelector('[data-field=models]')).to.equal(null);
             await el._performSave();
             expect(requests).to.have.length(0);
-            await change('models', 'test/Chat, test/Chat');
-            qs(root, '[data-field=models]').dispatchEvent(new FocusEvent('focusout'));
+            async function toggle(method: string) {
+                qs(root, `[data-method="${method}"]`).click();
+                await elementUpdated(el);
+            }
+            await toggle('chat/completions');
+            await change('grant-search', 'vector');
+            expect(root.querySelectorAll('[data-method]')).to.have.length(1);
+            await toggle('embeddings');
+            expect(el._grants).to.deep.equal({ 'test/Chat': ['chat/completions'], 'test/Vector': ['embeddings'] });
+            await toggle('embeddings');
+            await change('grant-search', '');
+            await toggle('responses');
+            expect(root.querySelectorAll('.grant[aria-pressed=true]')).to.have.length(2);
+            qs(root, '[data-selected-only]').click();
             await elementUpdated(el);
-            expect(qs(root, '[data-field=models]').value).to.equal('test/Chat');
-            expect(qs(root, '[data-model-methods]').textContent).to.contain('chat/completions · responses');
-            await change('methods', ['chat/completions', 'responses']);
+            expect(root.querySelectorAll('[data-method]')).to.have.length(2);
+            qs(root, '[data-selected-only]').click();
+            await elementUpdated(el);
             expect(el.formErrors).to.deep.equal({});
             await aTimeout(300);
             await sendKeys({ press: 'Tab' });
@@ -386,7 +397,7 @@ describe('Router application grants', function () {
             if (!record) throw new Error('Missing created key');
             expect(record.scopes).to.deep.equal(['router:invoke']);
             expect(record.router_policy?.billing_mode).to.equal(mode);
-            expect(record.router_policy?.models).to.deep.equal(['test/Chat']);
+            expect(record.router_policy?.grants).to.deep.equal({ 'test/Chat': ['chat/completions', 'responses'] });
             expect(record.router_policy?.daily_limit_rub).to.equal(mode === 'managed' ? '20.50' : undefined);
             expect(record).not.to.have.property('secret');
             expect(state.lastSecret?.secret).to.equal('once');
@@ -640,8 +651,7 @@ describe('Router application grants', function () {
             const selected = qs(document, 'frontend-create-api-key-modal');
             await elementUpdated(selected);
             expect(selected._project).to.equal('support');
-            expect(selected._models).to.equal('test/Chat');
-            expect(selected._methods).to.deep.equal(['responses']);
+            expect(selected._grants).to.deep.equal({ 'test/Chat': ['responses'] });
             expect(selected._mode).to.equal(mode);
             qs(shadow(selected), '.form-footer platform-button[variant=ghost]').click();
             await waitUntil(() => !document.querySelector('frontend-create-api-key-modal'));
@@ -797,12 +807,10 @@ describe('Router application grants', function () {
             await elementUpdated(next);
             expect(next._mode).to.equal(mode);
             const reopened = shadow(next);
+            await waitUntil(() => Boolean(reopened.querySelector('[data-field=project]')));
             qs(reopened, '[data-field=project]').dispatchEvent(new CustomEvent('change', { detail: { value: 'support' } }));
-            await waitUntil(() => qs(reopened, '[data-field=models]').suggestions.length === 2);
-            expect(qs(reopened, '[data-field=models]').suggestions).to.deep.equal([
-                { value: 'test/Chat', label: 'chat/completions · responses' },
-                { value: 'test/Vector', label: 'embeddings' },
-            ]);
+            await waitUntil(() => reopened.querySelectorAll('[data-method]').length === 3);
+            expect(next._grants).to.deep.equal({});
             expect(shadow(next).querySelector('[data-field=mode]')).to.equal(null);
         });
     }

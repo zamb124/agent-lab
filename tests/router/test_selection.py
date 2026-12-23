@@ -45,6 +45,36 @@ def test_matching_alias_and_version_do_not_establish_equivalence() -> None:
             _ = RouterDeployment(service_token=SecretStr(SERVICE_TOKEN), network="test", routes=routes)
 
 
+async def test_new_project_methods_do_not_expand_grants(
+    frontend_client: AsyncClient, frontend_di: FrontendDi, auth_headers: dict[str, str], application_url: str,
+    monkeypatch: pytest.MonkeyPatch, router_control_url: Router, control: RouterControl,
+) -> None:
+    origin, sends, _ = router_control_url
+    grant = {**policy("managed"), "grants": {"a": ["chat/completions"], "b": ["embeddings"]}}
+    owner, secret = await issue_application_key(frontend_client, auth_headers, grant)
+    primary = RouterTarget(
+        company_id=owner.company_id, project_id="support", user_id=owner.created_by, model_id="a",
+        methods=["chat/completions"], revision="v1", provider="openai", provider_model="upstream",
+        endpoint=origin + "/v1", egress="direct", maximum_token_rub=Decimal(1),
+    )
+    access = application_access(primary, frontend_di, control)
+    monkeypatch.setattr(frontend_di.router_http, "access", access)
+    async with sdk(application_url, secret) as client:
+        assert [model.id for model in (await client.models.list()).data] == ["a"]
+        access.deployment.routes = [
+            primary.model_copy(update={"model_id": model, "methods": ["chat/completions", "embeddings"]})
+            for model in ("a", "b")
+        ]
+        allowed = {model.id: model.to_dict()["allowed_methods"] for model in (await client.models.list()).data}
+        assert allowed == grant["grants"]
+        for model, extras in (("b", {}), ("a", {"fallback_models": ["b"]})):
+            with pytest.raises(PermissionDeniedError):
+                _ = await client.chat.completions.create(
+                    model=model, messages=[{"role": "user", "content": "hello"}], extra_body=extras,
+                )
+        assert not sends
+
+
 async def test_same_alias_checks_the_whole_selection_before_first_send(
     frontend_client: AsyncClient, frontend_di: FrontendDi, frontend_app: FastAPI, monkeypatch: pytest.MonkeyPatch,
     auth_headers: dict[str, str], auth_headers_company2: dict[str, str], application_url: str,
@@ -52,7 +82,7 @@ async def test_same_alias_checks_the_whole_selection_before_first_send(
 ) -> None:
     origin, sends, _ = router_control_url
     models = ["test/chat", "test/backup"]
-    grant = {**policy("managed"), "models": models}
+    grant = {**policy("managed"), "grants": {name: ["chat/completions"] for name in models}}
     owner, secret = await issue_application_key(frontend_client, auth_headers, grant)
     _ = await Company.add_balance(owner.company_id, 10)
     await BillingResourcePrice.replace_catalog(owner.company_id, {"llm": {"*": 0.001}})
@@ -115,8 +145,8 @@ async def test_project_quota_and_protocol_are_bound_before_delivery(
     messages_provider = FastAPI()
     native_sends: list[str] = []
     install_messages_provider(messages_provider, native_sends)
-    shared = {**policy("byok"), "models": ["test/opus"]}
-    private = {**shared, "project_id": "private", "methods": ["messages"]}
+    shared = {**policy("byok"), "grants": {"test/opus": ["chat/completions"]}}
+    private = {**shared, "project_id": "private", "grants": {"test/opus": ["messages"]}}
     owner, first = await issue_application_key(frontend_client, auth_headers, shared)
     _, rotated = await issue_application_key(frontend_client, auth_headers, shared)
     _, separate = await issue_application_key(frontend_client, auth_headers, private)

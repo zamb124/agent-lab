@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.ai.inference import MAX_AUDIO_BYTES, MAX_BODY_BYTES
+from core.ai.inference_contracts import MAX_AUDIO_BYTES, MAX_BODY_BYTES
 from core.clients.stt_client import BaseSTTClient, STTTranscriptionResult
 from core.config import get_settings
 from core.files.media.audio_extract import extract_audio_from_video

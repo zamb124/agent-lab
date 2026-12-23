@@ -11,6 +11,8 @@
 # Этап 1: базовый образ (предсобранный, содержит весь Python-стек)
 # ============================================
 ARG BASE_IMAGE=linnex.cr.cloud.ru/agent-lab-base:latest
+ARG PIP_INDEX_URL=https://pypi.org/simple
+ARG NPM_REGISTRY=https://registry.npmjs.org
 FROM rust:1.100.1-bookworm AS sandbox-builder
 WORKDIR /source
 COPY apps/sandbox/ ./apps/sandbox/
@@ -20,8 +22,8 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry     cargo build --manife
 
 FROM ${BASE_IMAGE} AS base-final
 COPY --from=sandbox-builder /source/apps/sandbox/target/release/sandbox /usr/local/bin/sandbox
-ARG PIP_INDEX_URL=https://pypi-mirror.gitverse.ru/simple
-ARG NPM_REGISTRY=https://npm-mirror.gitverse.ru
+ARG PIP_INDEX_URL
+ARG NPM_REGISTRY
 
 ENV PYTHONUNBUFFERED=1
 ENV PYTHONDONTWRITEBYTECODE=1
@@ -80,7 +82,7 @@ COPY tests/ui/design-system/components ./tests/ui/design-system/components
 # только скомпилированный вывод — браузер грузит index.js + hashed chunks,
 # mount отдаёт ui-dist (core/app/spa.py).
 FROM linnex.cr.cloud.ru/library/node:26-bookworm-slim AS ui-builder
-ARG NPM_REGISTRY=https://registry.npmjs.org
+ARG NPM_REGISTRY
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN --mount=type=cache,id=linnex-ui-npm,target=/root/.npm,sharing=locked \
@@ -106,13 +108,14 @@ RUN npm run typecheck:ui \
 # ============================================
 # Сборка документации использует базовый интерпретатор и зависимости платформы.
 FROM ${BASE_IMAGE} AS docs-builder
+ARG PIP_INDEX_URL
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY sdk/ ./sdk/
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv export --frozen --only-group docs --no-annotate --no-header -o /tmp/docs.txt && \
     uv pip install --python "${VIRTUAL_ENV}/bin/python" \
-        --index-url https://pypi-mirror.gitverse.ru/simple -r /tmp/docs.txt && \
+        --index-url "${PIP_INDEX_URL}" -r /tmp/docs.txt && \
     uv pip check --python "${VIRTUAL_ENV}/bin/python"
 ENV PYTHONPATH=/app
 # esbuild — статические Go-бинари из ui-builder стейджа (без node-рантайма)

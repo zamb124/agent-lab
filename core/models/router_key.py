@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from core.models.base import StrictBaseModel
 from core.models.billing_models import BillingCostOrigin
@@ -65,10 +65,11 @@ class RouterProjectCatalog(StrictBaseModel):
 
 
 class RouterKeyPolicy(StrictBaseModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
     project_id: RouterProjectId
     billing_mode: Literal["byok", "managed"]
-    models: list[ModelName] = Field(min_length=1, max_length=256)
-    methods: list[RouterMethod] = Field(min_length=1)
+    grants: dict[ModelName, Annotated[list[RouterMethod], Field(min_length=1)]] = Field(min_length=1, max_length=256)
     expires_at: Instant
     daily_limit_rub: RouterDailyLimit | None = None
 
@@ -76,9 +77,12 @@ class RouterKeyPolicy(StrictBaseModel):
     def check_scope(self) -> Self:
         if self.billing_mode == "byok" and self.daily_limit_rub is not None:
             raise ValueError("BYOK has no Managed budget")
-        if len(set(self.models)) != len(self.models) or len(set(self.methods)) != len(self.methods):
-            raise ValueError("Duplicate model or method")
+        if any(len(set(methods)) != len(methods) for methods in self.grants.values()):
+            raise ValueError("Duplicate method for model")
         return self
+
+    def allows(self, model: str, method: str) -> bool:
+        return method in self.grants.get(model, ())
 
     @property
     def cost_origin(self) -> BillingCostOrigin:

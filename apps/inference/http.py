@@ -12,7 +12,13 @@ from apps.inference.openai_server_contracts import build_inference_v1_models_res
 from apps.inference.runtime import Runtime
 from apps.inference.scheduler import Overloaded
 from apps.inference.worker_registry import resolved_enabled_workers
-from core.ai.inference import KINDS, MAX_AUDIO_METADATA_BYTES, MAX_BODY_BYTES, Permit, wire_digest
+from core.ai.inference_contracts import (
+    KINDS,
+    MAX_AUDIO_METADATA_BYTES,
+    MAX_BODY_BYTES,
+    Permit,
+    wire_digest,
+)
 from core.capabilities.tokens import verify_execution_claims
 from core.config.models import InferenceTextModelEntry
 from core.errors.boundary import PlatformAccessDeniedError

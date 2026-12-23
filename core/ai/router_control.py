@@ -1,6 +1,6 @@
 """Control boundary after authorization. Caller identity and prices never come from the payload."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import timedelta
 from uuid import UUID
 
@@ -18,7 +18,7 @@ from core.billing.service import BillingService
 from core.http.router_egress import NetworkPath, RouterEgress
 from core.models.base import StrictBaseModel
 from core.models.identity_models import Company
-from core.models.router_key import ModelName
+from core.models.router_key import ModelName, RouterKeyPolicy
 from core.models.router_operation import RouterOperation
 from core.types import JsonObject, model_json_object
 
@@ -169,12 +169,8 @@ class RouterCall(StrictBaseModel):
                         continue
             raise UnsupportedImageParameter(name)
 
-    def permitted_by(self, models: Sequence[str], methods: Sequence[str]) -> bool:
-        if self.endpoint not in methods:
-            return False
-        if self.chain is None:
-            return self.model in models
-        return all(model in models for model in self.chain.models)
+    def permitted_by(self, policy: RouterKeyPolicy) -> bool:
+        return all(policy.allows(model, self.endpoint) for model in (self.chain.models if self.chain else [self.model]))
 
     def bind(self, binding: RouterBinding, *, selection_digest: str | None = None) -> RouterAdmission:
         if (self.chain is None) != (selection_digest is None):

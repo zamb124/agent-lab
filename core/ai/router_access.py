@@ -158,18 +158,19 @@ class RouterApplicationAccess:
     ) -> Iterator[tuple[RouterConnection, RouterMethod]]:
         if company.status != "active":
             raise RouterAccessDenied
-        if call is not None and not call.permitted_by(policy.models, policy.methods):
+        if call is not None and not call.permitted_by(policy):
             raise RouterAccessDenied
         scope = (record.company_id, record.created_by, policy.project_id, policy.cost_origin)
         providers = (
             CompanyAIProviders.from_metadata(company.metadata) if policy.billing_mode == "byok" else CompanyAIProviders()
         )
-        models = policy.models
+        models = list(policy.grants)
         if call is not None:
             models = call.chain.models if call.chain else [call.model]
-        return self._available(
-            scope, providers, models=models,
-            methods=[call.endpoint] if call else policy.methods,
+        routes = self._available(scope, providers, models=models, methods=[call.endpoint] if call else None)
+        return (
+            (connection, method) for connection, method in routes
+            if policy.allows(connection.target.model_id, method)
         )
 
     @staticmethod
@@ -413,7 +414,7 @@ class RouterApplicationAccess:
             call = call.model_copy(update={"idempotency_digest": turn_idempotency(flow, flow.route.attempt)})
         else:
             principal, initial = await self._authenticate(token, timing)
-            if not call.permitted_by(initial.models, initial.methods):
+            if not call.permitted_by(initial):
                 raise RouterAccessDenied
             scope = (principal.company_id, principal.created_by, initial.project_id, initial.cost_origin)
             models = call.chain.models if call.chain else [call.model]

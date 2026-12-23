@@ -52,7 +52,7 @@ async def setup_proxy(
     if managed:
         grant["daily_limit_rub"] = daily_limit
     if mode == "audio":
-        grant["methods"] = ["audio/transcriptions"]
+        grant["grants"] = {"test/chat": ["audio/transcriptions"]}
     record, secret = await issue_application_key(client, auth, grant)
     target = RouterTarget(
         company_id=record.company_id, project_id="support", user_id=record.created_by, model_id="test/chat",

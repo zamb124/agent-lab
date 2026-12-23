@@ -13,10 +13,10 @@ import '@platform/lib/components/fields/platform-field.js';
 import type {CSSResultGroup, PropertyDeclarations, PropertyValues} from 'lit';
 import type { ResourceController } from '@platform/lib/base/use-resource.js';
 
-import { RouterMethodValues, type RouterKeyPolicy, type RouterMethod } from '@platform/lib/events/wire/frontend.gen.js';
+import { type RouterKeyPolicy, type RouterMethod, type RouterProjectCatalog } from '@platform/lib/events/wire/frontend.gen.js';
 import { utcFromMilliseconds } from '@platform/lib/utils/instant.js';
 import { formatPlatformCurrencyRub } from '@platform/lib/utils/format-platform-number.js';
-import { routerMethods, validDailyAmount } from '../_helpers/router-key.js';
+import { validDailyAmount } from '../_helpers/router-key.js';
 
 type KeyMode = 'platform' | RouterKeyPolicy['billing_mode'];
 
@@ -36,9 +36,28 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     static override styles: CSSResultGroup = [
         PlatformFormModal.styles,
         css`
-            .router-form { display: grid; gap: var(--space-4); overflow-wrap: anywhere; }
+            .router-form { display: grid; gap: var(--space-3); overflow-wrap: anywhere; }
             .key-terms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: var(--space-3); }
             .key-terms > * { min-width: 0; }
+            .access { display: grid; gap: var(--space-2); min-width: 0; }
+            .access header, .grant { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+            .access header { justify-content: space-between; color: var(--text-secondary); font-size: var(--text-sm); }
+            .access strong { color: var(--text-primary); font-weight: var(--font-medium); }
+            .offers { display: grid; max-height: 15rem; overflow: auto; border: 1px solid var(--glass-border-medium);
+                border-radius: var(--radius-md); }
+            .grant.btn { padding: var(--space-2) var(--space-3); width: 100%; min-width: 0; text-align: start;
+                border-radius: 0; white-space: normal; overflow-wrap: anywhere; justify-content: flex-start; }
+            .grant + .grant { border-top: 1px solid var(--glass-border-subtle); }
+            .grant:focus-visible { outline-offset: -3px; }
+            .grant .identity { flex: 1 1 8rem; min-width: 0; }
+            .grant small { display: block; color: var(--text-secondary); font-weight: normal; }
+            .grant .method { color: var(--text-secondary); font-size: var(--text-xs); }
+            .grant .mark { display: grid; place-items: center; width: 1.25rem; height: 1.25rem;
+                border-radius: var(--radius-sm); border: 1px solid var(--glass-border-strong); }
+            .grant[aria-pressed=true] { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+            .grant[aria-pressed=true] .mark { background: var(--platform-btn-primary-bg); color: var(--platform-btn-primary-text); }
+            .grant[aria-pressed=true] .method { color: var(--text-primary); }
+            .offers [role=status] { padding: var(--space-3); }
             .scopes-list { display: flex; flex-direction: column; gap: var(--space-3); }
         `,
     ];
@@ -50,8 +69,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         _name: { state: true },
         _mode: { state: true },
         _project: { state: true },
-        _models: { state: true },
-        _methods: { state: true },
+        _grants: { state: true },
+        _query: { state: true },
+        _visible: { state: true },
+        _selectedOnly: { state: true },
         _limit: { state: true },
         _days: { state: true },
         _scopes: { state: true },
@@ -61,8 +82,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     declare _name: string;
     declare _mode: KeyMode;
     declare _project: string;
-    declare _models: string;
-    declare _methods: RouterMethod[];
+    declare _grants: RouterKeyPolicy['grants'];
+    declare _query: string;
+    declare _visible: number;
+    declare _selectedOnly: boolean;
     declare _limit: string;
     declare _days: string;
     declare _scopes: Set<string>;
@@ -72,8 +95,10 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this._name = '';
         this._mode = 'platform';
         this._project = '';
-        this._models = '';
-        this._methods = [];
+        this._grants = {};
+        this._query = '';
+        this._selectedOnly = false;
+        this._visible = 20;
         this._limit = '';
         this._days = '30';
         this._scopes = new Set();
@@ -95,8 +120,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             this._mode = this.preset;
             if (this.route) {
                 this._project = this.route.project;
-                this._models = this.route.model;
-                this._methods = [this.route.method];
+                this._grants = { [this.route.model]: [this.route.method] };
             }
             this._loadProjects();
         }
@@ -109,9 +133,23 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         if (Object.keys(this.formErrors).length) this.formErrors = this.validateForm();
     }
 
-    private _modelIds(): string[] {
-        if (this.route && this._models === this.route.model) return [this.route.model];
-        return [...new Set(this._models.split(/[,\s]+/).filter(Boolean))];
+    private _clearAccess() {
+        this._grants = {};
+        this._query = '';
+        this._selectedOnly = false;
+        this._visible = 20;
+    }
+
+    private _toggle(model: string, method: RouterMethod) {
+        const next = new Map(Object.entries(this._grants));
+        const selected = new Set(next.get(model));
+        if (selected.has(method)) selected.delete(method);
+        else selected.add(method);
+        if (selected.size) next.set(model, [...selected]);
+        else next.delete(model);
+        this._grants = Object.fromEntries(next);
+        if (!next.size) this._selectedOnly = false;
+        this.isDirty = true;
     }
 
     override validateForm() {
@@ -121,14 +159,17 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             if (!this._scopes.size) errors.scopes = this.t('api_key_modal.err_scopes');
             return errors;
         }
-        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(this._project.trim())) {
+        if (!this._projectChoices().includes(this._project)) {
             errors.project = this.t('api_key_modal.err_project');
         }
-        const models = this._modelIds();
-        if (!models.length || models.length > 256 || models.some(m => m.includes('*') || [...m].length > 255)) {
-            errors.models = this.t('api_key_modal.err_models');
+        const selected = Object.entries(this._grants);
+        const offers = this._available();
+        if (!selected.length || selected.length > 256) {
+            errors.grants = this.t('api_key_modal.err_grants');
+        } else if (selected.some(([model, methods]) => !Object.hasOwn(offers, model)
+            || methods.some(method => !offers[model]?.some(item => item.method === method)))) {
+            errors.grants = this.t('api_key_modal.changed');
         }
-        if (!this._methods.length) errors.methods = this.t('api_key_modal.err_methods');
         if (this._mode === 'managed' && this._limit && !validDailyAmount(this._limit)) {
             errors.limit = this.t('api_key_modal.err_limit');
         }
@@ -141,8 +182,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
             if (await this._keys.createAndWait({ name, scopes: Array.from(this._scopes) }) === null) return;
         } else {
             const policy: RouterKeyPolicy = {
-                billing_mode: this._mode, project_id: this._project.trim(),
-                models: this._modelIds(), methods: this._methods,
+                billing_mode: this._mode, project_id: this._project,
+                grants: this._grants,
                 expires_at: utcFromMilliseconds(Date.now() + Number(this._days) * 86_400_000),
                 ...(this._mode === 'managed' && this._limit ? { daily_limit_rub: this._limit.replace(',', '.') } : {}),
             };
@@ -164,72 +205,100 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
         this._catalog.load();
     }
 
-    private _available(): Record<string, RouterMethod[]> {
-        if (this._mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return {};
-        const models = this._catalog.items.find(row => row.project_id === this._project.trim())?.[this._mode];
-        return Object.fromEntries(Object.entries(models ?? {}).map(([id, offers]) => [id, offers.map(offer => offer.method)]));
+    private _available(): RouterProjectCatalog['byok'] {
+        const mode = this._mode;
+        if (mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return {};
+        return this._catalog.items.find(row => row.project_id === this._project)?.[mode] ?? {};
     }
 
-    private _suggestions(field: string, value: string) {
-        if (field === 'project') {
-            const projects = new Set<string>();
-            const mode = this._mode;
-            if (mode !== 'platform' && !this._catalog.error && !this._catalog.loading && !this._catalog.refreshing) {
-                for (const row of this._catalog.items) if (Object.keys(row[mode]).length) projects.add(row.project_id);
-            }
-            if (!this._projects.error) for (const row of this._projects.items) projects.add(row.project_id);
-            return [...projects].filter(id => id.includes(value.trim()));
-        }
-        if (field !== 'models') return [];
-        const tokens = value.split(/[,\s]+/);
-        const query = tokens.pop()?.toLowerCase() ?? '';
-        const chosen = new Set(tokens.filter(Boolean));
-        return Object.entries(this._available())
-            .filter(([id]) => !chosen.has(id) && id.toLowerCase().includes(query))
-            .map(([id, methods]) => ({ value: [...chosen, id].join(', '), label: methods.join(' · ') }));
+    private _projectChoices() {
+        const mode = this._mode;
+        if (mode === 'platform' || this._catalog.error || this._catalog.loading || this._catalog.refreshing) return [];
+        return this._catalog.items.filter(row => Object.keys(row[mode]).length).map(row => row.project_id);
     }
 
-    private _modelHint() {
-        if (this._catalog.error) return html`<div role="alert">${this.t('api_key_modal.catalog_failed')}</div>`;
-        if (!this._project.trim()) return nothing;
+    private _access() {
+        if (this._catalog.error) return html`<div role="alert">
+            ${this.t('api_key_modal.catalog_failed')}
+            <platform-button variant="ghost" @click=${() => this._catalog.load()}>${this.t('api_key_modal.retry')}</platform-button>
+        </div>`;
         if (this._catalog.loading || this._catalog.refreshing) {
             return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_loading')}</div>`;
         }
-        const available = this._available();
-        const ids = this._modelIds();
-        if (!Object.keys(available).length || ids.some(id => !Object.hasOwn(available, id))) {
-            return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_missing')}</div>`;
-        }
-        if (!ids.length) return nothing;
-        return html`<div class="form-hint" role="status" data-model-methods>
-            ${this.t('api_key_modal.catalog_methods')}
-            ${ids.map(id => html`<div><strong>${id}</strong> · ${available[id]?.join(' · ')}</div>`)}
-        </div>`;
+        if (!this._project && this._projectChoices().length) return nothing;
+        const offers = Object.entries(this._available());
+        if (!offers.length) return html`<div class="form-hint" role="status">${this.t('api_key_modal.catalog_missing')}</div>`;
+        const query = this._query.trim().toLowerCase();
+        const selected = (model: string, method: RouterMethod) =>
+            Object.hasOwn(this._grants, model) && this._grants[model]?.includes(method);
+        const rows = offers.flatMap(([model, methods]) => methods
+            .filter(item => !this._selectedOnly || selected(model, item.method))
+            .filter(item => !query || [model, item.method, item.provider_label].some(text => text.toLowerCase().includes(query)))
+            .map(item => ({ model, ...item })));
+        const count = Object.values(this._grants).reduce((total, permissions) => total + permissions.length, 0);
+        return html`<section class="access">
+            <header>
+                <strong>${this.t('api_key_modal.grants')}</strong>
+                <button class="btn btn-ghost sm" type="button" data-selected-only
+                    aria-pressed=${String(this._selectedOnly)} ?disabled=${!count}
+                    @click=${() => {
+                        this._selectedOnly = !this._selectedOnly;
+                        this._query = '';
+                        this._visible = 20;
+                    }}>${this._selectedOnly ? this.t('api_key_modal.all') : this.t('api_key_modal.chosen') + ' · ' + count}</button>
+                ${count ? html`<platform-button density="compact" variant="ghost"
+                    @click=${() => { this._clearAccess(); this.isDirty = true; }}>${this.t('api_key_modal.clear')}</platform-button>` : nothing}
+            </header>
+            ${offers.length > 1 || offers.some(([, methods]) => methods.length > 5) ? html`<platform-field data-field="grant-search" type="string" input-type="search" mode="edit"
+                .placeholder=${this.t('api_key_modal.search')} .value=${this._query}
+                @change=${(event: CustomEvent<{ value: string }>) => {
+                    this._query = event.detail.value;
+                    this._visible = 20;
+                }}></platform-field>` : nothing}
+            <div class="offers">
+                ${rows.slice(0, this._visible).map(({ model, method, provider_label }) => {
+                    const chosen = selected(model, method);
+                    return html`<button class="btn btn-ghost grant" type="button"
+                        data-model=${model} data-method=${method} aria-pressed=${String(chosen)}
+                        @click=${() => this._toggle(model, method)}>
+                        <span class="mark" aria-hidden="true">${chosen ? html`<platform-icon name="check" size="16"></platform-icon>` : nothing}</span>
+                        <span class="identity"><strong>${model}</strong><small>${provider_label}</small></span>
+                        <span class="method">${method}</span>
+                    </button>`;
+                })}
+                ${!rows.length ? html`<div role="status">${this.t('api_key_modal.no_matches')}</div>` : nothing}
+                ${rows.length > this._visible ? html`<platform-button variant="ghost" @click=${() => { this._visible += 20; }}>
+                    ${this.t('api_key_modal.more')}</platform-button>` : nothing}
+            </div>
+            ${this.renderFieldError('grants')}
+        </section>`;
     }
 
-    private _field(field: 'project' | 'models' | 'limit', value: string) {
+    private _field(field: 'project' | 'limit', value: string) {
         return html`<div class="form-group">
-            <platform-field type="string" mode="edit" data-field=${field}
-                .suggestions=${this._suggestions(field, value)}
+            <platform-field type=${field === 'project' ? 'enum' : 'string'} mode="edit" data-field=${field}
+                .config=${field === 'project' ? { values: this._projectChoices() } : undefined}
                 .label=${this.t('api_key_modal.' + field)}
                 .placeholder=${this.t('api_key_modal.' + field + '_placeholder')}
                 .value=${value} .error=${this.fieldError(field)}
-                @focusout=${() => {
-                    if (field === 'models') this._models = this._modelIds().join(', ');
-                }}
                 @change=${(e: CustomEvent<{ value: string }>) => {
-                    if (field === 'project') this._project = e.detail.value;
-                    if (field === 'models') this._models = e.detail.value;
+                    if (field === 'project') {
+                        if (this._project !== e.detail.value) {
+                            this._clearAccess();
+                            this._limit = '';
+                        }
+                        this._project = e.detail.value;
+                    }
                     if (field === 'limit') this._limit = e.detail.value.trim();
                     this.isDirty = true;
                 }}></platform-field>
-            ${field === 'project' ? this._projectHint() : field === 'models' ? this._modelHint() : nothing}
+            ${field === 'project' ? this._projectHint() : nothing}
         </div>`;
     }
 
     private _projectHint() {
         if (this._projects.error) return html`<div role="alert">${this.t('router_limits.load_failed')}</div>`;
-        const project = this._projects.items.find(row => row.project_id === this._project.trim());
+        const project = this._projects.items.find(row => row.project_id === this._project);
         if (!project) return nothing;
         const remaining = this._mode === 'byok' ? project.byok_remaining : project.managed.remaining_rub;
         if (remaining === null) return nothing;
@@ -243,19 +312,8 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     private _routerFields() {
         return html`
             <div class="form-hint">${this.t('api_key_modal.' + this._mode + '_hint')}</div>
-            ${this._field('project', this._project)}
-            ${this._field('models', this._models)}
-            <div class="form-group">
-                <platform-field type="array" mode="edit" data-field="methods"
-                    .label=${this.t('api_key_modal.methods')}
-                    .placeholder=${this.t('api_key_modal.add_method')}
-                    .config=${{ allowed_values: RouterMethodValues }} .value=${this._methods}
-                    .error=${this.fieldError('methods')}
-                    @change=${(e: CustomEvent<{ value: unknown }>) => {
-                        this._methods = routerMethods(e.detail.value);
-                        this.isDirty = true;
-                    }}></platform-field>
-            </div>
+            ${this._projectChoices().length ? this._field('project', this._project) : nothing}
+            ${this._access()}
             <div class="key-terms">
                 <platform-field type="enum" mode="edit" data-field="days"
                     .label=${this.t('api_key_modal.duration')} .value=${this._days}
@@ -297,6 +355,11 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
                         })) }}
                         @change=${(e: CustomEvent<{ value: KeyMode }>) => {
                             if (this._mode === 'platform' && e.detail.value !== 'platform') this._loadProjects();
+                            if (this._mode !== e.detail.value) {
+                                this._clearAccess();
+                                this._project = '';
+                                this._limit = '';
+                            }
                             this._mode = e.detail.value;
                             this.isDirty = true;
                         }}></platform-field>
@@ -329,7 +392,7 @@ export class FrontendCreateApiKeyModal extends PlatformFormModal {
     protected override footerSubmit() {
         return {
             label: this.t('api_key_modal.submit'),
-            disabled: !this._name.trim() || (this._mode === 'platform' && !this._scopes.size),
+            disabled: Object.keys(this.validateForm()).length > 0,
         };
     }
 }

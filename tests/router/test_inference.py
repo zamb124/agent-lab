@@ -19,16 +19,8 @@ from apps.inference.vad.stream import serve_vad
 from core.ai import PROVIDER_INFERENCE
 from core.ai.adapters import create_model_catalog_adapter_registry
 from core.ai.company_settings import CompanyAIProviders, CompanyVoiceOverride, encrypt_secret
-from core.ai.inference import (
-    KINDS,
-    MAX_BODY_BYTES,
-    Method,
-    VadStream,
-    dimension_probe,
-    invoke,
-    rerank_scope,
-    router_root,
-)
+from core.ai.inference import VadStream, invoke, rerank_scope, router_root
+from core.ai.inference_contracts import KINDS, MAX_BODY_BYTES, Method, dimension_probe
 from core.ai.router_access import RouterApplicationAccess
 from core.ai.router_control import RouterControl
 from core.ai.router_routes import RouterDeployment

@@ -43,8 +43,8 @@ def application_access(target: RouterTarget, di: FrontendDi, control: RouterCont
 
 def policy(mode: str) -> JsonObject:
     return {
-        "project_id": "support", "billing_mode": mode, "models": ["test/chat"],
-        "methods": ["chat/completions"], "expires_at": format_instant(utcnow() + timedelta(hours=1)),
+        "project_id": "support", "billing_mode": mode,
+        "grants": {"test/chat": ["chat/completions"]}, "expires_at": format_instant(utcnow() + timedelta(hours=1)),
     }
 
 

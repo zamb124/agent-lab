@@ -11,13 +11,6 @@ function isRouterMethod(value: unknown): value is RouterMethod {
     return typeof value === 'string' && methods.has(value);
 }
 
-export function routerMethods(value: unknown): RouterMethod[] {
-    if (!Array.isArray(value) || !value.every(isRouterMethod)) {
-        throw new TypeError('Invalid Router methods');
-    }
-    return value;
-}
-
 function readImageParameter(name: string, rule: unknown): RouterImageParameter {
     if (isPlainRecord(rule)) {
         const { type, min, max, values } = rule;
@@ -85,16 +78,18 @@ export function readRouterCatalog(row: RouterProjectCatalog): RouterProjectCatal
 }
 
 export function readRouterPolicy(policy: RouterKeyPolicy): RouterKeyPolicy {
-    const { project_id, billing_mode, models, daily_limit_rub, expires_at } = policy;
+    const { project_id, billing_mode, grants, daily_limit_rub, expires_at } = policy;
     if (!project_id || typeof project_id !== 'string' || !['byok', 'managed'].includes(billing_mode)
-        || !Array.isArray(models) || !models.length || !models.every(m => typeof m === 'string' && m)
+        || !isPlainRecord(grants) || !Object.keys(grants).length || Object.keys(grants).length > 256
         || (daily_limit_rub != null && (billing_mode !== 'managed'
             || !Number.isFinite(Number(daily_limit_rub)) || Number(daily_limit_rub) <= 0))) {
         throw new TypeError('Invalid Router policy');
     }
-    const allowed = routerMethods(policy.methods);
-    if (!allowed.length) throw new TypeError('Missing Router methods');
-    return { project_id, billing_mode, models, methods: allowed, daily_limit_rub, expires_at: requireUtcInstant(expires_at) };
+    for (const [model, allowed] of Object.entries(grants)) {
+        if (!model || !Array.isArray(allowed) || !allowed.length || !allowed.every(isRouterMethod)
+            || new Set(allowed).size !== allowed.length) throw new TypeError('Invalid Router grant');
+    }
+    return { project_id, billing_mode, grants, daily_limit_rub, expires_at: requireUtcInstant(expires_at) };
 }
 
 function money(value: Money): Money {

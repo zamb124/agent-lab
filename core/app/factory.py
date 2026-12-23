@@ -81,10 +81,6 @@ from core.logging.setup import setup_logging
 from core.middleware.access_log import AccessLogMiddleware
 from core.middleware.auth import AuthMiddleware
 from core.middleware.deployment_headers import DeploymentHeadersMiddleware
-from core.middleware.dev_inter_service_proxy import (
-    DevInterServiceProxyMiddleware,
-    DevInterServiceWsProxyMiddleware,
-)
 from core.middleware.platform_error_envelope import PlatformHttpErrorEnvelopeMiddleware
 from core.middleware.proxy_headers import ProxyHeadersMiddleware
 from core.middleware.static_core_module_cors import StaticCoreModuleCorsMiddleware
@@ -575,6 +571,11 @@ def assemble_service_app(
 
     if include_auth_middleware:
         # Inter-service development routing requires a platform session.
+        from core.middleware.dev_inter_service_proxy import (
+            DevInterServiceProxyMiddleware,
+            DevInterServiceWsProxyMiddleware,
+        )
+
         app.add_middleware(DevInterServiceProxyMiddleware, service_name=service_name)
         app.add_middleware(DevInterServiceWsProxyMiddleware, service_name=service_name)
 
