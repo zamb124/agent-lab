@@ -199,6 +199,7 @@ def test_last_publisher_with_one_reader_keeps_a_worker_alive() -> None:
     [
         ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 0, ""),
         ("sandbox_vm(exclusive=True)", "usefixtures('sdk_actor')", 3, 0, ""),
+        ("sandbox_vm(exclusive=True)", "usefixtures('sandbox_service')", 3, 0, ""),
         ("sandbox_vm(exclusive=True)", "sandbox_vm", 3, 3, ""),
         ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7, ""),
         ("sandbox_vm(exclusive=True)", "sandbox_vm", 5, 7, "router"),
@@ -252,6 +253,10 @@ def geo_directory_ready():
 @pytest.fixture
 def sdk_actor():
     return object()
+
+@pytest.fixture
+def sandbox_service():
+    assert (root / "ready").exists()
 
 async def wait_for_files(pattern, count):
     async with asyncio.timeout(5):

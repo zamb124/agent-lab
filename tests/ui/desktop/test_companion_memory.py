@@ -15,6 +15,7 @@ from tests.ui.desktop.networkle_memory_helpers import (
     ensure_agent_memory_namespace,
     seed_agent_memory_fact,
 )
+from tests.ui.e2e.flows_e2e_helpers import flows_reveal_activity
 from tests.ui.e2e_worker import ui_e2e_company_id
 from tests.ui.harness import AppUI
 
@@ -114,7 +115,7 @@ async def test_desktop_companion_lara_memory_journey(
     # финального ответа банк должен показать запись, а не только чтение. Ждём
     # его до кликов по details: пока ход активен, flow-ui перерисовывает ленту.
     retain_chip = chat.locator(".fu-chip[data-kind='memory_retain']").first
-    await expect(retain_chip).to_be_visible(timeout=30_000)
+    await flows_reveal_activity(retain_chip, timeout=30_000, expect_collapsed=True)
 
     # Recall — не только факт обращения, но и прозрачные expandable entries.
     recall_chip = chat.locator(".fu-chip[data-kind='memory']").first

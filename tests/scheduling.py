@@ -50,7 +50,7 @@ def pytest_configure_node(node: _Node) -> None:
 
 GUEST_FIXTURES = frozenset({
     "vm", "sdk", "library_sdk", "sdk_actor", "queued_flows", "editor_code", "director_flow", "evaluation_flow", "slow_evaluation_flow", "share_session", "embed_stream",
-    "child_agent_with_code_interrupt",
+    "child_agent_with_code_interrupt", "inline_subagent",
 })
 _PREBUILT = {
     "updater_key": "desktop-updater",
@@ -58,7 +58,7 @@ _PREBUILT = {
     "desktop_shell": "desktop-prepare",
     "native_window_slot": "desktop-binary",
 }
-_SANDBOX_ACCESS = frozenset({"sandbox_client", "sandbox_services"})
+_SANDBOX_ACCESS = frozenset({"sandbox_client", "sandbox_service", "sandbox_services"})
 
 
 def _window(item: pytest.Item) -> bool:

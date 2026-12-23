@@ -19,12 +19,7 @@ from core.clients.llm import setup_mock_responses
 from core.types import JsonObject
 from tests.flows.durable_runtime_harness import run_flow
 from tests.flows.fixtures.state import workflow_state
-
-EMPTY_PARAMETERS_SCHEMA: JsonObject = {
-    "type": "object",
-    "properties": {},
-    "required": [],
-}
+from tests.flows.fixtures.tools import empty_parameters_schema
 
 QUERY_PARAMETERS_SCHEMA: JsonObject = {
     "type": "object",
@@ -79,7 +74,7 @@ class TestNodeAsToolWrapper:
 
     def test_wrapper_creates_from_dict_config(self):
         """Wrapper создаётся из dict конфига."""
-        config = {
+        config: JsonObject = {
             "node_id": "support_agent",
             "node_type": "llm_node",
             "name": "Support Agent",
@@ -94,7 +89,7 @@ class TestNodeAsToolWrapper:
 
     def test_wrapper_has_openai_schema(self):
         """Wrapper генерирует OpenAI схему."""
-        config = {
+        config: JsonObject = {
             "node_id": "helper",
             "node_type": "llm_node",
             "name": "Helper",
@@ -104,7 +99,42 @@ class TestNodeAsToolWrapper:
         wrapper = NodeAsToolWrapper(node_config=config)
         schema = wrapper.to_openai_schema()
         assert schema["type"] == "function"
+        assert isinstance(schema["function"], dict)
         assert schema["function"]["name"] == "helper"
+
+
+@pytest.fixture
+def inline_subagent(app):
+    """One guest executes the subagent's code tool. The parent and child use the same test provider."""
+    async def build(
+        *, flow_id: str, name: str, prompt: str, agent_id: str, agent_name: str,
+        description: str, agent_prompt: str, tool: JsonObject,
+    ) -> Flow:
+        node = {"node_type": "llm_node", "llm": {"provider": "mock", "model": "mock-gpt-4"}}
+        agent = {
+            **node, "tool_id": agent_id, "name": agent_name, "description": description,
+            "prompt": agent_prompt, "parameters_schema": QUERY_PARAMETERS_SCHEMA, "tools": [tool],
+        }
+        config = FlowConfig.model_validate({
+            "flow_id": flow_id, "name": name, "entry": "main",
+            "nodes": {"main": {**node, "prompt": prompt, "tools": [agent]}},
+            "edges": [{"from_node": "main", "to_node": None}],
+        })
+        di = app.state.di
+        return await Flow.from_config(
+            config.model_dump(mode="json"), node_constructor=di.node_constructor,
+            tool_registry=di.tool_registry, flow_factory=di.flow_factory,
+        )
+
+    return build
+
+
+def _ask_user() -> JsonObject:
+    return {
+        "tool_id": "ask_user", "description": "Задать вопрос пользователю",
+        "code": '\nasync def run(args, state):\n    question = args.get("question", "")\n    raise FlowInterrupt(question)\n',
+        "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
+    }
 
 
 class TestFlowWithSubagentInterrupt:
@@ -121,46 +151,20 @@ class TestFlowWithSubagentInterrupt:
     """
 
     @pytest.fixture
-    def main_agent_config(self) -> JsonObject:
-        """Конфиг главного flow с субагентом как inline tool."""
-        ask_user_code = '\nasync def run(args, state):\n    question = args.get("question", "")\n    raise FlowInterrupt(question)\n'
-        return {
-            "flow_id": "main_flow",
-            "name": "Main Agent",
-            "entry": "main",
-            "nodes": {
-                "main": {
-                    "node_type": "llm_node",
-                    "prompt": "Ты главный агент. Для вопросов поддержки вызывай support_agent.",
-                    "tools": [
-                        {
-                            "tool_id": "support_agent",
-                            "node_type": "llm_node",
-                            "name": "Support Agent",
-                            "description": "Агент поддержки, задаёт уточняющие вопросы",
-                            "prompt": "Ты агент поддержки. Если нужна информация от пользователя - используй ask_user.",
-                            "parameters_schema": QUERY_PARAMETERS_SCHEMA,
-                            "tools": [
-                                {
-                                    "tool_id": "ask_user",
-                                    "description": "Задать вопрос пользователю",
-                                    "code": ask_user_code,
-                                    "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
-                                }
-                            ],
-                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                        }
-                    ],
-                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                }
-            },
-            "edges": [{"from_node": "main", "to_node": None}],
-        }
+    async def support_flow(self, inline_subagent) -> Flow:
+        return await inline_subagent(
+            flow_id="main_flow", name="Main Agent",
+            prompt="Ты главный агент. Для вопросов поддержки вызывай support_agent.",
+            agent_id="support_agent", agent_name="Support Agent",
+            description="Агент поддержки, задаёт уточняющие вопросы",
+            agent_prompt="Ты агент поддержки. Если нужна информация от пользователя - используй ask_user.",
+            tool=_ask_user(),
+        )
 
     @pytest.mark.asyncio
     async def test_flow_with_subagent_interrupt(
         self,
-        main_agent_config: JsonObject,
+        support_flow: Flow,
         app,
         unique_id: str,
     ):
@@ -181,27 +185,20 @@ class TestFlowWithSubagentInterrupt:
                     "args": {"question": "Какой у вас номер заказа?"},
                 },
             ])
-        config = FlowConfig.model_validate(main_agent_config)
-        flow = await Flow.from_config(
-            config.model_dump(mode="json"),
-            node_constructor=app.state.di.node_constructor,
-            tool_registry=app.state.di.tool_registry,
-            flow_factory=app.state.di.flow_factory,
-        )
         state = workflow_state(
-            flow_id=config.flow_id,
+            flow_id=support_flow.flow_id,
             unique_id=f"subagent-interrupt-{unique_id}",
             user_id="test_user",
             content="Помогите с моим заказом",
         )
-        result = await run_flow(di=app.state.di, flow=flow, state=state)
+        result = await run_flow(di=app.state.di, flow=support_flow, state=state)
         assert result.interrupt is not None
         assert result.interrupt.question == "Какой у вас номер заказа?"
 
     @pytest.mark.asyncio
     async def test_flow_resume_after_interrupt(
         self,
-        main_agent_config: JsonObject,
+        support_flow: Flow,
         app,
         unique_id: str,
     ):
@@ -220,20 +217,13 @@ class TestFlowWithSubagentInterrupt:
                 "Ваш заказ #12345 отправлен!",
                 "Готово! Ваш заказ отправлен.",
             ])
-        config = FlowConfig.model_validate(main_agent_config)
-        flow = await Flow.from_config(
-            config.model_dump(mode="json"),
-            node_constructor=app.state.di.node_constructor,
-            tool_registry=app.state.di.tool_registry,
-            flow_factory=app.state.di.flow_factory,
-        )
         state = workflow_state(
-            flow_id=config.flow_id,
+            flow_id=support_flow.flow_id,
             unique_id=f"subagent-resume-{unique_id}",
             user_id="test_user",
             content="Где мой заказ?",
         )
-        result = await run_flow(di=app.state.di, flow=flow, state=state)
+        result = await run_flow(di=app.state.di, flow=support_flow, state=state)
         assert result.interrupt is not None
         assert result.interrupt.question == "Номер заказа?"
 
@@ -246,41 +236,15 @@ class TestSubagentMessagesIntegrity:
     """
 
     @pytest.fixture
-    def main_flow_with_subagent(self) -> JsonObject:
-        """Agent с субагентом - полностью inline."""
-        ask_user_code = '\nasync def run(args, state):\n    question = args.get("question", "")\n    raise FlowInterrupt(question)\n'
-        return {
-            "flow_id": "test_flow",
-            "name": "Test Agent",
-            "entry": "main",
-            "nodes": {
-                "main": {
-                    "node_type": "llm_node",
-                    "prompt": "Для сбора информации вызывай info_collector.",
-                    "tools": [
-                        {
-                            "tool_id": "info_collector",
-                            "node_type": "llm_node",
-                            "name": "Info Collector",
-                            "description": "Собирает информацию от пользователя",
-                            "prompt": "Ты собираешь информацию. Используй ask_user для вопросов.",
-                            "parameters_schema": QUERY_PARAMETERS_SCHEMA,
-                            "tools": [
-                                {
-                                    "tool_id": "ask_user",
-                                    "description": "Задать вопрос пользователю",
-                                    "code": ask_user_code,
-                                    "parameters_schema": QUESTION_PARAMETERS_SCHEMA,
-                                }
-                            ],
-                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                        }
-                    ],
-                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                }
-            },
-            "edges": [{"from_node": "main", "to_node": None}],
-        }
+    async def collector_flow(self, inline_subagent) -> Flow:
+        return await inline_subagent(
+            flow_id="test_flow", name="Test Agent",
+            prompt="Для сбора информации вызывай info_collector.",
+            agent_id="info_collector", agent_name="Info Collector",
+            description="Собирает информацию от пользователя",
+            agent_prompt="Ты собираешь информацию. Используй ask_user для вопросов.",
+            tool=_ask_user(),
+        )
 
     @pytest.mark.asyncio
     async def test_tool_result_has_correct_role(self):
@@ -304,7 +268,7 @@ class TestSubagentMessagesIntegrity:
     @pytest.mark.asyncio
     async def test_full_resume_cycle(
         self,
-        main_flow_with_subagent: JsonObject,
+        collector_flow: Flow,
         app,
         unique_id: str,
     ):
@@ -319,25 +283,18 @@ class TestSubagentMessagesIntegrity:
                 "Email получен: test@test.com",
                 "Данные собраны успешно!",
             ])
-        config = FlowConfig.model_validate(main_flow_with_subagent)
-        flow = await Flow.from_config(
-            config.model_dump(mode="json"),
-            node_constructor=app.state.di.node_constructor,
-            tool_registry=app.state.di.tool_registry,
-            flow_factory=app.state.di.flow_factory,
-        )
         state = workflow_state(
-            flow_id=config.flow_id,
+            flow_id=collector_flow.flow_id,
             unique_id=f"subagent-full-resume-{unique_id}",
             user_id="test_user",
             content="Начни сбор",
         )
-        result1 = await run_flow(di=app.state.di, flow=flow, state=state)
+        result1 = await run_flow(di=app.state.di, flow=collector_flow, state=state)
         assert result1.interrupt is not None
         assert len(result1.interrupt_path) > 0
         result1.content = "test@test.com"
         result1.interrupt = None
-        result2 = await run_flow(di=app.state.di, flow=flow, state=result1)
+        result2 = await run_flow(di=app.state.di, flow=collector_flow, state=result1)
         assert result2.interrupt is None, (
             f"Agent должен завершиться без interrupt, получен: {result2.interrupt}"
         )
@@ -420,46 +377,24 @@ class TestFilesPassingToSubnode:
     """Тест: файлы передаются в субноду через shared state."""
 
     @pytest.fixture
-    def agent_with_file_tool(self) -> JsonObject:
-        """Агент с субагентом который проверяет наличие файлов в state."""
-        check_files_code = '\nasync def run(args, state):\n    files = state.get("files", [])\n    if not files:\n        return {"success": False, "error": "No files in state"}\n    return {"success": True, "files_count": len(files), "first_file": files[0].get("original_name")}\n'
-        return {
-            "flow_id": "file_test_flow",
-            "name": "File Test Agent",
-            "entry": "main",
-            "nodes": {
-                "main": {
-                    "node_type": "llm_node",
-                    "prompt": "Ты агент для обработки файлов. Используй file_processor для проверки файлов.",
-                    "tools": [
-                        {
-                            "tool_id": "file_processor",
-                            "node_type": "llm_node",
-                            "name": "File Processor",
-                            "description": "Обрабатывает файлы",
-                            "prompt": "Проверь файлы с помощью check_files.",
-                            "parameters_schema": QUERY_PARAMETERS_SCHEMA,
-                            "tools": [
-                                {
-                                    "tool_id": "check_files",
-                                    "description": "Проверяет наличие файлов в state",
-                                    "code": check_files_code,
-                                    "parameters_schema": EMPTY_PARAMETERS_SCHEMA,
-                                }
-                            ],
-                            "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                        }
-                    ],
-                    "llm": {"provider": "mock", "model": "mock-gpt-4"},
-                }
+    async def file_flow(self, inline_subagent) -> Flow:
+        return await inline_subagent(
+            flow_id="file_test_flow", name="File Test Agent",
+            prompt="Ты агент для обработки файлов. Используй file_processor для проверки файлов.",
+            agent_id="file_processor", agent_name="File Processor",
+            description="Обрабатывает файлы",
+            agent_prompt="Проверь файлы с помощью check_files.",
+            tool={
+                "tool_id": "check_files", "description": "Проверяет наличие файлов в state",
+                "parameters_schema": empty_parameters_schema(),
+                "code": '\nasync def run(args, state):\n    files = state.get("files", [])\n    if not files:\n        return {"success": False, "error": "No files in state"}\n    return {"success": True, "files_count": len(files), "first_file": files[0].get("original_name")}\n',
             },
-            "edges": [{"from_node": "main", "to_node": None}],
-        }
+        )
 
     @pytest.mark.asyncio
     async def test_files_available_in_subagent(
         self,
-        agent_with_file_tool: JsonObject,
+        file_flow: Flow,
         app,
         unique_id: str,
     ):
@@ -471,15 +406,8 @@ class TestFilesPassingToSubnode:
                 "Файлы проверены: 1 файл найден, test.jpg",
                 "Обработка завершена. Файл test.jpg обработан.",
             ])
-        config = FlowConfig.model_validate(agent_with_file_tool)
-        flow = await Flow.from_config(
-            config.model_dump(mode="json"),
-            node_constructor=app.state.di.node_constructor,
-            tool_registry=app.state.di.tool_registry,
-            flow_factory=app.state.di.flow_factory,
-        )
         state = workflow_state(
-            flow_id=config.flow_id,
+            flow_id=file_flow.flow_id,
             unique_id=f"subagent-files-{unique_id}",
             user_id="test_user",
             content="Обработай мои файлы",
@@ -492,6 +420,6 @@ class TestFilesPassingToSubnode:
                 }
             ],
         )
-        result = await run_flow(di=app.state.di, flow=flow, state=state)
+        result = await run_flow(di=app.state.di, flow=file_flow, state=state)
         assert result.response, f"Должен быть ответ, state: {result}"
         assert result.interrupt is None, "Не должно быть interrupt"

@@ -34,6 +34,7 @@ from tests.ui.desktop.harness import (
     open_companion,
     open_workspace_chat_window,
 )
+from tests.ui.e2e.flows_e2e_helpers import flows_reveal_activity
 from tests.ui.e2e_worker import ui_e2e_company_id, ui_e2e_owner_user_id, ui_e2e_test_scope
 from tests.ui.scenario_doc import ScenarioRecorder
 
@@ -568,7 +569,7 @@ async def test_desktop_companion_live_local_tool_roundtrip(
     local_chip = shell.locator(
         '.fu-chip[data-kind="local_tool"]', has_text="read · documents/отчёт.txt"
     )
-    await expect(local_chip.first).to_be_visible(timeout=20_000)
+    await flows_reveal_activity(local_chip.first, timeout=20_000)
     await scenario.step(
         "Локальный инструмент в живой ленте",
         page,
@@ -576,13 +577,13 @@ async def test_desktop_companion_live_local_tool_roundtrip(
         label_en="Live local tool chip",
         details=(
             (
-                "Найдите в чате значок устройства. Рядом с ним указано действие `read` и имя файла. Сверьте "
+                "Раскройте историю действий и найдите значок устройства. Рядом указаны `read` и имя файла. Сверьте "
                 "путь с тем, который отправили в сообщении."
             )
         ),
         details_en=(
             (
-                "Find the device icon in the chat. The `read` action and filename appear next to it. Check "
+                "Expand the activity history and find the device icon. The `read` action and filename appear next to it. Check "
                 "the path against the one in your message."
             )
         ),

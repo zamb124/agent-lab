@@ -3618,11 +3618,14 @@ async def flows_e2e_attach_skill_to_llm_node(page: Page, skill_query: str) -> No
     await expect(picker).to_be_hidden(timeout=30_000)
 
 
-async def flows_reveal_activity(chip: Locator, *, timeout: int) -> None:
+async def flows_reveal_activity(chip: Locator, *, timeout: int, expect_collapsed: bool = False) -> None:
     """Раскрыть историю действий, если шаг находится внутри свёрнутой группы."""
     await expect(chip).to_be_attached(timeout=timeout)
     summary = chip.locator("xpath=ancestor::details[contains(@class, 'fu-activity') and not(@open)]/summary")
-    if await summary.count():
+    if expect_collapsed:
+        await expect(summary).to_be_visible(timeout=timeout)
+        await expect(chip).to_be_hidden(timeout=timeout)
+    if expect_collapsed or await summary.count():
         await summary.click()
     await expect(chip).to_be_visible(timeout=timeout)
 

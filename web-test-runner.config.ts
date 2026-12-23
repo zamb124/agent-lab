@@ -123,6 +123,22 @@ const report: Reporter = {
     },
     onTestRunFinished({ sessions }) {
         if (!receipt) return;
+        // Mocha replaces import exceptions with a generic error. Keep the
+        // source location without dumping console arguments or URL parameters.
+        for (const session of sessions) {
+            if (session.passed || !session.errors.length) continue;
+            const sources = new Set<string>();
+            for (const entry of [...session.request404s, ...session.logs.flat()]) {
+                const text = entry instanceof Error ? entry.stack ?? entry.message : entry;
+                if (typeof text !== 'string') continue;
+                for (const [source] of text.matchAll(/\b(?:apps|core|tests|node_modules|static)\/[\w./@-]+\.(?:[cm]?[jt]s|json|css)\b(?::\d+)*/g)) {
+                    sources.add(source);
+                }
+            }
+            if (sources.size) {
+                process.stdout.write(`module trace ${session.browser.name} ${path.relative(rootDir, session.testFile)} ${[...sources].join(' ')}\n`);
+            }
+        }
         const results = sessions.map(({ testFile, browser, passed, errors, testResults }) => ({
             file: path.relative(rootDir, path.resolve(rootDir, testFile)),
             browser: browser.name.toLowerCase(),

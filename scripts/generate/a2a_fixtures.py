@@ -13,14 +13,13 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import gzip
+import asyncio
 import hashlib
 import json
 import sys
-import urllib.error
-import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+
+import httpx2
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 FIXTURES_DIR = REPO_ROOT / "tests" / "flows" / "a2a_conformance" / "fixtures" / "official"
@@ -30,17 +29,15 @@ DEFAULT_COMMIT = "173695755607e884aa9acf8ce4feed90e32727a1"
 PROTO_PATH_IN_REPO = "specification/a2a.proto"
 
 
-def _http_get(url: str) -> bytes:
-    request = urllib.request.Request(
-        url,
-        headers={"User-Agent": "agent-lab-a2a-fixture-pin/1.0", "Accept-Encoding": "gzip"},
-    )
+async def _http_get(client: httpx2.AsyncClient, url: str) -> bytes:
+    # A socket timeout alone starts over for every resolved address.
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = response.read()
-            return gzip.decompress(payload) if response.headers.get("Content-Encoding") == "gzip" else payload
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"HTTP {exc.code} for {url}") from exc
+        async with asyncio.timeout(60):
+            response = await client.get(url)
+            _ = response.raise_for_status()
+            return response.content
+    except (TimeoutError, httpx2.TimeoutException) as exc:
+        raise TimeoutError(f"A2A fixture fetch timed out: {url}") from exc
 
 
 def _sha256(payload: bytes) -> str:
@@ -79,10 +76,12 @@ def _parse_version_file(text: str) -> dict[str, str]:
     return parsed
 
 
-def _fetch_fixtures(tag: str, commit: str) -> tuple[bytes, bytes]:
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        proto = pool.submit(_http_get, _proto_url(commit))
-        schema = pool.submit(_http_get, _json_url(tag))
+async def _fetch_fixtures(tag: str, commit: str) -> tuple[bytes, bytes]:
+    headers = {"User-Agent": "agent-lab-a2a-fixture-pin/1.0"}
+    async with httpx2.AsyncClient(follow_redirects=True, headers=headers, timeout=60) as client:
+        async with asyncio.TaskGroup() as jobs:
+            proto = jobs.create_task(_http_get(client, _proto_url(commit)))
+            schema = jobs.create_task(_http_get(client, _json_url(tag)))
         return proto.result(), schema.result()
 
 
@@ -90,7 +89,7 @@ def pin(*, tag: str, commit: str) -> None:
     FIXTURES_DIR.mkdir(parents=True, exist_ok=True)
     (FIXTURES_DIR / "examples").mkdir(parents=True, exist_ok=True)
 
-    proto_bytes, json_bytes = _fetch_fixtures(tag, commit)
+    proto_bytes, json_bytes = asyncio.run(_fetch_fixtures(tag, commit))
     # Fail closed: JSON must parse.
     json.loads(json_bytes.decode("utf-8"))
 
@@ -157,7 +156,7 @@ def check_remote(*, tag: str, commit: str) -> int:
     local_proto_sha = _sha256(proto_path.read_bytes())
     local_json_sha = _sha256(json_path.read_bytes())
 
-    remote_proto, remote_json = _fetch_fixtures(tag, commit)
+    remote_proto, remote_json = asyncio.run(_fetch_fixtures(tag, commit))
     if _sha256(remote_proto) != local_proto_sha:
         print("FAIL: a2a.proto drift vs remote pin", file=sys.stderr)
         return 1

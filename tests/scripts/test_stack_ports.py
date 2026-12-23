@@ -104,7 +104,7 @@ def test_only_the_ready_stack_can_supply_clients() -> None:
 
 
 @pytest.mark.parametrize("phase", ["functional", "k6-smoke"])
-def test_readiness_does_not_mask_process_exit(tmp_path: Path, phase: str) -> None:
+async def test_readiness_does_not_mask_process_exit(tmp_path: Path, phase: str) -> None:
     from scripts.testing.resources import Startup
     from scripts.testing.stack import StackManifest, StackProcess, TaskiqTrace, record_taskiq
     from tests.fixtures.services import LiveStack
@@ -117,8 +117,14 @@ def test_readiness_does_not_mask_process_exit(tmp_path: Path, phase: str) -> Non
         )
         stack.worker("worker")
         metrics = TaskiqTrace(phase=phase)
-        with record_taskiq(tmp_path / "trace.jsonl", [worker], metrics):
-            _ = child.communicate(timeout=5)
+        async def dependent() -> None:
+            with record_taskiq(tmp_path / "trace.jsonl", [worker], metrics):
+                _ = await asyncio.to_thread(child.communicate, timeout=5)
+                _ = await asyncio.Event().wait()
+
+        async with asyncio.timeout(10), asyncio.TaskGroup() as jobs:
+            suite = jobs.create_task(dependent())
+        assert suite.cancelled()
         assert metrics.exited == {child.pid: f"worker pid={child.pid} phase={phase}"}
         assert metrics.functional_loss is (phase == "functional")
         with pytest.raises(RuntimeError, match="one running"):

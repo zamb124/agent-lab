@@ -838,7 +838,10 @@ def taskiq_pending_sample(client: redis.Redis, stream: str, group: TaskiqGroup) 
 
 @contextmanager
 def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace) -> Generator[None]:
-    """One sampler for the stack. Lag counts unread entries, pending includes running tasks."""
+    """Sample queue health and cancel the dependent task on permanent process loss."""
+    loop = asyncio.get_running_loop()
+    dependent = asyncio.current_task()
+    assert dependent is not None
     stop = threading.Event()
     streams = tuple(dict.fromkeys(p.stream_name for p in processes if p.stream_name))
 
@@ -850,6 +853,8 @@ def record_taskiq(path: Path, processes: list[StackProcess], trace: TaskiqTrace)
                 if phase == "functional":
                     trace.functional_loss = True
                 print(f"Stack process exited: {detail}", file=sys.stderr, flush=True)
+                if len(trace.exited) == 1 and not stop.is_set():
+                    _ = loop.call_soon_threadsafe(dependent.cancel, "stack-health")
 
     def sample() -> None:
         with taskiq_redis() as client, path.open("w", buffering=1) as log:

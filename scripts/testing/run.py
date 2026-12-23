@@ -811,8 +811,11 @@ class Run:
                     stages = required_stack_stages(self.env.get("TEST_STACK_ONLY", ""))
                     self.progress["stack"] = StackProgress(resources.directory, stages)
                     try:
+                        # An unhealthy stack cancels only its dependent jobs.
+                        # The owner still joins the sampler and performs cleanup.
                         with ExitStack() as monitors:
-                            await self.on_stack(fd, monitors)
+                            async with asyncio.TaskGroup() as dependent:
+                                _ = dependent.create_task(self.on_stack(fd, monitors))
                     finally:
                         if self.taskiq.exited:
                             self.result("stack-health", "FAILED " + ", ".join(self.taskiq.exited.values()))
